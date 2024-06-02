@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-import sys
+from __future__ import annotations
+
 import io
+import sys
 from sys import stderr
+
+from identifiers import IDENTIFIERS
 from tokens import (
+    IntegerLiteral,
+    IntType,
+    Symbol,
+    Token,
+    ValueName,
+    comma,
     eos,
     error,
-    lcurly,
-    rcurly,
-    IntType,
-    IntegerLiteral,
-    Symbol,
-    lparen,
-    rparen,
     lbracket,
+    lcurly,
+    lparen,
     rbracket,
-    Token,
+    rcurly,
+    rparen,
 )
-from identifiers import IDENTIFIERS
-from instruction_names import INSTRUCTIONS
 
 SPACES = " \t\n\r\x00"
 
@@ -28,23 +32,24 @@ SINGLE_CHAR_TOKENS = {
     ")": rparen,
     "[": lbracket,
     "]": rbracket,
+    ",": comma,
 }
 
 
-class Scanner(object):
-    def __init__(self, istream: io.TextIOBase):
+class Scanner:
+    def __init__(self, istream: io.TextIOBase) -> None:
         self._istream = istream
         self._c = None
         self._error = False
 
-    def _next(self):
+    def _next(self) -> None:
         self._c = self._istream.read(1)
 
-    def begin(self):
+    def begin(self) -> None:
         assert self._c is None
         self._next()
 
-    def _scan_integer_literal(self):
+    def _scan_integer_literal(self) -> IntegerLiteral:
         number = self._c
         self._next()
         while (c := self._c).isdigit():
@@ -52,7 +57,7 @@ class Scanner(object):
             self._next()
         return IntegerLiteral(int(number))
 
-    def _scan_varname(self):
+    def _scan_varname(self) -> str:
         c = self._c
         chars = c
         assert c.isalpha() or c in "._$-"
@@ -61,24 +66,32 @@ class Scanner(object):
         while (c := self._c).isalpha() or c in "._$-":
             chars += c
             self._next()
+        return chars
 
-        return Symbol(chars)
-
-    def _scan_symbol(self):
+    def _scan_symbol(self) -> Symbol | None:
         assert self._c == "@"
         self._next()
         c = self._c
 
         if c == '"':
             raise Exception("TODO")
-        elif c.isalpha() or c in "._$-":
-            return self._scan_varname()
-        else:
-            stderr.write(f"Error: No symbol or string after @\n")
-            self._error = True
-            return error
+        if c.isalpha() or c in "._$-":
+            return Symbol(self._scan_varname())
+        stderr.write("Error: No symbol or string after @\n")
+        self._error = True
+        return None
 
-    def _scan_identifier(self):
+    def _scan_value_name(self) -> ValueName | None:
+        assert self._c == "%"
+        self._next()
+        c = self._c
+        if not c.isalpha() or c in "._$-":
+            stderr.write("Error: No symbol after %\n")
+            self._error = True
+            return None
+        return ValueName(self._scan_varname())
+
+    def _scan_identifier(self) -> Token:
         chars = self._c
         self._next()
 
@@ -87,9 +100,6 @@ class Scanner(object):
             self._next()
 
         identifier = IDENTIFIERS.get(chars)
-        if identifier is not None:
-            return identifier
-        identifier = INSTRUCTIONS.get(chars)
         if identifier is not None:
             return identifier
 
@@ -102,65 +112,31 @@ class Scanner(object):
         self._error = True
         return error
 
-    def _scan_op(self):
-        op = self._c
-        self._next()
-        if op == "." and self._c != "" and xid_start(self._c):
-            i = self._scan_identifier()
-            return lookup(i.value)
-
-        while self._c != "" and self._c in self.operator_chars:
-            op += self._c
-            self._next()
-        return id(op)
-
-    def _scan_string_literal(self):
-        c = self._c
-        end_char = c
-        string = c
-        self._next()
-        while self._c != "" and self._c != end_char:
-            string += self._c
-            self._next()
-        if self._c == end_char:
-            self._next()
-        else:
-            stderr.write(
-                f"End of file while looking for end of {end_char}-string",
-            )
-            self._error = True
-        string += end_char
-        return string_literal(string)
-
-    def _scan_number(self):
-        digits = self._c
-        self._next()
-        while self._c != "" and self._c in self.digits:
-            digits += self._c
-            self._next()
-        return number(digits)
-
-    def _skip_line_comment(self):
+    def _skip_line_comment(self) -> None:
         self._next()
         while self._c != "" and self._c != "\n":
             self._next()
 
-    def scan(self):
+    def scan(self) -> Token:
         while True:
             c = self._c
+            result = None
             if c == "":
                 return eos
-            elif c in SPACES:
+            if c in SPACES:
                 self._next()
                 continue
-            elif c == "@":
-                return self._scan_symbol()
+            if c == "@":
+                result = self._scan_symbol()
+            elif c == "%":
+                result = self._scan_value_name()
             elif c == ";":
-                return self._skip_line_comment()
+                self._skip_line_comment()
+                continue
             elif c.isalpha() or c == "_":
-                return self._scan_identifier()
+                result = self._scan_identifier()
             elif c.isdigit():
-                return self._scan_integer_literal()
+                result = self._scan_integer_literal()
             elif (token := SINGLE_CHAR_TOKENS.get(c)) is not None:
                 self._next()
                 return token
@@ -168,6 +144,10 @@ class Scanner(object):
                 stderr.write(f"Unexpected char '{c}'\n")
                 self._error = True
                 self._next()
+                continue
+
+            if result is not None:
+                return result
 
 
 if __name__ == "__main__":

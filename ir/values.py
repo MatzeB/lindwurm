@@ -1,15 +1,16 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-
-@dataclass(slots=True)
-class Type:
-    pass
+if TYPE_CHECKING:
+    from .types import Type
 
 
 @dataclass(slots=True)
 class Value:
     type: Type
+    name: str | None = field(init=False, default=None)
     uses: list[Use] = field(init=False, default_factory=list)
 
 
@@ -25,8 +26,4 @@ class User(Value):
 
 
 class Constant(User):
-    pass
-
-
-class GlobalValue(Constant):
     pass

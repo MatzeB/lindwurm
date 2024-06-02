@@ -1,0 +1,67 @@
+[tool.poetry]
+name = "llparse"
+version = "0.1.0"
+description = ""
+authors = ["Matthias Braun <matze@braunis.de>"]
+license = "BSD-1-Clause"
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.12"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.2.1"
+mypy = "^1.8.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 80
+
+[tool.ruff.lint]
+preview = true
+select = [
+    "ANN",
+    "ARG",
+    "ARG",
+    "B",
+    "C4",
+    "DTZ",
+    "E",
+    "EXE",
+    "F",
+    "FA",
+    "FLY",
+    "FURB",
+    "I",
+    "N",
+    "PIE",
+    "PLW1514",
+    "PYI",
+    "RET",
+    "RUF",
+    "S",
+    "SIM",
+    "SLOT",
+    "UP",
+    "W",
+    "YTT",
+]
+ignore = [
+    "ANN401",  # any-type
+    "ARG002",  # unused-method-argument
+    "FURB101", # read-whole-file
+    "FURB113", # repeated-append
+    "RET504",  # unnecessary-assign
+    "S101",    # assert
+    "S404",    # suspicious-subprocess-import
+    "S603",    # subprocess-without-shell-equals-true
+    "SIM105",  # suppressible-exception
+    "SIM108",  # if-else-block-instead-of-if-exp
+    "SIM113",  # enumerate-for-loop
+]
+
+[tool.mypy]
+strict = true
