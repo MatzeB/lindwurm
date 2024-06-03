@@ -26,7 +26,7 @@ class FunctionType(Type):
 
 
 def make_basic_type(name: str) -> Type:
-    type_class = type(name, (Type,), {})
+    type_class: type[Type] = type(name, (Type,), {})
     result = type_class()
     return result
 
@@ -34,3 +34,4 @@ def make_basic_type(name: str) -> Type:
 typ_float = make_basic_type("float")
 typ_double = make_basic_type("double")
 typ_void = make_basic_type("void")
+typ_label = make_basic_type("label")

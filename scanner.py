@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import io
 import sys
 from sys import stderr
+from typing import TextIO
 
 from identifiers import IDENTIFIERS
 from tokens import (
     IntegerLiteral,
-    IntType,
+    INumber,
     Symbol,
     Token,
     ValueName,
@@ -37,16 +37,20 @@ SINGLE_CHAR_TOKENS = {
 
 
 class Scanner:
-    def __init__(self, istream: io.TextIOBase) -> None:
+    _istream: TextIO
+    _c: str
+    _error: bool
+
+    def __init__(self, istream: TextIO) -> None:
         self._istream = istream
-        self._c = None
+        self._c = ""
         self._error = False
 
     def _next(self) -> None:
         self._c = self._istream.read(1)
 
     def begin(self) -> None:
-        assert self._c is None
+        assert self._c == ""
         self._next()
 
     def _scan_integer_literal(self) -> IntegerLiteral:
@@ -106,7 +110,7 @@ class Scanner:
         if chars[0] == "i":
             rest = chars[1:]
             if rest.isnumeric():
-                return IntType(int(rest))
+                return INumber(int(rest))
 
         stderr.write(f"Error: Unknown identifier '{chars}'\n")
         self._error = True
@@ -120,7 +124,7 @@ class Scanner:
     def scan(self) -> Token:
         while True:
             c = self._c
-            result = None
+            result: Token | None = None
             if c == "":
                 return eos
             if c in SPACES:

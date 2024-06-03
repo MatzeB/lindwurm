@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,11 +22,11 @@ class SimpleToken(Token):
         super().__init__(value=name)
 
     def __repr__(self) -> str:
-        return self.value
+        return str(self.value)
 
 
-def make_token(name: str) -> Token:
-    token_type = type(name, (SimpleToken,), {})
+def make_token(name: str) -> SimpleToken:
+    token_type: type[SimpleToken] = type(name, (SimpleToken,), {})
     token = token_type(name=name)
     return token
 
@@ -65,7 +67,7 @@ class ValueName(Token):
         return f"%{self.value}"
 
 
-class IntType(Token):
+class INumber(Token):
     def __init__(self, bits: int) -> None:
         super().__init__(value=bits)
 
