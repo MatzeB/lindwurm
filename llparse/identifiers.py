@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tokens import Token, make_token
+from .tokens import Token, make_token
 
 IDENTIFIERS: dict[str, Token] = {}
 

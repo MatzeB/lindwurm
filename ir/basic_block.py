@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 class BasicBlock(Value):
     parent: Function | None = field(init=False, default=None)
     instructions: list[Instruction] = field(init=False, default_factory=list)
+    predecessors: list[BasicBlock] = field(init=False, default_factory=list)
+    successors: list[BasicBlock] = field(init=False, default_factory=list)
 
     def __init__(self) -> None:
         super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008
@@ -29,3 +31,6 @@ class BasicBlock(Value):
 
     def __iter__(self) -> Iterator[Instruction]:
         return iter(self.instructions)
+
+    def terminator(self) -> Instruction:
+        return self.instructions[-1]

@@ -7,6 +7,8 @@ from .globals import GlobalValue
 from .values import Value
 
 if TYPE_CHECKING:
+    from typing import Iterable, Iterator
+
     from .basic_block import BasicBlock
 
 
@@ -23,3 +25,12 @@ class Function(GlobalValue):
     name: str
     arguments: list[Argument] = field(default_factory=list)
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
+
+    def __iter__(self) -> Iterator[BasicBlock]:
+        return iter(self.basic_blocks)
+
+    def append(self, basic_block: BasicBlock) -> None:
+        self.basic_blocks.append(basic_block)
+
+    def extend(self, basic_blocks: Iterable[BasicBlock]) -> None:
+        self.basic_blocks.extend(basic_blocks)

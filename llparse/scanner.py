@@ -1,12 +1,10 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
-import sys
 from sys import stderr
 from typing import TextIO
 
-from identifiers import IDENTIFIERS
-from tokens import (
+from .identifiers import IDENTIFIERS
+from .tokens import (
     IntegerLiteral,
     INumber,
     Symbol,
@@ -152,13 +150,3 @@ class Scanner:
 
             if result is not None:
                 return result
-
-
-if __name__ == "__main__":
-    scanner = Scanner(sys.stdin)
-    scanner.begin()
-    while True:
-        t = scanner.scan()
-        print(f"{t}")
-        if t is eos:
-            break

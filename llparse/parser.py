@@ -1,10 +1,24 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
 import sys
-from typing import TextIO
 
-from identifiers import (
+from ir.basic_block import BasicBlock
+from ir.function import Argument, Function
+from ir.instruction import Instruction, Return
+from ir.linkage import Linkage
+from ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    Type,
+    make_basic_type,
+    typ_double,
+    typ_float,
+    typ_void,
+)
+from ir.values import IntegerConstant, Value
+
+from .identifiers import (
     id_appending,
     id_available_externally,
     id_common,
@@ -23,23 +37,8 @@ from identifiers import (
     id_weak,
     id_weak_odr,
 )
-from ir.basic_block import BasicBlock
-from ir.function import Argument, Function
-from ir.instruction import Instruction, Return
-from ir.linkage import Linkage
-from ir.types import (
-    FunctionType,
-    IntegerType,
-    PointerType,
-    Type,
-    make_basic_type,
-    typ_double,
-    typ_float,
-    typ_void,
-)
-from ir.values import IntegerConstant, Value
-from scanner import Scanner
-from tokens import (
+from .scanner import Scanner
+from .tokens import (
     IntegerLiteral,
     INumber,
     Symbol,
@@ -301,22 +300,3 @@ class Parser:
             elif t is eos:
                 break
         return functions
-
-
-def _main() -> None:
-    argv = sys.argv
-    if len(argv) == 2:
-        inp: TextIO = open(argv[1], encoding="utf-8")  # noqa: SIM115
-    else:
-        inp = sys.stdin
-
-    scanner = Scanner(inp)
-    scanner.begin()
-    parser = Parser(scanner)
-    parser.begin()
-    functions = parser.parse()
-    print(functions)
-
-
-if __name__ == "__main__":
-    _main()
