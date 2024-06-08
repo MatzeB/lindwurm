@@ -1,0 +1,7 @@
+Make insn.json:
+
+checkout + build LLVM revision 096d061c1c2f91edef7186bd8b61067020f49898
+
+LLVMDIR=...
+cd $LLVMDIR
+llvm-tblgen --dump-json -Iinclude -Ilib/Target/X86 lib/Target/X86/X86.td > insn.json
