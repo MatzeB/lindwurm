@@ -2,11 +2,9 @@
 import json
 import sys
 
-filename = sys.argv[1]
-classes = set(sys.argv[2:])
+classes = set(sys.argv[1:])
 
-with open(filename, "rb") as fp:
-    data = json.load(fp)
+data = json.load(sys.stdin)
 
 new_data = {}
 for key, value in data.items():

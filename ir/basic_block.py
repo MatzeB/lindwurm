@@ -22,6 +22,8 @@ class BasicBlock(Value):
         super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008
         self.parent = None
         self.instructions = []
+        self.predecessors = []
+        self.successors = []
 
     def append(self, instruction: Instruction) -> None:
         self.instructions.append(instruction)

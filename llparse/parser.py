@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from typing import TextIO
 
 from ir.basic_block import BasicBlock
 from ir.function import Argument, Function
@@ -300,3 +301,11 @@ class Parser:
             elif t is eos:
                 break
         return functions
+
+
+def parse(fp: TextIO) -> list[Function]:
+    scanner = Scanner(fp)
+    scanner.begin()
+    parser = Parser(scanner)
+    parser.begin()
+    return parser.parse()

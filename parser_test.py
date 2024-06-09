@@ -4,8 +4,7 @@ from __future__ import annotations
 import sys
 from typing import TextIO
 
-from llparse.parser import Parser
-from llparse.scanner import Scanner
+from llparse.parser import parse
 
 
 def main() -> None:
@@ -15,11 +14,7 @@ def main() -> None:
     else:
         inp = sys.stdin
 
-    scanner = Scanner(inp)
-    scanner.begin()
-    parser = Parser(scanner)
-    parser.begin()
-    functions = parser.parse()
+    functions = parse(inp)
     print(functions)
 
 

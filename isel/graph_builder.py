@@ -50,9 +50,10 @@ class Builder:
         terminator = bb.terminator()
 
         if isinstance(terminator, Return):
-            pass
+            print("Found return")
 
-    def build(self) -> None:
+    def build(self) -> ISelGraph:
         for bb in self.ir_function:
             if len(bb.successors) == 0:
                 self.build_return_block(bb)
+        return self.graph
