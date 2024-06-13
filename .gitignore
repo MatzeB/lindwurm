@@ -2,3 +2,7 @@ __pycache__
 x86.json
 registers.json
 instructions.json
+
+# Generated files
+/x86/registers.py
+/x86/instructions.py
