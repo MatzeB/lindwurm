@@ -2,24 +2,20 @@
 from __future__ import annotations
 
 import sys
-from typing import cast
 
-from ir.types import FunctionType
-from isel.graph_builder import Builder
+from isel.printer import print_graph
 from llparse.parser import parse
-from x86.cconv import decide_calling_conv
+from x86.isel import build_x86_graph
 
 
 def _main() -> None:
     inp = sys.stdin
     functions = parse(inp)
 
+    out = sys.stdout
     for function in functions:
-        function_type = cast(FunctionType, function.type)
-        calling_convention = decide_calling_conv(function_type)
-        b = Builder(function, calling_convention)
-        graph = b.build()
-        print(graph)
+        graph = build_x86_graph(function)
+        print_graph(out, graph)
 
 
 if __name__ == "__main__":

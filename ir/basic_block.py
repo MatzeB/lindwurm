@@ -36,3 +36,9 @@ class BasicBlock(Value):
 
     def terminator(self) -> Instruction:
         return self.instructions[-1]
+
+    def __hash__(self) -> int:
+        return id(self)
+
+    def __eq__(self, other: object) -> bool:
+        return self is other

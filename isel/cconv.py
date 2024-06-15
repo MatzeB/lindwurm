@@ -2,23 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from target.registers import Register, RegisterClass
-
-from .graph import FixedRegisterOperand, ISelArgument
+from .graph import ISelBlockIn
 
 
-def make_func_inout_arg(
-    register_class: RegisterClass, register: Register
-) -> ISelArgument:
-    operand = FixedRegisterOperand(
-        value=None, register_class=register_class, register=register
-    )
-    return ISelArgument(outs=[operand])
+@dataclass(slots=True, frozen=True)
+class CalleeSaved:
+    entry_arg: ISelBlockIn
+    exit_arg: ISelBlockIn
 
 
 @dataclass(slots=True)
 class CallingConvention:
-    arguments: list[ISelArgument] = field(default_factory=list)
-    return_values: list[ISelArgument] = field(default_factory=list)
-    callee_saved_in: list[ISelArgument] = field(default_factory=list)
-    callee_saved_out: list[ISelArgument] = field(default_factory=list)
+    arguments: list[ISelBlockIn] = field(default_factory=list)
+    return_values: list[ISelBlockIn] = field(default_factory=list)
+    callee_saves: list[CalleeSaved] = field(default_factory=list)
