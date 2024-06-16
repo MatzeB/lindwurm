@@ -158,14 +158,6 @@ from target.registers import make_register, make_register_class
         out.write("    ),\n")
         out.write(")\n")
 
-    out.write(
-        """
-
-def init() -> None:
-    pass
-"""
-    )
-
 
 if __name__ == "__main__":
     _main()

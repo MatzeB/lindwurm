@@ -54,6 +54,7 @@ ignore = [
     "ARG002",  # unused-method-argument
     "FURB101", # read-whole-file
     "FURB113", # repeated-append
+    "FURB118", # reimplemented-operator
     "RET504",  # unnecessary-assign
     "S101",    # assert
     "S404",    # suspicious-subprocess-import

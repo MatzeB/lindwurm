@@ -38,7 +38,7 @@ class BasicBlock(Value):
         return self.instructions[-1]
 
     def __hash__(self) -> int:
-        return id(self)
+        return hash(id(self))
 
     def __eq__(self, other: object) -> bool:
         return self is other

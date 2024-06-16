@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 
-from isel.printer import print_graph
+from isel.printer import PrintContext, print_graph
 from llparse.parser import parse
 from x86.isel import build_x86_graph
 
@@ -12,7 +12,7 @@ def _main() -> None:
     inp = sys.stdin
     functions = parse(inp)
 
-    out = sys.stdout
+    out = PrintContext(sys.stdout)
     for function in functions:
         graph = build_x86_graph(function)
         print_graph(out, graph)

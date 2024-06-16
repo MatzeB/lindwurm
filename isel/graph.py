@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Sequence, TypeAlias
+from typing import Any, Sequence
 
 from ir.function import Function
 from ir.types import Type
 from ir.values import Value
-from target.instructions import InstructionKind
-from target.registers import Register, RegisterClass
+from target.instructions import InstructionKind, RegisterConstraint
 
 
 @dataclass(slots=True)
@@ -27,24 +26,24 @@ class ISelGraph:
     ir_function: Function | None = None
 
 
+@dataclass(slots=True, frozen=True)
+class ISelValue:
+    node: ISelNode
+    index: int
+    users: list[ISelUse] = field(init=False, default_factory=list)
+
+
 @dataclass(slots=True)
 class ISelUse:
-    value: ISelNode | None
-    out_index: int
-    # kill
-
-    def set(self, value: ISelNode, out_index: int) -> None:
-        self.value = value
-        self.out_index = out_index
-
-
-RegisterConstraint: TypeAlias = Register | RegisterClass
+    value: ISelValue | None
+    user: ISelNode
+    index: int
 
 
 @dataclass(slots=True)
 class ISelNode:
-    ins: Sequence[ISelUse] = field(kw_only=True, default_factory=list)
-    users: list[ISelUse] = field(init=False, default_factory=list)
+    ins: Sequence[ISelUse] = field(kw_only=True, default=())
+    outs: Sequence[ISelValue] = field(kw_only=True, default=())
     in_constraints: Sequence[RegisterConstraint] = field(
         kw_only=True, default=()
     )
@@ -53,24 +52,37 @@ class ISelNode:
     )
     graph: ISelGraph | None = field(init=False, default=None)
 
+    def __hash__(self) -> int:
+        return hash(id(self))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
 
 @dataclass(slots=True)
 class ISelBlockIn(ISelNode):
     parent: ISelBlock | None = field(init=False, default=None)
-    partners: list[ISelBlockOut] = field(init=False, default_factory=list)
+    block_outs: list[ISelBlockOut] = field(init=False, default_factory=list)
     name: str | None = field(init=False, default=None)
+
+    def __hash__(self) -> int:
+        return hash(id(self))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
 
 
 @dataclass(slots=True)
 class ISelBlockOut(ISelNode):
     parent: ISelBlock
-    partners: list[ISelBlockIn] = field(init=False, default_factory=list)
+    block_in: ISelBlockIn
 
 
 @dataclass(slots=True)
 class ISelInstruction(ISelNode):
     kind: InstructionKind
     parent: ISelBlock
+    data: Any | None = None
 
 
 @dataclass(slots=True)
@@ -80,11 +92,11 @@ class ISelBlock:
     predecessors: list[ISelBlock] = field(init=False, default_factory=list)
     successors: list[ISelBlock] = field(init=False, default_factory=list)
     graph: ISelGraph
-    terminators: Sequence[ISelNode] = field(init=False, default=())
+    terminators: Sequence[ISelInstruction] = field(init=False, default=())
     name: str | None = field(init=False, default=None)
 
     def __hash__(self) -> int:
-        return id(self)
+        return hash(id(self))
 
     def __eq__(self, other: object) -> bool:
         return self is other
