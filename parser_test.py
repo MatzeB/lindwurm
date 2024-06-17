@@ -6,6 +6,7 @@ from pprint import pprint
 from typing import TextIO
 
 from llparse.parser import parse
+from llprint.print import print_function, PrintContext
 
 
 def main() -> None:
@@ -16,7 +17,11 @@ def main() -> None:
         inp = sys.stdin
 
     functions = parse(inp)
-    pprint(functions, compact=False, underscore_numbers=True, depth=7)
+    #pprint(functions, compact=False, underscore_numbers=True, depth=7)
+
+    out = PrintContext(sys.stdout)
+    for function in functions:
+        print_function(out, function)
 
 
 if __name__ == "__main__":

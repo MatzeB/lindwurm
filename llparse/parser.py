@@ -346,7 +346,7 @@ class Parser:
         name = self._parse_symbol()
         arguments = self._parse_formal_arguments()
 
-        argument_types = [argument.type for argument in arguments]
+        argument_types = tuple(argument.type for argument in arguments)
         function_type = FunctionType(
             return_type,
             parameter_types=argument_types,
@@ -449,6 +449,8 @@ class Parser:
             if name in self._value_map:
                 self._error(f"Multiple definitions for {name}")
             self._value_map[name] = value
+            if instruction is not None:
+                instruction.name = name
             return instruction
 
         if t is id_ret:

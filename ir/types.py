@@ -3,25 +3,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class Type:
     pass
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class IntegerType(Type):
     bits: int
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class PointerType(Type):
     address_space_id: int
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class FunctionType(Type):
     return_type: Type
-    parameter_types: list[Type]
+    parameter_types: tuple[Type, ...]
     variable_arguments: bool
 
 
