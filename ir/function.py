@@ -22,7 +22,6 @@ class Argument(Value):
 
 @dataclass(slots=True)
 class Function(GlobalValue):
-    name: str
     arguments: list[Argument] = field(default_factory=list)
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
 

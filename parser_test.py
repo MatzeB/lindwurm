@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from pprint import pprint
 from typing import TextIO
 
 from llparse.parser import parse
@@ -15,7 +16,7 @@ def main() -> None:
         inp = sys.stdin
 
     functions = parse(inp)
-    print(functions)
+    pprint(functions, compact=False, underscore_numbers=True, depth=7)
 
 
 if __name__ == "__main__":

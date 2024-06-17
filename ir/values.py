@@ -24,11 +24,11 @@ class Use:
 
 @dataclass(slots=True)
 class User(Value):
-    operands: tuple[Value, ...] = field(kw_only=True, default=())
+    operands: list[Value] = field(kw_only=True, default_factory=list)
 
     def __init__(self, type: Type, operands: Iterable[Value]) -> None:
-        super().__init__(type=type)
-        self.operands = tuple(operands)
+        Value.__init__(self, type=type)
+        self.operands = list(operands)
         for index, op in enumerate(operands):
             op.uses.append(Use(self, index))
 

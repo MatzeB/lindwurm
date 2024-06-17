@@ -7,30 +7,43 @@ from .identifiers import IDENTIFIERS
 from .tokens import (
     IntegerLiteral,
     INumber,
+    Label,
     Symbol,
     Token,
     ValueName,
+    bar,
+    colon,
     comma,
     eos,
+    equal,
     error,
+    greater,
     lbracket,
     lcurly,
+    less,
     lparen,
     rbracket,
     rcurly,
     rparen,
+    star,
 )
 
 SPACES = " \t\n\r\x00"
 
 SINGLE_CHAR_TOKENS = {
-    "{": lcurly,
-    "}": rcurly,
     "(": lparen,
     ")": rparen,
+    "*": star,
+    ",": comma,
+    ":": colon,
+    "<": less,
+    "=": equal,
+    ">": greater,
     "[": lbracket,
     "]": rbracket,
-    ",": comma,
+    "{": lcurly,
+    "|": bar,
+    "}": rcurly,
 }
 
 
@@ -65,7 +78,7 @@ class Scanner:
         assert c.isalpha() or c in "._$-"
         self._next()
 
-        while (c := self._c).isalpha() or c in "._$-":
+        while (c := self._c).isalpha() or c.isdigit() or c in "._$-":
             chars += c
             self._next()
         return chars
@@ -100,6 +113,10 @@ class Scanner:
         while (c := self._c) != "" and (c.isalpha() or c.isdigit() or c == "_"):
             chars += c
             self._next()
+
+        if c == ":":
+            self._next()
+            return Label(chars)
 
         identifier = IDENTIFIERS.get(chars)
         if identifier is not None:

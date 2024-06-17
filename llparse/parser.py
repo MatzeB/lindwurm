@@ -1,12 +1,40 @@
 from __future__ import annotations
 
 import sys
-from typing import TextIO
+from dataclasses import dataclass
+from typing import TextIO, TypeVar, cast
 
 from ir.basic_block import BasicBlock
 from ir.function import Argument, Function
-from ir.instruction import Instruction, Return
+from ir.instruction import (
+    Add,
+    And,
+    AShr,
+    Br,
+    FAdd,
+    FCmp,
+    FDiv,
+    FMul,
+    FRem,
+    FSub,
+    ICmp,
+    Instruction,
+    LShr,
+    Mul,
+    Or,
+    Phi,
+    Predicate,
+    Return,
+    SDiv,
+    Shl,
+    SRem,
+    Sub,
+    UDiv,
+    URem,
+    Xor,
+)
 from ir.linkage import Linkage
+from ir.transform import replace_all_uses_with
 from ir.types import (
     FunctionType,
     IntegerType,
@@ -15,50 +43,101 @@ from ir.types import (
     make_basic_type,
     typ_double,
     typ_float,
+    typ_label,
     typ_void,
 )
 from ir.values import IntegerConstant, Value
 
 from .identifiers import (
+    id_add,
+    id_and,
     id_appending,
+    id_ashr,
     id_available_externally,
+    id_br,
     id_common,
     id_define,
     id_double,
+    id_eq,
     id_extern_weak,
     id_external,
+    id_fadd,
+    id_fcmp,
+    id_fdiv,
     id_float,
+    id_fmul,
+    id_frem,
+    id_fsub,
+    id_icmp,
     id_internal,
+    id_label,
     id_linkonce,
     id_linkonce_odr,
+    id_lshr,
+    id_mul,
+    id_ne,
+    id_oeq,
+    id_oge,
+    id_ogt,
+    id_ole,
+    id_olt,
+    id_one,
+    id_or,
+    id_ord,
+    id_phi,
     id_private,
     id_ptr,
     id_ret,
+    id_sdiv,
+    id_sge,
+    id_sgt,
+    id_shl,
+    id_sle,
+    id_slt,
+    id_srem,
+    id_sub,
+    id_udiv,
+    id_ueq,
+    id_uge,
+    id_ugt,
+    id_ule,
+    id_ult,
+    id_une,
+    id_uno,
+    id_urem,
     id_void,
     id_weak,
     id_weak_odr,
+    id_xor,
 )
 from .scanner import Scanner
 from .tokens import (
     IntegerLiteral,
     INumber,
+    Label,
     Symbol,
     Token,
     ValueName,
     comma,
     eos,
+    equal,
     error,
+    lbracket,
     lcurly,
     lparen,
+    rbracket,
     rcurly,
     rparen,
 )
 
+_TT = TypeVar("_TT", bound=Token, covariant=True)
+
 BASIC_TYPES = {
-    id_float: typ_float,
     id_double: typ_double,
-    id_void: typ_void,
+    id_float: typ_float,
+    id_label: typ_label,
     id_ptr: PointerType(address_space_id=0),
+    id_void: typ_void,
 }
 
 LINKAGE_KINDS = {
@@ -79,18 +158,69 @@ invalid_type = make_basic_type("invalid type")
 invalid_symbol = "invalid symbol"
 invalid_value = Value(type=invalid_type)
 
+BINOPS = {
+    id_add: Add,
+    id_sub: Sub,
+    id_fadd: FAdd,
+    id_fsub: FSub,
+    id_mul: Mul,
+    id_fmul: FMul,
+    id_udiv: UDiv,
+    id_sdiv: SDiv,
+    id_fdiv: FDiv,
+    id_urem: URem,
+    id_srem: SRem,
+    id_frem: FRem,
+    id_shl: Shl,
+    id_lshr: LShr,
+    id_ashr: AShr,
+    id_and: And,
+    id_or: Or,
+    id_xor: Xor,
+}
+
+PREDICATES = {
+    id_eq: Predicate.EQ,
+    id_ne: Predicate.NE,
+    id_slt: Predicate.SLT,
+    id_sgt: Predicate.SGT,
+    id_sle: Predicate.SLE,
+    id_sge: Predicate.SGE,
+    id_ult: Predicate.ULT,
+    id_ugt: Predicate.UGT,
+    id_ule: Predicate.ULE,
+    id_uge: Predicate.UGE,
+    id_oeq: Predicate.OEQ,
+    id_one: Predicate.ONE,
+    id_olt: Predicate.OLT,
+    id_ogt: Predicate.OGT,
+    id_ole: Predicate.OLE,
+    id_oge: Predicate.OGE,
+    id_ord: Predicate.ORD,
+    id_uno: Predicate.UNO,
+    id_ueq: Predicate.UEQ,
+    id_une: Predicate.UNE,
+}
+
+
+@dataclass
+class UnresolvedValueReference(Value):
+    name: str
+
 
 class Parser:
-    _scanne: Scanner
-    _t: Token
     _errors: list[str]
-    _values: dict[str, Value]
+    _scanner: Scanner
+    _t: Token
+    _unresolved_refs: list[UnresolvedValueReference]
+    _value_map: dict[str, Value]
 
     def __init__(self, scanner: Scanner) -> None:
         self._scanner = scanner
         self._t = error
         self._errors = []
-        self._values = {}
+        self._value_map = {}
+        self._unresolved_refs = []
 
     def begin(self) -> None:
         self._next()
@@ -114,17 +244,18 @@ class Parser:
         t = self._t
         if t is not token:
             self._error(f"Expected {token}, got {t}")
+            self._next()
             return None
         result = t
         self._next()
         return result
 
-    def _expect_cls(self, cls: type[Token]) -> Token | None:
+    def _expect_cls(self, cls: type[_TT]) -> _TT | None:
         t = self._t
         if t.__class__ is not cls:
             self._error(f"Expected {cls.__name__}, got {t}")
             return None
-        result = t
+        result = cast(_TT, t)
         self._next()
         return result
 
@@ -135,11 +266,11 @@ class Parser:
             return t
         return None
 
-    def _maybe_eat_cls(self, cls: type[Token]) -> Token | None:
+    def _maybe_eat_cls(self, cls: type[_TT]) -> _TT | None:
         t = self._t
         if t.__class__ is cls:
             self._next()
-            return t
+            return cast(_TT, t)
         return None
 
     def _error_on_eos(self) -> bool:
@@ -173,7 +304,7 @@ class Parser:
         t = self._expect_cls(Symbol)
         if t is None:
             return invalid_symbol
-        return str(t.value)
+        return cast(str, t.value)
 
     def _maybe_parse_value_name(self) -> str | None:
         if (t := self._maybe_eat_cls(ValueName)) is not None:
@@ -226,10 +357,23 @@ class Parser:
             argument.parent = function
         return function
 
-    def _parse_value(self) -> Value:
+    def _parse_type_and_value(self) -> Value:
         value_type = self._parse_type()
+        return self._parse_value(value_type)
+
+    def _parse_value(self, value_type: Type) -> Value:
         t = self._t
         cls = t.__class__
+        if cls is ValueName:
+            value_name = t.value
+            self._next()
+            value = self._value_map.get(value_name)
+            if value is not None:
+                return value
+            value = UnresolvedValueReference(name=value_name, type=value_type)
+            self._unresolved_refs.append(value)
+            return value
+
         if cls is IntegerLiteral:
             self._next()
             return IntegerConstant(type=value_type, value=t.value)
@@ -240,15 +384,90 @@ class Parser:
     def _parse_ret(self) -> Return:
         self._eat(id_ret)
         if self._maybe_eat(id_void) is None:
-            value: Value | None = self._parse_value()
+            value: Value | None = self._parse_type_and_value()
         else:
             value = None
         return Return(value=value)
 
+    def _expect_predicate(self) -> Predicate:
+        t = self._t
+        pred = PREDICATES.get(t)
+        if pred is None:
+            self._error(f"Expected predicate, got {t}")
+            return Predicate.EQ
+        self._next()
+        return pred
+
     def _parse_instruction(self) -> Instruction | None:
         t = self._t
+        if (value_name := self._maybe_eat_cls(ValueName)) is not None:
+            name = value_name.value
+            self._expect(equal)
+            op_t = self._t
+            self._next()
+            value: Value
+            instruction: Instruction | None
+            if op_t is id_phi:
+                value_type = self._parse_type()
+                operands: list[Value] = []
+
+                while True:
+                    self._expect(lbracket)
+                    in_value = self._parse_value(value_type)
+                    self._expect(comma)
+                    in_label = self._parse_value(typ_label)
+                    self._expect(rbracket)
+                    operands.append(in_value)
+                    operands.append(in_label)
+
+                    if not self._maybe_eat(comma):
+                        break
+
+                instruction = Phi(type=value_type, operands=operands)
+                value = instruction
+            elif op_t is id_icmp or op_t is id_fcmp:
+                pred = self._expect_predicate()
+                value_type = self._parse_type()
+                lhs = self._parse_value(value_type)
+                self._expect(comma)
+                rhs = self._parse_value(value_type)
+                constructor = ICmp if op_t is id_icmp else FCmp
+                instruction = constructor(pred=pred, lhs=lhs, rhs=rhs)
+                value = instruction
+            elif (binop := BINOPS.get(op_t)) is not None:
+                value_type = self._parse_type()
+                lhs = self._parse_value(value_type)
+                self._expect(comma)
+                rhs = self._parse_value(value_type)
+                instruction = binop(type=value_type, lhs=lhs, rhs=rhs)
+                value = instruction
+            else:
+                self._error(f"Unknown operand {op_t}")
+                instruction = None
+                value = invalid_value
+
+            if name in self._value_map:
+                self._error(f"Multiple definitions for {name}")
+            self._value_map[name] = value
+            return instruction
+
         if t is id_ret:
             return self._parse_ret()
+        if t is id_br:
+            self._next()
+            value = self._parse_type_and_value()
+            value_type = value.type
+            if value_type == typ_label:
+                return Br(operands=(value,))
+            if isinstance(value_type, IntegerType) and value_type.bits == 1:
+                self._expect(comma)
+                true_label = self._parse_type_and_value()
+                self._expect(comma)
+                false_label = self._parse_type_and_value()
+                return Br(operands=(value, true_label, false_label))
+            self._error("br operand must be single lable or i1")
+            return None
+
         self._error(f"Expected instruction, got {t}")
         self._next()
         return None
@@ -259,16 +478,23 @@ class Parser:
         if not self._expect(lcurly):
             return []
 
-        assert len(self._values) == 0
+        assert len(self._unresolved_refs) == 0
+        value_map = self._value_map
+        assert len(value_map) == 0
         for argument in arguments:
             name = argument.name
             if name is not None:
-                self._values[name] = argument
+                value_map[name] = argument
 
         basic_blocks: list[BasicBlock] = []
         current_block = None
 
+        block_name = None
         while True:
+            if (label := self._maybe_eat_cls(Label)) is not None:
+                block_name = label.value
+                current_block = None
+
             instruction = self._parse_instruction()
             if instruction is None:
                 if self._t is eos:
@@ -277,9 +503,49 @@ class Parser:
             if current_block is None:
                 current_block = BasicBlock()
                 basic_blocks.append(current_block)
+
+                if block_name is not None:
+                    current_block.name = block_name
+                    value_map[block_name] = current_block
+                    block_name = None
+
             current_block.append(instruction)
+            if isinstance(instruction, Br):
+                current_block = None
+
             if self._maybe_eat(rcurly) is not None:
                 break
+
+        unresolved_refs = self._unresolved_refs
+        for unresolved_ref in unresolved_refs:
+            name = unresolved_ref.name
+            value = value_map.get(name)
+            if value is None:
+                self._error(f"No definition for value %{name}")
+                continue
+            replace_all_uses_with(unresolved_ref, value)
+
+        unresolved_refs.clear()
+        value_map.clear()
+
+        # Setup block predecessors/successors
+        for block in basic_blocks:
+            terminator = block.terminator()
+            if isinstance(terminator, Br):
+                # Ignore predicate and unresolved references
+                dest_blocks = cast(
+                    list[BasicBlock],
+                    list(
+                        filter(
+                            lambda x: isinstance(x, BasicBlock),
+                            terminator.operands,
+                        )
+                    ),
+                )
+                block.successors.extend(dest_blocks)
+                for dest in dest_blocks:
+                    dest.predecessors.append(block)
+                current_block = None
 
         return basic_blocks
 

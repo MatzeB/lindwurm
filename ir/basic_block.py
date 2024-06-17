@@ -17,6 +17,7 @@ class BasicBlock(Value):
     instructions: list[Instruction] = field(init=False, default_factory=list)
     predecessors: list[BasicBlock] = field(init=False, default_factory=list)
     successors: list[BasicBlock] = field(init=False, default_factory=list)
+    name: str | None = field(init=False, default=None)
 
     def __init__(self) -> None:
         super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008

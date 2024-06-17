@@ -35,3 +35,5 @@ typ_float = make_basic_type("float")
 typ_double = make_basic_type("double")
 typ_void = make_basic_type("void")
 typ_label = make_basic_type("label")
+
+typ_i1 = IntegerType(1)

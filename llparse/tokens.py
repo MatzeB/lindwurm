@@ -31,13 +31,19 @@ def make_token(name: str) -> SimpleToken:
     return token
 
 
-lcurly = make_token("{")
-rcurly = make_token("}")
 lparen = make_token("(")
 rparen = make_token(")")
+star = make_token("*")
+comma = make_token(",")
+colon = make_token(":")
+less = make_token("<")
+equal = make_token("=")
+greater = make_token(">")
 lbracket = make_token("[")
 rbracket = make_token("]")
-comma = make_token(",")
+lcurly = make_token("{")
+bar = make_token("|")
+rcurly = make_token("}")
 
 eos = make_token("end of stream")
 error = make_token("error")
@@ -57,6 +63,14 @@ class Symbol(Token):
 
     def __repr__(self) -> str:
         return f"@{self.value}"
+
+
+class Label(Token):
+    def __init__(self, name: str) -> None:
+        super().__init__(value=name)
+
+    def __repr__(self) -> str:
+        return f"label %{self.value}"
 
 
 class ValueName(Token):
