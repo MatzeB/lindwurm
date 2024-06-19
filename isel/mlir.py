@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Generic, Iterator, TypeAlias, TypeVar
+
+DerivedT = TypeVar("DerivedT")
+IRValueT = TypeVar("IRValueT")
+
+
+@dataclass(slots=True)
+class IROperand(Generic[DerivedT, IRValueT]):
+    owner: Operation
+    value: IRValueT | None
+    # next: IROperand[DerivedT, IRValueT]|None
+    # prev: IROperand[DerivedT, IRValueT]|None
+
+
+OperandType = TypeVar("OperandType")
+
+
+@dataclass(slots=True)
+class IRObjectWithUseList(Generic[OperandType]):
+    uses: list[OperandType] = field(init=False, default_factory=list)
+
+
+@dataclass(slots=True)
+class Type:
+    pass
+
+
+@dataclass(slots=True)
+class OpOperand(IROperand["OpOperand", "Value"]):
+    number: int
+
+    def set(self, value: Value) -> None:
+        prev_value = self.value
+        if prev_value is not None:
+            raise Exception("TODO: unregister previous value")
+        self.value = value
+        value.uses.append(self)
+
+
+@dataclass(slots=True)
+class BlockOperand(IROperand["BlockOperand", "Block"]):
+    number: int
+
+
+Operand: TypeAlias = OpOperand | BlockOperand
+
+
+@dataclass(slots=True)
+class Value(IRObjectWithUseList[OpOperand]):
+    type: Type
+
+
+@dataclass(slots=True)
+class BlockArgument(Value):
+    owner: Block | None
+    index: int
+    name: str | None = None
+
+
+@dataclass(slots=True)
+class OpResult(Value):
+    owner: Operation
+    result_number: int
+
+
+@dataclass(slots=True)
+class Block(IRObjectWithUseList[BlockOperand]):
+    arguments: list[BlockArgument] = field(default_factory=list)
+    operations: list[Operation] = field(default_factory=list)
+    parent: Region | None = None
+
+    name: str | None = field(init=False, default=None)
+
+    def __iter__(self) -> Iterator[Operation]:
+        return iter(self.operations)
+
+    def successors(self) -> list[Block]:
+        result: list[Block] = []
+        terminator = self.operations[-1]
+        for operand in terminator.operands:
+            if isinstance(operand, BlockOperand):
+                value = operand.value
+                if value is None:
+                    continue
+                result.append(value)
+        return result
+
+    def predecessors(self) -> list[Block]:
+        result: list[Block] = []
+        for block_operand in self.uses:
+            owner = block_operand.owner
+            predecessor = owner.block
+            if predecessor is None:
+                continue
+            result.append(predecessor)
+        return result
+
+    def add_argument(self, type: Type) -> BlockArgument:
+        arguments = self.arguments
+        index = len(arguments)
+        argument = BlockArgument(type, self, index)
+        arguments.append(argument)
+        return argument
+
+
+@dataclass(slots=True)
+class Region:
+    blocks: list[Block] = field(init=False, default_factory=list)
+    container: Operation | None = None
+
+    def __iter__(self) -> Iterator[Block]:
+        return iter(self.blocks)
+
+
+@dataclass(slots=True)
+class OperationName:
+    name: str
+
+
+@dataclass(slots=True)
+class Operation:
+    name: OperationName
+    block: Block | None = None
+    operands: list[Operand] = field(init=False, default_factory=list)
+    results: list[OpResult] = field(init=False, default_factory=list)
+    # attrs: ...
+
+    def add_block_operand(self, block: Block) -> BlockOperand:
+        operands = self.operands
+        operand = BlockOperand(self, block, len(operands))
+        operands.append(operand)
+        return operand
+
+    def add_operand(self, value: Value | None = None) -> OpOperand:
+        operands = self.operands
+        operand = OpOperand(self, value, len(operands))
+        operands.append(operand)
+        return operand

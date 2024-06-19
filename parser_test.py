@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import sys
-from pprint import pprint
 from typing import TextIO
 
 from llparse.parser import parse
-from llprint.print import print_function, PrintContext
+from llprint.print import PrintContext, print_function
 
 
 def main() -> None:
@@ -17,7 +16,7 @@ def main() -> None:
         inp = sys.stdin
 
     functions = parse(inp)
-    #pprint(functions, compact=False, underscore_numbers=True, depth=7)
+    # pprint(functions, compact=False, underscore_numbers=True, depth=7)
 
     out = PrintContext(sys.stdout)
     for function in functions:

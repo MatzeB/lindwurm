@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .graph import ISelBlockIn
+from .mimlir import FixedRegisterConstraint
 
 
 @dataclass(slots=True, frozen=True)
-class CalleeSaved:
-    entry_arg: ISelBlockIn
-    exit_arg: ISelBlockIn
+class CalleeSavedConstraints:
+    entry: FixedRegisterConstraint
+    exit: FixedRegisterConstraint
 
 
 @dataclass(slots=True)
 class CallingConvention:
-    arguments: list[ISelBlockIn] = field(default_factory=list)
-    return_values: list[ISelBlockIn] = field(default_factory=list)
-    callee_saves: list[CalleeSaved] = field(default_factory=list)
+    arguments: list[FixedRegisterConstraint] = field(default_factory=list)
+    return_values: list[FixedRegisterConstraint] = field(default_factory=list)
+    callee_saves: list[CalleeSavedConstraints] = field(default_factory=list)

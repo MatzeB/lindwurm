@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from ir.types import FunctionType, IntegerType, PointerType
-from isel.cconv import CalleeSaved, CallingConvention
-from isel.graph import ISelBlockIn
+from isel.cconv import CalleeSavedConstraints, CallingConvention
+from isel.machine_context import MachineContext
+from isel.mimlir import FixedRegisterConstraint
 from target.registers import Register
 
 from .registers import (
@@ -16,7 +17,9 @@ from .registers import (
 )
 
 
-def decide_calling_conv(ir_function_type: FunctionType) -> CallingConvention:
+def decide_calling_conv(
+    ctx: MachineContext, ir_function_type: FunctionType
+) -> CallingConvention:
     callee_saved_registers: tuple[Register, ...] = ()
     # callee_saved_registers = (
     #    R_RBX,
@@ -27,16 +30,17 @@ def decide_calling_conv(ir_function_type: FunctionType) -> CallingConvention:
     #    R_R14,
     #    R_R15,
     # )
-    callee_saves: list[CalleeSaved] = []
+    callee_saves: list[CalleeSavedConstraints] = []
     for register in callee_saved_registers:
-        entry_arg = ISelBlockIn(out_constraints=(register,))
-        exit_arg = ISelBlockIn(out_constraints=(register,))
-        callee_saves.append(CalleeSaved(entry_arg=entry_arg, exit_arg=exit_arg))
+        constraint = ctx.fixed_register_constraint(register)
+        callee_saves.append(
+            CalleeSavedConstraints(entry=constraint, exit=constraint)
+        )
 
     unused_int_arg_regs = [R_R9, R_R8, R_RCX, R_RDX, R_RSI, R_RDI]
 
     ir_parameter_types = ir_function_type.parameter_types
-    arguments: list[ISelBlockIn] = []
+    arguments: list[FixedRegisterConstraint] = []
     for ir_parameter_type in ir_parameter_types:
         if isinstance(ir_parameter_type, IntegerType):
             if ir_parameter_type.bits > 64:
@@ -49,11 +53,11 @@ def decide_calling_conv(ir_function_type: FunctionType) -> CallingConvention:
             register = unused_int_arg_regs.pop()
         else:
             raise Exception("TODO")
-        argument = ISelBlockIn(out_constraints=(register,))
-        arguments.append(argument)
+        constraint = ctx.fixed_register_constraint(register)
+        arguments.append(constraint)
 
     ir_return_type = ir_function_type.return_type
-    return_values: list[ISelBlockIn] = []
+    return_values: list[FixedRegisterConstraint] = []
     if isinstance(ir_return_type, IntegerType):
         if ir_return_type.bits > 64:
             # TODO: split long return types?
@@ -63,8 +67,8 @@ def decide_calling_conv(ir_function_type: FunctionType) -> CallingConvention:
         register = R_RAX
     else:
         raise Exception("TODO: unhandle return type")
-    argument = ISelBlockIn(out_constraints=(register,))
-    return_values.append(argument)
+    constraint = ctx.fixed_register_constraint(register)
+    return_values.append(constraint)
 
     return CallingConvention(
         arguments=arguments,

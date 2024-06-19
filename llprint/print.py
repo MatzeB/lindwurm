@@ -5,17 +5,6 @@ from typing import TextIO, cast
 
 from ir.function import Function
 from ir.globals import GlobalValue
-from ir.types import (
-    FunctionType,
-    IntegerType,
-    PointerType,
-    Type,
-    typ_double,
-    typ_float,
-    typ_label,
-    typ_void,
-)
-from ir.values import Value, IntegerConstant
 from ir.instruction import (
     Add,
     And,
@@ -42,8 +31,18 @@ from ir.instruction import (
     UDiv,
     URem,
     Xor,
-
 )
+from ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    Type,
+    typ_double,
+    typ_float,
+    typ_label,
+    typ_void,
+)
+from ir.values import IntegerConstant, Value
 
 SIMPLE_TYPES = {
     typ_void: "void",
@@ -52,7 +51,7 @@ SIMPLE_TYPES = {
     typ_double: "double",
 }
 
-BINOPS = {
+BINOPS: dict[type[Instruction], str] = {
     Add: "add",
     And: "and",
     AShr: "ashr",
@@ -74,26 +73,26 @@ BINOPS = {
 }
 
 PREDICATES = {
-    Predicate.EQ:"eq",
-    Predicate.NE:"ne",
-    Predicate.SLT:"slt",
-    Predicate.SGT:"sgt",
-    Predicate.SLE:"sle",
-    Predicate.SGE:"sge",
-    Predicate.ULT:"ult",
-    Predicate.UGT:"ugt",
-    Predicate.ULE:"ule",
-    Predicate.UGE:"uge",
-    Predicate.OEQ:"oeq",
-    Predicate.ONE:"one",
-    Predicate.OLT:"olt",
-    Predicate.OGT:"ogt",
-    Predicate.OLE:"ole",
-    Predicate.OGE:"oge",
-    Predicate.ORD:"ord",
-    Predicate.UNO:"uno",
-    Predicate.UEQ:"ueq",
-    Predicate.UNE:"une",
+    Predicate.EQ: "eq",
+    Predicate.NE: "ne",
+    Predicate.SLT: "slt",
+    Predicate.SGT: "sgt",
+    Predicate.SLE: "sle",
+    Predicate.SGE: "sge",
+    Predicate.ULT: "ult",
+    Predicate.UGT: "ugt",
+    Predicate.ULE: "ule",
+    Predicate.UGE: "uge",
+    Predicate.OEQ: "oeq",
+    Predicate.ONE: "one",
+    Predicate.OLT: "olt",
+    Predicate.OGT: "ogt",
+    Predicate.OLE: "ole",
+    Predicate.OGE: "oge",
+    Predicate.ORD: "ord",
+    Predicate.UNO: "uno",
+    Predicate.UEQ: "ueq",
+    Predicate.UNE: "une",
 }
 
 
@@ -193,7 +192,7 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
             out.write("[")
             print_value_name_or_const(out, operands[idx])
             out.write(", ")
-            print_value_name_or_const(out, operands[idx+1])
+            print_value_name_or_const(out, operands[idx + 1])
             out.write("]")
     else:
         out.write(f"$unknown_instruction_{itype.__name__} ")
