@@ -4,9 +4,9 @@ import sys
 from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
-from ir.basic_block import BasicBlock
+from ir.basic_block import BasicBlock, Instruction
 from ir.function import Argument, Function
-from ir.instruction import (
+from ir.instructions import (
     Add,
     And,
     AShr,
@@ -18,7 +18,6 @@ from ir.instruction import (
     FRem,
     FSub,
     ICmp,
-    Instruction,
     LShr,
     Mul,
     Or,
@@ -493,14 +492,15 @@ class Parser:
 
         block_name = None
         while True:
+            if self._t is eos:
+                break
+
             if (label := self._maybe_eat_cls(Label)) is not None:
                 block_name = label.value
                 current_block = None
 
             instruction = self._parse_instruction()
             if instruction is None:
-                if self._t is eos:
-                    break
                 continue
             if current_block is None:
                 current_block = BasicBlock()
@@ -512,6 +512,7 @@ class Parser:
                     block_name = None
 
             current_block.append(instruction)
+            instruction.parent = current_block
             if isinstance(instruction, Br):
                 current_block = None
 
@@ -529,25 +530,6 @@ class Parser:
 
         unresolved_refs.clear()
         value_map.clear()
-
-        # Setup block predecessors/successors
-        for block in basic_blocks:
-            terminator = block.terminator()
-            if isinstance(terminator, Br):
-                # Ignore predicate and unresolved references
-                dest_blocks = cast(
-                    list[BasicBlock],
-                    list(
-                        filter(
-                            lambda x: isinstance(x, BasicBlock),
-                            terminator.operands,
-                        )
-                    ),
-                )
-                block.successors.extend(dest_blocks)
-                for dest in dest_blocks:
-                    dest.predecessors.append(block)
-                current_block = None
 
         return basic_blocks
 

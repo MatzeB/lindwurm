@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Generic, Iterator, TypeAlias, TypeVar
+from typing import Any, Generic, Iterator, TypeAlias, TypeVar
 
 DerivedT = TypeVar("DerivedT")
 IRValueT = TypeVar("IRValueT")
@@ -79,7 +79,10 @@ class Block(IRObjectWithUseList[BlockOperand]):
 
     def successors(self) -> list[Block]:
         result: list[Block] = []
-        terminator = self.operations[-1]
+        operations = self.operations
+        if not operations:
+            return []
+        terminator = operations[-1]
         for operand in terminator.operands:
             if isinstance(operand, BlockOperand):
                 value = operand.value
@@ -115,9 +118,23 @@ class Region:
         return iter(self.blocks)
 
 
+@dataclass(slots=True, frozen=True)
+class Trait:
+    # TODO: doesn't match MLIR
+    name: str
+
+
 @dataclass(slots=True)
 class OperationName:
+    # TODO: doesn't match MLIR
     name: str
+    traits: set[Trait] = field(init=False, default_factory=set)
+
+    def has_trait(self, trait: Trait) -> bool:
+        return trait in self.traits
+
+
+TERMINATOR = Trait("terminator")
 
 
 @dataclass(slots=True)
@@ -126,7 +143,8 @@ class Operation:
     block: Block | None = None
     operands: list[Operand] = field(init=False, default_factory=list)
     results: list[OpResult] = field(init=False, default_factory=list)
-    # attrs: ...
+    properties: Any = None
+    # attributes =
 
     def add_block_operand(self, block: Block) -> BlockOperand:
         operands = self.operands
@@ -139,3 +157,9 @@ class Operation:
         operand = OpOperand(self, value, len(operands))
         operands.append(operand)
         return operand
+
+    def add_result(self, type: Type) -> OpResult:
+        results = self.results
+        result = OpResult(type, self, len(results))
+        results.append(result)
+        return result

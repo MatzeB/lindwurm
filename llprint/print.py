@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
+from ir.basic_block import Instruction
 from ir.function import Function
 from ir.globals import GlobalValue
-from ir.instruction import (
+from ir.instructions import (
     Add,
     And,
     AShr,
@@ -17,7 +18,6 @@ from ir.instruction import (
     FRem,
     FSub,
     ICmp,
-    Instruction,
     LShr,
     Mul,
     Or,

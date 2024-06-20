@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from target.registers import Register, RegisterClass
 
-from .mimlir import FixedRegisterConstraint, RegisterConstraint
+from .mioperation import FixedRegisterConstraint, RegisterClassConstraint
 
 
+@dataclass(slots=True)
 class MachineContext:
     fixed_register_constraints: dict[Register, FixedRegisterConstraint]
-    register_class_constraints: dict[RegisterClass, RegisterConstraint]
+    register_class_constraints: dict[RegisterClass, RegisterClassConstraint]
 
     def __init__(self) -> None:
         self.fixed_register_constraints = {}
+        self.register_class_constraints = {}
 
     def fixed_register_constraint(
         self,
@@ -23,13 +27,13 @@ class MachineContext:
             fixed_register_constraints[register] = constraint
         return constraint
 
-    def register_constraint(
+    def register_class_constraint(
         self,
         register_class: RegisterClass,
-    ) -> RegisterConstraint:
+    ) -> RegisterClassConstraint:
         register_class_constraints = self.register_class_constraints
         constraint = register_class_constraints.get(register_class)
         if constraint is None:
-            constraint = RegisterConstraint(register_class)
+            constraint = RegisterClassConstraint(register_class)
             register_class_constraints[register_class] = constraint
         return constraint

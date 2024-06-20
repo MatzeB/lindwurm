@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from ir.types import FunctionType, IntegerType, PointerType
+from ir.types import FunctionType, IntegerType, PointerType, typ_void
 from isel.cconv import CalleeSavedConstraints, CallingConvention
 from isel.machine_context import MachineContext
-from isel.mimlir import FixedRegisterConstraint
+from isel.mioperation import FixedRegisterConstraint
 from target.registers import Register
 
 from .registers import (
@@ -58,17 +58,22 @@ def decide_calling_conv(
 
     ir_return_type = ir_function_type.return_type
     return_values: list[FixedRegisterConstraint] = []
-    if isinstance(ir_return_type, IntegerType):
+    return_register: Register | None
+    if ir_return_type is typ_void:
+        return_register = None
+    elif isinstance(ir_return_type, IntegerType):
         if ir_return_type.bits > 64:
             # TODO: split long return types?
             raise Exception("TODO: lower large int")
-        register = R_RAX
+        return_register = R_RAX
     elif isinstance(ir_return_type, PointerType):
-        register = R_RAX
+        return_register = R_RAX
     else:
         raise Exception("TODO: unhandle return type")
-    constraint = ctx.fixed_register_constraint(register)
-    return_values.append(constraint)
+
+    if return_register is not None:
+        constraint = ctx.fixed_register_constraint(return_register)
+        return_values.append(constraint)
 
     return CallingConvention(
         arguments=arguments,

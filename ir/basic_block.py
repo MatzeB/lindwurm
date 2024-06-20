@@ -3,28 +3,59 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Iterable, Iterator
 
-from .types import typ_label
-from .values import Value
+from .types import Type, typ_label
+from .values import User, Value
 
 if TYPE_CHECKING:
     from .function import Function
-    from .instruction import Instruction
+
+
+@dataclass(slots=True)
+class Instruction(User):
+    parent: BasicBlock | None = None
+
+    def __init__(
+        self,
+        type: Type,
+        operands: Iterable[Value],
+        parent: BasicBlock | None = None,
+    ) -> None:
+        User.__init__(self, type=type, operands=operands)
+        self.parent = parent
 
 
 @dataclass(slots=True)
 class BasicBlock(Value):
     parent: Function | None = field(init=False, default=None)
     instructions: list[Instruction] = field(init=False, default_factory=list)
-    predecessors: list[BasicBlock] = field(init=False, default_factory=list)
-    successors: list[BasicBlock] = field(init=False, default_factory=list)
     name: str | None = field(init=False, default=None)
 
     def __init__(self) -> None:
         super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008
         self.parent = None
         self.instructions = []
-        self.predecessors = []
-        self.successors = []
+
+    def predecessors(self) -> list[BasicBlock]:
+        result: list[BasicBlock] = []
+        for use in self.uses:
+            user = use.user
+            if not isinstance(user, Instruction):
+                continue
+            parent = user.parent
+            if parent is not None:
+                result.append(parent)
+        return result
+
+    def successors(self) -> list[BasicBlock]:
+        result: list[BasicBlock] = []
+        instructions = self.instructions
+        if not instructions:
+            return []
+        terminator = self.terminator()
+        for operand in terminator.operands:
+            if isinstance(operand, BasicBlock):
+                result.append(operand)
+        return result
 
     def append(self, instruction: Instruction) -> None:
         self.instructions.append(instruction)

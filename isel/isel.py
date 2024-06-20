@@ -2,46 +2,43 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Any
+from typing import cast
 
-from ir.basic_block import BasicBlock
+from ir.basic_block import BasicBlock as IRBasicBlock
+from ir.function import Function as IRFunction
 from ir.values import Value as IRValue
-from target.instructions import (
-    InstructionKind,
-)
-from target.instructions import (
-    RegisterConstraint as InstructionRegisterConstraint,
-)
 from target.registers import Register, RegisterClass
 
 from .cconv import CallingConvention
 from .machine_context import MachineContext
-from .mimlir import (
-    MIFunction,
+from .mimlir import MIFunction
+from .mioperation import (
+    ConstraintType,
     MIOperation,
+    MIOperationName,
+    MIOperationProperties,
+    RegisterConstraint,
+    add_mi_operand,
 )
 from .mlir import (
+    TERMINATOR,
     Block,
     BlockArgument,
+    BlockOperand,
+    Operand,
     Operation,
-    OperationName,
     OpOperand,
-    OpResult,
-    Type,
     Value,
 )
 
 
 def constraint_to_type(
-    ctx: MachineContext, constraint: InstructionRegisterConstraint
-) -> Type:
+    ctx: MachineContext, constraint: RegisterConstraint
+) -> ConstraintType:
     if isinstance(constraint, Register):
         return ctx.fixed_register_constraint(constraint)
     assert isinstance(constraint, RegisterClass)
-    return ctx.register_constraint(constraint)
-
-
-mi_op = OperationName("mi_op")
+    return ctx.register_class_constraint(constraint)
 
 
 @dataclass(slots=True, frozen=True)
@@ -60,7 +57,7 @@ class CalleeSaved:
 @dataclass(slots=True)
 class ISelContext:
     function: MIFunction
-    ir_block_map: dict[BasicBlock, Block]
+    ir_block_map: dict[IRBasicBlock, Block]
     worklist: deque[WorklistItem]
     value_map: dict[int, Value]
     names: set[str]
@@ -77,7 +74,7 @@ class ISelContext:
 def isel_begin_function(
     ctx: MachineContext,
     calling_convention: CallingConvention,
-    entry_block: BasicBlock,
+    entry_block: IRBasicBlock,
 ) -> ISelContext:
     function = MIFunction()
 
@@ -96,17 +93,21 @@ def isel_begin_function(
     arguments: list[BlockArgument] = []
     for constraint in calling_convention.arguments:
         argument = entry.add_argument(constraint)
+        argument.name = constraint.register.name
         arguments.append(argument)
 
     return_values: list[BlockArgument] = []
     for constraint in calling_convention.return_values:
         argument = exit.add_argument(constraint)
+        argument.name = constraint.register.name
         return_values.append(argument)
 
     callee_saves: list[CalleeSaved] = []
     for callee_saved in calling_convention.callee_saves:
         entry_argument = entry.add_argument(callee_saved.entry)
         exit_argument = exit.add_argument(callee_saved.exit)
+        entry_argument.name = callee_saved.entry.register.name
+        exit_argument.name = callee_saved.exit.register.name
         callee_saves.append(
             CalleeSaved(entry=entry_argument, exit=exit_argument)
         )
@@ -126,6 +127,17 @@ def isel_begin_function(
     )
 
 
+def isel_function_arguments(ctx: ISelContext, ir_function: IRFunction) -> None:
+    ir_arguments = ir_function.arguments
+    arguments = ctx.arguments
+    value_map = ctx.value_map
+    assert len(ir_arguments) == len(arguments)
+    for ir_argument in ir_arguments:
+        index = ir_argument.number
+        value = arguments[index]
+        value_map[id(ir_argument)] = value
+
+
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
     names = ctx.names
     name = prefix
@@ -137,27 +149,42 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
     return name
 
 
-def isel_block(ctx: ISelContext, bb: BasicBlock) -> Block:
+def isel_block(ctx: ISelContext, ir_block: IRBasicBlock) -> Block:
     ir_block_map = ctx.ir_block_map
-    block = ir_block_map.get(bb)
+    block = ir_block_map.get(ir_block)
     if block is None:
         block = Block(parent=ctx.function)
-        block.name = isel_unique_name(ctx, prefix=bb.name or "")
-        ir_block_map[bb] = block
+        block.name = isel_unique_name(ctx, prefix=ir_block.name or "")
+        ir_block_map[ir_block] = block
+
+        # for predecessor in ir_block.predecessors:
+        # isel_set_or_enqueue_block(
     return block
 
 
-def isel_set_or_enqueu(
-    ctx: ISelContext, operand: OpOperand, ir_value: IRValue
+def isel_set_or_enqueue(
+    ctx: ISelContext, operand: Operand, ir_value: IRValue
 ) -> None:
     assert operand.value is None
     value_map = ctx.value_map
     value = value_map.get(id(ir_value))
     if value is not None:
-        operand.set(value)
+        if isinstance(operand, OpOperand):
+            operand.set(value)
+        else:
+            raise Exception("TODO")
     else:
         worklist = ctx.worklist
         worklist.append(WorklistItem(operand.owner, operand.number, ir_value))
+
+
+def isel_set_or_enqueue_block(
+    ctx: ISelContext, operand: BlockOperand, ir_block: IRBasicBlock
+) -> None:
+    print(ctx)
+    print(operand)
+    print(ir_block)
+    raise Exception("TODO")
 
 
 def isel_set(
@@ -173,25 +200,28 @@ def isel_set(
 
 def new_mi_operation(
     ctx: MachineContext,
-    kind: InstructionKind,
+    name: MIOperationName,
     block: Block,
-    data: Any | None = None,
+    properties: MIOperationProperties | None = None,
 ) -> MIOperation:
-    node = MIOperation(name=mi_op, kind=kind, block=block, data=data)
-    block.operations.append(node)
-    results = node.results
-    for index, constraint in enumerate(kind.out_constraints):
+    if properties is None:
+        properties = MIOperationProperties()
+    operation = MIOperation(name=name, block=block, properties=properties)
+    operations = block.operations
+    if name.has_trait(TERMINATOR):
+        operations.append(operation)
+    else:
+        operations.insert(-1, operation)
+
+    for constraint in name.out_constraints:
         type = constraint_to_type(ctx, constraint)
-        result = OpResult(type=type, owner=node, result_number=index)
-        results.append(result)
-    operand_constraints = node.operand_constraints
-    operands = node.operands
-    for index, constraint in enumerate(kind.in_constraints):
-        operand = OpOperand(owner=node, value=None, number=index)
-        operands.append(operand)
+        operation.add_result(type)
+
+    for constraint in name.in_constraints:
         type = constraint_to_type(ctx, constraint)
-        operand_constraints.append(type)
-    return node
+        add_mi_operand(operation, type)
+
+    return operation
 
 
 def isel_add_callee_save_return_operands(
@@ -201,16 +231,16 @@ def isel_add_callee_save_return_operands(
         entry_arg = callee_saved.entry
         exit_arg = callee_saved.exit
 
-        constraint = exit_arg.type
-        operation.add_register_operand(constraint, entry_arg)
+        constraint = cast(ConstraintType, exit_arg.type)
+        add_mi_operand(operation, constraint, entry_arg)
 
 
-def isel_add_register_operand(
+def isel_add_operand(
     ctx: ISelContext,
     operation: MIOperation,
-    constraint: Type,
+    constraint: ConstraintType,
     ir_value: IRValue,
 ) -> OpOperand:
-    operand = operation.add_register_operand(constraint)
-    isel_set_or_enqueu(ctx, operand, ir_value)
+    operand = add_mi_operand(operation, constraint)
+    isel_set_or_enqueue(ctx, operand, ir_value)
     return operand

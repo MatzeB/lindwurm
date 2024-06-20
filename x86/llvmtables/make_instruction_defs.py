@@ -69,13 +69,15 @@ def process_operands(
         immediate = IMMEDIATES.get(arg_def)
         if immediate is not None:
             data_entries.append(
-                DataEntry(name=name, python_type=immediate.__name__)
+                DataEntry(
+                    name=name, python_type=f"encoding.{immediate.__name__}"
+                )
             )
         elif is_a(arg_value, "RegisterClass"):
-            in_constraints.append(f"CLS_{arg_value['!name']}")
+            in_constraints.append(f"registers.CLS_{arg_value['!name']}")
             in_names.append(name)
         elif is_a(arg_value, "Register"):
-            in_constraints.append(f"R_{arg_value['!name']}")
+            in_constraints.append(f"registers.R_{arg_value['!name']}")
             in_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
@@ -89,10 +91,10 @@ def process_operands(
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
-            out_constraints.append(f"CLS_{arg_value['!name']}")
+            out_constraints.append(f"registers.CLS_{arg_value['!name']}")
             out_names.append(name)
         elif is_a(arg_value, "Register"):
-            out_constraints.append(f"R_{arg_value['!name']}")
+            out_constraints.append(f"registers.R_{arg_value['!name']}")
             out_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
@@ -143,9 +145,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from target.instructions import InstructionKind
-from .encoding import *
-from .registers import *
+from isel.mioperation import MIOperationProperties, MIOperationName
+from isel.mlir import TERMINATOR
+from . import registers
+from . import encoding
 """
     )
 
@@ -161,11 +164,11 @@ from .registers import *
 
         data_entries = opinfo.data_entries
         if data_entries:
-            data_type = f"D_{name}"
+            data_type = f"{name}Properties"
             out.write(
                 f"""\
 @dataclass(slots=True)
-class {data_type}:
+class {data_type}(MIOperationProperties):
 """
             )
             for entry in data_entries:
@@ -179,14 +182,20 @@ class {data_type}:
 
         asmstring = instance["AsmString"]
 
-        out.write(f"I_{name} = InstructionKind(name={quote(name)},\n")
+        out.write(f"I_{name} = MIOperationName(\n")
+        out.write(f"    name={quote(name)},\n")
         out.write(f"    asmstring={quote(asmstring)},\n")
         out.write(f"    in_constraints={as_tuple(opinfo.in_constraints)},\n")
         out.write(f"    in_names={as_tuple(in_names)},\n")
         out.write(f"    out_constraints={as_tuple(opinfo.out_constraints)},\n")
         out.write(f"    out_names={as_tuple(out_names)},\n")
-        out.write(f"    data={data_type},\n")
+        out.write(f"    properties_type={data_type},\n")
         out.write(")\n")
+
+        # traits
+        if instance.get("isTerminator", False):
+            out.write(f"I_{name}.traits.add(TERMINATOR)\n")
+        out.write("\n")
 
 
 if __name__ == "__main__":

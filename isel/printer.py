@@ -4,12 +4,15 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Iterable, TextIO
 
-from .mimlir import MIFunction, MIOperation
+from .mimlir import MIFunction
+from .mioperation import FixedRegisterConstraint, RegisterClassConstraint
 from .mlir import (
     Block,
     BlockArgument,
+    Operand,
     Operation,
     OpResult,
+    Type,
     Value,
 )
 
@@ -38,45 +41,80 @@ def rpo(roots: Iterable[Operation]) -> list[Operation]:
 @dataclass(slots=True)
 class PrintContext:
     out: TextIO
-    anon_names: dict[int, str] = field(default_factory=dict)
-    inout_names: dict[BlockArgument, str] = field(default_factory=dict)
+    value_names: dict[int, str] = field(default_factory=dict)
 
     def write(self, string: str) -> None:
         self.out.write(string)
 
-    def block_in_name(self, block_in: BlockArgument) -> str:
-        name = block_in.name
-        if name is not None:
-            return name
-        inout_names = self.inout_names
-        name = inout_names.get(block_in)
+    def value_name(self, value: Value) -> str:
+        value_names = self.value_names
+        name = value_names.get(id(value))
         if name is None:
-            name = f"%io{len(inout_names)}"
-            inout_names[block_in] = name
+            prefix = "%io" if isinstance(value, BlockArgument) else "%v"
+            name = f"{prefix}{len(value_names)}"
+            value_names[id(value)] = name
         return name
 
-    def value_name(self, value: Value) -> str:
-        if isinstance(value, BlockArgument):
-            return self.block_in_name(value)
-        anon_names = self.anon_names
-        name = anon_names.get(id(value))
-        if name is None:
-            name = f"%v{len(anon_names)}"
-            anon_names[id(value)] = name
-        return name
+
+def print_value_name(out: PrintContext, value: Value) -> None:
+    out.write(out.value_name(value))
+
+
+def print_block_name(out: PrintContext, block: Block) -> None:
+    name = block.name
+    if name is None:
+        name = f"bb{id(block)}"
+    out.write(name)
+
+
+def maybe_print_constraint(out: PrintContext, type: Type) -> None:
+    if isinstance(type, FixedRegisterConstraint):
+        out.write(f":r{type.register.name}")
+    elif isinstance(type, RegisterClassConstraint):
+        out.write(f":c{type.register_class.name}")
+
+
+def print_block_operand(
+    out: PrintContext, operands: list[Operand], index: int
+) -> int:
+    block = operands[index].value
+    assert isinstance(block, Block)
+    index += 1
+    print_block_name(out, block)
+    arguments = block.arguments
+    if arguments:
+        out.write("(")
+        sep = ""
+        num_arguments = len(arguments)
+        for i in range(index, index + num_arguments):
+            out.write(sep)
+            sep = ", "
+            value = operands[i].value
+            assert isinstance(value, Value)
+            print_value_name(out, value)
+        out.write(")")
+        index += num_arguments
+    return index
 
 
 def print_operands(out: PrintContext, operation: Operation) -> None:
     sep = ""
-    for operand in operation.operands:
+    operands = operation.operands
+    index = 0
+    num_operands = len(operands)
+    while index < num_operands:
+        operand = operands[index]
         value = operand.value
         out.write(sep)
         if value is None:
             out.write("$None")
+            index += 1
         elif isinstance(value, Value):
-            out.write(out.value_name(value))
+            print_value_name(out, value)
+            index += 1
         else:
-            out.write("TODO$BLOCK")
+            assert isinstance(value, Block)
+            index = print_block_operand(out, operands, index)
         sep = ", "
 
 
@@ -84,7 +122,7 @@ def print_results(out: PrintContext, operation: Operation) -> None:
     sep = ""
     for result in operation.results:
         out.write(sep)
-        out.write(out.value_name(result))
+        print_value_name(out, result)
         sep = ", "
 
 
@@ -94,11 +132,8 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
         print_results(out, operation)
         out.write(" = ")
 
-    if isinstance(operation, MIOperation):
-        kind = operation.kind
-        out.write(kind.name)
-    else:
-        out.write(f"    MISSING PRINTER: {operation}\n")
+    name = operation.name
+    out.write(name.name)
 
     if operation.operands:
         out.write(" ")
@@ -107,7 +142,19 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
 
 
 def print_block(out: PrintContext, block: Block) -> None:
-    out.write(f"  {block.name} {{\n")
+    out.write("  ")
+    print_block_name(out, block)
+    arguments = block.arguments
+    if arguments:
+        out.write("(")
+        sep = ""
+        for argument in arguments:
+            out.write(sep)
+            sep = ", "
+            print_value_name(out, argument)
+            maybe_print_constraint(out, argument.type)
+        out.write(")")
+    out.write(" {\n")
 
     schedule = rpo(roots=block.operations)
 
@@ -123,15 +170,18 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     entry = function.entry()
     assert entry is not None
     queue: deque[Block] = deque((entry,))
-    seen: set[Block] = {entry}
+    seen: set[int] = {
+        id(entry),
+    }
 
     while queue:
         block = queue.popleft()
         print_block(out, block)
         for successor in block.successors():
-            if successor in seen:
+            successor_id = id(successor)
+            if successor_id in seen:
                 continue
             queue.append(successor)
-            seen.add(successor)
+            seen.add(successor_id)
 
     out.write("}\n")

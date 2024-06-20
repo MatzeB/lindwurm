@@ -2,13 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Iterable, Sequence
+from typing import Sequence
 
+from .basic_block import Instruction
 from .types import Type, typ_i1, typ_void
-from .values import User, Value
-
-if TYPE_CHECKING:
-    from .basic_block import BasicBlock
+from .values import Value
 
 
 class Predicate(Enum):
@@ -32,20 +30,6 @@ class Predicate(Enum):
     UNO = 17
     UEQ = 18
     UNE = 19
-
-
-@dataclass(slots=True)
-class Instruction(User):
-    parent: BasicBlock | None = None
-
-    def __init__(
-        self,
-        type: Type,
-        operands: Iterable[Value],
-        parent: BasicBlock | None = None,
-    ) -> None:
-        User.__init__(self, type=type, operands=operands)
-        self.parent = parent
 
 
 class Return(Instruction):
