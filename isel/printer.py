@@ -12,6 +12,7 @@ from .mlir import (
     Operand,
     Operation,
     OpResult,
+    StateType,
     Type,
     Value,
 )
@@ -72,6 +73,8 @@ def maybe_print_constraint(out: PrintContext, type: Type) -> None:
         out.write(f":r{type.register.name}")
     elif isinstance(type, RegisterClassConstraint):
         out.write(f":c{type.register_class.name}")
+    elif isinstance(type, StateType):
+        out.write(":state")
 
 
 def print_block_operand(

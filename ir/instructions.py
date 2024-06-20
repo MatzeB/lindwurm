@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Sequence
 
-from .basic_block import Instruction
+from .basic_block import BasicBlock, Instruction
 from .types import Type, typ_i1, typ_void
 from .values import Value
 
@@ -33,36 +33,85 @@ class Predicate(Enum):
 
 
 class Return(Instruction):
-    def __init__(self, value: Value | None) -> None:
+    def __init__(self, parent: BasicBlock | None, value: Value | None) -> None:
         if value is None:
             operands: list[Value] = []
         else:
             operands = [value]
-        Instruction.__init__(self, type=typ_void, operands=operands)
+        Instruction.__init__(
+            self, type=typ_void, operands=operands, parent=parent
+        )
 
     OP_VALUE = 0
 
 
 class Br(Instruction):
-    def __init__(self, operands: Sequence[Value]) -> None:
+    def __init__(
+        self, parent: BasicBlock | None, operands: Sequence[Value]
+    ) -> None:
         assert len(operands) >= 1
-        super().__init__(type=typ_void, operands=operands)
+        super().__init__(type=typ_void, operands=operands, parent=parent)
 
 
 class Phi(Instruction):
-    def __init__(self, type: Type, operands: Sequence[Value]) -> None:
+    def __init__(
+        self, parent: BasicBlock | None, type: Type, operands: Sequence[Value]
+    ) -> None:
         operands_len = len(operands)
         assert operands_len >= 2 and (operands_len % 2) == 0
-        Instruction.__init__(self, type=type, operands=operands)
+        Instruction.__init__(self, type=type, operands=operands, parent=parent)
 
 
 @dataclass(slots=True)
 class ComparisonOp(Instruction):
     pred: Predicate = field(init=False, default=Predicate.EQ)
 
-    def __init__(self, pred: Predicate, lhs: Value, rhs: Value) -> None:
-        Instruction.__init__(self, type=typ_i1, operands=(lhs, rhs))
+    def __init__(
+        self, parent: BasicBlock | None, pred: Predicate, lhs: Value, rhs: Value
+    ) -> None:
+        Instruction.__init__(
+            self, type=typ_i1, operands=(lhs, rhs), parent=parent
+        )
         self.pred = pred
+
+
+@dataclass(slots=True)
+class Load(Instruction):
+    align: int
+    datatype: Type
+
+    def __init__(
+        self, parent: BasicBlock | None, ptr: Value, align: int, datatype: Type
+    ) -> None:
+        Instruction.__init__(
+            self, type=datatype, operands=(ptr,), parent=parent
+        )
+
+
+@dataclass(slots=True)
+class Store(Instruction):
+    align: int
+
+    def __init__(
+        self, parent: BasicBlock | None, value: Value, ptr: Value, align: int
+    ) -> None:
+        Instruction.__init__(
+            self, type=typ_void, operands=(value, ptr), parent=parent
+        )
+
+
+@dataclass(slots=True)
+class Call(Instruction):
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        target: Value,
+        return_type: Type,
+        arguments: tuple[Value, ...],
+    ) -> None:
+        Instruction.__init__(
+            self, type=return_type, operands=(target, *arguments), parent=parent
+        )
 
 
 class ICmp(ComparisonOp):
@@ -76,11 +125,14 @@ class FCmp(ComparisonOp):
 class BinOp(Instruction):
     def __init__(
         self,
+        parent: BasicBlock | None,
         type: Type,
         lhs: Value,
         rhs: Value,
     ) -> None:
-        Instruction.__init__(self, type=type, operands=(lhs, rhs))
+        Instruction.__init__(
+            self, type=type, operands=(lhs, rhs), parent=parent
+        )
 
 
 class Add(BinOp):

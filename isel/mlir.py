@@ -29,6 +29,14 @@ class Type:
 
 
 @dataclass(slots=True)
+class StateType(Type):
+    pass
+
+
+type_state = StateType()
+
+
+@dataclass(slots=True)
 class OpOperand(IROperand["OpOperand", "Value"]):
     number: int
 
@@ -43,6 +51,13 @@ class OpOperand(IROperand["OpOperand", "Value"]):
 @dataclass(slots=True)
 class BlockOperand(IROperand["BlockOperand", "Block"]):
     number: int
+
+    def set(self, value: Block) -> None:
+        prev_value = self.value
+        if prev_value is not None:
+            raise Exception("TODO: unregister previous value")
+        self.value = value
+        value.uses.append(self)
 
 
 Operand: TypeAlias = OpOperand | BlockOperand

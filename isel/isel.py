@@ -4,8 +4,25 @@ from collections import deque
 from dataclasses import dataclass
 from typing import cast
 
-from ir.basic_block import BasicBlock as IRBasicBlock
+from ir.basic_block import (
+    BasicBlock as IRBasicBlock,
+)
+from ir.basic_block import (
+    Instruction as IRInstruction,
+)
 from ir.function import Function as IRFunction
+from ir.instructions import (
+    Call as IRCall,
+)
+from ir.instructions import (
+    Load as IRLoad,
+)
+from ir.instructions import (
+    Phi as IRPhi,
+)
+from ir.instructions import (
+    Store as IRStore,
+)
 from ir.values import Value as IRValue
 from target.registers import Register, RegisterClass
 
@@ -29,6 +46,7 @@ from .mlir import (
     Operation,
     OpOperand,
     Value,
+    type_state,
 )
 
 
@@ -46,6 +64,7 @@ class WorklistItem:
     operation: Operation
     operand_number: int
     ir_value: IRValue
+    state_dep: bool
 
 
 @dataclass(slots=True, frozen=True)
@@ -57,18 +76,19 @@ class CalleeSaved:
 @dataclass(slots=True)
 class ISelContext:
     function: MIFunction
-    ir_block_map: dict[IRBasicBlock, Block]
     worklist: deque[WorklistItem]
-    value_map: dict[int, Value]
+    value_map: dict[int, Value | Block]
     names: set[str]
-
     ctx: MachineContext
-    arguments: list[BlockArgument]
-    return_values: list[BlockArgument]
-    callee_saves: list[CalleeSaved]
 
     entry: Block
     exit: Block
+
+    entry_state: BlockArgument
+    exit_state: BlockArgument
+    arguments: list[BlockArgument]
+    return_values: list[BlockArgument]
+    callee_saves: list[CalleeSaved]
 
 
 def isel_begin_function(
@@ -88,7 +108,15 @@ def isel_begin_function(
     exit.name = "exit"
     function.blocks.append(exit)
 
-    ir_block_map = {entry_block: entry}
+    value_map: dict[int, Value | Block] = {
+        id(entry_block): entry,
+    }
+
+    entry_state = entry.add_argument(type_state)
+    entry_state.name = "state"
+
+    exit_state = exit.add_argument(type_state)
+    exit_state.name = "state"
 
     arguments: list[BlockArgument] = []
     for constraint in calling_convention.arguments:
@@ -114,28 +142,35 @@ def isel_begin_function(
 
     return ISelContext(
         function=function,
-        ir_block_map=ir_block_map,
         worklist=deque(),
-        value_map={},
+        value_map=value_map,
         names=names,
         ctx=ctx,
+        entry=entry,
+        exit=exit,
+        entry_state=entry_state,
+        exit_state=exit_state,
         arguments=arguments,
         return_values=return_values,
         callee_saves=callee_saves,
-        entry=entry,
-        exit=exit,
     )
+
+
+def isel_map_value(
+    ctx: ISelContext, ir_value: IRValue, value: Value | Block
+) -> None:
+    ir_value_id = id(ir_value)
+    ctx.value_map[ir_value_id] = value
 
 
 def isel_function_arguments(ctx: ISelContext, ir_function: IRFunction) -> None:
     ir_arguments = ir_function.arguments
     arguments = ctx.arguments
-    value_map = ctx.value_map
     assert len(ir_arguments) == len(arguments)
     for ir_argument in ir_arguments:
         index = ir_argument.number
-        value = arguments[index]
-        value_map[id(ir_argument)] = value
+        argument = arguments[index]
+        isel_map_value(ctx, ir_argument, argument)
 
 
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
@@ -150,16 +185,45 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
 
 
 def isel_block(ctx: ISelContext, ir_block: IRBasicBlock) -> Block:
-    ir_block_map = ctx.ir_block_map
-    block = ir_block_map.get(ir_block)
+    value_map = ctx.value_map
+    ir_block_id = id(ir_block)
+    block = value_map.get(ir_block_id)
     if block is None:
         block = Block(parent=ctx.function)
         block.name = isel_unique_name(ctx, prefix=ir_block.name or "")
-        ir_block_map[ir_block] = block
-
-        # for predecessor in ir_block.predecessors:
-        # isel_set_or_enqueue_block(
+        value_map[ir_block_id] = block
+    else:
+        assert isinstance(block, Block)
     return block
+
+
+def isel_enqueue_instruction(
+    ctx: ISelContext, operand: Operand, ir_instruction: IRInstruction
+) -> None:
+    # TODO do we need a map / cache this?
+    worklist = ctx.worklist
+    worklist.append(
+        WorklistItem(operand.owner, operand.number, ir_instruction, True)
+    )
+
+
+def ir_instruction_needs_state(ir_instruction: IRInstruction) -> bool:
+    return isinstance(ir_instruction, (IRLoad, IRStore, IRCall))
+
+
+def isel_get_state_pred(
+    ir_instructions: list[IRInstruction], index: int
+) -> IRInstruction | None:
+    index -= 1
+    while index >= 0:
+        ir_instruction = ir_instructions[index]
+        if isinstance(ir_instruction, IRPhi):
+            break
+
+        if ir_instruction_needs_state(ir_instruction):
+            return ir_instruction
+        index -= 1
+    return None
 
 
 def isel_set_or_enqueue(
@@ -170,21 +234,17 @@ def isel_set_or_enqueue(
     value = value_map.get(id(ir_value))
     if value is not None:
         if isinstance(operand, OpOperand):
+            assert isinstance(value, Value)
             operand.set(value)
         else:
-            raise Exception("TODO")
+            assert isinstance(operand, BlockOperand)
+            assert isinstance(value, Block)
+            operand.set(value)
     else:
         worklist = ctx.worklist
-        worklist.append(WorklistItem(operand.owner, operand.number, ir_value))
-
-
-def isel_set_or_enqueue_block(
-    ctx: ISelContext, operand: BlockOperand, ir_block: IRBasicBlock
-) -> None:
-    print(ctx)
-    print(operand)
-    print(ir_block)
-    raise Exception("TODO")
+        worklist.append(
+            WorklistItem(operand.owner, operand.number, ir_value, False)
+        )
 
 
 def isel_set(
@@ -214,10 +274,14 @@ def new_mi_operation(
         operations.insert(-1, operation)
 
     for constraint in name.out_constraints:
+        if constraint is None:
+            continue
         type = constraint_to_type(ctx, constraint)
         operation.add_result(type)
 
     for constraint in name.in_constraints:
+        if constraint is None:
+            continue
         type = constraint_to_type(ctx, constraint)
         add_mi_operand(operation, type)
 

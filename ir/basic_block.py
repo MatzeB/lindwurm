@@ -12,13 +12,13 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class Instruction(User):
-    parent: BasicBlock | None = None
+    parent: BasicBlock | None
 
     def __init__(
         self,
         type: Type,
         operands: Iterable[Value],
-        parent: BasicBlock | None = None,
+        parent: BasicBlock | None,
     ) -> None:
         User.__init__(self, type=type, operands=operands)
         self.parent = parent
@@ -68,9 +68,3 @@ class BasicBlock(Value):
 
     def terminator(self) -> Instruction:
         return self.instructions[-1]
-
-    def __hash__(self) -> int:
-        return hash(id(self))
-
-    def __eq__(self, other: object) -> bool:
-        return self is other

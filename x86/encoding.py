@@ -35,3 +35,10 @@ IMMEDIATES = {
     "i16imm": I16IMM,
     "i8imm": I8IMM,
 }
+
+BRANCH_TARGET_IMMEDIATES: set[str] = {
+    "brtarget",
+    "brtarget8",
+    "brtarget16",
+    "brtarget32",
+}

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import Any, Iterable, TypeAlias
 
-from x86.encoding import IMMEDIATES
+from x86.encoding import BRANCH_TARGET_IMMEDIATES, IMMEDIATES
 
 Instance: TypeAlias = dict[str, Any]
 RegisterInstance: TypeAlias = Instance
@@ -66,18 +66,20 @@ def process_operands(
         assert isinstance(arg, dict)
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
-        immediate = IMMEDIATES.get(arg_def)
-        if immediate is not None:
+        if is_a(arg_value, "RegisterClass"):
+            in_constraints.append(f"registers.CLS_{arg_value['!name']}")
+            in_names.append(name)
+        elif is_a(arg_value, "Register"):
+            in_constraints.append(f"registers.R_{arg_value['!name']}")
+            in_names.append(name)
+        elif (immediate := IMMEDIATES.get(arg_def)) is not None:
             data_entries.append(
                 DataEntry(
                     name=name, python_type=f"encoding.{immediate.__name__}"
                 )
             )
-        elif is_a(arg_value, "RegisterClass"):
-            in_constraints.append(f"registers.CLS_{arg_value['!name']}")
-            in_names.append(name)
-        elif is_a(arg_value, "Register"):
-            in_constraints.append(f"registers.R_{arg_value['!name']}")
+        elif arg_def in BRANCH_TARGET_IMMEDIATES:
+            in_constraints.append("None")
             in_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
@@ -128,6 +130,13 @@ def quote(string: str) -> str:
     return f'"{string}"'
 
 
+TRAITMAP: list[tuple[str, str]] = [
+    ("hasSideEffects", "HAS_SIDEEFFECTS"),
+    ("mayLoad", "MAY_LOAD"),
+    ("mayStore", "MAY_STORE"),
+]
+
+
 def _main() -> None:
     out = sys.stdout
 
@@ -147,6 +156,7 @@ from dataclasses import dataclass
 
 from isel.mioperation import MIOperationProperties, MIOperationName
 from isel.mlir import TERMINATOR
+from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
 from . import registers
 from . import encoding
 """
@@ -182,6 +192,11 @@ class {data_type}(MIOperationProperties):
 
         asmstring = instance["AsmString"]
 
+        traits = []
+        for instance_trait, mi_trait in TRAITMAP:
+            if instance.get(instance_trait, False):
+                traits.append(mi_trait)
+
         out.write(f"I_{name} = MIOperationName(\n")
         out.write(f"    name={quote(name)},\n")
         out.write(f"    asmstring={quote(asmstring)},\n")
@@ -190,11 +205,8 @@ class {data_type}(MIOperationProperties):
         out.write(f"    out_constraints={as_tuple(opinfo.out_constraints)},\n")
         out.write(f"    out_names={as_tuple(out_names)},\n")
         out.write(f"    properties_type={data_type},\n")
+        out.write(f"    traits={as_tuple(traits)},\n")
         out.write(")\n")
-
-        # traits
-        if instance.get("isTerminator", False):
-            out.write(f"I_{name}.traits.add(TERMINATOR)\n")
         out.write("\n")
 
 

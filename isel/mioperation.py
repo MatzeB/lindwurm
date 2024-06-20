@@ -11,6 +11,7 @@ from .mlir import (
     Operation,
     OperationName,
     OpOperand,
+    StateType,
     Trait,
     Type,
     Value,
@@ -31,7 +32,9 @@ class RegisterClassConstraint(Type):
 
 RegisterConstraint: TypeAlias = Register | RegisterClass
 
-ConstraintType: TypeAlias = FixedRegisterConstraint | RegisterClassConstraint
+ConstraintType: TypeAlias = (
+    FixedRegisterConstraint | RegisterClassConstraint | StateType
+)
 
 MI_OPERATION = Trait("mi_operation")
 
@@ -39,9 +42,9 @@ MI_OPERATION = Trait("mi_operation")
 @dataclass(slots=True)
 class MIOperationName(OperationName):
     asmstring: str
-    in_constraints: tuple[RegisterConstraint, ...]
+    in_constraints: tuple[RegisterConstraint | None, ...]
     in_names: tuple[str, ...]
-    out_constraints: tuple[RegisterConstraint, ...]
+    out_constraints: tuple[RegisterConstraint | None, ...]
     out_names: tuple[str, ...]
     properties_type: type | None
 
@@ -49,11 +52,12 @@ class MIOperationName(OperationName):
         self,
         name: str,
         asmstring: str,
-        in_constraints: tuple[RegisterConstraint, ...],
+        in_constraints: tuple[RegisterConstraint | None, ...],
         in_names: tuple[str, ...],
-        out_constraints: tuple[RegisterConstraint, ...],
+        out_constraints: tuple[RegisterConstraint | None, ...],
         out_names: tuple[str, ...],
         properties_type: type | None,
+        traits: tuple[Trait, ...],
     ) -> None:
         OperationName.__init__(self, name)
         self.asmstring = asmstring
@@ -63,6 +67,7 @@ class MIOperationName(OperationName):
         self.out_names = out_names
         self.properties_type = properties_type
         self.traits.add(MI_OPERATION)
+        self.traits.update(traits)
 
 
 @dataclass(slots=True)
@@ -87,7 +92,7 @@ def operand_constraints(
 
 def add_mi_operand(
     operation: MIOperation,
-    constraint: ConstraintType | None,
+    constraint: ConstraintType | StateType | None,
     value: Value | None = None,
 ) -> OpOperand:
     operands = operation.operands

@@ -386,7 +386,7 @@ class Parser:
             value: Value | None = self._parse_type_and_value()
         else:
             value = None
-        return Return(value=value)
+        return Return(parent=None, value=value)
 
     def _expect_predicate(self) -> Predicate:
         t = self._t
@@ -422,7 +422,9 @@ class Parser:
                     if not self._maybe_eat(comma):
                         break
 
-                instruction = Phi(type=value_type, operands=operands)
+                instruction = Phi(
+                    parent=None, type=value_type, operands=operands
+                )
                 value = instruction
             elif op_t is id_icmp or op_t is id_fcmp:
                 pred = self._expect_predicate()
@@ -431,14 +433,18 @@ class Parser:
                 self._expect(comma)
                 rhs = self._parse_value(value_type)
                 constructor = ICmp if op_t is id_icmp else FCmp
-                instruction = constructor(pred=pred, lhs=lhs, rhs=rhs)
+                instruction = constructor(
+                    parent=None, pred=pred, lhs=lhs, rhs=rhs
+                )
                 value = instruction
             elif (binop := BINOPS.get(op_t)) is not None:
                 value_type = self._parse_type()
                 lhs = self._parse_value(value_type)
                 self._expect(comma)
                 rhs = self._parse_value(value_type)
-                instruction = binop(type=value_type, lhs=lhs, rhs=rhs)
+                instruction = binop(
+                    parent=None, type=value_type, lhs=lhs, rhs=rhs
+                )
                 value = instruction
             else:
                 self._error(f"Unknown operand {op_t}")
@@ -459,13 +465,15 @@ class Parser:
             value = self._parse_type_and_value()
             value_type = value.type
             if value_type == typ_label:
-                return Br(operands=(value,))
+                return Br(parent=None, operands=(value,))
             if isinstance(value_type, IntegerType) and value_type.bits == 1:
                 self._expect(comma)
                 true_label = self._parse_type_and_value()
                 self._expect(comma)
                 false_label = self._parse_type_and_value()
-                return Br(operands=(value, true_label, false_label))
+                return Br(
+                    parent=None, operands=(value, true_label, false_label)
+                )
             self._error("br operand must be single lable or i1")
             return None
 
