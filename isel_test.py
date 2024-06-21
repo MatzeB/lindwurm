@@ -9,8 +9,9 @@ from x86.isel import build_x86_function
 
 
 def _main() -> None:
-    inp = sys.stdin
-    ir_functions = parse(inp)
+    assert len(sys.argv) > 1
+    with open(sys.argv[1], encoding="utf-8") as fp:
+        ir_functions = parse(fp)
 
     out = PrintContext(sys.stdout)
     for ir_function in ir_functions:

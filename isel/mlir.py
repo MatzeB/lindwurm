@@ -173,8 +173,16 @@ class Operation:
         operands.append(operand)
         return operand
 
+    def set_operand(self, index: int, value: Value) -> None:
+        operand = self.operands[index]
+        assert isinstance(operand, OpOperand)
+        operand.set(value)
+
     def add_result(self, type: Type) -> OpResult:
         results = self.results
         result = OpResult(type, self, len(results))
         results.append(result)
         return result
+
+    def has_trait(self, trait: Trait) -> bool:
+        return self.name.has_trait(trait)

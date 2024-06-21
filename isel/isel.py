@@ -61,7 +61,7 @@ def constraint_to_type(
 
 @dataclass(slots=True, frozen=True)
 class WorklistItem:
-    operation: Operation
+    operation: Operation | None
     operand_number: int
     ir_value: IRValue
     state_dep: bool
@@ -78,6 +78,7 @@ class ISelContext:
     function: MIFunction
     worklist: deque[WorklistItem]
     value_map: dict[int, Value | Block]
+    instructions_seen: set[int]
     names: set[str]
     ctx: MachineContext
 
@@ -144,6 +145,7 @@ def isel_begin_function(
         function=function,
         worklist=deque(),
         value_map=value_map,
+        instructions_seen=set(),
         names=names,
         ctx=ctx,
         entry=entry,
@@ -191,20 +193,29 @@ def isel_block(ctx: ISelContext, ir_block: IRBasicBlock) -> Block:
     if block is None:
         block = Block(parent=ctx.function)
         block.name = isel_unique_name(ctx, prefix=ir_block.name or "")
+        ctx.function.blocks.insert(-1, block)
         value_map[ir_block_id] = block
     else:
         assert isinstance(block, Block)
     return block
 
 
+def isel_parent(ctx: ISelContext, ir_instruction: IRInstruction) -> Block:
+    ir_block = ir_instruction.parent
+    assert ir_block is not None
+    return isel_block(ctx, ir_block)
+
+
 def isel_enqueue_instruction(
-    ctx: ISelContext, operand: Operand, ir_instruction: IRInstruction
+    ctx: ISelContext, operand: Operand | None, ir_instruction: IRInstruction
 ) -> None:
     # TODO do we need a map / cache this?
     worklist = ctx.worklist
-    worklist.append(
-        WorklistItem(operand.owner, operand.number, ir_instruction, True)
-    )
+    if operand is None:
+        item = WorklistItem(None, -1, ir_instruction, True)
+    else:
+        item = WorklistItem(operand.owner, operand.number, ir_instruction, True)
+    worklist.append(item)
 
 
 def ir_instruction_needs_state(ir_instruction: IRInstruction) -> bool:
@@ -259,7 +270,7 @@ def isel_set(
 
 
 def new_mi_operation(
-    ctx: MachineContext,
+    ctx: ISelContext,
     name: MIOperationName,
     block: Block,
     properties: MIOperationProperties | None = None,
@@ -273,16 +284,17 @@ def new_mi_operation(
     else:
         operations.insert(-1, operation)
 
+    machine_ctx = ctx.ctx
     for constraint in name.out_constraints:
         if constraint is None:
             continue
-        type = constraint_to_type(ctx, constraint)
+        type = constraint_to_type(machine_ctx, constraint)
         operation.add_result(type)
 
     for constraint in name.in_constraints:
         if constraint is None:
             continue
-        type = constraint_to_type(ctx, constraint)
+        type = constraint_to_type(machine_ctx, constraint)
         add_mi_operand(operation, type)
 
     return operation

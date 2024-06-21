@@ -558,6 +558,8 @@ class Parser:
                 functions.append(function)
             elif t is eos:
                 break
+        if self._errors:
+            return []
         return functions
 
 

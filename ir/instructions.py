@@ -61,6 +61,16 @@ class Phi(Instruction):
         assert operands_len >= 2 and (operands_len % 2) == 0
         Instruction.__init__(self, type=type, operands=operands, parent=parent)
 
+    def get_operand_for(self, bb: BasicBlock) -> Value:
+        operands = self.operands
+        index = 0
+        num_operands = len(operands)
+        while index < num_operands:
+            if operands[index + 1] == bb:
+                return operands[index]
+            index += 2
+        raise ValueError("no operand matches basic block")
+
 
 @dataclass(slots=True)
 class ComparisonOp(Instruction):

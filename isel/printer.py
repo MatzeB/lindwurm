@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from sys import stderr
 from typing import Iterable, TextIO
 
 from .mimlir import MIFunction
 from .mioperation import FixedRegisterConstraint, RegisterClassConstraint
 from .mlir import (
+    TERMINATOR,
     Block,
     BlockArgument,
     Operand,
@@ -18,23 +20,33 @@ from .mlir import (
 )
 
 
+def _rpo_step(result: list[Operation], seen: set[int], operation: Operation) -> None:
+    block = operation.block
+    for op_result in operation.results:
+        for use in op_result.uses:
+            owner = use.owner
+            owner_id = id(owner)
+            if owner_id in seen:
+                continue
+            if owner.block is not block:
+                continue
+            seen.add(owner_id)
+            _rpo_step(result, seen, owner)
+    result.append(operation)
+
+
 def rpo(roots: Iterable[Operation]) -> list[Operation]:
     result = []
-    worklist: list[Operation] = list(roots)
-    seen = {id(node) for node in worklist}
+    stack = []
+    seen: set[int] = set()
 
-    while worklist:
-        node = worklist.pop()
-        result.append(node)
-        for operand in node.operands:
-            if not isinstance(operand, OpResult):
-                continue
-            operation = operand.owner
-            node_id = id(operation)
-            if node_id in seen:
-                continue
-            seen.add(node_id)
-            worklist.append(operation)
+    for operation in roots:
+        operation_id = id(operation)
+        if operation_id in seen:
+            continue
+        seen.add(operation_id)
+        _rpo_step(result, seen, operation)
+
     result.reverse()
     return result
 
@@ -141,6 +153,7 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
     if operation.operands:
         out.write(" ")
         print_operands(out, operation)
+
     out.write("\n")
 
 
@@ -167,6 +180,20 @@ def print_block(out: PrintContext, block: Block) -> None:
     out.write("  }\n")
 
 
+def _fix_terminator(block: Block) -> None:
+    operations = block.operations
+    if operations and not operations[-1].has_trait(TERMINATOR):
+        return
+    stderr.write(f"Warning: No terminator and end of block {block.name}\n")
+    # Search for terminator at wrong position and swap
+    for index in range(len(operations)):
+        operation = operations[index]
+        if operation.has_trait(TERMINATOR):
+            operations[index] = operations[-1]
+            operations[-1] = operation
+            return
+
+
 def print_function(out: PrintContext, function: MIFunction) -> None:
     out.write("isel_function {\n")
 
@@ -179,6 +206,7 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
 
     while queue:
         block = queue.popleft()
+        _fix_terminator(block)
         print_block(out, block)
         for successor in block.successors():
             successor_id = id(successor)
@@ -186,5 +214,8 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
                 continue
             queue.append(successor)
             seen.add(successor_id)
+
+    for block in function:
+        print_block(out, block)
 
     out.write("}\n")

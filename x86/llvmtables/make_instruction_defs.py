@@ -38,10 +38,10 @@ def adjust(data: dict[str, Instance]) -> None:
 class OperandInfo:
     data_entries: list[DataEntry]
     in_constraints: list[str]
-    in_names: list[str]
+    in_names: list[str | None]
     out_constraints: list[str]
-    out_names: list[str]
-    unsupported: bool
+    out_names: list[str | None]
+    unsupported: list[str]
 
 
 def process_operands(
@@ -49,10 +49,22 @@ def process_operands(
 ) -> OperandInfo:
     data_entries: list[DataEntry] = []
     in_constraints: list[str] = []
-    in_names: list[str] = []
+    in_names: list[str | None] = []
     out_constraints: list[str] = []
-    out_names: list[str] = []
-    unsupported = False
+    out_names: list[str | None] = []
+    unsupported: list[str] = []
+    had_jump_targets = -1
+
+    uses = instance.get("Uses", ())
+    for use in uses:
+        use_def = use["def"]
+        use_value = data.get(use_def, {})
+        if is_a(use_value, "Register"):
+            in_constraints.append(f"registers.R_{use_value['!name']}")
+            in_names.append(None)
+        else:
+            UNKNOWN_OPS.add(use_def)
+            unsupported.append(f"unknown operand for def '{use_def}'")
 
     in_ops = instance["InOperandList"]
     assert isinstance(in_ops, dict)
@@ -60,7 +72,7 @@ def process_operands(
     assert in_ops["operator"]["def"] == "ins"
     for arg, name in in_ops["args"]:
         if name is None:
-            unsupported = True
+            unsupported.append(f"arg without name ({arg})")
             continue
         assert isinstance(name, str)
         assert isinstance(arg, dict)
@@ -79,11 +91,22 @@ def process_operands(
                 )
             )
         elif arg_def in BRANCH_TARGET_IMMEDIATES:
-            in_constraints.append("None")
+            # only support 1 branch target immediate right now...
+            if had_jump_targets != -1:
+                unsupported.append("no support for multiple branch targets")
+            had_jump_targets = len(in_constraints)
             in_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
-            unsupported = True
+            unsupported.append(f"Unknown operand kind '{arg_def}'")
+            break
+
+    # should be last arg and 1 more name for it
+    if had_jump_targets >= 0 and (
+        had_jump_targets != len(in_constraints)
+        or len(in_names) != len(in_constraints) + 1
+    ):
+        unsupported.append("unsupported jump target position")
 
     out_ops = instance["OutOperandList"]
     assert isinstance(out_ops, dict)
@@ -100,7 +123,18 @@ def process_operands(
             out_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
-            unsupported = True
+            unsupported.append(f"unknown operand kind '{arg_def}'")
+
+    defs = instance.get("Defs", ())
+    for arg in defs:
+        arg_def = arg["def"]
+        arg_value = data.get(arg_def, {})
+        if is_a(arg_value, "Register"):
+            out_constraints.append(f"registers.R_{arg_value['!name']}")
+            out_names.append(None)
+        else:
+            UNKNOWN_OPS.add(arg_def)
+            unsupported.append(f"unknown operand for def '{arg_def}'")
 
     return OperandInfo(
         data_entries=data_entries,
@@ -168,8 +202,11 @@ from . import encoding
 
         opinfo = process_operands(data, instance)
 
-        if opinfo.unsupported:
-            out.write(f"I_{name} = None   # not supported yet\n")
+        unsupported = opinfo.unsupported
+        if unsupported:
+            out.write(
+                f"I_{name} = None   # unsupported: {'; '.join(unsupported)}\n"
+            )
             continue
 
         data_entries = opinfo.data_entries
@@ -187,8 +224,12 @@ class {data_type}(MIOperationProperties):
         else:
             data_type = "None"
 
-        in_names = [quote(x) for x in opinfo.in_names]
-        out_names = [quote(x) for x in opinfo.out_names]
+        in_names = [
+            quote(x) if x is not None else "None" for x in opinfo.in_names
+        ]
+        out_names = [
+            quote(x) if x is not None else "None" for x in opinfo.out_names
+        ]
 
         asmstring = instance["AsmString"]
 

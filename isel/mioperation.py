@@ -43,9 +43,9 @@ MI_OPERATION = Trait("mi_operation")
 class MIOperationName(OperationName):
     asmstring: str
     in_constraints: tuple[RegisterConstraint | None, ...]
-    in_names: tuple[str, ...]
+    in_names: tuple[str | None, ...]
     out_constraints: tuple[RegisterConstraint | None, ...]
-    out_names: tuple[str, ...]
+    out_names: tuple[str | None, ...]
     properties_type: type | None
 
     def __init__(
@@ -53,9 +53,9 @@ class MIOperationName(OperationName):
         name: str,
         asmstring: str,
         in_constraints: tuple[RegisterConstraint | None, ...],
-        in_names: tuple[str, ...],
+        in_names: tuple[str | None, ...],
         out_constraints: tuple[RegisterConstraint | None, ...],
-        out_names: tuple[str, ...],
+        out_names: tuple[str | None, ...],
         properties_type: type | None,
         traits: tuple[Trait, ...],
     ) -> None:
@@ -92,15 +92,14 @@ def operand_constraints(
 
 def add_mi_operand(
     operation: MIOperation,
-    constraint: ConstraintType | StateType | None,
+    constraint: ConstraintType,
     value: Value | None = None,
 ) -> OpOperand:
     operands = operation.operands
     constraints = operand_constraints(operation)
     assert len(operands) == len(constraints)
-    operand = operation.add_operand(value)
     constraints.append(constraint)
-    return operand
+    return operation.add_operand(value)
 
 
 def add_mi_block_operand(operation: MIOperation, block: Block) -> BlockOperand:
