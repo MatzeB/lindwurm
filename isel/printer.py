@@ -1,26 +1,25 @@
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from sys import stderr
 from typing import Iterable, TextIO
 
-from .mimlir import MIFunction
+from .mimlir import MIFunction, get_value_name
 from .mioperation import FixedRegisterConstraint, RegisterClassConstraint
 from .mlir import (
     TERMINATOR,
     Block,
-    BlockArgument,
     Operand,
     Operation,
-    OpResult,
     StateType,
     Type,
     Value,
 )
 
 
-def _rpo_step(result: list[Operation], seen: set[int], operation: Operation) -> None:
+def _rpo_step(
+    result: list[Operation], seen: set[int], operation: Operation
+) -> None:
     block = operation.block
     for op_result in operation.results:
         for use in op_result.uses:
@@ -35,9 +34,8 @@ def _rpo_step(result: list[Operation], seen: set[int], operation: Operation) -> 
     result.append(operation)
 
 
-def rpo(roots: Iterable[Operation]) -> list[Operation]:
-    result = []
-    stack = []
+def _rpo(roots: Iterable[Operation]) -> list[Operation]:
+    result: list[Operation] = []
     seen: set[int] = set()
 
     for operation in roots:
@@ -54,23 +52,13 @@ def rpo(roots: Iterable[Operation]) -> list[Operation]:
 @dataclass(slots=True)
 class PrintContext:
     out: TextIO
-    value_names: dict[int, str] = field(default_factory=dict)
 
     def write(self, string: str) -> None:
         self.out.write(string)
 
-    def value_name(self, value: Value) -> str:
-        value_names = self.value_names
-        name = value_names.get(id(value))
-        if name is None:
-            prefix = "%io" if isinstance(value, BlockArgument) else "%v"
-            name = f"{prefix}{len(value_names)}"
-            value_names[id(value)] = name
-        return name
-
 
 def print_value_name(out: PrintContext, value: Value) -> None:
-    out.write(out.value_name(value))
+    out.write(get_value_name(value))
 
 
 def print_block_name(out: PrintContext, block: Block) -> None:
@@ -172,7 +160,7 @@ def print_block(out: PrintContext, block: Block) -> None:
         out.write(")")
     out.write(" {\n")
 
-    schedule = rpo(roots=block.operations)
+    schedule = _rpo(roots=block.operations)
 
     for operation in schedule:
         print_operation(out, operation)
@@ -182,7 +170,7 @@ def print_block(out: PrintContext, block: Block) -> None:
 
 def _fix_terminator(block: Block) -> None:
     operations = block.operations
-    if operations and not operations[-1].has_trait(TERMINATOR):
+    if not operations or operations[-1].has_trait(TERMINATOR):
         return
     stderr.write(f"Warning: No terminator and end of block {block.name}\n")
     # Search for terminator at wrong position and swap
@@ -196,24 +184,6 @@ def _fix_terminator(block: Block) -> None:
 
 def print_function(out: PrintContext, function: MIFunction) -> None:
     out.write("isel_function {\n")
-
-    entry = function.entry()
-    assert entry is not None
-    queue: deque[Block] = deque((entry,))
-    seen: set[int] = {
-        id(entry),
-    }
-
-    while queue:
-        block = queue.popleft()
-        _fix_terminator(block)
-        print_block(out, block)
-        for successor in block.successors():
-            successor_id = id(successor)
-            if successor_id in seen:
-                continue
-            queue.append(successor)
-            seen.add(successor_id)
 
     for block in function:
         print_block(out, block)

@@ -24,6 +24,35 @@ class I8IMM:
     value: int
 
 
+@dataclass(slots=True)
+class AddressMode:
+    # TODO: segment register?
+    offset: int = 0
+    base: int = -1  # operand index or -1
+    index: int = -1  # operand index or -1
+    scale: int = 1
+
+
+class I8Mem(AddressMode):
+    size = 32
+
+
+class I16Mem(AddressMode):
+    size = 32
+
+
+class I32Mem(AddressMode):
+    size = 32
+
+
+class I64Mem(AddressMode):
+    size = 32
+
+
+class AnyMem(AddressMode):
+    size = -1
+
+
 class CCODE(Enum):
     NEGATED = 0x1
 
@@ -47,7 +76,7 @@ class CCODE(Enum):
     GREATER = NEGATED | LESS_EQUAL
 
 
-IMMEDIATES = {
+IMMEDIATES: dict[str, type] = {
     "ccode": CCODE,
     "i64imm": I64IMM,
     "i32imm": I32IMM,
@@ -60,4 +89,12 @@ BRANCH_TARGET_IMMEDIATES: set[str] = {
     "brtarget8",
     "brtarget16",
     "brtarget32",
+}
+
+ADDRESS_MODES: dict[str, type[AddressMode]] = {
+    "i8mem": I8Mem,
+    "i16mem": I16Mem,
+    "i32mem": I32Mem,
+    "i64mem": I64Mem,
+    "anymem": AnyMem,
 }

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import Any, Iterable, TypeAlias
 
-from x86.encoding import BRANCH_TARGET_IMMEDIATES, IMMEDIATES
+from x86.encoding import ADDRESS_MODES, BRANCH_TARGET_IMMEDIATES, IMMEDIATES
 
 Instance: TypeAlias = dict[str, Any]
 RegisterInstance: TypeAlias = Instance
@@ -38,9 +38,7 @@ def adjust(data: dict[str, Instance]) -> None:
 class OperandInfo:
     data_entries: list[DataEntry]
     in_constraints: list[str]
-    in_names: list[str | None]
     out_constraints: list[str]
-    out_names: list[str | None]
     unsupported: list[str]
 
 
@@ -49,9 +47,7 @@ def process_operands(
 ) -> OperandInfo:
     data_entries: list[DataEntry] = []
     in_constraints: list[str] = []
-    in_names: list[str | None] = []
     out_constraints: list[str] = []
-    out_names: list[str | None] = []
     unsupported: list[str] = []
     had_jump_targets = -1
 
@@ -61,7 +57,6 @@ def process_operands(
         use_value = data.get(use_def, {})
         if is_a(use_value, "Register"):
             in_constraints.append(f"registers.R_{use_value['!name']}")
-            in_names.append(None)
         else:
             UNKNOWN_OPS.add(use_def)
             unsupported.append(f"unknown operand for def '{use_def}'")
@@ -80,47 +75,43 @@ def process_operands(
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
             in_constraints.append(f"registers.CLS_{arg_value['!name']}")
-            in_names.append(name)
         elif is_a(arg_value, "Register"):
             in_constraints.append(f"registers.R_{arg_value['!name']}")
-            in_names.append(name)
         elif (immediate := IMMEDIATES.get(arg_def)) is not None:
             data_entries.append(
                 DataEntry(
                     name=name, python_type=f"encoding.{immediate.__name__}"
                 )
             )
+        elif (am := ADDRESS_MODES.get(arg_def)) is not None:
+            data_entries.append(
+                DataEntry(name=name, python_type=f"encoding.{am.__name__}")
+            )
         elif arg_def in BRANCH_TARGET_IMMEDIATES:
             # only support 1 branch target immediate right now...
             if had_jump_targets != -1:
                 unsupported.append("no support for multiple branch targets")
             had_jump_targets = len(in_constraints)
-            in_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"Unknown operand kind '{arg_def}'")
             break
 
     # should be last arg and 1 more name for it
-    if had_jump_targets >= 0 and (
-        had_jump_targets != len(in_constraints)
-        or len(in_names) != len(in_constraints) + 1
-    ):
+    if had_jump_targets >= 0 and (had_jump_targets != len(in_constraints)):
         unsupported.append("unsupported jump target position")
 
     out_ops = instance["OutOperandList"]
     assert isinstance(out_ops, dict)
     assert out_ops["kind"] == "dag"
     assert out_ops["operator"]["def"] == "outs"
-    for arg, name in out_ops["args"]:
+    for arg, _name in out_ops["args"]:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
             out_constraints.append(f"registers.CLS_{arg_value['!name']}")
-            out_names.append(name)
         elif is_a(arg_value, "Register"):
             out_constraints.append(f"registers.R_{arg_value['!name']}")
-            out_names.append(name)
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"unknown operand kind '{arg_def}'")
@@ -131,7 +122,6 @@ def process_operands(
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "Register"):
             out_constraints.append(f"registers.R_{arg_value['!name']}")
-            out_names.append(None)
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"unknown operand for def '{arg_def}'")
@@ -139,9 +129,7 @@ def process_operands(
     return OperandInfo(
         data_entries=data_entries,
         in_constraints=in_constraints,
-        in_names=in_names,
         out_constraints=out_constraints,
-        out_names=out_names,
         unsupported=unsupported,
     )
 
@@ -224,13 +212,6 @@ class {data_type}(MIOperationProperties):
         else:
             data_type = "None"
 
-        in_names = [
-            quote(x) if x is not None else "None" for x in opinfo.in_names
-        ]
-        out_names = [
-            quote(x) if x is not None else "None" for x in opinfo.out_names
-        ]
-
         asmstring = instance["AsmString"]
 
         traits = []
@@ -242,9 +223,7 @@ class {data_type}(MIOperationProperties):
         out.write(f"    name={quote(name)},\n")
         out.write(f"    asmstring={quote(asmstring)},\n")
         out.write(f"    in_constraints={as_tuple(opinfo.in_constraints)},\n")
-        out.write(f"    in_names={as_tuple(in_names)},\n")
         out.write(f"    out_constraints={as_tuple(opinfo.out_constraints)},\n")
-        out.write(f"    out_names={as_tuple(out_names)},\n")
         out.write(f"    properties_type={data_type},\n")
         out.write(f"    traits={as_tuple(traits)},\n")
         out.write(")\n")

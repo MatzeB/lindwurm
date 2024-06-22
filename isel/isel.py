@@ -34,6 +34,7 @@ from .mioperation import (
     MIOperation,
     MIOperationName,
     MIOperationProperties,
+    RegisterClassConstraint,
     RegisterConstraint,
     add_mi_operand,
 )
@@ -56,7 +57,7 @@ def constraint_to_type(
     if isinstance(constraint, Register):
         return ctx.fixed_register_constraint(constraint)
     assert isinstance(constraint, RegisterClass)
-    return ctx.register_class_constraint(constraint)
+    return RegisterClassConstraint(constraint)
 
 
 @dataclass(slots=True, frozen=True)

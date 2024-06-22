@@ -67,6 +67,12 @@ Operand: TypeAlias = OpOperand | BlockOperand
 class Value(IRObjectWithUseList[OpOperand]):
     type: Type
 
+    def __hash__(self) -> int:
+        return hash(id(self))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
 
 @dataclass(slots=True)
 class BlockArgument(Value):
@@ -74,11 +80,23 @@ class BlockArgument(Value):
     index: int
     name: str | None = None
 
+    def __hash__(self) -> int:
+        return hash(id(self))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
 
 @dataclass(slots=True)
 class OpResult(Value):
     owner: Operation
     result_number: int
+
+    def __hash__(self) -> int:
+        return hash(id(self))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
 
 
 @dataclass(slots=True)
@@ -164,6 +182,7 @@ class Operation:
     def add_block_operand(self, block: Block) -> BlockOperand:
         operands = self.operands
         operand = BlockOperand(self, block, len(operands))
+        block.uses.append(operand)
         operands.append(operand)
         return operand
 

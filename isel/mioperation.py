@@ -28,6 +28,7 @@ class FixedRegisterConstraint(Type):
 @dataclass(slots=True)
 class RegisterClassConstraint(Type):
     register_class: RegisterClass
+    assigned: Register | None = None
 
 
 RegisterConstraint: TypeAlias = Register | RegisterClass
@@ -39,13 +40,10 @@ ConstraintType: TypeAlias = (
 MI_OPERATION = Trait("mi_operation")
 
 
-@dataclass(slots=True)
 class MIOperationName(OperationName):
     asmstring: str
     in_constraints: tuple[RegisterConstraint | None, ...]
-    in_names: tuple[str | None, ...]
     out_constraints: tuple[RegisterConstraint | None, ...]
-    out_names: tuple[str | None, ...]
     properties_type: type | None
 
     def __init__(
@@ -53,18 +51,14 @@ class MIOperationName(OperationName):
         name: str,
         asmstring: str,
         in_constraints: tuple[RegisterConstraint | None, ...],
-        in_names: tuple[str | None, ...],
         out_constraints: tuple[RegisterConstraint | None, ...],
-        out_names: tuple[str | None, ...],
         properties_type: type | None,
         traits: tuple[Trait, ...],
     ) -> None:
         OperationName.__init__(self, name)
         self.asmstring = asmstring
         self.in_constraints = in_constraints
-        self.in_names = in_names
         self.out_constraints = out_constraints
-        self.out_names = out_names
         self.properties_type = properties_type
         self.traits.add(MI_OPERATION)
         self.traits.update(traits)
