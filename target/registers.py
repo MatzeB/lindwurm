@@ -21,6 +21,11 @@ class RegisterClass:
     members: tuple[Register, ...]
 
 
+@dataclass(slots=True, frozen=True)
+class SubRegIndex:
+    name: str
+
+
 register_classes: dict[str, RegisterClass] = {}
 registers: dict[str, Register] = {}
 

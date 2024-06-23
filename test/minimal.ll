@@ -1,3 +1,3 @@
-define i32 @foobar() {
-  ret i32 0
+define i64 @foobar() {
+  ret i64 0
 }

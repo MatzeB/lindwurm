@@ -300,7 +300,7 @@ def _set_or_enqueue_state_pred(
     _schedule_predecessors(ctx, ir_block)
 
 
-def build_x86_function(ir_function: IRFunction) -> MIFunction:
+def x86_select_instructions(ir_function: IRFunction) -> MIFunction:
     machine_ctx = MachineContext()
     function_type = cast(IRFunctionType, ir_function.type)
     calling_convention = decide_calling_conv(machine_ctx, function_type)

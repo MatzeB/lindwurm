@@ -17,7 +17,7 @@ class BlockLiveness:
     live_out: ValueSet
 
 
-LivenessInfo: TypeAlias = dict[int, BlockLiveness]
+LivenessInfo: TypeAlias = dict[Block, BlockLiveness]
 
 
 def liveness_step_backward(
@@ -45,12 +45,10 @@ def simulate_block(block: Block, live_at_end: ValueSet) -> ValueSet:
     return live_values
 
 
-def _rpo_step(result: list[Block], seen: set[int], block: Block) -> None:
-    block_id = id(block)
-    seen.add(block_id)
+def _rpo_step(result: list[Block], seen: set[Block], block: Block) -> None:
+    seen.add(block)
     for predecessor in block.predecessors():
-        predecessor_id = id(predecessor)
-        if predecessor_id in seen:
+        if predecessor in seen:
             continue
         _rpo_step(result, seen, predecessor)
     result.append(block)
@@ -58,7 +56,7 @@ def _rpo_step(result: list[Block], seen: set[int], block: Block) -> None:
 
 def reverse_cfg_rpo(function: MIFunction) -> list[Block]:
     result: list[Block] = []
-    seen: set[int] = set()
+    seen: set[Block] = set()
 
     exit = function.exit()
     assert isinstance(exit, Block)
@@ -69,27 +67,25 @@ def reverse_cfg_rpo(function: MIFunction) -> list[Block]:
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     result = set()
     for successor in block.successors():
-        successor_id = id(successor)
-        info = liveness.get(successor_id)
+        info = liveness.get(successor)
         if info is None:
             continue
         result.update(info.live_in)
     return result
 
 
-def compute(function: MIFunction) -> LivenessInfo:
+def compute_liveness(function: MIFunction) -> LivenessInfo:
     liveness: LivenessInfo = {}
     worklist: deque[Block] = deque()
-    in_worklist: set[int] = set()
+    in_worklist: set[Block] = set()
 
     exit = function.exit()
     worklist.append(exit)
-    in_worklist.add(id(exit))
+    in_worklist.add(exit)
 
     while worklist:
         block = worklist.popleft()
-        block_id = id(block)
-        block_info = liveness.get(block_id)
+        block_info = liveness.get(block)
 
         live_out = _merge_succ_liveness(liveness, block)
         if block_info is not None:
@@ -100,23 +96,22 @@ def compute(function: MIFunction) -> LivenessInfo:
         live_in = simulate_block(block, live_out)
         if block_info is None:
             block_info = BlockLiveness(live_in, live_out)
-            liveness[block_id] = block_info
+            liveness[block] = block_info
         elif block_info.live_in == live_in:
             continue
         else:
             block_info.live_in = live_in
 
         for predecessor in block.predecessors():
-            predecessor_id = id(predecessor)
-            if predecessor_id in in_worklist:
+            if predecessor in in_worklist:
                 continue
-            in_worklist.add(predecessor_id)
+            in_worklist.add(predecessor)
             worklist.append(predecessor)
 
     print("Liveness: ")
     for block in function.blocks:
         print(f"- {block.name}")
-        block_info = liveness[id(block)]
+        block_info = liveness[block]
         live_in = block_info.live_in
         print(f"  - livein: {' '.join(get_value_name(v) for v in live_in)}")
         print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")

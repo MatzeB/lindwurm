@@ -47,6 +47,9 @@ class OpOperand(IROperand["OpOperand", "Value"]):
         self.value = value
         value.uses.append(self)
 
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
 
 @dataclass(slots=True)
 class BlockOperand(IROperand["BlockOperand", "Block"]):
@@ -59,6 +62,9 @@ class BlockOperand(IROperand["BlockOperand", "Block"]):
         self.value = value
         value.uses.append(self)
 
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
 
 Operand: TypeAlias = OpOperand | BlockOperand
 
@@ -67,11 +73,8 @@ Operand: TypeAlias = OpOperand | BlockOperand
 class Value(IRObjectWithUseList[OpOperand]):
     type: Type
 
-    def __hash__(self) -> int:
-        return hash(id(self))
-
-    def __eq__(self, other: object) -> bool:
-        return self is other
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 @dataclass(slots=True)
@@ -80,11 +83,8 @@ class BlockArgument(Value):
     index: int
     name: str | None = None
 
-    def __hash__(self) -> int:
-        return hash(id(self))
-
-    def __eq__(self, other: object) -> bool:
-        return self is other
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 @dataclass(slots=True)
@@ -92,11 +92,8 @@ class OpResult(Value):
     owner: Operation
     result_number: int
 
-    def __hash__(self) -> int:
-        return hash(id(self))
-
-    def __eq__(self, other: object) -> bool:
-        return self is other
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 @dataclass(slots=True)
@@ -106,6 +103,9 @@ class Block(IRObjectWithUseList[BlockOperand]):
     parent: Region | None = None
 
     name: str | None = field(init=False, default=None)
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
     def __iter__(self) -> Iterator[Operation]:
         return iter(self.operations)

@@ -28,7 +28,7 @@ class FixedRegisterConstraint(Type):
 @dataclass(slots=True)
 class RegisterClassConstraint(Type):
     register_class: RegisterClass
-    assigned: Register | None = None
+    register: Register | None = None
 
 
 RegisterConstraint: TypeAlias = Register | RegisterClass

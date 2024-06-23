@@ -5,8 +5,8 @@ import sys
 
 from isel.printer import PrintContext, print_function
 from llparse.parser import parse
-from regalloc.liveness import compute
-from x86.isel import build_x86_function
+from x86.isel import x86_select_instructions
+from x86.regalloc import x86_allocate_registers
 
 
 def _main() -> None:
@@ -16,10 +16,10 @@ def _main() -> None:
 
     out = PrintContext(sys.stdout)
     for ir_function in ir_functions:
-        function = build_x86_function(ir_function)
+        function = x86_select_instructions(ir_function)
         print_function(out, function)
 
-        compute(function)
+        x86_allocate_registers(function)
 
 
 if __name__ == "__main__":

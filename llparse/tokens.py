@@ -8,14 +8,6 @@ from typing import Any
 class Token:
     value: Any = None
 
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Token):
-            return NotImplemented
-        return self.__class__ is other.__class__ and self.value == other.value
-
-    def __hash__(self) -> int:
-        return hash(self.__class__) ^ hash(self.value)
-
 
 class SimpleToken(Token):
     def __init__(self, name: str) -> None:
