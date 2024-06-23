@@ -105,7 +105,7 @@ def _main() -> None:
         """\
 from __future__ import annotations
 
-from target.registers import make_register, make_register_class
+from target.registers import Register, RegisterClass
 
 """
     )
@@ -122,7 +122,7 @@ from target.registers import make_register, make_register_class
 
     for name, value in registers:
         asmname = value["AsmName"]
-        out.write(f'R_{name} = make_register("{name}", "{asmname}")\n')
+        out.write(f'R_{name} = Register("{name}", "{asmname}")\n')
 
     out.write("\n")
     for name, value in regclasses:
@@ -148,7 +148,7 @@ from target.registers import make_register, make_register_class
             stderr.write(f"Unknown size for register class {name}\n")
             size_bits = 0
 
-        out.write(f'CLS_{name} = make_register_class("{name}",\n')
+        out.write(f'CLS_{name} = RegisterClass("{name}",\n')
         out.write(f"    size_bits = {size_bits},\n")
         out.write(f"    alignment = {value['Alignment']},\n")
         out.write(f"    allocatable = {bool(value['isAllocatable'])},\n")
