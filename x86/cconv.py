@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from ir.types import FunctionType, IntegerType, PointerType, typ_void
 from isel.cconv import CalleeSavedConstraints, CallingConvention
-from isel.machine_context import MachineContext
 from isel.mioperation import FixedRegisterConstraint
 from target.registers import Register
 
@@ -17,9 +16,7 @@ from .registers import (
 )
 
 
-def decide_calling_conv(
-    ctx: MachineContext, ir_function_type: FunctionType
-) -> CallingConvention:
+def decide_calling_conv(ir_function_type: FunctionType) -> CallingConvention:
     callee_saved_registers: tuple[Register, ...] = ()
     # callee_saved_registers = (
     #    R_RBX,
@@ -32,7 +29,7 @@ def decide_calling_conv(
     # )
     callee_saves: list[CalleeSavedConstraints] = []
     for register in callee_saved_registers:
-        constraint = ctx.fixed_register_constraint(register)
+        constraint = FixedRegisterConstraint(register)
         callee_saves.append(
             CalleeSavedConstraints(entry=constraint, exit=constraint)
         )
@@ -53,7 +50,7 @@ def decide_calling_conv(
             register = unused_int_arg_regs.pop()
         else:
             raise Exception("TODO")
-        constraint = ctx.fixed_register_constraint(register)
+        constraint = FixedRegisterConstraint(register)
         arguments.append(constraint)
 
     ir_return_type = ir_function_type.return_type
@@ -72,7 +69,7 @@ def decide_calling_conv(
         raise Exception("TODO: unhandle return type")
 
     if return_register is not None:
-        constraint = ctx.fixed_register_constraint(return_register)
+        constraint = FixedRegisterConstraint(return_register)
         return_values.append(constraint)
 
     return CallingConvention(

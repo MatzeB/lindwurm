@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TypeAlias
 
-from target.registers import Register, RegisterClass
+from target.registers import Register, RegisterClass, SubRegIndex
 
 from .mlir import (
     Block,
@@ -23,11 +23,13 @@ MIOperation: TypeAlias = Operation
 @dataclass(slots=True)
 class FixedRegisterConstraint(Type):
     register: Register
+    subregister_index: SubRegIndex | None = None
 
 
 @dataclass(slots=True)
 class RegisterClassConstraint(Type):
     register_class: RegisterClass
+    subregister_index: SubRegIndex | None = None
     register: Register | None = None
 
 

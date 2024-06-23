@@ -147,7 +147,7 @@ def as_tuple(strings: Iterable[str]) -> str:
     return result
 
 
-def quote(string: str) -> str:
+def as_str(string: str) -> str:
     # TODO
     return f'"{string}"'
 
@@ -220,8 +220,8 @@ class {data_type}(MIOperationProperties):
                 traits.append(mi_trait)
 
         out.write(f"I_{name} = MIOperationName(\n")
-        out.write(f"    name={quote(name)},\n")
-        out.write(f"    asmstring={quote(asmstring)},\n")
+        out.write(f"    name={as_str(name)},\n")
+        out.write(f"    asmstring={as_str(asmstring)},\n")
         out.write(f"    in_constraints={as_tuple(opinfo.in_constraints)},\n")
         out.write(f"    out_constraints={as_tuple(opinfo.out_constraints)},\n")
         out.write(f"    properties_type={data_type},\n")

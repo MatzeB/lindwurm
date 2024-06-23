@@ -27,10 +27,10 @@ from ir.values import Value as IRValue
 from target.registers import Register, RegisterClass
 
 from .cconv import CallingConvention
-from .machine_context import MachineContext
 from .mimlir import MIFunction
 from .mioperation import (
     ConstraintType,
+    FixedRegisterConstraint,
     MIOperation,
     MIOperationName,
     MIOperationProperties,
@@ -51,11 +51,9 @@ from .mlir import (
 )
 
 
-def constraint_to_type(
-    ctx: MachineContext, constraint: RegisterConstraint
-) -> ConstraintType:
+def constraint_to_type(constraint: RegisterConstraint) -> ConstraintType:
     if isinstance(constraint, Register):
-        return ctx.fixed_register_constraint(constraint)
+        return FixedRegisterConstraint(constraint)
     assert isinstance(constraint, RegisterClass)
     return RegisterClassConstraint(constraint)
 
@@ -81,7 +79,6 @@ class ISelContext:
     value_map: dict[int, Value | Block]
     instructions_seen: set[int]
     names: set[str]
-    ctx: MachineContext
 
     entry: Block
     exit: Block
@@ -94,7 +91,6 @@ class ISelContext:
 
 
 def isel_begin_function(
-    ctx: MachineContext,
     calling_convention: CallingConvention,
     entry_block: IRBasicBlock,
 ) -> ISelContext:
@@ -148,7 +144,6 @@ def isel_begin_function(
         value_map=value_map,
         instructions_seen=set(),
         names=names,
-        ctx=ctx,
         entry=entry,
         exit=exit,
         entry_state=entry_state,
@@ -271,7 +266,6 @@ def isel_set(
 
 
 def new_mi_operation(
-    ctx: ISelContext,
     name: MIOperationName,
     block: Block,
     properties: MIOperationProperties | None = None,
@@ -285,17 +279,16 @@ def new_mi_operation(
     else:
         operations.insert(-1, operation)
 
-    machine_ctx = ctx.ctx
     for constraint in name.out_constraints:
         if constraint is None:
             continue
-        type = constraint_to_type(machine_ctx, constraint)
+        type = constraint_to_type(constraint)
         operation.add_result(type)
 
     for constraint in name.in_constraints:
         if constraint is None:
             continue
-        type = constraint_to_type(machine_ctx, constraint)
+        type = constraint_to_type(constraint)
         add_mi_operand(operation, type)
 
     return operation

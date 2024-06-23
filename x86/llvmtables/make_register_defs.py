@@ -4,14 +4,15 @@ from __future__ import annotations
 import json
 import sys
 from sys import stderr
-from typing import Any, cast
+from typing import Any, Sequence, TypeAlias, cast
 
-EvalResult = tuple[str, ...]
-ExpressionT = dict[str, Any]
-ArgsT = list[list[dict[str, Any]]]
+ArgsT: TypeAlias = list[list[dict[str, Any]]]
+EvalResult: TypeAlias = tuple[str, ...]
+ExpressionT: TypeAlias = dict[str, Any]
+Instance: TypeAlias = dict[str, Any]
 
 
-data: dict[str, Any] = {}
+data: dict[str, Instance] = {}
 
 
 def eval_add(args: ArgsT) -> EvalResult:
@@ -56,15 +57,15 @@ def eval_def(name: str) -> EvalResult:
     if cached_result is not None:
         return cached_result
 
-    value = data[name]
+    instance = data[name]
 
-    assert isinstance(value, dict)
-    classes = value.get("!superclasses", ())
+    assert isinstance(instance, dict)
+    classes = instance.get("!superclasses", ())
     result: EvalResult
     if "Register" in classes:
         result = (f"R_{name}",)
     elif "RegisterClass" in classes:
-        result = eval_expression(value["MemberList"])
+        result = eval_expression(instance["MemberList"])
     elif "RegisterTuple" in classes:
         stderr.write(f"TODO RegisterTuple {name}")
         result = ()
@@ -96,6 +97,46 @@ def eval_expression(expr: ExpressionT) -> EvalResult:
     raise Exception(f"Cannot evaluate: {expr}")
 
 
+def as_str(string: str) -> str:
+    # TODO
+    return f'"{string}"'
+
+
+def as_dict(indent: str, d: dict[str, str]) -> str:
+    if len(d) == 0:
+        return "{}"
+
+    result = []
+    if len(d) == 1:
+        result.append("{")
+        item_begin = ""
+        item_sep = ""
+        end = "}"
+    else:
+        result.append("{\n")
+        item_begin = f"{indent}    "
+        item_sep = ",\n"
+        end = f"{indent}}}"
+
+    for key, value in d.items():
+        result.append(item_begin)
+        result.append(f"{key}: {value}")
+        result.append(item_sep)
+    result.append(end)
+    return "".join(result)
+
+
+def as_tuple(indent: str, list_: Sequence[str]) -> str:
+    if len(list_) == 0:
+        return "()"
+
+    result = "(\n"
+    for entry in list_:
+        result += f"{indent}    {entry},\n"
+    result += f"{indent})"
+    return result
+
+
 def _main() -> None:
     global data
     out = sys.stdout
@@ -105,30 +146,96 @@ def _main() -> None:
         """\
 from __future__ import annotations
 
-from target.registers import Register, RegisterClass
+from target.registers import Register, RegisterClass, SubRegIndex
 
 """
     )
 
     registers = []
     regclasses = []
+    subregindices = []
 
-    for name, value in data.items():
-        classes = value.get("!superclasses", ())
+    for name, instance in data.items():
+        classes = instance.get("!superclasses", ())
         if "Register" in classes:
-            registers.append((name, value))
+            registers.append((name, instance))
         elif "RegisterClass" in classes:
-            regclasses.append((name, value))
+            regclasses.append((name, instance))
+        elif "SubRegIndex" in classes:
+            subregindices.append((name, instance))
 
-    for name, value in registers:
-        asmname = value["AsmName"]
-        out.write(f'R_{name} = Register("{name}", "{asmname}")\n')
+    out.write("# {{{ SubRegister\n")
 
-    out.write("\n")
-    for name, value in regclasses:
+    for name, _instance in subregindices:
+        out.write(f"SR_{name} = SubRegIndex({as_str(name)})\n")
+
+    out.write(
+        """\
+# }}}
+#
+# {{{ Register
+"""
+    )
+
+    sorted_regs: list[Instance] = []
+    added: set[str] = set()
+    remaining = True
+    while remaining:
+        remaining = False
+        to_add: list[Instance] = []
+        for name, instance in registers:
+            if name in added:
+                continue
+            can_add = True
+            for subreg in instance["SubRegs"]:
+                subreg_name = subreg["def"]
+                if subreg_name not in added:
+                    can_add = False
+                    break
+            if not can_add:
+                remaining = True
+                continue
+            to_add.append(instance)
+        to_add.sort(key=lambda i: i["!name"])
+        sorted_regs.extend(to_add)
+        added.update(i["!name"] for i in to_add)
+
+    for instance in sorted_regs:
+        name = instance["!name"]
+        asmname = instance["AsmName"]
+        sub_registers: dict[str, str] = {}
+        sub_reg_indices = instance["SubRegIndices"]
+        assert isinstance(sub_reg_indices, list)
+        sub_regs = instance["SubRegs"]
+        assert isinstance(sub_regs, list)
+        assert len(sub_reg_indices) == len(sub_regs)
+        for index, subreg in zip(sub_reg_indices, sub_regs):
+            index_name = index["def"]
+            subreg_name = subreg["def"]
+            sub_registers[f"SR_{index_name}"] = f"R_{subreg_name}"
+
+        out.write(
+            f"""\
+R_{name} = Register(
+    name={as_str(name)},
+    asmname={as_str(asmname)},
+    sub_registers={as_dict('    ', sub_registers)},
+)
+"""
+        )
+
+    out.write(
+        """\
+# }}}
+#
+# {{{ RegisterClass
+"""
+    )
+
+    for name, instance in regclasses:
         members = eval_def(name)
 
-        regtype = value["RegTypes"][0]["def"]
+        regtype = instance["RegTypes"][0]["def"]
         size_bits = None
         for typename, type_size in (
             ("f80", 80),
@@ -148,15 +255,18 @@ from target.registers import Register, RegisterClass
             stderr.write(f"Unknown size for register class {name}\n")
             size_bits = 0
 
-        out.write(f'CLS_{name} = RegisterClass("{name}",\n')
-        out.write(f"    size_bits = {size_bits},\n")
-        out.write(f"    alignment = {value['Alignment']},\n")
-        out.write(f"    allocatable = {bool(value['isAllocatable'])},\n")
-        out.write("    members = (\n")
-        for reg in members:
-            out.write(f"      {reg},\n")
-        out.write("    ),\n")
-        out.write(")\n")
+        out.write(
+            f"""\
+CLS_{name} = RegisterClass({as_str(name)},
+    size_bits = {size_bits},
+    alignment = {instance['Alignment']},
+    allocatable = {bool(instance['isAllocatable'])},
+    members = {as_tuple('    ', members)},
+)
+"""
+        )
+
+    out.write("# }}}\n")
 
 
 if __name__ == "__main__":

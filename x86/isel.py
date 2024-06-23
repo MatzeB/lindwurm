@@ -33,7 +33,6 @@ from isel.isel import (
     isel_set_or_enqueue,
     new_mi_operation,
 )
-from isel.machine_context import MachineContext
 from isel.mimlir import MIFunction
 from isel.mioperation import (
     ConstraintType,
@@ -72,13 +71,13 @@ def _isel_integer_constant(
 ) -> Value:
     properties = MOV32riProperties(I32IMM(ir_value.value))
     entry = ctx.entry
-    operation = new_mi_operation(ctx, I_MOV32ri, entry, properties)
+    operation = new_mi_operation(I_MOV32ri, entry, properties)
     return operation.results[0]
 
 
 def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
     block = isel_parent(ctx, ir_value)
-    operation = new_mi_operation(ctx, I_ADD32rr, block)
+    operation = new_mi_operation(I_ADD32rr, block)
     isel_set_or_enqueue(ctx, operation.operands[0], ir_value.operands[0])
     isel_set_or_enqueue(ctx, operation.operands[1], ir_value.operands[1])
     return operation.results[0]
@@ -88,12 +87,12 @@ def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
     ir_lhs, ir_rhs = ir_value.operands
 
     block = isel_parent(ctx, ir_value)
-    operation_cdq = new_mi_operation(ctx, I_CDQ, block)
+    operation_cdq = new_mi_operation(I_CDQ, block)
     isel_set_or_enqueue(ctx, operation_cdq.operands[0], ir_lhs)
     result_cdq_low = operation_cdq.results[0]
     result_cdq_high = operation_cdq.results[1]
 
-    operation_div = new_mi_operation(ctx, I_DIV32r, block)
+    operation_div = new_mi_operation(I_DIV32r, block)
     operation_div.set_operand(0, result_cdq_low)
     operation_div.set_operand(1, result_cdq_high)
     isel_set_or_enqueue(ctx, operation_div.operands[2], ir_rhs)
@@ -150,7 +149,7 @@ def _add_jump_target_operands(
         if not isinstance(phi, IRPhi):
             break
         value = phi.get_operand_for(ir_block)
-        constraint = _type_to_register_class_constraint(ctx.ctx, value.type)
+        constraint = _type_to_register_class_constraint(value.type)
         operand = add_mi_operand(operation, constraint)
         isel_set_or_enqueue(ctx, operand, value)
 
@@ -174,7 +173,7 @@ def _isel_condition(ctx: ISelContext, ir_cond: IRValue) -> tuple[CCODE, Value]:
         pred = ir_cond.pred
         ccode = IR_PREDICATE_TO_CCODE[pred]
         block = isel_parent(ctx, ir_cond)
-        operation = new_mi_operation(ctx, I_SUB32rr, block)
+        operation = new_mi_operation(I_SUB32rr, block)
         result_flags = operation.results[1]
         isel_set_or_enqueue(ctx, operation.operands[0], ir_cond.operands[0])
         isel_set_or_enqueue(ctx, operation.operands[1], ir_cond.operands[1])
@@ -189,7 +188,7 @@ def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
 
     ir_operands = ir_instruction.operands
     if len(ir_operands) == 1:
-        operation = new_mi_operation(ctx, I_JMP_1, block)
+        operation = new_mi_operation(I_JMP_1, block)
         ir_dest = ir_operands[0]
         assert isinstance(ir_dest, IRBasicBlock)
         _add_jump_target_operands(
@@ -205,7 +204,7 @@ def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
         ccode, value = _isel_condition(ctx, ir_cond)
 
         properties = JCC_1Properties(ccode)
-        operation = new_mi_operation(ctx, I_JCC_1, block, properties)
+        operation = new_mi_operation(I_JCC_1, block, properties)
         operand = operation.operands[0]
         assert isinstance(operand, OpOperand)
         operand.set(value)
@@ -224,7 +223,7 @@ def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
     ir_block = ir_instruction.parent
     assert ir_block is not None
     block = isel_block(ctx, ir_block)
-    operation = new_mi_operation(ctx, I_RET64, block)
+    operation = new_mi_operation(I_RET64, block)
 
     add_mi_block_operand(operation, ctx.exit)
 
@@ -243,7 +242,7 @@ def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
 
 
 def _type_to_register_class_constraint(
-    ctx: MachineContext, ir_type: IRType
+    ir_type: IRType,
 ) -> RegisterClassConstraint:
     register_class: RegisterClass
     if isinstance(ir_type, IRIntegerType):
@@ -253,7 +252,7 @@ def _type_to_register_class_constraint(
         register_class = CLS_GR64
     else:
         raise Exception("TODO unhandled type")
-    return ctx.register_class_constraint(register_class)
+    return RegisterClassConstraint(register_class)
 
 
 def _schedule_predecessors(ctx: ISelContext, ir_block: IRBasicBlock) -> None:
@@ -276,7 +275,7 @@ def _add_block_arguments(
     for ir_phi in ir_block.instructions:
         if not isinstance(ir_phi, IRPhi):
             break
-        constraint = _type_to_register_class_constraint(ctx.ctx, ir_phi.type)
+        constraint = _type_to_register_class_constraint(ir_phi.type)
         argument = block.add_argument(constraint)
         isel_map_value(ctx, ir_phi, argument)
     return state_argument
@@ -301,11 +300,9 @@ def _set_or_enqueue_state_pred(
 
 
 def x86_select_instructions(ir_function: IRFunction) -> MIFunction:
-    machine_ctx = MachineContext()
     function_type = cast(IRFunctionType, ir_function.type)
-    calling_convention = decide_calling_conv(machine_ctx, function_type)
+    calling_convention = decide_calling_conv(function_type)
     ctx = isel_begin_function(
-        ctx=machine_ctx,
         calling_convention=calling_convention,
         entry_block=ir_function.basic_blocks[0],
     )
