@@ -7,23 +7,71 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import Any, Iterable, TypeAlias
 
-from x86.encoding import ADDRESS_MODES, BRANCH_TARGET_IMMEDIATES, IMMEDIATES
-
 Instance: TypeAlias = dict[str, Any]
 RegisterInstance: TypeAlias = Instance
 
 
-def is_a(instance: dict[str, Any], classname: str) -> bool:
+def is_a(instance: Instance, classname: str) -> bool:
     return classname in instance.get("!superclasses", ())
 
 
+def iname(instance: Instance) -> str:
+    name = instance["!name"]
+    assert isinstance(name, str)
+    return name
+
+
 @dataclass(frozen=True, slots=True)
-class DataEntry:
+class Property:
     name: str
     python_type: str
 
 
 UNKNOWN_OPS: set[str] = set()
+
+
+@dataclass(frozen=True, slots=True)
+class OperandType:
+    constructor: str
+    extra_args: str | None
+    property_type: str | None
+    variable_operands: bool = False
+
+
+OPERAND_TYPES = {
+    "ccode": OperandType("CCodeOperand", None, "CCODE"),
+    "i8imm": OperandType("ImmediateOperand", "8", "int"),
+    "i16imm": OperandType("ImmediateOperand", "16", "int"),
+    "i32imm": OperandType("ImmediateOperand", "32", "int"),
+    "i64imm": OperandType("ImmediateOperand", "64", "int"),
+    "brtarget": OperandType(
+        "BranchTargetOperand", "-1", None, variable_operands=True
+    ),
+    "brtarget8": OperandType(
+        "BranchTargetOperand", "8", None, variable_operands=True
+    ),
+    "brtarget16": OperandType(
+        "BranchTargetOperand", "16", None, variable_operands=True
+    ),
+    "brtarget32": OperandType(
+        "BranchTargetOperand", "32", None, variable_operands=True
+    ),
+    "i8mem": OperandType(
+        "AddressOperand", "8", "AddressProperties", variable_operands=True
+    ),
+    "i16mem": OperandType(
+        "AddressOperand", "16", "AddressProperties", variable_operands=True
+    ),
+    "i32mem": OperandType(
+        "AddressOperand", "32", "AddressProperties", variable_operands=True
+    ),
+    "i64mem": OperandType(
+        "AddressOperand", "64", "AddressProperties", variable_operands=True
+    ),
+    "anymem": OperandType(
+        "AddressOperand", "-1", "AddressProperties", variable_operands=True
+    ),
+}
 
 
 def adjust(data: dict[str, Instance]) -> None:
@@ -36,30 +84,35 @@ def adjust(data: dict[str, Instance]) -> None:
 
 @dataclass(frozen=True, slots=True)
 class OperandInfo:
-    data_entries: list[DataEntry]
-    in_constraints: list[str]
-    out_constraints: list[str]
+    operands_results: list[tuple[str, str]]
+    properties: list[Property]
     unsupported: list[str]
 
 
 def process_operands(
     data: dict[str, Instance], instance: Instance
 ) -> OperandInfo:
-    data_entries: list[DataEntry] = []
-    in_constraints: list[str] = []
-    out_constraints: list[str] = []
+    operands_results: list[tuple[str, str]] = []
+    properties: list[Property] = []
     unsupported: list[str] = []
-    had_jump_targets = -1
 
+    operand_index = 0
     uses = instance.get("Uses", ())
     for use in uses:
         use_def = use["def"]
         use_value = data.get(use_def, {})
         if is_a(use_value, "Register"):
-            in_constraints.append(f"registers.R_{use_value['!name']}")
+            register_name = iname(use_value)
+            name = register_name
+            opinit = (
+                f"ReadRegister({as_str(name)}, {operand_index}, "
+                f"registers.R_{register_name})"
+            )
+            operand_index += 1
         else:
             UNKNOWN_OPS.add(use_def)
             unsupported.append(f"unknown operand for def '{use_def}'")
+        operands_results.append((f"OP_{name}", opinit))
 
     in_ops = instance["InOperandList"]
     assert isinstance(in_ops, dict)
@@ -74,62 +127,83 @@ def process_operands(
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
-            in_constraints.append(f"registers.CLS_{arg_value['!name']}")
+            if operand_index < 0:
+                unsupported.append("fixed operand after variable operands")
+            opinit = (
+                f"ReadRegister({as_str(name)}, {operand_index}, "
+                f"registers.CLS_{iname(arg_value)})"
+            )
+            operand_index += 1
         elif is_a(arg_value, "Register"):
-            in_constraints.append(f"registers.R_{arg_value['!name']}")
-        elif (immediate := IMMEDIATES.get(arg_def)) is not None:
-            data_entries.append(
-                DataEntry(
-                    name=name, python_type=f"encoding.{immediate.__name__}"
-                )
+            if operand_index < 0:
+                unsupported.append("fixed operand after variable operands")
+            opinit = (
+                f"ReadRegister({as_str(name)}, {operand_index}, "
+                f"registers.R_{iname(arg_value)})"
             )
-        elif (am := ADDRESS_MODES.get(arg_def)) is not None:
-            data_entries.append(
-                DataEntry(name=name, python_type=f"encoding.{am.__name__}")
-            )
-        elif arg_def in BRANCH_TARGET_IMMEDIATES:
-            # only support 1 branch target immediate right now...
-            if had_jump_targets != -1:
-                unsupported.append("no support for multiple branch targets")
-            had_jump_targets = len(in_constraints)
+            operand_index += 1
+        elif (operand_type := OPERAND_TYPES.get(arg_def)) is not None:
+            opinit = f"{operand_type.constructor}({as_str(name)}"
+            extra_args = operand_type.extra_args
+            if extra_args:
+                opinit += f", {extra_args}"
+            opinit += ")"
+            property_type = operand_type.property_type
+            if property_type:
+                properties.append(Property(name, property_type))
+            if operand_type.variable_operands:
+                operand_index = -1
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"Unknown operand kind '{arg_def}'")
             break
-
-    # should be last arg and 1 more name for it
-    if had_jump_targets >= 0 and (had_jump_targets != len(in_constraints)):
-        unsupported.append("unsupported jump target position")
+        operands_results.append((f"OP_{name}", opinit))
 
     out_ops = instance["OutOperandList"]
     assert isinstance(out_ops, dict)
     assert out_ops["kind"] == "dag"
     assert out_ops["operator"]["def"] == "outs"
-    for arg, _name in out_ops["args"]:
+    result_index = 0
+    for arg, name in out_ops["args"]:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
-            out_constraints.append(f"registers.CLS_{arg_value['!name']}")
+            opinit = (
+                f"WriteRegister({as_str(name)}, {result_index}, "
+                f"registers.CLS_{iname(arg_value)})"
+            )
+            result_index += 1
         elif is_a(arg_value, "Register"):
-            out_constraints.append(f"registers.R_{arg_value['!name']}")
+            opinit = (
+                f"WriteRegister({as_str(name)}, {result_index}, "
+                f"registers.R_{iname(arg_value)})"
+            )
+            result_index += 1
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"unknown operand kind '{arg_def}'")
+        operands_results.append((f"RES_{name}", opinit))
 
     defs = instance.get("Defs", ())
     for arg in defs:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "Register"):
-            out_constraints.append(f"registers.R_{arg_value['!name']}")
+            register_name = arg_value["!name"]
+            name = register_name
+            opinit = (
+                f"WriteRegister({as_str(name)}, {result_index}, "
+                f"registers.R_{register_name})"
+            )
+            result_index += 1
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"unknown operand for def '{arg_def}'")
+        operands_results.append((f"RES_{name}", opinit))
 
     return OperandInfo(
-        data_entries=data_entries,
-        in_constraints=in_constraints,
-        out_constraints=out_constraints,
+        properties=properties,
+        operands_results=operands_results,
         unsupported=unsupported,
     )
 
@@ -176,11 +250,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from isel.mioperation import MIOperationProperties, MIOperationName
+from isel.mioperation import (
+    MIOperationName,
+    MIOperationProperties,
+    ReadRegister,
+    WriteRegister,
+)
 from isel.mlir import TERMINATOR
 from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
+from .encoding import (
+    AddressOperand,
+    AddressProperties,
+    BranchTargetOperand,
+    CCODE,
+    CCodeOperand,
+    ImmediateOperand,
+)
 from . import registers
-from . import encoding
+
+
 """
     )
 
@@ -197,8 +285,8 @@ from . import encoding
             )
             continue
 
-        data_entries = opinfo.data_entries
-        if data_entries:
+        properties = opinfo.properties
+        if properties:
             data_type = f"{name}Properties"
             out.write(
                 f"""\
@@ -206,8 +294,8 @@ from . import encoding
 class {data_type}(MIOperationProperties):
 """
             )
-            for entry in data_entries:
-                out.write(f"    {entry.name}: {entry.python_type}\n")
+            for property in properties:
+                out.write(f"    {property.name}: {property.python_type}\n")
             out.write("\n")
         else:
             data_type = "None"
@@ -222,10 +310,10 @@ class {data_type}(MIOperationProperties):
         out.write(f"I_{name} = MIOperationName(\n")
         out.write(f"    name={as_str(name)},\n")
         out.write(f"    asmstring={as_str(asmstring)},\n")
-        out.write(f"    in_constraints={as_tuple(opinfo.in_constraints)},\n")
-        out.write(f"    out_constraints={as_tuple(opinfo.out_constraints)},\n")
         out.write(f"    properties_type={data_type},\n")
         out.write(f"    traits={as_tuple(traits)},\n")
+        for name, opinit in opinfo.operands_results:
+            out.write(f"    {name}={opinit},\n")
         out.write(")\n")
         out.write("\n")
 

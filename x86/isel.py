@@ -20,6 +20,7 @@ from ir.values import IntegerConstant as IRIntegerConstant
 from ir.values import Value as IRValue
 from isel.isel import (
     ISelContext,
+    constraint_to_type,
     isel_add_callee_save_return_operands,
     isel_add_operand,
     isel_begin_function,
@@ -36,7 +37,11 @@ from isel.isel import (
 from isel.mimlir import MIFunction
 from isel.mioperation import (
     ConstraintType,
+    MIOperandSpec,
+    MIOperation,
+    ReadRegister,
     RegisterClassConstraint,
+    WriteRegister,
     add_mi_block_operand,
     add_mi_operand,
 )
@@ -44,13 +49,14 @@ from isel.mlir import (
     BlockArgument,
     Operation,
     OpOperand,
+    OpResult,
     Value,
     type_state,
 )
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
-from .encoding import CCODE, I32IMM
+from .encoding import CCODE
 from .instructions import (
     I_CDQ,
     I_JCC_1,
@@ -66,72 +72,42 @@ from .instructions import (
 from .registers import CLS_GR64
 
 
-def _isel_integer_constant(
-    ctx: ISelContext, ir_value: IRIntegerConstant
-) -> Value:
-    properties = MOV32riProperties(I32IMM(ir_value.value))
-    entry = ctx.entry
-    operation = new_mi_operation(I_MOV32ri, entry, properties)
-    return operation.results[0]
+def _isel_regop(
+    ctx: ISelContext,
+    operation: MIOperation,
+    operand_spec: MIOperandSpec,
+    ir_value: IRValue,
+) -> None:
+    assert isinstance(operand_spec, ReadRegister)
+    assert operand_spec.operand_index == len(operation.operands)
+    type = constraint_to_type(operand_spec.constraint)
+    operand = add_mi_operand(operation, type)
+    isel_set_or_enqueue(ctx, operand, ir_value)
 
 
-def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
-    block = isel_parent(ctx, ir_value)
-    operation = new_mi_operation(I_ADD32rr, block)
-    isel_set_or_enqueue(ctx, operation.operands[0], ir_value.operands[0])
-    isel_set_or_enqueue(ctx, operation.operands[1], ir_value.operands[1])
-    return operation.results[0]
+def _add_regop(
+    operation: MIOperation,
+    operand_spec: MIOperandSpec,
+    value: Value,
+) -> OpOperand:
+    assert isinstance(operand_spec, ReadRegister)
+    assert operand_spec.operand_index == len(operation.operands)
+    type = constraint_to_type(operand_spec.constraint)
+    operand = add_mi_operand(operation, type)
+    operand.set(value)
+    return operand
 
 
-def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
-    ir_lhs, ir_rhs = ir_value.operands
-
-    block = isel_parent(ctx, ir_value)
-    operation_cdq = new_mi_operation(I_CDQ, block)
-    isel_set_or_enqueue(ctx, operation_cdq.operands[0], ir_lhs)
-    result_cdq_low = operation_cdq.results[0]
-    result_cdq_high = operation_cdq.results[1]
-
-    operation_div = new_mi_operation(I_DIV32r, block)
-    operation_div.set_operand(0, result_cdq_low)
-    operation_div.set_operand(1, result_cdq_high)
-    isel_set_or_enqueue(ctx, operation_div.operands[2], ir_rhs)
-    return operation_div.results[1]
+def _isel_regres(
+    operation: MIOperation, operand_spec: MIOperandSpec
+) -> OpResult:
+    assert isinstance(operand_spec, WriteRegister)
+    assert operand_spec.result_index == len(operation.results)
+    type = constraint_to_type(operand_spec.constraint)
+    return operation.add_result(type)
 
 
-def _isel_phi(ctx: ISelContext, ir_value: IRPhi) -> Value:
-    ir_block = ir_value.parent
-    assert ir_block is not None
-    _add_block_arguments(ctx, ir_block)
-    value = ctx.value_map.get(id(ir_value))
-    assert isinstance(value, Value)
-    return value
-
-
-def _isel_value(
-    ctx: ISelContext, ir_value: IRValue, state_dep: bool
-) -> Value | None:
-    if state_dep:
-        if isinstance(ir_value, IRBr):
-            _isel_br(ctx, ir_value)
-            return None
-        if isinstance(ir_value, IRReturn):
-            _isel_return(ctx, ir_value)
-            return None
-    else:
-        if isinstance(ir_value, IRIntegerConstant):
-            return _isel_integer_constant(ctx, ir_value)
-        if isinstance(ir_value, IRAdd):
-            return _isel_add(ctx, ir_value)
-        if isinstance(ir_value, IRSRem):
-            return _isel_srem(ctx, ir_value)
-        if isinstance(ir_value, IRPhi):
-            return _isel_phi(ctx, ir_value)
-    stderr.write(f"No ISEL pattern for value {id(ir_value)} / {ir_value}\n")
-    return None
-
-
-def _add_jump_target_operands(
+def _isel_jumptarget(
     ctx: ISelContext,
     operation: Operation,
     ir_block: IRBasicBlock,
@@ -152,93 +128,6 @@ def _add_jump_target_operands(
         constraint = _type_to_register_class_constraint(value.type)
         operand = add_mi_operand(operation, constraint)
         isel_set_or_enqueue(ctx, operand, value)
-
-
-IR_PREDICATE_TO_CCODE: dict[IRPredicate, CCODE] = {
-    IRPredicate.EQ: CCODE.EQUAL,
-    IRPredicate.NE: CCODE.NOT_EQUAL,
-    IRPredicate.SLT: CCODE.LESS,  # Note: use SIGN for nsw variant!
-    IRPredicate.SGT: CCODE.GREATER,
-    IRPredicate.SLE: CCODE.LESS_EQUAL,
-    IRPredicate.SGE: CCODE.GREATER_EQUAL,  # Note: use NOT_SIGN for nsw variant
-    IRPredicate.ULT: CCODE.BELOW,
-    IRPredicate.UGT: CCODE.ABOVE,
-    IRPredicate.ULE: CCODE.BELOW_EQUAL,
-    IRPredicate.UGE: CCODE.ABOVE_EQUAL,
-}
-
-
-def _isel_condition(ctx: ISelContext, ir_cond: IRValue) -> tuple[CCODE, Value]:
-    if isinstance(ir_cond, IRICmp):
-        pred = ir_cond.pred
-        ccode = IR_PREDICATE_TO_CCODE[pred]
-        block = isel_parent(ctx, ir_cond)
-        operation = new_mi_operation(I_SUB32rr, block)
-        result_flags = operation.results[1]
-        isel_set_or_enqueue(ctx, operation.operands[0], ir_cond.operands[0])
-        isel_set_or_enqueue(ctx, operation.operands[1], ir_cond.operands[1])
-        return ccode, result_flags
-    raise Exception("TODO")
-
-
-def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
-    ir_block = ir_instruction.parent
-    assert ir_block is not None
-    block = isel_block(ctx, ir_block)
-
-    ir_operands = ir_instruction.operands
-    if len(ir_operands) == 1:
-        operation = new_mi_operation(I_JMP_1, block)
-        ir_dest = ir_operands[0]
-        assert isinstance(ir_dest, IRBasicBlock)
-        _add_jump_target_operands(
-            ctx, operation, ir_block=ir_block, ir_dest=ir_dest
-        )
-    else:
-        assert len(ir_operands) == 3
-        ir_cond = ir_operands[0]
-        ir_true_block = ir_operands[1]
-        ir_false_block = ir_operands[2]
-        assert isinstance(ir_true_block, IRBasicBlock)
-        assert isinstance(ir_false_block, IRBasicBlock)
-        ccode, value = _isel_condition(ctx, ir_cond)
-
-        properties = JCC_1Properties(ccode)
-        operation = new_mi_operation(I_JCC_1, block, properties)
-        operand = operation.operands[0]
-        assert isinstance(operand, OpOperand)
-        operand.set(value)
-
-        _add_jump_target_operands(
-            ctx, operation, ir_block=ir_block, ir_dest=ir_true_block
-        )
-        _add_jump_target_operands(
-            ctx, operation, ir_block=ir_block, ir_dest=ir_false_block
-        )
-
-    ctx.instructions_seen.add(id(ir_instruction))
-
-
-def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
-    ir_block = ir_instruction.parent
-    assert ir_block is not None
-    block = isel_block(ctx, ir_block)
-    operation = new_mi_operation(I_RET64, block)
-
-    add_mi_block_operand(operation, ctx.exit)
-
-    assert ctx.exit_state.index == 0
-    operand = add_mi_operand(operation, type_state)
-    instructions = ir_block.instructions
-    _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 2)
-
-    assert len(ctx.return_values) == len(ir_instruction.operands)
-    for block_arg, ir_value in zip(ctx.return_values, ir_instruction.operands):
-        constraint = cast(ConstraintType, block_arg.type)
-        isel_add_operand(ctx, operation, constraint, ir_value)
-
-    isel_add_callee_save_return_operands(ctx, operation)
-    ctx.instructions_seen.add(id(ir_instruction))
 
 
 def _type_to_register_class_constraint(
@@ -297,6 +186,164 @@ def _set_or_enqueue_state_pred(
     state_argument = _add_block_arguments(ctx, ir_block)
     operand.set(state_argument)
     _schedule_predecessors(ctx, ir_block)
+
+
+IR_PREDICATE_TO_CCODE: dict[IRPredicate, CCODE] = {
+    IRPredicate.EQ: CCODE.EQUAL,
+    IRPredicate.NE: CCODE.NOT_EQUAL,
+    IRPredicate.SLT: CCODE.LESS,  # Note: use SIGN for nsw variant!
+    IRPredicate.SGT: CCODE.GREATER,
+    IRPredicate.SLE: CCODE.LESS_EQUAL,
+    IRPredicate.SGE: CCODE.GREATER_EQUAL,  # Note: use NOT_SIGN for nsw variant
+    IRPredicate.ULT: CCODE.BELOW,
+    IRPredicate.UGT: CCODE.ABOVE,
+    IRPredicate.ULE: CCODE.BELOW_EQUAL,
+    IRPredicate.UGE: CCODE.ABOVE_EQUAL,
+}
+
+
+def _isel_condition(ctx: ISelContext, ir_cond: IRValue) -> tuple[CCODE, Value]:
+    if isinstance(ir_cond, IRICmp):
+        pred = ir_cond.pred
+        ccode = IR_PREDICATE_TO_CCODE[pred]
+        block = isel_parent(ctx, ir_cond)
+        operation = new_mi_operation(I_SUB32rr, block)
+        _isel_regop(ctx, operation, I_SUB32rr.OP_src1, ir_cond.operands[0])
+        _isel_regop(ctx, operation, I_SUB32rr.OP_src2, ir_cond.operands[1])
+        _result_dst = _isel_regres(operation, I_SUB32rr.RES_dst)
+        result_flags = _isel_regres(operation, I_SUB32rr.RES_EFLAGS)
+        return ccode, result_flags
+    raise Exception("TODO: non ICmp condition")
+
+
+def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
+    ir_block = ir_instruction.parent
+    assert ir_block is not None
+    block = isel_block(ctx, ir_block)
+
+    ir_operands = ir_instruction.operands
+    if len(ir_operands) == 1:
+        operation = new_mi_operation(I_JMP_1, block)
+        ir_dest = ir_operands[0]
+        assert isinstance(ir_dest, IRBasicBlock)
+        _isel_jumptarget(ctx, operation, ir_block=ir_block, ir_dest=ir_dest)
+    else:
+        assert len(ir_operands) == 3
+        ir_cond = ir_operands[0]
+        ir_true_block = ir_operands[1]
+        ir_false_block = ir_operands[2]
+        assert isinstance(ir_true_block, IRBasicBlock)
+        assert isinstance(ir_false_block, IRBasicBlock)
+        ccode, value = _isel_condition(ctx, ir_cond)
+
+        properties = JCC_1Properties(ccode)
+        operation = new_mi_operation(I_JCC_1, block, properties)
+        operand = operation.operands[0]
+        assert isinstance(operand, OpOperand)
+        operand.set(value)
+
+        _isel_jumptarget(
+            ctx, operation, ir_block=ir_block, ir_dest=ir_true_block
+        )
+        _isel_jumptarget(
+            ctx, operation, ir_block=ir_block, ir_dest=ir_false_block
+        )
+
+    ctx.instructions_seen.add(id(ir_instruction))
+
+
+def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
+    ir_block = ir_instruction.parent
+    assert ir_block is not None
+    block = isel_block(ctx, ir_block)
+    operation = new_mi_operation(I_RET64, block)
+
+    add_mi_block_operand(operation, ctx.exit)
+
+    assert ctx.exit_state.index == 0
+    operand = add_mi_operand(operation, type_state)
+    instructions = ir_block.instructions
+    _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 2)
+
+    assert len(ctx.return_values) == len(ir_instruction.operands)
+    for block_arg, ir_value in zip(ctx.return_values, ir_instruction.operands):
+        constraint = cast(ConstraintType, block_arg.type)
+        isel_add_operand(ctx, operation, constraint, ir_value)
+
+    isel_add_callee_save_return_operands(ctx, operation)
+    ctx.instructions_seen.add(id(ir_instruction))
+
+
+def _isel_integer_constant(
+    ctx: ISelContext, ir_value: IRIntegerConstant
+) -> Value:
+    properties = MOV32riProperties(ir_value.value)
+    entry = ctx.entry
+    operation = new_mi_operation(I_MOV32ri, entry, properties)
+    result_dst = _isel_regres(operation, I_MOV32ri.RES_dst)
+    return result_dst
+
+
+def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
+    block = isel_parent(ctx, ir_value)
+    operation = new_mi_operation(I_ADD32rr, block)
+    _isel_regop(ctx, operation, I_ADD32rr.OP_src1, ir_value.operands[0])
+    _isel_regop(ctx, operation, I_ADD32rr.OP_src2, ir_value.operands[1])
+    result_dst = _isel_regres(operation, I_ADD32rr.RES_dst)
+    _isel_regres(operation, I_ADD32rr.RES_EFLAGS)
+    return result_dst
+
+
+def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
+    ir_lhs, ir_rhs = ir_value.operands
+
+    block = isel_parent(ctx, ir_value)
+    operation_cdq = new_mi_operation(I_CDQ, block)
+    _isel_regop(ctx, operation_cdq, I_CDQ.OP_EAX, ir_lhs)
+
+    isel_set_or_enqueue(ctx, operation_cdq.operands[0], ir_lhs)
+    result_cdq_low = _isel_regres(operation_cdq, I_CDQ.RES_EAX)
+    result_cdq_high = _isel_regres(operation_cdq, I_CDQ.RES_EDX)
+
+    operation_div = new_mi_operation(I_DIV32r, block)
+    _add_regop(operation_div, I_DIV32r.OP_EAX, result_cdq_low)
+    _add_regop(operation_div, I_DIV32r.OP_EDX, result_cdq_high)
+    _isel_regop(ctx, operation_div, I_DIV32r.OP_src1, ir_rhs)
+    _result_div = _isel_regres(operation_div, I_DIV32r.RES_EAX)
+    result_mod = _isel_regres(operation_div, I_DIV32r.RES_EDX)
+    return result_mod
+
+
+def _isel_phi(ctx: ISelContext, ir_value: IRPhi) -> Value:
+    ir_block = ir_value.parent
+    assert ir_block is not None
+    _add_block_arguments(ctx, ir_block)
+    value = ctx.value_map.get(id(ir_value))
+    assert isinstance(value, Value)
+    return value
+
+
+def _isel_value(
+    ctx: ISelContext, ir_value: IRValue, state_dep: bool
+) -> Value | None:
+    if state_dep:
+        if isinstance(ir_value, IRBr):
+            _isel_br(ctx, ir_value)
+            return None
+        if isinstance(ir_value, IRReturn):
+            _isel_return(ctx, ir_value)
+            return None
+    else:
+        if isinstance(ir_value, IRIntegerConstant):
+            return _isel_integer_constant(ctx, ir_value)
+        if isinstance(ir_value, IRAdd):
+            return _isel_add(ctx, ir_value)
+        if isinstance(ir_value, IRSRem):
+            return _isel_srem(ctx, ir_value)
+        if isinstance(ir_value, IRPhi):
+            return _isel_phi(ctx, ir_value)
+    stderr.write(f"No ISEL pattern for value {id(ir_value)} / {ir_value}\n")
+    return None
 
 
 def x86_select_instructions(ir_function: IRFunction) -> MIFunction:

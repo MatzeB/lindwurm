@@ -42,28 +42,64 @@ ConstraintType: TypeAlias = (
 MI_OPERATION = Trait("mi_operation")
 
 
+@dataclass(slots=True, frozen=True)
+class MIOperandSpec:
+    name: str
+
+
+@dataclass(slots=True, frozen=True)
+class ReadState(MIOperandSpec):
+    operand_index: int
+
+
+@dataclass(slots=True, frozen=True)
+class WriteState(MIOperandSpec):
+    result_index: int
+
+
+@dataclass(slots=True, frozen=True)
+class ReadRegister(MIOperandSpec):
+    operand_index: int
+    constraint: RegisterConstraint
+
+
+@dataclass(slots=True, frozen=True)
+class WriteRegister(MIOperandSpec):
+    result_index: int
+    constraint: RegisterConstraint
+
+
 class MIOperationName(OperationName):
     asmstring: str
-    in_constraints: tuple[RegisterConstraint | None, ...]
-    out_constraints: tuple[RegisterConstraint | None, ...]
     properties_type: type | None
+    operands_results: list[MIOperandSpec]
 
     def __init__(
         self,
         name: str,
         asmstring: str,
-        in_constraints: tuple[RegisterConstraint | None, ...],
-        out_constraints: tuple[RegisterConstraint | None, ...],
         properties_type: type | None,
         traits: tuple[Trait, ...],
+        **kwargs: MIOperandSpec,
     ) -> None:
         OperationName.__init__(self, name)
         self.asmstring = asmstring
-        self.in_constraints = in_constraints
-        self.out_constraints = out_constraints
         self.properties_type = properties_type
+        operands_results: list[MIOperandSpec] = []
+        for key, value in kwargs.items():
+            if key.startswith(("OP_", "RES_")):
+                operands_results.append(value)
+                setattr(self, key, value)
+            else:
+                raise ValueError(f"Expecte OP_ or RES_ value, got {key}")
+        self.operands_results = operands_results
         self.traits.add(MI_OPERATION)
         self.traits.update(traits)
+
+    # Overloading __getattr__ to suppress typechecker complaints when accessing
+    # OP_xxx and RES_xxx.
+    def __getattr__(self, name: str) -> MIOperandSpec:
+        raise AttributeError(name)
 
 
 @dataclass(slots=True)

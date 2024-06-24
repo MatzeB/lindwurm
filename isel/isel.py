@@ -279,18 +279,6 @@ def new_mi_operation(
     else:
         operations.insert(-1, operation)
 
-    for constraint in name.out_constraints:
-        if constraint is None:
-            continue
-        type = constraint_to_type(constraint)
-        operation.add_result(type)
-
-    for constraint in name.in_constraints:
-        if constraint is None:
-            continue
-        type = constraint_to_type(constraint)
-        add_mi_operand(operation, type)
-
     return operation
 
 
