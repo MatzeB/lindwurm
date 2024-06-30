@@ -5,6 +5,7 @@ import sys
 
 from isel.printer import PrintContext, print_function
 from llparse.parser import parse
+from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
 
@@ -15,11 +16,13 @@ def _main() -> None:
         ir_functions = parse(fp)
 
     out = PrintContext(sys.stdout)
+    asm_out = sys.stdout
     for ir_function in ir_functions:
         function = x86_select_instructions(ir_function)
         print_function(out, function)
 
         x86_allocate_registers(function)
+        x86_emit_function(asm_out, ir_function.name, function)
 
 
 if __name__ == "__main__":

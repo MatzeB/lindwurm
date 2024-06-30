@@ -105,7 +105,7 @@ def process_operands(
             register_name = iname(use_value)
             name = register_name
             opinit = (
-                f"ReadRegister({as_str(name)}, {operand_index}, "
+                f"ReadRegister(None, {operand_index}, "
                 f"registers.R_{register_name})"
             )
             operand_index += 1
@@ -192,7 +192,7 @@ def process_operands(
             register_name = arg_value["!name"]
             name = register_name
             opinit = (
-                f"WriteRegister({as_str(name)}, {result_index}, "
+                f"WriteRegister(None, {result_index}, "
                 f"registers.R_{register_name})"
             )
             result_index += 1
@@ -222,7 +222,12 @@ def as_tuple(strings: Iterable[str]) -> str:
 
 
 def as_str(string: str) -> str:
-    # TODO
+    string = (
+        string.replace("\\", "\\\\")
+        .replace("\t", "\\t")
+        .replace("\n", "\\n")
+        .replace('"', '\\"')
+    )
     return f'"{string}"'
 
 

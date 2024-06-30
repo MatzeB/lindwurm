@@ -44,7 +44,7 @@ MI_OPERATION = Trait("mi_operation")
 
 @dataclass(slots=True, frozen=True)
 class MIOperandSpec:
-    name: str
+    name: str | None
 
 
 @dataclass(slots=True, frozen=True)
