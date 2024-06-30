@@ -146,7 +146,9 @@ def _main() -> None:
         """\
 from __future__ import annotations
 
-from target.registers import Register, RegisterClass, SubRegIndex
+from enum import IntEnum
+
+from target.registers import Register, RegisterClass, SUBREGINDEX_NONE
 
 """
     )
@@ -165,9 +167,11 @@ from target.registers import Register, RegisterClass, SubRegIndex
             subregindices.append((name, instance))
 
     out.write("# {{{ SubRegister\n")
-
-    for name, _instance in subregindices:
-        out.write(f"SR_{name} = SubRegIndex({as_str(name)})\n")
+    out.write("assert SUBREGINDEX_NONE == 0\n")
+    out.write("class X86SubReg(IntEnum):\n")
+    out.write("    none = SUBREGINDEX_NONE\n")
+    for subreg_index, (name, _instance) in enumerate(subregindices):
+        out.write(f"    {name} = {subreg_index + 1}\n")
 
     out.write(
         """\
@@ -212,7 +216,7 @@ from target.registers import Register, RegisterClass, SubRegIndex
         for index, subreg in zip(sub_reg_indices, sub_regs):
             index_name = index["def"]
             subreg_name = subreg["def"]
-            sub_registers[f"SR_{index_name}"] = f"R_{subreg_name}"
+            sub_registers[f"X86SubReg.{index_name}"] = f"R_{subreg_name}"
 
         out.write(
             f"""\

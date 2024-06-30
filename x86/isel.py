@@ -69,7 +69,7 @@ from .instructions import (
     JCC_1Properties,
     MOV32riProperties,
 )
-from .registers import CLS_GR64
+from .registers import CLS_GR32, CLS_GR64, X86SubReg
 
 
 def _isel_regop(
@@ -104,6 +104,13 @@ def _isel_regres(
     assert isinstance(operand_spec, WriteRegister)
     assert operand_spec.result_index == len(operation.results)
     type = constraint_to_type(operand_spec.constraint)
+    if (
+        isinstance(type, RegisterClassConstraint)
+        and type.register_class is CLS_GR32
+    ):
+        type.register_class = CLS_GR64
+        type.subregister_index = X86SubReg.sub_32bit
+
     return operation.add_result(type)
 
 

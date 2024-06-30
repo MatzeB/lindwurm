@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypeAlias
 
 
 @dataclass(slots=True, frozen=True)
@@ -31,12 +32,5 @@ class RegisterClass:
         return f"SR_{self.name}"
 
 
-@dataclass(slots=True, frozen=True)
-class SubRegIndex:
-    name: str
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
-    def __repr__(self) -> str:
-        return f"CLS_{self.name}"
+SubRegIndex: TypeAlias = int
+SUBREGINDEX_NONE = 0

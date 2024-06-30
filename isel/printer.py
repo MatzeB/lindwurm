@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 from sys import stderr
 from typing import Iterable, TextIO
 
+from target.registers import SUBREGINDEX_NONE
+
 from .mimlir import MIFunction, get_value_name
-from .mioperation import FixedRegisterConstraint, RegisterClassConstraint
+from .mioperation import (
+    ConstraintType,
+    FixedRegisterConstraint,
+    MIOperation,
+    RegisterClassConstraint,
+    operand_constraints,
+)
 from .mlir import (
     TERMINATOR,
     Block,
@@ -68,23 +77,41 @@ def print_block_name(out: PrintContext, block: Block) -> None:
     out.write(name)
 
 
-def maybe_print_constraint(out: PrintContext, type: Type) -> None:
+def print_subregister_index(
+    out: PrintContext, subregister_index: int | None
+) -> None:
+    if subregister_index is None or subregister_index == SUBREGINDEX_NONE:
+        return
+    if not isinstance(subregister_index, IntEnum):
+        return
+    out.write(f"@{subregister_index.name}")
+
+
+def print_constraint(out: PrintContext, type: Type | None) -> None:
+    if type is None:
+        return
     if isinstance(type, FixedRegisterConstraint):
         out.write(f":r{type.register.name}")
+        print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassConstraint):
-        out.write(f":c{type.register_class.name}")
+        out.write(f":{type.register_class.name}")
+        print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
 
 
 def print_block_operand(
-    out: PrintContext, operands: list[Operand], index: int
+    out: PrintContext,
+    operands: list[Operand],
+    constraints: list[ConstraintType | None],
+    index: int,
 ) -> int:
     block = operands[index].value
     assert isinstance(block, Block)
     index += 1
     print_block_name(out, block)
     arguments = block.arguments
+    num_constraints = len(constraints)
     if arguments:
         out.write("(")
         sep = ""
@@ -95,6 +122,8 @@ def print_block_operand(
             value = operands[i].value
             assert isinstance(value, Value)
             print_value_name(out, value)
+            if index < num_constraints:
+                print_constraint(out, constraints[i])
         out.write(")")
         index += num_arguments
     return index
@@ -104,6 +133,10 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
     sep = ""
     operands = operation.operands
     index = 0
+    constraints: list[ConstraintType | None] = []
+    if isinstance(operation, MIOperation):
+        constraints = operand_constraints(operation)
+    num_constraints = len(constraints)
     num_operands = len(operands)
     while index < num_operands:
         operand = operands[index]
@@ -114,10 +147,12 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
             index += 1
         elif isinstance(value, Value):
             print_value_name(out, value)
+            if index < num_constraints:
+                print_constraint(out, constraints[index])
             index += 1
         else:
             assert isinstance(value, Block)
-            index = print_block_operand(out, operands, index)
+            index = print_block_operand(out, operands, constraints, index)
         sep = ", "
 
 
@@ -126,6 +161,7 @@ def print_results(out: PrintContext, operation: Operation) -> None:
     for result in operation.results:
         out.write(sep)
         print_value_name(out, result)
+        print_constraint(out, result.type)
         sep = ", "
 
 
@@ -156,7 +192,7 @@ def print_block(out: PrintContext, block: Block) -> None:
             out.write(sep)
             sep = ", "
             print_value_name(out, argument)
-            maybe_print_constraint(out, argument.type)
+            print_constraint(out, argument.type)
         out.write(")")
     out.write(" {\n")
 
