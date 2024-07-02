@@ -72,6 +72,16 @@ from .instructions import (
 from .registers import CLS_GR32, CLS_GR64, X86SubReg
 
 
+def _adjust_regop_constraint(type: ConstraintType) -> None:
+    if (
+        not isinstance(type, RegisterClassConstraint)
+        or type.register_class is not CLS_GR32
+    ):
+        return
+    type.register_class = CLS_GR64
+    type.subregister_index = X86SubReg.sub_32bit
+
+
 def _isel_regop(
     ctx: ISelContext,
     operation: MIOperation,
@@ -81,6 +91,7 @@ def _isel_regop(
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
     type = constraint_to_type(operand_spec.constraint)
+    _adjust_regop_constraint(type)
     operand = add_mi_operand(operation, type)
     isel_set_or_enqueue(ctx, operand, ir_value)
 
@@ -93,8 +104,10 @@ def _add_regop(
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
     type = constraint_to_type(operand_spec.constraint)
+    _adjust_regop_constraint(type)
     operand = add_mi_operand(operation, type)
     operand.set(value)
+
     return operand
 
 

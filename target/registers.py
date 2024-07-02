@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import TypeAlias
 
 
@@ -32,5 +33,4 @@ class RegisterClass:
         return f"SR_{self.name}"
 
 
-SubRegIndex: TypeAlias = int
-SUBREGINDEX_NONE = 0
+SubRegIndex: TypeAlias = IntEnum

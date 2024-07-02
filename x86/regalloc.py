@@ -5,6 +5,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from .registers import (
+    R_EFLAGS,
     R_R8,
     R_R9,
     R_R10,
@@ -38,6 +39,7 @@ def x86_allocate_registers(function: MIFunction) -> None:
         R_R13,
         R_R14,
         R_R15,
+        R_EFLAGS,
     )
 
     liveness = compute_liveness(function)

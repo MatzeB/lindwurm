@@ -5,8 +5,6 @@ from enum import IntEnum
 from sys import stderr
 from typing import Iterable, TextIO
 
-from target.registers import SUBREGINDEX_NONE
-
 from .mimlir import MIFunction, get_value_name
 from .mioperation import (
     ConstraintType,
@@ -78,11 +76,9 @@ def print_block_name(out: PrintContext, block: Block) -> None:
 
 
 def print_subregister_index(
-    out: PrintContext, subregister_index: int | None
+    out: PrintContext, subregister_index: IntEnum | None
 ) -> None:
-    if subregister_index is None or subregister_index == SUBREGINDEX_NONE:
-        return
-    if not isinstance(subregister_index, IntEnum):
+    if subregister_index is None:
         return
     out.write(f"@{subregister_index.name}")
 
@@ -91,7 +87,7 @@ def print_constraint(out: PrintContext, type: Type | None) -> None:
     if type is None:
         return
     if isinstance(type, FixedRegisterConstraint):
-        out.write(f":r{type.register.name}")
+        out.write(f":%{type.register.name}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassConstraint):
         out.write(f":{type.register_class.name}")

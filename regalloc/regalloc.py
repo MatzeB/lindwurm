@@ -196,12 +196,23 @@ def _allocate_block(
     last_uses: set[Operand] = _compute_last_uses(block, live_info.live_out)
     unassigned = state.unassigned
     # sanity check state at begin / live-ins should already be allocated
+    reg2value = state.reg2value
     for value in live_info.live_in:
         register = maybe_get_register(value)
         if register is None:
             continue
-        assert state.reg2value[register] == value
+        assert reg2value[register] == value
         assert register not in unassigned
+    # assign block arguments
+    for value in block.arguments:
+        type = value.type
+        if isinstance(type, FixedRegisterConstraint):
+            register = type.register
+            assert type.subregister_index is None  # TODO
+            assert reg2value.get(register) is None
+            assert register in state.unassigned
+            state.unassigned.remove(register)
+            assign_register(state, value, register)
 
     for operation in block.operations:
         assert isinstance(operation, MIOperation)

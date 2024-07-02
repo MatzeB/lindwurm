@@ -14,7 +14,7 @@ from isel.mioperation import (
     operand_constraints,
 )
 from isel.mlir import Block, Value
-from target.registers import SUBREGINDEX_NONE, Register
+from target.registers import Register
 
 from .encoding import ImmediateOperand
 
@@ -72,10 +72,7 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
             register = result_type.register
             assert register is not None
             subregister_index = result_type.subregister_index
-            if (
-                subregister_index is not None
-                and subregister_index != SUBREGINDEX_NONE
-            ):
+            if subregister_index is not None:
                 register = register.sub_registers[subregister_index]
             operand_string = _att_register(register)
         elif isinstance(operand_spec, ReadRegister):
@@ -94,10 +91,7 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
                 constraint, (FixedRegisterConstraint, RegisterClassConstraint)
             )
             subregister_index = constraint.subregister_index
-            if (
-                subregister_index is not None
-                and subregister_index != SUBREGINDEX_NONE
-            ):
+            if subregister_index is not None:
                 register = register.sub_registers[subregister_index]
             operand_string = _att_register(register)
         elif isinstance(operand_spec, ImmediateOperand):
