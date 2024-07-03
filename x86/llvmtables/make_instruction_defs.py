@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass
 from sys import stderr
@@ -89,12 +90,28 @@ class OperandInfo:
     unsupported: list[str]
 
 
+SAME_CONSTRAINT = re.compile(
+    r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)"
+)
+
+
 def process_operands(
     data: dict[str, Instance], instance: Instance
 ) -> OperandInfo:
     operands_results: list[tuple[str, str]] = []
     properties: list[Property] = []
     unsupported: list[str] = []
+
+    same_constraints: dict[str, str] = {}
+    constraints = instance.get("Constraints")
+    if constraints:
+        constraint_list = constraints.split(",")
+        for constraint in constraint_list:
+            constraint = constraint.strip()
+            if (m := SAME_CONSTRAINT.match(constraint)) is not None:
+                same_constraints[m.group("dst")] = m.group("src")
+            else:
+                unsupported.append(f"unsupported constraint '{constraint}'")
 
     operand_index = 0
     uses = instance.get("Uses", ())
@@ -167,16 +184,30 @@ def process_operands(
     for arg, name in out_ops["args"]:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
+        same = same_constraints.get(name)
+        tied_to = ""
+        if same is not None:
+            same_op = f"OP_{same}"
+            tied_to_index = -1
+            for index, (op_name, _) in enumerate(operands_results):
+                if op_name == same_op:
+                    tied_to_index = index
+                    break
+            if tied_to_index < 0:
+                unsupported.append(f"Could not find tied pair '{same}'")
+            else:
+                tied_to = f", tied_to={tied_to_index}"
+
         if is_a(arg_value, "RegisterClass"):
             opinit = (
                 f"WriteRegister({as_str(name)}, {result_index}, "
-                f"registers.CLS_{iname(arg_value)})"
+                f"registers.CLS_{iname(arg_value)}{tied_to})"
             )
             result_index += 1
         elif is_a(arg_value, "Register"):
             opinit = (
                 f"WriteRegister({as_str(name)}, {result_index}, "
-                f"registers.R_{iname(arg_value)})"
+                f"registers.R_{iname(arg_value)}{tied_to})"
             )
             result_index += 1
         else:

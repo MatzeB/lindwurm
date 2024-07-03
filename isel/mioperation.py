@@ -24,6 +24,7 @@ MIOperation: TypeAlias = Operation
 class FixedRegisterConstraint(Type):
     register: Register
     subregister_index: SubRegIndex | None = None
+    tied_to: int | None = None
 
 
 @dataclass(slots=True)
@@ -31,6 +32,7 @@ class RegisterClassConstraint(Type):
     register_class: RegisterClass
     subregister_index: SubRegIndex | None = None
     register: Register | None = None
+    tied_to: int | None = None
 
 
 RegisterConstraint: TypeAlias = Register | RegisterClass
@@ -67,6 +69,7 @@ class ReadRegister(MIOperandSpec):
 class WriteRegister(MIOperandSpec):
     result_index: int
     constraint: RegisterConstraint
+    tied_to: int | None = None
 
 
 class MIOperationName(OperationName):

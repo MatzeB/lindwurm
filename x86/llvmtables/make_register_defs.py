@@ -70,7 +70,7 @@ def eval_def(name: str) -> EvalResult:
         stderr.write(f"TODO RegisterTuple {name}")
         result = ()
     else:
-        stderr.write(f"Don't know how to evaluate {name}")
+        stderr.write(f"Don't know how to evaluate {name}\n")
         result = ()
     cached_results[name] = result
     return result
