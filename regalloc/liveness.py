@@ -74,6 +74,17 @@ def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     return result
 
 
+def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
+    print("Liveness: ")
+    for block in function.blocks:
+        print(f"- {block.name}")
+        block_info = liveness[block]
+        live_in = block_info.live_in
+        live_out = block_info.live_out
+        print(f"  - livein: {' '.join(get_value_name(v) for v in live_in)}")
+        print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")
+
+
 def compute_liveness(function: MIFunction) -> LivenessInfo:
     liveness: LivenessInfo = {}
     worklist: deque[Block] = deque()
@@ -107,13 +118,5 @@ def compute_liveness(function: MIFunction) -> LivenessInfo:
                 continue
             in_worklist.add(predecessor)
             worklist.append(predecessor)
-
-    print("Liveness: ")
-    for block in function.blocks:
-        print(f"- {block.name}")
-        block_info = liveness[block]
-        live_in = block_info.live_in
-        print(f"  - livein: {' '.join(get_value_name(v) for v in live_in)}")
-        print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")
 
     return liveness

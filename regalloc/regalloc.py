@@ -16,7 +16,9 @@ from ir.mioperation import (
 from ir.mlir import Block, Operand, Operation, Value
 from target.registers import Register
 
-from .liveness import LivenessInfo, ValueSet
+from .liveness import LivenessInfo, ValueSet, print_liveness
+
+DEBUG_PRINT = False
 
 InsertionPoint: TypeAlias = Operation
 
@@ -86,7 +88,8 @@ def get_register(value: Value) -> Register:
 def assign_register(
     state: RegAllocState, value: Value, register: Register
 ) -> None:
-    print(f"Assign reg {register.name} to {get_value_name(value)}")
+    if DEBUG_PRINT:
+        print(f"Assign reg {register.name} to {get_value_name(value)}")
     assert register not in state.unassigned  # caller should have removed it
     assert state.reg2value.get(register) is None
     state.reg2value[register] = value
@@ -98,7 +101,8 @@ def assign_register(
 def free_register(
     state: RegAllocState, value: Value, register: Register
 ) -> None:
-    print(f"Free reg {register.name} by {get_value_name(value)}")
+    if DEBUG_PRINT:
+        print(f"Free reg {register.name} by {get_value_name(value)}")
     assert state.reg2value.get(register) is value
     del state.reg2value[register]
     state.unassigned.append(register)
@@ -263,6 +267,9 @@ def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
 
 
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
+    if DEBUG_PRINT:
+        print_liveness(function, ctx.liveness)
+
     entry = function.entry()
     state = RegAllocState(unassigned=list(ctx.allocatable_regs))
     for block in _cfg_rpo(entry):

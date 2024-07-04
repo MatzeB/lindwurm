@@ -40,22 +40,22 @@ from isel.isel import (
     isel_set_or_enqueue,
     new_mi_operation,
 )
-from llvm_ir.basic_block import BasicBlock as IRBasicBlock
-from llvm_ir.function import Function as IRFunction
-from llvm_ir.instructions import Add as IRAdd
-from llvm_ir.instructions import Br as IRBr
-from llvm_ir.instructions import ICmp as IRICmp
-from llvm_ir.instructions import Phi as IRPhi
-from llvm_ir.instructions import Predicate as IRPredicate
-from llvm_ir.instructions import Return as IRReturn
-from llvm_ir.instructions import SRem as IRSRem
-from llvm_ir.instructions import Sub as IRSub
-from llvm_ir.types import FunctionType as IRFunctionType
-from llvm_ir.types import IntegerType as IRIntegerType
-from llvm_ir.types import PointerType as IRPointerType
-from llvm_ir.types import Type as IRType
-from llvm_ir.values import IntegerConstant as IRIntegerConstant
-from llvm_ir.values import Value as IRValue
+from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
+from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.instructions import Add as LLVMAdd
+from llvm_ir.instructions import Br as LLVMBr
+from llvm_ir.instructions import ICmp as LLVMICmp
+from llvm_ir.instructions import Phi as LLVMPhi
+from llvm_ir.instructions import Predicate as LLVMPredicate
+from llvm_ir.instructions import Return as LLVMReturn
+from llvm_ir.instructions import SRem as LLVMSRem
+from llvm_ir.instructions import Sub as LLVMSub
+from llvm_ir.types import FunctionType as LLVMFunctionType
+from llvm_ir.types import IntegerType as LLVMIntegerType
+from llvm_ir.types import PointerType as LLVMPointerType
+from llvm_ir.types import Type as LLVMType
+from llvm_ir.values import IntegerConstant as LLVMIntegerConstant
+from llvm_ir.values import Value as LLVMValue
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
@@ -89,7 +89,7 @@ def _isel_regop(
     ctx: ISelContext,
     operation: MIOperation,
     operand_spec: MIOperandSpec,
-    ir_value: IRValue,
+    ir_value: LLVMValue,
 ) -> None:
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
@@ -147,8 +147,8 @@ def _isel_regres(
 def _isel_jumptarget(
     ctx: ISelContext,
     operation: Operation,
-    ir_block: IRBasicBlock,
-    ir_dest: IRBasicBlock,
+    ir_block: LLVMBasicBlock,
+    ir_dest: LLVMBasicBlock,
 ) -> None:
     _add_block_arguments(ctx, ir_dest)
     dest = isel_block(ctx, ir_dest)
@@ -159,7 +159,7 @@ def _isel_jumptarget(
         ctx, state_operand, ir_block, len(ir_block.instructions) - 2
     )
     for phi in ir_dest.instructions:
-        if not isinstance(phi, IRPhi):
+        if not isinstance(phi, LLVMPhi):
             break
         value = phi.get_operand_for(ir_block)
         constraint = _type_to_register_class_constraint(value.type)
@@ -168,27 +168,27 @@ def _isel_jumptarget(
 
 
 def _type_to_register_class_constraint(
-    ir_type: IRType,
+    ir_type: LLVMType,
 ) -> RegisterClassConstraint:
     register_class: RegisterClass
-    if isinstance(ir_type, IRIntegerType):
+    if isinstance(ir_type, LLVMIntegerType):
         assert ir_type.bits <= 64
         register_class = CLS_GR64
-    elif isinstance(ir_type, IRPointerType):
+    elif isinstance(ir_type, LLVMPointerType):
         register_class = CLS_GR64
     else:
         raise Exception("TODO unhandled type")
     return RegisterClassConstraint(register_class)
 
 
-def _schedule_predecessors(ctx: ISelContext, ir_block: IRBasicBlock) -> None:
+def _schedule_predecessors(ctx: ISelContext, ir_block: LLVMBasicBlock) -> None:
     for ir_pred_block in ir_block.predecessors():
         ir_terminator = ir_pred_block.terminator()
         isel_enqueue_instruction(ctx, None, ir_terminator)
 
 
 def _add_block_arguments(
-    ctx: ISelContext, ir_block: IRBasicBlock
+    ctx: ISelContext, ir_block: LLVMBasicBlock
 ) -> BlockArgument:
     block = isel_block(ctx, ir_block)
     # Already added arguments?
@@ -199,7 +199,7 @@ def _add_block_arguments(
     state_argument = block.add_argument(type_state)
     # Map phi instructions
     for ir_phi in ir_block.instructions:
-        if not isinstance(ir_phi, IRPhi):
+        if not isinstance(ir_phi, LLVMPhi):
             break
         constraint = _type_to_register_class_constraint(ir_phi.type)
         argument = block.add_argument(constraint)
@@ -210,7 +210,7 @@ def _add_block_arguments(
 def _set_or_enqueue_state_pred(
     ctx: ISelContext,
     operand: OpOperand,
-    ir_block: IRBasicBlock,
+    ir_block: LLVMBasicBlock,
     index: int,
 ) -> None:
     ir_instructions = ir_block.instructions
@@ -225,24 +225,26 @@ def _set_or_enqueue_state_pred(
     _schedule_predecessors(ctx, ir_block)
 
 
-IR_PREDICATE_TO_CCODE: dict[IRPredicate, CCODE] = {
-    IRPredicate.EQ: CCODE.EQUAL,
-    IRPredicate.NE: CCODE.NOT_EQUAL,
-    IRPredicate.SLT: CCODE.LESS,  # Note: use SIGN for nsw variant!
-    IRPredicate.SGT: CCODE.GREATER,
-    IRPredicate.SLE: CCODE.LESS_EQUAL,
-    IRPredicate.SGE: CCODE.GREATER_EQUAL,  # Note: use NOT_SIGN for nsw variant
-    IRPredicate.ULT: CCODE.BELOW,
-    IRPredicate.UGT: CCODE.ABOVE,
-    IRPredicate.ULE: CCODE.BELOW_EQUAL,
-    IRPredicate.UGE: CCODE.ABOVE_EQUAL,
+LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
+    LLVMPredicate.EQ: CCODE.EQUAL,
+    LLVMPredicate.NE: CCODE.NOT_EQUAL,
+    LLVMPredicate.SLT: CCODE.LESS,  # Note: use SIGN for nsw variant!
+    LLVMPredicate.SGT: CCODE.GREATER,
+    LLVMPredicate.SLE: CCODE.LESS_EQUAL,
+    LLVMPredicate.SGE: CCODE.GREATER_EQUAL,  # Note: use NOT_SIGN for nsw!
+    LLVMPredicate.ULT: CCODE.BELOW,
+    LLVMPredicate.UGT: CCODE.ABOVE,
+    LLVMPredicate.ULE: CCODE.BELOW_EQUAL,
+    LLVMPredicate.UGE: CCODE.ABOVE_EQUAL,
 }
 
 
-def _isel_condition(ctx: ISelContext, ir_cond: IRValue) -> tuple[CCODE, Value]:
-    if isinstance(ir_cond, IRICmp):
+def _isel_condition(
+    ctx: ISelContext, ir_cond: LLVMValue
+) -> tuple[CCODE, Value]:
+    if isinstance(ir_cond, LLVMICmp):
         pred = ir_cond.pred
-        ccode = IR_PREDICATE_TO_CCODE[pred]
+        ccode = LLVM_PREDICATE_TO_CCODE[pred]
         block = isel_parent(ctx, ir_cond)
         operation = new_mi_operation(I_SUB32rr, block)
         _isel_regop(ctx, operation, I_SUB32rr.OP_src1, ir_cond.operands[0])
@@ -253,7 +255,7 @@ def _isel_condition(ctx: ISelContext, ir_cond: IRValue) -> tuple[CCODE, Value]:
     raise Exception("TODO: non ICmp condition")
 
 
-def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
+def _isel_br(ctx: ISelContext, ir_instruction: LLVMBr) -> None:
     ir_block = ir_instruction.parent
     assert ir_block is not None
     block = isel_block(ctx, ir_block)
@@ -262,15 +264,15 @@ def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
     if len(ir_operands) == 1:
         operation = new_mi_operation(I_JMP_1, block)
         ir_dest = ir_operands[0]
-        assert isinstance(ir_dest, IRBasicBlock)
+        assert isinstance(ir_dest, LLVMBasicBlock)
         _isel_jumptarget(ctx, operation, ir_block=ir_block, ir_dest=ir_dest)
     else:
         assert len(ir_operands) == 3
         ir_cond = ir_operands[0]
         ir_true_block = ir_operands[1]
         ir_false_block = ir_operands[2]
-        assert isinstance(ir_true_block, IRBasicBlock)
-        assert isinstance(ir_false_block, IRBasicBlock)
+        assert isinstance(ir_true_block, LLVMBasicBlock)
+        assert isinstance(ir_false_block, LLVMBasicBlock)
         ccode, value = _isel_condition(ctx, ir_cond)
 
         properties = JCC_1Properties(ccode)
@@ -289,7 +291,7 @@ def _isel_br(ctx: ISelContext, ir_instruction: IRBr) -> None:
     ctx.instructions_seen.add(id(ir_instruction))
 
 
-def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
+def _isel_return(ctx: ISelContext, ir_instruction: LLVMReturn) -> None:
     ir_block = ir_instruction.parent
     assert ir_block is not None
     block = isel_block(ctx, ir_block)
@@ -312,7 +314,7 @@ def _isel_return(ctx: ISelContext, ir_instruction: IRReturn) -> None:
 
 
 def _isel_integer_constant(
-    ctx: ISelContext, ir_value: IRIntegerConstant
+    ctx: ISelContext, ir_value: LLVMIntegerConstant
 ) -> Value:
     properties = MOV32riProperties(ir_value.value)
     entry = ctx.entry
@@ -321,7 +323,7 @@ def _isel_integer_constant(
     return result_dst
 
 
-def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
+def _isel_add(ctx: ISelContext, ir_value: LLVMAdd) -> Value:
     block = isel_parent(ctx, ir_value)
     operation = new_mi_operation(I_ADD32rr, block)
     _isel_regop(ctx, operation, I_ADD32rr.OP_src1, ir_value.operands[0])
@@ -331,7 +333,7 @@ def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
     return result_dst
 
 
-def _isel_sub(ctx: ISelContext, ir_value: IRSub) -> Value:
+def _isel_sub(ctx: ISelContext, ir_value: LLVMSub) -> Value:
     block = isel_parent(ctx, ir_value)
     operation = new_mi_operation(I_SUB32rr, block)
     _isel_regop(ctx, operation, I_SUB32rr.OP_src1, ir_value.operands[0])
@@ -341,7 +343,7 @@ def _isel_sub(ctx: ISelContext, ir_value: IRSub) -> Value:
     return result_dst
 
 
-def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
+def _isel_srem(ctx: ISelContext, ir_value: LLVMSRem) -> Value:
     ir_lhs, ir_rhs = ir_value.operands
 
     block = isel_parent(ctx, ir_value)
@@ -361,7 +363,7 @@ def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
     return result_mod
 
 
-def _isel_phi(ctx: ISelContext, ir_value: IRPhi) -> Value:
+def _isel_phi(ctx: ISelContext, ir_value: LLVMPhi) -> Value:
     ir_block = ir_value.parent
     assert ir_block is not None
     _add_block_arguments(ctx, ir_block)
@@ -371,32 +373,32 @@ def _isel_phi(ctx: ISelContext, ir_value: IRPhi) -> Value:
 
 
 def _isel_value(
-    ctx: ISelContext, ir_value: IRValue, state_dep: bool
+    ctx: ISelContext, ir_value: LLVMValue, state_dep: bool
 ) -> Value | None:
     if state_dep:
-        if isinstance(ir_value, IRBr):
+        if isinstance(ir_value, LLVMBr):
             _isel_br(ctx, ir_value)
             return None
-        if isinstance(ir_value, IRReturn):
+        if isinstance(ir_value, LLVMReturn):
             _isel_return(ctx, ir_value)
             return None
     else:
-        if isinstance(ir_value, IRIntegerConstant):
+        if isinstance(ir_value, LLVMIntegerConstant):
             return _isel_integer_constant(ctx, ir_value)
-        if isinstance(ir_value, IRAdd):
+        if isinstance(ir_value, LLVMAdd):
             return _isel_add(ctx, ir_value)
-        if isinstance(ir_value, IRSub):
+        if isinstance(ir_value, LLVMSub):
             return _isel_sub(ctx, ir_value)
-        if isinstance(ir_value, IRSRem):
+        if isinstance(ir_value, LLVMSRem):
             return _isel_srem(ctx, ir_value)
-        if isinstance(ir_value, IRPhi):
+        if isinstance(ir_value, LLVMPhi):
             return _isel_phi(ctx, ir_value)
     stderr.write(f"No ISEL pattern for value {id(ir_value)} / {ir_value}\n")
     return None
 
 
-def x86_select_instructions(ir_function: IRFunction) -> MIFunction:
-    function_type = cast(IRFunctionType, ir_function.type)
+def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
+    function_type = cast(LLVMFunctionType, ir_function.type)
     calling_convention = decide_calling_conv(function_type)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
