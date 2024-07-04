@@ -4,9 +4,9 @@ import sys
 from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
-from ir.basic_block import BasicBlock, Instruction
-from ir.function import Argument, Function
-from ir.instructions import (
+from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.function import Argument, Function
+from llvm_ir.instructions import (
     Add,
     And,
     AShr,
@@ -32,9 +32,9 @@ from ir.instructions import (
     URem,
     Xor,
 )
-from ir.linkage import Linkage
-from ir.transform import replace_all_uses_with
-from ir.types import (
+from llvm_ir.linkage import Linkage
+from llvm_ir.transform import replace_all_uses_with
+from llvm_ir.types import (
     FunctionType,
     IntegerType,
     PointerType,
@@ -45,7 +45,7 @@ from ir.types import (
     typ_label,
     typ_void,
 )
-from ir.values import IntegerConstant, Value
+from llvm_ir.values import IntegerConstant, Value
 
 from .identifiers import (
     id_add,

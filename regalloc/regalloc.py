@@ -5,15 +5,15 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TypeAlias
 
-from isel.mimlir import MIFunction, get_value_name
-from isel.mioperation import (
+from ir.mifunction import MIFunction, get_value_name
+from ir.mioperation import (
     ConstraintType,
     FixedRegisterConstraint,
     MIOperation,
     RegisterClassConstraint,
     operand_constraints,
 )
-from isel.mlir import Block, Operand, Operation, Value
+from ir.mlir import Block, Operand, Operation, Value
 from target.registers import Register
 
 from .liveness import LivenessInfo, ValueSet

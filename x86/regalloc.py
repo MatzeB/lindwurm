@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from isel.mimlir import MIFunction
+from ir.mifunction import MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 

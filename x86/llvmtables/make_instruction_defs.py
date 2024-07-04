@@ -286,13 +286,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from isel.mioperation import (
+from ir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
     WriteRegister,
 )
-from isel.mlir import TERMINATOR
+from ir.mlir import TERMINATOR
 from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
 from .encoding import (
     AddressOperand,

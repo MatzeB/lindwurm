@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from isel.mlir import TERMINATOR, Block, Operation
+from ir.mlir import TERMINATOR, Block, Operation
 
 
 def _rpo_step(

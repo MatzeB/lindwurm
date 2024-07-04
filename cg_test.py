@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import sys
 
-from isel.printer import PrintContext, print_function
-from llparse.parser import parse
+from ir_print.printer import PrintContext, print_function
+from llvm_parse.parser import parse
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .mioperation import FixedRegisterConstraint
+from ir.mioperation import FixedRegisterConstraint
 
 
 @dataclass(slots=True, frozen=True)

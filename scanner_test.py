@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import sys
 
-from llparse.scanner import Scanner
-from llparse.tokens import eos
+from llvm_parse.scanner import Scanner
+from llvm_parse.tokens import eos
 
 
 def main() -> None:

@@ -4,9 +4,9 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from isel.mimlir import MIFunction, get_value_name
-from isel.mioperation import MIOperation
-from isel.mlir import Block, Value
+from ir.mifunction import MIFunction, get_value_name
+from ir.mioperation import MIOperation
+from ir.mlir import Block, Value
 
 ValueSet: TypeAlias = set[Value]
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from ir.types import FunctionType, IntegerType, PointerType, typ_void
+from ir.mioperation import FixedRegisterConstraint
 from isel.cconv import CalleeSavedConstraints, CallingConvention
-from isel.mioperation import FixedRegisterConstraint
+from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from target.registers import Register
 
 from .registers import (

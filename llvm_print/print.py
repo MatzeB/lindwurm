@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
-from ir.basic_block import Instruction
-from ir.function import Function
-from ir.globals import GlobalValue
-from ir.instructions import (
+from llvm_ir.basic_block import Instruction
+from llvm_ir.function import Function
+from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import (
     Add,
     And,
     AShr,
@@ -32,7 +32,7 @@ from ir.instructions import (
     URem,
     Xor,
 )
-from ir.types import (
+from llvm_ir.types import (
     FunctionType,
     IntegerType,
     PointerType,
@@ -42,7 +42,7 @@ from ir.types import (
     typ_label,
     typ_void,
 )
-from ir.values import IntegerConstant, Value
+from llvm_ir.values import IntegerConstant, Value
 
 SIMPLE_TYPES = {
     typ_void: "void",

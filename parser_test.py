@@ -4,8 +4,8 @@ from __future__ import annotations
 import sys
 from typing import TextIO
 
-from llparse.parser import parse
-from llprint.print import PrintContext, print_function
+from llvm_parse.parser import parse
+from llvm_print.print import PrintContext, print_function
 
 
 def main() -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from isel.mioperation import MIOperandSpec
+from ir.mioperation import MIOperandSpec
 
 
 @dataclass(slots=True)

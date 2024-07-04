@@ -5,15 +5,15 @@ from enum import IntEnum
 from sys import stderr
 from typing import Iterable, TextIO
 
-from .mimlir import MIFunction, get_value_name
-from .mioperation import (
+from ir.mifunction import MIFunction, get_value_name
+from ir.mioperation import (
     ConstraintType,
     FixedRegisterConstraint,
     MIOperation,
     RegisterClassConstraint,
     operand_constraints,
 )
-from .mlir import (
+from ir.mlir import (
     TERMINATOR,
     Block,
     Operand,

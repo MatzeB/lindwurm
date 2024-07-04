@@ -4,31 +4,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import cast
 
-from ir.basic_block import (
-    BasicBlock as IRBasicBlock,
-)
-from ir.basic_block import (
-    Instruction as IRInstruction,
-)
-from ir.function import Function as IRFunction
-from ir.instructions import (
-    Call as IRCall,
-)
-from ir.instructions import (
-    Load as IRLoad,
-)
-from ir.instructions import (
-    Phi as IRPhi,
-)
-from ir.instructions import (
-    Store as IRStore,
-)
-from ir.values import Value as IRValue
-from target.registers import Register, RegisterClass
-
-from .cconv import CallingConvention
-from .mimlir import MIFunction
-from .mioperation import (
+from ir.mifunction import MIFunction
+from ir.mioperation import (
     ConstraintType,
     FixedRegisterConstraint,
     MIOperation,
@@ -38,7 +15,7 @@ from .mioperation import (
     RegisterConstraint,
     add_mi_operand,
 )
-from .mlir import (
+from ir.mlir import (
     TERMINATOR,
     Block,
     BlockArgument,
@@ -49,6 +26,17 @@ from .mlir import (
     Value,
     type_state,
 )
+from llvm_ir.basic_block import BasicBlock as IRBasicBlock
+from llvm_ir.basic_block import Instruction as IRInstruction
+from llvm_ir.function import Function as IRFunction
+from llvm_ir.instructions import Call as IRCall
+from llvm_ir.instructions import Load as IRLoad
+from llvm_ir.instructions import Phi as IRPhi
+from llvm_ir.instructions import Store as IRStore
+from llvm_ir.values import Value as IRValue
+from target.registers import Register, RegisterClass
+
+from .cconv import CallingConvention
 
 
 def constraint_to_type(constraint: RegisterConstraint) -> ConstraintType:

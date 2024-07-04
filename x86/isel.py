@@ -3,21 +3,27 @@ from __future__ import annotations
 from sys import stderr
 from typing import cast
 
-from ir.basic_block import BasicBlock as IRBasicBlock
-from ir.function import Function as IRFunction
-from ir.instructions import Add as IRAdd
-from ir.instructions import Br as IRBr
-from ir.instructions import ICmp as IRICmp
-from ir.instructions import Phi as IRPhi
-from ir.instructions import Predicate as IRPredicate
-from ir.instructions import Return as IRReturn
-from ir.instructions import SRem as IRSRem
-from ir.types import FunctionType as IRFunctionType
-from ir.types import IntegerType as IRIntegerType
-from ir.types import PointerType as IRPointerType
-from ir.types import Type as IRType
-from ir.values import IntegerConstant as IRIntegerConstant
-from ir.values import Value as IRValue
+from ir.mifunction import MIFunction
+from ir.mioperation import (
+    ConstraintType,
+    FixedRegisterConstraint,
+    MIOperandSpec,
+    MIOperation,
+    ReadRegister,
+    RegisterClassConstraint,
+    WriteRegister,
+    add_mi_block_operand,
+    add_mi_operand,
+    operand_constraints,
+)
+from ir.mlir import (
+    BlockArgument,
+    Operation,
+    OpOperand,
+    OpResult,
+    Value,
+    type_state,
+)
 from isel.isel import (
     ISelContext,
     constraint_to_type,
@@ -34,25 +40,22 @@ from isel.isel import (
     isel_set_or_enqueue,
     new_mi_operation,
 )
-from isel.mimlir import MIFunction
-from isel.mioperation import (
-    ConstraintType,
-    MIOperandSpec,
-    MIOperation,
-    ReadRegister,
-    RegisterClassConstraint,
-    WriteRegister,
-    add_mi_block_operand,
-    add_mi_operand,
-)
-from isel.mlir import (
-    BlockArgument,
-    Operation,
-    OpOperand,
-    OpResult,
-    Value,
-    type_state,
-)
+from llvm_ir.basic_block import BasicBlock as IRBasicBlock
+from llvm_ir.function import Function as IRFunction
+from llvm_ir.instructions import Add as IRAdd
+from llvm_ir.instructions import Br as IRBr
+from llvm_ir.instructions import ICmp as IRICmp
+from llvm_ir.instructions import Phi as IRPhi
+from llvm_ir.instructions import Predicate as IRPredicate
+from llvm_ir.instructions import Return as IRReturn
+from llvm_ir.instructions import SRem as IRSRem
+from llvm_ir.instructions import Sub as IRSub
+from llvm_ir.types import FunctionType as IRFunctionType
+from llvm_ir.types import IntegerType as IRIntegerType
+from llvm_ir.types import PointerType as IRPointerType
+from llvm_ir.types import Type as IRType
+from llvm_ir.values import IntegerConstant as IRIntegerConstant
+from llvm_ir.values import Value as IRValue
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
@@ -124,7 +127,21 @@ def _isel_regres(
         type.register_class = CLS_GR64
         type.subregister_index = X86SubReg.sub_32bit
 
-    return operation.add_result(type)
+    result = operation.add_result(type)
+    tied_to = operand_spec.tied_to
+    if tied_to is not None:
+        constraints = operand_constraints(operation)
+        operand_constraint = constraints[tied_to]
+        assert isinstance(
+            operand_constraint,
+            (FixedRegisterConstraint, RegisterClassConstraint),
+        )
+        operand_constraint.tied_to = result.result_number
+        assert isinstance(
+            type, (FixedRegisterConstraint, RegisterClassConstraint)
+        )
+        type.tied_to = tied_to
+    return result
 
 
 def _isel_jumptarget(
@@ -314,6 +331,16 @@ def _isel_add(ctx: ISelContext, ir_value: IRAdd) -> Value:
     return result_dst
 
 
+def _isel_sub(ctx: ISelContext, ir_value: IRSub) -> Value:
+    block = isel_parent(ctx, ir_value)
+    operation = new_mi_operation(I_SUB32rr, block)
+    _isel_regop(ctx, operation, I_SUB32rr.OP_src1, ir_value.operands[0])
+    _isel_regop(ctx, operation, I_SUB32rr.OP_src2, ir_value.operands[1])
+    result_dst = _isel_regres(operation, I_SUB32rr.RES_dst)
+    _isel_regres(operation, I_SUB32rr.RES_EFLAGS)
+    return result_dst
+
+
 def _isel_srem(ctx: ISelContext, ir_value: IRSRem) -> Value:
     ir_lhs, ir_rhs = ir_value.operands
 
@@ -358,6 +385,8 @@ def _isel_value(
             return _isel_integer_constant(ctx, ir_value)
         if isinstance(ir_value, IRAdd):
             return _isel_add(ctx, ir_value)
+        if isinstance(ir_value, IRSub):
+            return _isel_sub(ctx, ir_value)
         if isinstance(ir_value, IRSRem):
             return _isel_srem(ctx, ir_value)
         if isinstance(ir_value, IRPhi):

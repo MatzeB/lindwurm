@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 from typing import TextIO
 
-from isel.mimlir import MIFunction
-from isel.mioperation import (
+from ir.mifunction import MIFunction
+from ir.mioperation import (
     FixedRegisterConstraint,
     MIOperation,
     MIOperationName,
@@ -13,7 +13,7 @@ from isel.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from isel.mlir import Block, Value
+from ir.mlir import Block, Value
 from target.registers import Register
 
 from .encoding import ImmediateOperand
