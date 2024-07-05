@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 from sys import stderr
-from typing import Iterable, TextIO
+from typing import TextIO
 
 from ir.mifunction import MIFunction, get_value_name
 from ir.mioperation import (
@@ -22,38 +22,6 @@ from ir.mlir import (
     Type,
     Value,
 )
-
-
-def _rpo_step(
-    result: list[Operation], seen: set[int], operation: Operation
-) -> None:
-    block = operation.block
-    for op_result in operation.results:
-        for use in op_result.uses:
-            owner = use.owner
-            owner_id = id(owner)
-            if owner_id in seen:
-                continue
-            if owner.block is not block:
-                continue
-            seen.add(owner_id)
-            _rpo_step(result, seen, owner)
-    result.append(operation)
-
-
-def _rpo(roots: Iterable[Operation]) -> list[Operation]:
-    result: list[Operation] = []
-    seen: set[int] = set()
-
-    for operation in roots:
-        operation_id = id(operation)
-        if operation_id in seen:
-            continue
-        seen.add(operation_id)
-        _rpo_step(result, seen, operation)
-
-    result.reverse()
-    return result
 
 
 @dataclass(slots=True)
@@ -192,9 +160,7 @@ def print_block(out: PrintContext, block: Block) -> None:
         out.write(")")
     out.write(" {\n")
 
-    schedule = _rpo(roots=block.operations)
-
-    for operation in schedule:
+    for operation in block.operations:
         print_operation(out, operation)
 
     out.write("  }\n")

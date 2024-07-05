@@ -11,6 +11,7 @@ IRValueT = TypeVar("IRValueT")
 class IROperand(Generic[DerivedT, IRValueT]):
     owner: Operation
     value: IRValueT | None
+    number: int
     # next: IROperand[DerivedT, IRValueT]|None
     # prev: IROperand[DerivedT, IRValueT]|None
 
@@ -38,8 +39,6 @@ type_state = StateType()
 
 @dataclass(slots=True)
 class OpOperand(IROperand["OpOperand", "Value"]):
-    number: int
-
     def set(self, value: Value) -> None:
         prev_value = self.value
         if prev_value is not None:
@@ -53,8 +52,6 @@ class OpOperand(IROperand["OpOperand", "Value"]):
 
 @dataclass(slots=True)
 class BlockOperand(IROperand["BlockOperand", "Block"]):
-    number: int
-
     def set(self, value: Block) -> None:
         prev_value = self.value
         if prev_value is not None:

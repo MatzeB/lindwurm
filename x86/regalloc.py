@@ -39,6 +39,7 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     result = add_regres(operation, I_MOV64rr.RES_dst)
 
     index = block.operations.index(before)
+    assert index >= 0
     block.operations.insert(index, operation)
 
     return result

@@ -5,8 +5,8 @@ import sys
 from sys import stderr
 from typing import TextIO
 
-from ir_check.check import CheckContext, chek_function
 from ir_print.printer import PrintContext, print_function
+from ir_verify.verify import VerifyContext, check_function
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from scheduler.schedule import schedule_block
@@ -27,13 +27,15 @@ def cg_function(asm_out: TextIO, ir_function: IRFunction) -> None:
 
     x86_allocate_registers(function)
 
-    check_ctx = CheckContext(registers_assigned=True)
-    chek_function(check_ctx, function)
-    if errors := check_ctx.errors:
+    verify_ctx = VerifyContext(registers_assigned=True)
+    check_function(verify_ctx, function)
+    if errors := verify_ctx.errors:
         stderr.write("Function check failed:\n")
         for error in errors:
             stderr.write(f"  {error}\n")
         sys.exit(1)
+
+    print_function(print_ctx, function)
 
     x86_emit_function(asm_out, ir_function.name, function)
 

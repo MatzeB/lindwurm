@@ -265,6 +265,7 @@ def as_str(string: str) -> str:
 
 
 TRAITMAP: list[tuple[str, str]] = [
+    ("isTerminator", "TERMINATOR"),
     ("hasSideEffects", "HAS_SIDEEFFECTS"),
     ("mayLoad", "MAY_LOAD"),
     ("mayStore", "MAY_STORE"),
