@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import dataclass, field
 from sys import stderr
 from typing import Any, Sequence, TypeAlias, cast
 
@@ -74,6 +75,14 @@ def eval_def(name: str) -> EvalResult:
         result = ()
     cached_results[name] = result
     return result
+
+
+@dataclass(slots=True)
+class RegisterSpec:
+    instance: Instance
+    name: str
+    sub_registers: dict[str, RegisterSpec] = field(default_factory=dict)
+    register_unit_mask: int = 0
 
 
 def eval_expression(expr: ExpressionT) -> EvalResult:
@@ -153,18 +162,29 @@ from target.registers import Register, RegisterClass
 """
     )
 
-    registers = []
+    registers: dict[str, RegisterSpec] = {}
     regclasses = []
     subregindices = []
 
     for name, instance in data.items():
         classes = instance.get("!superclasses", ())
         if "Register" in classes:
-            registers.append((name, instance))
+            register = RegisterSpec(instance, name)
+            registers[name] = register
         elif "RegisterClass" in classes:
             regclasses.append((name, instance))
         elif "SubRegIndex" in classes:
             subregindices.append((name, instance))
+
+    for register in registers.values():
+        instance = register.instance
+        sub_regs = instance["SubRegs"]
+        sub_reg_indices = instance["SubRegIndices"]
+        for index, subreg in zip(sub_reg_indices, sub_regs):
+            index_name = index["def"]
+            subreg_name = subreg["def"]
+            subreg = registers[subreg_name]
+            register.sub_registers[index_name] = subreg
 
     out.write("# {{{ SubRegister\n")
     out.write("class X86SubReg(IntEnum):\n")
@@ -179,49 +199,65 @@ from target.registers import Register, RegisterClass
 """
     )
 
-    sorted_regs: list[Instance] = []
+    # Compute register list and units
+    register_unit_names: list[str] = []
+    sorted_registers: list[RegisterSpec] = []
     added: set[str] = set()
     remaining = True
     while remaining:
         remaining = False
-        to_add: list[Instance] = []
-        for name, instance in registers:
+        to_add: list[RegisterSpec] = []
+        for name, register in registers.items():
             if name in added:
                 continue
-            can_add = True
-            for subreg in instance["SubRegs"]:
-                subreg_name = subreg["def"]
-                if subreg_name not in added:
-                    can_add = False
-                    break
+            sub_registers = register.sub_registers
+            can_add = all(
+                sub_register.name in added
+                for sub_register in sub_registers.values()
+            )
             if not can_add:
                 remaining = True
                 continue
-            to_add.append(instance)
-        to_add.sort(key=lambda i: i["!name"])
-        sorted_regs.extend(to_add)
-        added.update(i["!name"] for i in to_add)
+            to_add.append(register)
+        to_add.sort(key=lambda register: register.name)
+        # Assign register units
+        for register in to_add:
+            sub_registers = register.sub_registers
+            register_unit_mask = 0
+            if (
+                len(sub_registers) == 0
+                or not register.instance["CoveredBySubRegs"]
+            ):
+                register_unit_mask |= 1 << len(register_unit_names)
+                register_unit_names.append(register.name)
+            for sub_register in sub_registers.values():
+                register_unit_mask |= sub_register.register_unit_mask
+            register.register_unit_mask = register_unit_mask
 
-    for instance in sorted_regs:
+        sorted_registers.extend(to_add)
+        added.update(register.name for register in to_add)
+
+    for register in sorted_registers:
+        instance = register.instance
         name = instance["!name"]
+        register_unit_mask = register.register_unit_mask
         asmname = instance["AsmName"]
-        sub_registers: dict[str, str] = {}
+        sub_registers_def: dict[str, str] = {}
         sub_reg_indices = instance["SubRegIndices"]
         assert isinstance(sub_reg_indices, list)
         sub_regs = instance["SubRegs"]
         assert isinstance(sub_regs, list)
         assert len(sub_reg_indices) == len(sub_regs)
-        for index, subreg in zip(sub_reg_indices, sub_regs):
-            index_name = index["def"]
-            subreg_name = subreg["def"]
-            sub_registers[f"X86SubReg.{index_name}"] = f"R_{subreg_name}"
+        for index_name, subreg in register.sub_registers.items():
+            sub_registers_def[f"X86SubReg.{index_name}"] = f"R_{subreg.name}"
 
         out.write(
             f"""\
 R_{name} = Register(
     name={as_str(name)},
+    register_unit_mask={register_unit_mask:#x},
     asmname={as_str(asmname)},
-    sub_registers={as_dict('    ', sub_registers)},
+    sub_registers={as_dict('    ', sub_registers_def)},
 )
 """
         )
@@ -236,6 +272,13 @@ R_{name} = Register(
 
     for name, instance in regclasses:
         members = eval_def(name)
+
+        register_unit_mask = 0
+        for member_name in members:
+            assert member_name.startswith("R_")
+            member_name = member_name[2:]
+            register = registers[member_name]
+            register_unit_mask |= register.register_unit_mask
 
         regtype = instance["RegTypes"][0]["def"]
         size_bits = None
@@ -259,7 +302,9 @@ R_{name} = Register(
 
         out.write(
             f"""\
-CLS_{name} = RegisterClass({as_str(name)},
+CLS_{name} = RegisterClass(
+    name={as_str(name)},
+    register_unit_mask={register_unit_mask:#x},
     size_bits = {size_bits},
     alignment = {instance['Alignment']},
     allocatable = {bool(instance['isAllocatable'])},
@@ -269,6 +314,9 @@ CLS_{name} = RegisterClass({as_str(name)},
         )
 
     out.write("# }}}\n")
+
+    register_unit_strings = [as_str(name) for name in register_unit_names]
+    out.write(f"REGISTER_UNITS = {as_tuple('  ', register_unit_strings)}\n")
 
 
 if __name__ == "__main__":

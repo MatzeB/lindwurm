@@ -4,44 +4,24 @@ from ir.mifunction import MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
-from .registers import (
-    R_EFLAGS,
-    R_R8,
-    R_R9,
-    R_R10,
-    R_R11,
-    R_R12,
-    R_R13,
-    R_R14,
-    R_R15,
-    R_RAX,
-    R_RBX,
-    R_RCX,
-    R_RDI,
-    R_RDX,
-    R_RSI,
+from .registers import R_EIP, R_RSP, REGISTER_UNITS
+
+RESERVED = (
+    R_RSP,
+    R_EIP,
 )
 
 
 def x86_allocate_registers(function: MIFunction) -> None:
-    allocatable_regs = (
-        R_RAX,
-        R_RBX,
-        R_RCX,
-        R_RDX,
-        R_RSI,
-        R_RDI,
-        R_R8,
-        R_R9,
-        R_R10,
-        R_R11,
-        R_R12,
-        R_R13,
-        R_R14,
-        R_R15,
-        R_EFLAGS,
-    )
+    reserved_mask = 0
+    for register in RESERVED:
+        reserved_mask |= register.register_unit_mask
+
+    num_register_units = len(REGISTER_UNITS)
+    all_mask = (1 << num_register_units) - 1
+
+    allocatable_mask = all_mask & ~reserved_mask
 
     liveness = compute_liveness(function)
-    ctx = RegAllocContext(liveness, allocatable_regs)
+    ctx = RegAllocContext(liveness, allocatable_mask)
     allocate_registers(ctx, function)

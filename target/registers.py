@@ -8,6 +8,7 @@ from typing import TypeAlias
 @dataclass(slots=True, frozen=True)
 class Register:
     name: str
+    register_unit_mask: int
     asmname: str
     sub_registers: dict[SubRegIndex, Register]
 
@@ -21,6 +22,7 @@ class Register:
 @dataclass(slots=True, frozen=True)
 class RegisterClass:
     name: str
+    register_unit_mask: int
     allocatable: bool
     alignment: int
     size_bits: int
