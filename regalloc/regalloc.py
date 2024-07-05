@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from abc import ABC
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, TypeAlias
@@ -61,24 +60,20 @@ class RegAllocState:
     )
 
 
-@dataclass
-class RegAllocContext(ABC):
+@dataclass(slots=True)
+class RegAllocContext:
     liveness: LivenessInfo
     allocatable_mask: int
     make_copy: Callable[[MIOperation, Value], Value]
 
-    # @abstractmethod
-    # def spill(self, before: InsertionPoint, value: Value) -> None:
-    #    ...
+    allocated_blocks: set[Block] = field(default_factory=set)
 
 
 def maybe_get_register(value: Value) -> Register | None:
     type = value.type
     if not isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint)):
         return None
-    register = type.register
-    assert register is not None
-    return register
+    return type.register
 
 
 def get_register(value: Value) -> Register:
@@ -93,7 +88,7 @@ def _assign_register(
     state: RegAllocState, value: Value, register: Register
 ) -> None:
     if DEBUG_PRINT:
-        print(f"Assign reg {register.name} to {get_value_name(value)}")
+        print(f"  Assign reg {register.name} to {get_value_name(value)}")
     register_unit_mask = register.register_unit_mask
     assert (state.available_mask & register_unit_mask) == register_unit_mask
     assert state.reg2value.get(register) is None
@@ -107,7 +102,7 @@ def _free_register(
     state: RegAllocState, value: Value, register: Register
 ) -> None:
     if DEBUG_PRINT:
-        print(f"Free reg {register.name} by {get_value_name(value)}")
+        print(f"  Free reg {register.name} by {get_value_name(value)}")
     assert state.reg2value.get(register) is value
     del state.reg2value[register]
     state.available_mask |= register.register_unit_mask
@@ -115,15 +110,15 @@ def _free_register(
 
 def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[Operand]:
     seen: ValueSet = set(live_outs)
-    kills: set[Operand] = set()
+    last_uses: set[Operand] = set()
     for operation in reversed(block.operations):
         # Mark rightmost operand as kill in case multiple ops use same value
         for operand in reversed(operation.operands):
             value = operand.value
             if value not in seen and isinstance(value, Value):
                 seen.add(value)
-                kills.add(operand)
-    return kills
+                last_uses.add(operand)
+    return last_uses
 
 
 def _desired_register(
@@ -150,7 +145,7 @@ def _available(available_mask: int, register: Register) -> bool:
 def _available_from_class(
     available_mask: int, register_class: RegisterClass
 ) -> Register | None:
-    for register in register_class.members:
+    for register in register_class:
         if _available(available_mask, register):
             return register
     return None
@@ -173,7 +168,7 @@ def _allocate_operation(
     instructions_inserted = False
 
     if DEBUG_PRINT:
-        print(f"Allocating: {operation.name.name}")
+        print(f" Allocating: {operation.name.name}")
 
     # Check for tied operands and fixed register operands
     for index in range(num_constraints):
@@ -188,10 +183,11 @@ def _allocate_operation(
             desired: Register | None = constraint.register
             assert desired is not None
             current_register = get_register(operand_value)
-            if current_register is not desired:
-                if not _available(available_mask, desired):
-                    raise Exception("TODO: displace for fixed reg")
-                copy_to = desired
+            if current_register is desired:
+                continue
+            if not _available(available_mask, desired):
+                raise Exception("TODO: displace for fixed reg")
+            copy_to = desired
         elif isinstance(constraint, RegisterClassConstraint):
             tied_to = constraint.tied_to
             if tied_to is None:
@@ -230,6 +226,12 @@ def _allocate_operation(
             instructions_inserted = True
             _assign_register(state, copy, copy_to)
             state.moved_values[operand_value] = copy
+            if DEBUG_PRINT:
+                print(
+                    f"  {get_value_name(copy)}:{copy_to} = COPY "
+                    f"{get_value_name(operand_value)}:"
+                    f"{get_register(operand_value)}"
+                )
 
     # First pass: rewrite operands, check free registers on last-use.
     for index in range(num_constraints):
@@ -252,7 +254,8 @@ def _allocate_operation(
         elif isinstance(constraint, RegisterClassConstraint):
             assert isinstance(operand_value, Value)
             register = get_register(operand_value)
-            if register not in constraint.register_class.members:
+            if register not in constraint.register_class:
+                print(f"Reg: {register} cls: {constraint.register_class}")
                 raise Exception("Resolve class constraint")
         else:
             continue
@@ -292,28 +295,63 @@ def _allocate_operation(
     return instructions_inserted
 
 
+def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
+    # assign block arguments
+    arguments = block.arguments
+    predecessors = block.predecessors()
+    if not predecessors:
+        # entry block
+        for argument in arguments:
+            type = argument.type
+            assert not isinstance(type, RegisterClassConstraint)
+            if isinstance(type, FixedRegisterConstraint):
+                _assign_register(state, argument, type.register)
+        return
+
+    num_arguments = len(arguments)
+    allocated_blocks = state.ctx.allocated_blocks
+    for predecessor in predecessors:
+        if predecessor not in allocated_blocks:
+            continue
+        terminator = predecessor.terminator()
+        operands = terminator.operands
+        num_operands = len(operands)
+        for index in range(num_operands):
+            operand = operands[index]
+            if operand.value is block:
+                break
+        for arg_index in range(num_arguments):
+            operand_value = operands[index + 1 + arg_index].value
+            assert isinstance(operand_value, Value)
+            register = maybe_get_register(operand_value)
+            if register:
+                argument = arguments[arg_index]
+                prev_register = maybe_get_register(argument)
+                if prev_register is None:
+                    _assign_register(state, argument, register)
+                elif prev_register is not register:
+                    print(f"{prev_register} vs {register}")
+                    raise Exception("TODO: mimsatching arg regs")
+
+
 def _allocate_block(
     ctx: RegAllocContext,
     state: RegAllocState,
     block: Block,
 ) -> None:
+    if DEBUG_PRINT:
+        print(f"Block {block.name}")
+
     live_info = ctx.liveness[block]
     last_uses: set[Operand] = _compute_last_uses(block, live_info.live_out)
     # sanity check state at begin / live-ins should already be allocated
-    reg2value = state.reg2value
     for value in live_info.live_in:
         register = maybe_get_register(value)
         if register is None:
             continue
-        assert reg2value[register] == value
-        register_unit_mask = register.register_unit_mask
-        assert (state.available_mask & register_unit_mask) == 0
-    # assign block arguments
-    for value in block.arguments:
-        type = value.type
-        if isinstance(type, FixedRegisterConstraint):
-            register = type.register
-            _assign_register(state, value, register)
+        _assign_register(state, value, register)
+
+    _allocate_block_arguments(state, block)
 
     operations = block.operations
     num_operations = len(operations)
@@ -326,6 +364,8 @@ def _allocate_block(
             index = operations.index(operation)
             num_operations = len(operations)
         index += 1
+
+    ctx.allocated_blocks.add(block)
 
 
 def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
@@ -376,9 +416,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         print_liveness(function, ctx.liveness)
 
     entry = function.entry()
-    state = RegAllocState(ctx=ctx, available_mask=ctx.allocatable_mask)
     for block in _cfg_rpo(entry):
         next_uses: NextUseInfos = defaultdict(NextUseInfo)
         _compute_next_use_infos(next_uses, block)
+        state = RegAllocState(ctx=ctx, available_mask=ctx.allocatable_mask)
         state.next_uses = next_uses
         _allocate_block(ctx, state, block)

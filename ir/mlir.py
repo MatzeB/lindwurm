@@ -134,6 +134,9 @@ class Block(IRObjectWithUseList[BlockOperand]):
             result.append(predecessor)
         return result
 
+    def terminator(self) -> Operation:
+        return self.operations[-1]
+
     def add_argument(self, type: Type) -> BlockArgument:
         arguments = self.arguments
         index = len(arguments)

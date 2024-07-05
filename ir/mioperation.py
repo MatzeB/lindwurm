@@ -76,6 +76,9 @@ class MIOperationName(OperationName):
     properties_type: type | None
     operands_results: list[MIOperandSpec]
 
+    def __repr__(self) -> str:
+        return self.name
+
     def __init__(
         self,
         name: str,

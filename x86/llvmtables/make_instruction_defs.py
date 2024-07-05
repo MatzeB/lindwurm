@@ -161,6 +161,8 @@ def process_operands(
             operand_index += 1
         elif (operand_type := OPERAND_TYPES.get(arg_def)) is not None:
             opinit = f"{operand_type.constructor}({as_str(name)}"
+            if operand_type.constructor == "BranchTargetOperand":
+                opinit += f", {operand_index}"
             extra_args = operand_type.extra_args
             if extra_args:
                 opinit += f", {extra_args}"

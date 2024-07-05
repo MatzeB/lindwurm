@@ -38,6 +38,12 @@ class CCODE(Enum):
     GREATER = NEGATED | LESS_EQUAL
 
 
+CCODE_ASMNAME: dict[CCODE, str] = {
+    CCODE.EQUAL: "e",
+    CCODE.NOT_EQUAL: "ne",
+}
+
+
 @dataclass(slots=True, frozen=True)
 class ImmediateOperand(MIOperandSpec):
     size: int
@@ -55,4 +61,5 @@ class AddressOperand(MIOperandSpec):
 
 @dataclass(slots=True, frozen=True)
 class BranchTargetOperand(MIOperandSpec):
+    operand_index: int
     size: int

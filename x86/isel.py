@@ -6,6 +6,7 @@ from typing import cast
 from ir.mifunction import MIFunction
 from ir.mioperation import (
     ConstraintType,
+    FixedRegisterConstraint,
     MIOperandSpec,
     MIOperation,
     ReadRegister,
@@ -65,23 +66,33 @@ from .instructions import (
     I_JMP_1,
     I_RET64,
     I_ADD32rr,
-    I_DIV32r,
+    I_IDIV32r,
     I_MOV32ri,
+    I_SUB32ri,
     I_SUB32rr,
+    I_TEST32rr,
     JCC_1Properties,
     MOV32riProperties,
+    SUB32riProperties,
 )
 from .registers import CLS_GR32, CLS_GR64, X86SubReg
 
 
 def _adjust_regop_constraint(type: ConstraintType) -> None:
-    if (
-        not isinstance(type, RegisterClassConstraint)
-        or type.register_class is not CLS_GR32
-    ):
-        return
-    type.register_class = CLS_GR64
-    type.subregister_index = X86SubReg.sub_32bit
+    if isinstance(type, RegisterClassConstraint):
+        if type.register_class is not CLS_GR32:
+            return
+        type.register_class = CLS_GR64
+        type.subregister_index = X86SubReg.sub_32bit
+    elif isinstance(type, FixedRegisterConstraint):
+        register32 = type.register
+        if register32 not in CLS_GR32:
+            return
+        for register64 in CLS_GR64:
+            if register32 in register64.sub_registers.values():
+                type.register = register64
+                type.subregister_index = X86SubReg.sub_32bit
+                return
 
 
 def _isel_regop(
@@ -123,6 +134,15 @@ def add_regres(operation: MIOperation, operand_spec: MIOperandSpec) -> OpResult:
     ):
         type.register_class = CLS_GR64
         type.subregister_index = X86SubReg.sub_32bit
+    elif (
+        isinstance(type, FixedRegisterConstraint) and type.register in CLS_GR32
+    ):
+        register32 = type.register
+        for register64 in CLS_GR64:
+            if register32 in register64.sub_registers.values():
+                type.register = register64
+                type.subregister_index = X86SubReg.sub_32bit
+                break
 
     result = operation.add_result(type)
     tied_to = operand_spec.tied_to
@@ -231,6 +251,17 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 }
 
 
+def _try_match_immediate(llvm_value: LLVMValue, size: int) -> int | None:
+    if not isinstance(llvm_value, LLVMIntegerConstant):
+        return None
+    value = llvm_value.value
+    assert value >= 0  # TODO: negative
+    max_value = (1 << size) - 1
+    if value > max_value:
+        return None
+    return value
+
+
 def _isel_condition(
     ctx: ISelContext, ir_cond: LLVMValue
 ) -> tuple[CCODE, Value]:
@@ -238,11 +269,28 @@ def _isel_condition(
         pred = ir_cond.pred
         ccode = LLVM_PREDICATE_TO_CCODE[pred]
         block = isel_parent(ctx, ir_cond)
-        operation = new_mi_operation(I_SUB32rr, block)
-        _isel_regop(ctx, operation, I_SUB32rr.OP_src1, ir_cond.operands[0])
-        _isel_regop(ctx, operation, I_SUB32rr.OP_src2, ir_cond.operands[1])
-        _result_dst = add_regres(operation, I_SUB32rr.RES_dst)
-        result_flags = add_regres(operation, I_SUB32rr.RES_EFLAGS)
+
+        lhs, rhs = ir_cond.operands
+        imm = _try_match_immediate(rhs, 32)
+        if imm is None:
+            operation = new_mi_operation(I_SUB32rr, block)
+            _isel_regop(ctx, operation, I_SUB32rr.OP_src1, lhs)
+            _isel_regop(ctx, operation, I_SUB32rr.OP_src2, rhs)
+            _result_dst = add_regres(operation, I_SUB32rr.RES_dst)
+            result_flags = add_regres(operation, I_SUB32rr.RES_EFLAGS)
+        elif imm == 0:
+            # TODO: Rather match SUB32rr anyway and peephole opt later?
+            operation = new_mi_operation(I_TEST32rr, block)
+            _isel_regop(ctx, operation, I_TEST32rr.OP_src1, lhs)
+            _isel_regop(ctx, operation, I_TEST32rr.OP_src2, lhs)
+            result_flags = add_regres(operation, I_TEST32rr.RES_EFLAGS)
+        else:
+            properties = SUB32riProperties(src2=imm)
+            operation = new_mi_operation(I_SUB32ri, block, properties)
+            _isel_regop(ctx, operation, I_SUB32ri.OP_src1, lhs)
+            _result_dst = add_regres(operation, I_SUB32ri.RES_dst)
+            result_flags = add_regres(operation, I_SUB32ri.RES_EFLAGS)
+
         return ccode, result_flags
     raise Exception("TODO: non ICmp condition")
 
@@ -265,13 +313,11 @@ def _isel_br(ctx: ISelContext, ir_instruction: LLVMBr) -> None:
         ir_false_block = ir_operands[2]
         assert isinstance(ir_true_block, LLVMBasicBlock)
         assert isinstance(ir_false_block, LLVMBasicBlock)
-        ccode, value = _isel_condition(ctx, ir_cond)
+        ccode, eflags = _isel_condition(ctx, ir_cond)
 
         properties = JCC_1Properties(ccode)
         operation = new_mi_operation(I_JCC_1, block, properties)
-        operand = operation.operands[0]
-        assert isinstance(operand, OpOperand)
-        operand.set(value)
+        add_regop(operation, I_JCC_1.OP_EFLAGS, eflags)
 
         _isel_jumptarget(
             ctx, operation, ir_block=ir_block, ir_dest=ir_true_block
@@ -341,17 +387,15 @@ def _isel_srem(ctx: ISelContext, ir_value: LLVMSRem) -> Value:
     block = isel_parent(ctx, ir_value)
     operation_cdq = new_mi_operation(I_CDQ, block)
     _isel_regop(ctx, operation_cdq, I_CDQ.OP_EAX, ir_lhs)
-
-    isel_set_or_enqueue(ctx, operation_cdq.operands[0], ir_lhs)
     result_cdq_low = add_regres(operation_cdq, I_CDQ.RES_EAX)
     result_cdq_high = add_regres(operation_cdq, I_CDQ.RES_EDX)
 
-    operation_div = new_mi_operation(I_DIV32r, block)
-    add_regop(operation_div, I_DIV32r.OP_EAX, result_cdq_low)
-    add_regop(operation_div, I_DIV32r.OP_EDX, result_cdq_high)
-    _isel_regop(ctx, operation_div, I_DIV32r.OP_src1, ir_rhs)
-    _result_div = add_regres(operation_div, I_DIV32r.RES_EAX)
-    result_mod = add_regres(operation_div, I_DIV32r.RES_EDX)
+    operation_div = new_mi_operation(I_IDIV32r, block)
+    add_regop(operation_div, I_IDIV32r.OP_EAX, result_cdq_low)
+    add_regop(operation_div, I_IDIV32r.OP_EDX, result_cdq_high)
+    _isel_regop(ctx, operation_div, I_IDIV32r.OP_src1, ir_rhs)
+    _result_div = add_regres(operation_div, I_IDIV32r.RES_EAX)
+    result_mod = add_regres(operation_div, I_IDIV32r.RES_EDX)
     return result_mod
 
 

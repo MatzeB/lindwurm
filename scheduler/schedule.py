@@ -51,6 +51,9 @@ def _fix_terminator(operations: list[Operation]) -> None:
 
 
 def schedule_block(block: Block) -> None:
-    schedule = _rpo(roots=block.operations)
+    operations = block.operations
+    if not operations:
+        return
+    schedule = _rpo(roots=operations)
     _fix_terminator(schedule)
     block.operations = schedule

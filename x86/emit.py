@@ -13,10 +13,16 @@ from ir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from ir.mlir import Block, Value
+from ir.mlir import Block, BlockOperand, Value
 from target.registers import Register
 
-from .encoding import ImmediateOperand
+from .encoding import (
+    CCODE,
+    CCODE_ASMNAME,
+    BranchTargetOperand,
+    CCodeOperand,
+    ImmediateOperand,
+)
 
 
 def _begin_function(out: TextIO, name: str) -> None:
@@ -98,6 +104,20 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
             value = getattr(operation.properties, operand_name)
             assert isinstance(value, int)
             operand_string = f"${value}"
+        elif isinstance(operand_spec, BranchTargetOperand):
+            operand = operands[operand_spec.operand_index]
+            assert isinstance(operand, BlockOperand)
+            block = operand.value
+            assert block is not None
+            operand_string = f"LBB_{block.name}"
+        elif isinstance(operand_spec, CCodeOperand):
+            value = getattr(operation.properties, operand_name)
+            assert isinstance(value, CCODE)
+            asmname = CCODE_ASMNAME.get(value)
+            assert asmname is not None
+            operand_string = asmname
+        else:
+            raise Exception(f"Unexpected operand {operand_spec}")
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
 
     out.write(asmstring)
@@ -105,7 +125,7 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
 
 
 def _emit_block(out: TextIO, block: Block) -> None:
-    # TODO: emit label
+    out.write(f"LBB_{block.name}:\n")
     for operation in block.operations:
         assert isinstance(operation, MIOperation)
         _emit_operation(out, operation)

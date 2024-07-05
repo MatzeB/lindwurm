@@ -9,6 +9,7 @@ from ir_check.check import CheckContext, chek_function
 from ir_print.printer import PrintContext, print_function
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
+from scheduler.schedule import schedule_block
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
@@ -18,6 +19,10 @@ def cg_function(asm_out: TextIO, ir_function: IRFunction) -> None:
     function = x86_select_instructions(ir_function)
 
     print_ctx = PrintContext(sys.stdout)
+    print_function(print_ctx, function)
+
+    for block in function.blocks:
+        schedule_block(block)
     print_function(print_ctx, function)
 
     x86_allocate_registers(function)

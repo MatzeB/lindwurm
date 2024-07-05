@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import TypeAlias
+from typing import Iterator, TypeAlias
 
 
 @dataclass(slots=True, frozen=True)
@@ -33,6 +33,12 @@ class RegisterClass:
 
     def __repr__(self) -> str:
         return f"SR_{self.name}"
+
+    def __contains__(self, item: object) -> bool:
+        return item in self.members
+
+    def __iter__(self) -> Iterator[Register]:
+        return iter(self.members)
 
 
 SubRegIndex: TypeAlias = IntEnum

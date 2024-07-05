@@ -23,17 +23,15 @@ LivenessInfo: TypeAlias = dict[Block, BlockLiveness]
 def liveness_step_backward(
     operation: MIOperation, live_values: ValueSet
 ) -> None:
-    # TODO: early-clobbers?
     for result in operation.results:
         live_values.discard(result)
     for operand in operation.operands:
         value = operand.value
-        if value is None or isinstance(value, Block):
-            continue
-        live_values.add(value)
+        if isinstance(value, Value):
+            live_values.add(value)
 
 
-def simulate_block(block: Block, live_at_end: ValueSet) -> ValueSet:
+def _simulate_block(block: Block, live_at_end: ValueSet) -> ValueSet:
     live_values = ValueSet(live_at_end)
     for operation in reversed(block.operations):
         assert isinstance(operation, MIOperation)
@@ -65,7 +63,7 @@ def reverse_cfg_rpo(function: MIFunction) -> list[Block]:
 
 
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
-    result = set()
+    result: ValueSet = set()
     for successor in block.successors():
         info = liveness.get(successor)
         if info is None:
@@ -96,6 +94,7 @@ def compute_liveness(function: MIFunction) -> LivenessInfo:
 
     while worklist:
         block = worklist.popleft()
+        in_worklist.remove(block)
         block_info = liveness.get(block)
 
         live_out = _merge_succ_liveness(liveness, block)
@@ -104,7 +103,8 @@ def compute_liveness(function: MIFunction) -> LivenessInfo:
                 continue
             block_info.live_out = live_out
 
-        live_in = simulate_block(block, live_out)
+        live_in = _simulate_block(block, live_out)
+
         if block_info is None:
             block_info = BlockLiveness(live_in, live_out)
             liveness[block] = block_info
