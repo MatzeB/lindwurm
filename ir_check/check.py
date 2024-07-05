@@ -10,7 +10,7 @@ from ir.mioperation import (
     RegisterClassConstraint,
     operand_constraints,
 )
-from ir.mlir import BlockOperand, Operation, OpOperand, OpResult, Type
+from ir.mlir import BlockOperand, Operation, OpOperand, OpResult, Type, Value
 from target.registers import Register, SubRegIndex
 
 
@@ -70,20 +70,34 @@ def _check_subregister(
         ctx.error(f"No subregister {subreg_name} for {register.name}")
 
 
-def _check_constraint(ctx: CheckContext, constraint: Type | None) -> None:
+def _check_constraint(
+    ctx: CheckContext, constraint: Type | None, uses_value: Value | None
+) -> None:
     if isinstance(constraint, FixedRegisterConstraint):
         register: Register | None = constraint.register
         if register is None:
             if ctx.registers_assigned:
-                ctx.error("No register assigned")
+                ctx.error("No register in FixedRegisterConstraint")
             return
         _check_subregister(ctx, register, constraint.subregister_index)
     elif isinstance(constraint, RegisterClassConstraint):
-        register = constraint.register
-        if register is None:
-            if ctx.registers_assigned:
-                ctx.error("No register assigned")
-            return
+        if uses_value is None:
+            register = constraint.register
+            if register is None:
+                if ctx.registers_assigned:
+                    ctx.error("No register assigned")
+                return
+        else:
+            type = uses_value.type
+            if not isinstance(
+                type, (FixedRegisterConstraint, RegisterClassConstraint)
+            ):
+                ctx.error("Operand must use register producing value")
+                return
+            register = type.register
+            if register is None:
+                # No error here, as we should already print one on def.
+                return
         _check_subregister(ctx, register, constraint.subregister_index)
         register_class = constraint.register_class
         if register not in register_class.members:
@@ -92,9 +106,7 @@ def _check_constraint(ctx: CheckContext, constraint: Type | None) -> None:
 
 
 def get_tied_to(constraint: Type | None) -> int | None:
-    if isinstance(
-        constraint, (FixedRegisterConstraint, RegisterClassConstraint)
-    ):
+    if isinstance(constraint, RegisterClassConstraint):
         return constraint.tied_to
     return None
 
@@ -131,7 +143,7 @@ def _check_operation(ctx: CheckContext, operation: MIOperation) -> None:
     for result in results:
         push_context_result(ctx, result)
         result_constraint = result.type
-        _check_constraint(ctx, result_constraint)
+        _check_constraint(ctx, result_constraint, uses_value=None)
         tied_to = get_tied_to(result_constraint)
         if tied_to is not None:
             if tied_to >= num_constraints:
@@ -149,9 +161,13 @@ def _check_operation(ctx: CheckContext, operation: MIOperation) -> None:
             operand = operands[index]
             if isinstance(operand, BlockOperand):
                 continue
+            operand_value = operand.value
+            if not isinstance(operand_value, Value):
+                ctx.error("operand value invalid")
+                continue
             operand_constraint = constraints[index]
             push_context_operand(ctx, operand)
-            _check_constraint(ctx, operand_constraint)
+            _check_constraint(ctx, operand_constraint, uses_value=operand_value)
             tied_to = get_tied_to(operand_constraint)
             if tied_to is not None:
                 if tied_to >= len(results):

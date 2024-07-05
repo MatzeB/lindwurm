@@ -2,13 +2,13 @@
 
   $ scanner_test.py < ${TESTDIR}/minimal.ll
   define
-  i32
+  i64
   @foobar
   (
   )
   {
   ret
-  i32
-  0
+  i64
+  42
   }
   end of stream

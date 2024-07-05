@@ -24,7 +24,6 @@ MIOperation: TypeAlias = Operation
 class FixedRegisterConstraint(Type):
     register: Register
     subregister_index: SubRegIndex | None = None
-    tied_to: int | None = None
 
 
 @dataclass(slots=True)

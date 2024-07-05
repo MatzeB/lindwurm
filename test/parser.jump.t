@@ -3,9 +3,9 @@
   $ parser_test.py ${TESTDIR}/jump.ll | sed -Ee 's/id=[0-9]+/id=XXX/g'
   define void @foobar() {
   entry:
-    br label %exit
+    br label %block2
   
-  exit:
+  block2:
     ret void
   }
 

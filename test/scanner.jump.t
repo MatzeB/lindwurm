@@ -10,8 +10,8 @@
   label %entry
   br
   label
-  %exit
-  label %exit
+  %block2
+  label %block2
   ret
   void
   }
