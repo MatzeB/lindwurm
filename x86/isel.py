@@ -343,8 +343,14 @@ def _isel_return(ctx: ISelContext, ir_instruction: LLVMReturn) -> None:
     _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 2)
 
     assert len(ctx.return_values) == len(ir_instruction.operands)
-    for block_arg, ir_value in zip(ctx.return_values, ir_instruction.operands):
-        constraint = cast(ConstraintType, block_arg.type)
+    for block_argument, ir_value in zip(
+        ctx.return_values, ir_instruction.operands
+    ):
+        argument_constraint = block_argument.type
+        assert isinstance(argument_constraint, FixedRegisterConstraint)
+        constraint = FixedRegisterConstraint(
+            argument_constraint.register, argument_constraint.subregister_index
+        )
         isel_add_operand(ctx, operation, constraint, ir_value)
 
     isel_add_callee_save_return_operands(ctx, operation)

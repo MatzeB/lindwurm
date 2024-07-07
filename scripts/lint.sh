@@ -1,4 +1,4 @@
 #!/bin/sh
-ruff format "$@"
+ruff format
 ruff check "$@"
 mypy .

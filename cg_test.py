@@ -1,53 +1,89 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import sys
+from dataclasses import dataclass
 from sys import stderr
 from typing import TextIO
 
+from ir.mifunction import MIFunction
 from ir_print.printer import PrintContext, print_function
-from ir_verify.verify import VerifyContext, check_function
+from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
-from scheduler.schedule import schedule_block
+from scheduler.schedule import schedule_function
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
+from regalloc import regalloc
 
 
-def cg_function(asm_out: TextIO, ir_function: IRFunction) -> None:
-    function = x86_select_instructions(ir_function)
+@dataclass(slots=True)
+class CGContext:
+    asm_out: TextIO
+    debug_out: TextIO | None
 
-    print_ctx = PrintContext(sys.stdout)
-    print_function(print_ctx, function)
 
-    for block in function.blocks:
-        schedule_block(block)
-    print_function(print_ctx, function)
+def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
+    debug_out = ctx.debug_out
+    if debug_out is not None:
+        debug_out.write(f"# After {pass_name}:\n")
+        print_ctx = PrintContext(debug_out)
+        print_function(print_ctx, function)
 
-    x86_allocate_registers(function)
+    verify_ctx = VerifyContext()
+    with context_str(verify_ctx, f"after {pass_name}"):
+        check_function(verify_ctx, function)
 
-    verify_ctx = VerifyContext(registers_assigned=True)
-    check_function(verify_ctx, function)
     if errors := verify_ctx.errors:
         stderr.write("Function check failed:\n")
         for error in errors:
             stderr.write(f"  {error}\n")
         sys.exit(1)
 
-    print_function(print_ctx, function)
 
-    x86_emit_function(asm_out, ir_function.name, function)
+def cg_function(ctx: CGContext, ir_function: IRFunction) -> None:
+    function = x86_select_instructions(ir_function)
+
+    after_pass(ctx, "instruction selection", function)
+
+    schedule_function(function)
+
+    after_pass(ctx, "scheduling", function)
+
+    x86_allocate_registers(function)
+
+    after_pass(ctx, "register allocation", function)
+
+    x86_emit_function(ctx.asm_out, ir_function.name, function)
 
 
 def _main() -> None:
-    assert len(sys.argv) > 1
-    with open(sys.argv[1], encoding="utf-8") as fp:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("llvm_ir", nargs=1)
+    parser.add_argument("-v", "--verbose", default=False, action="store_true")
+    parser.add_argument("-d", "--debug")
+    parser.add_argument("-o", "--output", default="-")
+    args = parser.parse_args()
+
+    if args.debug == "regalloc":
+        regalloc.DEBUG_PRINT = True
+
+    llvm_ir = args.llvm_ir[0]
+    with open(llvm_ir, encoding="utf-8") as fp:
         ir_functions = parse(fp)
 
-    asm_out = sys.stdout
-    for ir_function in ir_functions:
-        cg_function(asm_out, ir_function)
+    if args.output == "-":
+        asm_out = sys.stdout
+    else:
+        asm_out = open(args.output, "w", encoding="utf-8")  # noqa: SIM115
+
+    debug_out = sys.stderr if args.verbose else None
+    with asm_out:
+        cg_context = CGContext(asm_out, debug_out)
+        for ir_function in ir_functions:
+            cg_function(cg_context, ir_function)
 
 
 if __name__ == "__main__":

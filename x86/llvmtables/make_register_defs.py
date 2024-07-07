@@ -82,7 +82,7 @@ class RegisterSpec:
     instance: Instance
     name: str
     sub_registers: dict[str, RegisterSpec] = field(default_factory=dict)
-    register_unit_mask: int = 0
+    register_units: int = 0
 
 
 def eval_expression(expr: ExpressionT) -> EvalResult:
@@ -223,16 +223,16 @@ from target.registers import Register, RegisterClass
         # Assign register units
         for register in to_add:
             sub_registers = register.sub_registers
-            register_unit_mask = 0
+            register_units = 0
             if (
                 len(sub_registers) == 0
                 or not register.instance["CoveredBySubRegs"]
             ):
-                register_unit_mask |= 1 << len(register_unit_names)
+                register_units |= 1 << len(register_unit_names)
                 register_unit_names.append(register.name)
             for sub_register in sub_registers.values():
-                register_unit_mask |= sub_register.register_unit_mask
-            register.register_unit_mask = register_unit_mask
+                register_units |= sub_register.register_units
+            register.register_units = register_units
 
         sorted_registers.extend(to_add)
         added.update(register.name for register in to_add)
@@ -240,7 +240,7 @@ from target.registers import Register, RegisterClass
     for register in sorted_registers:
         instance = register.instance
         name = instance["!name"]
-        register_unit_mask = register.register_unit_mask
+        register_units = register.register_units
         asmname = instance["AsmName"]
         sub_registers_def: dict[str, str] = {}
         sub_reg_indices = instance["SubRegIndices"]
@@ -255,7 +255,7 @@ from target.registers import Register, RegisterClass
             f"""\
 R_{name} = Register(
     name={as_str(name)},
-    register_unit_mask={register_unit_mask:#x},
+    register_units={register_units:#x},
     asmname={as_str(asmname)},
     sub_registers={as_dict('    ', sub_registers_def)},
 )
@@ -273,12 +273,12 @@ R_{name} = Register(
     for name, instance in regclasses:
         members = eval_def(name)
 
-        register_unit_mask = 0
+        register_units = 0
         for member_name in members:
             assert member_name.startswith("R_")
             member_name = member_name[2:]
             register = registers[member_name]
-            register_unit_mask |= register.register_unit_mask
+            register_units |= register.register_units
 
         regtype = instance["RegTypes"][0]["def"]
         size_bits = None
@@ -304,7 +304,7 @@ R_{name} = Register(
             f"""\
 CLS_{name} = RegisterClass(
     name={as_str(name)},
-    register_unit_mask={register_unit_mask:#x},
+    register_units={register_units:#x},
     size_bits = {size_bits},
     alignment = {instance['Alignment']},
     allocatable = {bool(instance['isAllocatable'])},

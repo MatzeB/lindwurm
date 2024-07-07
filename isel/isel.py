@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import cast
 
 from ir.mifunction import MIFunction
 from ir.mioperation import (
@@ -226,7 +225,7 @@ def isel_get_state_pred(
 def isel_set_or_enqueue(
     ctx: ISelContext, operand: Operand, ir_value: LLVMValue
 ) -> None:
-    assert operand.value is None
+    assert operand._value is None
     value_map = ctx.value_map
     value = value_map.get(id(ir_value))
     if value is not None:
@@ -247,7 +246,7 @@ def isel_set_or_enqueue(
 def isel_set(
     ctx: ISelContext, operand: OpOperand, ir_value: LLVMValue, value: Value
 ) -> None:
-    assert operand.value is None
+    assert operand._value is None
     value_map = ctx.value_map
     ir_value_id = id(ir_value)
     assert ir_value_id not in value_map or value_map[ir_value_id] is value
@@ -279,7 +278,11 @@ def isel_add_callee_save_return_operands(
         entry_arg = callee_saved.entry
         exit_arg = callee_saved.exit
 
-        constraint = cast(ConstraintType, exit_arg.type)
+        exit_constraint = exit_arg.type
+        assert isinstance(exit_constraint, FixedRegisterConstraint)
+        constraint = FixedRegisterConstraint(
+            exit_constraint.register, exit_constraint.subregister_index
+        )
         add_mi_operand(operation, constraint, entry_arg)
 
 

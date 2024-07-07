@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from ir.mifunction import SCHEDULED, MIFunction
 from ir.mlir import TERMINATOR, Block, Operation
 
 
@@ -57,3 +58,10 @@ def schedule_block(block: Block) -> None:
     schedule = _rpo(roots=operations)
     _fix_terminator(schedule)
     block.operations = schedule
+
+
+def schedule_function(function: MIFunction) -> None:
+    for block in function.blocks:
+        schedule_block(block)
+
+    function.add_property(SCHEDULED)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ir.mifunction import MIFunction
+from ir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from ir.mioperation import (
     FixedRegisterConstraint,
     MIOperation,
@@ -13,7 +13,7 @@ from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from .instructions import I_MOV64rr
 from .isel import add_regop, add_regres
-from .registers import CLS_GR64, R_EIP, R_RSP, REGISTER_UNITS
+from .registers import CLS_GR64, R_EIP, R_RSP
 
 RESERVED = (
     R_RSP,
@@ -28,11 +28,9 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     assert isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint))
     register = type.register
     assert register is not None
-    register_unit_mask = register.register_unit_mask
+    register_units = register.register_units
     # TODO: other register classes
-    assert (
-        register_unit_mask & CLS_GR64.register_unit_mask
-    ) == register_unit_mask
+    assert (register_units & CLS_GR64.register_units) == register_units
     properties = MIOperationProperties()
     operation = MIOperation(name=I_MOV64rr, block=block, properties=properties)
     add_regop(operation, I_MOV64rr.OP_src, value)
@@ -46,19 +44,15 @@ def make_copy(before: MIOperation, value: Value) -> Value:
 
 
 def x86_allocate_registers(function: MIFunction) -> None:
-    reserved_mask = 0
+    unallocatable_units = 0
     for register in RESERVED:
-        reserved_mask |= register.register_unit_mask
-
-    num_register_units = len(REGISTER_UNITS)
-    all_mask = (1 << num_register_units) - 1
-
-    allocatable_mask = all_mask & ~reserved_mask
+        unallocatable_units |= register.register_units
 
     liveness = compute_liveness(function)
     ctx = RegAllocContext(
         liveness=liveness,
-        allocatable_mask=allocatable_mask,
+        unallocatable_units=unallocatable_units,
         make_copy=make_copy,
     )
     allocate_registers(ctx, function)
+    function.add_property(REGISTERS_ASSIGNED)

@@ -5,17 +5,33 @@ from dataclasses import dataclass, field
 from .mlir import Block, BlockArgument, OpResult, Region, Value
 
 
+@dataclass(slots=True, frozen=True)
+class Property:
+    name: str
+
+
+SCHEDULED = Property("SCHEDULED")
+REGISTERS_ASSIGNED = Property("REGISTERS_ASSIGNED")
+
+
 @dataclass(slots=True)
 class MIFunction(Region):
     # TODO: hack? remove naming stuff later...
-    names: set[str] = field(default_factory=set)
-    value_names: dict[int, str] = field(default_factory=dict)
+    names: set[str] = field(init=False, default_factory=set)
+    value_names: dict[int, str] = field(init=False, default_factory=dict)
+    properties: set[Property] = field(init=False, default_factory=set)
 
     def entry(self) -> Block:
         return self.blocks[0]
 
     def exit(self) -> Block:
         return self.blocks[-1]
+
+    def add_property(self, property: Property) -> None:
+        self.properties.add(property)
+
+    def has_property(self, property: Property) -> bool:
+        return property in self.properties
 
 
 def _get_function(value: Value | Block) -> MIFunction:

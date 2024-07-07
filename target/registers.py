@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Iterator, TypeAlias
 
+RegisterUnits: TypeAlias = int  # bitset of register units
+
 
 @dataclass(slots=True, frozen=True)
 class Register:
     name: str
-    register_unit_mask: int
+    register_units: RegisterUnits
     asmname: str
     sub_registers: dict[SubRegIndex, Register]
 
@@ -22,7 +24,7 @@ class Register:
 @dataclass(slots=True, frozen=True)
 class RegisterClass:
     name: str
-    register_unit_mask: int
+    register_units: RegisterUnits
     allocatable: bool
     alignment: int
     size_bits: int

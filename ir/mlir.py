@@ -10,7 +10,7 @@ IRValueT = TypeVar("IRValueT")
 @dataclass(slots=True)
 class IROperand(Generic[DerivedT, IRValueT]):
     owner: Operation
-    value: IRValueT | None
+    _value: IRValueT | None
     number: int
     # next: IROperand[DerivedT, IRValueT]|None
     # prev: IROperand[DerivedT, IRValueT]|None
@@ -40,11 +40,16 @@ type_state = StateType()
 @dataclass(slots=True)
 class OpOperand(IROperand["OpOperand", "Value"]):
     def set(self, value: Value) -> None:
-        prev_value = self.value
+        prev_value = self._value
         if prev_value is not None:
-            raise Exception("TODO: unregister previous value")
-        self.value = value
+            prev_value.uses.remove(self)
+        self._value = value
         value.uses.append(self)
+
+    @property
+    def value(self) -> Value:
+        assert self._value is not None
+        return self._value
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -53,11 +58,16 @@ class OpOperand(IROperand["OpOperand", "Value"]):
 @dataclass(slots=True)
 class BlockOperand(IROperand["BlockOperand", "Block"]):
     def set(self, value: Block) -> None:
-        prev_value = self.value
+        prev_value = self._value
         if prev_value is not None:
-            raise Exception("TODO: unregister previous value")
-        self.value = value
+            prev_value.uses.remove(self)
+        self._value = value
         value.uses.append(self)
+
+    @property
+    def value(self) -> Block:
+        assert self._value is not None
+        return self._value
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__

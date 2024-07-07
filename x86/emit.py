@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import TextIO
 
-from ir.mifunction import MIFunction
+from ir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from ir.mioperation import (
     FixedRegisterConstraint,
     MIOperation,
@@ -132,6 +132,9 @@ def _emit_block(out: TextIO, block: Block) -> None:
 
 
 def x86_emit_function(out: TextIO, name: str, function: MIFunction) -> None:
+    assert function.has_property(SCHEDULED)
+    assert function.has_property(REGISTERS_ASSIGNED)
+
     _begin_function(out, name)
 
     blocks = function.blocks
