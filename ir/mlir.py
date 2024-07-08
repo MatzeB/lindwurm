@@ -215,3 +215,6 @@ class Operation:
 
     def has_trait(self, trait: Trait) -> bool:
         return self.name.has_trait(trait)
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__

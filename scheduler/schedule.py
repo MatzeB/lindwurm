@@ -2,38 +2,25 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from graph.postorder import postorder
 from ir.mifunction import SCHEDULED, MIFunction
 from ir.mlir import TERMINATOR, Block, Operation
 
 
-def _rpo_step(
-    result: list[Operation], seen: set[int], operation: Operation
-) -> None:
+def users_in_same_block(operation: Operation) -> list[Operation]:
+    result: list[Operation] = []
     block = operation.block
     for op_result in operation.results:
         for use in op_result.uses:
             owner = use.owner
-            owner_id = id(owner)
-            if owner_id in seen:
-                continue
             if owner.block is not block:
                 continue
-            seen.add(owner_id)
-            _rpo_step(result, seen, owner)
-    result.append(operation)
+            result.append(owner)
+    return result
 
 
 def _rpo(roots: Iterable[Operation]) -> list[Operation]:
-    result: list[Operation] = []
-    seen: set[int] = set()
-
-    for operation in roots:
-        operation_id = id(operation)
-        if operation_id in seen:
-            continue
-        seen.add(operation_id)
-        _rpo_step(result, seen, operation)
-
+    result = postorder(roots, users_in_same_block)
     result.reverse()
     return result
 

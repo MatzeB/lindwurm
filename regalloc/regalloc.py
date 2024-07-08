@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, TypeAlias
 
+from graph.postorder import postorder
 from ir.mifunction import SCHEDULED, MIFunction, get_value_name
 from ir.mioperation import (
     ConstraintType,
@@ -30,20 +31,10 @@ DEBUG_PRINT = False
 InsertionPoint: TypeAlias = Operation
 
 
-def _cfg_rpo_step(result: list[Block], seen: set[Block], block: Block) -> None:
-    seen.add(block)
-    for successor in block.successors():
-        if successor in seen:
-            continue
-        _cfg_rpo_step(result, seen, successor)
-    result.append(block)
-
-
 def _cfg_rpo(entry: Block) -> list[Block]:
-    result: list[Block] = []
-    seen: set[Block] = set()
-    _cfg_rpo_step(result, seen, entry)
-    return list(reversed(result))
+    result = postorder((entry,), Block.successors)
+    result.reverse()
+    return result
 
 
 @dataclass(slots=True)
@@ -117,11 +108,10 @@ def _assign_register(
 
 
 def _free_register(
-    state: RegAllocState, value: Value, register: Register,
-    reason: str = ""
+    state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
     if DEBUG_PRINT:
-        print(f"  Free {register} / {get_value_name(value)}")
+        print(f"  Free {register} / {get_value_name(value)}{reason}")
     register_units = register.register_units
     assigned_units = state.assigned_units
     assert (assigned_units & register_units) == register_units
@@ -239,9 +229,7 @@ def _allocate_operation(
                 continue
             if not _available(state.assigned_units, fixed_register):
                 raise Exception("TODO: displace for fixed reg")
-            copy = _copy_value(
-                state, value, insert_before=operation
-            )
+            copy = _copy_value(state, value, insert_before=operation)
             if operand in last_uses:
                 # TODO: did we protect the register for previous
                 # operands?
@@ -284,9 +272,7 @@ def _allocate_operation(
                     raise Exception("TODO: displace register for tied")
                 copy_to_register = available_register
 
-            copy = _copy_value(
-                state, value, insert_before=operation
-            )
+            copy = _copy_value(state, value, insert_before=operation)
             if last_use:
                 _free_register(state, value, value_register, " (last use)")
             operand.set(copy)

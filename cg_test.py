@@ -12,11 +12,11 @@ from ir_print.printer import PrintContext, print_function
 from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
+from regalloc import regalloc
 from scheduler.schedule import schedule_function
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
-from regalloc import regalloc
 
 
 @dataclass(slots=True)
