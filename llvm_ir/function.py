@@ -19,6 +19,9 @@ class Argument(Value):
     number: int
     parent: Function | None = field(init=False, default=None)
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 @dataclass(slots=True)
 class Function(GlobalValue):
@@ -33,3 +36,6 @@ class Function(GlobalValue):
 
     def extend(self, basic_blocks: Iterable[BasicBlock]) -> None:
         self.basic_blocks.extend(basic_blocks)
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__

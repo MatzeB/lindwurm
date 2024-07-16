@@ -15,6 +15,9 @@ class Value:
     name: str | None = field(init=False, default=None)
     uses: list[Use] = field(init=False, default_factory=list)
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 @dataclass(slots=True)
 class Use:
@@ -32,6 +35,9 @@ class User(Value):
         for index, op in enumerate(operands):
             op.uses.append(Use(self, index))
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class Constant(User):
     pass
@@ -40,3 +46,6 @@ class Constant(User):
 @dataclass(slots=True)
 class IntegerConstant(Constant):
     value: int
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__

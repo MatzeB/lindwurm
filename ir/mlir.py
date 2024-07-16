@@ -34,6 +34,12 @@ class StateType(Type):
     pass
 
 
+@dataclass(slots=True)
+class AntiDependencyType(Type):
+    pass
+
+
+type_anti_dependency = AntiDependencyType()
 type_state = StateType()
 
 

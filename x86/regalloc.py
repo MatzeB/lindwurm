@@ -12,7 +12,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from .instructions import I_MOV64rr
-from .isel import add_regop, add_regres
+from .isel import add_reg_op, add_reg_res
 from .registers import CLS_GR64, R_EIP, R_RSP
 
 RESERVED = (
@@ -33,8 +33,8 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     assert (register_units & CLS_GR64.register_units) == register_units
     properties = MIOperationProperties()
     operation = MIOperation(name=I_MOV64rr, block=block, properties=properties)
-    add_regop(operation, I_MOV64rr.OP_src, value)
-    result = add_regres(operation, I_MOV64rr.RES_dst)
+    add_reg_op(operation, I_MOV64rr.OP_src, value)
+    result = add_reg_res(operation, I_MOV64rr.RES_dst)
 
     index = block.operations.index(before)
     assert index >= 0

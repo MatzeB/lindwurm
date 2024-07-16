@@ -18,9 +18,6 @@ from ir.mlir import (
     TERMINATOR,
     Block,
     BlockArgument,
-    BlockOperand,
-    Operand,
-    Operation,
     OpOperand,
     Value,
     type_state,
@@ -32,6 +29,10 @@ from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Store as LLVMStore
+from llvm_ir.instructions import SDiv as LLVMSDiv
+from llvm_ir.instructions import UDiv as LLVMUDiv
+from llvm_ir.instructions import SRem as LLVMSRem
+from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.values import Value as LLVMValue
 from target.registers import Register, RegisterClass
 
@@ -46,11 +47,37 @@ def constraint_to_type(constraint: RegisterConstraint) -> ConstraintType:
 
 
 @dataclass(slots=True, frozen=True)
+class StateValue:
+    """Represent state for a given IR value / at a given position
+    in the LLVM block."""
+
+    llvm_value: LLVMValue
+    block_index: int
+
+
+@dataclass(slots=True, frozen=True)
+class WorklistKind:
+    name: str
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+@dataclass(slots=True, frozen=True)
 class WorklistItem:
-    operation: Operation | None
-    operand_number: int
-    ir_value: LLVMValue
-    state_dep: bool
+    pass
+
+
+@dataclass(slots=True, frozen=True)
+class WorklistSSAValue(WorklistItem):
+    operand: OpOperand
+    llvm_value: LLVMValue
+
+
+@dataclass(slots=True, frozen=True)
+class WorklistStateValue(WorklistItem):
+    operand: OpOperand | None
+    llvm_instruction: LLVMInstruction
 
 
 @dataclass(slots=True, frozen=True)
@@ -63,8 +90,9 @@ class CalleeSaved:
 class ISelContext:
     function: MIFunction
     worklist: deque[WorklistItem]
-    value_map: dict[int, Value | Block]
-    instructions_seen: set[int]
+    low_priority_worklist: deque[WorklistItem]
+    value_map: dict[LLVMValue, Value | Block]
+    state_map: dict[LLVMInstruction, Value]
     names: set[str]
 
     entry: Block
@@ -93,8 +121,8 @@ def isel_begin_function(
     exit.name = "exit"
     function.blocks.append(exit)
 
-    value_map: dict[int, Value | Block] = {
-        id(entry_block): entry,
+    value_map: dict[LLVMValue, Value | Block] = {
+        entry_block: entry,
     }
 
     entry_state = entry.add_argument(type_state)
@@ -128,8 +156,9 @@ def isel_begin_function(
     return ISelContext(
         function=function,
         worklist=deque(),
+        low_priority_worklist=deque(),
         value_map=value_map,
-        instructions_seen=set(),
+        state_map={},
         names=names,
         entry=entry,
         exit=exit,
@@ -142,10 +171,15 @@ def isel_begin_function(
 
 
 def isel_map_value(
-    ctx: ISelContext, ir_value: LLVMValue, value: Value | Block
+    ctx: ISelContext, llvm_value: LLVMValue, value: Value | Block
 ) -> None:
-    ir_value_id = id(ir_value)
-    ctx.value_map[ir_value_id] = value
+    ctx.value_map[llvm_value] = value
+
+
+def isel_map_state(
+    ctx: ISelContext, llvm_instruction: LLVMInstruction, value: Value
+) -> None:
+    ctx.state_map[llvm_instruction] = value
 
 
 def isel_function_arguments(
@@ -173,13 +207,12 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
 
 def isel_block(ctx: ISelContext, ir_block: LLVMBasicBlock) -> Block:
     value_map = ctx.value_map
-    ir_block_id = id(ir_block)
-    block = value_map.get(ir_block_id)
+    block = value_map.get(ir_block)
     if block is None:
         block = Block(parent=ctx.function)
         block.name = isel_unique_name(ctx, prefix=ir_block.name or "")
         ctx.function.blocks.insert(-1, block)
-        value_map[ir_block_id] = block
+        value_map[ir_block] = block
     else:
         assert isinstance(block, Block)
     return block
@@ -191,20 +224,33 @@ def isel_parent(ctx: ISelContext, ir_instruction: LLVMInstruction) -> Block:
     return isel_block(ctx, ir_block)
 
 
-def isel_enqueue_instruction(
-    ctx: ISelContext, operand: Operand | None, ir_instruction: LLVMInstruction
+def isel_enqueue_state_value(
+    ctx: ISelContext, operand: OpOperand, llvm_instruction: LLVMInstruction
 ) -> None:
-    # TODO do we need a map / cache this?
+    worklist = ctx.low_priority_worklist
+    worklist.append(WorklistStateValue(operand, llvm_instruction))
+
+
+def isel_enqueue_terminator(
+    ctx: ISelContext, llvm_instruction: LLVMInstruction
+) -> None:
     worklist = ctx.worklist
-    if operand is None:
-        item = WorklistItem(None, -1, ir_instruction, True)
-    else:
-        item = WorklistItem(operand.owner, operand.number, ir_instruction, True)
-    worklist.append(item)
+    worklist.append(WorklistStateValue(None, llvm_instruction))
 
 
 def ir_instruction_needs_state(ir_instruction: LLVMInstruction) -> bool:
-    return isinstance(ir_instruction, (LLVMLoad, LLVMStore, LLVMCall))
+    return isinstance(
+        ir_instruction,
+        (
+            LLVMCall,
+            LLVMLoad,
+            LLVMSDiv,
+            LLVMSRem,
+            LLVMStore,
+            LLVMUDiv,
+            LLVMURem,
+        ),
+    )
 
 
 def isel_get_state_pred(
@@ -223,34 +269,26 @@ def isel_get_state_pred(
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: Operand, ir_value: LLVMValue
+    ctx: ISelContext, operand: OpOperand, llvm_value: LLVMValue
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
-    value = value_map.get(id(ir_value))
+    value = value_map.get(llvm_value)
     if value is not None:
-        if isinstance(operand, OpOperand):
-            assert isinstance(value, Value)
-            operand.set(value)
-        else:
-            assert isinstance(operand, BlockOperand)
-            assert isinstance(value, Block)
-            operand.set(value)
-    else:
-        worklist = ctx.worklist
-        worklist.append(
-            WorklistItem(operand.owner, operand.number, ir_value, False)
-        )
+        assert isinstance(value, Value)
+        operand.set(value)
+        return
+    worklist = ctx.worklist
+    worklist.append(WorklistSSAValue(operand, llvm_value))
 
 
 def isel_set(
-    ctx: ISelContext, operand: OpOperand, ir_value: LLVMValue, value: Value
+    ctx: ISelContext, operand: OpOperand, llvm_value: LLVMValue, value: Value
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
-    ir_value_id = id(ir_value)
-    assert ir_value_id not in value_map or value_map[ir_value_id] is value
-    value_map[ir_value_id] = value
+    assert llvm_value not in value_map or value_map[llvm_value] is value
+    value_map[llvm_value] = value
     operand.set(value)
 
 

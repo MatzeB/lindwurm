@@ -13,6 +13,7 @@ def _identifier(name: str) -> Token:
 
 id_define = _identifier("define")
 id_label = _identifier("label")
+id_align = _identifier("align")
 
 # Types {{{
 id_float = _identifier("float")

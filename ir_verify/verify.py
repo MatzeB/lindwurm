@@ -215,19 +215,19 @@ def _check_operand(
             if not isinstance(operand.value, Block):
                 ctx.error("operand value not assigned or invalid")
             return
-        operand_value = operand.value
+        operand_value = operand._value
         if not isinstance(operand_value, Value):
             ctx.error("operand value not assigned or invalid")
             return
-            _check_def_constraint(ctx, operand_constraint, operand_value)
-            tied_to = get_tied_to(operand_constraint)
-            if tied_to is not None:
-                results = operation.results
-                if tied_to >= len(results):
-                    ctx.error("tied_to bigger than number of results")
-                else:
-                    partner_constraint = results[tied_to].type
-                    _check_tie(ctx, operand_constraint, partner_constraint)
+        _check_def_constraint(ctx, operand_constraint, operand_value)
+        tied_to = get_tied_to(operand_constraint)
+        if tied_to is not None:
+            results = operation.results
+            if tied_to >= len(results):
+                ctx.error("tied_to bigger than number of results")
+            else:
+                partner_constraint = results[tied_to].type
+                _check_tie(ctx, operand_constraint, partner_constraint)
 
 
 def _check_result(
@@ -259,7 +259,7 @@ def _check_terminator_operand(
         if not isinstance(operand, OpOperand):
             ctx.error("Expected OpOperand to match block argument")
             return
-        operand_value = operand.value
+        operand_value = operand._value
         if isinstance(argument_constraint, StateType):
             if not isinstance(operand_constraint, StateType):
                 ctx.error(

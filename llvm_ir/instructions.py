@@ -42,6 +42,9 @@ class Return(Instruction):
             self, type=typ_void, operands=operands, parent=parent
         )
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
     OP_VALUE = 0
 
 
@@ -84,18 +87,26 @@ class ComparisonOp(Instruction):
         )
         self.pred = pred
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 @dataclass(slots=True)
 class Load(Instruction):
     align: int
-    datatype: Type
 
     def __init__(
-        self, parent: BasicBlock | None, ptr: Value, align: int, datatype: Type
+        self, parent: BasicBlock | None, datatype: Type, ptr: Value, align: int
     ) -> None:
         Instruction.__init__(
             self, type=datatype, operands=(ptr,), parent=parent
         )
+        self.align = align
+
+    OP_ptr = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
 
 @dataclass(slots=True)
@@ -108,6 +119,9 @@ class Store(Instruction):
         Instruction.__init__(
             self, type=typ_void, operands=(value, ptr), parent=parent
         )
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
 
 @dataclass(slots=True)
@@ -122,6 +136,9 @@ class Call(Instruction):
         Instruction.__init__(
             self, type=return_type, operands=(target, *arguments), parent=parent
         )
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
 
 class ICmp(ComparisonOp):

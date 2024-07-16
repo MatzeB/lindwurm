@@ -23,6 +23,9 @@ class Instruction(User):
         User.__init__(self, type=type, operands=operands)
         self.parent = parent
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 @dataclass(slots=True)
 class BasicBlock(Value):
@@ -68,3 +71,6 @@ class BasicBlock(Value):
 
     def terminator(self) -> Instruction:
         return self.instructions[-1]
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__

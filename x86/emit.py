@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import re
-from typing import TextIO
+from typing import Callable, TextIO, TypeAlias, TypeVar, cast
 
 from ir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from ir.mioperation import (
     FixedRegisterConstraint,
+    MIOperandSpec,
     MIOperation,
     MIOperationName,
     ReadRegister,
@@ -19,6 +20,8 @@ from target.registers import Register
 from .encoding import (
     CCODE,
     CCODE_ASMNAME,
+    AddressOperand,
+    AddressProperties,
     BranchTargetOperand,
     CCodeOperand,
     ImmediateOperand,
@@ -54,6 +57,116 @@ def _att_register(register: Register) -> str:
     return f"%{register.asmname}"
 
 
+def _operand_register(operation: MIOperation, operand_index: int) -> str:
+    operands = operation.operands
+    constraints = operand_constraints(operation)
+    operand = operands[operand_index]
+    value = operand.value
+    assert isinstance(value, Value)
+    value_type = value.type
+    assert isinstance(
+        value_type, (FixedRegisterConstraint, RegisterClassConstraint)
+    )
+    register = value_type.register
+    assert register is not None
+    constraint = constraints[operand_index]
+    assert isinstance(
+        constraint, (FixedRegisterConstraint, RegisterClassConstraint)
+    )
+    subregister_index = constraint.subregister_index
+    if subregister_index is not None:
+        register = register.sub_registers[subregister_index]
+    return _att_register(register)
+
+
+def _read_register_op(operation: MIOperation, spec: ReadRegister) -> str:
+    return _operand_register(operation, spec.operand_index)
+
+
+def _write_register_op(operation: MIOperation, spec: WriteRegister) -> str:
+    result_index = spec.result_index
+    results = operation.results
+    result = results[result_index]
+    result_type = result.type
+    assert isinstance(
+        result_type, (FixedRegisterConstraint, RegisterClassConstraint)
+    )
+    register = result_type.register
+    assert register is not None
+    subregister_index = result_type.subregister_index
+    if subregister_index is not None:
+        register = register.sub_registers[subregister_index]
+    return _att_register(register)
+
+
+def _immediate_op(operation: MIOperation, spec: ImmediateOperand) -> str:
+    operand_name = spec.name
+    assert isinstance(operand_name, str)
+    value = getattr(operation.properties, operand_name)
+    assert isinstance(value, int)
+    return f"${value}"
+
+
+def _branch_target_op(operation: MIOperation, spec: BranchTargetOperand) -> str:
+    operands = operation.operands
+    operand = operands[spec.operand_index]
+    assert isinstance(operand, BlockOperand)
+    block = operand.value
+    assert block is not None
+    return f"LBB_{block.name}"
+
+
+def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
+    operand_name = spec.name
+    assert isinstance(operand_name, str)
+    value = getattr(operation.properties, operand_name)
+    assert isinstance(value, CCODE)
+    asmname = CCODE_ASMNAME.get(value)
+    assert asmname is not None
+    return asmname
+
+
+def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
+    operand_name = spec.name
+    assert isinstance(operand_name, str)
+    address_properties = getattr(operation.properties, operand_name)
+    assert isinstance(address_properties, AddressProperties)
+
+    offset = address_properties.offset
+    if offset != 0:
+        result = f"{offset:d}("
+    else:
+        result = "("
+
+    base = address_properties.base
+    if base >= 0:
+        result += _operand_register(operation, base)
+    index = address_properties.index
+    if index >= 0:
+        result += f",{_operand_register(operation, index)}"
+        scale = address_properties.index
+        if scale > 1:
+            result += f",{scale}"
+    result += ")"
+    return result
+
+
+def _invalid_op(operation: MIOperation, spec: MIOperandSpec) -> str:
+    raise Exception(f"No emit code for operand {spec} of {operation.name}")
+
+
+TSpec = TypeVar("TSpec", bound=MIOperandSpec)
+OperandFunc: TypeAlias = Callable[[MIOperation, TSpec], str]
+OPERAND_TO_STR = {
+    AddressOperand: _address_op,
+    BranchTargetOperand: _branch_target_op,
+    CCodeOperand: _ccode_op,
+    ImmediateOperand: _immediate_op,
+    ReadRegister: _read_register_op,
+    WriteRegister: _write_register_op,
+}
+
+
 def _emit_operation(out: TextIO, operation: MIOperation) -> None:
     out.write("\t")
     operation_name = operation.name
@@ -61,63 +174,16 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
     asmstring = _att_asmstring(operation_name.asmstring)
 
     # Build operand representations
-    results = operation.results
-    operands = operation.operands
-    constraints = operand_constraints(operation)
     for operand_spec in operation_name.operands_results:
         operand_name = operand_spec.name
         if operand_name is None:
             continue
-        if isinstance(operand_spec, WriteRegister):
-            result_index = operand_spec.result_index
-            result = results[result_index]
-            result_type = result.type
-            assert isinstance(
-                result_type, (FixedRegisterConstraint, RegisterClassConstraint)
-            )
-            register = result_type.register
-            assert register is not None
-            subregister_index = result_type.subregister_index
-            if subregister_index is not None:
-                register = register.sub_registers[subregister_index]
-            operand_string = _att_register(register)
-        elif isinstance(operand_spec, ReadRegister):
-            operand_index = operand_spec.operand_index
-            operand = operands[operand_index]
-            value = operand.value
-            assert isinstance(value, Value)
-            value_type = value.type
-            assert isinstance(
-                value_type, (FixedRegisterConstraint, RegisterClassConstraint)
-            )
-            register = value_type.register
-            assert register is not None
-            constraint = constraints[operand_index]
-            assert isinstance(
-                constraint, (FixedRegisterConstraint, RegisterClassConstraint)
-            )
-            subregister_index = constraint.subregister_index
-            if subregister_index is not None:
-                register = register.sub_registers[subregister_index]
-            operand_string = _att_register(register)
-        elif isinstance(operand_spec, ImmediateOperand):
-            value = getattr(operation.properties, operand_name)
-            assert isinstance(value, int)
-            operand_string = f"${value}"
-        elif isinstance(operand_spec, BranchTargetOperand):
-            operand = operands[operand_spec.operand_index]
-            assert isinstance(operand, BlockOperand)
-            block = operand.value
-            assert block is not None
-            operand_string = f"LBB_{block.name}"
-        elif isinstance(operand_spec, CCodeOperand):
-            value = getattr(operation.properties, operand_name)
-            assert isinstance(value, CCODE)
-            asmname = CCODE_ASMNAME.get(value)
-            assert asmname is not None
-            operand_string = asmname
-        else:
-            raise Exception(f"Unexpected operand {operand_spec}")
+        operand_type = type(operand_spec)
+        operand_to_str = cast(
+            OperandFunc[MIOperandSpec],
+            OPERAND_TO_STR.get(operand_type, _invalid_op),
+        )
+        operand_string = operand_to_str(operation, operand_spec)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
 
     out.write(asmstring)

@@ -59,6 +59,11 @@ class WriteState(MIOperandSpec):
 
 
 @dataclass(slots=True, frozen=True)
+class AntiDependencyState(MIOperandSpec):
+    result_index: int
+
+
+@dataclass(slots=True, frozen=True)
 class ReadRegister(MIOperandSpec):
     operand_index: int
     constraint: RegisterConstraint

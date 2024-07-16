@@ -9,6 +9,9 @@ from .values import Constant
 class GlobalValue(Constant):
     name: str
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class GlobalVariable(GlobalValue):
     pass

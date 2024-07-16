@@ -18,6 +18,7 @@ from llvm_ir.instructions import (
     FRem,
     FSub,
     ICmp,
+    Load,
     LShr,
     Mul,
     Or,
@@ -49,6 +50,7 @@ from llvm_ir.values import IntegerConstant, Value
 
 from .identifiers import (
     id_add,
+    id_align,
     id_and,
     id_appending,
     id_ashr,
@@ -72,6 +74,7 @@ from .identifiers import (
     id_label,
     id_linkonce,
     id_linkonce_odr,
+    id_load,
     id_lshr,
     id_mul,
     id_ne,
@@ -424,6 +427,24 @@ class Parser:
 
                 instruction = Phi(
                     parent=None, type=value_type, operands=operands
+                )
+                value = instruction
+            elif op_t is id_load:
+                load_type = self._parse_type()
+                self._expect(comma)
+                ptr = self._parse_type_and_value()
+                align = 1
+                while self._maybe_eat(comma):
+                    if self._maybe_eat(id_align):
+                        if (at := self._expect_cls(IntegerLiteral)) is not None:
+                            align = at.value
+                    else:
+                        self._error("TODO: other load properties")
+                instruction = Load(
+                    parent=None,
+                    datatype=load_type,
+                    ptr=ptr,
+                    align=align,
                 )
                 value = instruction
             elif op_t is id_icmp or op_t is id_fcmp:

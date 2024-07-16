@@ -113,7 +113,16 @@ def process_operands(
             else:
                 unsupported.append(f"unsupported constraint '{constraint}'")
 
+    # State handling
     operand_index = 0
+    may_load = bool(instance.get("mayLoad"))
+    may_store = bool(instance.get("mayStore"))
+    has_side_effects = bool(instance.get("hasSideEffects"))
+    if may_load or may_store or has_side_effects:
+        opinit = f"ReadState(None, {operand_index})"
+        operands_results.append(("OP_state", opinit))
+        operand_index += 1
+
     uses = instance.get("Uses", ())
     for use in uses:
         use_def = use["def"]
@@ -178,11 +187,20 @@ def process_operands(
             break
         operands_results.append((f"OP_{name}", opinit))
 
+    result_index = 0
+    if may_store or has_side_effects:
+        opinit = f"WriteState(None, {result_index})"
+        result_index += 1
+        operands_results.append(("RES_state", opinit))
+    elif may_load:
+        opinit = f"AntiDependencyState(None, {result_index})"
+        result_index += 1
+        operands_results.append(("RES_state", opinit))
+
     out_ops = instance["OutOperandList"]
     assert isinstance(out_ops, dict)
     assert out_ops["kind"] == "dag"
     assert out_ops["operator"]["def"] == "outs"
-    result_index = 0
     for arg, name in out_ops["args"]:
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
@@ -290,10 +308,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.mioperation import (
+    AntiDependencyState,
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
+    ReadState,
     WriteRegister,
+    WriteState,
 )
 from ir.mlir import TERMINATOR
 from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS

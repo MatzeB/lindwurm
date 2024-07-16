@@ -32,7 +32,10 @@ class PrintContext:
         self.out.write(string)
 
 
-def print_value_name(out: PrintContext, value: Value) -> None:
+def print_value_name(out: PrintContext, value: Value | None) -> None:
+    if value is None:
+        out.write("None")
+        return
     out.write(get_value_name(value))
 
 
@@ -83,11 +86,13 @@ def print_block_operand(
         for i in range(index, index + num_arguments):
             out.write(sep)
             sep = ", "
-            value = operands[i].value
-            assert isinstance(value, Value)
-            print_value_name(out, value)
-            if index < num_constraints:
-                print_constraint(out, constraints[i])
+            value = operands[i]._value
+            if isinstance(value, Block):
+                print_block_name(out, value)
+            else:
+                print_value_name(out, value)
+                if index < num_constraints:
+                    print_constraint(out, constraints[i])
         out.write(")")
         index += num_arguments
     return index
@@ -104,7 +109,7 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
     num_operands = len(operands)
     while index < num_operands:
         operand = operands[index]
-        value = operand.value
+        value = operand._value
         out.write(sep)
         if value is None:
             out.write("$None")
