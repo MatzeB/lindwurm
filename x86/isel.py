@@ -60,6 +60,7 @@ from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.instructions import Return as LLVMReturn
 from llvm_ir.instructions import Shl as LLVMShl
 from llvm_ir.instructions import SRem as LLVMSRem
+from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -82,13 +83,21 @@ from .instructions import (
     I_ADD32rm,
     I_ADD32rr,
     I_IDIV32r,
+    I_MOV32mr,
     I_MOV32ri,
+    I_MOV32rm,
+    I_MOV64mr,
+    I_MOV64rm,
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
     I_TEST32rr,
     JCC_1Properties,
+    MOV32mrProperties,
     MOV32riProperties,
+    MOV32rmProperties,
+    MOV64mrProperties,
+    MOV64rmProperties,
     SUB32riProperties,
     SUB32rmProperties,
 )
@@ -259,7 +268,7 @@ def _isel_jumptarget(
     add_mi_block_operand(operation, dest)
     state_operand = add_mi_operand(operation, type_state)
     _set_or_enqueue_state_pred(
-        ctx, state_operand, ir_block, len(ir_block.instructions) - 2
+        ctx, state_operand, ir_block, len(ir_block.instructions) - 1
     )
     for phi in ir_dest.instructions:
         if not isinstance(phi, LLVMPhi):
@@ -330,7 +339,6 @@ def _set_or_enqueue_state_pred(
 
 def _state_pred(llvm_instruction: LLVMInstruction) -> LLVMInstruction | None:
     llvm_block = llvm_instruction.parent
-    assert llvm_block is not None
     llvm_instructions = llvm_block.instructions
     index = llvm_instructions.index(llvm_instruction)
     return isel_get_state_pred(llvm_instructions, index)
@@ -550,7 +558,7 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     isel_add_callee_save_return_operands(ctx, operation)
 
     instructions = ir_block.instructions
-    _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 2)
+    _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 1)
 
     # Terminator doesnt' really produce state; return anystate
     return ctx.function.any_state()
@@ -578,7 +586,6 @@ def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
     elif (address := _match_load_address_operand(rhs)) is not None:
         llvm_block = llvm_add.parent
-        assert llvm_block is not None
         load = address.load
         assert load is not None
         llvm_state_pred = _state_pred(load)
@@ -614,7 +621,6 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
     elif (address := _match_load_address_operand(rhs)) is not None:
         llvm_block = llvm_sub.parent
-        assert llvm_block is not None
         load = address.load
         assert load is not None
         llvm_state_pred = _state_pred(load)
@@ -649,7 +655,6 @@ def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
 
     operation_div = new_mi_operation(I_IDIV32r, block)
     llvm_block = llvm_srem.parent
-    assert llvm_block is not None
     llvm_state_pred = _state_pred(llvm_srem)
     _isel_state_op(
         ctx, operation_div, I_IDIV32r.OP_state, llvm_block, llvm_state_pred
@@ -673,6 +678,87 @@ def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
     return value
 
 
+def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
+    llvm_ptr = llvm_load.operands[LLVMLoad.OP_ptr]
+    align = llvm_load.align
+    llvm_type = llvm_load.type
+    address = _match_address(llvm_ptr, align)
+
+    if isinstance(llvm_type, LLVMIntegerType):
+        bits = llvm_type.bits
+        property_type: type[MOV64rmProperties | MOV32rmProperties]
+        if bits == 64:
+            op_name = I_MOV64rm
+            property_type = MOV64rmProperties
+        elif bits == 32:
+            op_name = I_MOV32rm
+            property_type = MOV32rmProperties
+        else:
+            raise Exception("TODO: Load other bit sizes")
+    else:
+        raise Exception("TODO: load non-integer type")
+
+    block = isel_parent(ctx, llvm_load)
+    llvm_state_pred = _state_pred(llvm_load)
+    properties = property_type(src=AddressProperties())
+    operation = new_mi_operation(op_name, block, properties)
+    llvm_block = llvm_load.parent
+    _isel_state_op(
+        ctx, operation, op_name.OP_state, llvm_block, llvm_state_pred
+    )
+    _isel_address_op(ctx, operation, properties.src, address)
+    result_state = add_state_res(operation, op_name.RES_state)
+    isel_map_state(ctx, llvm_load, result_state)
+    result_value = add_reg_res(operation, op_name.RES_dst)
+    isel_map_value(ctx, llvm_load, result_value)
+    return (result_state, result_value)
+
+
+def _isel_load_state(ctx: ISelContext, llvm_load: LLVMLoad) -> Value:
+    state, _value = _isel_load(ctx, llvm_load)
+    return state
+
+
+def _isel_load_value(ctx: ISelContext, llvm_load: LLVMLoad) -> Value:
+    _state, value = _isel_load(ctx, llvm_load)
+    return value
+
+
+def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
+    llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
+    llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
+    align = llvm_store.align
+    llvm_type = llvm_store_value.type
+    address = _match_address(llvm_ptr, align)
+
+    if isinstance(llvm_type, LLVMIntegerType):
+        bits = llvm_type.bits
+        property_type: type[MOV64mrProperties | MOV32mrProperties]
+        if bits == 64:
+            op_name = I_MOV64mr
+            property_type = MOV64mrProperties
+        elif bits == 32:
+            op_name = I_MOV32mr
+            property_type = MOV32mrProperties
+        else:
+            raise Exception("TODO: Store other bit sizes")
+    else:
+        raise Exception("TODO: Store non-integer type")
+
+    block = isel_parent(ctx, llvm_store)
+    llvm_state_pred = _state_pred(llvm_store)
+    properties = property_type(dst=AddressProperties())
+    operation = new_mi_operation(op_name, block, properties)
+    llvm_block = llvm_store.parent
+    _isel_state_op(
+        ctx, operation, op_name.OP_state, llvm_block, llvm_state_pred
+    )
+    _isel_reg_op(ctx, operation, op_name.OP_src, llvm_store_value)
+    _isel_address_op(ctx, operation, properties.dst, address)
+    result_state = add_state_res(operation, op_name.RES_state)
+    return result_state
+
+
 def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
 ) -> Value | None:
@@ -680,6 +766,10 @@ def _isel_state(
         return _isel_br(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMReturn):
         return _isel_return(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMLoad):
+        return _isel_load_state(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMStore):
+        return _isel_store(ctx, llvm_instruction)
     instruction_name = type(llvm_instruction).__name__
     stderr.write(f"No ISEL pattern for state at {instruction_name}\n")
     return None
@@ -696,6 +786,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_srem(ctx, llvm_value)
     if isinstance(llvm_value, LLVMPhi):
         return _isel_phi(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMLoad):
+        return _isel_load_value(ctx, llvm_value)
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None
 

@@ -17,7 +17,7 @@ class Argument(Value):
     """Formal function argument"""
 
     number: int
-    parent: Function | None = field(init=False, default=None)
+    _parent: Function | None = field(init=False, default=None)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

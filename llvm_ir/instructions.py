@@ -119,6 +119,10 @@ class Store(Instruction):
         Instruction.__init__(
             self, type=typ_void, operands=(value, ptr), parent=parent
         )
+        self.align = align
+
+    OP_value = 0
+    OP_ptr = 1
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

@@ -27,7 +27,6 @@ from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import Load as LLVMLoad
-from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import SDiv as LLVMSDiv
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
@@ -259,9 +258,6 @@ def isel_get_state_pred(
     index -= 1
     while index >= 0:
         ir_instruction = ir_instructions[index]
-        if isinstance(ir_instruction, LLVMPhi):
-            break
-
         if ir_instruction_needs_state(ir_instruction):
             return ir_instruction
         index -= 1

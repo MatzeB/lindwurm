@@ -78,9 +78,15 @@ class Value(IRObjectWithUseList[OpOperand]):
 
 @dataclass(slots=True)
 class BlockArgument(Value):
-    owner: Block | None
+    _owner: Block | None
     index: int
     name: str | None = None
+
+    @property
+    def owner(self) -> Block:
+        owner = self._owner
+        assert owner is not None
+        return owner
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -127,7 +133,7 @@ class Block(IRObjectWithUseList[BlockOperand]):
         result: list[Block] = []
         for block_operand in self.uses:
             owner = block_operand.owner
-            predecessor = owner.block
+            predecessor = owner._block
             if predecessor is None:
                 continue
             result.append(predecessor)
@@ -176,11 +182,29 @@ CONSTANT = Trait("constant")
 @dataclass(slots=True)
 class Operation:
     name: OperationName
-    block: Block | None = None
+    _block: Block | None = None
     operands: list[Operand] = field(init=False, default_factory=list)
     results: list[OpResult] = field(init=False, default_factory=list)
     properties: Any = None
     # attributes =
+
+    def __init__(
+        self,
+        name: OperationName,
+        block: Block | None = None,
+        properties: Any = None,
+    ) -> None:
+        self.name = name
+        self._block = block
+        self.operands = []
+        self.results = []
+        self.properties = properties
+
+    @property
+    def block(self) -> Block:
+        block = self._block
+        assert block is not None
+        return block
 
     def add_block_operand(self, block: Block) -> BlockOperand:
         operands = self.operands

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class Instruction(User):
-    parent: BasicBlock | None
+    _parent: BasicBlock | None
 
     def __init__(
         self,
@@ -21,7 +21,13 @@ class Instruction(User):
         parent: BasicBlock | None,
     ) -> None:
         User.__init__(self, type=type, operands=operands)
-        self.parent = parent
+        self._parent = parent
+
+    @property
+    def parent(self) -> BasicBlock:
+        parent = self._parent
+        assert parent is not None
+        return parent
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -29,14 +35,20 @@ class Instruction(User):
 
 @dataclass(slots=True)
 class BasicBlock(Value):
-    parent: Function | None = field(init=False, default=None)
+    _parent: Function | None = field(init=False, default=None)
     instructions: list[Instruction] = field(init=False, default_factory=list)
     name: str | None = field(init=False, default=None)
 
     def __init__(self) -> None:
         super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008
-        self.parent = None
+        self._parent = None
         self.instructions = []
+
+    @property
+    def parent(self) -> Function:
+        parent = self._parent
+        assert parent is not None
+        return parent
 
     def predecessors(self) -> list[BasicBlock]:
         result: list[BasicBlock] = []
@@ -44,7 +56,7 @@ class BasicBlock(Value):
             user = use.user
             if not isinstance(user, Instruction):
                 continue
-            parent = user.parent
+            parent = user._parent
             if parent is not None:
                 result.append(parent)
         return result

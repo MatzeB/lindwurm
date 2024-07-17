@@ -82,6 +82,14 @@ def adjust(data: dict[str, Instance]) -> None:
         instance = data[i]
         instance["InOperandList"]["args"] = ()
 
+    for i in ("MOV64rm", "MOV32rm", "MOV16rm", "MOV8rm"):
+        instance = data[i]
+        instance["mayLoad"] = 1
+
+    for i in ("MOV64mr", "MOV32mr", "MOV16mr", "MOV8mr"):
+        instance = data[i]
+        instance["mayStore"] = 1
+
 
 @dataclass(frozen=True, slots=True)
 class OperandInfo:
@@ -144,30 +152,30 @@ def process_operands(
     assert isinstance(in_ops, dict)
     assert in_ops["kind"] == "dag"
     assert in_ops["operator"]["def"] == "ins"
+    variable_operands = []
     for arg, name in in_ops["args"]:
         if name is None:
             unsupported.append(f"arg without name ({arg})")
             continue
         assert isinstance(name, str)
         assert isinstance(arg, dict)
+        op_name = f"OP_{name}"
         arg_def = arg["def"]
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "RegisterClass"):
-            if operand_index < 0:
-                unsupported.append("fixed operand after variable operands")
             opinit = (
                 f"ReadRegister({as_str(name)}, {operand_index}, "
                 f"registers.CLS_{iname(arg_value)})"
             )
             operand_index += 1
+            operands_results.append((op_name, opinit))
         elif is_a(arg_value, "Register"):
-            if operand_index < 0:
-                unsupported.append("fixed operand after variable operands")
             opinit = (
                 f"ReadRegister({as_str(name)}, {operand_index}, "
                 f"registers.R_{iname(arg_value)})"
             )
             operand_index += 1
+            operands_results.append((op_name, opinit))
         elif (operand_type := OPERAND_TYPES.get(arg_def)) is not None:
             opinit = f"{operand_type.constructor}({as_str(name)}"
             if operand_type.constructor == "BranchTargetOperand":
@@ -180,12 +188,14 @@ def process_operands(
             if property_type:
                 properties.append(Property(name, property_type))
             if operand_type.variable_operands:
-                operand_index = -1
+                variable_operands.append((op_name, opinit))
+            else:
+                operands_results.append((op_name, opinit))
         else:
             UNKNOWN_OPS.add(arg_def)
             unsupported.append(f"Unknown operand kind '{arg_def}'")
             break
-        operands_results.append((f"OP_{name}", opinit))
+    operands_results.extend(variable_operands)
 
     result_index = 0
     if may_store or has_side_effects:

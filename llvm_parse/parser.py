@@ -28,6 +28,7 @@ from llvm_ir.instructions import (
     SDiv,
     Shl,
     SRem,
+    Store,
     Sub,
     UDiv,
     URem,
@@ -97,6 +98,7 @@ from .identifiers import (
     id_sle,
     id_slt,
     id_srem,
+    id_store,
     id_sub,
     id_udiv,
     id_ueq,
@@ -356,7 +358,7 @@ class Parser:
         )
         function = Function(type=function_type, name=name, arguments=arguments)
         for argument in arguments:
-            argument.parent = function
+            argument._parent = function
         return function
 
     def _parse_type_and_value(self) -> Value:
@@ -479,6 +481,25 @@ class Parser:
                 instruction.name = name
             return instruction
 
+        if t is id_store:
+            self._next()
+            store_value = self._parse_type_and_value()
+            self._expect(comma)
+            ptr = self._parse_type_and_value()
+            align = 1
+            while self._maybe_eat(comma):
+                if self._maybe_eat(id_align):
+                    if (at := self._expect_cls(IntegerLiteral)) is not None:
+                        align = at.value
+                else:
+                    self._error("TODO: other store properties")
+            instruction = Store(
+                parent=None,
+                value=store_value,
+                ptr=ptr,
+                align=align,
+            )
+            return instruction
         if t is id_ret:
             return self._parse_ret()
         if t is id_br:
@@ -541,7 +562,7 @@ class Parser:
                     block_name = None
 
             current_block.append(instruction)
-            instruction.parent = current_block
+            instruction._parent = current_block
             if isinstance(instruction, Br):
                 current_block = None
 
