@@ -20,13 +20,13 @@ from ir.mioperation import (
     add_mi_operand,
     operand_constraints,
 )
+from ir.mistate import type_state
 from ir.mlir import (
     BlockArgument,
     Operation,
     OpOperand,
     OpResult,
     Value,
-    type_state,
 )
 from isel.isel import (
     ISelContext,
@@ -491,7 +491,7 @@ def _isel_condition(
     raise Exception("TODO: non ICmp condition")
 
 
-def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> None:
+def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> Value:
     ir_block = llvm_br.parent
     assert ir_block is not None
     block = isel_block(ctx, ir_block)
@@ -521,10 +521,11 @@ def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> None:
         _isel_jumptarget(
             ctx, operation, ir_block=ir_block, ir_dest=ir_false_block
         )
-    isel_map_state(ctx, llvm_br, operation)
+    # Terminator doesn't really produce state; return anystate
+    return ctx.function.any_state()
 
 
-def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> None:
+def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     ir_block = llvm_return.parent
     assert ir_block is not None
     block = isel_block(ctx, ir_block)
@@ -547,12 +548,12 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> None:
         isel_add_operand(ctx, operation, constraint, llvm_value)
 
     isel_add_callee_save_return_operands(ctx, operation)
-    isel_map_state(ctx, llvm_return, operation)
 
-    # Transform state last; TODO: should we rather do this via priorities in
-    # the worklist?
     instructions = ir_block.instructions
     _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 2)
+
+    # Terminator doesnt' really produce state; return anystate
+    return ctx.function.any_state()
 
 
 def _isel_integer_constant(
@@ -676,11 +677,9 @@ def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
 ) -> Value | None:
     if isinstance(llvm_instruction, LLVMBr):
-        _isel_br(ctx, llvm_instruction)
-        return None
+        return _isel_br(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMReturn):
-        _isel_return(ctx, llvm_instruction)
-        return None
+        return _isel_return(ctx, llvm_instruction)
     instruction_name = type(llvm_instruction).__name__
     stderr.write(f"No ISEL pattern for state at {instruction_name}\n")
     return None
@@ -746,6 +745,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
             state_value = _isel_state(ctx, llvm_instruction)
             if state_value is None:
                 continue
+            isel_map_state(ctx, llvm_instruction, state_value)
         state_operand = item.operand
         if state_operand is not None:
             state_operand.set(state_value)

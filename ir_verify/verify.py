@@ -11,6 +11,7 @@ from ir.mioperation import (
     RegisterClassConstraint,
     operand_constraints,
 )
+from ir.mistate import StateType
 from ir.mlir import (
     TERMINATOR,
     Block,
@@ -19,7 +20,6 @@ from ir.mlir import (
     Operation,
     OpOperand,
     OpResult,
-    StateType,
     Type,
     Value,
 )
@@ -313,8 +313,10 @@ def _check_terminator_operand(
 
 
 def _check_operation(
-    ctx: VerifyContext, operation: MIOperation, is_last: bool
+    ctx: VerifyContext, operation: Operation, is_last: bool
 ) -> None:
+    results = operation.results
+
     constraints = operand_constraints(operation)
     num_constraints = len(constraints)
 
@@ -322,7 +324,6 @@ def _check_operation(
     # TODO: fixed register results should not overlap
 
     with _context_operation(ctx, operation):
-        results = operation.results
         for result in results:
             _check_result(ctx, operation, result)
 
@@ -381,7 +382,6 @@ def _check_block(ctx: VerifyContext, block: Block, may_be_empty: bool) -> None:
 
         last = operations[-1]
         for operation in operations:
-            assert isinstance(operation, MIOperation)
             _check_operation(ctx, operation, is_last=operation is last)
 
 

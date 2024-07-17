@@ -30,20 +30,6 @@ class Type:
 
 
 @dataclass(slots=True)
-class StateType(Type):
-    pass
-
-
-@dataclass(slots=True)
-class AntiDependencyType(Type):
-    pass
-
-
-type_anti_dependency = AntiDependencyType()
-type_state = StateType()
-
-
-@dataclass(slots=True)
 class OpOperand(IROperand["OpOperand", "Value"]):
     def set(self, value: Value) -> None:
         prev_value = self._value
@@ -184,6 +170,7 @@ class OperationName:
 
 
 TERMINATOR = Trait("terminator")
+CONSTANT = Trait("constant")
 
 
 @dataclass(slots=True)

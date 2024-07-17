@@ -5,13 +5,13 @@ from typing import TypeAlias
 
 from target.registers import Register, RegisterClass, SubRegIndex
 
+from .mistate import StateType
 from .mlir import (
     Block,
     BlockOperand,
     Operation,
     OperationName,
     OpOperand,
-    StateType,
     Trait,
     Type,
     Value,
@@ -124,9 +124,10 @@ def is_mi_operation(operation: Operation) -> bool:
 
 
 def operand_constraints(
-    operation: MIOperation,
+    operation: Operation,
 ) -> list[ConstraintType | None]:
-    assert is_mi_operation(operation)
+    if not is_mi_operation(operation):
+        return []
     properties = operation.properties
     assert isinstance(properties, MIOperationProperties)
     return properties.operand_constraints

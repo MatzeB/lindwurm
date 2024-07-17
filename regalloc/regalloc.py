@@ -13,13 +13,13 @@ from ir.mioperation import (
     RegisterClassConstraint,
     operand_constraints,
 )
+from ir.mistate import StateType
 from ir.mlir import (
     Block,
     BlockOperand,
     Operand,
     Operation,
     OpResult,
-    StateType,
     Value,
 )
 from target.registers import Register, RegisterClass, RegisterUnits

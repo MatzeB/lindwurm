@@ -12,9 +12,10 @@ from ir.mioperation import (
     ReadRegister,
     RegisterClassConstraint,
     WriteRegister,
+    is_mi_operation,
     operand_constraints,
 )
-from ir.mlir import Block, BlockOperand, Value
+from ir.mlir import Block, BlockOperand, Operation, Value
 from target.registers import Register
 
 from .encoding import (
@@ -167,7 +168,10 @@ OPERAND_TO_STR = {
 }
 
 
-def _emit_operation(out: TextIO, operation: MIOperation) -> None:
+def _emit_operation(out: TextIO, operation: Operation) -> None:
+    if not is_mi_operation(operation):
+        return
+
     out.write("\t")
     operation_name = operation.name
     assert isinstance(operation_name, MIOperationName)
@@ -193,7 +197,6 @@ def _emit_operation(out: TextIO, operation: MIOperation) -> None:
 def _emit_block(out: TextIO, block: Block) -> None:
     out.write(f"LBB_{block.name}:\n")
     for operation in block.operations:
-        assert isinstance(operation, MIOperation)
         _emit_operation(out, operation)
 
 

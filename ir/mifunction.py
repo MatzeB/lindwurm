@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .mlir import Block, BlockArgument, OpResult, Region, Value
+from .mistate import ANY_STATE_OP, type_state
+from .mlir import Block, BlockArgument, Operation, OpResult, Region, Value
 
 
 @dataclass(slots=True, frozen=True)
@@ -20,6 +21,7 @@ class MIFunction(Region):
     names: set[str] = field(init=False, default_factory=set)
     value_names: dict[int, str] = field(init=False, default_factory=dict)
     properties: set[Property] = field(init=False, default_factory=set)
+    any_state_value: OpResult | None = field(init=False, default=None)
 
     def entry(self) -> Block:
         return self.blocks[0]
@@ -32,6 +34,16 @@ class MIFunction(Region):
 
     def has_property(self, property: Property) -> bool:
         return property in self.properties
+
+    def any_state(self) -> Value:
+        any_state_value = self.any_state_value
+        if any_state_value is None:
+            entry = self.entry()
+            any_state = Operation(ANY_STATE_OP, entry)
+            entry.operations.insert(0, any_state)
+            any_state_value = any_state.add_result(type_state)
+            self.any_state_value = any_state_value
+        return any_state_value
 
 
 def _get_function(value: Value | Block) -> MIFunction:

@@ -14,13 +14,13 @@ from ir.mioperation import (
     RegisterConstraint,
     add_mi_operand,
 )
+from ir.mistate import type_state
 from ir.mlir import (
     TERMINATOR,
     Block,
     BlockArgument,
     OpOperand,
     Value,
-    type_state,
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
@@ -28,10 +28,10 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import Phi as LLVMPhi
-from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import SDiv as LLVMSDiv
-from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import SRem as LLVMSRem
+from llvm_ir.instructions import Store as LLVMStore
+from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.values import Value as LLVMValue
 from target.registers import Register, RegisterClass

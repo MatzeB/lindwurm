@@ -13,12 +13,12 @@ from ir.mioperation import (
     RegisterClassConstraint,
     operand_constraints,
 )
+from ir.mistate import StateType
 from ir.mlir import (
     TERMINATOR,
     Block,
     Operand,
     Operation,
-    StateType,
     Type,
     Value,
 )
