@@ -8,6 +8,7 @@ from ir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from ir.mioperation import (
     FixedRegisterConstraint,
     MIOperation,
+    MIOperationName,
     RegisterClassConstraint,
     operand_constraints,
 )
@@ -315,15 +316,25 @@ def _check_terminator_operand(
 def _check_operation(
     ctx: VerifyContext, operation: Operation, is_last: bool
 ) -> None:
-    results = operation.results
-
-    constraints = operand_constraints(operation)
-    num_constraints = len(constraints)
-
     # TODO: fixed register operands should not overlap
     # TODO: fixed register results should not overlap
 
     with _context_operation(ctx, operation):
+        properties = operation.properties
+        name = operation.name
+        if isinstance(name, MIOperationName) and not isinstance(
+            properties, name.properties_type
+        ):
+            ctx.error(
+                f"Wrong properties type: got {type(properties)} "
+                f"expected {type(name.properties_type)}"
+            )
+            return
+
+        constraints = operand_constraints(operation)
+        num_constraints = len(constraints)
+        results = operation.results
+
         for result in results:
             _check_result(ctx, operation, result)
 

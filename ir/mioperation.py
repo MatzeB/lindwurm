@@ -78,7 +78,7 @@ class WriteRegister(MIOperandSpec):
 
 class MIOperationName(OperationName):
     asmstring: str
-    properties_type: type | None
+    properties_type: type
     operands_results: list[MIOperandSpec]
 
     def __repr__(self) -> str:
@@ -94,6 +94,8 @@ class MIOperationName(OperationName):
     ) -> None:
         OperationName.__init__(self, name)
         self.asmstring = asmstring
+        if properties_type is None:
+            properties_type = MIOperationProperties
         self.properties_type = properties_type
         operands_results: list[MIOperandSpec] = []
         for key, value in kwargs.items():

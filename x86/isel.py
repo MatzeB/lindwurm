@@ -51,8 +51,10 @@ from isel.isel import (
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
 from llvm_ir.instructions import Br as LLVMBr
+from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import Phi as LLVMPhi
@@ -71,7 +73,7 @@ from llvm_ir.values import Value as LLVMValue
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
-from .encoding import CCODE, AddressProperties
+from .encoding import CCODE, AddressProperties, Relocation
 from .instructions import (
     I_CDQ,
     I_JCC_1,
@@ -82,6 +84,7 @@ from .instructions import (
     I_ADD32ri,
     I_ADD32rm,
     I_ADD32rr,
+    I_CALL64pcrel32,
     I_IDIV32r,
     I_MOV32mr,
     I_MOV32ri,
@@ -107,11 +110,11 @@ from .registers import CLS_GR32, CLS_GR64, X86SubReg
 @dataclass(slots=True)
 class AddressMatch:
     offset: int
-    base: LLVMValue | None
-    index: LLVMValue | None
+    llvm_base: LLVMValue | None
+    llvm_index: LLVMValue | None
     scale: int
     align: int
-    load: LLVMInstruction | None = None
+    llvm_load: LLVMInstruction | None = None
 
 
 def _adjust_regop_constraint(type: ConstraintType) -> None:
@@ -133,6 +136,17 @@ def _adjust_regop_constraint(type: ConstraintType) -> None:
         return
 
 
+def _isel_reg_op_direct(
+    ctx: ISelContext,
+    operation: MIOperation,
+    constraint: ConstraintType,
+    llvm_value: LLVMValue,
+) -> None:
+    _adjust_regop_constraint(constraint)
+    operand = add_mi_operand(operation, constraint)
+    isel_set_or_enqueue(ctx, operand, llvm_value)
+
+
 def _isel_reg_op(
     ctx: ISelContext,
     operation: MIOperation,
@@ -142,9 +156,7 @@ def _isel_reg_op(
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
     type = constraint_to_type(operand_spec.constraint)
-    _adjust_regop_constraint(type)
-    operand = add_mi_operand(operation, type)
-    isel_set_or_enqueue(ctx, operand, llvm_value)
+    _isel_reg_op_direct(ctx, operation, type, llvm_value)
 
 
 def add_reg_op(
@@ -162,38 +174,47 @@ def add_reg_op(
     return operand
 
 
-def add_reg_res(
-    operation: MIOperation, operand_spec: MIOperandSpec
+def add_reg_res_direct(
+    operation: MIOperation,
+    constraint: ConstraintType,
+    tied_to: int | None = None,
 ) -> OpResult:
-    assert isinstance(operand_spec, WriteRegister)
-    assert operand_spec.result_index == len(operation.results)
-    type = constraint_to_type(operand_spec.constraint)
     if (
-        isinstance(type, RegisterClassConstraint)
-        and type.register_class is CLS_GR32
+        isinstance(constraint, RegisterClassConstraint)
+        and constraint.register_class is CLS_GR32
     ):
-        type.register_class = CLS_GR64
-        type.subregister_index = X86SubReg.sub_32bit
+        constraint.register_class = CLS_GR64
+        constraint.subregister_index = X86SubReg.sub_32bit
     elif (
-        isinstance(type, FixedRegisterConstraint) and type.register in CLS_GR32
+        isinstance(constraint, FixedRegisterConstraint)
+        and constraint.register in CLS_GR32
     ):
-        register32 = type.register
+        register32 = constraint.register
         for register64 in CLS_GR64:
             if register32 in register64.sub_registers.values():
-                type.register = register64
-                type.subregister_index = X86SubReg.sub_32bit
+                constraint.register = register64
+                constraint.subregister_index = X86SubReg.sub_32bit
                 break
 
-    result = operation.add_result(type)
-    tied_to = operand_spec.tied_to
+    result = operation.add_result(constraint)
     if tied_to is not None:
         constraints = operand_constraints(operation)
         operand_constraint = constraints[tied_to]
         assert isinstance(operand_constraint, RegisterClassConstraint)
         operand_constraint.tied_to = result.result_number
-        assert isinstance(type, RegisterClassConstraint)
-        type.tied_to = tied_to
+        assert isinstance(constraint, RegisterClassConstraint)
+        constraint.tied_to = tied_to
     return result
+
+
+def add_reg_res(
+    operation: MIOperation, operand_spec: MIOperandSpec
+) -> OpResult:
+    assert isinstance(operand_spec, WriteRegister)
+    assert operand_spec.result_index == len(operation.results)
+    constraint = constraint_to_type(operand_spec.constraint)
+    tied_to = operand_spec.tied_to
+    return add_reg_res_direct(operation, constraint, tied_to)
 
 
 def add_state_res(
@@ -220,18 +241,18 @@ def _isel_address_op(
 ) -> None:
     properties.offset = address.offset
     properties.scale = address.scale
-    base = address.base
-    if base is not None:
+    llvm_base = address.llvm_base
+    if llvm_base is not None:
         constraint = RegisterClassConstraint(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.base = operand.number
-        isel_set_or_enqueue(ctx, operand, base)
-    index = address.index
-    if index is not None:
+        isel_set_or_enqueue(ctx, operand, llvm_base)
+    llvm_index = address.llvm_index
+    if llvm_index is not None:
         constraint = RegisterClassConstraint(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
-        isel_set_or_enqueue(ctx, operand, index)
+        isel_set_or_enqueue(ctx, operand, llvm_index)
 
 
 def _isel_state_op(
@@ -259,21 +280,21 @@ def _isel_state_op(
 def _isel_jumptarget(
     ctx: ISelContext,
     operation: Operation,
-    ir_block: LLVMBasicBlock,
-    ir_dest: LLVMBasicBlock,
+    llvm_block: LLVMBasicBlock,
+    llvm_dest: LLVMBasicBlock,
 ) -> None:
-    _add_block_arguments(ctx, ir_dest)
-    dest = isel_block(ctx, ir_dest)
+    _add_block_arguments(ctx, llvm_dest)
+    dest = isel_block(ctx, llvm_dest)
     assert len(dest.arguments) > 0
     add_mi_block_operand(operation, dest)
     state_operand = add_mi_operand(operation, type_state)
     _set_or_enqueue_state_pred(
-        ctx, state_operand, ir_block, len(ir_block.instructions) - 1
+        ctx, state_operand, llvm_block, len(llvm_block.instructions) - 1
     )
-    for phi in ir_dest.instructions:
+    for phi in llvm_dest.instructions:
         if not isinstance(phi, LLVMPhi):
             break
-        value = phi.get_operand_for(ir_block)
+        value = phi.get_operand_for(llvm_block)
         constraint = _type_to_register_class_constraint(value.type)
         operand = add_mi_operand(operation, constraint)
         isel_set_or_enqueue(ctx, operand, value)
@@ -293,16 +314,18 @@ def _type_to_register_class_constraint(
     return RegisterClassConstraint(register_class)
 
 
-def _schedule_predecessors(ctx: ISelContext, ir_block: LLVMBasicBlock) -> None:
-    for ir_pred_block in ir_block.predecessors():
+def _schedule_predecessors(
+    ctx: ISelContext, llvm_block: LLVMBasicBlock
+) -> None:
+    for ir_pred_block in llvm_block.predecessors():
         llvm_terminator = ir_pred_block.terminator()
         isel_enqueue_terminator(ctx, llvm_terminator)
 
 
 def _add_block_arguments(
-    ctx: ISelContext, ir_block: LLVMBasicBlock
+    ctx: ISelContext, llvm_block: LLVMBasicBlock
 ) -> BlockArgument:
-    block = isel_block(ctx, ir_block)
+    block = isel_block(ctx, llvm_block)
     # Already added arguments?
     if len(block.arguments) > 0:
         if block == ctx.entry:
@@ -310,7 +333,7 @@ def _add_block_arguments(
         return block.arguments[0]
     state_argument = block.add_argument(type_state)
     # Map phi instructions
-    for ir_phi in ir_block.instructions:
+    for ir_phi in llvm_block.instructions:
         if not isinstance(ir_phi, LLVMPhi):
             break
         constraint = _type_to_register_class_constraint(ir_phi.type)
@@ -400,8 +423,8 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
         if scale > 0:
             return AddressMatch(
                 offset=offset,
-                base=None,
-                index=llvm_value,
+                llvm_base=None,
+                llvm_index=llvm_value,
                 scale=scale,
                 align=align,
             )
@@ -421,8 +444,8 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
                 # TODO collect more offsets from `lhs`.
                 return AddressMatch(
                     offset=offset,
-                    base=lhs,
-                    index=scaled,
+                    llvm_base=lhs,
+                    llvm_index=scaled,
                     scale=scale,
                     align=align,
                 )
@@ -431,24 +454,24 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
                 # TODO: collect more offset from `rhs`.
                 return AddressMatch(
                     offset=offset,
-                    base=rhs,
-                    index=scaled,
+                    llvm_base=rhs,
+                    llvm_index=scaled,
                     scale=scale,
                     align=align,
                 )
             # TODO: collect more offsets from `lhs` and `rhs`.
             return AddressMatch(
                 offset=offset,
-                base=lhs,
-                index=rhs,
+                llvm_base=lhs,
+                llvm_index=rhs,
                 scale=1,
                 align=align,
             )
 
         return AddressMatch(
             offset=offset,
-            base=llvm_value,
-            index=None,
+            llvm_base=llvm_value,
+            llvm_index=None,
             scale=1,
             align=align,
         )
@@ -462,81 +485,136 @@ def _match_load_address_operand(llvm_value: LLVMValue) -> AddressMatch | None:
     load_ptr = llvm_value.operands[LLVMLoad.OP_ptr]
     align = llvm_value.align
     address = _match_address(load_ptr, align)
-    address.load = llvm_value
+    address.llvm_load = llvm_value
     return address
 
 
-def _isel_condition(
-    ctx: ISelContext, ir_cond: LLVMValue
-) -> tuple[CCODE, Value]:
-    if isinstance(ir_cond, LLVMICmp):
-        pred = ir_cond.pred
-        ccode = LLVM_PREDICATE_TO_CCODE[pred]
-        block = isel_parent(ctx, ir_cond)
+def _isel_call(
+    ctx: ISelContext, llvm_call: LLVMCall
+) -> tuple[Value, Value | None]:
+    llvm_function_type = llvm_call.function_type
+    calling_convention = decide_calling_conv(llvm_function_type)
+    llvm_target = llvm_call.operands[LLVMCall.OP_target]
 
-        lhs, rhs = ir_cond.operands
+    if isinstance(llvm_target, LLVMGlobalValue):
+        relocation = Relocation(llvm_target.name)
+    else:
+        raise Exception("TODO: Call with non-constant target")
+
+    block = isel_parent(ctx, llvm_call)
+    llvm_state_pred = _state_pred(llvm_call)
+
+    op = I_CALL64pcrel32
+    properties = op.properties_type(dst=relocation)
+    operation = new_mi_operation(op, block, properties)
+    llvm_block = llvm_call.parent
+    _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    llvm_operands = llvm_call.operands
+    for argument, constraint in zip(
+        llvm_operands[1:], calling_convention.arguments
+    ):
+        _isel_reg_op_direct(ctx, operation, constraint, argument)
+
+    result_state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, llvm_call, result_state)
+
+    result_value = None
+    for constraint in calling_convention.return_values:
+        if result_value is not None:
+            raise Exception("Multiple results not implemented")
+        result_value = add_reg_res_direct(operation, constraint)
+        isel_map_value(ctx, llvm_call, result_value)
+
+    return result_state, result_value
+
+
+def _isel_call_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value:
+    result_state, _result_value = _isel_call(ctx, llvm_call)
+    return result_state
+
+
+def _isel_call_value(ctx: ISelContext, llvm_call: LLVMCall) -> Value:
+    _result_state, result_value = _isel_call(ctx, llvm_call)
+    assert result_value is not None
+    return result_value
+
+
+def _isel_condition(
+    ctx: ISelContext, llvm_conv: LLVMValue
+) -> tuple[CCODE, Value]:
+    if isinstance(llvm_conv, LLVMICmp):
+        pred = llvm_conv.pred
+        ccode = LLVM_PREDICATE_TO_CCODE[pred]
+        block = isel_parent(ctx, llvm_conv)
+
+        lhs, rhs = llvm_conv.operands
         imm = _match_immediate(rhs, 32)
         if imm is None:
-            operation = new_mi_operation(I_SUB32rr, block)
-            _isel_reg_op(ctx, operation, I_SUB32rr.OP_src1, lhs)
-            _isel_reg_op(ctx, operation, I_SUB32rr.OP_src2, rhs)
-            _result_dst = add_reg_res(operation, I_SUB32rr.RES_dst)
-            result_flags = add_reg_res(operation, I_SUB32rr.RES_EFLAGS)
+            op = I_SUB32rr
+            operation = new_mi_operation(op, block)
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+            _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+            _result_dst = add_reg_res(operation, op.RES_dst)
+            result_flags = add_reg_res(operation, op.RES_EFLAGS)
         elif imm == 0:
             # TODO: Rather match SUB32rr anyway and peephole opt later?
-            operation = new_mi_operation(I_TEST32rr, block)
-            _isel_reg_op(ctx, operation, I_TEST32rr.OP_src1, lhs)
-            _isel_reg_op(ctx, operation, I_TEST32rr.OP_src2, lhs)
-            result_flags = add_reg_res(operation, I_TEST32rr.RES_EFLAGS)
+            op = I_TEST32rr
+            operation = new_mi_operation(op, block)
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+            _isel_reg_op(ctx, operation, op.OP_src2, lhs)
+            result_flags = add_reg_res(operation, op.RES_EFLAGS)
         else:
-            properties = SUB32riProperties(src2=imm)
-            operation = new_mi_operation(I_SUB32ri, block, properties)
-            _isel_reg_op(ctx, operation, I_SUB32ri.OP_src1, lhs)
-            _result_dst = add_reg_res(operation, I_SUB32ri.RES_dst)
-            result_flags = add_reg_res(operation, I_SUB32ri.RES_EFLAGS)
+            op = I_SUB32ri
+            properties = op.properties_type(src2=imm)
+            operation = new_mi_operation(op, block, properties)
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+            _result_dst = add_reg_res(operation, op.RES_dst)
+            result_flags = add_reg_res(operation, op.RES_EFLAGS)
 
         return ccode, result_flags
     raise Exception("TODO: non ICmp condition")
 
 
 def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> Value:
-    ir_block = llvm_br.parent
-    assert ir_block is not None
-    block = isel_block(ctx, ir_block)
+    llvm_block = llvm_br.parent
+    assert llvm_block is not None
+    block = isel_block(ctx, llvm_block)
 
     ir_operands = llvm_br.operands
     if len(ir_operands) == 1:
         operation = new_mi_operation(I_JMP_1, block)
-        ir_dest = ir_operands[0]
-        assert isinstance(ir_dest, LLVMBasicBlock)
-        _isel_jumptarget(ctx, operation, ir_block=ir_block, ir_dest=ir_dest)
+        llvm_dest = ir_operands[0]
+        assert isinstance(llvm_dest, LLVMBasicBlock)
+        _isel_jumptarget(
+            ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_dest
+        )
     else:
         assert len(ir_operands) == 3
-        ir_cond = ir_operands[0]
-        ir_true_block = ir_operands[1]
-        ir_false_block = ir_operands[2]
-        assert isinstance(ir_true_block, LLVMBasicBlock)
-        assert isinstance(ir_false_block, LLVMBasicBlock)
-        ccode, eflags = _isel_condition(ctx, ir_cond)
+        llvm_cond = ir_operands[0]
+        llvm_true_block = ir_operands[1]
+        llvm_false_block = ir_operands[2]
+        assert isinstance(llvm_true_block, LLVMBasicBlock)
+        assert isinstance(llvm_false_block, LLVMBasicBlock)
+        ccode, eflags = _isel_condition(ctx, llvm_cond)
 
         properties = JCC_1Properties(ccode)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
 
         _isel_jumptarget(
-            ctx, operation, ir_block=ir_block, ir_dest=ir_true_block
+            ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_true_block
         )
         _isel_jumptarget(
-            ctx, operation, ir_block=ir_block, ir_dest=ir_false_block
+            ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_false_block
         )
     # Terminator doesn't really produce state; return anystate
     return ctx.function.any_state()
 
 
 def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
-    ir_block = llvm_return.parent
-    assert ir_block is not None
-    block = isel_block(ctx, ir_block)
+    llvm_block = llvm_return.parent
+    assert llvm_block is not None
+    block = isel_block(ctx, llvm_block)
     operation = new_mi_operation(I_RET64, block)
 
     add_mi_block_operand(operation, ctx.exit)
@@ -557,8 +635,8 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
 
     isel_add_callee_save_return_operands(ctx, operation)
 
-    instructions = ir_block.instructions
-    _set_or_enqueue_state_pred(ctx, operand, ir_block, len(instructions) - 1)
+    instructions = llvm_block.instructions
+    _set_or_enqueue_state_pred(ctx, operand, llvm_block, len(instructions) - 1)
 
     # Terminator doesnt' really produce state; return anystate
     return ctx.function.any_state()
@@ -586,9 +664,9 @@ def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
     elif (address := _match_load_address_operand(rhs)) is not None:
         llvm_block = llvm_add.parent
-        load = address.load
-        assert load is not None
-        llvm_state_pred = _state_pred(load)
+        llvm_load = address.llvm_load
+        assert llvm_load is not None
+        llvm_state_pred = _state_pred(llvm_load)
         add32rm_properties = ADD32rmProperties(src2=AddressProperties())
         operation = new_mi_operation(I_ADD32rm, block, add32rm_properties)
         _isel_state_op(
@@ -597,7 +675,7 @@ def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
         _isel_reg_op(ctx, operation, I_ADD32rm.OP_src1, lhs)
         _isel_address_op(ctx, operation, add32rm_properties.src2, address)
         result_state = add_state_res(operation, I_ADD32rm.RES_state)
-        isel_map_state(ctx, load, result_state)
+        isel_map_state(ctx, llvm_load, result_state)
         result = add_reg_res(operation, I_ADD32rm.RES_dst)
         add_reg_res(operation, I_ADD32rm.RES_EFLAGS)
     else:
@@ -621,9 +699,9 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
     elif (address := _match_load_address_operand(rhs)) is not None:
         llvm_block = llvm_sub.parent
-        load = address.load
-        assert load is not None
-        llvm_state_pred = _state_pred(load)
+        llvm_load = address.llvm_load
+        assert llvm_load is not None
+        llvm_state_pred = _state_pred(llvm_load)
         sub32rm_properties = SUB32rmProperties(src2=AddressProperties())
         operation = new_mi_operation(I_SUB32rm, block, sub32rm_properties)
         _isel_state_op(
@@ -632,7 +710,7 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
         _isel_reg_op(ctx, operation, I_SUB32rm.OP_src1, lhs)
         _isel_address_op(ctx, operation, sub32rm_properties.src2, address)
         result_state = add_state_res(operation, I_SUB32rm.RES_state)
-        isel_map_state(ctx, load, result_state)
+        isel_map_state(ctx, llvm_load, result_state)
         result = add_reg_res(operation, I_SUB32rm.RES_dst)
         add_reg_res(operation, I_SUB32rm.RES_EFLAGS)
     else:
@@ -670,9 +748,9 @@ def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
 
 
 def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
-    ir_block = llvm_phi.parent
-    assert ir_block is not None
-    _add_block_arguments(ctx, ir_block)
+    llvm_block = llvm_phi.parent
+    assert llvm_block is not None
+    _add_block_arguments(ctx, llvm_block)
     value = ctx.value_map.get(llvm_phi)
     assert isinstance(value, Value)
     return value
@@ -762,6 +840,8 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
 def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
 ) -> Value | None:
+    if isinstance(llvm_instruction, LLVMCall):
+        return _isel_call_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMBr):
         return _isel_br(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMReturn):
@@ -788,6 +868,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_phi(ctx, llvm_value)
     if isinstance(llvm_value, LLVMLoad):
         return _isel_load_value(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMCall):
+        return _isel_call_value(ctx, llvm_value)
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None
 
@@ -801,9 +883,9 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     )
     isel_function_arguments(ctx, ir_function)
 
-    for ir_block in ir_function:
-        if len(ir_block.successors()) == 0:
-            llvm_terminator = ir_block.terminator()
+    for llvm_block in ir_function:
+        if len(llvm_block.successors()) == 0:
+            llvm_terminator = llvm_block.terminator()
             isel_enqueue_terminator(ctx, llvm_terminator)
 
     worklist = ctx.worklist

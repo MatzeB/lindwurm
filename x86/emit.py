@@ -24,8 +24,10 @@ from .encoding import (
     AddressOperand,
     AddressProperties,
     BranchTargetOperand,
+    CallTargetOperand,
     CCodeOperand,
     ImmediateOperand,
+    Relocation,
 )
 
 
@@ -117,6 +119,14 @@ def _branch_target_op(operation: MIOperation, spec: BranchTargetOperand) -> str:
     return f"LBB_{block.name}"
 
 
+def _call_target_op(operation: MIOperation, spec: CallTargetOperand) -> str:
+    operand_name = spec.name
+    assert isinstance(operand_name, str)
+    value = getattr(operation.properties, operand_name)
+    assert isinstance(value, Relocation)
+    return f"{value.symbol}"
+
+
 def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
     operand_name = spec.name
     assert isinstance(operand_name, str)
@@ -162,6 +172,7 @@ OPERAND_TO_STR = {
     AddressOperand: _address_op,
     BranchTargetOperand: _branch_target_op,
     CCodeOperand: _ccode_op,
+    CallTargetOperand: _call_target_op,
     ImmediateOperand: _immediate_op,
     ReadRegister: _read_register_op,
     WriteRegister: _write_register_op,

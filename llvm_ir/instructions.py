@@ -145,6 +145,8 @@ class Call(Instruction):
         )
         self.function_type = function_type
 
+    OP_target = 0
+
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 

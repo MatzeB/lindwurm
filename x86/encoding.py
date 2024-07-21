@@ -38,6 +38,11 @@ class CCODE(Enum):
     GREATER = NEGATED | LESS_EQUAL
 
 
+@dataclass(slots=True, frozen=True)
+class Relocation:
+    symbol: str
+
+
 CCODE_ASMNAME: dict[CCODE, str] = {
     CCODE.EQUAL: "e",
     CCODE.NOT_EQUAL: "ne",
@@ -63,3 +68,8 @@ class AddressOperand(MIOperandSpec):
 class BranchTargetOperand(MIOperandSpec):
     operand_index: int
     size: int
+
+
+@dataclass(slots=True, frozen=True)
+class CallTargetOperand(MIOperandSpec):
+    pass

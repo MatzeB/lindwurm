@@ -85,6 +85,8 @@ def _main() -> None:
     with asm_out:
         cg_context = CGContext(asm_out, debug_out)
         for llvm_function in llvm_module.functions:
+            if not llvm_function:
+                continue
             cg_function(cg_context, llvm_function)
 
 

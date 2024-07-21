@@ -45,6 +45,7 @@ OPERAND_TYPES = {
     "i16imm": OperandType("ImmediateOperand", "16", "int"),
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
     "i64imm": OperandType("ImmediateOperand", "64", "int"),
+    "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "Relocation"),
     "brtarget": OperandType(
         "BranchTargetOperand", "-1", None, variable_operands=True
     ),
@@ -89,6 +90,13 @@ def adjust(data: dict[str, Instance]) -> None:
     for i in ("MOV64mr", "MOV32mr", "MOV16mr", "MOV8mr"):
         instance = data[i]
         instance["mayStore"] = 1
+
+    for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
+        instance = data[i]
+        instance["mayLoad"] = 1
+        instance["mayStore"] = 1
+        # for now...
+        instance["Uses"] = []
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,9 +340,11 @@ from .encoding import (
     AddressOperand,
     AddressProperties,
     BranchTargetOperand,
+    CallTargetOperand,
     CCODE,
     CCodeOperand,
     ImmediateOperand,
+    Relocation,
 )
 from . import registers
 
