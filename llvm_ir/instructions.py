@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Sequence
+from typing import Iterable, Sequence
 
 from .basic_block import BasicBlock, Instruction
-from .types import Type, typ_i1, typ_void
+from .types import FunctionType, Type, typ_i1, typ_void
 from .values import Value
 
 
@@ -130,16 +130,20 @@ class Store(Instruction):
 
 @dataclass(slots=True)
 class Call(Instruction):
+    function_type: FunctionType
+
     def __init__(
         self,
         parent: BasicBlock | None,
+        function_type: FunctionType,
         target: Value,
-        return_type: Type,
-        arguments: tuple[Value, ...],
+        arguments: Iterable[Value],
     ) -> None:
+        return_type = function_type.return_type
         Instruction.__init__(
             self, type=return_type, operands=(target, *arguments), parent=parent
         )
+        self.function_type = function_type
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

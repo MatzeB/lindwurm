@@ -11,6 +11,7 @@ from llvm_ir.instructions import (
     And,
     AShr,
     Br,
+    Call,
     FAdd,
     FCmp,
     FDiv,
@@ -18,6 +19,7 @@ from llvm_ir.instructions import (
     FRem,
     FSub,
     ICmp,
+    Load,
     LShr,
     Mul,
     Or,
@@ -27,6 +29,7 @@ from llvm_ir.instructions import (
     SDiv,
     Shl,
     SRem,
+    Store,
     Sub,
     UDiv,
     URem,
@@ -118,6 +121,8 @@ def print_value_name(out: PrintContext, value: Value) -> None:
 def print_value_name_or_const(out: PrintContext, value: Value) -> None:
     if isinstance(value, IntegerConstant):
         out.write(str(value.value))
+    elif isinstance(value, GlobalValue):
+        out.write(f"@{value.name}")
     else:
         print_value_name(out, value)
 
@@ -143,57 +148,126 @@ def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
     out.write(f"@{global_value.name}")
 
 
+def print_binop(
+    out: PrintContext, instruction: Instruction, identifier: str
+) -> None:
+    print_value_name(out, instruction)
+    out.write(" = ")
+    out.write(identifier)
+    out.write(" ")
+    print_type(out, instruction.type)
+    out.write(" ")
+    print_value_name_or_const(out, instruction.operands[0])
+    out.write(", ")
+    print_value_name_or_const(out, instruction.operands[1])
+
+
+def print_return(out: PrintContext, instruction: Return) -> None:
+    out.write("ret ")
+    if len(instruction.operands) == 0:
+        out.write("void")
+    else:
+        value = instruction.operands[0]
+        print_type_and_value(out, value)
+
+
+def print_br(out: PrintContext, instruction: Br) -> None:
+    out.write("br ")
+    first = True
+    for operand in instruction.operands:
+        if first:
+            first = False
+        else:
+            out.write(", ")
+        print_type_and_value(out, operand)
+
+
+def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
+    print_value_name(out, instruction)
+    out.write(" = ")
+    out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
+    out.write(PREDICATES.get(instruction.pred, "$unknown_predicate"))
+    out.write(" ")
+    print_type_and_value(out, instruction.operands[0])
+    out.write(", ")
+    print_value_name_or_const(out, instruction.operands[1])
+
+
+def print_phi(out: PrintContext, instruction: Phi) -> None:
+    print_value_name(out, instruction)
+    out.write(" = phi ")
+    print_type(out, instruction.type)
+    out.write(" ")
+    operands = instruction.operands
+    for idx in range(0, len(operands), 2):
+        if idx > 0:
+            out.write(", ")
+        out.write("[")
+        print_value_name_or_const(out, operands[idx])
+        out.write(", ")
+        print_value_name_or_const(out, operands[idx + 1])
+        out.write("]")
+
+
+def print_load(out: PrintContext, instruction: Load) -> None:
+    print_value_name(out, instruction)
+    out.write(" = load ")
+    print_type(out, instruction.type)
+    out.write(", ")
+    print_type_and_value(out, instruction.operands[0])
+    align = instruction.align
+    if align > 1:
+        out.write(f", align {align}")
+
+
+def print_store(out: PrintContext, instruction: Store) -> None:
+    out.write("store ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[0])
+    out.write(", ")
+    print_type_and_value(out, operands[1])
+    align = instruction.align
+    if align > 1:
+        out.write(f", align {align}")
+
+
+def print_call(out: PrintContext, instruction: Call) -> None:
+    return_type = instruction.type
+    if return_type is not typ_void:
+        print_value_name(out, instruction)
+        out.write(" = ")
+        print_type(out, return_type)
+    out.write(" call ")
+    print_type(out, return_type)
+    out.write(" ")
+    print_value_name_or_const(out, instruction.operands[0])
+    out.write("(")
+    sep = ""
+    for operand in instruction.operands[1:]:
+        out.write(sep)
+        sep = ", "
+        print_value_name_or_const(out, operand)
+    out.write(")")
+
+
 def print_instruction(out: PrintContext, instruction: Instruction) -> None:
     itype = type(instruction)
     if (identifier := BINOPS.get(itype)) is not None:
-        print_value_name(out, instruction)
-        out.write(" = ")
-        out.write(identifier)
-        out.write(" ")
-        print_type(out, instruction.type)
-        out.write(" ")
-        print_value_name_or_const(out, instruction.operands[0])
-        out.write(", ")
-        print_value_name_or_const(out, instruction.operands[1])
+        print_binop(out, instruction, identifier)
     elif isinstance(instruction, Return):
-        out.write("ret ")
-        if len(instruction.operands) == 0:
-            out.write("void")
-        else:
-            value = instruction.operands[0]
-            print_type_and_value(out, value)
+        print_return(out, instruction)
     elif isinstance(instruction, Br):
-        out.write("br ")
-        first = True
-        for operand in instruction.operands:
-            if first:
-                first = False
-            else:
-                out.write(", ")
-            print_type_and_value(out, operand)
+        print_br(out, instruction)
     elif isinstance(instruction, (ICmp, FCmp)):
-        print_value_name(out, instruction)
-        out.write(" = ")
-        out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
-        out.write(PREDICATES.get(instruction.pred, "$unknown_predicate"))
-        out.write(" ")
-        print_type_and_value(out, instruction.operands[0])
-        out.write(", ")
-        print_value_name_or_const(out, instruction.operands[1])
+        print_icmp_or_fcmp(out, instruction)
     elif isinstance(instruction, Phi):
-        print_value_name(out, instruction)
-        out.write(" = phi ")
-        print_type(out, instruction.type)
-        out.write(" ")
-        operands = instruction.operands
-        for idx in range(0, len(operands), 2):
-            if idx > 0:
-                out.write(", ")
-            out.write("[")
-            print_value_name_or_const(out, operands[idx])
-            out.write(", ")
-            print_value_name_or_const(out, operands[idx + 1])
-            out.write("]")
+        print_phi(out, instruction)
+    elif isinstance(instruction, Call):
+        print_call(out, instruction)
+    elif isinstance(instruction, Load):
+        print_load(out, instruction)
+    elif isinstance(instruction, Store):
+        print_store(out, instruction)
     else:
         out.write(f"$unknown_instruction_{itype.__name__} ")
         first = True
@@ -221,7 +295,13 @@ def print_function(out: PrintContext, function: Function) -> None:
         print_type(out, arg.type)
         out.write(" ")
         print_value_name(out, arg)
-    out.write(") {\n")
+    out.write(")")
+
+    if not function:
+        out.write("\n")
+        return
+
+    out.write(" {\n")
     first = True
     for block in function:
         if first:

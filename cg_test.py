@@ -43,8 +43,8 @@ def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
         sys.exit(1)
 
 
-def cg_function(ctx: CGContext, ir_function: IRFunction) -> None:
-    function = x86_select_instructions(ir_function)
+def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
+    function = x86_select_instructions(llvm_function)
 
     after_pass(ctx, "instruction selection", function)
 
@@ -56,7 +56,7 @@ def cg_function(ctx: CGContext, ir_function: IRFunction) -> None:
 
     after_pass(ctx, "register allocation", function)
 
-    x86_emit_function(ctx.asm_out, ir_function.name, function)
+    x86_emit_function(ctx.asm_out, llvm_function.name, function)
 
 
 def _main() -> None:
@@ -72,7 +72,9 @@ def _main() -> None:
 
     llvm_ir = args.llvm_ir[0]
     with open(llvm_ir, encoding="utf-8") as fp:
-        ir_functions = parse(fp)
+        llvm_module = parse(fp)
+        if llvm_module is None:
+            sys.exit(1)
 
     if args.output == "-":
         asm_out = sys.stdout
@@ -82,8 +84,8 @@ def _main() -> None:
     debug_out = sys.stderr if args.verbose else None
     with asm_out:
         cg_context = CGContext(asm_out, debug_out)
-        for ir_function in ir_functions:
-            cg_function(cg_context, ir_function)
+        for llvm_function in llvm_module.functions:
+            cg_function(cg_context, llvm_function)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from typing import TextIO, TypeVar, cast
+from typing import Callable, TextIO, TypeVar, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.function import Argument, Function
+from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Add,
     And,
     AShr,
     Br,
+    Call,
     FAdd,
     FCmp,
     FDiv,
@@ -35,6 +37,7 @@ from llvm_ir.instructions import (
     Xor,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.module import Module
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
     FunctionType,
@@ -57,7 +60,9 @@ from .identifiers import (
     id_ashr,
     id_available_externally,
     id_br,
+    id_call,
     id_common,
+    id_declare,
     id_define,
     id_double,
     id_eq,
@@ -207,24 +212,35 @@ PREDICATES = {
 }
 
 
-@dataclass
+@dataclass(slots=True)
 class UnresolvedValueReference(Value):
     name: str
 
 
+@dataclass(slots=True)
+class UnresolvedGlobal(GlobalValue):
+    pass
+
+
 class Parser:
     _errors: list[str]
+    _module: Module
     _scanner: Scanner
     _t: Token
+    _typ_pointer: Type
+    _unresolved_globals: dict[str, UnresolvedGlobal]
     _unresolved_refs: list[UnresolvedValueReference]
     _value_map: dict[str, Value]
 
     def __init__(self, scanner: Scanner) -> None:
+        self._errors = []
+        self._module = Module("")
         self._scanner = scanner
         self._t = error
-        self._errors = []
-        self._value_map = {}
+        self._typ_pointer = PointerType(address_space_id=0)
+        self._unresolved_globals = {}
         self._unresolved_refs = []
+        self._value_map = {}
 
     def begin(self) -> None:
         self._next()
@@ -356,7 +372,10 @@ class Parser:
             parameter_types=argument_types,
             variable_arguments=False,
         )
-        function = Function(type=function_type, name=name, arguments=arguments)
+        module = self._module
+        function = Function(
+            _parent=module, type=function_type, name=name, arguments=arguments
+        )
         for argument in arguments:
             argument._parent = function
         return function
@@ -364,6 +383,16 @@ class Parser:
     def _parse_type_and_value(self) -> Value:
         value_type = self._parse_type()
         return self._parse_value(value_type)
+
+    def _get_symbol(self, name: str) -> GlobalValue:
+        global_ = self._module.symbols.get(name)
+        if global_ is None:
+            unresolved_globals = self._unresolved_globals
+            global_ = unresolved_globals.get(name)
+            if global_ is None:
+                global_ = UnresolvedGlobal(self._typ_pointer, name)
+                unresolved_globals[name] = global_
+        return global_
 
     def _parse_value(self, value_type: Type) -> Value:
         t = self._t
@@ -377,6 +406,11 @@ class Parser:
             value = UnresolvedValueReference(name=value_name, type=value_type)
             self._unresolved_refs.append(value)
             return value
+
+        if cls is Symbol:
+            global_ = self._get_symbol(t.value)
+            self._next()
+            return global_
 
         if cls is IntegerLiteral:
             self._next()
@@ -402,6 +436,120 @@ class Parser:
         self._next()
         return pred
 
+    def _parse_binop(self, binop: Callable[..., Instruction]) -> Instruction:
+        value_type = self._parse_type()
+        lhs = self._parse_value(value_type)
+        self._expect(comma)
+        rhs = self._parse_value(value_type)
+        return binop(parent=None, type=value_type, lhs=lhs, rhs=rhs)
+
+    def _parse_phi(self) -> Phi:
+        value_type = self._parse_type()
+        operands: list[Value] = []
+
+        while True:
+            self._expect(lbracket)
+            in_value = self._parse_value(value_type)
+            self._expect(comma)
+            in_label = self._parse_value(typ_label)
+            self._expect(rbracket)
+            operands.append(in_value)
+            operands.append(in_label)
+
+            if not self._maybe_eat(comma):
+                break
+
+        return Phi(parent=None, type=value_type, operands=operands)
+
+    def _parse_icmp_or_fcmp(self, op_t: Token) -> ICmp | FCmp:
+        pred = self._expect_predicate()
+        value_type = self._parse_type()
+        lhs = self._parse_value(value_type)
+        self._expect(comma)
+        rhs = self._parse_value(value_type)
+        constructor: type[ICmp | FCmp] = ICmp if op_t is id_icmp else FCmp
+        return constructor(parent=None, pred=pred, lhs=lhs, rhs=rhs)
+
+    def _parse_load(self) -> Load:
+        load_type = self._parse_type()
+        self._expect(comma)
+        ptr = self._parse_type_and_value()
+        align = 1
+        while self._maybe_eat(comma):
+            if self._maybe_eat(id_align):
+                if (at := self._expect_cls(IntegerLiteral)) is not None:
+                    align = at.value
+            else:
+                self._error("TODO: other load properties")
+        return Load(
+            parent=None,
+            datatype=load_type,
+            ptr=ptr,
+            align=align,
+        )
+
+    def _parse_store(self) -> Store:
+        self._next()
+        store_value = self._parse_type_and_value()
+        self._expect(comma)
+        ptr = self._parse_type_and_value()
+        align = 1
+        while self._maybe_eat(comma):
+            if self._maybe_eat(id_align):
+                if (at := self._expect_cls(IntegerLiteral)) is not None:
+                    align = at.value
+            else:
+                self._error("TODO: other store properties")
+        return Store(
+            parent=None,
+            value=store_value,
+            ptr=ptr,
+            align=align,
+        )
+
+    def _parse_br(self) -> Br | None:
+        self._next()
+        value = self._parse_type_and_value()
+        value_type = value.type
+        if value_type == typ_label:
+            return Br(parent=None, operands=(value,))
+        if isinstance(value_type, IntegerType) and value_type.bits == 1:
+            self._expect(comma)
+            true_label = self._parse_type_and_value()
+            self._expect(comma)
+            false_label = self._parse_type_and_value()
+            return Br(parent=None, operands=(value, true_label, false_label))
+        self._error("br operand must be single lable or i1")
+        return None
+
+    def _parse_call(self) -> Call | None:
+        return_type = self._parse_type()
+        target = self._parse_value(self._typ_pointer)
+
+        self._expect(lparen)
+        arguments = []
+        if self._maybe_eat(rparen) is None:
+            while True:
+                if self._error_on_eos():
+                    return None
+
+                argument = self._parse_type_and_value()
+                arguments.append(argument)
+                if self._maybe_eat(rparen) is not None:
+                    break
+                self._expect(comma)
+
+        argument_types = tuple(argument.type for argument in arguments)
+        function_type = FunctionType(
+            return_type, argument_types, variable_arguments=False
+        )
+        return Call(
+            parent=None,
+            function_type=function_type,
+            target=target,
+            arguments=arguments,
+        )
+
     def _parse_instruction(self) -> Instruction | None:
         t = self._t
         if (value_name := self._maybe_eat_cls(ValueName)) is not None:
@@ -409,115 +557,37 @@ class Parser:
             self._expect(equal)
             op_t = self._t
             self._next()
-            value: Value
             instruction: Instruction | None
             if op_t is id_phi:
-                value_type = self._parse_type()
-                operands: list[Value] = []
-
-                while True:
-                    self._expect(lbracket)
-                    in_value = self._parse_value(value_type)
-                    self._expect(comma)
-                    in_label = self._parse_value(typ_label)
-                    self._expect(rbracket)
-                    operands.append(in_value)
-                    operands.append(in_label)
-
-                    if not self._maybe_eat(comma):
-                        break
-
-                instruction = Phi(
-                    parent=None, type=value_type, operands=operands
-                )
-                value = instruction
+                instruction = self._parse_phi()
             elif op_t is id_load:
-                load_type = self._parse_type()
-                self._expect(comma)
-                ptr = self._parse_type_and_value()
-                align = 1
-                while self._maybe_eat(comma):
-                    if self._maybe_eat(id_align):
-                        if (at := self._expect_cls(IntegerLiteral)) is not None:
-                            align = at.value
-                    else:
-                        self._error("TODO: other load properties")
-                instruction = Load(
-                    parent=None,
-                    datatype=load_type,
-                    ptr=ptr,
-                    align=align,
-                )
-                value = instruction
+                instruction = self._parse_load()
             elif op_t is id_icmp or op_t is id_fcmp:
-                pred = self._expect_predicate()
-                value_type = self._parse_type()
-                lhs = self._parse_value(value_type)
-                self._expect(comma)
-                rhs = self._parse_value(value_type)
-                constructor = ICmp if op_t is id_icmp else FCmp
-                instruction = constructor(
-                    parent=None, pred=pred, lhs=lhs, rhs=rhs
-                )
-                value = instruction
+                instruction = self._parse_icmp_or_fcmp(op_t)
             elif (binop := BINOPS.get(op_t)) is not None:
-                value_type = self._parse_type()
-                lhs = self._parse_value(value_type)
-                self._expect(comma)
-                rhs = self._parse_value(value_type)
-                instruction = binop(
-                    parent=None, type=value_type, lhs=lhs, rhs=rhs
-                )
-                value = instruction
+                instruction = self._parse_binop(binop)
+            elif op_t is id_call:
+                instruction = self._parse_call()
             else:
-                self._error(f"Unknown operand {op_t}")
-                instruction = None
-                value = invalid_value
+                self._error(f"Unknown instruction {op_t}")
+                self._value_map[name] = invalid_value
+                return None
 
             if name in self._value_map:
                 self._error(f"Multiple definitions for {name}")
-            self._value_map[name] = value
             if instruction is not None:
+                self._value_map[name] = instruction
                 instruction.name = name
             return instruction
 
+        if t is id_call:
+            return self._parse_call()
         if t is id_store:
-            self._next()
-            store_value = self._parse_type_and_value()
-            self._expect(comma)
-            ptr = self._parse_type_and_value()
-            align = 1
-            while self._maybe_eat(comma):
-                if self._maybe_eat(id_align):
-                    if (at := self._expect_cls(IntegerLiteral)) is not None:
-                        align = at.value
-                else:
-                    self._error("TODO: other store properties")
-            instruction = Store(
-                parent=None,
-                value=store_value,
-                ptr=ptr,
-                align=align,
-            )
-            return instruction
+            return self._parse_store()
         if t is id_ret:
             return self._parse_ret()
         if t is id_br:
-            self._next()
-            value = self._parse_type_and_value()
-            value_type = value.type
-            if value_type == typ_label:
-                return Br(parent=None, operands=(value,))
-            if isinstance(value_type, IntegerType) and value_type.bits == 1:
-                self._expect(comma)
-                true_label = self._parse_type_and_value()
-                self._expect(comma)
-                false_label = self._parse_type_and_value()
-                return Br(
-                    parent=None, operands=(value, true_label, false_label)
-                )
-            self._error("br operand must be single lable or i1")
-            return None
+            return self._parse_br()
 
         self._error(f"Expected instruction, got {t}")
         self._next()
@@ -583,29 +653,53 @@ class Parser:
 
         return basic_blocks
 
-    def _parse_define(self) -> Function:
+    def _register_global(self, global_: GlobalValue) -> None:
+        name = global_.name
+        module = self._module
+        if name in module.globals:
+            self._error(f"Multiple definitions for global @{name}")
+            return
+        unresolved = self._unresolved_globals.pop(name, None)
+        if unresolved is not None:
+            replace_all_uses_with(unresolved, global_)
+        module.add_global(global_)
+
+    def _parse_define(self) -> None:
         self._eat(id_define)
 
         function = self._parse_function_header(define=True)
+        self._register_global(function)
         basic_blocks = self._parse_function_body(function.arguments)
         function.basic_blocks = basic_blocks
-        return function
 
-    def parse(self) -> list[Function]:
-        functions: list[Function] = []
+    def _parse_declare(self) -> None:
+        self._eat(id_declare)
+        function = self._parse_function_header(define=False)
+        self._register_global(function)
+
+    def parse(self) -> Module | None:
         while True:
             t = self._t
             if t is id_define:
-                function = self._parse_define()
-                functions.append(function)
+                self._parse_define()
+            elif t is id_declare:
+                self._parse_declare()
             elif t is eos:
                 break
+        unresolved_globals = self._unresolved_globals
+        if unresolved_globals:
+            unresolved_names = [g.name for g in unresolved_globals.values()]
+            self._error(
+                "Referenced globals without definition: "
+                + " ".join(unresolved_names)
+            )
+
         if self._errors:
-            return []
-        return functions
+            return None
+        return self._module
 
 
-def parse(fp: TextIO) -> list[Function]:
+def parse(fp: TextIO) -> Module | None:
     scanner = Scanner(fp)
     scanner.begin()
     parser = Parser(scanner)

@@ -11,6 +11,7 @@ def _identifier(name: str) -> Token:
     return token
 
 
+id_declare = _identifier("declare")
 id_define = _identifier("define")
 id_label = _identifier("label")
 id_align = _identifier("align")

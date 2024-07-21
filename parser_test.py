@@ -15,11 +15,14 @@ def main() -> None:
     else:
         inp = sys.stdin
 
-    functions = parse(inp)
+    module = parse(inp)
+    if module is None:
+        sys.exit(1)
+
     # pprint(functions, compact=False, underscore_numbers=True, depth=7)
 
     out = PrintContext(sys.stdout)
-    for function in functions:
+    for function in module.functions:
         print_function(out, function)
 
 

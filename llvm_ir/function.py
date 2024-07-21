@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from typing import Iterable, Iterator
 
     from .basic_block import BasicBlock
+    from .module import Module
 
 
 @dataclass(slots=True)
@@ -25,11 +26,21 @@ class Argument(Value):
 
 @dataclass(slots=True)
 class Function(GlobalValue):
+    _parent: Module | None = None
     arguments: list[Argument] = field(default_factory=list)
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
 
+    @property
+    def parent(self) -> Module:
+        parent = self._parent
+        assert parent is not None
+        return parent
+
     def __iter__(self) -> Iterator[BasicBlock]:
         return iter(self.basic_blocks)
+
+    def __bool__(self) -> bool:
+        return bool(self.basic_blocks)
 
     def append(self, basic_block: BasicBlock) -> None:
         self.basic_blocks.append(basic_block)
