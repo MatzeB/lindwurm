@@ -8,12 +8,15 @@ from .tokens import (
     IntegerLiteral,
     INumber,
     Label,
+    StringLiteral,
     Symbol,
     Token,
+    ValueID,
     ValueName,
     bar,
     colon,
     comma,
+    dotdotdot,
     eos,
     equal,
     error,
@@ -96,15 +99,50 @@ class Scanner:
         self._error = True
         return None
 
-    def _scan_value_name(self) -> ValueName | None:
+    def _scan_value_name(self) -> ValueName | ValueID | None:
         assert self._c == "%"
         self._next()
         c = self._c
+        if c.isdigit():
+            number = c
+            self._next()
+            while (c := self._c).isdigit():
+                number += c
+                self._next()
+            return ValueID(int(number))
+
         if not c.isalpha() or c in "._$-":
             stderr.write("Error: No symbol after %\n")
             self._error = True
             return None
         return ValueName(self._scan_varname())
+
+    def _scan_quote(self) -> Token | None:
+        assert self._c == '"'
+        value = bytearray()
+        while True:
+            self._next()
+            c = self._c
+            if c == "":
+                stderr.write("Error: string constant has no end\n")
+                self._error = True
+                break
+            if c == "\\":
+                self._next()
+                c = self._c
+                if c == "\\":
+                    value += b"\\"
+                else:
+                    c0 = c
+                    self._next()
+                    c1 = self._c
+                    value.append(int(c0 + c1, 16))
+                continue
+            if c == '"':
+                self._next()
+                break
+            value += c.encode()
+        return StringLiteral(value)
 
     def _scan_identifier(self) -> Token:
         chars = self._c
@@ -152,13 +190,30 @@ class Scanner:
             elif c == ";":
                 self._skip_line_comment()
                 continue
+            elif c == '"':
+                result = self._scan_quote()
             elif c.isalpha() or c == "_":
                 result = self._scan_identifier()
-            elif c.isdigit():
+            elif c.isdigit() or c == "-":
                 result = self._scan_integer_literal()
             elif (token := SINGLE_CHAR_TOKENS.get(c)) is not None:
                 self._next()
                 return token
+            elif c == ".":
+                self._next()
+                if (c := self._c) != ".":
+                    stderr.write("Expected ...\n")
+                    self._error = True
+                    self._next()
+                    continue
+                self._next()
+                if (c := self._c) != ".":
+                    stderr.write("Expected ...\n")
+                    self._error = True
+                    self._next()
+                    continue
+                self._next()
+                return dotdotdot
             else:
                 stderr.write(f"Unexpected char '{c}'\n")
                 self._error = True

@@ -37,6 +37,8 @@ lcurly = make_token("{")
 bar = make_token("|")
 rcurly = make_token("}")
 
+dotdotdot = make_token("...")
+
 eos = make_token("end of stream")
 error = make_token("error")
 
@@ -73,9 +75,37 @@ class ValueName(Token):
         return f"%{self.value}"
 
 
+class ValueID(Token):
+    def __init__(self, var_id: int) -> None:
+        super().__init__(value=var_id)
+
+    def __repr__(self) -> str:
+        return f"%{self.value}"
+
+
 class INumber(Token):
     def __init__(self, bits: int) -> None:
         super().__init__(value=bits)
 
     def __repr__(self) -> str:
         return f"i{self.value:d}"
+
+
+class StringLiteral(Token):
+    def __init__(self, value: bytes) -> None:
+        super().__init__(value=value)
+
+    def __repr__(self) -> str:
+        value = self.value
+        escaped1 = bytearray()
+        for c in value:
+            if c < 20 or c >= 128:
+                escaped1 += f"\\{c:02X}".encode("ascii")
+            elif c == "92":
+                escaped1 += b"\\\\"
+            elif c == 34:
+                escaped1 += b"\\22"
+            else:
+                escaped1.append(c)
+
+        return f'"{escaped1.decode()}"'

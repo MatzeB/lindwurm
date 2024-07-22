@@ -686,6 +686,9 @@ class Parser:
                 self._parse_declare()
             elif t is eos:
                 break
+            else:
+                self._error(f"Unexpected token {t}")
+                break
         unresolved_globals = self._unresolved_globals
         if unresolved_globals:
             unresolved_names = [g.name for g in unresolved_globals.values()]
