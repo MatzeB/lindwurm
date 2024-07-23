@@ -19,6 +19,12 @@ class PointerType(Type):
 
 
 @dataclass(slots=True, frozen=True)
+class ArrayType(Type):
+    element_type: Type
+    num_elements: int
+
+
+@dataclass(slots=True, frozen=True)
 class FunctionType(Type):
     return_type: Type
     parameter_types: tuple[Type, ...]

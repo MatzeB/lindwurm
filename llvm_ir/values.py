@@ -37,15 +37,3 @@ class User(Value):
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
-
-
-class Constant(User):
-    pass
-
-
-@dataclass(slots=True)
-class IntegerConstant(Constant):
-    value: int
-
-    __eq__ = object.__eq__
-    __hash__ = object.__hash__

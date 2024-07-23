@@ -50,6 +50,7 @@ from isel.isel import (
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
+from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
@@ -68,7 +69,6 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
-from llvm_ir.values import IntegerConstant as LLVMIntegerConstant
 from llvm_ir.values import Value as LLVMValue
 from target.registers import RegisterClass
 
@@ -382,7 +382,7 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 
 
 def _match_immediate(llvm_value: LLVMValue, size: int) -> int | None:
-    if not isinstance(llvm_value, LLVMIntegerConstant):
+    if not isinstance(llvm_value, LLVMConstantInt):
         return None
     value = llvm_value.value
     assert value >= 0  # TODO: negative
@@ -643,7 +643,7 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
 
 
 def _isel_integer_constant(
-    ctx: ISelContext, llvm_int_const: LLVMIntegerConstant
+    ctx: ISelContext, llvm_int_const: LLVMConstantInt
 ) -> Value:
     properties = MOV32riProperties(llvm_int_const.value)
     entry = ctx.entry
@@ -856,7 +856,7 @@ def _isel_state(
 
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
-    if isinstance(llvm_value, LLVMIntegerConstant):
+    if isinstance(llvm_value, LLVMConstantInt):
         return _isel_integer_constant(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAdd):
         return _isel_add(ctx, llvm_value)

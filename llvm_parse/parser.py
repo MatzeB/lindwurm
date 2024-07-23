@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import Callable, TextIO, TypeVar, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import ConstantDataArray, ConstantInt
 from llvm_ir.function import Argument, Function
-from llvm_ir.globals import GlobalValue
+from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     Add,
     And,
@@ -38,8 +39,10 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
+from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
+    ArrayType,
     FunctionType,
     IntegerType,
     PointerType,
@@ -50,18 +53,21 @@ from llvm_ir.types import (
     typ_label,
     typ_void,
 )
-from llvm_ir.values import IntegerConstant, Value
+from llvm_ir.values import Value
 
 from .identifiers import (
     id_add,
+    id_alias,
     id_align,
     id_and,
     id_appending,
     id_ashr,
     id_available_externally,
     id_br,
+    id_c,
     id_call,
     id_common,
+    id_constant,
     id_declare,
     id_define,
     id_double,
@@ -75,12 +81,18 @@ from .identifiers import (
     id_fmul,
     id_frem,
     id_fsub,
+    id_global,
     id_icmp,
+    id_ifunc,
+    id_initialexec,
     id_internal,
     id_label,
     id_linkonce,
     id_linkonce_odr,
     id_load,
+    id_local_unnamed_addr,
+    id_localdynamic,
+    id_localexec,
     id_lshr,
     id_mul,
     id_ne,
@@ -105,6 +117,7 @@ from .identifiers import (
     id_srem,
     id_store,
     id_sub,
+    id_thread_local,
     id_udiv,
     id_ueq,
     id_uge,
@@ -112,11 +125,13 @@ from .identifiers import (
     id_ule,
     id_ult,
     id_une,
+    id_unnamed_addr,
     id_uno,
     id_urem,
     id_void,
     id_weak,
     id_weak_odr,
+    id_x,
     id_xor,
 )
 from .scanner import Scanner
@@ -124,6 +139,7 @@ from .tokens import (
     IntegerLiteral,
     INumber,
     Label,
+    StringLiteral,
     Symbol,
     Token,
     ValueName,
@@ -299,11 +315,57 @@ class Parser:
             return True
         return False
 
-    def _maybe_parse_linkage(self) -> Linkage | None:
+    def _maybe_parse_linkage(self) -> Linkage:
         if linkage := LINKAGE_KINDS.get(self._t):
             self._next()
             return linkage
-        return None
+        return Linkage.EXTERNAL
+
+    def _maybe_parse_thread_local(self) -> ThreadLocalMode | None:
+        if not self._maybe_eat(id_thread_local):
+            return None
+        self._expect(lparen)
+        t = self._t
+        if t == id_localdynamic:
+            tlm = ThreadLocalMode.LOCAL_DYNAMIC
+        elif t == id_initialexec:
+            tlm = ThreadLocalMode.INITIAL_EXEC
+        elif t == id_localexec:
+            tlm = ThreadLocalMode.LOCAL_EXEC
+        else:
+            self._error(
+                f"Expected localdynamic, initialexec or localexec, got {t}"
+            )
+            return None
+        self._expect(rparen)
+        return tlm
+
+    def _maybe_parse_unnamed_addr(self) -> None:
+        if self._maybe_eat(id_unnamed_addr) or self._maybe_eat(
+            id_local_unnamed_addr
+        ):
+            # TODO: do something with this
+            pass
+
+    def _parse_array_vector_type(self) -> Type:
+        self._eat(lbracket)
+
+        t = self._expect_cls(IntegerLiteral)
+        if not t:
+            num_elements = 0
+        else:
+            num_elements = t.value
+            if num_elements < 0:
+                self._error("Type dimension must not be negative")
+            if num_elements.bit_count() > 64:
+                self._error("Type dimension must fit 64 bit")
+
+        self._expect(id_x)
+
+        element_type = self._parse_type()
+
+        self._expect(rbracket)
+        return ArrayType(element_type, num_elements)
 
     def _parse_type(self) -> Type:
         t = self._t
@@ -313,6 +375,8 @@ class Parser:
         elif t.__class__ is INumber:
             ir_type = IntegerType(bits=t.value)
             self._next()
+        elif t == lbracket:
+            return self._parse_array_vector_type()
         else:
             self._error(f"Expected type, got {t}")
             return invalid_type
@@ -359,8 +423,6 @@ class Parser:
     def _parse_function_header(self, define: bool) -> Function:
         # TODO incomplete
         linkage = self._maybe_parse_linkage()
-        if linkage is None:
-            linkage = Linkage.EXTERNAL
         return_type = self._parse_type()
 
         name = self._parse_symbol()
@@ -374,7 +436,11 @@ class Parser:
         )
         module = self._module
         function = Function(
-            _parent=module, type=function_type, name=name, arguments=arguments
+            _parent=module,
+            type=function_type,
+            name=name,
+            linkage=linkage,
+            arguments=arguments,
         )
         for argument in arguments:
             argument._parent = function
@@ -384,13 +450,15 @@ class Parser:
         value_type = self._parse_type()
         return self._parse_value(value_type)
 
-    def _get_symbol(self, name: str) -> GlobalValue:
+    def _lookup_global(self, name: str) -> GlobalValue:
         global_ = self._module.symbols.get(name)
         if global_ is None:
             unresolved_globals = self._unresolved_globals
             global_ = unresolved_globals.get(name)
             if global_ is None:
-                global_ = UnresolvedGlobal(self._typ_pointer, name)
+                global_ = UnresolvedGlobal(
+                    self._typ_pointer, name, Linkage.EXTERNAL
+                )
                 unresolved_globals[name] = global_
         return global_
 
@@ -408,13 +476,13 @@ class Parser:
             return value
 
         if cls is Symbol:
-            global_ = self._get_symbol(t.value)
+            global_ = self._lookup_global(t.value)
             self._next()
             return global_
 
         if cls is IntegerLiteral:
             self._next()
-            return IntegerConstant(type=value_type, value=t.value)
+            return ConstantInt(type=value_type, value=t.value)
         self._error(f"Expected value, got {t}")
         self._next()
         return invalid_value
@@ -677,6 +745,80 @@ class Parser:
         function = self._parse_function_header(define=False)
         self._register_global(function)
 
+    def _parse_global_value(self, expected_type: Type) -> Value:
+        # TODO: very incomplete and misses the ValID + convert step.
+        t = self._t
+        if isinstance(t, Symbol):
+            name = t.value
+            self._next()
+            return self._lookup_global(name)
+        if isinstance(t, IntegerLiteral):
+            integer_value = t.value
+            self._next()
+            return ConstantInt(expected_type, integer_value)
+        if t == id_c:
+            self._next()
+            mt = self._expect_cls(StringLiteral)
+            if mt is None:
+                self._error(f"Expected string literal, got {t}")
+                return invalid_value
+            data = mt.value
+            return ConstantDataArray(expected_type, data)
+        self._error(f"Expected constant value, got {t}")
+        return invalid_value
+
+    def _parse_global(
+        self,
+        name: str,
+        linkage: Linkage,
+        thread_local_mode: ThreadLocalMode | None,
+    ) -> None:
+        # addr_space = self._maybe_parse_addr_space()
+
+        if self._maybe_eat(id_constant):
+            constant = True
+        elif self._maybe_eat(id_global):
+            constant = False
+        else:
+            self._error(f"Expected global or constant, got {self._t}")
+            constant = False
+        global_type = self._parse_type()
+        initializer: Value | None = None
+        if linkage != Linkage.EXTERNAL:
+            initializer = self._parse_global_value(global_type)
+
+        global_var = GlobalVariable(
+            type=global_type,
+            name=name,
+            linkage=linkage,
+            thread_local_mode=thread_local_mode,
+            constant=constant,
+            initializer=initializer,
+        )
+        self._module.add_global(global_var)
+
+        while self._maybe_eat(comma) is not None:
+            if self._maybe_eat(id_align) is not None:
+                if (at := self._expect_cls(IntegerLiteral)) is not None:
+                    alignment = at.value
+                    global_var.alignment = alignment
+            else:
+                self._error(f"Unsupported attribute {self._t}")
+
+    def _parse_named_global(self) -> None:
+        name = self._t.value
+        self._next()
+        self._expect(equal)
+        linkage = self._maybe_parse_linkage()
+        thread_local_mode = self._maybe_parse_thread_local()
+        self._maybe_parse_unnamed_addr()
+
+        if self._maybe_eat(id_alias) or self._maybe_eat(id_ifunc):
+            self._next()
+            self._error("TODO: alias/ifunc")
+            return
+        self._parse_global(name, linkage, thread_local_mode)
+
     def parse(self) -> Module | None:
         while True:
             t = self._t
@@ -684,6 +826,8 @@ class Parser:
                 self._parse_define()
             elif t is id_declare:
                 self._parse_declare()
+            elif isinstance(t, Symbol):
+                self._parse_named_global()
             elif t is eos:
                 break
             else:
