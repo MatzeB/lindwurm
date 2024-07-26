@@ -8,33 +8,52 @@ from llvm_ir.constants import ConstantDataArray, ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
+    FLAG_NSW,
+    FLAG_NUW,
     Add,
+    AddrSpaceCast,
     And,
     AShr,
+    BinOp,
+    BitCast,
     Br,
     Call,
     FAdd,
     FCmp,
     FDiv,
     FMul,
+    FPExt,
+    FPToSI,
+    FPToUI,
+    FPTrunc,
     FRem,
     FSub,
+    GetElementPtr,
     ICmp,
+    IntToPtr,
     Load,
     LShr,
     Mul,
     Or,
     Phi,
     Predicate,
+    PtrToInt,
     Return,
     SDiv,
+    SExt,
     Shl,
+    SIToFP,
     SRem,
     Store,
     Sub,
+    Switch,
+    Trunc,
     UDiv,
+    UIToFP,
+    UnaryInstruction,
     URem,
     Xor,
+    ZExt,
 )
 from llvm_ir.module import Module
 from llvm_ir.types import (
@@ -76,6 +95,22 @@ BINOPS: dict[type[Instruction], str] = {
     UDiv: "udiv",
     URem: "urem",
     Xor: "xor",
+}
+
+CASTS: dict[type[Instruction], str] = {
+    AddrSpaceCast: "addrspacecast",
+    BitCast: "bitcast",
+    FPExt: "fpext",
+    FPToSI: "fptosi",
+    FPToUI: "fptoui",
+    FPTrunc: "fptrunc",
+    IntToPtr: "inttoptr",
+    PtrToInt: "ptrtoint",
+    SExt: "sext",
+    SIToFP: "sitofp",
+    Trunc: "trunc",
+    UIToFP: "uitofp",
+    ZExt: "zext",
 }
 
 PREDICATES = {
@@ -139,6 +174,20 @@ def print_value_name_or_const(out: PrintContext, value: Value) -> None:
         print_value_name(out, value)
 
 
+def print_function_type(out: PrintContext, function_type: FunctionType) -> None:
+    print_type(out, function_type.return_type)
+    out.write("(")
+    sep = ""
+    for parameter_type in function_type.parameter_types:
+        out.write(sep)
+        sep = ", "
+        print_type(out, parameter_type)
+    if function_type.variable_arguments:
+        out.write(sep)
+        out.write("...")
+    out.write(")")
+
+
 def print_type(out: PrintContext, type: Type) -> None:
     if (identifier := SIMPLE_TYPES.get(type)) is not None:
         out.write(identifier)
@@ -150,6 +199,8 @@ def print_type(out: PrintContext, type: Type) -> None:
         out.write(f"[{type.num_elements} x ")
         print_type(out, type.element_type)
         out.write("]")
+    elif isinstance(type, FunctionType):
+        print_function_type(out, type)
     else:
         out.write("$unknown_type")
 
@@ -164,13 +215,16 @@ def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
     out.write(f"@{global_value.name}")
 
 
-def print_binop(
-    out: PrintContext, instruction: Instruction, identifier: str
-) -> None:
+def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
     out.write(identifier)
     out.write(" ")
+    flags = instruction.flags
+    if (flags & FLAG_NUW) != 0:
+        out.write("nuw ")
+    if (flags & FLAG_NSW) != 0:
+        out.write("nsw ")
     print_type(out, instruction.type)
     out.write(" ")
     print_value_name_or_const(out, instruction.operands[0])
@@ -196,6 +250,22 @@ def print_br(out: PrintContext, instruction: Br) -> None:
         else:
             out.write(", ")
         print_type_and_value(out, operand)
+
+
+def print_switch(out: PrintContext, instruction: Switch) -> None:
+    out.write("switch ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[Switch.OP_VALUE])
+    out.write(", ")
+    print_type_and_value(out, operands[Switch.OP_DEFAULT_DEST])
+    out.write(" [\n")
+    for i in range(2, len(operands), 2):
+        out.write("    ")
+        print_type_and_value(out, operands[i])
+        out.write(", ")
+        print_type_and_value(out, operands[i + 1])
+        out.write("\n")
+    out.write("  ]")
 
 
 def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
@@ -247,14 +317,27 @@ def print_store(out: PrintContext, instruction: Store) -> None:
         out.write(f", align {align}")
 
 
+def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
+    out.write("getelementptr ")
+    if instruction.inbounds:
+        out.write("inbounds ")
+    print_type(out, instruction.type)
+    operands = instruction.operands
+    for operand in operands:
+        out.write(", ")
+        print_type_and_value(out, operand)
+
+
 def print_call(out: PrintContext, instruction: Call) -> None:
     return_type = instruction.type
     if return_type is not typ_void:
         print_value_name(out, instruction)
         out.write(" = ")
-        print_type(out, return_type)
-    out.write(" call ")
-    print_type(out, return_type)
+    if instruction.tail:
+        out.write("tail ")
+    out.write("call ")
+    # TODO: when can we print the short form of just return_type?
+    print_type(out, instruction.function_type)
     out.write(" ")
     print_value_name_or_const(out, instruction.operands[0])
     out.write("(")
@@ -266,10 +349,17 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     out.write(")")
 
 
+def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
+    out.write(f"{name} ")
+    print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
+    out.write(" to ")
+    print_type(out, instruction.type)
+
+
 def print_instruction(out: PrintContext, instruction: Instruction) -> None:
     itype = type(instruction)
     if (identifier := BINOPS.get(itype)) is not None:
-        print_binop(out, instruction, identifier)
+        print_binop(out, cast(BinOp, instruction), identifier)
     elif isinstance(instruction, Return):
         print_return(out, instruction)
     elif isinstance(instruction, Br):
@@ -284,6 +374,10 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_load(out, instruction)
     elif isinstance(instruction, Store):
         print_store(out, instruction)
+    elif isinstance(instruction, Switch):
+        print_switch(out, instruction)
+    elif (cast_name := CASTS.get(itype)) is not None:
+        print_cast(out, instruction, cast_name)
     else:
         out.write(f"$unknown_instruction_{itype.__name__} ")
         first = True

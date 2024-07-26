@@ -8,6 +8,7 @@ from .tokens import (
     IntegerLiteral,
     INumber,
     Label,
+    LabelID,
     StringLiteral,
     Symbol,
     Token,
@@ -67,13 +68,17 @@ class Scanner:
         assert self._c == ""
         self._next()
 
-    def _scan_integer_literal(self) -> IntegerLiteral:
-        number = self._c
+    def _scan_integer_literal(self) -> Token:
+        number_str = self._c
         self._next()
         while (c := self._c).isdigit():
-            number += c
+            number_str += c
             self._next()
-        return IntegerLiteral(int(number))
+        number = int(number_str)
+        if self._c == ":":
+            self._next()
+            return LabelID(number)
+        return IntegerLiteral(number)
 
     def _scan_varname(self) -> str:
         c = self._c
@@ -95,7 +100,7 @@ class Scanner:
             raise Exception("TODO")
         if c.isalpha() or c in "._$-":
             return Symbol(self._scan_varname())
-        stderr.write("Error: No symbol or string after @\n")
+        stderr.write(f"Error: No symbol or string after @, got {c}\n")
         self._error = True
         return None
 

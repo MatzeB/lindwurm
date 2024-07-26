@@ -32,6 +32,10 @@ class Predicate(Enum):
     UNE = 19
 
 
+FLAG_NSW = 1 << 0
+FLAG_NUW = 1 << 1
+
+
 class Return(Instruction):
     def __init__(self, parent: BasicBlock | None, value: Value | None) -> None:
         if value is None:
@@ -45,6 +49,8 @@ class Return(Instruction):
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
+    is_terminator = True
+
     OP_VALUE = 0
 
 
@@ -54,6 +60,27 @@ class Br(Instruction):
     ) -> None:
         assert len(operands) >= 1
         super().__init__(type=typ_void, operands=operands, parent=parent)
+
+    is_terminator = True
+
+
+class Switch(Instruction):
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        value: Value,
+        default_dest: Value,
+        cases: list[tuple[Value, Value]],
+    ) -> None:
+        operands = [value, default_dest]
+        for case in cases:
+            operands += case
+        super().__init__(type=typ_void, parent=parent, operands=operands)
+
+    OP_VALUE = 0
+    OP_DEFAULT_DEST = 1
+
+    is_terminator = True
 
 
 class Phi(Instruction):
@@ -129,8 +156,9 @@ class Store(Instruction):
 
 
 @dataclass(slots=True)
-class Call(Instruction):
+class CallBase(Instruction):
     function_type: FunctionType
+    tail: bool
 
     def __init__(
         self,
@@ -138,17 +166,28 @@ class Call(Instruction):
         function_type: FunctionType,
         target: Value,
         arguments: Iterable[Value],
+        tail: bool,
     ) -> None:
         return_type = function_type.return_type
         Instruction.__init__(
             self, type=return_type, operands=(target, *arguments), parent=parent
         )
+        self.tail = tail
         self.function_type = function_type
 
     OP_target = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+class Call(CallBase):
+    pass
+
+
+@dataclass(slots=True)
+class GetElementPtr(Instruction):
+    inbounds: bool
 
 
 class ICmp(ComparisonOp):
@@ -159,7 +198,75 @@ class FCmp(ComparisonOp):
     pass
 
 
+class UnaryInstruction(Instruction):
+    def __init__(
+        self, type: Type, parent: BasicBlock | None, value: Value
+    ) -> None:
+        Instruction.__init__(self, type=type, operands=[value], parent=parent)
+
+    OP_value = 0
+
+
+class CastInst(UnaryInstruction):
+    pass
+
+
+class Trunc(CastInst):
+    pass
+
+
+class SExt(CastInst):
+    pass
+
+
+class ZExt(CastInst):
+    pass
+
+
+class FPTrunc(CastInst):
+    pass
+
+
+class FPExt(CastInst):
+    pass
+
+
+class UIToFP(CastInst):
+    pass
+
+
+class SIToFP(CastInst):
+    pass
+
+
+class FPToUI(CastInst):
+    pass
+
+
+class FPToSI(CastInst):
+    pass
+
+
+class IntToPtr(CastInst):
+    pass
+
+
+class PtrToInt(CastInst):
+    pass
+
+
+class BitCast(CastInst):
+    pass
+
+
+class AddrSpaceCast(CastInst):
+    pass
+
+
+@dataclass(slots=True)
 class BinOp(Instruction):
+    flags: int
+
     def __init__(
         self,
         parent: BasicBlock | None,
@@ -170,6 +277,7 @@ class BinOp(Instruction):
         Instruction.__init__(
             self, type=type, operands=(lhs, rhs), parent=parent
         )
+        self.flags = 0
 
 
 class Add(BinOp):

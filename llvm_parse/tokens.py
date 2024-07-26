@@ -64,7 +64,15 @@ class Label(Token):
         super().__init__(value=name)
 
     def __repr__(self) -> str:
-        return f"label %{self.value}"
+        return f"{self.value}:"
+
+
+class LabelID(Token):
+    def __init__(self, label_id: int) -> None:
+        super().__init__(value=label_id)
+
+    def __repr__(self) -> str:
+        return f"{self.value}:"
 
 
 class ValueName(Token):

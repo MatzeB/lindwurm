@@ -5,37 +5,57 @@ from dataclasses import dataclass
 from typing import Callable, TextIO, TypeVar, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.calling_convention import CallingConv
 from llvm_ir.constants import ConstantDataArray, ConstantInt
 from llvm_ir.function import Argument, Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
+    FLAG_NSW,
+    FLAG_NUW,
     Add,
+    AddrSpaceCast,
     And,
     AShr,
+    BinOp,
+    BitCast,
     Br,
     Call,
+    CallBase,
     FAdd,
     FCmp,
     FDiv,
     FMul,
+    FPExt,
+    FPToSI,
+    FPToUI,
+    FPTrunc,
     FRem,
     FSub,
+    GetElementPtr,
     ICmp,
+    IntToPtr,
     Load,
     LShr,
     Mul,
     Or,
     Phi,
     Predicate,
+    PtrToInt,
     Return,
     SDiv,
+    SExt,
     Shl,
+    SIToFP,
     SRem,
     Store,
     Sub,
+    Switch,
+    Trunc,
     UDiv,
+    UIToFP,
     URem,
     Xor,
+    ZExt,
 )
 from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
@@ -57,35 +77,72 @@ from llvm_ir.values import Value
 
 from .identifiers import (
     id_add,
+    id_addrspacecast,
     id_alias,
     id_align,
+    id_alignstack,
+    id_allocalign,
+    id_allockind,
+    id_allocptr,
+    id_allocsize,
+    id_alwaysinline,
     id_and,
     id_appending,
     id_ashr,
     id_available_externally,
+    id_bitcast,
     id_br,
+    id_builtin,
+    id_byref,
+    id_byval,
     id_c,
     id_call,
+    id_ccc,
+    id_cold,
+    id_coldcc,
     id_common,
     id_constant,
+    id_convergent,
+    id_coro_only_destroy_when_complete,
+    id_dead_on_unwind,
     id_declare,
     id_define,
+    id_dereferenceable,
+    id_dereferenceable_or_null,
+    id_disable_sanitizer_instrumentation,
     id_double,
+    id_elementtype,
     id_eq,
     id_extern_weak,
     id_external,
     id_fadd,
+    id_false,
+    id_fastcc,
     id_fcmp,
     id_fdiv,
     id_float,
     id_fmul,
+    id_fn_ret_thunk_extern,
+    id_fpext,
+    id_fptosi,
+    id_fptoui,
+    id_fptrunc,
     id_frem,
     id_fsub,
+    id_getelementptr,
     id_global,
+    id_hot,
     id_icmp,
     id_ifunc,
+    id_immarg,
+    id_inalloca,
+    id_inbounds,
     id_initialexec,
+    id_inlinehint,
+    id_inreg,
     id_internal,
+    id_inttoptr,
+    id_jumptable,
     id_label,
     id_linkonce,
     id_linkonce_odr,
@@ -94,56 +151,138 @@ from .identifiers import (
     id_localdynamic,
     id_localexec,
     id_lshr,
+    id_memory,
+    id_minsize,
     id_mul,
+    id_mustprogress,
+    id_naked,
     id_ne,
+    id_nest,
+    id_noalias,
+    id_nobuiltin,
+    id_nocallback,
+    id_nocapture,
+    id_nocf_check,
+    id_noduplicate,
+    id_nofpclass,
+    id_nofree,
+    id_noimplicitfloat,
+    id_noinline,
+    id_nomerge,
+    id_nonlazybind,
+    id_nonnull,
+    id_noprofile,
+    id_norecurse,
+    id_noredzone,
+    id_noreturn,
+    id_nosanitize_bounds,
+    id_nosanitize_coverage,
+    id_nosync,
+    id_noundef,
+    id_nounwind,
+    id_nsw,
+    id_null_pointer_is_valid,
+    id_nuw,
     id_oeq,
     id_oge,
     id_ogt,
     id_ole,
     id_olt,
     id_one,
+    id_optdebug,
+    id_optforfuzzing,
+    id_optnone,
+    id_optsize,
     id_or,
     id_ord,
     id_phi,
+    id_preallocated,
+    id_preserve_allcc,
+    id_preserve_mostcc,
+    id_preserve_nonecc,
+    id_presplitcoroutine,
     id_private,
     id_ptr,
+    id_ptrtoint,
+    id_range,
+    id_readnone,
+    id_readonly,
     id_ret,
+    id_returned,
+    id_returns_twice,
+    id_safestack,
+    id_sanitize_address,
+    id_sanitize_hwaddress,
+    id_sanitize_memory,
+    id_sanitize_memtag,
+    id_sanitize_thread,
     id_sdiv,
+    id_sext,
     id_sge,
     id_sgt,
+    id_shadowcallstack,
     id_shl,
+    id_signext,
+    id_sitofp,
+    id_skipprofile,
     id_sle,
     id_slt,
+    id_speculatable,
+    id_speculative_load_hardening,
     id_srem,
+    id_sret,
+    id_ssp,
+    id_sspreq,
+    id_sspstrong,
     id_store,
+    id_strictfp,
     id_sub,
+    id_swiftasync,
+    id_swifterror,
+    id_swiftself,
+    id_switch,
+    id_tail,
     id_thread_local,
+    id_to,
+    id_true,
+    id_trunc,
     id_udiv,
     id_ueq,
     id_uge,
     id_ugt,
+    id_uitofp,
     id_ule,
     id_ult,
     id_une,
     id_unnamed_addr,
     id_uno,
     id_urem,
+    id_uwtable,
     id_void,
+    id_vscale_range,
     id_weak,
     id_weak_odr,
+    id_willreturn,
+    id_writable,
+    id_writeonly,
     id_x,
     id_xor,
+    id_zeroext,
+    id_zext,
 )
 from .scanner import Scanner
 from .tokens import (
     IntegerLiteral,
     INumber,
     Label,
+    LabelID,
     StringLiteral,
     Symbol,
     Token,
+    ValueID,
     ValueName,
     comma,
+    dotdotdot,
     eos,
     equal,
     error,
@@ -177,6 +316,137 @@ LINKAGE_KINDS = {
     id_common: Linkage.COMMON,
     id_extern_weak: Linkage.EXTERNAL_WEAK,
     id_external: Linkage.EXTERNAL,
+}
+
+CCONV_KINDS = {
+    id_ccc: CallingConv.C,
+    id_fastcc: CallingConv.FAST,
+    id_coldcc: CallingConv.COLD,
+    id_preserve_nonecc: CallingConv.PRESERVE_NONE,
+    id_preserve_mostcc: CallingConv.PRESERVE_MOST,
+    id_preserve_allcc: CallingConv.PRESERVE_ALL,
+}
+
+CASTS = {
+    id_addrspacecast: AddrSpaceCast,
+    id_bitcast: BitCast,
+    id_fpext: FPExt,
+    id_fptosi: FPToSI,
+    id_fptoui: FPToUI,
+    id_fptrunc: FPTrunc,
+    id_inttoptr: IntToPtr,
+    id_ptrtoint: PtrToInt,
+    id_sext: SExt,
+    id_sitofp: SIToFP,
+    id_trunc: Trunc,
+    id_uitofp: UIToFP,
+    id_zext: ZExt,
+}
+
+ATTRIBUTES = {
+    id_allocalign,
+    id_allocptr,
+    id_alwaysinline,
+    id_builtin,
+    id_cold,
+    id_convergent,
+    id_coro_only_destroy_when_complete,
+    id_dead_on_unwind,
+    id_disable_sanitizer_instrumentation,
+    id_fn_ret_thunk_extern,
+    id_hot,
+    id_immarg,
+    id_inreg,
+    id_inlinehint,
+    id_jumptable,
+    id_minsize,
+    id_mustprogress,
+    id_naked,
+    id_nest,
+    id_noalias,
+    id_nobuiltin,
+    id_nocallback,
+    id_nocapture,
+    id_nocf_check,
+    id_noduplicate,
+    id_nofree,
+    id_noimplicitfloat,
+    id_noinline,
+    id_nomerge,
+    id_noprofile,
+    id_norecurse,
+    id_noredzone,
+    id_noreturn,
+    id_nosanitize_bounds,
+    id_nosanitize_coverage,
+    id_nosync,
+    id_noundef,
+    id_nounwind,
+    id_nonlazybind,
+    id_nonnull,
+    id_null_pointer_is_valid,
+    id_optforfuzzing,
+    id_optdebug,
+    id_optsize,
+    id_optnone,
+    id_presplitcoroutine,
+    id_readnone,
+    id_readonly,
+    id_returned,
+    id_returns_twice,
+    id_signext,
+    id_safestack,
+    id_sanitize_address,
+    id_sanitize_hwaddress,
+    id_sanitize_memtag,
+    id_sanitize_memory,
+    id_sanitize_thread,
+    id_shadowcallstack,
+    id_skipprofile,
+    id_speculatable,
+    id_speculative_load_hardening,
+    id_ssp,
+    id_sspreq,
+    id_sspstrong,
+    id_strictfp,
+    id_swiftasync,
+    id_swifterror,
+    id_swiftself,
+    id_willreturn,
+    id_writable,
+    id_writeonly,
+    id_zeroext,
+    id_byref,
+    id_byval,
+    id_elementtype,
+    id_inalloca,
+    id_preallocated,
+    id_sret,
+    id_align,
+    id_allockind,
+    id_allocsize,
+    id_dereferenceable,
+    id_dereferenceable_or_null,
+    id_memory,
+    id_nofpclass,
+    id_alignstack,
+    id_uwtable,
+    id_vscale_range,
+    id_range,
+}
+
+PARAMETER_ATTRS_WITH_TYPE = {
+    id_byval,
+    id_byref,
+    id_preallocated,
+    id_inalloca,
+    id_sret,
+    id_elementtype,
+}
+PARAMETER_ATTRS_WITH_INT = {
+    id_dereferenceable,
+    id_dereferenceable_or_null,
+    id_alignstack,
 }
 
 invalid_type = make_basic_type("invalid type")
@@ -230,12 +500,32 @@ PREDICATES = {
 
 @dataclass(slots=True)
 class UnresolvedValueReference(Value):
-    name: str
+    name_or_id: str | int
 
 
-@dataclass(slots=True)
 class UnresolvedGlobal(GlobalValue):
     pass
+
+
+class InvalidInstruction(Instruction):
+    def __init__(self) -> None:
+        super().__init__(type=invalid_type, parent=None, operands=())
+
+
+def _common_function_type(value: Value) -> FunctionType | None:
+    function_type: FunctionType | None = None
+    for use in value.uses:
+        user = use.user
+        if not isinstance(user, CallBase):
+            return None
+        user_function_type = user.function_type
+        if (
+            function_type is not None
+            and user_function_type is not function_type
+        ):
+            return None
+        function_type = user_function_type
+    return function_type
 
 
 class Parser:
@@ -247,6 +537,7 @@ class Parser:
     _unresolved_globals: dict[str, UnresolvedGlobal]
     _unresolved_refs: list[UnresolvedValueReference]
     _value_map: dict[str, Value]
+    _value_array: list[Value | None]
 
     def __init__(self, scanner: Scanner) -> None:
         self._errors = []
@@ -257,6 +548,7 @@ class Parser:
         self._unresolved_globals = {}
         self._unresolved_refs = []
         self._value_map = {}
+        self._value_array = []
 
     def begin(self) -> None:
         self._next()
@@ -381,6 +673,13 @@ class Parser:
             self._error(f"Expected type, got {t}")
             return invalid_type
 
+        if self._t == lparen:
+            function_type, arguments = self._parse_formal_arguments(
+                return_type=ir_type, accept_names=False
+            )
+            assert not arguments
+            return function_type
+
         # TODO type modifiers?
         return ir_type
 
@@ -390,50 +689,122 @@ class Parser:
             return invalid_symbol
         return cast(str, t.value)
 
-    def _maybe_parse_value_name(self) -> str | None:
-        if (t := self._maybe_eat_cls(ValueName)) is not None:
-            return str(t.value)
+    def _maybe_parse_value_name_or_id(self) -> str | int | None:
+        if (t_name := self._maybe_eat_cls(ValueName)) is not None:
+            return cast(str, t_name.value)
+        if (t_id := self._maybe_eat_cls(ValueID)) is not None:
+            return cast(int, t_id.value)
         return None
 
-    def _parse_formal_arguments(self) -> list[Argument]:
+    def _value_def(self, name_or_id: str | int | None, value: Value) -> None:
+        value_array = self._value_array
+        if isinstance(name_or_id, str):
+            value_map = self._value_map
+            if name_or_id in value_map:
+                self._error(f"Multiple definitions for %{name_or_id}")
+            self._value_map[name_or_id] = value
+            value.name = name_or_id
+        elif isinstance(name_or_id, int):
+            expected_id = len(value_array)
+            if name_or_id < expected_id:
+                self._error(
+                    "Bad value number. "
+                    f"Expected %{expected_id} or greater, got {name_or_id}"
+                )
+            while len(value_array) < name_or_id:
+                value_array.append(None)
+        value_array.append(value)
+
+    def _parse_formal_arguments(
+        self, return_type: Type, accept_names: bool
+    ) -> tuple[FunctionType, list[Argument]]:
         if self._expect(lparen) is None:
-            return []
+            return FunctionType(invalid_type, (), True), []
         if self._maybe_eat(rparen) is not None:
-            return []
+            return FunctionType(return_type, (), False), []
 
         arguments: list[Argument] = []
+        argument_types: list[Type] = []
+        variable_arguments = False
         number = 0
         while True:
             if self._error_on_eos():
                 break
+            if self._maybe_eat(dotdotdot):
+                variable_arguments = True
+                self._expect(rparen)
+                break
             argument_type = self._parse_type()
-            # TODO parse extra attributes
-            name = self._maybe_parse_value_name()
+            argument_types.append(argument_type)
+            self._maybe_parse_attrs()
+            if accept_names:
+                name_or_id = self._maybe_parse_value_name_or_id()
 
-            argument = Argument(type=argument_type, number=number)
-            argument.name = name
-            number += 1
-            arguments.append(argument)
+                argument = Argument(type=argument_type, number=number)
+                number += 1
+                arguments.append(argument)
+
+                self._value_def(name_or_id, argument)
 
             if self._maybe_eat(rparen) is not None:
                 break
             self._expect(comma)
-        return arguments
+
+        function_type = FunctionType(
+            return_type, tuple(argument_types), variable_arguments
+        )
+        return function_type, arguments
+
+    def _maybe_parse_calling_conv(self) -> CallingConv:
+        t = self._t
+        calling_conv = CCONV_KINDS.get(t)
+        if calling_conv is None:
+            return CallingConv.C
+        self._next()
+        return calling_conv
+
+    def _maybe_parse_argument_attrs(self) -> None:
+        while True:
+            t = self._t
+            if t in PARAMETER_ATTRS_WITH_TYPE:
+                self._next()
+                self._expect(lparen)
+                self._parse_type()
+                self._expect(rparen)
+                continue
+            if t in PARAMETER_ATTRS_WITH_INT:
+                self._next()
+                self._expect(lparen)
+                self._expect_cls(IntegerLiteral)
+                self._expect(rparen)
+                continue
+            if t not in ATTRIBUTES:
+                break
+            self._next()
+
+    def _maybe_parse_attrs(self) -> None:
+        while True:
+            t = self._t
+            if t not in ATTRIBUTES:
+                break
+            self._next()
+
+    def _maybe_parse_return_attrs(self) -> None:
+        return self._maybe_parse_attrs()
 
     def _parse_function_header(self, define: bool) -> Function:
         # TODO incomplete
         linkage = self._maybe_parse_linkage()
+        _cconv = self._maybe_parse_calling_conv()
+        self._maybe_parse_return_attrs()
         return_type = self._parse_type()
 
         name = self._parse_symbol()
-        arguments = self._parse_formal_arguments()
-
-        argument_types = tuple(argument.type for argument in arguments)
-        function_type = FunctionType(
-            return_type,
-            parameter_types=argument_types,
-            variable_arguments=False,
+        function_type, arguments = self._parse_formal_arguments(
+            return_type, accept_names=True
         )
+        self._maybe_parse_unnamed_addr()
+
         module = self._module
         function = Function(
             _parent=module,
@@ -463,6 +834,7 @@ class Parser:
         return global_
 
     def _parse_value(self, value_type: Type) -> Value:
+        value: Value | None
         t = self._t
         cls = t.__class__
         if cls is ValueName:
@@ -471,8 +843,26 @@ class Parser:
             value = self._value_map.get(value_name)
             if value is not None:
                 return value
-            value = UnresolvedValueReference(name=value_name, type=value_type)
+            value = UnresolvedValueReference(
+                type=value_type, name_or_id=value_name
+            )
             self._unresolved_refs.append(value)
+            return value
+
+        if cls is ValueID:
+            value_id = t.value
+            self._next()
+
+            value_array = self._value_array
+            if value_id < len(value_array):
+                value = value_array[value_id]
+            else:
+                value = None
+            if value is None:
+                value = UnresolvedValueReference(
+                    type=value_type, name_or_id=value_id
+                )
+                self._unresolved_refs.append(value)
             return value
 
         if cls is Symbol:
@@ -483,6 +873,14 @@ class Parser:
         if cls is IntegerLiteral:
             self._next()
             return ConstantInt(type=value_type, value=t.value)
+
+        if t is id_true:
+            self._next()
+            return ConstantInt(type=value_type, value=1)
+        if t is id_false:
+            self._next()
+            return ConstantInt(type=value_type, value=0)
+
         self._error(f"Expected value, got {t}")
         self._next()
         return invalid_value
@@ -504,12 +902,23 @@ class Parser:
         self._next()
         return pred
 
-    def _parse_binop(self, binop: Callable[..., Instruction]) -> Instruction:
+    def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
+        flags = 0
+        while True:
+            if self._maybe_eat(id_nuw):
+                flags |= FLAG_NUW
+                continue
+            if self._maybe_eat(id_nsw):
+                flags |= FLAG_NSW
+                continue
+            break
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
         self._expect(comma)
         rhs = self._parse_value(value_type)
-        return binop(parent=None, type=value_type, lhs=lhs, rhs=rhs)
+        result = binop(parent=None, type=value_type, lhs=lhs, rhs=rhs)
+        result.flags = flags
+        return result
 
     def _parse_phi(self) -> Phi:
         value_type = self._parse_type()
@@ -538,6 +947,30 @@ class Parser:
         constructor: type[ICmp | FCmp] = ICmp if op_t is id_icmp else FCmp
         return constructor(parent=None, pred=pred, lhs=lhs, rhs=rhs)
 
+    def _parse_getelementptr(self) -> GetElementPtr:
+        inbounds = self._maybe_eat(id_inbounds) is not None
+        value_type = self._parse_type()
+        self._expect(comma)
+        base = self._parse_type_and_value()
+        operands = [base]
+        while self._maybe_eat(comma):
+            if self._error_on_eos():
+                break
+            index = self._parse_type_and_value()
+            operands.append(index)
+        return GetElementPtr(
+            type=value_type, _parent=None, operands=operands, inbounds=inbounds
+        )
+
+    def _parse_cast(
+        self, cast_new: Callable[[Type, BasicBlock | None, Value], Instruction]
+    ) -> Instruction:
+        value = self._parse_type_and_value()
+        self._expect(id_to)
+        dest_type = self._parse_type()
+
+        return cast_new(dest_type, None, value)
+
     def _parse_load(self) -> Load:
         load_type = self._parse_type()
         self._expect(comma)
@@ -557,7 +990,7 @@ class Parser:
         )
 
     def _parse_store(self) -> Store:
-        self._next()
+        self._eat(id_store)
         store_value = self._parse_type_and_value()
         self._expect(comma)
         ptr = self._parse_type_and_value()
@@ -576,7 +1009,7 @@ class Parser:
         )
 
     def _parse_br(self) -> Br | None:
-        self._next()
+        self._eat(id_br)
         value = self._parse_type_and_value()
         value_type = value.type
         if value_type == typ_label:
@@ -590,9 +1023,43 @@ class Parser:
         self._error("br operand must be single lable or i1")
         return None
 
-    def _parse_call(self) -> Call | None:
-        return_type = self._parse_type()
+    def _parse_switch(self) -> Switch | None:
+        self._eat(id_switch)
+        value = self._parse_type_and_value()
+        self._expect(comma)
+        default_dest = self._parse_type_and_value()
+        self._expect(lbracket)
+
+        cases: list[tuple[Value, Value]] = []
+        while not self._maybe_eat(rbracket):
+            if self._error_on_eos():
+                break
+            case_value = self._parse_type_and_value()
+            self._expect(comma)
+            case_dest = self._parse_type_and_value()
+            cases.append((case_value, case_dest))
+
+        return Switch(
+            parent=None,
+            value=value,
+            default_dest=default_dest,
+            cases=cases,
+        )
+
+    def _parse_call(self, tail: bool) -> Call | None:
+        if tail:
+            self._expect(id_call)
+
+        call_type = self._parse_type()
         target = self._parse_value(self._typ_pointer)
+
+        function_type: FunctionType | None
+        if isinstance(call_type, FunctionType):
+            function_type = call_type
+            return_type = call_type.return_type
+        else:
+            function_type = None
+            return_type = call_type
 
         self._expect(lparen)
         arguments = []
@@ -601,31 +1068,35 @@ class Parser:
                 if self._error_on_eos():
                     return None
 
-                argument = self._parse_type_and_value()
+                argument_type = self._parse_type()
+                self._maybe_parse_argument_attrs()
+
+                argument = self._parse_value(argument_type)
                 arguments.append(argument)
                 if self._maybe_eat(rparen) is not None:
                     break
                 self._expect(comma)
 
         argument_types = tuple(argument.type for argument in arguments)
-        function_type = FunctionType(
-            return_type, argument_types, variable_arguments=False
-        )
+        if function_type is None:
+            function_type = FunctionType(
+                return_type, argument_types, variable_arguments=False
+            )
         return Call(
             parent=None,
             function_type=function_type,
             target=target,
             arguments=arguments,
+            tail=tail,
         )
 
-    def _parse_instruction(self) -> Instruction | None:
+    def _parse_instruction(self) -> Instruction:
+        instruction: Instruction | None
         t = self._t
-        if (value_name := self._maybe_eat_cls(ValueName)) is not None:
-            name = value_name.value
+        if (name_or_id := self._maybe_parse_value_name_or_id()) is not None:
             self._expect(equal)
             op_t = self._t
             self._next()
-            instruction: Instruction | None
             if op_t is id_phi:
                 instruction = self._parse_phi()
             elif op_t is id_load:
@@ -634,32 +1105,45 @@ class Parser:
                 instruction = self._parse_icmp_or_fcmp(op_t)
             elif (binop := BINOPS.get(op_t)) is not None:
                 instruction = self._parse_binop(binop)
+            elif op_t is id_tail:
+                instruction = self._parse_call(True)
             elif op_t is id_call:
-                instruction = self._parse_call()
+                instruction = self._parse_call(False)
+            elif op_t is id_getelementptr:
+                instruction = self._parse_getelementptr()
+            elif (cast_new := CASTS.get(op_t)) is not None:
+                instruction = self._parse_cast(cast_new)
             else:
                 self._error(f"Unknown instruction {op_t}")
-                self._value_map[name] = invalid_value
-                return None
+                instruction = None
 
-            if name in self._value_map:
-                self._error(f"Multiple definitions for {name}")
-            if instruction is not None:
-                self._value_map[name] = instruction
-                instruction.name = name
+            if instruction is None:
+                instruction = InvalidInstruction()
+            self._value_def(name_or_id, instruction)
             return instruction
 
-        if t is id_call:
-            return self._parse_call()
-        if t is id_store:
-            return self._parse_store()
-        if t is id_ret:
-            return self._parse_ret()
-        if t is id_br:
-            return self._parse_br()
+        if t is id_tail:
+            self._next()
+            instruction = self._parse_call(True)
+        elif t is id_call:
+            self._next()
+            instruction = self._parse_call(False)
+        elif t is id_store:
+            instruction = self._parse_store()
+        elif t is id_ret:
+            instruction = self._parse_ret()
+        elif t is id_br:
+            instruction = self._parse_br()
+        elif t is id_switch:
+            instruction = self._parse_switch()
+        else:
+            self._error(f"Expected instruction, got {t}")
+            self._next()
+            instruction = None
 
-        self._error(f"Expected instruction, got {t}")
-        self._next()
-        return None
+        if instruction is None:
+            instruction = InvalidInstruction()
+        return instruction
 
     def _parse_function_body(
         self, arguments: list[Argument]
@@ -667,57 +1151,56 @@ class Parser:
         if not self._expect(lcurly):
             return []
 
-        assert len(self._unresolved_refs) == 0
         value_map = self._value_map
-        assert len(value_map) == 0
-        for argument in arguments:
-            name = argument.name
-            if name is not None:
-                value_map[name] = argument
 
         basic_blocks: list[BasicBlock] = []
         current_block = None
 
-        block_name = None
+        block_name_or_id: str | int | None = None
         while True:
             if self._t is eos:
                 break
 
             if (label := self._maybe_eat_cls(Label)) is not None:
-                block_name = label.value
+                block_name_or_id = label.value
+                current_block = None
+            elif (label_id := self._maybe_eat_cls(LabelID)) is not None:
+                block_name_or_id = label_id.value
                 current_block = None
 
-            instruction = self._parse_instruction()
-            if instruction is None:
-                continue
             if current_block is None:
                 current_block = BasicBlock()
                 basic_blocks.append(current_block)
 
-                if block_name is not None:
-                    current_block.name = block_name
-                    value_map[block_name] = current_block
-                    block_name = None
+                self._value_def(block_name_or_id, current_block)
+                block_name_or_id = None
 
+            instruction = self._parse_instruction()
             current_block.append(instruction)
             instruction._parent = current_block
-            if isinstance(instruction, Br):
+            if instruction.is_terminator:
                 current_block = None
 
             if self._maybe_eat(rcurly) is not None:
                 break
 
+        value_array = self._value_array
         unresolved_refs = self._unresolved_refs
         for unresolved_ref in unresolved_refs:
-            name = unresolved_ref.name
-            value = value_map.get(name)
+            name_or_id = unresolved_ref.name_or_id
+            if isinstance(name_or_id, str):
+                value = value_map.get(name_or_id)
+            else:
+                assert isinstance(name_or_id, int)
+                if name_or_id < len(value_array):
+                    value = value_array[name_or_id]
+                else:
+                    value = None
+
             if value is None:
-                self._error(f"No definition for value %{name}")
+                self._error(f"No definition for value %{name_or_id}")
                 continue
             replace_all_uses_with(unresolved_ref, value)
-
-        unresolved_refs.clear()
-        value_map.clear()
 
         return basic_blocks
 
@@ -735,15 +1218,32 @@ class Parser:
     def _parse_define(self) -> None:
         self._eat(id_define)
 
+        assert not self._value_map
+        assert not self._value_array
+        assert not self._unresolved_refs
+
         function = self._parse_function_header(define=True)
         self._register_global(function)
         basic_blocks = self._parse_function_body(function.arguments)
         function.basic_blocks = basic_blocks
 
+        self._value_map.clear()
+        self._value_array.clear()
+        self._unresolved_refs.clear()
+
     def _parse_declare(self) -> None:
         self._eat(id_declare)
+
+        assert not self._value_map
+        assert not self._value_array
+        assert not self._unresolved_refs
+
         function = self._parse_function_header(define=False)
         self._register_global(function)
+
+        self._value_map.clear()
+        self._value_array.clear()
+        self._unresolved_refs.clear()
 
     def _parse_global_value(self, expected_type: Type) -> Value:
         # TODO: very incomplete and misses the ValID + convert step.
@@ -795,7 +1295,6 @@ class Parser:
             constant=constant,
             initializer=initializer,
         )
-        self._module.add_global(global_var)
 
         while self._maybe_eat(comma) is not None:
             if self._maybe_eat(id_align) is not None:
@@ -804,6 +1303,8 @@ class Parser:
                     global_var.alignment = alignment
             else:
                 self._error(f"Unsupported attribute {self._t}")
+
+        self._register_global(global_var)
 
     def _parse_named_global(self) -> None:
         name = self._t.value
@@ -833,7 +1334,24 @@ class Parser:
             else:
                 self._error(f"Unexpected token {t}")
                 break
+
+        module = self._module
         unresolved_globals = self._unresolved_globals
+        for global_ in list(unresolved_globals.values()):
+            name = global_.name
+            if not name.startswith("llvm."):
+                continue
+            function_type = _common_function_type(global_)
+            if function_type is None:
+                continue
+            function = Function(
+                type=function_type,
+                name=name,
+                linkage=Linkage.PRIVATE,
+                _parent=module,
+            )
+            self._register_global(function)
+
         if unresolved_globals:
             unresolved_names = [g.name for g in unresolved_globals.values()]
             self._error(

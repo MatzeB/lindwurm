@@ -32,6 +32,8 @@ class Instruction(User):
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
+    is_terminator = False
+
 
 @dataclass(slots=True)
 class BasicBlock(Value):

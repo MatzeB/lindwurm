@@ -12,11 +12,11 @@
   %arg1
   )
   {
-  label %entry
+  entry:
   br
   label
   %loop
-  label %loop
+  loop:
   %a
   =
   phi
@@ -64,7 +64,7 @@
   ,
   label
   %body
-  label %body
+  body:
   %mod
   =
   srem
@@ -75,7 +75,7 @@
   br
   label
   %loop
-  label %exit
+  exit:
   ret
   i32
   %a

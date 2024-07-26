@@ -317,3 +317,12 @@ id_vscale_range = _identifier("vscale_range")
 id_range = _identifier("range")
 
 # }}}
+
+# calling conventions {{{
+id_ccc = _identifier("ccc")
+id_fastcc = _identifier("fastcc")
+id_coldcc = _identifier("coldcc")
+id_preserve_allcc = _identifier("preserve_allcc")
+id_preserve_mostcc = _identifier("preserve_mostcc")
+id_preserve_nonecc = _identifier("preserve_nonecc")
+# }}}

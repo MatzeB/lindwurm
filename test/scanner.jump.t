@@ -7,11 +7,11 @@
   (
   )
   {
-  label %entry
+  entry:
   br
   label
   %block2
-  label %block2
+  block2:
   ret
   void
   }
