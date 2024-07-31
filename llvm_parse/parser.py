@@ -43,6 +43,7 @@ from llvm_ir.instructions import (
     PtrToInt,
     Return,
     SDiv,
+    Select,
     SExt,
     Shl,
     SIToFP,
@@ -217,6 +218,7 @@ from .identifiers import (
     id_sanitize_memtag,
     id_sanitize_thread,
     id_sdiv,
+    id_select,
     id_sext,
     id_sge,
     id_sgt,
@@ -903,6 +905,7 @@ class Parser:
         return pred
 
     def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
+        self._next()
         flags = 0
         while True:
             if self._maybe_eat(id_nuw):
@@ -921,6 +924,7 @@ class Parser:
         return result
 
     def _parse_phi(self) -> Phi:
+        self._eat(id_phi)
         value_type = self._parse_type()
         operands: list[Value] = []
 
@@ -939,6 +943,7 @@ class Parser:
         return Phi(parent=None, type=value_type, operands=operands)
 
     def _parse_icmp_or_fcmp(self, op_t: Token) -> ICmp | FCmp:
+        self._next()
         pred = self._expect_predicate()
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
@@ -948,6 +953,7 @@ class Parser:
         return constructor(parent=None, pred=pred, lhs=lhs, rhs=rhs)
 
     def _parse_getelementptr(self) -> GetElementPtr:
+        self._eat(id_getelementptr)
         inbounds = self._maybe_eat(id_inbounds) is not None
         value_type = self._parse_type()
         self._expect(comma)
@@ -965,6 +971,7 @@ class Parser:
     def _parse_cast(
         self, cast_new: Callable[[Type, BasicBlock | None, Value], Instruction]
     ) -> Instruction:
+        self._next()
         value = self._parse_type_and_value()
         self._expect(id_to)
         dest_type = self._parse_type()
@@ -972,6 +979,7 @@ class Parser:
         return cast_new(dest_type, None, value)
 
     def _parse_load(self) -> Load:
+        self._eat(id_load)
         load_type = self._parse_type()
         self._expect(comma)
         ptr = self._parse_type_and_value()
@@ -1006,6 +1014,20 @@ class Parser:
             value=store_value,
             ptr=ptr,
             align=align,
+        )
+
+    def _parse_select(self) -> Select:
+        self._eat(id_select)
+        cond_value = self._parse_type_and_value()
+        self._expect(comma)
+        true_value = self._parse_type_and_value()
+        self._expect(comma)
+        false_value = self._parse_type_and_value()
+        return Select(
+            parent=None,
+            cond=cond_value,
+            true_value=true_value,
+            false_value=false_value,
         )
 
     def _parse_br(self) -> Br | None:
@@ -1048,7 +1070,8 @@ class Parser:
 
     def _parse_call(self, tail: bool) -> Call | None:
         if tail:
-            self._expect(id_call)
+            self._eat(id_tail)
+        self._expect(id_call)
 
         call_type = self._parse_type()
         target = self._parse_value(self._typ_pointer)
@@ -1096,7 +1119,6 @@ class Parser:
         if (name_or_id := self._maybe_parse_value_name_or_id()) is not None:
             self._expect(equal)
             op_t = self._t
-            self._next()
             if op_t is id_phi:
                 instruction = self._parse_phi()
             elif op_t is id_load:
@@ -1113,6 +1135,8 @@ class Parser:
                 instruction = self._parse_getelementptr()
             elif (cast_new := CASTS.get(op_t)) is not None:
                 instruction = self._parse_cast(cast_new)
+            elif op_t is id_select:
+                instruction = self._parse_select()
             else:
                 self._error(f"Unknown instruction {op_t}")
                 instruction = None
@@ -1123,10 +1147,8 @@ class Parser:
             return instruction
 
         if t is id_tail:
-            self._next()
             instruction = self._parse_call(True)
         elif t is id_call:
-            self._next()
             instruction = self._parse_call(False)
         elif t is id_store:
             instruction = self._parse_store()

@@ -40,6 +40,7 @@ from llvm_ir.instructions import (
     PtrToInt,
     Return,
     SDiv,
+    Select,
     SExt,
     Shl,
     SIToFP,
@@ -232,6 +233,17 @@ def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name_or_const(out, instruction.operands[1])
 
 
+def print_select(out: PrintContext, instruction: Select) -> None:
+    print_value_name(out, instruction)
+    out.write(" = select ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[Select.OP_cond])
+    out.write(", ")
+    print_type_and_value(out, operands[Select.OP_true])
+    out.write(", ")
+    print_type_and_value(out, operands[Select.OP_false])
+
+
 def print_return(out: PrintContext, instruction: Return) -> None:
     out.write("ret ")
     if len(instruction.operands) == 0:
@@ -372,6 +384,8 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_call(out, instruction)
     elif isinstance(instruction, Load):
         print_load(out, instruction)
+    elif isinstance(instruction, Select):
+        print_select(out, instruction)
     elif isinstance(instruction, Store):
         print_store(out, instruction)
     elif isinstance(instruction, Switch):

@@ -190,6 +190,27 @@ class GetElementPtr(Instruction):
     inbounds: bool
 
 
+class Select(Instruction):
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        cond: Value,
+        true_value: Value,
+        false_value: Value,
+    ) -> None:
+        type = true_value.type
+        Instruction.__init__(
+            self,
+            type=type,
+            operands=(cond, true_value, false_value),
+            parent=parent,
+        )
+
+    OP_cond = 0
+    OP_true = 1
+    OP_false = 2
+
+
 class ICmp(ComparisonOp):
     pass
 
@@ -278,6 +299,9 @@ class BinOp(Instruction):
             self, type=type, operands=(lhs, rhs), parent=parent
         )
         self.flags = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
 
 class Add(BinOp):

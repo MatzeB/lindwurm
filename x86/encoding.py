@@ -46,6 +46,14 @@ class Relocation:
 CCODE_ASMNAME: dict[CCODE, str] = {
     CCODE.EQUAL: "e",
     CCODE.NOT_EQUAL: "ne",
+    CCODE.LESS: "l",
+    CCODE.LESS_EQUAL: "le",
+    CCODE.GREATER: "g",
+    CCODE.GREATER_EQUAL: "ge",
+    CCODE.BELOW: "b",
+    CCODE.BELOW_EQUAL: "be",
+    CCODE.ABOVE: "a",
+    CCODE.ABOVE_EQUAL: "ae",
 }
 
 
