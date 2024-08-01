@@ -55,6 +55,7 @@ def _get_function(value: Value | Block) -> MIFunction:
             block = value.owner
         assert block is not None
     else:
+        assert isinstance(value, Block)
         block = value
     region = block.parent
     assert isinstance(region, MIFunction)

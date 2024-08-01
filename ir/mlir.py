@@ -3,25 +3,28 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Generic, Iterator, TypeAlias, TypeVar
 
-DerivedT = TypeVar("DerivedT")
-IRValueT = TypeVar("IRValueT")
+IRValueT = TypeVar("IRValueT", bound="IRObjectWithUseList[Any]")
 
 
 @dataclass(slots=True)
-class IROperand(Generic[DerivedT, IRValueT]):
+class IROperand(Generic[IRValueT]):
     owner: Operation
     _value: IRValueT | None
     number: int
-    # next: IROperand[DerivedT, IRValueT]|None
-    # prev: IROperand[DerivedT, IRValueT]|None
-
-
-OperandType = TypeVar("OperandType")
 
 
 @dataclass(slots=True)
-class IRObjectWithUseList(Generic[OperandType]):
-    uses: list[OperandType] = field(init=False, default_factory=list)
+class IRObjectWithUseList(Generic[IRValueT]):
+    uses: list[IROperand[IRValueT]] = field(init=False, default_factory=list)
+
+
+def replace_uses_with(object: IRValueT, replacement: IRValueT) -> None:
+    if object is replacement:
+        return
+    for use in object.uses:
+        use._value = replacement
+        replacement.uses.append(use)
+    object.uses.clear()
 
 
 @dataclass(slots=True)
@@ -30,7 +33,7 @@ class Type:
 
 
 @dataclass(slots=True)
-class OpOperand(IROperand["OpOperand", "Value"]):
+class OpOperand(IROperand["Value"]):
     def set(self, value: Value) -> None:
         prev_value = self._value
         if prev_value is not None:
@@ -48,7 +51,7 @@ class OpOperand(IROperand["OpOperand", "Value"]):
 
 
 @dataclass(slots=True)
-class BlockOperand(IROperand["BlockOperand", "Block"]):
+class BlockOperand(IROperand["Block"]):
     def set(self, value: Block) -> None:
         prev_value = self._value
         if prev_value is not None:
@@ -69,7 +72,7 @@ Operand: TypeAlias = OpOperand | BlockOperand
 
 
 @dataclass(slots=True)
-class Value(IRObjectWithUseList[OpOperand]):
+class Value(IRObjectWithUseList["Value"]):
     type: Type
 
     __hash__ = object.__hash__
@@ -102,7 +105,7 @@ class OpResult(Value):
 
 
 @dataclass(slots=True)
-class Block(IRObjectWithUseList[BlockOperand]):
+class Block(IRObjectWithUseList["Block"]):
     arguments: list[BlockArgument] = field(default_factory=list)
     operations: list[Operation] = field(default_factory=list)
     parent: Region | None = None
@@ -174,6 +177,9 @@ class OperationName:
     def has_trait(self, trait: Trait) -> bool:
         return trait in self.traits
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 TERMINATOR = Trait("terminator")
 CONSTANT = Trait("constant")
@@ -186,7 +192,6 @@ class Operation:
     operands: list[Operand] = field(init=False, default_factory=list)
     results: list[OpResult] = field(init=False, default_factory=list)
     properties: Any = None
-    # attributes =
 
     def __init__(
         self,

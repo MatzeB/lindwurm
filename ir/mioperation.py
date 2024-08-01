@@ -28,10 +28,16 @@ class FixedRegisterConstraint(Type):
 
 @dataclass(slots=True)
 class RegisterClassConstraint(Type):
+    _register: Register | None = field(init=False, default=None)
+    subregister_index: SubRegIndex | None = field(init=False, default=None)
     register_class: RegisterClass
-    subregister_index: SubRegIndex | None = None
-    register: Register | None = None
     tied_to: int | None = None
+
+    @property
+    def register(self) -> Register:
+        register = self._register
+        assert register is not None
+        return register
 
 
 RegisterConstraint: TypeAlias = Register | RegisterClass
@@ -113,11 +119,14 @@ class MIOperationName(OperationName):
     def __getattr__(self, name: str) -> MIOperandSpec:
         raise AttributeError(name)
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
-@dataclass(slots=True)
+
+@dataclass(slots=True, unsafe_hash=True)
 class MIOperationProperties:
     operand_constraints: list[ConstraintType | None] = field(
-        init=False, default_factory=list
+        init=False, default_factory=list, hash=False
     )
 
 

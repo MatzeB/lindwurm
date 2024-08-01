@@ -70,9 +70,11 @@ class RegAllocContext:
 
 def maybe_get_register(value: Value) -> Register | None:
     type = value.type
-    if not isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint)):
-        return None
-    return type.register
+    if isinstance(type, RegisterClassConstraint):
+        return type._register
+    if isinstance(type, FixedRegisterConstraint):
+        return type.register
+    return None
 
 
 def get_register(value: Value) -> Register:
@@ -96,15 +98,12 @@ def _assign_register(
     state.reg2value[register] = value
     type = value.type
     if isinstance(type, RegisterClassConstraint):
-        type.register = register
+        type._register = register
     else:
         assert (
             isinstance(type, FixedRegisterConstraint)
             and type.register is register
         )
-    # If there are no users immediately free the register
-    if not value.uses:
-        _free_register(state, value, register, " (no uses)")
 
 
 def _free_register(
@@ -354,6 +353,18 @@ def _allocate_operation(
                 register = available
             _assign_register(state, result, register)
 
+    # free unused registers
+    for result in results:
+        if result.uses:
+            continue
+        result_type = result.type
+        if isinstance(
+            result_type, (FixedRegisterConstraint, RegisterClassConstraint)
+        ):
+            assigned_register = result_type.register
+            assert assigned_register is not None
+            _free_register(state, result, assigned_register, " (no uses)")
+
 
 def _set_terminator_argument_constraints(
     block: Block, dest_block: Block
@@ -432,7 +443,7 @@ def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
                     )
                 elif prev_register is not register:
                     print(f"{prev_register} vs {register}")
-                    raise Exception("TODO: mimsatching arg regs")
+                    raise Exception("TODO: mismatching arg regs")
 
     for predecessor in unallocated_predecessors:
         _set_terminator_argument_constraints(predecessor, block)

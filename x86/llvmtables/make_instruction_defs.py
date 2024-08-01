@@ -370,7 +370,7 @@ from . import registers
             data_type = f"{name}Properties"
             out.write(
                 f"""\
-@dataclass(slots=True)
+@dataclass(slots=True, unsafe_hash=True)
 class {data_type}(MIOperationProperties):
 """
             )

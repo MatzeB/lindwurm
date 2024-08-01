@@ -19,7 +19,7 @@ def users_in_same_block(operation: Operation) -> list[Operation]:
     return result
 
 
-def _rpo(roots: Iterable[Operation]) -> list[Operation]:
+def block_rpo(roots: Iterable[Operation]) -> list[Operation]:
     result = postorder(roots, users_in_same_block)
     result.reverse()
     return result
@@ -42,7 +42,7 @@ def schedule_block(block: Block) -> None:
     operations = block.operations
     if not operations:
         return
-    schedule = _rpo(roots=operations)
+    schedule = block_rpo(roots=operations)
     _fix_terminator(schedule)
     block.operations = schedule
 

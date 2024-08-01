@@ -8,6 +8,7 @@ from sys import stderr
 from typing import TextIO
 
 from ir.mifunction import MIFunction
+from ir_opt.cse import cse_region
 from ir_print.printer import PrintContext, print_function
 from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
@@ -47,6 +48,10 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
     function = x86_select_instructions(llvm_function)
 
     after_pass(ctx, "instruction selection", function)
+
+    cse_region(function)
+
+    after_pass(ctx, "CSE", function)
 
     schedule_function(function)
 

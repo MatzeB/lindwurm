@@ -144,22 +144,24 @@ def _check_constraint_impl(
         _check_subregister(ctx, register, constraint.subregister_index)
     elif isinstance(constraint, RegisterClassConstraint):
         if uses_value is None:
-            register = constraint.register
+            register = constraint._register
             if register is None:
                 if ctx.registers_assigned:
                     ctx.error("No register assigned")
                 return
         else:
             type = uses_value.type
-            if not isinstance(
-                type, (FixedRegisterConstraint, RegisterClassConstraint)
-            ):
+            if isinstance(type, RegisterClassConstraint):
+                register = type._register
+                if register is None:
+                    # No error here, as we should already print one on def.
+                    return
+            elif isinstance(type, FixedRegisterConstraint):
+                register = type.register
+            else:
                 ctx.error("Operand must use register producing value")
                 return
-            register = type.register
-            if register is None:
-                # No error here, as we should already print one on def.
-                return
+
         _check_subregister(ctx, register, constraint.subregister_index)
         register_class = constraint.register_class
         if register not in register_class.members:
@@ -186,21 +188,17 @@ def get_tied_to(constraint: Type | None) -> int | None:
 def _check_tie(
     ctx: VerifyContext, constraint: Type | None, partner_constraint: Type | None
 ) -> None:
-    assert isinstance(
-        constraint, (FixedRegisterConstraint, RegisterClassConstraint)
-    )
+    assert isinstance(constraint, RegisterClassConstraint)
     if not isinstance(
         partner_constraint, (FixedRegisterConstraint, RegisterClassConstraint)
     ):
         ctx.error("tied_to partner has no register constraint")
         return
-    register = constraint.register
+    register = constraint._register
+    if register is None:
+        return
     partner_register = partner_constraint.register
-    if (
-        register is not None
-        and partner_register is not None
-        and register != partner_register
-    ):
+    if partner_register is not None and register != partner_register:
         # TODO: resolve subregister indices?
         ctx.error("Tied register does not match")
 
@@ -320,6 +318,10 @@ def _check_operation(
     # TODO: fixed register results should not overlap
 
     with _context_operation(ctx, operation):
+        block = operation._block
+        if block is None:
+            ctx.error("Block must not be None")
+
         properties = operation.properties
         name = operation.name
         if isinstance(name, MIOperationName) and not isinstance(
