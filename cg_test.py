@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 from dataclasses import dataclass
 from sys import stderr
@@ -13,7 +14,6 @@ from ir_print.printer import PrintContext, print_function
 from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
-from regalloc import regalloc
 from scheduler.schedule import schedule_function
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
@@ -68,12 +68,22 @@ def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs=1)
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
-    parser.add_argument("-d", "--debug")
+    parser.add_argument(
+        "-d", "--debug", metavar="MODULE", default=[], action="append"
+    )
     parser.add_argument("-o", "--output", default="-")
     args = parser.parse_args()
 
-    if args.debug == "regalloc":
-        regalloc.DEBUG_PRINT = True
+    for d in args.debug:
+        try:
+            module = importlib.import_module(d)
+        except Exception:
+            stderr.write(f"Warning: Could not import module {d}\n")
+            continue
+        if hasattr(module, "DEBUG"):
+            module.DEBUG = True  # type: ignore[attr-defined]
+        else:
+            stderr.write(f"Warning: Module {d} has no DEBUG variable\n")
 
     llvm_ir = args.llvm_ir[0]
     with open(llvm_ir, encoding="utf-8") as fp:

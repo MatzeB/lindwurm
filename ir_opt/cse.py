@@ -6,7 +6,7 @@ from ir.mifunction import get_value_name
 from ir.mlir import Block, Operation, OperationName, Region, replace_uses_with
 from scheduler.schedule import block_rpo
 
-DEBUG_PRINT = False
+DEBUG = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -52,7 +52,7 @@ def _replace_operation_with(
     for operation_result, replacement_result in zip(
         operation.results, replacement.results
     ):
-        if DEBUG_PRINT:
+        if DEBUG:
             print(
                 f"CSE {get_value_name(operation_result)} := "
                 f"{get_value_name(replacement_result)}"

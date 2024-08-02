@@ -26,7 +26,7 @@ from target.registers import Register, RegisterClass, RegisterUnits
 
 from .liveness import LivenessInfo, ValueSet, print_liveness
 
-DEBUG_PRINT = False
+DEBUG = False
 
 InsertionPoint: TypeAlias = Operation
 
@@ -88,7 +88,7 @@ def get_register(value: Value) -> Register:
 def _assign_register(
     state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
-    if DEBUG_PRINT:
+    if DEBUG:
         print(f"  Assign {register} to {get_value_name(value)}{reason}")
     register_units = register.register_units
     assigned_units = state.assigned_units
@@ -109,7 +109,7 @@ def _assign_register(
 def _free_register(
     state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
-    if DEBUG_PRINT:
+    if DEBUG:
         print(f"  Free {register} / {get_value_name(value)}{reason}")
     register_units = register.register_units
     assigned_units = state.assigned_units
@@ -185,7 +185,7 @@ def _copy_value(
 ) -> Value:
     current_value = state.moved_values.get(value, value)
     copy = state.ctx.make_copy(insert_before, current_value)
-    if DEBUG_PRINT:
+    if DEBUG:
         print(
             f"  {get_value_name(copy)} = COPY "
             f"{get_value_name(value)}:{get_register(value)}"
@@ -207,7 +207,7 @@ def _allocate_operation(
     num_constraints = len(constraints)
     assert num_constraints <= len(operands)
 
-    if DEBUG_PRINT:
+    if DEBUG:
         print(f" Allocating: {operation.name.name}")
 
     # First round: Accomodate fixed registers and tied operands.
@@ -454,7 +454,7 @@ def _allocate_block(
     state: RegAllocState,
     block: Block,
 ) -> None:
-    if DEBUG_PRINT:
+    if DEBUG:
         print(f"Block {block.name}")
 
     live_info = ctx.liveness[block]
@@ -529,7 +529,7 @@ def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
 
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
-    if DEBUG_PRINT:
+    if DEBUG:
         print_liveness(function, ctx.liveness)
 
     entry = function.entry()
