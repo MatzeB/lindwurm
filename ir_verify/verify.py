@@ -242,7 +242,7 @@ def _check_result(
                 ctx.error("tied_to bigger than number of operand constraints")
             else:
                 partner_constraint: Type | None = constraints[tied_to]
-                _check_tie(ctx, result_constraint, partner_constraint)
+                _check_tie(ctx, partner_constraint, result_constraint)
 
 
 def _check_terminator_operand(

@@ -15,6 +15,7 @@ from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from scheduler.schedule import schedule_function
+from x86.combine import x86_combine
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
@@ -52,6 +53,10 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
     cse_region(function)
 
     after_pass(ctx, "CSE", function)
+
+    x86_combine(function)
+
+    after_pass(ctx, "combine", function)
 
     schedule_function(function)
 

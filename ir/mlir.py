@@ -41,6 +41,12 @@ class OpOperand(IROperand["Value"]):
         self._value = value
         value.uses.append(self)
 
+    def clear(self) -> None:
+        prev_value = self._value
+        if prev_value is not None:
+            prev_value.uses.remove(self)
+        self._value = None
+
     @property
     def value(self) -> Value:
         assert self._value is not None
@@ -58,6 +64,12 @@ class BlockOperand(IROperand["Block"]):
             prev_value.uses.remove(self)
         self._value = value
         value.uses.append(self)
+
+    def clear(self) -> None:
+        prev_value = self._value
+        if prev_value is not None:
+            prev_value.uses.remove(self)
+        self._value = None
 
     @property
     def value(self) -> Block:

@@ -46,6 +46,21 @@ class CSEOperationWrapper:
 INVALID = OperationName("INVALID")
 
 
+def invalidate_operation(operation: Operation) -> None:
+    operation.block.operations.remove(operation)
+    operation.name = INVALID
+    operation._block = None
+    operands = operation.operands
+    for operand in operands:
+        operand.clear()
+    operands.clear()
+    results = operation.results
+    for result in results:
+        assert not result.uses
+    results.clear()
+    operation.properties = None
+
+
 def _replace_operation_with(
     operation: Operation, replacement: Operation
 ) -> None:
@@ -61,11 +76,7 @@ def _replace_operation_with(
     # operation is invalid and must not be used. Clear for safety though
     # callers must not rely on a specific cleared state.
     operation.block.operations.remove(operation)
-    operation.name = INVALID
-    operation._block = None
-    operation.operands.clear()
-    operation.results.clear()
-    operation.properties = None
+    invalidate_operation(operation)
 
 
 def cse_block(block: Block) -> None:

@@ -96,7 +96,6 @@ from .instructions import (
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
-    I_TEST32rr,
     JCC_1Properties,
     MOV32mrProperties,
     MOV32riProperties,
@@ -557,13 +556,6 @@ def _isel_condition(
             _isel_reg_op(ctx, operation, op.OP_src1, lhs)
             _isel_reg_op(ctx, operation, op.OP_src2, rhs)
             _result_dst = add_reg_res(operation, op.RES_dst)
-            result_flags = add_reg_res(operation, op.RES_EFLAGS)
-        elif imm == 0:
-            # TODO: Rather match SUB32rr anyway and peephole opt later?
-            op = I_TEST32rr
-            operation = new_mi_operation(op, block)
-            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-            _isel_reg_op(ctx, operation, op.OP_src2, lhs)
             result_flags = add_reg_res(operation, op.RES_EFLAGS)
         else:
             op = I_SUB32ri
