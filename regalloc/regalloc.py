@@ -22,6 +22,7 @@ from ir.mlir import (
     OpResult,
     Value,
 )
+from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
 from .liveness import LivenessInfo, ValueSet, print_liveness
@@ -64,6 +65,7 @@ class RegAllocContext:
     liveness: LivenessInfo
     unallocatable_units: RegisterUnits
     make_copy: Callable[[MIOperation, Value], Value]
+    can_commute: Callable[[Operation], CommutationInfo | None]
 
     allocated_blocks: set[Block] = field(default_factory=set)
 
@@ -219,7 +221,6 @@ def _allocate_operation(
         if isinstance(constraint, StateType):
             continue
         value = operand.value
-        assert value is not None
         value_register = get_register(value)
 
         if isinstance(constraint, FixedRegisterConstraint):
@@ -257,12 +258,40 @@ def _allocate_operation(
                 # all good
                 # TODO: "freeze" so reg isn't displaced by other tied ops
                 continue
+            # Commute to get desired register
+            commutation_info = state.ctx.can_commute(operation)
+            if commutation_info is not None:
+                other: int | None
+                if commutation_info.index0 == index:
+                    other = commutation_info.index1
+                elif commutation_info.index1 == index:
+                    other = commutation_info.index0
+                else:
+                    other = None
+                if other is not None:
+                    # TODO: do not commute frozen operands...
+                    other_operand = operands[other]
+                    other_value = other_operand.value
+                    assert isinstance(other_value, Value)
+                    other_register = get_register(other_value)
+                    if (
+                        other_operand in last_uses
+                        and other_register is desired_register
+                    ):
+                        commutation_info.commute(operation)
+                        if not last_use:
+                            last_uses.remove(other_operand)
+                            last_uses.add(operand)
+                        # No need to update `value`, `value_register`, etc.
+                        # as we immediately continue
+                        continue
+
             # Grab new or desired_register register and copy into
+            copy_to_register = None
             if desired_register is not None:
-                if not _available(state.assigned_units, desired_register):
-                    raise Exception("TODO: displace register for tied")
-                copy_to_register = desired_register
-            else:
+                if _available(state.assigned_units, desired_register):
+                    copy_to_register = desired_register
+            if copy_to_register is None:
                 register_class = tied_constraint.register_class
                 available_register = _available_from_class(
                     state.assigned_units, register_class
@@ -286,7 +315,6 @@ def _allocate_operation(
             continue
         constraint = constraints[index]
         operand_value = operand.value
-        assert operand_value is not None
         moved_value = state.moved_values.get(operand_value)
         if moved_value is not None:
             operand.set(moved_value)

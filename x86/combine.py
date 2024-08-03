@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Protocol, cast
 from dataclasses import dataclass
+from typing import cast
 
 from ir.mioperation import (
     AntiDependencyState,
@@ -12,25 +12,20 @@ from ir.mioperation import (
     WriteState,
 )
 from ir.mlir import (
+    TERMINATOR,
     Block,
     Operation,
     OpResult,
     Region,
     Value,
-    replace_uses_with,
-    TERMINATOR,
 )
-from ir_opt.cse import invalidate_operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel.isel import new_mi_operation
 from scheduler.schedule import block_rpo
-from x86.encoding import CCODE, CCODE_INVERTED
-from x86.instructions import (
-    I_JCC_1,
-    CMOV32rmProperties,
-    CMOV32rrProperties,
+from x86.isel import add_reg_op, add_reg_res
+
+from .instructions import (
     CMP32riProperties,
-    I_CMOV32rm,
-    I_CMOV32rr,
     I_CMP32ri,
     I_CMP32rr,
     I_MOV32ri,
@@ -38,12 +33,10 @@ from x86.instructions import (
     I_SUB32ri,
     I_SUB32rr,
     I_TEST32rr,
-    JCC_1Properties,
     MOV32riProperties,
     SUB32riProperties,
 )
-from x86.isel import add_reg_op, add_reg_res
-
+from .mutate import invert_ccode_uses
 
 DEBUG = False
 
@@ -63,33 +56,6 @@ def operand_value(operation: Operation, spec: MIOperandSpec) -> Value:
 def result(operation: Operation, spec: MIOperandSpec) -> OpResult:
     assert isinstance(spec, (WriteRegister, WriteState, AntiDependencyState))
     return operation.results[spec.result_index]
-
-
-def invert_ccode(ccode: CCODE) -> CCODE:
-    result = CCODE_INVERTED.get(ccode)
-    assert result is not None
-    return result
-
-
-class CondProperties(Protocol):
-    cond: CCODE
-
-
-def invert_ccode_uses(value: OpResult) -> None:
-    for use in value.uses:
-        owner = use.owner
-        op = owner.name
-        owner_properties = owner.properties
-        properties: CondProperties
-        if op is I_JCC_1:
-            properties = cast(JCC_1Properties, owner_properties)
-        elif op is I_CMOV32rr:
-            properties = cast(CMOV32rrProperties, owner_properties)
-        elif op is I_CMOV32rm:
-            properties = cast(CMOV32rmProperties, owner_properties)
-        else:
-            raise Exception(f"invert_ccode_uses not implemented for {op}")
-        properties.cond = invert_ccode(properties.cond)
 
 
 def _combine_sub32ri(operation: Operation) -> Operation | None:

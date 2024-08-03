@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+from typing import Protocol, cast
+
+from ir.mioperation import (
+    FixedRegisterConstraint,
+    MIOperation,
+    MIOperationProperties,
+    ReadRegister,
+    RegisterClassConstraint,
+    WriteRegister,
+)
+from ir.mlir import Operation, Value
+from target.mutate import CommutationInfo
+
+from .encoding import CCODE, CCODE_INVERTED
+from .instructions import (
+    I_JCC_1,
+    CMOV32rmProperties,
+    CMOV32rrProperties,
+    I_ADD32rr,
+    I_AND32rr,
+    I_CMOV32rm,
+    I_CMOV32rr,
+    I_CMP32rr,
+    I_MOV64rr,
+    I_OR32rr,
+    I_TEST32rr,
+    I_XOR32rr,
+    JCC_1Properties,
+)
+from .isel import add_reg_op, add_reg_res
+from .registers import CLS_GR64
+
+
+def invert_ccode(ccode: CCODE) -> CCODE:
+    result = CCODE_INVERTED.get(ccode)
+    assert result is not None
+    return result
+
+
+def negate_ccode(ccode: CCODE) -> CCODE:
+    return CCODE(ccode.value ^ CCODE.NEGATED.value)
+
+
+class CondProperties(Protocol):
+    cond: CCODE
+
+
+def invert_ccode_uses(value: Value) -> None:
+    """Invert ccode: Make it so that inverting ccode + swapping left/right
+    inputs of cmp instruction return the same result."""
+    for use in value.uses:
+        owner = use.owner
+        op = owner.name
+        owner_properties = owner.properties
+        properties: CondProperties
+        if op is I_JCC_1:
+            properties = cast(JCC_1Properties, owner_properties)
+        elif op is I_CMOV32rr:
+            properties = cast(CMOV32rrProperties, owner_properties)
+        elif op is I_CMOV32rm:
+            properties = cast(CMOV32rmProperties, owner_properties)
+        else:
+            raise Exception(f"invert_ccode_uses not implemented for {op}")
+        properties.cond = invert_ccode(properties.cond)
+
+
+_NATURAL_COMMUTATION = CommutationInfo(
+    cast(ReadRegister, I_ADD32rr.OP_src1).operand_index,
+    cast(ReadRegister, I_ADD32rr.OP_src2).operand_index,
+)
+
+_NATURALLY_COMMUTATIVE = (
+    I_ADD32rr,
+    I_AND32rr,
+    I_OR32rr,
+    I_XOR32rr,
+    I_TEST32rr,
+)
+
+for op in _NATURALLY_COMMUTATIVE:
+    assert (
+        cast(ReadRegister, op.OP_src1).operand_index
+        == _NATURAL_COMMUTATION.index0
+    )
+    assert (
+        cast(ReadRegister, op.OP_src2).operand_index
+        == _NATURAL_COMMUTATION.index1
+    )
+
+
+class CommutateCMov(CommutationInfo):
+    def commute(self, operation: Operation) -> None:
+        super().commute(operation)
+        properties = cast(CondProperties, operation.properties)
+        properties.cond = negate_ccode(properties.cond)
+
+
+_COMMUTATE_CMOV = CommutateCMov(
+    cast(ReadRegister, I_CMOV32rr.OP_src1).operand_index,
+    cast(ReadRegister, I_CMOV32rr.OP_src2).operand_index,
+)
+
+
+class CommutateCmp(CommutationInfo):
+    def commute(self, operation: Operation) -> None:
+        super().commute(operation)
+        spec = cast(WriteRegister, I_CMP32rr.RES_EFLAGS)
+        result_flags = operation.results[spec.result_index]
+        invert_ccode_uses(result_flags)
+
+
+_COMMUTATE_CMP = CommutateCmp(
+    cast(ReadRegister, I_CMP32rr.OP_src1).operand_index,
+    cast(ReadRegister, I_CMP32rr.OP_src2).operand_index,
+)
+
+
+def can_commute(operation: Operation) -> CommutationInfo | None:
+    op = operation.name
+    if op in _NATURALLY_COMMUTATIVE:
+        return _NATURAL_COMMUTATION
+    if op is I_CMOV32rr:
+        return _COMMUTATE_CMOV
+    if op is I_CMP32rr:
+        return _COMMUTATE_CMP
+    # TODO: SubXX without value user, LEA
+    return None
+
+
+def make_copy(before: MIOperation, value: Value) -> Value:
+    block = before.block
+    assert block is not None
+    type = value.type
+    assert isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint))
+    register = type.register
+    assert register is not None
+    register_units = register.register_units
+    # TODO: other register classes
+    assert (register_units & CLS_GR64.register_units) == register_units
+    properties = MIOperationProperties()
+    operation = MIOperation(name=I_MOV64rr, block=block, properties=properties)
+    add_reg_op(operation, I_MOV64rr.OP_src, value)
+    result = add_reg_res(operation, I_MOV64rr.RES_dst)
+
+    index = block.operations.index(before)
+    assert index >= 0
+    block.operations.insert(index, operation)
+
+    return result

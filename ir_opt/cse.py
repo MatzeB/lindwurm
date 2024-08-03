@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.mifunction import get_value_name
-from ir.mlir import Block, Operation, OperationName, Region, replace_uses_with
+from ir.mlir import Block, Operation, Region
+from ir.mutate import invalidate_operation, replace_uses_with
 from scheduler.schedule import block_rpo
 
 DEBUG = False
@@ -43,24 +44,6 @@ class CSEOperationWrapper:
         return True
 
 
-INVALID = OperationName("INVALID")
-
-
-def invalidate_operation(operation: Operation) -> None:
-    operation.block.operations.remove(operation)
-    operation.name = INVALID
-    operation._block = None
-    operands = operation.operands
-    for operand in operands:
-        operand.clear()
-    operands.clear()
-    results = operation.results
-    for result in results:
-        assert not result.uses
-    results.clear()
-    operation.properties = None
-
-
 def _replace_operation_with(
     operation: Operation, replacement: Operation
 ) -> None:
@@ -75,7 +58,6 @@ def _replace_operation_with(
         replace_uses_with(operation_result, replacement_result)
     # operation is invalid and must not be used. Clear for safety though
     # callers must not rely on a specific cleared state.
-    operation.block.operations.remove(operation)
     invalidate_operation(operation)
 
 

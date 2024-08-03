@@ -18,15 +18,6 @@ class IRObjectWithUseList(Generic[IRValueT]):
     uses: list[IROperand[IRValueT]] = field(init=False, default_factory=list)
 
 
-def replace_uses_with(object: IRValueT, replacement: IRValueT) -> None:
-    if object is replacement:
-        return
-    for use in object.uses:
-        use._value = replacement
-        replacement.uses.append(use)
-    object.uses.clear()
-
-
 @dataclass(slots=True)
 class Type:
     pass
