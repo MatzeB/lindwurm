@@ -9,7 +9,7 @@ from .globals import GlobalValue
 @dataclass(slots=True)
 class Module:
     module_id: str
-    source_filename: str = ""
+    source_filename: bytes = b""
     target_triple: str = ""
     globals: list[GlobalValue] = field(init=False, default_factory=list)
     functions: list[Function] = field(init=False, default_factory=list)

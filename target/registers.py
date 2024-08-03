@@ -44,3 +44,16 @@ class RegisterClass:
 
 
 SubRegIndex: TypeAlias = IntEnum
+
+
+def get_recursive_sub_register(
+    register: Register, subreg_index: SubRegIndex
+) -> Register | None:
+    while True:
+        sub_registers = register.sub_registers
+        subreg = sub_registers.get(subreg_index)
+        if subreg is not None:
+            return subreg
+        if not sub_registers:
+            return None
+        register = next(iter(sub_registers.values()))

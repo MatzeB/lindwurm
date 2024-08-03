@@ -24,7 +24,7 @@ from ir.mlir import (
     Type,
     Value,
 )
-from target.registers import Register, SubRegIndex
+from target.registers import Register, SubRegIndex, get_recursive_sub_register
 
 
 @dataclass(slots=True)
@@ -127,7 +127,8 @@ def _check_subregister(
 ) -> None:
     if subregister_index is None:
         return
-    if subregister_index not in register.sub_registers:
+    subregister = get_recursive_sub_register(register, subregister_index)
+    if subregister is None:
         subreg_name = subregister_index.name
         ctx.error(f"No subregister {subreg_name} for {register.name}")
 

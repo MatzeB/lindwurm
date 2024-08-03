@@ -11,6 +11,7 @@ from ir.mioperation import (
     FixedRegisterConstraint,
     MIOperandSpec,
     MIOperation,
+    MIOperationName,
     ReadRegister,
     ReadState,
     RegisterClassConstraint,
@@ -54,10 +55,13 @@ from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
+from llvm_ir.instructions import AShr as LLVMAShr
+from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import Load as LLVMLoad
+from llvm_ir.instructions import LShr as LLVMLShr
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.instructions import Return as LLVMReturn
@@ -94,6 +98,12 @@ from .instructions import (
     I_MOV32rm,
     I_MOV64mr,
     I_MOV64rm,
+    I_SAR32rCL,
+    I_SAR32ri,
+    I_SHL32rCL,
+    I_SHL32ri,
+    I_SHR32rCL,
+    I_SHR32ri,
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
@@ -106,7 +116,7 @@ from .instructions import (
     SUB32riProperties,
     SUB32rmProperties,
 )
-from .registers import CLS_GR32, CLS_GR64, X86SubReg
+from .registers import CLS_GR32, CLS_GR64, R_CL, R_RCX, X86SubReg
 
 
 @dataclass(slots=True)
@@ -143,10 +153,11 @@ def _isel_reg_op_direct(
     operation: MIOperation,
     constraint: ConstraintType,
     llvm_value: LLVMValue,
-) -> None:
+) -> OpOperand:
     _adjust_regop_constraint(constraint)
     operand = add_mi_operand(operation, constraint)
     isel_set_or_enqueue(ctx, operand, llvm_value)
+    return operand
 
 
 def _isel_reg_op(
@@ -154,11 +165,11 @@ def _isel_reg_op(
     operation: MIOperation,
     operand_spec: MIOperandSpec,
     llvm_value: LLVMValue,
-) -> None:
+) -> OpOperand:
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
     type = constraint_to_type(operand_spec.constraint)
-    _isel_reg_op_direct(ctx, operation, type, llvm_value)
+    return _isel_reg_op_direct(ctx, operation, type, llvm_value)
 
 
 def add_reg_op(
@@ -381,11 +392,22 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 }
 
 
+def _match_immediate_simple(llvm_value: LLVMValue) -> int | None:
+    if not isinstance(llvm_value, LLVMConstantInt):
+        return None
+    return llvm_value.value
+
+
 def _match_immediate(llvm_value: LLVMValue, size: int) -> int | None:
     if not isinstance(llvm_value, LLVMConstantInt):
         return None
     value = llvm_value.value
-    assert value >= 0  # TODO: negative
+    if value < 0:
+        assert size % 8 == 0
+        size_bytes = size // 8
+        as_bytes = value.to_bytes(size_bytes, byteorder="little", signed=True)
+        value = int.from_bytes(as_bytes, "little", signed=False)
+
     max_value = (1 << size) - 1
     if value > max_value:
         return None
@@ -764,6 +786,56 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
     return result
 
 
+def _isel_shift(
+    ctx: ISelContext,
+    llvm_binop: LLVMBinOp,
+    op_r_i: MIOperationName,
+    op_r_cl: MIOperationName,
+) -> Value:
+    lhs, rhs = llvm_binop.operands
+    block = isel_parent(ctx, llvm_binop)
+    type = llvm_binop.type
+
+    assert isinstance(type, LLVMIntegerType)
+    size = type.bits
+
+    if (imm := _match_immediate_simple(rhs)) is not None:
+        imm = imm % size
+        properties = op_r_i.properties_type(src2=imm)
+        operation = new_mi_operation(op_r_i, block, properties)
+        _isel_reg_op(ctx, operation, op_r_i.OP_src1, lhs)
+        result = add_reg_res(operation, op_r_i.RES_dst)
+        add_reg_res(operation, op_r_i.RES_EFLAGS)
+        return result
+
+    operation = new_mi_operation(op_r_cl, block)
+    _isel_reg_op(ctx, operation, op_r_cl.OP_CL, rhs)
+    _isel_reg_op(ctx, operation, op_r_cl.OP_src1, lhs)
+    result = add_reg_res(operation, op_r_cl.RES_dst)
+    add_reg_res(operation, op_r_cl.RES_EFLAGS)
+
+    constraints = operand_constraints(operation)
+    cl_constraint = constraints[cast(ReadRegister, op_r_cl.OP_CL).operand_index]
+    assert isinstance(cl_constraint, FixedRegisterConstraint)
+    assert cl_constraint.register is R_CL
+    cl_constraint.register = R_RCX
+    cl_constraint.subregister_index = X86SubReg.sub_8bit
+
+    return result
+
+
+def _isel_shl(ctx: ISelContext, llvm_shl: LLVMShl) -> Value:
+    return _isel_shift(ctx, llvm_shl, I_SHL32ri, I_SHL32rCL)
+
+
+def _isel_lshr(ctx: ISelContext, llvm_lshr: LLVMLShr) -> Value:
+    return _isel_shift(ctx, llvm_lshr, I_SHR32ri, I_SHR32rCL)
+
+
+def _isel_ashr(ctx: ISelContext, llvm_ashr: LLVMAShr) -> Value:
+    return _isel_shift(ctx, llvm_ashr, I_SAR32ri, I_SAR32rCL)
+
+
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
     ir_lhs, ir_rhs = llvm_srem.operands
 
@@ -804,19 +876,22 @@ def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_type = llvm_load.type
     address = _match_address(llvm_ptr, align)
 
-    if isinstance(llvm_type, LLVMIntegerType):
+    if isinstance(llvm_type, LLVMPointerType):
+        bits = 64
+    elif isinstance(llvm_type, LLVMIntegerType):
         bits = llvm_type.bits
-        properties_type: type[MOV64rmProperties | MOV32rmProperties]
-        if bits == 64:
-            op_name = I_MOV64rm
-            properties_type = MOV64rmProperties
-        elif bits == 32:
-            op_name = I_MOV32rm
-            properties_type = MOV32rmProperties
-        else:
-            raise Exception("TODO: Load other bit sizes")
     else:
         raise Exception("TODO: load non-integer type")
+
+    properties_type: type[MOV64rmProperties | MOV32rmProperties]
+    if bits == 64:
+        op_name = I_MOV64rm
+        properties_type = MOV64rmProperties
+    elif bits == 32:
+        op_name = I_MOV32rm
+        properties_type = MOV32rmProperties
+    else:
+        raise Exception("TODO: Load other bit sizes")
 
     block = isel_parent(ctx, llvm_load)
     llvm_state_pred = _state_pred(llvm_load)
@@ -934,6 +1009,12 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_call_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSelect):
         return _isel_select(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMShl):
+        return _isel_shl(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMLShr):
+        return _isel_lshr(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMAShr):
+        return _isel_ashr(ctx, llvm_value)
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None
 

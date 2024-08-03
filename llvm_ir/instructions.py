@@ -189,6 +189,9 @@ class Call(CallBase):
 class GetElementPtr(Instruction):
     inbounds: bool
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class Select(Instruction):
     def __init__(

@@ -229,6 +229,7 @@ from .identifiers import (
     id_skipprofile,
     id_sle,
     id_slt,
+    id_source_filename,
     id_speculatable,
     id_speculative_load_hardening,
     id_srem,
@@ -1343,6 +1344,16 @@ class Parser:
         self._parse_global(name, linkage, thread_local_mode)
 
     def parse(self) -> Module | None:
+        module = self._module
+        while True:
+            if self._maybe_eat(id_source_filename):
+                self._expect(equal)
+                source_filename = self._expect_cls(StringLiteral)
+                if source_filename is not None:
+                    module.source_filename = source_filename.value
+            else:
+                break
+
         while True:
             t = self._t
             if t is id_define:
@@ -1357,7 +1368,6 @@ class Parser:
                 self._error(f"Unexpected token {t}")
                 break
 
-        module = self._module
         unresolved_globals = self._unresolved_globals
         for global_ in list(unresolved_globals.values()):
             name = global_.name

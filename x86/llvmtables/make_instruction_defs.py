@@ -45,6 +45,7 @@ OPERAND_TYPES = {
     "i16imm": OperandType("ImmediateOperand", "16", "int"),
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
     "i64imm": OperandType("ImmediateOperand", "64", "int"),
+    "u8imm": OperandType("ImmediateOperand", "8", "int"),
     "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "Relocation"),
     "brtarget": OperandType(
         "BranchTargetOperand", "-1", None, variable_operands=True
