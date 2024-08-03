@@ -182,15 +182,15 @@ def isel_map_state(
 
 
 def isel_function_arguments(
-    ctx: ISelContext, ir_function: LLVMFunction
+    ctx: ISelContext, llvm_function: LLVMFunction
 ) -> None:
-    ir_arguments = ir_function.arguments
+    llvm_arguments = llvm_function.arguments
     arguments = ctx.arguments
-    assert len(ir_arguments) == len(arguments)
-    for ir_argument in ir_arguments:
-        index = ir_argument.number
+    assert len(llvm_arguments) == len(arguments)
+    for llvm_argument in llvm_arguments:
+        index = llvm_argument.number
         argument = arguments[index]
-        isel_map_value(ctx, ir_argument, argument)
+        isel_map_value(ctx, llvm_argument, argument)
 
 
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
@@ -204,23 +204,23 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
     return name
 
 
-def isel_block(ctx: ISelContext, ir_block: LLVMBasicBlock) -> Block:
+def isel_block(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> Block:
     value_map = ctx.value_map
-    block = value_map.get(ir_block)
+    block = value_map.get(llvm_block)
     if block is None:
         block = Block(parent=ctx.function)
-        block.name = isel_unique_name(ctx, prefix=ir_block.name or "")
+        block.name = isel_unique_name(ctx, prefix=llvm_block.name or "")
         ctx.function.blocks.insert(-1, block)
-        value_map[ir_block] = block
+        value_map[llvm_block] = block
     else:
         assert isinstance(block, Block)
     return block
 
 
-def isel_parent(ctx: ISelContext, ir_instruction: LLVMInstruction) -> Block:
-    ir_block = ir_instruction.parent
-    assert ir_block is not None
-    return isel_block(ctx, ir_block)
+def isel_parent(ctx: ISelContext, llvm_instruction: LLVMInstruction) -> Block:
+    llvm_block = llvm_instruction.parent
+    assert llvm_block is not None
+    return isel_block(ctx, llvm_block)
 
 
 def isel_enqueue_state_value(
@@ -237,9 +237,9 @@ def isel_enqueue_terminator(
     worklist.append(WorklistStateValue(None, llvm_instruction))
 
 
-def ir_instruction_needs_state(ir_instruction: LLVMInstruction) -> bool:
+def llvm_instruction_needs_state(llvm_instruction: LLVMInstruction) -> bool:
     return isinstance(
-        ir_instruction,
+        llvm_instruction,
         (
             LLVMCall,
             LLVMLoad,
@@ -253,13 +253,13 @@ def ir_instruction_needs_state(ir_instruction: LLVMInstruction) -> bool:
 
 
 def isel_get_state_pred(
-    ir_instructions: list[LLVMInstruction], index: int
+    llvm_instructions: list[LLVMInstruction], index: int
 ) -> LLVMInstruction | None:
     index -= 1
     while index >= 0:
-        ir_instruction = ir_instructions[index]
-        if ir_instruction_needs_state(ir_instruction):
-            return ir_instruction
+        llvm_instruction = llvm_instructions[index]
+        if llvm_instruction_needs_state(llvm_instruction):
+            return llvm_instruction
         index -= 1
     return None
 
@@ -324,8 +324,8 @@ def isel_add_operand(
     ctx: ISelContext,
     operation: MIOperation,
     constraint: ConstraintType,
-    ir_value: LLVMValue,
+    llvm_value: LLVMValue,
 ) -> OpOperand:
     operand = add_mi_operand(operation, constraint)
-    isel_set_or_enqueue(ctx, operand, ir_value)
+    isel_set_or_enqueue(ctx, operand, llvm_value)
     return operand

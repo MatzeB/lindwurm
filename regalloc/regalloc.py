@@ -288,9 +288,10 @@ def _allocate_operation(
 
             # Grab new or desired_register register and copy into
             copy_to_register = None
-            if desired_register is not None:
-                if _available(state.assigned_units, desired_register):
-                    copy_to_register = desired_register
+            if desired_register is not None and _available(
+                state.assigned_units, desired_register
+            ):
+                copy_to_register = desired_register
             if copy_to_register is None:
                 register_class = tied_constraint.register_class
                 available_register = _available_from_class(
