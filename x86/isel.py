@@ -64,6 +64,7 @@ from llvm_ir.instructions import AShr as LLVMAShr
 from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
 from llvm_ir.instructions import Call as LLVMCall
+from llvm_ir.instructions import CastInst as LLVMCastInst
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
@@ -76,6 +77,7 @@ from llvm_ir.instructions import Shl as LLVMShl
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
+from llvm_ir.instructions import ZExt as LLVMZExt
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -102,6 +104,7 @@ from .instructions import (
     I_MOV32mr,
     I_MOV32ri,
     I_MOV32rm,
+    I_MOV32rr,
     I_MOV64mr,
     I_MOV64rm,
     I_MOVSX32rm8,
@@ -114,6 +117,10 @@ from .instructions import (
     I_MOVSX64rr8,
     I_MOVSX64rr16,
     I_MOVSX64rr32,
+    I_MOVZX32rm8,
+    I_MOVZX32rm16,
+    I_MOVZX32rr8,
+    I_MOVZX32rr16,
     I_SAR32rCL,
     I_SAR32ri,
     I_SHL32rCL,
@@ -133,13 +140,13 @@ from .instructions import (
     SUB32rmProperties,
 )
 from .registers import (
+    CLS_GR8,
+    CLS_GR16,
     CLS_GR32,
     CLS_GR64,
     R_CL,
     R_RCX,
     X86SubReg,
-    CLS_GR16,
-    CLS_GR8,
 )
 
 
@@ -875,6 +882,40 @@ class MOVSXPropertiesType(Protocol):
         ...
 
 
+def _isel_ext_impl(
+    ctx: ISelContext,
+    llvm_cast: LLVMCastInst,
+    op_r: MIOperationName,
+    op_m: MIOperationName,
+) -> Value:
+    llvm_value = llvm_cast.operands[LLVMCastInst.OP_value]
+    block = isel_parent(ctx, llvm_cast)
+
+    if address := _match_load_address_operand(llvm_value):
+        llvm_block = llvm_cast.parent
+        llvm_load = address.llvm_load
+        assert llvm_load is not None
+        llvm_state_pred = _state_pred(llvm_load)
+        properties_type = cast(MOVSXPropertiesType, op_m.properties_type)
+        properties = properties_type(src=AddressProperties())
+        operation = new_mi_operation(
+            op_m, block, cast(MIOperationProperties, properties)
+        )
+        _isel_state_op(
+            ctx, operation, op_m.OP_state, llvm_block, llvm_state_pred
+        )
+        _isel_address_op(ctx, operation, properties.src, address)
+        result_state = add_state_res(operation, op_m.RES_state)
+        isel_map_state(ctx, llvm_load, result_state)
+        result = add_reg_res(operation, op_m.RES_dst)
+        return result
+
+    operation = new_mi_operation(op_r, block)
+    _isel_reg_op(ctx, operation, op_r.OP_src, llvm_value)
+    result = add_reg_res(operation, op_r.RES_dst)
+    return result
+
+
 def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
     llvm_value = llvm_sext.operands[LLVMSExt.OP_value]
     from_type = llvm_value.type
@@ -909,31 +950,37 @@ def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
         raise Exception(f"No SEXT conversion from {from_type} to {to_type}")
     assert op_m is not None
 
-    block = isel_parent(ctx, llvm_sext)
+    return _isel_ext_impl(ctx, llvm_sext, op_r, op_m)
 
-    if address := _match_load_address_operand(llvm_value):
-        llvm_block = llvm_sext.parent
-        llvm_load = address.llvm_load
-        assert llvm_load is not None
-        llvm_state_pred = _state_pred(llvm_load)
-        properties_type = cast(MOVSXPropertiesType, op_m.properties_type)
-        properties = properties_type(src=AddressProperties())
-        operation = new_mi_operation(
-            op_m, block, cast(MIOperationProperties, properties)
-        )
-        _isel_state_op(
-            ctx, operation, op_m.OP_state, llvm_block, llvm_state_pred
-        )
-        _isel_address_op(ctx, operation, properties.src, address)
-        result_state = add_state_res(operation, op_m.RES_state)
-        isel_map_state(ctx, llvm_load, result_state)
-        result = add_reg_res(operation, op_m.RES_dst)
-        return result
 
-    operation = new_mi_operation(op_r, block)
-    _isel_reg_op(ctx, operation, op_r.OP_src, llvm_value)
-    result = add_reg_res(operation, op_r.RES_dst)
-    return result
+def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
+    llvm_value = llvm_zext.operands[LLVMSExt.OP_value]
+    from_type = llvm_value.type
+    to_type = llvm_zext.type
+    assert isinstance(from_type, LLVMIntegerType)
+    assert isinstance(to_type, LLVMIntegerType)
+    from_bits = from_type.bits
+    to_bits = to_type.bits
+    assert from_bits < to_bits
+
+    op_r: MIOperationName | None = None
+    op_m: MIOperationName | None = None
+    if from_bits == 32:
+        if to_bits == 64:
+            op_r = I_MOV32rr
+            op_m = I_MOV32rm
+    elif from_bits == 16:
+        if to_bits == 64 or to_bits == 32:
+            op_r = I_MOVZX32rr16
+            op_m = I_MOVZX32rm16
+    elif from_bits == 8 and to_bits in (64, 32, 16):
+        op_r = I_MOVZX32rr8
+        op_m = I_MOVZX32rm8
+    if op_r is None:
+        raise Exception(f"No SEXT conversion from {from_type} to {to_type}")
+    assert op_m is not None
+
+    return _isel_ext_impl(ctx, llvm_zext, op_r, op_m)
 
 
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
@@ -1117,6 +1164,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_ashr(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSExt):
         return _isel_sext(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMZExt):
+        return _isel_zext(ctx, llvm_value)
 
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None
