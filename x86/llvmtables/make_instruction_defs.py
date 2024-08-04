@@ -84,7 +84,19 @@ def adjust(data: dict[str, Instance]) -> None:
         instance = data[i]
         instance["InOperandList"]["args"] = ()
 
-    for i in ("MOV64rm", "MOV32rm", "MOV16rm", "MOV8rm"):
+    # TODO: Read pattern to automatically determine?
+    for i in (
+        "MOV64rm",
+        "MOV32rm",
+        "MOV16rm",
+        "MOV8rm",
+        "MOVSX64rm32",
+        "MOVSX64rm16",
+        "MOVSX64rm8",
+        "MOVSX32rm16",
+        "MOVSX32rm8",
+        "MOVSX16rm8",
+    ):
         instance = data[i]
         instance["mayLoad"] = 1
 
