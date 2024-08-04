@@ -5,18 +5,20 @@ from typing import Callable, TextIO, TypeAlias, TypeVar, cast
 
 from ir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from ir.mioperation import (
-    FixedRegisterConstraint,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperandSpec,
     MIOperation,
     MIOperationName,
     ReadRegister,
-    RegisterClassConstraint,
+    RegisterClassOperand,
+    RegisterClassResult,
     WriteRegister,
     is_mi_operation,
     operand_constraints,
 )
 from ir.mlir import Block, BlockOperand, Operation, Value
-from target.registers import Register
+from target.registers import Register, get_recursive_sub_register
 
 from .encoding import (
     CCODE,
@@ -67,18 +69,16 @@ def _operand_register(operation: MIOperation, operand_index: int) -> str:
     value = operand.value
     assert isinstance(value, Value)
     value_type = value.type
-    assert isinstance(
-        value_type, (FixedRegisterConstraint, RegisterClassConstraint)
-    )
+    assert isinstance(value_type, (FixedRegisterResult, RegisterClassResult))
     register = value_type.register
     assert register is not None
     constraint = constraints[operand_index]
-    assert isinstance(
-        constraint, (FixedRegisterConstraint, RegisterClassConstraint)
-    )
+    assert isinstance(constraint, (FixedRegisterOperand, RegisterClassOperand))
     subregister_index = constraint.subregister_index
     if subregister_index is not None:
-        register = register.sub_registers[subregister_index]
+        sub_register = get_recursive_sub_register(register, subregister_index)
+        assert sub_register is not None
+        register = sub_register
     return _att_register(register)
 
 
@@ -91,14 +91,14 @@ def _write_register_op(operation: MIOperation, spec: WriteRegister) -> str:
     results = operation.results
     result = results[result_index]
     result_type = result.type
-    assert isinstance(
-        result_type, (FixedRegisterConstraint, RegisterClassConstraint)
-    )
+    assert isinstance(result_type, (FixedRegisterResult, RegisterClassResult))
     register = result_type.register
     assert register is not None
     subregister_index = result_type.subregister_index
     if subregister_index is not None:
-        register = register.sub_registers[subregister_index]
+        sub_register = get_recursive_sub_register(register, subregister_index)
+        assert sub_register is not None
+        register = sub_register
     return _att_register(register)
 
 

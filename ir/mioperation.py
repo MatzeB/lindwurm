@@ -21,13 +21,26 @@ MIOperation: TypeAlias = Operation
 
 
 @dataclass(slots=True)
-class FixedRegisterConstraint(Type):
+class FixedRegisterOperand(Type):
+    expected_register: Register
+    subregister_index: SubRegIndex | None = None
+
+
+@dataclass(slots=True)
+class FixedRegisterResult(Type):
     register: Register
     subregister_index: SubRegIndex | None = None
 
 
 @dataclass(slots=True)
-class RegisterClassConstraint(Type):
+class RegisterClassOperand(Type):
+    subregister_index: SubRegIndex | None = field(init=False, default=None)
+    register_class: RegisterClass
+    tied_to: int | None = None
+
+
+@dataclass(slots=True)
+class RegisterClassResult(Type):
     _register: Register | None = field(init=False, default=None)
     subregister_index: SubRegIndex | None = field(init=False, default=None)
     register_class: RegisterClass
@@ -40,10 +53,11 @@ class RegisterClassConstraint(Type):
         return register
 
 
-RegisterConstraint: TypeAlias = Register | RegisterClass
-
-ConstraintType: TypeAlias = (
-    FixedRegisterConstraint | RegisterClassConstraint | StateType
+OperandConstraintType: TypeAlias = (
+    FixedRegisterOperand | RegisterClassOperand | StateType
+)
+ResultConstraintType: TypeAlias = (
+    FixedRegisterResult | RegisterClassResult | StateType
 )
 
 MI_OPERATION = Trait("mi_operation")
@@ -72,13 +86,13 @@ class AntiDependencyState(MIOperandSpec):
 @dataclass(slots=True, frozen=True)
 class ReadRegister(MIOperandSpec):
     operand_index: int
-    constraint: RegisterConstraint
+    constraint: Register | RegisterClass
 
 
 @dataclass(slots=True, frozen=True)
 class WriteRegister(MIOperandSpec):
     result_index: int
-    constraint: RegisterConstraint
+    constraint: Register | RegisterClass
     tied_to: int | None = None
 
 
@@ -125,7 +139,7 @@ class MIOperationName(OperationName):
 
 @dataclass(slots=True, unsafe_hash=True)
 class MIOperationProperties:
-    operand_constraints: list[ConstraintType | None] = field(
+    operand_constraints: list[OperandConstraintType | None] = field(
         init=False, default_factory=list, hash=False
     )
 
@@ -136,7 +150,7 @@ def is_mi_operation(operation: Operation) -> bool:
 
 def operand_constraints(
     operation: Operation,
-) -> list[ConstraintType | None]:
+) -> list[OperandConstraintType | None]:
     if not is_mi_operation(operation):
         return []
     properties = operation.properties
@@ -146,7 +160,7 @@ def operand_constraints(
 
 def add_mi_operand(
     operation: MIOperation,
-    constraint: ConstraintType,
+    constraint: OperandConstraintType,
     value: Value | None = None,
 ) -> OpOperand:
     operands = operation.operands

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from ir.mioperation import FixedRegisterConstraint
-from isel.cconv import CalleeSavedConstraints, CallingConvention
+from isel.cconv import CallingConvention
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -34,20 +33,15 @@ GR_RETURN_REGS = (R_RAX, R_RDX)
 def decide_calling_conv(
     llvm_function_type: LLVMFunctionType, add_callee_saves: bool = True
 ) -> CallingConvention:
-    callee_saved_registers: tuple[Register, ...] = ()
-    callee_saves: list[CalleeSavedConstraints] = []
+    callee_saved_registers: tuple[Register, ...] = ()  # TODO: Enable
+    callee_saves: list[Register] = []
     if add_callee_saves:
-        for register in callee_saved_registers:
-            constraint = FixedRegisterConstraint(register)
-            callee_saves.append(
-                CalleeSavedConstraints(entry=constraint, exit=constraint)
-            )
+        callee_saves.extend(callee_saved_registers)
 
-    gr_parameter_index = 0
     num_gr_parameter_regs = len(GR_PARAMETER_REGS)
-
+    gr_parameter_index = 0
     llvm_parameter_types = llvm_function_type.parameter_types
-    arguments: list[FixedRegisterConstraint] = []
+    arguments: list[Register] = []
     for llvm_parameter_type in llvm_parameter_types:
         if isinstance(llvm_parameter_type, LLVMIntegerType):
             if llvm_parameter_type.bits > 64:
@@ -56,33 +50,28 @@ def decide_calling_conv(
             assert gr_parameter_index < num_gr_parameter_regs
             register = GR_PARAMETER_REGS[gr_parameter_index]
             gr_parameter_index += 1
+            arguments.append(register)
         elif isinstance(llvm_parameter_type, LLVMPointerType):
             assert gr_parameter_index < num_gr_parameter_regs
             register = GR_PARAMETER_REGS[gr_parameter_index]
             gr_parameter_index += 1
+            arguments.append(register)
         else:
             raise Exception("TODO")
-        constraint = FixedRegisterConstraint(register)
-        arguments.append(constraint)
 
     llvm_return_type = llvm_function_type.return_type
-    return_values: list[FixedRegisterConstraint] = []
-    return_register: Register | None
+    return_values: list[Register] = []
     if llvm_return_type is llvm_typ_void:
-        return_register = None
+        pass
     elif isinstance(llvm_return_type, LLVMIntegerType):
         if llvm_return_type.bits > 64:
             # TODO: split long return types?
             raise Exception("TODO: lower large int")
-        return_register = GR_RETURN_REGS[0]
+        return_values.append(GR_RETURN_REGS[0])
     elif isinstance(llvm_return_type, LLVMPointerType):
-        return_register = GR_RETURN_REGS[0]
+        return_values.append(GR_RETURN_REGS[0])
     else:
         raise Exception("TODO: unhandle return type")
-
-    if return_register is not None:
-        constraint = FixedRegisterConstraint(return_register)
-        return_values.append(constraint)
 
     return CallingConvention(
         arguments=arguments,

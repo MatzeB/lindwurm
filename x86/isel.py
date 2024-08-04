@@ -7,15 +7,18 @@ from typing import Protocol, cast
 from ir.mifunction import MIFunction
 from ir.mioperation import (
     AntiDependencyState,
-    ConstraintType,
-    FixedRegisterConstraint,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperandSpec,
     MIOperation,
     MIOperationName,
     MIOperationProperties,
+    OperandConstraintType,
     ReadRegister,
     ReadState,
-    RegisterClassConstraint,
+    RegisterClassOperand,
+    RegisterClassResult,
+    ResultConstraintType,
     WriteRegister,
     WriteState,
     add_mi_block_operand,
@@ -34,7 +37,6 @@ from isel.isel import (
     ISelContext,
     WorklistSSAValue,
     WorklistStateValue,
-    constraint_to_type,
     isel_add_callee_save_return_operands,
     isel_add_operand,
     isel_begin_function,
@@ -48,6 +50,8 @@ from isel.isel import (
     isel_parent,
     isel_set,
     isel_set_or_enqueue,
+    make_operand_constraint,
+    make_result_constraint,
     new_mi_operation,
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
@@ -128,7 +132,15 @@ from .instructions import (
     SUB32riProperties,
     SUB32rmProperties,
 )
-from .registers import CLS_GR32, CLS_GR64, R_CL, R_RCX, X86SubReg
+from .registers import (
+    CLS_GR32,
+    CLS_GR64,
+    R_CL,
+    R_RCX,
+    X86SubReg,
+    CLS_GR16,
+    CLS_GR8,
+)
 
 
 @dataclass(slots=True)
@@ -141,21 +153,27 @@ class AddressMatch:
     llvm_load: LLVMInstruction | None = None
 
 
-def _adjust_regop_constraint(type: ConstraintType) -> None:
-    if isinstance(type, RegisterClassConstraint):
-        if type.register_class is not CLS_GR32:
-            return
-        type.register_class = CLS_GR64
-        type.subregister_index = X86SubReg.sub_32bit
+def _adjust_regop_constraint(type: OperandConstraintType) -> None:
+    if isinstance(type, RegisterClassOperand):
+        register_class = type.register_class
+        if register_class is CLS_GR32:
+            type.register_class = CLS_GR64
+            type.subregister_index = X86SubReg.sub_32bit
+        elif register_class is CLS_GR16:
+            type.register_class = CLS_GR64
+            type.subregister_index = X86SubReg.sub_16bit
+        elif register_class is CLS_GR8:
+            type.register_class = CLS_GR64
+            type.subregister_index = X86SubReg.sub_8bit
         return
 
-    if isinstance(type, FixedRegisterConstraint):
-        register32 = type.register
+    if isinstance(type, FixedRegisterOperand):
+        register32 = type.expected_register
         if register32 not in CLS_GR32:
             return
         for register64 in CLS_GR64:
             if register32 in register64.sub_registers.values():
-                type.register = register64
+                type.expected_register = register64
                 type.subregister_index = X86SubReg.sub_32bit
         return
 
@@ -163,7 +181,7 @@ def _adjust_regop_constraint(type: ConstraintType) -> None:
 def _isel_reg_op_direct(
     ctx: ISelContext,
     operation: MIOperation,
-    constraint: ConstraintType,
+    constraint: OperandConstraintType,
     llvm_value: LLVMValue,
 ) -> OpOperand:
     _adjust_regop_constraint(constraint)
@@ -180,7 +198,7 @@ def _isel_reg_op(
 ) -> OpOperand:
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
-    type = constraint_to_type(operand_spec.constraint)
+    type = make_operand_constraint(operand_spec.constraint)
     return _isel_reg_op_direct(ctx, operation, type, llvm_value)
 
 
@@ -191,7 +209,7 @@ def add_reg_op(
 ) -> OpOperand:
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
-    type = constraint_to_type(operand_spec.constraint)
+    type = make_operand_constraint(operand_spec.constraint)
     _adjust_regop_constraint(type)
     operand = add_mi_operand(operation, type)
     operand.set(value)
@@ -201,17 +219,17 @@ def add_reg_op(
 
 def add_reg_res_direct(
     operation: MIOperation,
-    constraint: ConstraintType,
+    constraint: ResultConstraintType,
     tied_to: int | None = None,
 ) -> OpResult:
     if (
-        isinstance(constraint, RegisterClassConstraint)
+        isinstance(constraint, RegisterClassResult)
         and constraint.register_class is CLS_GR32
     ):
         constraint.register_class = CLS_GR64
         constraint.subregister_index = X86SubReg.sub_32bit
     elif (
-        isinstance(constraint, FixedRegisterConstraint)
+        isinstance(constraint, FixedRegisterResult)
         and constraint.register in CLS_GR32
     ):
         register32 = constraint.register
@@ -225,9 +243,9 @@ def add_reg_res_direct(
     if tied_to is not None:
         constraints = operand_constraints(operation)
         operand_constraint = constraints[tied_to]
-        assert isinstance(operand_constraint, RegisterClassConstraint)
+        assert isinstance(operand_constraint, RegisterClassOperand)
         operand_constraint.tied_to = result.result_number
-        assert isinstance(constraint, RegisterClassConstraint)
+        assert isinstance(constraint, RegisterClassResult)
         constraint.tied_to = tied_to
     return result
 
@@ -237,7 +255,7 @@ def add_reg_res(
 ) -> OpResult:
     assert isinstance(operand_spec, WriteRegister)
     assert operand_spec.result_index == len(operation.results)
-    constraint = constraint_to_type(operand_spec.constraint)
+    constraint = make_result_constraint(operand_spec.constraint)
     tied_to = operand_spec.tied_to
     return add_reg_res_direct(operation, constraint, tied_to)
 
@@ -268,13 +286,13 @@ def _isel_address_op(
     properties.scale = address.scale
     llvm_base = address.llvm_base
     if llvm_base is not None:
-        constraint = RegisterClassConstraint(CLS_GR64)
+        constraint = RegisterClassOperand(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.base = operand.number
         isel_set_or_enqueue(ctx, operand, llvm_base)
     llvm_index = address.llvm_index
     if llvm_index is not None:
-        constraint = RegisterClassConstraint(CLS_GR64)
+        constraint = RegisterClassOperand(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
         isel_set_or_enqueue(ctx, operand, llvm_index)
@@ -302,6 +320,15 @@ def _isel_state_op(
     _enqueue_predecessors(ctx, llvm_block)
 
 
+def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
+    if isinstance(ir_type, LLVMIntegerType):
+        assert ir_type.bits <= 64
+        return CLS_GR64
+    if isinstance(ir_type, LLVMPointerType):
+        return CLS_GR64
+    raise Exception("TODO unhandled type")
+
+
 def _isel_jumptarget(
     ctx: ISelContext,
     operation: Operation,
@@ -320,23 +347,10 @@ def _isel_jumptarget(
         if not isinstance(phi, LLVMPhi):
             break
         value = phi.get_operand_for(llvm_block)
-        constraint = _type_to_register_class_constraint(value.type)
+        register_class = _register_class_for_type(value.type)
+        constraint = RegisterClassOperand(register_class)
         operand = add_mi_operand(operation, constraint)
         isel_set_or_enqueue(ctx, operand, value)
-
-
-def _type_to_register_class_constraint(
-    ir_type: LLVMType,
-) -> RegisterClassConstraint:
-    register_class: RegisterClass
-    if isinstance(ir_type, LLVMIntegerType):
-        assert ir_type.bits <= 64
-        register_class = CLS_GR64
-    elif isinstance(ir_type, LLVMPointerType):
-        register_class = CLS_GR64
-    else:
-        raise Exception("TODO unhandled type")
-    return RegisterClassConstraint(register_class)
 
 
 def _enqueue_predecessors(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> None:
@@ -359,7 +373,8 @@ def _add_block_arguments(
     for ir_phi in llvm_block.instructions:
         if not isinstance(ir_phi, LLVMPhi):
             break
-        constraint = _type_to_register_class_constraint(ir_phi.type)
+        register_class = _register_class_for_type(ir_phi.type)
+        constraint = RegisterClassResult(register_class)
         argument = block.add_argument(constraint)
         isel_map_value(ctx, ir_phi, argument)
     return state_argument
@@ -593,19 +608,21 @@ def _isel_call(
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
-    for argument, constraint in zip(
+    for argument, register in zip(
         llvm_operands[1:], calling_convention.arguments
     ):
-        _isel_reg_op_direct(ctx, operation, constraint, argument)
+        operand_constraint = FixedRegisterOperand(register)
+        _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
 
     result_state = add_state_res(operation, op.RES_state)
     isel_map_state(ctx, llvm_call, result_state)
 
     result_value = None
-    for constraint in calling_convention.return_values:
+    for return_value_register in calling_convention.return_values:
         if result_value is not None:
             raise Exception("Multiple results not implemented")
-        result_value = add_reg_res_direct(operation, constraint)
+        result_constraint = FixedRegisterResult(return_value_register)
+        result_value = add_reg_res_direct(operation, result_constraint)
         isel_map_value(ctx, llvm_call, result_value)
 
     return result_state, result_value
@@ -703,9 +720,10 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
         ctx.return_values, llvm_return.operands
     ):
         argument_constraint = block_argument.type
-        assert isinstance(argument_constraint, FixedRegisterConstraint)
-        constraint = FixedRegisterConstraint(
-            argument_constraint.register, argument_constraint.subregister_index
+        assert isinstance(argument_constraint, FixedRegisterResult)
+        constraint = FixedRegisterOperand(
+            argument_constraint.register,
+            argument_constraint.subregister_index,
         )
         isel_add_operand(ctx, operation, constraint, llvm_value)
 
@@ -828,9 +846,9 @@ def _isel_shift(
 
     constraints = operand_constraints(operation)
     cl_constraint = constraints[cast(ReadRegister, op_r_cl.OP_CL).operand_index]
-    assert isinstance(cl_constraint, FixedRegisterConstraint)
-    assert cl_constraint.register is R_CL
-    cl_constraint.register = R_RCX
+    assert isinstance(cl_constraint, FixedRegisterOperand)
+    assert cl_constraint.expected_register is R_CL
+    cl_constraint.expected_register = R_RCX
     cl_constraint.subregister_index = X86SubReg.sub_8bit
 
     return result

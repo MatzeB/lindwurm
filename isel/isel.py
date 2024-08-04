@@ -5,13 +5,14 @@ from dataclasses import dataclass
 
 from ir.mifunction import MIFunction
 from ir.mioperation import (
-    ConstraintType,
-    FixedRegisterConstraint,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperation,
     MIOperationName,
     MIOperationProperties,
-    RegisterClassConstraint,
-    RegisterConstraint,
+    OperandConstraintType,
+    RegisterClassOperand,
+    RegisterClassResult,
     add_mi_operand,
 )
 from ir.mistate import type_state
@@ -38,11 +39,22 @@ from target.registers import Register, RegisterClass
 from .cconv import CallingConvention
 
 
-def constraint_to_type(constraint: RegisterConstraint) -> ConstraintType:
+def make_operand_constraint(
+    constraint: Register | RegisterClass,
+) -> FixedRegisterOperand | RegisterClassOperand:
     if isinstance(constraint, Register):
-        return FixedRegisterConstraint(constraint)
+        return FixedRegisterOperand(constraint)
     assert isinstance(constraint, RegisterClass)
-    return RegisterClassConstraint(constraint)
+    return RegisterClassOperand(constraint)
+
+
+def make_result_constraint(
+    constraint: Register | RegisterClass,
+) -> FixedRegisterResult | RegisterClassResult:
+    if isinstance(constraint, Register):
+        return FixedRegisterResult(constraint)
+    assert isinstance(constraint, RegisterClass)
+    return RegisterClassResult(constraint)
 
 
 @dataclass(slots=True, frozen=True)
@@ -131,23 +143,28 @@ def isel_begin_function(
     exit_state.name = "state"
 
     arguments: list[BlockArgument] = []
-    for constraint in calling_convention.arguments:
+    for argument_register in calling_convention.arguments:
+        constraint = FixedRegisterResult(argument_register)
         argument = entry.add_argument(constraint)
         argument.name = constraint.register.name
         arguments.append(argument)
 
     return_values: list[BlockArgument] = []
-    for constraint in calling_convention.return_values:
+    for return_value_register in calling_convention.return_values:
+        constraint = FixedRegisterResult(return_value_register)
         argument = exit.add_argument(constraint)
         argument.name = constraint.register.name
         return_values.append(argument)
 
     callee_saves: list[CalleeSaved] = []
-    for callee_saved in calling_convention.callee_saves:
-        entry_argument = entry.add_argument(callee_saved.entry)
-        exit_argument = exit.add_argument(callee_saved.exit)
-        entry_argument.name = callee_saved.entry.register.name
-        exit_argument.name = callee_saved.exit.register.name
+    for callee_saved_register in calling_convention.callee_saves:
+        entry_constraint = FixedRegisterResult(callee_saved_register)
+        exit_constraint = FixedRegisterResult(callee_saved_register)
+        entry_argument = entry.add_argument(entry_constraint)
+        exit_argument = exit.add_argument(exit_constraint)
+        register_name = callee_saved_register.name
+        entry_argument.name = register_name
+        exit_argument.name = register_name
         callee_saves.append(
             CalleeSaved(entry=entry_argument, exit=exit_argument)
         )
@@ -313,8 +330,8 @@ def isel_add_callee_save_return_operands(
         exit_arg = callee_saved.exit
 
         exit_constraint = exit_arg.type
-        assert isinstance(exit_constraint, FixedRegisterConstraint)
-        constraint = FixedRegisterConstraint(
+        assert isinstance(exit_constraint, FixedRegisterResult)
+        constraint = FixedRegisterOperand(
             exit_constraint.register, exit_constraint.subregister_index
         )
         add_mi_operand(operation, constraint, entry_arg)
@@ -323,7 +340,7 @@ def isel_add_callee_save_return_operands(
 def isel_add_operand(
     ctx: ISelContext,
     operation: MIOperation,
-    constraint: ConstraintType,
+    constraint: OperandConstraintType,
     llvm_value: LLVMValue,
 ) -> OpOperand:
     operand = add_mi_operand(operation, constraint)

@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Protocol, cast
 
 from ir.mioperation import (
-    FixedRegisterConstraint,
+    FixedRegisterResult,
     MIOperation,
     MIOperationProperties,
     ReadRegister,
-    RegisterClassConstraint,
+    RegisterClassResult,
     WriteRegister,
 )
 from ir.mlir import Operation, Value
@@ -133,12 +133,13 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     block = before.block
     assert block is not None
     type = value.type
-    assert isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint))
-    register = type.register
-    assert register is not None
-    register_units = register.register_units
-    # TODO: other register classes
-    assert (register_units & CLS_GR64.register_units) == register_units
+    if isinstance(type, FixedRegisterResult):
+        pass
+    elif (
+        isinstance(type, RegisterClassResult)
+        and type.register_class is not CLS_GR64
+    ):
+        raise Exception("COPY only implemented for CLS_GR64")
     properties = MIOperationProperties()
     operation = MIOperation(name=I_MOV64rr, block=block, properties=properties)
     add_reg_op(operation, I_MOV64rr.OP_src, value)

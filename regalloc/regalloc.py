@@ -7,10 +7,12 @@ from typing import Callable, TypeAlias
 from graph.postorder import postorder
 from ir.mifunction import SCHEDULED, MIFunction, get_value_name
 from ir.mioperation import (
-    ConstraintType,
-    FixedRegisterConstraint,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperation,
-    RegisterClassConstraint,
+    OperandConstraintType,
+    RegisterClassOperand,
+    RegisterClassResult,
     operand_constraints,
 )
 from ir.mistate import StateType
@@ -40,7 +42,7 @@ def _cfg_rpo(entry: Block) -> list[Block]:
 
 @dataclass(slots=True)
 class NextUseInfo:
-    constraint: ConstraintType | None = None
+    constraint: OperandConstraintType | None = None
     next_use_distance: int = -1
     # TODO: next use block frequency?
 
@@ -72,19 +74,17 @@ class RegAllocContext:
 
 def maybe_get_register(value: Value) -> Register | None:
     type = value.type
-    if isinstance(type, RegisterClassConstraint):
+    if isinstance(type, RegisterClassResult):
         return type._register
-    if isinstance(type, FixedRegisterConstraint):
+    if isinstance(type, FixedRegisterResult):
         return type.register
     return None
 
 
 def get_register(value: Value) -> Register:
     type = value.type
-    assert isinstance(type, (FixedRegisterConstraint, RegisterClassConstraint))
-    register = type.register
-    assert register is not None
-    return register
+    assert isinstance(type, (FixedRegisterResult, RegisterClassResult))
+    return type.register
 
 
 def _assign_register(
@@ -99,12 +99,11 @@ def _assign_register(
     state.assigned_units = assigned_units | register_units
     state.reg2value[register] = value
     type = value.type
-    if isinstance(type, RegisterClassConstraint):
+    if isinstance(type, RegisterClassResult):
         type._register = register
     else:
         assert (
-            isinstance(type, FixedRegisterConstraint)
-            and type.register is register
+            isinstance(type, FixedRegisterResult) and type.register is register
         )
 
 
@@ -138,14 +137,14 @@ def _desired_register(
     next_uses: NextUseInfos, result: OpResult
 ) -> Register | None:
     result_type = result.type
-    if isinstance(result_type, RegisterClassConstraint):
+    if isinstance(result_type, RegisterClassResult):
         next_use = next_uses.get(result)
         if next_use is not None:
             next_use_constraint = next_use.constraint
-            if isinstance(next_use_constraint, FixedRegisterConstraint):
-                return next_use_constraint.register
+            if isinstance(next_use_constraint, FixedRegisterOperand):
+                return next_use_constraint.expected_register
 
-    if isinstance(result_type, FixedRegisterConstraint):
+    if isinstance(result_type, FixedRegisterResult):
         return result_type.register
     return None
 
@@ -174,7 +173,7 @@ def _operation_clobber(operation: MIOperation) -> RegisterUnits:
     results = operation.results
     for result in results:
         constraint = result.type
-        if isinstance(constraint, FixedRegisterConstraint):
+        if isinstance(constraint, FixedRegisterResult):
             register = constraint.register
             clobbered_units |= register.register_units
     return clobbered_units
@@ -223,11 +222,11 @@ def _allocate_operation(
         value = operand.value
         value_register = get_register(value)
 
-        if isinstance(constraint, FixedRegisterConstraint):
-            fixed_register = constraint.register
-            if value_register is fixed_register:
+        if isinstance(constraint, FixedRegisterOperand):
+            expected_register = constraint.expected_register
+            if value_register is expected_register:
                 continue
-            if not _available(state.assigned_units, fixed_register):
+            if not _available(state.assigned_units, expected_register):
                 raise Exception("TODO: displace for fixed reg")
             copy = _copy_value(state, value, insert_before=operation)
             if operand in last_uses:
@@ -235,13 +234,13 @@ def _allocate_operation(
                 # operands?
                 _free_register(state, value, value_register, " (last use)")
             operand.set(copy)
-            _assign_register(state, copy, fixed_register)
+            _assign_register(state, copy, expected_register)
             last_uses.add(operand)
             # TODO: remember that this copy exists, could potentially
             # re-use it for other things and not immediate free on the op.
             continue
 
-        if isinstance(constraint, RegisterClassConstraint):
+        if isinstance(constraint, RegisterClassOperand):
             tied_to = constraint.tied_to
             if tied_to is None:
                 continue
@@ -252,7 +251,7 @@ def _allocate_operation(
             # Decide early on register for tied result.
             tied_result = results[tied_to]
             tied_constraint = tied_result.type
-            assert isinstance(tied_constraint, RegisterClassConstraint)
+            assert isinstance(tied_constraint, RegisterClassResult)
             desired_register = _desired_register(next_uses, tied_result)
             if last_use and value_register is desired_register:
                 # all good
@@ -321,16 +320,16 @@ def _allocate_operation(
             operand.set(moved_value)
             operand_value = moved_value
 
-        if isinstance(constraint, FixedRegisterConstraint):
+        if isinstance(constraint, FixedRegisterOperand):
             assert isinstance(operand_value, Value)
             register = get_register(operand_value)
-            if register is not constraint.register:
+            if register is not constraint.expected_register:
                 raise Exception("Resolve constraint")
             if operand in last_uses:
                 _free_register(state, operand_value, register, " (last use)")
             continue
 
-        if isinstance(constraint, RegisterClassConstraint):
+        if isinstance(constraint, RegisterClassOperand):
             assert isinstance(operand_value, Value)
             register = get_register(operand_value)
             if register not in constraint.register_class:
@@ -343,7 +342,7 @@ def _allocate_operation(
                 # immediate allocate register to tied result
                 tied_result = results[tied_to]
                 tied_constraint = tied_result.type
-                assert isinstance(tied_constraint, RegisterClassConstraint)
+                assert isinstance(tied_constraint, RegisterClassResult)
                 # TODO: deal with subregisters?
                 _assign_register(state, tied_result, register)
             continue
@@ -351,7 +350,7 @@ def _allocate_operation(
     # 2nd pass assign to results.
     for result in results:
         result_type = result.type
-        if isinstance(result_type, FixedRegisterConstraint):
+        if isinstance(result_type, FixedRegisterResult):
             register = result_type.register
             if not _available(state.assigned_units, register):
                 raise Exception(
@@ -359,7 +358,7 @@ def _allocate_operation(
                 )
             _assign_register(state, result, register)
             continue
-        if isinstance(result_type, RegisterClassConstraint):
+        if isinstance(result_type, RegisterClassResult):
             tied_to = result_type.tied_to
             if tied_to is not None:
                 # Should already be assigned.
@@ -387,11 +386,8 @@ def _allocate_operation(
         if result.uses:
             continue
         result_type = result.type
-        if isinstance(
-            result_type, (FixedRegisterConstraint, RegisterClassConstraint)
-        ):
+        if isinstance(result_type, (FixedRegisterResult, RegisterClassResult)):
             assigned_register = result_type.register
-            assert assigned_register is not None
             _free_register(state, result, assigned_register, " (no uses)")
 
 
@@ -416,16 +412,16 @@ def _set_terminator_argument_constraints(
     for index in range(num_arguments):
         argument = arguments[index]
         argument_constraint = argument.type
-        if not isinstance(argument_constraint, RegisterClassConstraint):
+        if not isinstance(argument_constraint, RegisterClassResult):
             continue
         terminator_operand_index = block_operand_index + 1 + index
         register = argument_constraint.register
         assert register is not None
         operand = operands[terminator_operand_index]
         assert isinstance(
-            constraints[terminator_operand_index], RegisterClassConstraint
+            constraints[terminator_operand_index], RegisterClassOperand
         )
-        constraints[terminator_operand_index] = FixedRegisterConstraint(
+        constraints[terminator_operand_index] = FixedRegisterOperand(
             register, None
         )
 
@@ -438,8 +434,8 @@ def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
         # entry block
         for argument in arguments:
             type = argument.type
-            assert not isinstance(type, RegisterClassConstraint)
-            if isinstance(type, FixedRegisterConstraint):
+            assert not isinstance(type, RegisterClassResult)
+            if isinstance(type, FixedRegisterResult):
                 _assign_register(
                     state, argument, type.register, " (block argument)"
                 )

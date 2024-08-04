@@ -6,7 +6,7 @@ from enum import Enum
 from ir.mioperation import MIOperandSpec
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, unsafe_hash=True)
 class AddressProperties:
     # TODO: segment register?
     offset: int = 0
