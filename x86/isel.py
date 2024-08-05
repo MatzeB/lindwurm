@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from sys import stderr
-from typing import Protocol, cast
+from typing import cast
 
 from ir.mifunction import MIFunction
 from ir.mioperation import (
@@ -12,7 +12,6 @@ from ir.mioperation import (
     MIOperandSpec,
     MIOperation,
     MIOperationName,
-    MIOperationProperties,
     OperandConstraintType,
     ReadRegister,
     ReadState,
@@ -65,6 +64,7 @@ from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import CastInst as LLVMCastInst
+from llvm_ir.instructions import GetElementPtr as LLVMGetElementPtr
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
@@ -86,14 +86,13 @@ from llvm_ir.values import Value as LLVMValue
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
-from .encoding import CCODE, AddressProperties, Relocation
+from .encoding import CCODE, AddressOperand, AddressProperties, Relocation
 from .instructions import (
     I_CDQ,
     I_JCC_1,
     I_JMP_1,
     I_RET64,
     ADD32riProperties,
-    ADD32rmProperties,
     CMOV32rrProperties,
     I_ADD32ri,
     I_ADD32rm,
@@ -101,6 +100,7 @@ from .instructions import (
     I_CALL64pcrel32,
     I_CMOV32rr,
     I_IDIV32r,
+    I_LEA64r,
     I_MOV32mr,
     I_MOV32ri,
     I_MOV32rm,
@@ -131,13 +131,8 @@ from .instructions import (
     I_SUB32rm,
     I_SUB32rr,
     JCC_1Properties,
-    MOV32mrProperties,
     MOV32riProperties,
-    MOV32rmProperties,
-    MOV64mrProperties,
-    MOV64rmProperties,
     SUB32riProperties,
-    SUB32rmProperties,
 )
 from .registers import (
     CLS_GR8,
@@ -155,9 +150,9 @@ class AddressMatch:
     offset: int
     llvm_base: LLVMValue | None
     llvm_index: LLVMValue | None
-    scale: int
-    align: int
+    scale: int  # po2 scale
     llvm_load: LLVMInstruction | None = None
+    align: int = 1
 
 
 def _adjust_regop_constraint(type: OperandConstraintType) -> None:
@@ -286,9 +281,15 @@ def add_state_res(
 def _isel_address_op(
     ctx: ISelContext,
     operation: MIOperation,
-    properties: AddressProperties,
+    operand_spec: MIOperandSpec,
     address: AddressMatch,
 ) -> None:
+    assert isinstance(operand_spec, AddressOperand)
+    operation_properties = operation.properties
+    spec_name = operand_spec.name
+    assert spec_name is not None
+    properties = getattr(operation_properties, spec_name)
+    assert isinstance(properties, AddressProperties)
     properties.offset = address.offset
     properties.scale = address.scale
     llvm_base = address.llvm_base
@@ -463,7 +464,7 @@ def _match_index_scale(llvm_value: LLVMValue) -> tuple[LLVMValue, int]:
     return llvm_value, 0
 
 
-def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
+def _match_address(llvm_value: LLVMValue) -> AddressMatch:
     offset = 0
 
     # TODO: turn GEP into add, shl? Ignore ptr2int; int2ptr.
@@ -482,7 +483,45 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
                 llvm_base=None,
                 llvm_index=llvm_value,
                 scale=scale,
-                align=align,
+            )
+
+        if isinstance(llvm_value, LLVMGetElementPtr):
+            gep_operands = llvm_value.operands
+            base = gep_operands[0]
+            if len(gep_operands) != 2:
+                raise Exception("Complex GEPs not supported yet")
+            index0 = gep_operands[1]
+            source_element_type = llvm_value.source_element_type
+            type_size_bytes = source_element_type.size_bytes()
+            assert type_size_bytes is not None
+            if isinstance(index0, LLVMConstantInt):
+                offset += index0.value * type_size_bytes
+                llvm_value = base
+                continue
+
+            index0_type = index0.type
+            if (
+                not isinstance(index0_type, LLVMIntegerType)
+                or index0_type.bits != 64
+            ):
+                raise Exception("non-integer or not sign-extended GEP index")
+
+            if type_size_bytes > 1:
+                is_po2 = (type_size_bytes & (type_size_bytes - 1)) == 0
+                assert is_po2
+                scale = type_size_bytes.bit_length() - 1
+                return AddressMatch(
+                    offset=offset,
+                    llvm_base=base,
+                    llvm_index=index0,
+                    scale=scale,
+                )
+            # TODO: collect more offsets from base=index
+            return AddressMatch(
+                offset=offset,
+                llvm_base=base,
+                llvm_index=index0,
+                scale=0,
             )
 
         if isinstance(llvm_value, LLVMAdd):
@@ -503,7 +542,6 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
                     llvm_base=lhs,
                     llvm_index=scaled,
                     scale=scale,
-                    align=align,
                 )
             scaled, scale = _match_index_scale(lhs)
             if scale > 0:
@@ -513,23 +551,20 @@ def _match_address(llvm_value: LLVMValue, align: int) -> AddressMatch:
                     llvm_base=rhs,
                     llvm_index=scaled,
                     scale=scale,
-                    align=align,
                 )
             # TODO: collect more offsets from `lhs` and `rhs`.
             return AddressMatch(
                 offset=offset,
                 llvm_base=lhs,
                 llvm_index=rhs,
-                scale=1,
-                align=align,
+                scale=0,
             )
 
         return AddressMatch(
             offset=offset,
             llvm_base=llvm_value,
             llvm_index=None,
-            scale=1,
-            align=align,
+            scale=0,
         )
 
 
@@ -539,9 +574,9 @@ def _match_load_address_operand(llvm_value: LLVMValue) -> AddressMatch | None:
     if not isinstance(llvm_value, LLVMLoad):
         return None
     load_ptr = llvm_value.operands[LLVMLoad.OP_ptr]
-    align = llvm_value.align
-    address = _match_address(load_ptr, align)
+    address = _match_address(load_ptr)
     address.llvm_load = llvm_value
+    address.align = llvm_value.align
     return address
 
 
@@ -768,13 +803,12 @@ def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
         llvm_load = address.llvm_load
         assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
-        add32rm_properties = ADD32rmProperties(src2=AddressProperties())
-        operation = new_mi_operation(I_ADD32rm, block, add32rm_properties)
+        operation = new_mi_operation(I_ADD32rm, block)
         _isel_state_op(
             ctx, operation, I_ADD32rm.OP_state, llvm_block, llvm_state_pred
         )
         _isel_reg_op(ctx, operation, I_ADD32rm.OP_src1, lhs)
-        _isel_address_op(ctx, operation, add32rm_properties.src2, address)
+        _isel_address_op(ctx, operation, I_ADD32rm.OP_src2, address)
         result_state = add_state_res(operation, I_ADD32rm.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
         result = add_reg_res(operation, I_ADD32rm.RES_dst)
@@ -803,13 +837,12 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
         llvm_load = address.llvm_load
         assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
-        sub32rm_properties = SUB32rmProperties(src2=AddressProperties())
-        operation = new_mi_operation(I_SUB32rm, block, sub32rm_properties)
+        operation = new_mi_operation(I_SUB32rm, block)
         _isel_state_op(
             ctx, operation, I_SUB32rm.OP_state, llvm_block, llvm_state_pred
         )
         _isel_reg_op(ctx, operation, I_SUB32rm.OP_src1, lhs)
-        _isel_address_op(ctx, operation, sub32rm_properties.src2, address)
+        _isel_address_op(ctx, operation, I_SUB32rm.OP_src2, address)
         result_state = add_state_res(operation, I_SUB32rm.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
         result = add_reg_res(operation, I_SUB32rm.RES_dst)
@@ -873,15 +906,6 @@ def _isel_ashr(ctx: ISelContext, llvm_ashr: LLVMAShr) -> Value:
     return _isel_shift(ctx, llvm_ashr, I_SAR32ri, I_SAR32rCL)
 
 
-class MOVSXProperties(Protocol):
-    src: AddressProperties
-
-
-class MOVSXPropertiesType(Protocol):
-    def __call__(self, src: AddressProperties) -> MOVSXProperties:
-        ...
-
-
 def _isel_ext_impl(
     ctx: ISelContext,
     llvm_cast: LLVMCastInst,
@@ -896,15 +920,11 @@ def _isel_ext_impl(
         llvm_load = address.llvm_load
         assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
-        properties_type = cast(MOVSXPropertiesType, op_m.properties_type)
-        properties = properties_type(src=AddressProperties())
-        operation = new_mi_operation(
-            op_m, block, cast(MIOperationProperties, properties)
-        )
+        operation = new_mi_operation(op_m, block)
         _isel_state_op(
             ctx, operation, op_m.OP_state, llvm_block, llvm_state_pred
         )
-        _isel_address_op(ctx, operation, properties.src, address)
+        _isel_address_op(ctx, operation, op_m.OP_src, address)
         result_state = add_state_res(operation, op_m.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
         result = add_reg_res(operation, op_m.RES_dst)
@@ -983,6 +1003,16 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
     return _isel_ext_impl(ctx, llvm_zext, op_r, op_m)
 
 
+def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
+    address = _match_address(llvm_gep)
+
+    block = isel_parent(ctx, llvm_gep)
+    operation = new_mi_operation(I_LEA64r, block)
+    _isel_address_op(ctx, operation, I_LEA64r.OP_src, address)
+    result = add_reg_res(operation, I_LEA64r.RES_dst)
+    return result
+
+
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
     ir_lhs, ir_rhs = llvm_srem.operands
 
@@ -1019,9 +1049,8 @@ def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
 
 def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[LLVMLoad.OP_ptr]
-    align = llvm_load.align
     llvm_type = llvm_load.type
-    address = _match_address(llvm_ptr, align)
+    address = _match_address(llvm_ptr)
 
     if isinstance(llvm_type, LLVMPointerType):
         bits = 64
@@ -1030,28 +1059,22 @@ def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     else:
         raise Exception("TODO: load non-integer type")
 
-    properties_type: type[MOV64rmProperties | MOV32rmProperties]
     if bits == 64:
-        op_name = I_MOV64rm
-        properties_type = MOV64rmProperties
+        op = I_MOV64rm
     elif bits == 32:
-        op_name = I_MOV32rm
-        properties_type = MOV32rmProperties
+        op = I_MOV32rm
     else:
         raise Exception("TODO: Load other bit sizes")
 
     block = isel_parent(ctx, llvm_load)
     llvm_state_pred = _state_pred(llvm_load)
-    properties = properties_type(src=AddressProperties())
-    operation = new_mi_operation(op_name, block, properties)
+    operation = new_mi_operation(op, block)
     llvm_block = llvm_load.parent
-    _isel_state_op(
-        ctx, operation, op_name.OP_state, llvm_block, llvm_state_pred
-    )
-    _isel_address_op(ctx, operation, properties.src, address)
-    result_state = add_state_res(operation, op_name.RES_state)
+    _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    _isel_address_op(ctx, operation, op.OP_src, address)
+    result_state = add_state_res(operation, op.RES_state)
     isel_map_state(ctx, llvm_load, result_state)
-    result_value = add_reg_res(operation, op_name.RES_dst)
+    result_value = add_reg_res(operation, op.RES_dst)
     isel_map_value(ctx, llvm_load, result_value)
     return (result_state, result_value)
 
@@ -1069,19 +1092,15 @@ def _isel_load_value(ctx: ISelContext, llvm_load: LLVMLoad) -> Value:
 def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
-    align = llvm_store.align
     llvm_type = llvm_store_value.type
-    address = _match_address(llvm_ptr, align)
+    address = _match_address(llvm_ptr)
 
     if isinstance(llvm_type, LLVMIntegerType):
         bits = llvm_type.bits
-        properties_type: type[MOV64mrProperties | MOV32mrProperties]
         if bits == 64:
-            op_name = I_MOV64mr
-            properties_type = MOV64mrProperties
+            op = I_MOV64mr
         elif bits == 32:
-            op_name = I_MOV32mr
-            properties_type = MOV32mrProperties
+            op = I_MOV32mr
         else:
             raise Exception("TODO: Store other bit sizes")
     else:
@@ -1089,15 +1108,12 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
 
     block = isel_parent(ctx, llvm_store)
     llvm_state_pred = _state_pred(llvm_store)
-    properties = properties_type(dst=AddressProperties())
-    operation = new_mi_operation(op_name, block, properties)
+    operation = new_mi_operation(op, block)
     llvm_block = llvm_store.parent
-    _isel_state_op(
-        ctx, operation, op_name.OP_state, llvm_block, llvm_state_pred
-    )
-    _isel_reg_op(ctx, operation, op_name.OP_src, llvm_store_value)
-    _isel_address_op(ctx, operation, properties.dst, address)
-    result_state = add_state_res(operation, op_name.RES_state)
+    _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    _isel_reg_op(ctx, operation, op.OP_src, llvm_store_value)
+    _isel_address_op(ctx, operation, op.OP_dst, address)
+    result_state = add_state_res(operation, op.RES_state)
     return result_state
 
 
@@ -1110,14 +1126,14 @@ def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
     ccode, eflags = _isel_condition(ctx, llvm_cond)
 
     block = isel_parent(ctx, llvm_select)
-    op_name = I_CMOV32rr
-    properties = op_name.properties_type(cond=ccode)
-    operation = new_mi_operation(op_name, block, properties)
-    add_reg_op(operation, op_name.OP_EFLAGS, eflags)
-    _isel_reg_op(ctx, operation, op_name.OP_src1, llvm_false)
-    _isel_reg_op(ctx, operation, op_name.OP_src2, llvm_true)
+    op = I_CMOV32rr
+    properties = op.properties_type(cond=ccode)
+    operation = new_mi_operation(op, block, properties)
+    add_reg_op(operation, op.OP_EFLAGS, eflags)
+    _isel_reg_op(ctx, operation, op.OP_src1, llvm_false)
+    _isel_reg_op(ctx, operation, op.OP_src2, llvm_true)
 
-    result = add_reg_res(operation, op_name.RES_dst)
+    result = add_reg_res(operation, op.RES_dst)
     return result
 
 
@@ -1142,6 +1158,8 @@ def _isel_state(
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
     if isinstance(llvm_value, LLVMConstantInt):
         return _isel_integer_constant(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMGetElementPtr):
+        return _isel_getelementptr(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAdd):
         return _isel_add(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSub):

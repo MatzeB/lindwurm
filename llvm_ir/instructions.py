@@ -187,6 +187,8 @@ class Call(CallBase):
 
 @dataclass(slots=True)
 class GetElementPtr(Instruction):
+    source_element_type: Type
+    # result_element_type: Type
     inbounds: bool
 
     __eq__ = object.__eq__

@@ -12,7 +12,7 @@ class AddressProperties:
     offset: int = 0
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
-    scale: int = 1
+    scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
 
 
 class CCODE(Enum):

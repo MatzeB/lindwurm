@@ -452,7 +452,7 @@ PARAMETER_ATTRS_WITH_INT = {
     id_alignstack,
 }
 
-invalid_type = make_basic_type("invalid type")
+invalid_type = make_basic_type("invalid type", None)
 invalid_symbol = "invalid symbol"
 invalid_value = Value(type=invalid_type)
 
@@ -956,7 +956,7 @@ class Parser:
     def _parse_getelementptr(self) -> GetElementPtr:
         self._eat(id_getelementptr)
         inbounds = self._maybe_eat(id_inbounds) is not None
-        value_type = self._parse_type()
+        source_element_type = self._parse_type()
         self._expect(comma)
         base = self._parse_type_and_value()
         operands = [base]
@@ -966,7 +966,11 @@ class Parser:
             index = self._parse_type_and_value()
             operands.append(index)
         return GetElementPtr(
-            type=value_type, _parent=None, operands=operands, inbounds=inbounds
+            type=self._typ_pointer,
+            _parent=None,
+            operands=operands,
+            source_element_type=source_element_type,
+            inbounds=inbounds,
         )
 
     def _parse_cast(

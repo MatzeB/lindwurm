@@ -311,7 +311,7 @@ def new_mi_operation(
     properties: MIOperationProperties | None = None,
 ) -> MIOperation:
     if properties is None:
-        properties = MIOperationProperties()
+        properties = name.properties_type()
     operation = MIOperation(name=name, block=block, properties=properties)
     operations = block.operations
     if name.has_trait(TERMINATOR):

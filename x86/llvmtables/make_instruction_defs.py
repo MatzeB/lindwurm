@@ -26,6 +26,7 @@ def iname(instance: Instance) -> str:
 class Property:
     name: str
     python_type: str
+    field_spec: str | None
 
 
 UNKNOWN_OPS: set[str] = set()
@@ -69,6 +70,9 @@ OPERAND_TYPES = {
         "AddressOperand", "32", "AddressProperties", variable_operands=True
     ),
     "i64mem": OperandType(
+        "AddressOperand", "64", "AddressProperties", variable_operands=True
+    ),
+    "lea64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
     "anymem": OperandType(
@@ -212,7 +216,13 @@ def process_operands(
             opinit += ")"
             property_type = operand_type.property_type
             if property_type:
-                properties.append(Property(name, property_type))
+                field_spec = None
+                if property_type == "AddressProperties":
+                    field_spec = (
+                        "field(init=False, default_factory=AddressProperties)"
+                    )
+                property = Property(name, property_type, field_spec)
+                properties.append(property)
             if operand_type.variable_operands:
                 variable_operands.append((op_name, opinit))
             else:
@@ -341,7 +351,7 @@ def _main() -> None:
 # flake8: noqa: E501
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ir.mioperation import (
     AntiDependencyState,
@@ -393,7 +403,11 @@ class {data_type}(MIOperationProperties):
 """
             )
             for property in properties:
-                out.write(f"    {property.name}: {property.python_type}\n")
+                out.write(f"    {property.name}: {property.python_type}")
+                field_spec = property.field_spec
+                if field_spec is not None:
+                    out.write(f" = {field_spec}")
+                out.write("\n")
             out.write("\n")
         else:
             data_type = "None"

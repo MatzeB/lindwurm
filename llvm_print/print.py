@@ -333,7 +333,7 @@ def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
     out.write("getelementptr ")
     if instruction.inbounds:
         out.write("inbounds ")
-    print_type(out, instruction.type)
+    print_type(out, instruction.source_element_type)
     operands = instruction.operands
     for operand in operands:
         out.write(", ")

@@ -155,9 +155,9 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
     index = address_properties.index
     if index >= 0:
         result += f",{_operand_register(operation, index)}"
-        scale = address_properties.index
-        if scale > 1:
-            result += f",{scale}"
+        scale = address_properties.scale
+        if scale > 0:
+            result += f",{1 << scale}"
     result += ")"
     return result
 
