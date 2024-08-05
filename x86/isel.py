@@ -26,6 +26,7 @@ from ir.mioperation import (
 )
 from ir.mistate import type_state
 from ir.mlir import (
+    Block,
     BlockArgument,
     Operation,
     OpOperand,
@@ -66,10 +67,12 @@ from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import CastInst as LLVMCastInst
 from llvm_ir.instructions import GetElementPtr as LLVMGetElementPtr
 from llvm_ir.instructions import ICmp as LLVMICmp
+from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
+from llvm_ir.instructions import PtrToInt as LLVMPtrToInt
 from llvm_ir.instructions import Return as LLVMReturn
 from llvm_ir.instructions import Select as LLVMSelect
 from llvm_ir.instructions import SExt as LLVMSExt
@@ -86,7 +89,13 @@ from llvm_ir.values import Value as LLVMValue
 from target.registers import RegisterClass
 
 from .cconv import decide_calling_conv
-from .encoding import CCODE, AddressOperand, AddressProperties, Relocation
+from .encoding import (
+    CCODE,
+    AddressOperand,
+    AddressProperties,
+    ConstantAddress,
+    RelocationType,
+)
 from .instructions import (
     I_CDQ,
     I_JCC_1,
@@ -147,7 +156,7 @@ from .registers import (
 
 @dataclass(slots=True)
 class AddressMatch:
-    offset: int
+    address: ConstantAddress | None
     llvm_base: LLVMValue | None
     llvm_index: LLVMValue | None
     scale: int  # po2 scale
@@ -290,7 +299,7 @@ def _isel_address_op(
     assert spec_name is not None
     properties = getattr(operation_properties, spec_name)
     assert isinstance(properties, AddressProperties)
-    properties.offset = address.offset
+    properties.address = address.address
     properties.scale = address.scale
     llvm_base = address.llvm_base
     if llvm_base is not None:
@@ -464,39 +473,77 @@ def _match_index_scale(llvm_value: LLVMValue) -> tuple[LLVMValue, int]:
     return llvm_value, 0
 
 
-def _match_address(llvm_value: LLVMValue) -> AddressMatch:
-    offset = 0
+def fits_32bit(value: int) -> bool:
+    assert value >= 0  # TODO: negative values
+    return (value & 0xFFFFFFFF) == value
 
+
+def _match_address(llvm_value: LLVMValue) -> AddressMatch:
     # TODO: turn GEP into add, shl? Ignore ptr2int; int2ptr.
     # TODO: accept conversion when we can guarantee apropriate sign/zero
     #       extensions.
 
+    # Assumptions:
+    #   * `sub x, C` was normalized to `add x, -C`
+    #   * `add C, x` was normalized to `add x, C`
+
+    relocation: RelocationType = RelocationType.ABSOLUTE
+    symbol: str | None = None
+    offset: int = 0
+    base: LLVMValue | None = llvm_value
+    index: LLVMValue | None = None
+    scale: int = 0
+
     while True:
-        # Assumptions:
-        #   * `sub x, C` was normalized to `add x, -C`
-        #   * `add C, x` was normalized to `add x, C`
+        if isinstance(base, (LLVMIntToPtr, LLVMPtrToInt)):
+            base = base.operands[LLVMCastInst.OP_value]
+            continue
 
-        scaled, scale = _match_index_scale(llvm_value)
-        if scale > 0:
-            return AddressMatch(
-                offset=offset,
-                llvm_base=None,
-                llvm_index=llvm_value,
-                scale=scale,
-            )
+        if index is None and base is not None:
+            scaled, new_scale = _match_index_scale(base)
+            if new_scale > 0:
+                base = None
+                index = scaled
+                scale = new_scale
+                continue
 
-        if isinstance(llvm_value, LLVMGetElementPtr):
-            gep_operands = llvm_value.operands
-            base = gep_operands[0]
+        if index is not None and scale == 0:
+            scaled, new_scale = _match_index_scale(index)
+            if new_scale > 0:
+                index = scaled
+                scale = new_scale
+                continue
+
+        if isinstance(base, LLVMGlobalValue):
+            relocation = RelocationType.RIPREL
+            symbol = base.name
+            base = None
+            break
+
+        if isinstance(base, LLVMConstantInt):
+            new_offset = offset + base.value
+            if not fits_32bit(new_offset):
+                break
+            offset = new_offset
+            base = None
+            break
+
+        if isinstance(base, LLVMGetElementPtr):
+            gep_operands = base.operands
+            new_base = gep_operands[0]
             if len(gep_operands) != 2:
                 raise Exception("Complex GEPs not supported yet")
             index0 = gep_operands[1]
-            source_element_type = llvm_value.source_element_type
+            source_element_type = base.source_element_type
             type_size_bytes = source_element_type.size_bytes()
             assert type_size_bytes is not None
             if isinstance(index0, LLVMConstantInt):
-                offset += index0.value * type_size_bytes
-                llvm_value = base
+                to_add = index0.value * type_size_bytes
+                new_offset = offset + to_add
+                if not fits_32bit(new_offset):
+                    break
+                base = new_base
+                offset = new_offset
                 continue
 
             index0_type = index0.type
@@ -509,63 +556,59 @@ def _match_address(llvm_value: LLVMValue) -> AddressMatch:
             if type_size_bytes > 1:
                 is_po2 = (type_size_bytes & (type_size_bytes - 1)) == 0
                 assert is_po2
-                scale = type_size_bytes.bit_length() - 1
-                return AddressMatch(
-                    offset=offset,
-                    llvm_base=base,
-                    llvm_index=index0,
-                    scale=scale,
-                )
-            # TODO: collect more offsets from base=index
-            return AddressMatch(
-                offset=offset,
-                llvm_base=base,
-                llvm_index=index0,
-                scale=0,
-            )
+                new_scale = type_size_bytes.bit_length() - 1
+            else:
+                new_scale = 0
 
-        if isinstance(llvm_value, LLVMAdd):
+            # TODO: for scale==0 should try new_base or index0 as base...
+            base = new_base
+            index = index0
+            scale = new_scale
+            continue
+
+        if isinstance(base, LLVMAdd):
             # TODO: abort on multiple users? unless they are all part of an
             # address mode?
 
-            lhs, rhs = llvm_value.operands
-            if (imm := _match_immediate(rhs, 32)) is not None:
-                offset += imm
-                llvm_value = lhs
+            lhs, rhs = base.operands
+            if isinstance(rhs, LLVMConstantInt):
+                new_offset = offset + rhs.value
+                if not fits_32bit(new_offset):
+                    break
+                base = lhs
+                offset = new_offset
                 continue
 
-            scaled, scale = _match_index_scale(rhs)
-            if scale > 0:
-                # TODO collect more offsets from `lhs`.
-                return AddressMatch(
-                    offset=offset,
-                    llvm_base=lhs,
-                    llvm_index=scaled,
-                    scale=scale,
-                )
-            scaled, scale = _match_index_scale(lhs)
-            if scale > 0:
-                # TODO: collect more offset from `rhs`.
-                return AddressMatch(
-                    offset=offset,
-                    llvm_base=rhs,
-                    llvm_index=scaled,
-                    scale=scale,
-                )
-            # TODO: collect more offsets from `lhs` and `rhs`.
-            return AddressMatch(
-                offset=offset,
-                llvm_base=lhs,
-                llvm_index=rhs,
-                scale=0,
-            )
+            if index is None:
+                # TODO: for scale==0 decide whether if lhs or rhs becomes
+                # base...
+                base = lhs
+                index = rhs
+                continue
 
-        return AddressMatch(
-            offset=offset,
-            llvm_base=llvm_value,
-            llvm_index=None,
-            scale=0,
+        if isinstance(index, LLVMAdd):
+            lhs, rhs = index.operands
+            if isinstance(rhs, LLVMConstantInt):
+                new_offset = offset + rhs.value * (1 << scale)
+                if not fits_32bit(new_offset):
+                    break
+                index = lhs
+                offset = new_offset
+                continue
+
+        break
+
+    address: ConstantAddress | None = None
+    if offset != 0 or symbol is not None:
+        address = ConstantAddress(
+            offset=offset, symbol=symbol, relocation=relocation
         )
+    return AddressMatch(
+        address=address,
+        llvm_base=base,
+        llvm_index=index,
+        scale=scale,
+    )
 
 
 def _match_load_address_operand(llvm_value: LLVMValue) -> AddressMatch | None:
@@ -636,7 +679,6 @@ def _isel_call(
         raise Exception("TODO: Call with non-constant target")
 
     target_name = llvm_target.name
-    relocation = Relocation(target_name)
     if target_name.startswith("llvm."):
         return _isel_builtin(ctx, llvm_call)
 
@@ -646,7 +688,10 @@ def _isel_call(
     llvm_state_pred = _state_pred(llvm_call)
 
     op = I_CALL64pcrel32
-    properties = op.properties_type(dst=relocation)
+    address = ConstantAddress(
+        offset=0, relocation=RelocationType.RIPREL, symbol=target_name
+    )
+    properties = op.properties_type(dst=address)
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
@@ -1003,14 +1048,39 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
     return _isel_ext_impl(ctx, llvm_zext, op_r, op_m)
 
 
-def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
-    address = _match_address(llvm_gep)
+def _isel_address(
+    ctx: ISelContext, block: Block, llvm_value: LLVMValue
+) -> Value:
+    address = _match_address(llvm_value)
 
-    block = isel_parent(ctx, llvm_gep)
     operation = new_mi_operation(I_LEA64r, block)
     _isel_address_op(ctx, operation, I_LEA64r.OP_src, address)
     result = add_reg_res(operation, I_LEA64r.RES_dst)
     return result
+
+
+def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
+    block = isel_parent(ctx, llvm_gep)
+    return _isel_address(ctx, block, llvm_gep)
+
+
+def _isel_global_value(
+    ctx: ISelContext, llvm_global_value: LLVMGlobalValue
+) -> Value:
+    block = ctx.entry
+    return _isel_address(ctx, block, llvm_global_value)
+
+
+def _isel_inttoptr(
+    ctx: ISelContext, llvm_inttoptr: LLVMIntToPtr
+) -> Value | None:
+    return _isel_value(ctx, llvm_inttoptr)
+
+
+def _isel_ptrtoint(
+    ctx: ISelContext, llvm_ptrtoint: LLVMPtrToInt
+) -> Value | None:
+    return _isel_value(ctx, llvm_ptrtoint)
 
 
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
@@ -1160,6 +1230,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_integer_constant(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGetElementPtr):
         return _isel_getelementptr(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMGlobalValue):
+        return _isel_global_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAdd):
         return _isel_add(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSub):
@@ -1184,6 +1256,10 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_sext(ctx, llvm_value)
     if isinstance(llvm_value, LLVMZExt):
         return _isel_zext(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMIntToPtr):
+        return _isel_inttoptr(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMPtrToInt):
+        return _isel_ptrtoint(ctx, llvm_value)
 
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None

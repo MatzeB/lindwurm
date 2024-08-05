@@ -271,6 +271,7 @@ from .identifiers import (
     id_x,
     id_xor,
     id_zeroext,
+    id_zeroinitializer,
     id_zext,
 )
 from .scanner import Scanner
@@ -610,11 +611,11 @@ class Parser:
             return True
         return False
 
-    def _maybe_parse_linkage(self) -> Linkage:
+    def _maybe_parse_linkage(self) -> Linkage | None:
         if linkage := LINKAGE_KINDS.get(self._t):
             self._next()
             return linkage
-        return Linkage.EXTERNAL
+        return None
 
     def _maybe_parse_thread_local(self) -> ThreadLocalMode | None:
         if not self._maybe_eat(id_thread_local):
@@ -798,6 +799,8 @@ class Parser:
     def _parse_function_header(self, define: bool) -> Function:
         # TODO incomplete
         linkage = self._maybe_parse_linkage()
+        if linkage is None:
+            linkage = Linkage.EXTERNAL
         _cconv = self._maybe_parse_calling_conv()
         self._maybe_parse_return_attrs()
         return_type = self._parse_type()
@@ -1275,28 +1278,30 @@ class Parser:
     def _parse_global_value(self, expected_type: Type) -> Value:
         # TODO: very incomplete and misses the ValID + convert step.
         t = self._t
-        if isinstance(t, Symbol):
-            name = t.value
-            self._next()
+        if (symbol := self._maybe_eat_cls(Symbol)) is not None:
+            name = symbol.value
             return self._lookup_global(name)
-        if isinstance(t, IntegerLiteral):
-            integer_value = t.value
-            self._next()
+        if (literal := self._maybe_eat_cls(IntegerLiteral)) is not None:
+            integer_value = literal.value
             return ConstantInt(expected_type, integer_value)
-        if t == id_c:
-            self._next()
+        if self._maybe_eat(id_c):
             mt = self._expect_cls(StringLiteral)
             if mt is None:
                 self._error(f"Expected string literal, got {t}")
                 return invalid_value
             data = mt.value
             return ConstantDataArray(expected_type, data)
+        if self._maybe_eat(id_zeroinitializer):
+            # TODO
+            return ConstantDataArray(expected_type, b"")
+
         self._error(f"Expected constant value, got {t}")
         return invalid_value
 
     def _parse_global(
         self,
         name: str,
+        explicit_linkage: bool,
         linkage: Linkage,
         thread_local_mode: ThreadLocalMode | None,
     ) -> None:
@@ -1311,7 +1316,7 @@ class Parser:
             constant = False
         global_type = self._parse_type()
         initializer: Value | None = None
-        if linkage != Linkage.EXTERNAL:
+        if not explicit_linkage or linkage != Linkage.EXTERNAL:
             initializer = self._parse_global_value(global_type)
 
         global_var = GlobalVariable(
@@ -1338,6 +1343,11 @@ class Parser:
         self._next()
         self._expect(equal)
         linkage = self._maybe_parse_linkage()
+        if linkage is None:
+            explicit_linkage = False
+            linkage = Linkage.EXTERNAL
+        else:
+            explicit_linkage = True
         thread_local_mode = self._maybe_parse_thread_local()
         self._maybe_parse_unnamed_addr()
 
@@ -1345,7 +1355,7 @@ class Parser:
             self._next()
             self._error("TODO: alias/ifunc")
             return
-        self._parse_global(name, linkage, thread_local_mode)
+        self._parse_global(name, explicit_linkage, linkage, thread_local_mode)
 
     def parse(self) -> Module | None:
         module = self._module
@@ -1369,7 +1379,7 @@ class Parser:
             elif t is eos:
                 break
             else:
-                self._error(f"Unexpected token {t}")
+                self._error(f"Expected global, got token {t}")
                 break
 
         unresolved_globals = self._unresolved_globals

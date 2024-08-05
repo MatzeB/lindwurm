@@ -6,10 +6,22 @@ from enum import Enum
 from ir.mioperation import MIOperandSpec
 
 
+class RelocationType(Enum):
+    ABSOLUTE = 0
+    RIPREL = 1
+    GOTPCREL = 2
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class ConstantAddress:
+    offset: int
+    relocation: RelocationType = RelocationType.ABSOLUTE
+    symbol: str | None = None
+
+
 @dataclass(slots=True, unsafe_hash=True)
 class AddressProperties:
-    # TODO: segment register?
-    offset: int = 0
+    address: ConstantAddress | None = None
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
@@ -36,11 +48,6 @@ class CCODE(Enum):
     NOT_PARITY = NEGATED | PARITY
     GREATER_EQUAL = NEGATED | LESS
     GREATER = NEGATED | LESS_EQUAL
-
-
-@dataclass(slots=True, frozen=True)
-class Relocation:
-    symbol: str
 
 
 CCODE_ASMNAME: dict[CCODE, str] = {

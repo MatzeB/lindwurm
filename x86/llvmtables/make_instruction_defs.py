@@ -47,7 +47,9 @@ OPERAND_TYPES = {
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
     "i64imm": OperandType("ImmediateOperand", "64", "int"),
     "u8imm": OperandType("ImmediateOperand", "8", "int"),
-    "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "Relocation"),
+    "i64i32imm_brtarget": OperandType(
+        "CallTargetOperand", None, "ConstantAddress"
+    ),
     "brtarget": OperandType(
         "BranchTargetOperand", "-1", None, variable_operands=True
     ),
@@ -372,7 +374,7 @@ from .encoding import (
     CCODE,
     CCodeOperand,
     ImmediateOperand,
-    Relocation,
+    ConstantAddress,
 )
 from . import registers
 

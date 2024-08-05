@@ -28,8 +28,9 @@ from .encoding import (
     BranchTargetOperand,
     CallTargetOperand,
     CCodeOperand,
+    ConstantAddress,
     ImmediateOperand,
-    Relocation,
+    RelocationType,
 )
 
 
@@ -123,8 +124,12 @@ def _call_target_op(operation: MIOperation, spec: CallTargetOperand) -> str:
     operand_name = spec.name
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
-    assert isinstance(value, Relocation)
-    return f"{value.symbol}"
+    assert isinstance(value, ConstantAddress)
+    result = f"{value.symbol}"
+    offset = value.offset
+    if offset != 0:
+        result += f"{offset:+d}"
+    return result
 
 
 def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
@@ -142,17 +147,39 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
     assert isinstance(operand_name, str)
     address_properties = getattr(operation.properties, operand_name)
     assert isinstance(address_properties, AddressProperties)
+    address = address_properties.address
 
-    offset = address_properties.offset
-    if offset != 0:
-        result = f"{offset:d}("
-    else:
-        result = "("
+    result = ""
+    rip_base = False
+    if address is not None:
+        symbol = address.symbol
+        if symbol is not None:
+            relocation = address.relocation
+            result = symbol
+            if relocation is RelocationType.ABSOLUTE:
+                pass
+            elif relocation is RelocationType.RIPREL:
+                rip_base = True
+            elif relocation is RelocationType.GOTPCREL:
+                rip_base = True
+                result += "@GOTPCREL"
+            else:
+                raise Exception(f"Unsupported/invalid relocation {relocation}")
+        offset = address.offset
+        if offset != 0:
+            result += f"{offset:+d}" if result else f"{offset:d}"
 
     base = address_properties.base
-    if base >= 0:
-        result += _operand_register(operation, base)
     index = address_properties.index
+    if not rip_base and base < 0 and index < 0:
+        return result
+
+    result += "("
+    if rip_base:
+        assert base == -1
+        result += "%rip"
+    elif base >= 0:
+        result += _operand_register(operation, base)
     if index >= 0:
         result += f",{_operand_register(operation, index)}"
         scale = address_properties.scale
