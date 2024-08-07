@@ -50,6 +50,7 @@ OPERAND_TYPES = {
     "i64i32imm_brtarget": OperandType(
         "CallTargetOperand", None, "ConstantAddress"
     ),
+    "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
     "brtarget": OperandType(
         "BranchTargetOperand", "-1", None, variable_operands=True
     ),
@@ -111,7 +112,16 @@ def adjust(data: dict[str, Instance]) -> None:
         instance = data[i]
         instance["mayLoad"] = 1
 
-    for i in ("MOV64mr", "MOV32mr", "MOV16mr", "MOV8mr"):
+    for i in (
+        "MOV64mr",
+        "MOV32mr",
+        "MOV16mr",
+        "MOV8mr",
+        "MOV64mi32",
+        "MOV32mi",
+        "MOV16mi",
+        "MOV8mi",
+    ):
         instance = data[i]
         instance["mayStore"] = 1
 

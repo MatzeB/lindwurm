@@ -112,10 +112,16 @@ from .instructions import (
     I_CMOV32rr,
     I_IDIV32r,
     I_LEA64r,
+    I_MOV8mi,
+    I_MOV8mr,
+    I_MOV16mi,
+    I_MOV16mr,
+    I_MOV32mi,
     I_MOV32mr,
     I_MOV32ri,
     I_MOV32rm,
     I_MOV32rr,
+    I_MOV64mi32,
     I_MOV64mr,
     I_MOV64rm,
     I_MOVSX32rm8,
@@ -1170,20 +1176,46 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     llvm_type = llvm_store_value.type
     address = _match_address(llvm_ptr)
 
-    if isinstance(llvm_type, LLVMIntegerType):
-        bits = llvm_type.bits
+    if not isinstance(llvm_type, LLVMIntegerType):
+        raise Exception("TODO: Store non-integer type")
+
+    bits = llvm_type.bits
+    if (mi := _match_immediate(llvm_store_value, 32)) is not None:
         if bits == 64:
-            op = I_MOV64mr
+            op = I_MOV64mi32
         elif bits == 32:
-            op = I_MOV32mr
+            op = I_MOV32mi
+        elif bits == 16:
+            op = I_MOV16mi
+        elif bits == 8:
+            op = I_MOV8mi
         else:
             raise Exception("TODO: Store other bit sizes")
+        properties = op.properties_type(src=mi)
+        block = isel_parent(ctx, llvm_store)
+        llvm_state_pred = _state_pred(llvm_store)
+        operation = new_mi_operation(op, block, properties)
+        llvm_block = llvm_store.parent
+        _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+        _isel_address_op(ctx, operation, op.OP_dst, address)
+        result_state = add_state_res(operation, op.RES_state)
+        return result_state
+
+    if bits == 64:
+        op = I_MOV64mr
+    elif bits == 32:
+        op = I_MOV32mr
+    elif bits == 16:
+        op = I_MOV16mr
+    elif bits == 8:
+        op = I_MOV8mr
     else:
-        raise Exception("TODO: Store non-integer type")
+        raise Exception("TODO: Store other bit sizes")
+    properties = op.properties_type()
 
     block = isel_parent(ctx, llvm_store)
     llvm_state_pred = _state_pred(llvm_store)
-    operation = new_mi_operation(op, block)
+    operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_store.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
     _isel_reg_op(ctx, operation, op.OP_src, llvm_store_value)
