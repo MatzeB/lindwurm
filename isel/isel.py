@@ -58,6 +58,11 @@ def make_result_constraint(
 
 
 @dataclass(slots=True, frozen=True)
+class Forward:
+    llvm_value: LLVMValue
+
+
+@dataclass(slots=True, frozen=True)
 class StateValue:
     """Represent state for a given IR value / at a given position
     in the LLVM block."""
@@ -103,7 +108,7 @@ class ISelContext:
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
     value_map: dict[LLVMValue, Value | Block]
-    state_map: dict[LLVMInstruction, Value]
+    state_map: dict[LLVMInstruction, Value | Forward]
     names: set[str]
 
     entry: Block
@@ -193,7 +198,7 @@ def isel_map_value(
 
 
 def isel_map_state(
-    ctx: ISelContext, llvm_instruction: LLVMInstruction, value: Value
+    ctx: ISelContext, llvm_instruction: LLVMInstruction, value: Value | Forward
 ) -> None:
     ctx.state_map[llvm_instruction] = value
 

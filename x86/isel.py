@@ -34,6 +34,7 @@ from ir.mlir import (
     Value,
 )
 from isel.isel import (
+    Forward,
     ISelContext,
     WorklistSSAValue,
     WorklistStateValue,
@@ -80,6 +81,7 @@ from llvm_ir.instructions import Shl as LLVMShl
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
+from llvm_ir.instructions import Trunc as LLVMTrunc
 from llvm_ir.instructions import ZExt as LLVMZExt
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -625,7 +627,7 @@ def _match_load_address_operand(llvm_value: LLVMValue) -> AddressMatch | None:
 
 def _isel_builtin(
     ctx: ISelContext, llvm_call: LLVMCall
-) -> tuple[Value, Value | None]:
+) -> tuple[Value | Forward, Value | None]:
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
     target_name = llvm_target.name
@@ -655,9 +657,9 @@ def _isel_builtin(
         isel_map_value(ctx, llvm_call, cmov_result_value)
 
         llvm_state_pred = _state_pred(llvm_call)
+        state: Forward | Value
         if llvm_state_pred is not None:
-            state = _isel_state(ctx, llvm_state_pred)
-            assert state is not None
+            state = Forward(llvm_state_pred)
         else:
             llvm_block = llvm_call.parent
             state = _add_block_arguments(ctx, llvm_block)
@@ -671,7 +673,7 @@ def _isel_builtin(
 
 def _isel_call(
     ctx: ISelContext, llvm_call: LLVMCall
-) -> tuple[Value, Value | None]:
+) -> tuple[Value | Forward, Value | None]:
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
 
@@ -715,7 +717,7 @@ def _isel_call(
     return result_state, result_value
 
 
-def _isel_call_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value:
+def _isel_call_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value | Forward:
     result_state, _result_value = _isel_call(ctx, llvm_call)
     return result_state
 
@@ -1071,16 +1073,19 @@ def _isel_global_value(
     return _isel_address(ctx, block, llvm_global_value)
 
 
-def _isel_inttoptr(
-    ctx: ISelContext, llvm_inttoptr: LLVMIntToPtr
-) -> Value | None:
-    return _isel_value(ctx, llvm_inttoptr)
+def _isel_inttoptr(_ctx: ISelContext, llvm_inttoptr: LLVMIntToPtr) -> Forward:
+    llvm_op = llvm_inttoptr.operands[LLVMTrunc.OP_value]
+    return Forward(llvm_op)
 
 
-def _isel_ptrtoint(
-    ctx: ISelContext, llvm_ptrtoint: LLVMPtrToInt
-) -> Value | None:
-    return _isel_value(ctx, llvm_ptrtoint)
+def _isel_ptrtoint(_ctx: ISelContext, llvm_ptrtoint: LLVMPtrToInt) -> Forward:
+    llvm_op = llvm_ptrtoint.operands[LLVMTrunc.OP_value]
+    return Forward(llvm_op)
+
+
+def _isel_trunc(_ctx: ISelContext, llvm_trunc: LLVMTrunc) -> Forward:
+    llvm_op = llvm_trunc.operands[LLVMTrunc.OP_value]
+    return Forward(llvm_op)
 
 
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
@@ -1209,7 +1214,7 @@ def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
 
 def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
-) -> Value | None:
+) -> Value | Forward | None:
     if isinstance(llvm_instruction, LLVMCall):
         return _isel_call_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMBr):
@@ -1225,7 +1230,9 @@ def _isel_state(
     return None
 
 
-def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
+def _isel_value(
+    ctx: ISelContext, llvm_value: LLVMValue
+) -> Value | Forward | None:
     if isinstance(llvm_value, LLVMConstantInt):
         return _isel_integer_constant(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGetElementPtr):
@@ -1260,6 +1267,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
         return _isel_inttoptr(ctx, llvm_value)
     if isinstance(llvm_value, LLVMPtrToInt):
         return _isel_ptrtoint(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMTrunc):
+        return _isel_trunc(ctx, llvm_value)
 
     stderr.write(f"No ISEL pattern for value {type(llvm_value).__name__}\n")
     return None
@@ -1293,26 +1302,37 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
 
         if isinstance(item, WorklistSSAValue):
             llvm_value = item.llvm_value
-            value = value_map.get(llvm_value)
-            if value is None:
-                value = _isel_value(ctx, llvm_value)
+            while True:
+                value: Value | Block | Forward | None = value_map.get(
+                    llvm_value
+                )
                 if value is None:
+                    value = _isel_value(ctx, llvm_value)
+                if isinstance(value, Forward):
+                    llvm_value = value.llvm_value
                     continue
-            assert isinstance(value, Value)
-            operand = item.operand
-            isel_set(ctx, operand, llvm_value, value)
+                if value is not None:
+                    isel_map_value(ctx, llvm_value, value)
+                    assert isinstance(value, Value)
+                    operand = item.operand
+                    isel_set(ctx, operand, llvm_value, value)
+                break
             continue
 
         assert isinstance(item, WorklistStateValue)
         llvm_instruction = item.llvm_instruction
-        state_value = state_map.get(llvm_instruction)
-        if state_value is None:
-            state_value = _isel_state(ctx, llvm_instruction)
+        while True:
+            state_value = state_map.get(llvm_instruction)
             if state_value is None:
+                state_value = _isel_state(ctx, llvm_instruction)
+            if isinstance(state_value, Forward):
+                llvm_instruction = cast(LLVMInstruction, state_value.llvm_value)
                 continue
-            isel_map_state(ctx, llvm_instruction, state_value)
-        state_operand = item.operand
-        if state_operand is not None:
-            state_operand.set(state_value)
+            if state_value is not None:
+                isel_map_state(ctx, llvm_instruction, state_value)
+                state_operand = item.operand
+                if state_operand is not None:
+                    state_operand.set(state_value)
+            break
 
     return ctx.function
