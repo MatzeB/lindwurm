@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Callable, Iterable, Iterator, TypeVar
 
 NodeT = TypeVar("NodeT")
-T = TypeVar("T")
 
 
 def postorder(
