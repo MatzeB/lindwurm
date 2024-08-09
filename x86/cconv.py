@@ -5,9 +5,10 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import typ_void as llvm_typ_void
-from target.registers import Register
+from target.registers import Register, RegisterUnits
 
 from .registers import (
+    CLS_GR64,
     R_R8,
     R_R9,
     R_R12,
@@ -25,18 +26,23 @@ from .registers import (
 )
 
 GR_CALLEE_SAVED = (R_RBX, R_RBP, R_RSP, R_R12, R_R13, R_R14, R_R15)
+GR_CALLEE_SAVED_UNITS: RegisterUnits = 0
+for register in GR_CALLEE_SAVED:
+    GR_CALLEE_SAVED_UNITS |= register.register_units
 
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 GR_RETURN_REGS = (R_RAX, R_RDX)
 
 
 def decide_calling_conv(
-    llvm_function_type: LLVMFunctionType, add_callee_saves: bool = True
+    llvm_function_type: LLVMFunctionType, for_call: bool
 ) -> CallingConvention:
-    callee_saved_registers: tuple[Register, ...] = ()  # TODO: Enable
     callee_saves: list[Register] = []
-    if add_callee_saves:
-        callee_saves.extend(callee_saved_registers)
+    if for_call:
+        clobbers = CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS
+    else:
+        callee_saves.extend(GR_CALLEE_SAVED)
+        clobbers = 0
 
     num_gr_parameter_regs = len(GR_PARAMETER_REGS)
     gr_parameter_index = 0
@@ -57,7 +63,7 @@ def decide_calling_conv(
             gr_parameter_index += 1
             arguments.append(register)
         else:
-            raise Exception("TODO")
+            raise Exception(f"TODO: arg type {llvm_parameter_type}")
 
     llvm_return_type = llvm_function_type.return_type
     return_values: list[Register] = []
@@ -77,4 +83,5 @@ def decide_calling_conv(
         arguments=arguments,
         return_values=return_values,
         callee_saves=callee_saves,
+        clobbers=clobbers,
     )

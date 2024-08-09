@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Iterable
 
 
 @dataclass(slots=True, frozen=True)
 class Type:
+    contained_types: list[Type] = field(init=False, default_factory=list)
+
     def size_bytes(self) -> int | None:
         return None
 
@@ -28,8 +31,16 @@ class PointerType(Type):
 
 @dataclass(slots=True, frozen=True)
 class ArrayType(Type):
-    element_type: Type
     num_elements: int
+
+    def __init__(self, element_type: Type, num_elements: int) -> None:
+        Type.__init__(self)
+        self.contained_types.append(element_type)
+        object.__setattr__(self, "num_elements", num_elements)
+
+    @property
+    def element_type(self) -> Type:
+        return self.contained_types[0]
 
     def size_bytes(self) -> int:
         element_bytes = self.element_type.size_bytes()
@@ -39,9 +50,27 @@ class ArrayType(Type):
 
 @dataclass(slots=True, frozen=True)
 class FunctionType(Type):
-    return_type: Type
-    parameter_types: tuple[Type, ...]
     variable_arguments: bool
+
+    def __init__(
+        self,
+        return_type: Type,
+        parameter_types: tuple[Type, ...],
+        variable_arguments: bool,
+    ) -> None:
+        Type.__init__(self)
+        contained_types = self.contained_types
+        contained_types.append(return_type)
+        contained_types.extend(parameter_types)
+        object.__setattr__(self, "variable_arguments", variable_arguments)
+
+    @property
+    def return_type(self) -> Type:
+        return self.contained_types[0]
+
+    @property
+    def parameter_types(self) -> Iterable[Type]:
+        return self.contained_types[1:]
 
     def size_bytes(self) -> int | None:
         return None

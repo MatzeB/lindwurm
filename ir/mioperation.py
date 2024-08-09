@@ -60,7 +60,8 @@ ResultConstraintType: TypeAlias = (
     FixedRegisterResult | RegisterClassResult | StateType
 )
 
-MI_OPERATION = Trait("mi_operation")
+MI_OPERATION = Trait("MI_OPERATION")
+MI_CLOBBERS = Trait("MI_CLOBBERS")
 
 
 @dataclass(slots=True, frozen=True)

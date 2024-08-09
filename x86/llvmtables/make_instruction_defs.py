@@ -40,6 +40,10 @@ class OperandType:
     variable_operands: bool = False
 
 
+FIELD_SPECS = {
+    "AddressProperties": "field(init=False, default_factory=AddressProperties)",
+}
+
 OPERAND_TYPES = {
     "ccode": OperandType("CCodeOperand", None, "CCODE"),
     "i8imm": OperandType("ImmediateOperand", "8", "int"),
@@ -129,6 +133,7 @@ def adjust(data: dict[str, Instance]) -> None:
         instance = data[i]
         instance["mayLoad"] = 1
         instance["mayStore"] = 1
+        instance["clobbers"] = 1
         # for now...
         instance["Uses"] = []
 
@@ -228,11 +233,7 @@ def process_operands(
             opinit += ")"
             property_type = operand_type.property_type
             if property_type:
-                field_spec = None
-                if property_type == "AddressProperties":
-                    field_spec = (
-                        "field(init=False, default_factory=AddressProperties)"
-                    )
+                field_spec = FIELD_SPECS.get(property_type)
                 property = Property(name, property_type, field_spec)
                 properties.append(property)
             if operand_type.variable_operands:
@@ -310,6 +311,12 @@ def process_operands(
             unsupported.append(f"unknown operand for def '{arg_def}'")
         operands_results.append((f"RES_{name}", opinit))
 
+    if instance.get("clobbers"):
+        property = Property(
+            name="clobbers", python_type="RegisterUnits", field_spec=None
+        )
+        properties.append(property)
+
     return OperandInfo(
         properties=properties,
         operands_results=operands_results,
@@ -345,6 +352,7 @@ TRAITMAP: list[tuple[str, str]] = [
     ("hasSideEffects", "HAS_SIDEEFFECTS"),
     ("mayLoad", "MAY_LOAD"),
     ("mayStore", "MAY_STORE"),
+    ("clobbers", "MI_CLOBBERS"),
 ]
 
 
@@ -369,12 +377,14 @@ from ir.mioperation import (
     AntiDependencyState,
     MIOperationName,
     MIOperationProperties,
+    MI_CLOBBERS,
     ReadRegister,
     ReadState,
     WriteRegister,
     WriteState,
 )
 from ir.mlir import TERMINATOR
+from target.registers import RegisterUnits
 from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
 from .encoding import (
     AddressOperand,

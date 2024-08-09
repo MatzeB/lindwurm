@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from target.registers import Register
+from target.registers import Register, RegisterUnits
 
 
 @dataclass(slots=True)
 class CallingConvention:
-    arguments: list[Register] = field(default_factory=list)
-    return_values: list[Register] = field(default_factory=list)
-    callee_saves: list[Register] = field(default_factory=list)
+    arguments: list[Register]
+    return_values: list[Register]
+    callee_saves: list[Register]
+    clobbers: RegisterUnits

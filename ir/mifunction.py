@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import cast
 
 from .mistate import ANY_STATE_OP, type_state
 from .mlir import Block, BlockArgument, Operation, OpResult, Region, Value
@@ -79,6 +80,8 @@ def set_value_name(value: Value | Block, name: str) -> str:
 
 
 def get_value_name(value: Value | Block) -> str:
+    if isinstance(value, Block) and (block_name := value.name):
+        return block_name
     function = _get_function(value)
     value_names = function.value_names
     value_id = id(value)
@@ -86,3 +89,17 @@ def get_value_name(value: Value | Block) -> str:
     if name is None:
         name = set_value_name(value, "v")
     return name
+
+
+def _value__str__(value: object) -> str:
+    return get_value_name(cast(Value, value))
+
+
+Value.__str__ = _value__str__  # type: ignore[method-assign]
+
+
+def _block__str__(value: object) -> str:
+    return get_value_name(cast(Block, value))
+
+
+Block.__str__ = _block__str__  # type: ignore[method-assign]

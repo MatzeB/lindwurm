@@ -691,7 +691,7 @@ def _isel_call(
         return _isel_builtin(ctx, llvm_call)
 
     llvm_function_type = llvm_call.function_type
-    calling_convention = decide_calling_conv(llvm_function_type)
+    calling_convention = decide_calling_conv(llvm_function_type, for_call=True)
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
 
@@ -699,7 +699,10 @@ def _isel_call(
     address = ConstantAddress(
         offset=0, relocation=RelocationType.RIPREL, symbol=target_name
     )
-    properties = op.properties_type(dst=address)
+    properties = op.properties_type(
+        dst=address,
+        clobbers=calling_convention.clobbers,
+    )
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
@@ -1308,7 +1311,7 @@ def _isel_value(
 
 def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     function_type = cast(LLVMFunctionType, ir_function.type)
-    calling_convention = decide_calling_conv(function_type)
+    calling_convention = decide_calling_conv(function_type, for_call=False)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         entry_block=ir_function.basic_blocks[0],
