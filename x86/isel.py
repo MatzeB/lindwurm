@@ -168,8 +168,6 @@ class AddressMatch:
     llvm_base: LLVMValue | None
     llvm_index: LLVMValue | None
     scale: int  # po2 scale
-    llvm_load: LLVMInstruction | None = None
-    align: int = 1
 
 
 def _adjust_regop_constraint(type: OperandConstraintType) -> None:
@@ -295,6 +293,34 @@ def add_state_res(
     return operation.add_result(type)
 
 
+def add_address_op(
+    operation: MIOperation,
+    operand_spec: MIOperandSpec,
+    address: ConstantAddress | None,
+    base: Value | None,
+    index: Value | None,
+    scale: int,
+) -> None:
+    assert isinstance(operand_spec, AddressOperand)
+    operation_properties = operation.properties
+    spec_name = operand_spec.name
+    assert spec_name is not None
+    properties = getattr(operation_properties, spec_name)
+    assert isinstance(properties, AddressProperties)
+    properties.address = address
+    properties.scale = scale
+    if base is not None:
+        constraint = RegisterClassOperand(CLS_GR64)
+        operand = add_mi_operand(operation, constraint)
+        properties.base = operand.number
+        operand.set(base)
+    if index is not None:
+        constraint = RegisterClassOperand(CLS_GR64)
+        operand = add_mi_operand(operation, constraint)
+        properties.index = operand.number
+        operand.set(index)
+
+
 def _isel_address_op(
     ctx: ISelContext,
     operation: MIOperation,
@@ -321,6 +347,19 @@ def _isel_address_op(
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
         isel_set_or_enqueue(ctx, operand, llvm_index)
+
+
+def add_state_op(
+    operation: MIOperation,
+    operand_spec: MIOperandSpec,
+    value: Value,
+) -> OpOperand:
+    assert isinstance(operand_spec, ReadState)
+    assert operand_spec.operand_index == len(operation.operands)
+
+    operand = add_mi_operand(operation, type_state)
+    operand.set(value)
+    return operand
 
 
 def _isel_state_op(
@@ -619,16 +658,16 @@ def _match_address(llvm_value: LLVMValue) -> AddressMatch:
     )
 
 
-def _match_load_address_operand(llvm_value: LLVMValue) -> AddressMatch | None:
+def _match_load_address_operand(
+    llvm_value: LLVMValue,
+) -> tuple[LLVMInstruction, AddressMatch] | None:
     if _has_multiple_uses(llvm_value):
         return None
     if not isinstance(llvm_value, LLVMLoad):
         return None
     load_ptr = llvm_value.operands[LLVMLoad.OP_ptr]
     address = _match_address(load_ptr)
-    address.llvm_load = llvm_value
-    address.align = llvm_value.align
-    return address
+    return llvm_value, address
 
 
 def _isel_builtin(
@@ -854,10 +893,9 @@ def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
         _isel_reg_op(ctx, operation, I_ADD32ri.OP_src1, lhs)
         result = add_reg_res(operation, I_ADD32ri.RES_dst)
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
-    elif (address := _match_load_address_operand(rhs)) is not None:
+    elif (match := _match_load_address_operand(rhs)) is not None:
+        llvm_load, address = match
         llvm_block = llvm_add.parent
-        llvm_load = address.llvm_load
-        assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
         operation = new_mi_operation(I_ADD32rm, block)
         _isel_state_op(
@@ -888,10 +926,9 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
         _isel_reg_op(ctx, operation, I_SUB32ri.OP_src1, lhs)
         result = add_reg_res(operation, I_SUB32ri.RES_dst)
         add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
-    elif (address := _match_load_address_operand(rhs)) is not None:
+    elif (match := _match_load_address_operand(rhs)) is not None:
+        llvm_load, address = match
         llvm_block = llvm_sub.parent
-        llvm_load = address.llvm_load
-        assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
         operation = new_mi_operation(I_SUB32rm, block)
         _isel_state_op(
@@ -971,10 +1008,9 @@ def _isel_ext_impl(
     llvm_value = llvm_cast.operands[LLVMCastInst.OP_value]
     block = isel_parent(ctx, llvm_cast)
 
-    if address := _match_load_address_operand(llvm_value):
+    if (match := _match_load_address_operand(llvm_value)) is not None:
+        llvm_load, address = match
         llvm_block = llvm_cast.parent
-        llvm_load = address.llvm_load
-        assert llvm_load is not None
         llvm_state_pred = _state_pred(llvm_load)
         operation = new_mi_operation(op_m, block)
         _isel_state_op(

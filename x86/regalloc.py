@@ -18,10 +18,12 @@ def x86_allocate_registers(function: MIFunction) -> None:
     for register in RESERVED:
         unallocatable_units |= register.register_units
 
-    liveness = compute_liveness(function)
+    unallocatable_modeled = {R_RSP}
+    liveness = compute_liveness(unallocatable_modeled, function)
     ctx = RegAllocContext(
         liveness=liveness,
         unallocatable_units=unallocatable_units,
+        unallocatable_modeled=unallocatable_modeled,
         make_copy=make_copy,
         can_commute=can_commute,
     )

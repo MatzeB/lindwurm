@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 from ir.mifunction import MIFunction, get_value_name
-from ir.mioperation import MIOperation
+from ir.mioperation import FixedRegisterOperand, MIOperation
 from ir.mlir import Block, Value
+from target.registers import Register
 
 ValueSet: TypeAlias = set[Value]
 
@@ -21,21 +22,31 @@ LivenessInfo: TypeAlias = dict[Block, BlockLiveness]
 
 
 def liveness_step_backward(
-    operation: MIOperation, live_values: ValueSet
+    exclude: set[Register],
+    operation: MIOperation,
+    live_values: ValueSet,
 ) -> None:
     for result in operation.results:
         live_values.discard(result)
     for operand in operation.operands:
         value = operand.value
         if isinstance(value, Value):
+            value_type = value.type
+            if (
+                isinstance(value_type, FixedRegisterOperand)
+                and value_type.expected_register in exclude
+            ):
+                continue
             live_values.add(value)
 
 
-def _simulate_block(block: Block, live_at_end: ValueSet) -> ValueSet:
+def _simulate_block(
+    exclude: set[Register], block: Block, live_at_end: ValueSet
+) -> ValueSet:
     live_values = ValueSet(live_at_end)
     for operation in reversed(block.operations):
         assert isinstance(operation, MIOperation)
-        liveness_step_backward(operation, live_values)
+        liveness_step_backward(exclude, operation, live_values)
 
     for argument in block.arguments:
         live_values.discard(argument)
@@ -83,7 +94,9 @@ def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
         print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")
 
 
-def compute_liveness(function: MIFunction) -> LivenessInfo:
+def compute_liveness(
+    exclude: set[Register], function: MIFunction
+) -> LivenessInfo:
     liveness: LivenessInfo = {}
     worklist: deque[Block] = deque()
     in_worklist: set[Block] = set()
@@ -103,7 +116,7 @@ def compute_liveness(function: MIFunction) -> LivenessInfo:
                 continue
             block_info.live_out = live_out
 
-        live_in = _simulate_block(block, live_out)
+        live_in = _simulate_block(exclude, block, live_out)
 
         if block_info is None:
             block_info = BlockLiveness(live_in, live_out)

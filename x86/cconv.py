@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from isel.cconv import CallingConvention
+from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -25,7 +26,15 @@ from .registers import (
     R_RSP,
 )
 
-GR_CALLEE_SAVED = (R_RBX, R_RBP, R_RSP, R_R12, R_R13, R_R14, R_R15)
+GR_CALLEE_SAVED = (
+    R_RSP,
+    R_RBX,
+    R_RBP,
+    R_R12,
+    R_R13,
+    R_R14,
+    R_R15,
+)
 GR_CALLEE_SAVED_UNITS: RegisterUnits = 0
 for register in GR_CALLEE_SAVED:
     GR_CALLEE_SAVED_UNITS |= register.register_units
@@ -57,7 +66,7 @@ def decide_calling_conv(
             register = GR_PARAMETER_REGS[gr_parameter_index]
             gr_parameter_index += 1
             arguments.append(register)
-        elif isinstance(llvm_parameter_type, LLVMPointerType):
+        elif isinstance(llvm_parameter_type, (LLVMPointerType, LLVMArrayType)):
             assert gr_parameter_index < num_gr_parameter_regs
             register = GR_PARAMETER_REGS[gr_parameter_index]
             gr_parameter_index += 1

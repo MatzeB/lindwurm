@@ -6,7 +6,7 @@ from typing import Iterable
 
 @dataclass(slots=True, frozen=True)
 class Type:
-    contained_types: list[Type] = field(init=False, default_factory=list)
+    contained_types: tuple[Type, ...] = field(init=False, default=())
 
     def size_bytes(self) -> int | None:
         return None
@@ -35,7 +35,7 @@ class ArrayType(Type):
 
     def __init__(self, element_type: Type, num_elements: int) -> None:
         Type.__init__(self)
-        self.contained_types.append(element_type)
+        object.__setattr__(self, "contained_types", (element_type,))
         object.__setattr__(self, "num_elements", num_elements)
 
     @property
@@ -59,9 +59,9 @@ class FunctionType(Type):
         variable_arguments: bool,
     ) -> None:
         Type.__init__(self)
-        contained_types = self.contained_types
-        contained_types.append(return_type)
-        contained_types.extend(parameter_types)
+        object.__setattr__(
+            self, "contained_types", (return_type, *parameter_types)
+        )
         object.__setattr__(self, "variable_arguments", variable_arguments)
 
     @property

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
+from ir.mifunction import MIFunction
 from ir.mioperation import (
     FixedRegisterResult,
     MIOperation,
@@ -23,13 +24,14 @@ from .instructions import (
     I_CMOV32rm,
     I_CMOV32rr,
     I_CMP32rr,
+    I_MOV64mr,
     I_MOV64rr,
     I_OR32rr,
     I_TEST32rr,
     I_XOR32rr,
     JCC_1Properties,
 )
-from .isel import add_reg_op, add_reg_res
+from .isel import add_reg_op, add_reg_res, add_state_op, add_state_res
 from .registers import CLS_GR64
 
 
@@ -149,4 +151,18 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     assert index >= 0
     block.operations.insert(index, operation)
 
+    return result
+
+
+def spill(value: Value, spill_before: Operation) -> Value:
+    block = spill_before.block
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    any_state = function.any_state()
+
+    op = I_MOV64mr
+    operation = MIOperation(name=op, block=block)
+    add_state_op(operation, op.OP_state, any_state)
+    add_reg_op(operation, op.OP_src, value)
+    result = add_state_res(operation, op.RES_state)
     return result
