@@ -482,9 +482,7 @@ def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
                 register = type.register
                 if register in unallocatable_modeled:
                     continue
-                _assign_register(
-                    state, argument, register, " (block argument)"
-                )
+                _assign_register(state, argument, register, " (block argument)")
         return
 
     unallocated_predecessors = []
@@ -504,16 +502,16 @@ def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
         for arg_index in range(num_arguments):
             operand_value = operands[index + 1 + arg_index].value
             assert isinstance(operand_value, Value)
-            register = maybe_get_register(operand_value)
-            if register:
+            operand_register = maybe_get_register(operand_value)
+            if operand_register:
                 argument = arguments[arg_index]
                 prev_register = maybe_get_register(argument)
                 if prev_register is None:
                     _assign_register(
-                        state, argument, register, " (block argument)"
+                        state, argument, operand_register, " (block argument)"
                     )
-                elif prev_register is not register:
-                    print(f"{prev_register} vs {register}")
+                elif prev_register is not operand_register:
+                    print(f"{prev_register} vs {operand_register}")
                     raise Exception("TODO: mismatching arg regs")
 
     for predecessor in unallocated_predecessors:

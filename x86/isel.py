@@ -648,7 +648,7 @@ def _match_address(llvm_value: LLVMValue) -> AddressMatch:
     address: ConstantAddress | None = None
     if offset != 0 or symbol is not None:
         address = ConstantAddress(
-            offset=offset, symbol=symbol, relocation=relocation
+            offset=offset, symbol_or_stackaddress=symbol, relocation=relocation
         )
     return AddressMatch(
         address=address,
@@ -736,7 +736,9 @@ def _isel_call(
 
     op = I_CALL64pcrel32
     address = ConstantAddress(
-        offset=0, relocation=RelocationType.RIPREL, symbol=target_name
+        offset=0,
+        relocation=RelocationType.RIPREL,
+        symbol_or_stackaddress=target_name,
     )
     properties = op.properties_type(
         dst=address,

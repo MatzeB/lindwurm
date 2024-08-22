@@ -125,7 +125,8 @@ def _call_target_op(operation: MIOperation, spec: CallTargetOperand) -> str:
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
     assert isinstance(value, ConstantAddress)
-    result = f"{value.symbol}"
+    symbol = value.symbol_or_stackaddress
+    result = f"{symbol}"
     offset = value.offset
     if offset != 0:
         result += f"{offset:+d}"
@@ -152,8 +153,9 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
     result = ""
     rip_base = False
     if address is not None:
-        symbol = address.symbol
+        symbol = address.symbol_or_stackaddress
         if symbol is not None:
+            assert isinstance(symbol, str)
             relocation = address.relocation
             result = symbol
             if relocation is RelocationType.ABSOLUTE:

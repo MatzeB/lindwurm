@@ -14,7 +14,13 @@ from ir.mioperation import (
 from ir.mlir import Operation, Value
 from target.mutate import CommutationInfo
 
-from .encoding import CCODE, CCODE_INVERTED
+from .encoding import (
+    CCODE,
+    CCODE_INVERTED,
+    ConstantAddress,
+    RelocationType,
+    StackAddress,
+)
 from .instructions import (
     I_JCC_1,
     CMOV32rmProperties,
@@ -25,13 +31,20 @@ from .instructions import (
     I_CMOV32rr,
     I_CMP32rr,
     I_MOV64mr,
+    I_MOV64rm,
     I_MOV64rr,
     I_OR32rr,
     I_TEST32rr,
     I_XOR32rr,
     JCC_1Properties,
 )
-from .isel import add_reg_op, add_reg_res, add_state_op, add_state_res
+from .isel import (
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
 from .registers import CLS_GR64
 
 
@@ -131,9 +144,20 @@ def can_commute(operation: Operation) -> CommutationInfo | None:
     return None
 
 
-def make_copy(before: MIOperation, value: Value) -> Value:
+def insert_before(before: Operation, insert: Operation) -> None:
     block = before.block
     assert block is not None
+
+    assert insert.block is None
+    insert.block = block
+    # TODO: this is inefficient! Need linked list instead of array
+    # to maintain instructions in block or lazy insertion, ...
+    index = block.operations.index(before)
+    assert index >= 0
+    block.operations.insert(index, insert)
+
+
+def make_copy(before: MIOperation, value: Value) -> Value:
     type = value.type
     if isinstance(type, FixedRegisterResult):
         pass
@@ -143,26 +167,60 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     ):
         raise Exception("COPY only implemented for CLS_GR64")
     properties = MIOperationProperties()
-    operation = MIOperation(name=I_MOV64rr, block=block, properties=properties)
+    operation = MIOperation(name=I_MOV64rr, block=None, properties=properties)
     add_reg_op(operation, I_MOV64rr.OP_src, value)
     result = add_reg_res(operation, I_MOV64rr.RES_dst)
 
-    index = block.operations.index(before)
-    assert index >= 0
-    block.operations.insert(index, operation)
+    insert_before(before, operation)
 
     return result
 
 
-def spill(value: Value, spill_before: Operation) -> Value:
-    block = spill_before.block
+def spill(
+    before: Operation, stack_address: StackAddress, value: Value
+) -> Value:
+    block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
 
     op = I_MOV64mr
-    operation = MIOperation(name=op, block=block)
+    operation = MIOperation(name=op, block=None)
     add_state_op(operation, op.OP_state, any_state)
     add_reg_op(operation, op.OP_src, value)
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.STACK_ADDRESS,
+        symbol_or_stackaddress=stack_address,
+    )
+    # TODO: get frame (or stack) pointer
+    add_address_op(
+        operation, op.OP_dst, address=address, base=None, index=None, scale=1
+    )
     result = add_state_res(operation, op.RES_state)
+
+    insert_before(before, operation)
+
     return result
+
+
+def reload(
+    before: Operation, stack_address: StackAddress, state: Value
+) -> Value:
+    op = I_MOV64rm
+    operation = MIOperation(name=op, block=None)
+    add_state_op(operation, op.OP_state, state)
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.STACK_ADDRESS,
+        symbol_or_stackaddress=stack_address,
+    )
+    add_address_op(
+        operation, op.OP_src, address=address, base=None, index=None, scale=1
+    )
+    _result_state = add_state_res(operation, op.RES_state)
+    result_value = add_reg_res(operation, op._RES_dst)
+
+    insert_before(before, operation)
+
+    return result_value

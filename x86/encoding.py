@@ -10,13 +10,21 @@ class RelocationType(Enum):
     ABSOLUTE = 0
     RIPREL = 1
     GOTPCREL = 2
+    STACK_ADDRESS = 3
+
+
+@dataclass(slots=True)
+class StackAddress:
+    size: int
+    alignment: int
+    name: str | None = None
 
 
 @dataclass(slots=True, unsafe_hash=True)
 class ConstantAddress:
     offset: int
     relocation: RelocationType = RelocationType.ABSOLUTE
-    symbol: str | None = None
+    symbol_or_stackaddress: str | StackAddress | None = None
 
 
 @dataclass(slots=True, unsafe_hash=True)
