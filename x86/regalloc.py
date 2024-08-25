@@ -4,7 +4,7 @@ from ir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
-from .mutate import can_commute, make_copy
+from .mutate import can_commute, make_copy, reload, spill
 from .registers import R_EIP, R_RSP
 
 RESERVED = (
@@ -26,6 +26,8 @@ def x86_allocate_registers(function: MIFunction) -> None:
         unallocatable_modeled=unallocatable_modeled,
         make_copy=make_copy,
         can_commute=can_commute,
+        spill=spill,
+        reload=reload,
     )
     allocate_registers(ctx, function)
     function.add_property(REGISTERS_ASSIGNED)

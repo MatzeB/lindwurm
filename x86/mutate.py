@@ -13,13 +13,13 @@ from ir.mioperation import (
 )
 from ir.mlir import Operation, Value
 from target.mutate import CommutationInfo
+from target.stack_frame import StackAddress
 
 from .encoding import (
     CCODE,
     CCODE_INVERTED,
     ConstantAddress,
     RelocationType,
-    StackAddress,
 )
 from .instructions import (
     I_JCC_1,
@@ -148,7 +148,7 @@ def insert_before(before: Operation, insert: Operation) -> None:
     block = before.block
     assert block is not None
 
-    assert insert.block is None
+    assert insert._block is None
     insert.block = block
     # TODO: this is inefficient! Need linked list instead of array
     # to maintain instructions in block or lazy insertion, ...
@@ -176,16 +176,19 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     return result
 
 
-def spill(
-    before: Operation, stack_address: StackAddress, value: Value
-) -> Value:
+def spill(before: Operation, value: Value) -> tuple[Value, StackAddress]:
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
 
+    size_bytes = 4  # TODO
+    alignment = 4
+    stack_address = StackAddress(size_bytes=size_bytes, alignment=alignment)
+
     op = I_MOV64mr
-    operation = MIOperation(name=op, block=None)
+    properties = op.properties_type()
+    operation = MIOperation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, any_state)
     add_reg_op(operation, op.OP_src, value)
     address = ConstantAddress(
@@ -201,7 +204,7 @@ def spill(
 
     insert_before(before, operation)
 
-    return result
+    return result, stack_address
 
 
 def reload(

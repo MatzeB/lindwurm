@@ -26,6 +26,7 @@ from ir.mlir import (
 )
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
+from target.stack_frame import StackAddress
 
 from .liveness import LivenessInfo, ValueSet, print_liveness
 
@@ -56,6 +57,9 @@ class RegAllocState:
     assigned_units: RegisterUnits
     regunit2value: dict[int, Value | None] = field(default_factory=dict)
     moved_values: dict[Value, Value] = field(default_factory=dict)
+    spilled_values: dict[Value, tuple[Value, StackAddress]] = field(
+        default_factory=dict
+    )
     next_uses: NextUseInfos = field(
         init=False, default_factory=lambda: defaultdict(NextUseInfo)
     )
@@ -70,6 +74,8 @@ class RegAllocContext:
 
     make_copy: Callable[[MIOperation, Value], Value]
     can_commute: Callable[[Operation], CommutationInfo | None]
+    spill: Callable[[Operation, Value], tuple[Value, StackAddress]]
+    reload: Callable[[Operation, StackAddress, Value], Value]
 
     allocated_blocks: set[Block] = field(default_factory=set)
 
@@ -211,14 +217,36 @@ def _copy_value(
     return copy
 
 
-def _displace_register(state: RegAllocState, register: Register) -> None:
+def _displace_register(
+    state: RegAllocState, register: Register, before: Operation
+) -> None:
     regunit2value = state.regunit2value
     register_units = register.register_units
     for unit_index in _iter_bits(register_units):
         value = regunit2value.get(unit_index)
         if value is None:
             continue
-        # For now do the simple thing and spill after definition.
+        spilled_address = state.ctx.spill(before, value)
+
+        state.spilled_values[value] = spilled_address
+
+        register = get_register(value)
+        _free_register(state, value, register, " (displaced)")
+
+
+def _maybe_free_unused_value(state: RegAllocState, value: Value) -> None:
+    if value.uses:
+        return
+    value_type = value.type
+    if isinstance(value_type, FixedRegisterResult):
+        assigned_register = value_type.register
+        if assigned_register in state.ctx.unallocatable_modeled:
+            return
+    elif isinstance(value_type, RegisterClassResult):
+        assigned_register = value_type.register
+    else:
+        return
+    _free_register(state, value, assigned_register, " (no uses)")
 
 
 def _allocate_operation(
@@ -255,8 +283,8 @@ def _allocate_operation(
             if not _available(state.assigned_units, expected_register):
                 if expected_register in state.ctx.unallocatable_modeled:
                     continue
-                _displace_register(state, expected_register)
-                raise Exception("TODO: displace for fixed reg")
+                _displace_register(state, expected_register, operation)
+                assert _available(state.assigned_units, expected_register)
             copy = _copy_value(state, value, insert_before=operation)
             if operand in last_uses:
                 # TODO: did we protect the register for previous
@@ -419,18 +447,7 @@ def _allocate_operation(
 
     # free unused registers
     for result in results:
-        if result.uses:
-            continue
-        result_type = result.type
-        if isinstance(result_type, FixedRegisterResult):
-            assigned_register = result_type.register
-            if assigned_register in state.ctx.unallocatable_modeled:
-                continue
-        elif isinstance(result_type, RegisterClassResult):
-            assigned_register = result_type.register
-        else:
-            continue
-        _free_register(state, result, assigned_register, " (no uses)")
+        _maybe_free_unused_value(state, result)
 
 
 def _set_terminator_argument_constraints(
@@ -483,39 +500,45 @@ def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
                 if register in unallocatable_modeled:
                     continue
                 _assign_register(state, argument, register, " (block argument)")
-        return
-
-    unallocated_predecessors = []
-    num_arguments = len(arguments)
-    allocated_blocks = state.ctx.allocated_blocks
-    for predecessor in predecessors:
-        if predecessor not in allocated_blocks:
-            unallocated_predecessors.append(predecessor)
-            continue
-        terminator = predecessor.terminator()
-        operands = terminator.operands
-        num_operands = len(operands)
-        for index in range(num_operands):
-            operand = operands[index]
-            if operand.value is block:
-                break
-        for arg_index in range(num_arguments):
-            operand_value = operands[index + 1 + arg_index].value
-            assert isinstance(operand_value, Value)
-            operand_register = maybe_get_register(operand_value)
-            if operand_register:
-                argument = arguments[arg_index]
-                prev_register = maybe_get_register(argument)
-                if prev_register is None:
+    else:
+        unallocated_predecessors = []
+        num_arguments = len(arguments)
+        allocated_blocks = state.ctx.allocated_blocks
+        for predecessor in predecessors:
+            if predecessor not in allocated_blocks:
+                if DEBUG:
+                    print(f"Unallocated predecessor: {predecessor.name}")
+                unallocated_predecessors.append(predecessor)
+                continue
+            terminator = predecessor.terminator()
+            operands = terminator.operands
+            num_operands = len(operands)
+            for index in range(num_operands):
+                operand = operands[index]
+                if operand.value is block:
+                    break
+            assert index < num_operands
+            for arg_index in range(num_arguments):
+                operand_value = operands[index + 1 + arg_index].value
+                assert isinstance(operand_value, Value)
+                operand_register = maybe_get_register(operand_value)
+                if (
+                    operand_register is not None
+                    and operand_register not in state.ctx.unallocatable_modeled
+                ):
+                    argument = arguments[arg_index]
                     _assign_register(
-                        state, argument, operand_register, " (block argument)"
+                        state,
+                        argument,
+                        operand_register,
+                        " (block argument)",
                     )
-                elif prev_register is not operand_register:
-                    print(f"{prev_register} vs {operand_register}")
-                    raise Exception("TODO: mismatching arg regs")
 
-    for predecessor in unallocated_predecessors:
-        _set_terminator_argument_constraints(predecessor, block)
+        for predecessor in unallocated_predecessors:
+            _set_terminator_argument_constraints(predecessor, block)
+
+    for argument in arguments:
+        _maybe_free_unused_value(state, argument)
 
 
 def _allocate_block(

@@ -254,14 +254,20 @@ def _check_operand(
 ) -> None:
     with _context_operand(ctx, operand):
         if isinstance(operand, BlockOperand):
-            if not isinstance(operand.value, Block):
+            block = operand.value
+            if not isinstance(block, Block):
                 ctx.error("operand value not assigned or invalid")
+                return
+            if operand not in block.uses:
+                ctx.error("operand missing in block use list")
             return
-        operand_value = operand._value
-        if not isinstance(operand_value, Value):
+        value = operand._value
+        if not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
             return
-        _check_operand_constraint(ctx, constraint, operand_value)
+        if operand not in value.uses:
+            ctx.error("operand missing in use list")
+        _check_operand_constraint(ctx, constraint, value)
         _check_operand_tie(ctx, operation, operand, constraint)
 
 
@@ -290,6 +296,9 @@ def _check_result(
 ) -> None:
     with _context_result(ctx, result):
         constraint = result.type
+        for use in result.uses:
+            if use.value is not result:
+                ctx.error("Operand in use has wrong value")
         _check_result_constraint(ctx, constraint)
         _check_result_tie(ctx, operation, constraint)
 

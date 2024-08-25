@@ -7,71 +7,61 @@ IRValueT = TypeVar("IRValueT", bound="IRObjectWithUseList[Any]")
 
 
 @dataclass(slots=True)
-class IROperand(Generic[IRValueT]):
-    owner: Operation
-    _value: IRValueT | None
-    number: int
-
-
-@dataclass(slots=True)
 class IRObjectWithUseList(Generic[IRValueT]):
     uses: list[IROperand[IRValueT]] = field(init=False, default_factory=list)
 
 
 @dataclass(slots=True)
-class Type:
+class IROperand(Generic[IRValueT]):
+    owner: Operation
+    _value: IRValueT | None
+    number: int
+
+    def __init__(
+        self, owner: Operation, value: IRValueT | None, number: int
+    ) -> None:
+        self.owner = owner
+        self._value = value
+        self.number = number
+        if value is not None:
+            value.uses.append(self)
+
+    def set(self, value: IRValueT) -> None:
+        prev_value = self._value
+        if prev_value is not None:
+            prev_value.uses.remove(self)
+        self._value = value
+        value.uses.append(self)
+
+    def clear(self) -> None:
+        prev_value = self._value
+        if prev_value is not None:
+            prev_value.uses.remove(self)
+        self._value = None
+
+    @property
+    def value(self) -> IRValueT:
+        assert self._value is not None
+        return self._value
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+class OpOperand(IROperand["Value"]):
     pass
 
 
-@dataclass(slots=True)
-class OpOperand(IROperand["Value"]):
-    def set(self, value: Value) -> None:
-        prev_value = self._value
-        if prev_value is not None:
-            prev_value.uses.remove(self)
-        self._value = value
-        value.uses.append(self)
-
-    def clear(self) -> None:
-        prev_value = self._value
-        if prev_value is not None:
-            prev_value.uses.remove(self)
-        self._value = None
-
-    @property
-    def value(self) -> Value:
-        assert self._value is not None
-        return self._value
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
-
-@dataclass(slots=True)
 class BlockOperand(IROperand["Block"]):
-    def set(self, value: Block) -> None:
-        prev_value = self._value
-        if prev_value is not None:
-            prev_value.uses.remove(self)
-        self._value = value
-        value.uses.append(self)
-
-    def clear(self) -> None:
-        prev_value = self._value
-        if prev_value is not None:
-            prev_value.uses.remove(self)
-        self._value = None
-
-    @property
-    def value(self) -> Block:
-        assert self._value is not None
-        return self._value
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
+    pass
 
 
 Operand: TypeAlias = OpOperand | BlockOperand
+
+
+@dataclass(slots=True)
+class Type:
+    pass
 
 
 @dataclass(slots=True)
@@ -214,10 +204,13 @@ class Operation:
         assert block is not None
         return block
 
+    @block.setter
+    def block(self, block: Block) -> None:
+        self._block = block
+
     def add_block_operand(self, block: Block) -> BlockOperand:
         operands = self.operands
         operand = BlockOperand(self, block, len(operands))
-        block.uses.append(operand)
         operands.append(operand)
         return operand
 

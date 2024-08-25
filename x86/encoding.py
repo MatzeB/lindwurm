@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ir.mioperation import MIOperandSpec
+from target.stack_frame import StackAddress
 
 
 class RelocationType(Enum):
@@ -11,13 +12,6 @@ class RelocationType(Enum):
     RIPREL = 1
     GOTPCREL = 2
     STACK_ADDRESS = 3
-
-
-@dataclass(slots=True)
-class StackAddress:
-    size: int
-    alignment: int
-    name: str | None = None
 
 
 @dataclass(slots=True, unsafe_hash=True)
