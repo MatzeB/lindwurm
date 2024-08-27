@@ -15,7 +15,7 @@ from ir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
-from ir.mistate import StateType
+from ir.mistate import StateType, type_state
 from ir.mlir import (
     Block,
     BlockOperand,
@@ -55,14 +55,10 @@ NextUseInfos = defaultdict[Value, NextUseInfo]
 class RegAllocState:
     ctx: RegAllocContext
     assigned_units: RegisterUnits
+    spill_infos: dict[Value, StackAddress]
+    next_uses: NextUseInfos
     regunit2value: dict[int, Value | None] = field(default_factory=dict)
-    moved_values: dict[Value, Value] = field(default_factory=dict)
-    spilled_values: dict[Value, tuple[Value, StackAddress]] = field(
-        default_factory=dict
-    )
-    next_uses: NextUseInfos = field(
-        init=False, default_factory=lambda: defaultdict(NextUseInfo)
-    )
+    value_map: dict[Value, Value] = field(default_factory=dict)
     instructions_inserted: bool = False
 
 
@@ -206,7 +202,7 @@ def _copy_value(
     value: Value,
     insert_before: MIOperation,
 ) -> Value:
-    current_value = state.moved_values.get(value, value)
+    current_value = state.value_map.get(value, value)
     copy = state.ctx.make_copy(insert_before, current_value)
     if DEBUG:
         print(
@@ -226,9 +222,15 @@ def _displace_register(
         value = regunit2value.get(unit_index)
         if value is None:
             continue
-        spilled_address = state.ctx.spill(before, value)
+        spill_memory, address = state.ctx.spill(before, value)
+        if DEBUG:
+            print(
+                f"Spilled {get_value_name(value)} to address {address}, "
+                f"memory {get_value_name(spill_memory)}"
+            )
 
-        state.spilled_values[value] = spilled_address
+        state.spill_infos[value] = address
+        state.value_map[value] = spill_memory
 
         register = get_register(value)
         _free_register(state, value, register, " (displaced)")
@@ -273,23 +275,44 @@ def _allocate_operation(
         constraint = constraints[index]
         if isinstance(constraint, StateType):
             continue
-        value = operand.value
-        value_register = get_register(value)
+        operand_value = operand.value
+        current_value = state.value_map.get(operand_value, operand_value)
+        if current_value.type is type_state:
+            current_register = None
+        else:
+            if current_value is not operand_value:
+                operand.set(current_value)
+            current_register = get_register(current_value)
 
         if isinstance(constraint, FixedRegisterOperand):
             expected_register = constraint.expected_register
-            if value_register is expected_register:
+            if current_register is expected_register:
                 continue
             if not _available(state.assigned_units, expected_register):
                 if expected_register in state.ctx.unallocatable_modeled:
                     continue
                 _displace_register(state, expected_register, operation)
                 assert _available(state.assigned_units, expected_register)
-            copy = _copy_value(state, value, insert_before=operation)
+            if current_register is None:
+                address = state.spill_infos[operand_value]
+                reloaded = state.ctx.reload(operation, address, current_value)
+                if DEBUG:
+                    print(
+                        f"Reloaded {get_value_name(operand_value)} into "
+                        f"{get_value_name(reloaded)} {expected_register.name}"
+                    )
+                _assign_register(
+                    state, reloaded, expected_register, " (reload)"
+                )
+                operand.set(reloaded)
+                continue
+            copy = _copy_value(state, current_value, insert_before=operation)
             if operand in last_uses:
                 # TODO: did we protect the register for previous
                 # operands?
-                _free_register(state, value, value_register, " (last use)")
+                _free_register(
+                    state, current_value, current_register, " (last use)"
+                )
             operand.set(copy)
             _assign_register(state, copy, expected_register)
             last_uses.add(operand)
@@ -303,6 +326,8 @@ def _allocate_operation(
                 continue
             last_use = operand in last_uses
 
+            # TODO: reload if necessary?
+
             # TODO: attempt commuting operands if not last_use
 
             # Decide early on register for tied result.
@@ -310,7 +335,7 @@ def _allocate_operation(
             tied_constraint = tied_result.type
             assert isinstance(tied_constraint, RegisterClassResult)
             desired_register = _desired_register(next_uses, tied_result)
-            if last_use and value_register is desired_register:
+            if last_use and current_register is desired_register:
                 # all good
                 # TODO: "freeze" so reg isn't displaced by other tied ops
                 continue
@@ -338,7 +363,7 @@ def _allocate_operation(
                         if not last_use:
                             last_uses.remove(other_operand)
                             last_uses.add(operand)
-                        # No need to update `value`, `value_register`, etc.
+                        # No need to update `value`, `current_register`, etc.
                         # as we immediately continue
                         continue
 
@@ -357,9 +382,12 @@ def _allocate_operation(
                     raise Exception("TODO: displace register for tied")
                 copy_to_register = available_register
 
-            copy = _copy_value(state, value, insert_before=operation)
+            copy = _copy_value(state, current_value, insert_before=operation)
             if last_use:
-                _free_register(state, value, value_register, " (last use)")
+                assert current_register is not None
+                _free_register(
+                    state, current_value, current_register, " (last use)"
+                )
             operand.set(copy)
             _assign_register(state, copy, copy_to_register)
             last_uses.add(operand)
@@ -372,30 +400,55 @@ def _allocate_operation(
             continue
         constraint = constraints[index]
         operand_value = operand.value
-        moved_value = state.moved_values.get(operand_value)
-        if moved_value is not None:
-            operand.set(moved_value)
-            operand_value = moved_value
+        current_value = state.value_map.get(operand_value, operand_value)
+        if current_value is not operand_value:
+            operand.set(current_value)
+        if current_value.type is type_state:
+            current_register = None
+        else:
+            current_register = get_register(current_value)
 
         if isinstance(constraint, FixedRegisterOperand):
-            assert isinstance(operand_value, Value)
-            register = get_register(operand_value)
-            if register is not constraint.expected_register:
-                raise Exception("TODO: Resolve constraint")
+            assert isinstance(current_value, Value)
+            # should already be resolved by first pass...
+            assert current_register is constraint.expected_register
             if operand in last_uses:
-                if register in state.ctx.unallocatable_modeled:
+                if current_register in state.ctx.unallocatable_modeled:
                     continue
-                _free_register(state, operand_value, register, " (last use)")
+                _free_register(
+                    state, current_value, current_register, " (last use)"
+                )
             continue
 
         if isinstance(constraint, RegisterClassOperand):
-            assert isinstance(operand_value, Value)
-            register = get_register(operand_value)
-            if register not in constraint.register_class:
-                print(f"Reg: {register} cls: {constraint.register_class}")
+            register_class = constraint.register_class
+            if current_register is None:
+                reload_register = _available_from_class(
+                    state.assigned_units, register_class
+                )
+                assert (
+                    reload_register is not None
+                )  # TODO: displace to make room
+                address = state.spill_infos[operand_value]
+                reloaded = state.ctx.reload(operation, address, current_value)
+                if DEBUG:
+                    print(
+                        f"Reloaded {get_value_name(operand_value)} into "
+                        f"{get_value_name(reloaded)} {reload_register.name}"
+                    )
+                _assign_register(
+                    state, operand_value, reload_register, " (reload)"
+                )
+                operand.set(reloaded)
+                current_register = reload_register
+            elif current_register not in register_class:
+                print(f"Reg: {current_register} cls: {register_class}")
                 raise Exception("Resolve class constraint")
+
             if operand in last_uses:
-                _free_register(state, operand_value, register, " (last use)")
+                _free_register(
+                    state, current_value, current_register, " (last use)"
+                )
             tied_to = constraint.tied_to
             if tied_to is not None:
                 # immediate allocate register to tied result
@@ -403,7 +456,7 @@ def _allocate_operation(
                 tied_constraint = tied_result.type
                 assert isinstance(tied_constraint, RegisterClassResult)
                 # TODO: deal with subregisters?
-                _assign_register(state, tied_result, register)
+                _assign_register(state, tied_result, current_register)
             continue
 
     # 2nd pass assign to results.
@@ -624,10 +677,15 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     if DEBUG:
         print_liveness(function, ctx.liveness)
 
+    spill_infos: dict[Value, StackAddress] = {}
     entry = function.entry()
     for block in _cfg_rpo(entry):
         next_uses: NextUseInfos = defaultdict(NextUseInfo)
         _compute_next_use_infos(next_uses, block)
-        state = RegAllocState(ctx=ctx, assigned_units=ctx.unallocatable_units)
-        state.next_uses = next_uses
+        state = RegAllocState(
+            ctx=ctx,
+            assigned_units=ctx.unallocatable_units,
+            spill_infos=spill_infos,
+            next_uses=next_uses,
+        )
         _allocate_block(ctx, state, block)

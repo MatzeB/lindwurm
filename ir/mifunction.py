@@ -40,31 +40,35 @@ class MIFunction(Region):
         any_state_value = self.any_state_value
         if any_state_value is None:
             entry = self.entry()
-            any_state = Operation(ANY_STATE_OP, entry)
+            any_state = Operation(ANY_STATE_OP, block=entry)
             entry.operations.insert(0, any_state)
             any_state_value = any_state.add_result(type_state)
             self.any_state_value = any_state_value
         return any_state_value
 
 
-def _get_function(value: Value | Block) -> MIFunction:
+def _get_function(value: Value | Block) -> MIFunction | None:
     if isinstance(value, Value):
         if isinstance(value, OpResult):
-            block = value.owner.block
+            block = value.owner._block
         else:
             assert isinstance(value, BlockArgument)
             block = value.owner
-        assert block is not None
+        if block is None:
+            return None
     else:
         assert isinstance(value, Block)
         block = value
     region = block.parent
+    if region is None:
+        return None
     assert isinstance(region, MIFunction)
     return region
 
 
 def set_value_name(value: Value | Block, name: str) -> str:
     function = _get_function(value)
+    assert function is not None
     names = function.names
     name_try = name
     index = 0
@@ -83,6 +87,8 @@ def get_value_name(value: Value | Block) -> str:
     if isinstance(value, Block) and (block_name := value.name):
         return block_name
     function = _get_function(value)
+    if function is None:
+        return "$disconnected$"
     value_names = function.value_names
     value_id = id(value)
     name = value_names.get(value_id)

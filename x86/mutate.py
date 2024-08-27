@@ -208,10 +208,13 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackAddress]:
 
 
 def reload(
-    before: Operation, stack_address: StackAddress, state: Value
+    before: Operation,
+    stack_address: StackAddress,
+    state: Value,
 ) -> Value:
     op = I_MOV64rm
-    operation = MIOperation(name=op, block=None)
+    properties = op.properties_type()
+    operation = MIOperation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, state)
     address = ConstantAddress(
         offset=0,
@@ -222,7 +225,7 @@ def reload(
         operation, op.OP_src, address=address, base=None, index=None, scale=1
     )
     _result_state = add_state_res(operation, op.RES_state)
-    result_value = add_reg_res(operation, op._RES_dst)
+    result_value = add_reg_res(operation, op.RES_dst)
 
     insert_before(before, operation)
 

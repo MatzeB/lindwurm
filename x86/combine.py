@@ -12,6 +12,7 @@ from ir.mioperation import (
     WriteState,
 )
 from ir.mlir import (
+    KEEP,
     TERMINATOR,
     Block,
     Operation,
@@ -168,7 +169,11 @@ def _combine_operation(
         if result.uses:
             no_use = False
             break
-    if no_use and not operation.has_trait(TERMINATOR):
+    if (
+        no_use
+        and not operation.has_trait(TERMINATOR)
+        and not operation.has_trait(KEEP)
+    ):
         assert operation._block is not None
         if DEBUG:
             print(f"Removing unused {operation.name}")

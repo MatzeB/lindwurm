@@ -176,6 +176,7 @@ class OperationName:
 
 TERMINATOR = Trait("terminator")
 CONSTANT = Trait("constant")
+KEEP = Trait("keep")
 
 
 @dataclass(slots=True)

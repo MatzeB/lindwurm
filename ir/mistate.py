@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .mlir import CONSTANT, OperationName, Type
+from .mlir import CONSTANT, KEEP, OperationName, Type
 
 
 @dataclass(slots=True)
@@ -21,3 +21,4 @@ type_state = StateType()
 
 ANY_STATE_OP = OperationName("AnyState")
 ANY_STATE_OP.traits.add(CONSTANT)
+ANY_STATE_OP.traits.add(KEEP)

@@ -19,6 +19,7 @@ from ir.mioperation import (
 )
 from ir.mlir import Block, BlockOperand, Operation, Value
 from target.registers import Register, get_recursive_sub_register
+from target.stack_frame import StackAddress
 
 from .encoding import (
     CCODE,
@@ -151,35 +152,39 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
     address = address_properties.address
 
     result = ""
-    rip_base = False
+    base_reg = None
     if address is not None:
         symbol = address.symbol_or_stackaddress
-        if symbol is not None:
+        if isinstance(symbol, str):
             assert isinstance(symbol, str)
             relocation = address.relocation
             result = symbol
             if relocation is RelocationType.ABSOLUTE:
                 pass
             elif relocation is RelocationType.RIPREL:
-                rip_base = True
+                base_reg = "%rip"
             elif relocation is RelocationType.GOTPCREL:
-                rip_base = True
+                base_reg = "%rip"
                 result += "@GOTPCREL"
             else:
                 raise Exception(f"Unsupported/invalid relocation {relocation}")
+        elif isinstance(symbol, StackAddress):
+            base_reg = "%rsp"
+            # Offset should alreay be transfered
+
         offset = address.offset
         if offset != 0:
             result += f"{offset:+d}" if result else f"{offset:d}"
 
     base = address_properties.base
     index = address_properties.index
-    if not rip_base and base < 0 and index < 0:
+    if base_reg is None and base < 0 and index < 0:
         return result
 
     result += "("
-    if rip_base:
+    if base_reg is not None:
         assert base == -1
-        result += "%rip"
+        result += base_reg
     elif base >= 0:
         result += _operand_register(operation, base)
     if index >= 0:
