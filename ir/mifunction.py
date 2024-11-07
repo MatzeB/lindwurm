@@ -23,6 +23,7 @@ class MIFunction(Region):
     value_names: dict[int, str] = field(init=False, default_factory=dict)
     properties: set[Property] = field(init=False, default_factory=set)
     any_state_value: OpResult | None = field(init=False, default=None)
+    frame_layout: Operation | None = field(init=False, default=None)
 
     def entry(self) -> Block:
         return self.blocks[0]

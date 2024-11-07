@@ -10,6 +10,7 @@ declare void @free(ptr allocptr nocapture noundef) local_unnamed_addr
 
 ; Function Attrs: nounwind ssp uwtable
 define i32 @main(i32 noundef %0, ptr nocapture noundef readonly %1) local_unnamed_addr {
+2:
   switch i32 %0, label %7 [
     i32 1, label %9
     i32 2, label %3

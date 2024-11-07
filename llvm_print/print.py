@@ -12,6 +12,8 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Add,
     AddrSpaceCast,
+    BasicBlock,
+    Alloca,
     And,
     AShr,
     BinOp,
@@ -56,6 +58,7 @@ from llvm_ir.instructions import (
     Xor,
     ZExt,
 )
+from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
 from llvm_ir.types import (
     ArrayType,
@@ -138,6 +141,21 @@ PREDICATES = {
 }
 
 
+LINKAGES = {
+    Linkage.PRIVATE: "private",
+    Linkage.INTERNAL: "internal",
+    Linkage.WEAK_ANY: "weak_any",
+    Linkage.WEAK_ODR: "weak_odr",
+    Linkage.LINKONCE: "linkonce",
+    Linkage.LINKONCE_ODR: "linkonce_odr",
+    Linkage.AVAILABLE_EXTERNALLY: "available_externally",
+    Linkage.APPENDING: "appending",
+    Linkage.COMMON: "common",
+    Linkage.EXTERNAL_WEAK: "external_weak",
+    Linkage.EXTERNAL: "external",
+}
+
+
 @dataclass
 class PrintContext:
     out: TextIO
@@ -147,14 +165,24 @@ class PrintContext:
         self.out.write(string)
 
 
-def print_value_name(out: PrintContext, value: Value) -> None:
+def get_value_name(out: PrintContext, value: Value) -> str:
     name = value.name
     if name is None:
         name = out.value_names.get(id(value))
         if name is None:
             name = f"v{len(out.value_names)}"
             out.value_names[id(value)] = name
+    return name
+
+
+def print_value_name(out: PrintContext, value: Value) -> None:
+    name = get_value_name(out, value)
     out.write(f"%{name}")
+
+
+def print_block_label(out: PrintContext, block: BasicBlock) -> None:
+    name = get_value_name(out, block)
+    out.write(f"{name}:\n")
 
 
 def print_constant(out: PrintContext, value: Value) -> bool:
@@ -216,6 +244,19 @@ def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
     out.write(f"@{global_value.name}")
 
 
+def print_alloca(out: PrintContext, instruction: Alloca) -> None:
+    print_value_name(out, instruction)
+    out.write(" = alloca ")
+    print_type(out, instruction.allocated_type)
+    size = instruction.operands[Alloca.OP_num_elements]
+    if not isinstance(size, ConstantInt) or size.value != 1:
+        out.write(", ")
+        print_value_name_or_const(out, size)
+    align = instruction.align
+    if align != 1:
+        out.write(f", align {align}")
+
+
 def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
@@ -233,26 +274,6 @@ def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name_or_const(out, instruction.operands[1])
 
 
-def print_select(out: PrintContext, instruction: Select) -> None:
-    print_value_name(out, instruction)
-    out.write(" = select ")
-    operands = instruction.operands
-    print_type_and_value(out, operands[Select.OP_cond])
-    out.write(", ")
-    print_type_and_value(out, operands[Select.OP_true])
-    out.write(", ")
-    print_type_and_value(out, operands[Select.OP_false])
-
-
-def print_return(out: PrintContext, instruction: Return) -> None:
-    out.write("ret ")
-    if len(instruction.operands) == 0:
-        out.write("void")
-    else:
-        value = instruction.operands[0]
-        print_type_and_value(out, value)
-
-
 def print_br(out: PrintContext, instruction: Br) -> None:
     out.write("br ")
     first = True
@@ -261,82 +282,6 @@ def print_br(out: PrintContext, instruction: Br) -> None:
             first = False
         else:
             out.write(", ")
-        print_type_and_value(out, operand)
-
-
-def print_switch(out: PrintContext, instruction: Switch) -> None:
-    out.write("switch ")
-    operands = instruction.operands
-    print_type_and_value(out, operands[Switch.OP_VALUE])
-    out.write(", ")
-    print_type_and_value(out, operands[Switch.OP_DEFAULT_DEST])
-    out.write(" [\n")
-    for i in range(2, len(operands), 2):
-        out.write("    ")
-        print_type_and_value(out, operands[i])
-        out.write(", ")
-        print_type_and_value(out, operands[i + 1])
-        out.write("\n")
-    out.write("  ]")
-
-
-def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
-    print_value_name(out, instruction)
-    out.write(" = ")
-    out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
-    out.write(PREDICATES.get(instruction.pred, "$unknown_predicate"))
-    out.write(" ")
-    print_type_and_value(out, instruction.operands[0])
-    out.write(", ")
-    print_value_name_or_const(out, instruction.operands[1])
-
-
-def print_phi(out: PrintContext, instruction: Phi) -> None:
-    print_value_name(out, instruction)
-    out.write(" = phi ")
-    print_type(out, instruction.type)
-    out.write(" ")
-    operands = instruction.operands
-    for idx in range(0, len(operands), 2):
-        if idx > 0:
-            out.write(", ")
-        out.write("[")
-        print_value_name_or_const(out, operands[idx])
-        out.write(", ")
-        print_value_name_or_const(out, operands[idx + 1])
-        out.write("]")
-
-
-def print_load(out: PrintContext, instruction: Load) -> None:
-    print_value_name(out, instruction)
-    out.write(" = load ")
-    print_type(out, instruction.type)
-    out.write(", ")
-    print_type_and_value(out, instruction.operands[0])
-    align = instruction.align
-    if align > 1:
-        out.write(f", align {align}")
-
-
-def print_store(out: PrintContext, instruction: Store) -> None:
-    out.write("store ")
-    operands = instruction.operands
-    print_type_and_value(out, operands[0])
-    out.write(", ")
-    print_type_and_value(out, operands[1])
-    align = instruction.align
-    if align > 1:
-        out.write(f", align {align}")
-
-
-def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
-    out.write("getelementptr ")
-    if instruction.inbounds:
-        out.write("inbounds ")
-    print_type(out, instruction.source_element_type)
-    operands = instruction.operands
-    for operand in operands:
-        out.write(", ")
         print_type_and_value(out, operand)
 
 
@@ -357,15 +302,113 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     for operand in instruction.operands[1:]:
         out.write(sep)
         sep = ", "
-        print_value_name_or_const(out, operand)
+        print_type_and_value(out, operand)
     out.write(")")
 
 
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
-    out.write(f"{name} ")
+    print_value_name(out, instruction)
+    out.write(f" = {name} ")
     print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
     out.write(" to ")
     print_type(out, instruction.type)
+
+
+def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
+    print_value_name(out, instruction)
+    out.write(" = getelementptr ")
+    if instruction.inbounds:
+        out.write("inbounds ")
+    print_type(out, instruction.source_element_type)
+    operands = instruction.operands
+    for operand in operands:
+        out.write(", ")
+        print_type_and_value(out, operand)
+
+
+def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
+    print_value_name(out, instruction)
+    out.write(" = ")
+    out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
+    out.write(PREDICATES.get(instruction.pred, "$unknown_predicate"))
+    out.write(" ")
+    print_type_and_value(out, instruction.operands[0])
+    out.write(", ")
+    print_value_name_or_const(out, instruction.operands[1])
+
+
+def print_load(out: PrintContext, instruction: Load) -> None:
+    print_value_name(out, instruction)
+    out.write(" = load ")
+    print_type(out, instruction.type)
+    out.write(", ")
+    print_type_and_value(out, instruction.operands[0])
+    align = instruction.align
+    if align > 1:
+        out.write(f", align {align}")
+
+
+def print_phi(out: PrintContext, instruction: Phi) -> None:
+    print_value_name(out, instruction)
+    out.write(" = phi ")
+    print_type(out, instruction.type)
+    out.write(" ")
+    operands = instruction.operands
+    for idx in range(0, len(operands), 2):
+        if idx > 0:
+            out.write(", ")
+        out.write("[")
+        print_value_name_or_const(out, operands[idx])
+        out.write(", ")
+        print_value_name_or_const(out, operands[idx + 1])
+        out.write("]")
+
+
+def print_return(out: PrintContext, instruction: Return) -> None:
+    out.write("ret ")
+    if len(instruction.operands) == 0:
+        out.write("void")
+    else:
+        value = instruction.operands[0]
+        print_type_and_value(out, value)
+
+
+def print_select(out: PrintContext, instruction: Select) -> None:
+    print_value_name(out, instruction)
+    out.write(" = select ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[Select.OP_cond])
+    out.write(", ")
+    print_type_and_value(out, operands[Select.OP_true])
+    out.write(", ")
+    print_type_and_value(out, operands[Select.OP_false])
+
+
+def print_store(out: PrintContext, instruction: Store) -> None:
+    out.write("store ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[0])
+    out.write(", ")
+    print_type_and_value(out, operands[1])
+    align = instruction.align
+    if align > 1:
+        out.write(f", align {align}")
+
+
+def print_switch(out: PrintContext, instruction: Switch) -> None:
+    out.write("switch ")
+    operands = instruction.operands
+    print_type_and_value(out, operands[Switch.OP_VALUE])
+    out.write(", ")
+    print_type_and_value(out, operands[Switch.OP_DEFAULT_DEST])
+    out.write(" [\n")
+    for i in range(2, len(operands), 2):
+        out.write("    ")
+        print_type_and_value(out, operands[i])
+        out.write(", ")
+        print_type_and_value(out, operands[i + 1])
+        out.write("\n")
+    out.write("  ]")
 
 
 def print_instruction(out: PrintContext, instruction: Instruction) -> None:
@@ -380,8 +423,12 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_icmp_or_fcmp(out, instruction)
     elif isinstance(instruction, Phi):
         print_phi(out, instruction)
+    elif isinstance(instruction, Alloca):
+        print_alloca(out, instruction)
     elif isinstance(instruction, Call):
         print_call(out, instruction)
+    elif isinstance(instruction, GetElementPtr):
+        print_getelementptr(out, instruction)
     elif isinstance(instruction, Load):
         print_load(out, instruction)
     elif isinstance(instruction, Select):
@@ -404,8 +451,10 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
 
 
 def print_function(out: PrintContext, function: Function) -> None:
+    is_declaration = not function.basic_blocks
+
     out.value_names.clear()
-    out.write("define ")
+    out.write("define " if not is_declaration else "declare ")
     print_type(out, cast(FunctionType, function.type).return_type)
     out.write(" ")
     print_global_name(out, function)
@@ -421,7 +470,7 @@ def print_function(out: PrintContext, function: Function) -> None:
         print_value_name(out, arg)
     out.write(")")
 
-    if not function:
+    if is_declaration:
         out.write("\n")
         return
 
@@ -432,9 +481,8 @@ def print_function(out: PrintContext, function: Function) -> None:
             first = False
         else:
             out.write("\n")
-        block_name = block.name
-        if block_name is not None:
-            out.write(f"{block_name}:\n")
+        print_block_label(out, block)
+
         for instruction in block:
             out.write("  ")
             print_instruction(out, instruction)
@@ -446,9 +494,13 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     global_type = "constant" if variable.constant else "global"
     out.write(f"@{variable.name} = ")
     # TODO: linkage, ThreadLocalMode, ...
+    linkage = variable.linkage
+    operands = variable.operands
+    if linkage != Linkage.EXTERNAL or not operands:
+        out.write(f"{LINKAGES[linkage]} ")
+
     out.write(f"{global_type} ")
     print_type(out, variable.type)
-    operands = variable.operands
     if operands:
         out.write(" ")
         print_constant(out, operands[0])

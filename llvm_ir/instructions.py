@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Iterable, Sequence
 
 from .basic_block import BasicBlock, Instruction
-from .types import FunctionType, Type, typ_i1, typ_void
+from .types import FunctionType, PointerType, Type, typ_i1, typ_void
 from .values import Value
 
 
@@ -34,6 +34,30 @@ class Predicate(Enum):
 
 FLAG_NSW = 1 << 0
 FLAG_NUW = 1 << 1
+
+
+@dataclass(slots=True)
+class Alloca(Instruction):
+    allocated_type: Type
+    align: int
+
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        array_size: Value,
+        allocated_type: Type,
+        align: int,
+    ) -> None:
+        Instruction.__init__(
+            self, type=PointerType(0), operands=[array_size], parent=parent
+        )
+        self.allocated_type = allocated_type
+        self.align = align
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+    OP_num_elements = 0
 
 
 class Return(Instruction):

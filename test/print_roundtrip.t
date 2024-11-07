@@ -1,0 +1,35 @@
+  $ PATH=${TESTDIR}/..:$PATH
+
+  $ for i in $(ls ${TESTDIR}/*.ll | sort); do
+  >     name="$(basename "$i" .ll)"
+  >     parser_test.py $i > ${name}_parse1.ll
+  >     parser_test.py ${name}_parse1.ll > ${name}_parse2.ll
+  >     diff --report-identical-files -u ${name}_parse1.ll ${name}_parse2.ll
+  > done
+  Files abs_parse1.ll and abs_parse2.ll are identical
+  Files alloca_parse1.ll and alloca_parse2.ll are identical
+  Files call_parse1.ll and call_parse2.ll are identical
+  Files cmp_parse1.ll and cmp_parse2.ll are identical
+  Files cse_parse1.ll and cse_parse2.ll are identical
+  Files euclid_parse1.ll and euclid_parse2.ll are identical
+  Files gep_parse1.ll and gep_parse2.ll are identical
+  Files i_parse1.ll and i_parse2.ll are identical
+  Files isel_parse1.ll and isel_parse2.ll are identical
+  Files isel_address_parse1.ll and isel_address_parse2.ll are identical
+  Files isel_call_parse1.ll and isel_call_parse2.ll are identical
+  Files isel_gep_parse1.ll and isel_gep_parse2.ll are identical
+  Files isel_globals_parse1.ll and isel_globals_parse2.ll are identical
+  Files isel_load_parse1.ll and isel_load_parse2.ll are identical
+  Files isel_sext_parse1.ll and isel_sext_parse2.ll are identical
+  Files isel_shift_parse1.ll and isel_shift_parse2.ll are identical
+  Files isel_store_parse1.ll and isel_store_parse2.ll are identical
+  Files isel_trunc_parse1.ll and isel_trunc_parse2.ll are identical
+  Files isel_zext_parse1.ll and isel_zext_parse2.ll are identical
+  Files jump_parse1.ll and jump_parse2.ll are identical
+  Files llvm.abs_parse1.ll and llvm.abs_parse2.ll are identical
+  Files minimal_parse1.ll and minimal_parse2.ll are identical
+  Files minimal2_parse1.ll and minimal2_parse2.ll are identical
+  Files q2_parse1.ll and q2_parse2.ll are identical
+  Files queens_parse1.ll and queens_parse2.ll are identical
+  Files simple_parse1.ll and simple_parse2.ll are identical
+  Files simple_sub_parse1.ll and simple_sub_parse2.ll are identical

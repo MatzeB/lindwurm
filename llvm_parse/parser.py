@@ -14,6 +14,7 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Add,
     AddrSpaceCast,
+    Alloca,
     And,
     AShr,
     BinOp,
@@ -82,6 +83,7 @@ from .identifiers import (
     id_alias,
     id_align,
     id_alignstack,
+    id_alloca,
     id_allocalign,
     id_allockind,
     id_allocptr,
@@ -908,6 +910,26 @@ class Parser:
         self._next()
         return pred
 
+    def _parse_alloca(self) -> Alloca:
+        self._eat(id_alloca)
+        allocated_type = self._parse_type()
+
+        align = 1
+        while self._maybe_eat(comma):
+            if self._maybe_eat(id_align):
+                if (at := self._expect_cls(IntegerLiteral)) is not None:
+                    align = at.value
+            else:
+                self._error("TODO: other alloca properties")
+
+        array_size = ConstantInt(type=IntegerType(bits=32), value=1)
+        return Alloca(
+            parent=None,
+            array_size=array_size,
+            allocated_type=allocated_type,
+            align=align,
+        )
+
     def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
         self._next()
         flags = 0
@@ -1129,6 +1151,8 @@ class Parser:
             op_t = self._t
             if op_t is id_phi:
                 instruction = self._parse_phi()
+            elif op_t is id_alloca:
+                instruction = self._parse_alloca()
             elif op_t is id_load:
                 instruction = self._parse_load()
             elif op_t is id_icmp or op_t is id_fcmp:
