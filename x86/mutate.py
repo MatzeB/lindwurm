@@ -11,9 +11,9 @@ from ir.mioperation import (
     RegisterClassResult,
     WriteRegister,
 )
+from ir.mistack import StackObject
 from ir.mlir import Operation, Value
 from target.mutate import CommutationInfo
-from target.stack_frame import StackAddress
 
 from .encoding import (
     CCODE,
@@ -176,7 +176,7 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     return result
 
 
-def spill(before: Operation, value: Value) -> tuple[Value, StackAddress]:
+def spill(before: Operation, value: Value) -> tuple[Value, StackObject]:
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
@@ -184,7 +184,7 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackAddress]:
 
     size_bytes = 4  # TODO
     alignment = 4
-    stack_address = StackAddress(size_bytes=size_bytes, alignment=alignment)
+    stack_address = StackObject(size_bytes=size_bytes, alignment=alignment)
 
     op = I_MOV64mr
     properties = op.properties_type()
@@ -209,7 +209,7 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackAddress]:
 
 def reload(
     before: Operation,
-    stack_address: StackAddress,
+    stack_address: StackObject,
     state: Value,
 ) -> Value:
     op = I_MOV64rm

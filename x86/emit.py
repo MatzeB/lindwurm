@@ -17,9 +17,9 @@ from ir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from ir.mistack import StackObject
 from ir.mlir import Block, BlockOperand, Operation, Value
 from target.registers import Register, get_recursive_sub_register
-from target.stack_frame import StackAddress
 
 from .encoding import (
     CCODE,
@@ -168,7 +168,7 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
                 result += "@GOTPCREL"
             else:
                 raise Exception(f"Unsupported/invalid relocation {relocation}")
-        elif isinstance(symbol, StackAddress):
+        elif isinstance(symbol, StackObject):
             base_reg = "%rsp"
             # Offset should alreay be transfered
 

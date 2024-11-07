@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ir.mioperation import MIOperandSpec
-from target.stack_frame import StackAddress
+from ir.mistack import StackObject
 
 
 class RelocationType(Enum):
@@ -18,7 +18,7 @@ class RelocationType(Enum):
 class ConstantAddress:
     offset: int
     relocation: RelocationType = RelocationType.ABSOLUTE
-    symbol_or_stackaddress: str | StackAddress | None = None
+    symbol_or_stackaddress: str | StackObject | None = None
 
 
 @dataclass(slots=True, unsafe_hash=True)

@@ -15,6 +15,7 @@ from ir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
+from ir.mistack import StackObject
 from ir.mistate import StateType, type_state
 from ir.mlir import (
     Block,
@@ -26,7 +27,6 @@ from ir.mlir import (
 )
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
-from target.stack_frame import StackAddress
 
 from .liveness import LivenessInfo, ValueSet, print_liveness
 
@@ -55,7 +55,7 @@ NextUseInfos = defaultdict[Value, NextUseInfo]
 class RegAllocState:
     ctx: RegAllocContext
     assigned_units: RegisterUnits
-    spill_infos: dict[Value, StackAddress]
+    spill_infos: dict[Value, StackObject]
     next_uses: NextUseInfos
     regunit2value: dict[int, Value | None] = field(default_factory=dict)
     value_map: dict[Value, Value] = field(default_factory=dict)
@@ -70,8 +70,8 @@ class RegAllocContext:
 
     make_copy: Callable[[MIOperation, Value], Value]
     can_commute: Callable[[Operation], CommutationInfo | None]
-    spill: Callable[[Operation, Value], tuple[Value, StackAddress]]
-    reload: Callable[[Operation, StackAddress, Value], Value]
+    spill: Callable[[Operation, Value], tuple[Value, StackObject]]
+    reload: Callable[[Operation, StackObject, Value], Value]
 
     allocated_blocks: set[Block] = field(default_factory=set)
 
@@ -677,7 +677,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     if DEBUG:
         print_liveness(function, ctx.liveness)
 
-    spill_infos: dict[Value, StackAddress] = {}
+    spill_infos: dict[Value, StackObject] = {}
     entry = function.entry()
     for block in _cfg_rpo(entry):
         next_uses: NextUseInfos = defaultdict(NextUseInfo)
