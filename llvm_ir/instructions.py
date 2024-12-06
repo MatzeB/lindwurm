@@ -332,6 +332,9 @@ class BinOp(Instruction):
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
+    OP_lhs = 0
+    OP_rhs = 1
+
 
 class Add(BinOp):
     pass
