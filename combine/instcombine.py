@@ -100,12 +100,6 @@ class CGBinOp(CGExpr):
 
 
 @dataclass(slots=True, frozen=True)
-class CGRule(CGExpr):
-    OP_condition = 0
-    OP_result = 1
-
-
-@dataclass(slots=True, frozen=True)
 class CGRef(CGExpr):
     OP_value = 0
 
@@ -115,6 +109,29 @@ class CGBind(CGExpr):
     OP_ref = 0
     OP_value = 1
     OP_result = 2
+
+
+@dataclass(slots=True, frozen=True)
+class CGReturn(CGExpr):
+    OP_value = 0
+
+
+@dataclass(slots=True, frozen=True)
+class CGIf(CGExpr):
+    OP_condition = 0
+    OP_then = 1
+
+
+@dataclass(slots=True, frozen=True)
+class CGVarDecl(CGExpr):
+    var_ctype: str
+    name: str
+    OP_init = 0
+
+
+@dataclass(slots=True, frozen=True)
+class CGBlock(CGExpr):
+    pass
 
 
 def literal(ctype: str, value: str) -> CGLiteral:
@@ -141,16 +158,33 @@ def binop(ctype: str, lhs: CGExpr, op: str, rhs: CGExpr) -> CGBinOp:
     return CGBinOp(ctype=ctype, operands=(lhs, rhs), op=op)
 
 
-def rule(condition: CGExpr, result: CGExpr) -> CGRule:
-    return CGRule(ctype="void", operands=(condition, result))
-
-
 def bind(ref: CGRef, value: CGExpr, result: CGExpr) -> CGBind:
     return CGBind(ctype=result.ctype, operands=(ref, value, result))
 
 
 def ref(ctype: str = "Value*") -> CGRef:
     return CGRef(ctype=ctype, operands=())
+
+
+def s_return(value: CGRef) -> CGReturn:
+    return CGReturn(ctype="void", operands=(value,))
+
+
+def s_if(condition: CGExpr, then: CGExpr) -> CGIf:
+    return CGIf(ctype="void", operands=(condition, then))
+
+
+def s_vardecl(var_ctype: str, name: str, init: CGExpr) -> CGVarDecl:
+    return CGVarDecl(
+        ctype="void",
+        operands=(init,),
+        name=name,
+        var_ctype=var_ctype,
+    )
+
+
+def s_block(statements: Sequence[CGExpr]) -> CGBlock:
+    return CGBlock(ctype="void", operands=tuple(statements))
 
 
 def op_eq(lhs: CGRef, rhs: CGRef) -> CGBinOp:
@@ -179,6 +213,9 @@ def known_method(
 
 m_getOperand = known_method("Value*", "getOperand", ("unsigned",))
 m_getValueID = known_method("unsigned", "getValueID", ())
+
+l_true = literal("true", "bool")
+l_false = literal("false", "bool")
 
 
 def l_unsigned(value: int) -> CGLiteral:
@@ -228,45 +265,146 @@ def usercount(expr: CGExpr) -> dict[CGExpr, int]:
     return num_uses
 
 
-# def cg_rule(namespace: dict[CGExpr, str], rule: CGBinOp) -> Sequence[CGToken]:
-#    num_uses = usercount(rule)
-#
-#    assert rule.op == "rule"
-#    condition = rule.operands[OP_lhs]
-#    conjunctions = []
-#    c = condition
-#    while isinstance(c, CGBinOp) and c.op == "&&":
-#        conjunctions.append(c.operands[CGBinOp.OP_lhs])
-#        c = c.operands[CGBinOp.OP_rhs]
-#    conjunctions.append(c)
-#
-#    for c in conjunctions:
-#        for e in subexpressions(c):
-#            if num_uses[e] > 1:
-#                pass
+NAMES = {}
 
 
-def cg_expr(
-    namespace: dict[CGExpr, str], expr: CGExpr, precedence: int = -1
-) -> Sequence[CGToken]:
-    name = namespace.get(expr)
-    if name is not None:
-        return (literal(name, ctype=expr.ctype),)
+def make_name(expr: CGExpr) -> str:
+    assert expr not in NAMES
+    name = f"v{len(NAMES)}"
+    NAMES[expr] = name
+    return name
+
+
+def anticipated_subexpressions(expr: CGExpr) -> Generator[CGExpr]:
+    queue: list[CGExpr] = [expr]
+    visited: set[CGExpr] = set()
+    while queue:
+        e = queue.pop()
+        yield e
+        if isinstance(e, CGIf):
+            operands_to_visit = (e.operands[CGIf.OP_condition],)
+        elif isinstance(e, CGBinOp) and e.op in ("&&", "||"):
+            operands_to_visit = (e.operands[CGBinOp.OP_lhs],)
+        else:
+            operands_to_visit = e.operands
+        for op in operands_to_visit:
+            visited.add(op)
+            queue.append(op)
+
+
+def extract_common_step(
+    namespace: dict[CGExpr, str], num_uses: dict[CGExpr, int], expr: CGExpr
+) -> CGExpr:
+    if isinstance(expr, CGBlock):
+        extract = set()
+        statements = expr.operands
+        for statement in statements:
+            for e in anticipated_subexpressions(statement):
+                if (
+                    num_uses[e] > 1
+                    and not isinstance(e, CGLiteral)
+                    and e not in namespace
+                ):
+                    extract.add(e)
+        if not extract:
+            return expr
+
+        new_statements = []
+        for e in reversed(list(extract)):
+            varname = make_name(e)
+            new_statements.append(s_vardecl(e.ctype, varname, e))
+            namespace[e] = varname
+        for statement in statements:
+            statement = extract_common_step(namespace, num_uses, statement)
+            new_statements.append(statement)
+        return with_operands(expr, tuple(new_statements))
+    if isinstance(expr, CGIf):
+        # TODO
+        return expr
+    raise Exception(f"Unexpected statement {type(expr)}")
+
+
+def replace_common(namespace: dict[CGExpr, str], expr: CGExpr) -> CGExpr:
+    if isinstance(expr, CGVarDecl):
+        init = expr.operands[CGVarDecl.OP_init]
+        new_operands_tuple = (replace_common(namespace, init),)
+    else:
+        new_operands = []
+        for operand in expr.operands:
+            varname = namespace.get(operand)
+            if varname is not None:
+                new_operands.append(literal(operand.ctype, varname))
+                continue
+            new_operands.append(replace_common(namespace, operand))
+        new_operands_tuple = tuple(new_operands)
+
+    if new_operands_tuple == expr.operands:
+        return expr
+    return with_operands(expr, new_operands_tuple)
+
+
+def extract_common(expr: CGExpr) -> tuple[CGExpr, dict[CGExpr, str]]:
+    namespace: dict[CGExpr, str] = {}
+    num_uses = usercount(expr)
+
+    extracted = extract_common_step(namespace, num_uses, expr)
+    result_expr = replace_common(namespace, extracted)
+    return result_expr
+
+
+def print_statement(expr: CGExpr) -> Sequence[CGToken]:
+    if isinstance(expr, CGBlock):
+        result: list[CGToken] = []
+        for statement in expr.operands:
+            result += print_statement(statement)
+            result.append(NEWLINE)
+        return result
+    if isinstance(expr, CGVarDecl):
+        var_ctype = expr.var_ctype
+        name = expr.name
+        init = expr.operands[CGVarDecl.OP_init]
+        return (
+            var_ctype,
+            " ",
+            name,
+            " = ",
+            *print_expr(init),
+            ";",
+        )
+    if isinstance(expr, CGIf):
+        condition = expr.operands[CGIf.OP_condition]
+        then = expr.operands[CGIf.OP_then]
+        return (
+            "if (",
+            *print_expr(condition),
+            ") {",
+            NL_INDENT,
+            *print_statement(then),
+            NL_DEDENT,
+            "}",
+        )
+    if isinstance(expr, CGReturn):
+        value = expr.operands[CGReturn.OP_value]
+        return ("return ", *print_expr(value), ";")
+    raise Exception(f"Unexpected statement {type(expr)}")
+
+
+def print_expr(expr: CGExpr, precedence: int = -1) -> Sequence[CGToken]:
     if isinstance(expr, CGLiteral):
         return (expr.value,)
     if isinstance(expr, CGCall):
         function = expr.operands[CGCall.OP_function]
-        result = [*cg_expr(namespace, function, precedence=100), "("]
+        result = [*print_expr(function, precedence=100), "("]
         sep = ()
         for arg in expr.operands[1:]:
-            result += (*sep, *cg_expr(namespace, arg, 0))
+            result += (*sep, *print_expr(arg, 0))
             sep = (",",)
         result += (")",)
         return result
     if isinstance(expr, CGField):
         op_object = expr.operands[CGField.OP_object]
         return [
-            *cg_expr(namespace, op_object, precedence=100),
+            *print_expr(op_object, precedence=100),
             "->",
             expr.symbol,
         ]
@@ -277,32 +415,18 @@ def cg_expr(
         rhs = expr.operands[1]
         if prec >= precedence:
             return [
-                *cg_expr(namespace, lhs, prec),
+                *print_expr(lhs, prec),
                 f" {expr.op} ",
-                *cg_expr(namespace, rhs, prec),
+                *print_expr(rhs, prec),
             ]
         return [
             "(",
-            *cg_expr(namespace, lhs, prec),
+            *print_expr(lhs, prec),
             " ",
             expr.op,
             " ",
-            *cg_expr(namespace, rhs, prec),
+            *print_expr(rhs, prec),
             ")",
-        ]
-    if isinstance(expr, CGRule):
-        condition = expr.operands[0]
-        result = expr.operands[1]
-        return [
-            "if (",
-            *cg_expr(namespace, condition),
-            ") {",
-            NL_INDENT,
-            "return ",
-            *cg_expr(namespace, result),
-            ";",
-            NL_DEDENT,
-            "}",
         ]
     raise Exception(f"unexpected expr {type(expr)}")
 
@@ -320,10 +444,6 @@ def render_tokens(out: TextIO, tokens: Sequence[CGToken]) -> None:
             out.write(f"\n{indent}")
         else:
             out.write(token)
-
-
-l_true = literal("true", "bool")
-l_false = literal("false", "bool")
 
 
 Matcher: TypeAlias = Callable[[CGExpr], CGExpr]
@@ -372,7 +492,8 @@ def m_Any() -> Matcher:
 def m_ConstantInt(expected_value: int | None) -> Matcher:
     def expr(value: CGExpr) -> CGExpr:
         e = op_eq(
-            m_getValueID(value), literal("unsigned", "Value::ConstantIntVal")
+            m_getValueID(value),
+            literal("Value::ValueTy", "Value::ConstantIntVal"),
         )
         if expected_value is not None:
             as_cint = call(
@@ -399,7 +520,7 @@ def m_Bind(ref: CGRef, matcher: Matcher | None = None) -> Matcher:
 
 def m_Exact(expected_expr: CGExpr) -> Matcher:
     def expr(value: CGExpr) -> CGExpr:
-        return binop(expected_expr, "==", value)
+        return op_eq(expected_expr, value)
 
     return expr
 
@@ -407,7 +528,7 @@ def m_Exact(expected_expr: CGExpr) -> Matcher:
 def m_rule(cond_matcher: Matcher, result_expr: CGExpr) -> Matcher:
     def expr(value: CGExpr) -> CGExpr:
         condition = cond_matcher(value)
-        return rule(condition, result_expr)
+        return s_if(condition, s_return(result_expr))
 
     return expr
 
@@ -425,21 +546,54 @@ def comb1(expr: CGExpr) -> CGExpr:
 
 
 def with_operands(expr: CGExpr, new_operands: type[CGExpr, ...]) -> CGExpr:
-    assert len(new_operands) == len(expr.operands)
+    assert isinstance(expr, CGBlock) or len(new_operands) == len(expr.operands)
     if isinstance(expr, (CGLiteral, CGRef)):
         assert len(new_operands) == 0
         return expr
-    if isinstance(expr, (CGCall, CGBind, CGRule)):
+    if isinstance(expr, (CGCall, CGBind, CGIf, CGReturn, CGBlock)):
         tp = type(expr)
         return tp(expr.ctype, new_operands)
     if isinstance(expr, CGField):
         return CGField(expr.ctype, new_operands, expr.symbol)
     if isinstance(expr, CGBinOp):
         return CGBinOp(expr.ctype, new_operands, expr.op)
+    if isinstance(expr, CGVarDecl):
+        return CGVarDecl(expr.ctype, new_operands, expr.var_ctype, expr.name)
     raise Exception(f"unexpected expr {type(expr)}")
 
 
-def combine(namespace: dict[CGRef, CGExpr], expr: CGExpr) -> CGExpr:
+@dataclass(slots=True, frozen=True)
+class CSEWrapper:
+    expr: CGExpr
+
+    def __hash__(self) -> int:
+        expr = self.expr
+        return hash(
+            (
+                id(type(expr)),
+                hash(expr.operands),
+            )
+        )
+
+    def __eq__(self, other: object) -> bool:
+        expr = self.expr
+        other_expr = other.expr
+        tp = type(expr)
+        if not isinstance(other_expr, tp):
+            return False
+        for name in tp.__dataclass_fields__:
+            value_self = getattr(expr, name)
+            value_other = getattr(other_expr, name)
+            if value_self != value_other:
+                return False
+        return True
+
+
+def combine_step(
+    expressions: dict[CSEWrapper, CGExpr],
+    namespace: dict[CGRef, CGExpr],
+    expr: CGExpr,
+) -> CGExpr:
     if isinstance(expr, CGBind):
         ref = expr.operands[CGBind.OP_ref]
         value = expr.operands[CGBind.OP_value]
@@ -448,7 +602,7 @@ def combine(namespace: dict[CGRef, CGExpr], expr: CGExpr) -> CGExpr:
 
     new_operands = []
     for use in expr.operands:
-        new_use = combine(namespace, use)
+        new_use = combine_step(expressions, namespace, use)
         new_operands.append(new_use)
     new_operands = tuple(new_operands)
     if new_operands != expr.operands:
@@ -462,26 +616,46 @@ def combine(namespace: dict[CGRef, CGExpr], expr: CGExpr) -> CGExpr:
         expr = comb1(expr)
         if expr is prev:
             break
+
+    expr_wrap = CSEWrapper(expr)
+    prev_expr = expressions.get(expr_wrap)
+    if prev_expr is None:
+        expressions[expr_wrap] = expr
+    else:
+        expr = prev_expr
+
     return expr
 
 
-def _main() -> None:
-    # cond = m_Op(insns.And, m_Bind(a := ref()), m_Exact(a))
-    # r0 = m_rule(cond, a)
+def combine(expr: CGExpr) -> CGExpr:
+    expressions: dict[CSEWrapper, CGExpr] = {}
+    namespace: dict[CGRef, CGExpr] = {}
+    return combine_step(expressions, namespace, expr)
 
+
+def _main() -> None:
+    cond = m_Op(insns.And, m_Bind(a := ref()), m_Exact(a))
+    r0 = m_rule(cond, a)
     r1 = m_rule(
         m_Op(insns.And, m_Any(), m_Bind(z := ref(), m_ConstantInt(0))), z
     )
 
     x = literal("Value*", "x")
-    expr = r1(x)
+    expr = s_block(
+        statements=(
+            r0(x),
+            r1(x),
+        )
+    )
 
-    expr = combine({}, expr)
+    expr = combine(expr)
+
+    expr = extract_common(expr)
 
     tokens = [
         "Value *combine(Value *x) {",
         NL_INDENT,
-        *cg_expr({}, expr),
+        *print_statement(expr),
         NL_DEDENT,
         "}",
         NEWLINE,
