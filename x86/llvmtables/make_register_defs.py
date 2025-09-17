@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from sys import stderr
-from typing import Any, Sequence, TypeAlias, cast
+from typing import Any, cast
 
-ArgsT: TypeAlias = list[list[dict[str, Any]]]
-EvalResult: TypeAlias = tuple[str, ...]
-ExpressionT: TypeAlias = dict[str, Any]
-Instance: TypeAlias = dict[str, Any]
+type ArgsT = list[list[dict[str, Any]]]
+type EvalResult = tuple[str, ...]
+type ExpressionT = dict[str, Any]
+type Instance = dict[str, Any]
 
 
 data: dict[str, Instance] = {}
@@ -180,7 +181,7 @@ from target.registers import Register, RegisterClass
         instance = register.instance
         sub_regs = instance["SubRegs"]
         sub_reg_indices = instance["SubRegIndices"]
-        for index, subreg in zip(sub_reg_indices, sub_regs):
+        for index, subreg in zip(sub_reg_indices, sub_regs, strict=False):
             index_name = index["def"]
             subreg_name = subreg["def"]
             subreg = registers[subreg_name]
@@ -212,8 +213,7 @@ from target.registers import Register, RegisterClass
                 continue
             sub_registers = register.sub_registers
             can_add = all(
-                sub_register.name in added
-                for sub_register in sub_registers.values()
+                sub_register.name in added for sub_register in sub_registers.values()
             )
             if not can_add:
                 remaining = True
@@ -224,10 +224,7 @@ from target.registers import Register, RegisterClass
         for register in to_add:
             sub_registers = register.sub_registers
             register_units = 0
-            if (
-                len(sub_registers) == 0
-                or not register.instance["CoveredBySubRegs"]
-            ):
+            if len(sub_registers) == 0 or not register.instance["CoveredBySubRegs"]:
                 register_units |= 1 << len(register_unit_names)
                 register_unit_names.append(register.name)
             for sub_register in sub_registers.values():
@@ -257,7 +254,7 @@ R_{name} = Register(
     name={as_str(name)},
     register_units={register_units:#x},
     asmname={as_str(asmname)},
-    sub_registers={as_dict('    ', sub_registers_def)},
+    sub_registers={as_dict("    ", sub_registers_def)},
 )
 """
         )
@@ -306,9 +303,9 @@ CLS_{name} = RegisterClass(
     name={as_str(name)},
     register_units={register_units:#x},
     size_bits = {size_bits},
-    alignment = {instance['Alignment']},
-    allocatable = {bool(instance['isAllocatable'])},
-    members = {as_tuple('    ', members)},
+    alignment = {instance["Alignment"]},
+    allocatable = {bool(instance["isAllocatable"])},
+    members = {as_tuple("    ", members)},
 )
 """
         )

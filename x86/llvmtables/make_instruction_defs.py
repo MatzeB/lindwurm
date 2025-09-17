@@ -4,12 +4,13 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from sys import stderr
-from typing import Any, Iterable, TypeAlias
+from typing import Any
 
-Instance: TypeAlias = dict[str, Any]
-RegisterInstance: TypeAlias = Instance
+type Instance = dict[str, Any]
+type RegisterInstance = Instance
 
 
 def is_a(instance: Instance, classname: str) -> bool:
@@ -51,16 +52,10 @@ OPERAND_TYPES = {
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
     "i64imm": OperandType("ImmediateOperand", "64", "int"),
     "u8imm": OperandType("ImmediateOperand", "8", "int"),
-    "i64i32imm_brtarget": OperandType(
-        "CallTargetOperand", None, "ConstantAddress"
-    ),
+    "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "ConstantAddress"),
     "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
-    "brtarget": OperandType(
-        "BranchTargetOperand", "-1", None, variable_operands=True
-    ),
-    "brtarget8": OperandType(
-        "BranchTargetOperand", "8", None, variable_operands=True
-    ),
+    "brtarget": OperandType("BranchTargetOperand", "-1", None, variable_operands=True),
+    "brtarget8": OperandType("BranchTargetOperand", "8", None, variable_operands=True),
     "brtarget16": OperandType(
         "BranchTargetOperand", "16", None, variable_operands=True
     ),
@@ -150,9 +145,7 @@ SAME_CONSTRAINT = re.compile(
 )
 
 
-def process_operands(
-    data: dict[str, Instance], instance: Instance
-) -> OperandInfo:
+def process_operands(data: dict[str, Instance], instance: Instance) -> OperandInfo:
     operands_results: list[tuple[str, str]] = []
     properties: list[Property] = []
     unsupported: list[str] = []
@@ -185,10 +178,7 @@ def process_operands(
         if is_a(use_value, "Register"):
             register_name = iname(use_value)
             name = register_name
-            opinit = (
-                f"ReadRegister(None, {operand_index}, "
-                f"registers.R_{register_name})"
-            )
+            opinit = f"ReadRegister(None, {operand_index}, registers.R_{register_name})"
             operand_index += 1
         else:
             UNKNOWN_OPS.add(use_def)
@@ -301,10 +291,7 @@ def process_operands(
         if is_a(arg_value, "Register"):
             register_name = arg_value["!name"]
             name = register_name
-            opinit = (
-                f"WriteRegister(None, {result_index}, "
-                f"registers.R_{register_name})"
-            )
+            opinit = f"WriteRegister(None, {result_index}, registers.R_{register_name})"
             result_index += 1
         else:
             UNKNOWN_OPS.add(arg_def)
@@ -373,17 +360,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.mioperation import (
+from mir.mioperation import (
     AntiDependencyState,
-    MIOperationName,
     MIOperationProperties,
     MI_CLOBBERS,
     ReadRegister,
     ReadState,
     WriteRegister,
     WriteState,
+    mioperation_name,
 )
-from ir.mlir import TERMINATOR
+from ir.ir import TERMINATOR
 from target.registers import RegisterUnits
 from .traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
 from .encoding import (
@@ -410,9 +397,7 @@ from . import registers
 
         unsupported = opinfo.unsupported
         if unsupported:
-            out.write(
-                f"I_{name} = None   # unsupported: {'; '.join(unsupported)}\n"
-            )
+            out.write(f"I_{name} = None   # unsupported: {'; '.join(unsupported)}\n")
             continue
 
         properties = opinfo.properties
@@ -432,7 +417,7 @@ class {data_type}(MIOperationProperties):
                 out.write("\n")
             out.write("\n")
         else:
-            data_type = "None"
+            data_type = "MIOperationProperties"
 
         asmstring = instance["AsmString"]
 
@@ -441,7 +426,7 @@ class {data_type}(MIOperationProperties):
             if instance.get(instance_trait, False):
                 traits.append(mi_trait)
 
-        out.write(f"I_{name} = MIOperationName(\n")
+        out.write(f"I_{name} = mioperation_name(\n")
         out.write(f"    name={as_str(name)},\n")
         out.write(f"    asmstring={as_str(asmstring)},\n")
         out.write(f"    properties_type={data_type},\n")

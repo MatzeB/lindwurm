@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.mifunction import get_value_name
-from ir.mlir import Block, Operation, Region
+from ir.ir import Block, Operation, Region
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir.mifunction import get_value_name
 from scheduler.schedule import block_rpo
 
 DEBUG = False
@@ -44,11 +44,9 @@ class CSEOperationWrapper:
         return True
 
 
-def _replace_operation_with(
-    operation: Operation, replacement: Operation
-) -> None:
+def _replace_operation_with(operation: Operation, replacement: Operation) -> None:
     for operation_result, replacement_result in zip(
-        operation.results, replacement.results
+        operation.results, replacement.results, strict=False
     ):
         if DEBUG:
             print(

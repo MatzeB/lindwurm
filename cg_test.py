@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import TextIO
 
-from ir.mifunction import MIFunction
 from ir_opt.cse import cse_region
 from ir_print.printer import PrintContext, print_function
 from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.emit import x86_emit_function
@@ -73,9 +73,7 @@ def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs=1)
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
-    parser.add_argument(
-        "-d", "--debug", metavar="MODULE", default=[], action="append"
-    )
+    parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
     args = parser.parse_args()
 

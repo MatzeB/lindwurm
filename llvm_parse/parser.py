@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, TextIO, TypeVar, cast
+from typing import TextIO, TypeVar, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import CallingConv
@@ -525,10 +526,7 @@ def _common_function_type(value: Value) -> FunctionType | None:
         if not isinstance(user, CallBase):
             return None
         user_function_type = user.function_type
-        if (
-            function_type is not None
-            and user_function_type is not function_type
-        ):
+        if function_type is not None and user_function_type is not function_type:
             return None
         function_type = user_function_type
     return function_type
@@ -631,17 +629,13 @@ class Parser:
         elif t == id_localexec:
             tlm = ThreadLocalMode.LOCAL_EXEC
         else:
-            self._error(
-                f"Expected localdynamic, initialexec or localexec, got {t}"
-            )
+            self._error(f"Expected localdynamic, initialexec or localexec, got {t}")
             return None
         self._expect(rparen)
         return tlm
 
     def _maybe_parse_unnamed_addr(self) -> None:
-        if self._maybe_eat(id_unnamed_addr) or self._maybe_eat(
-            id_local_unnamed_addr
-        ):
+        if self._maybe_eat(id_unnamed_addr) or self._maybe_eat(id_local_unnamed_addr):
             # TODO: do something with this
             pass
 
@@ -835,9 +829,7 @@ class Parser:
             unresolved_globals = self._unresolved_globals
             global_ = unresolved_globals.get(name)
             if global_ is None:
-                global_ = UnresolvedGlobal(
-                    self._typ_pointer, name, Linkage.EXTERNAL
-                )
+                global_ = UnresolvedGlobal(self._typ_pointer, name, Linkage.EXTERNAL)
                 unresolved_globals[name] = global_
         return global_
 
@@ -851,9 +843,7 @@ class Parser:
             value = self._value_map.get(value_name)
             if value is not None:
                 return value
-            value = UnresolvedValueReference(
-                type=value_type, name_or_id=value_name
-            )
+            value = UnresolvedValueReference(type=value_type, name_or_id=value_name)
             self._unresolved_refs.append(value)
             return value
 
@@ -867,9 +857,7 @@ class Parser:
             else:
                 value = None
             if value is None:
-                value = UnresolvedValueReference(
-                    type=value_type, name_or_id=value_id
-                )
+                value = UnresolvedValueReference(type=value_type, name_or_id=value_id)
                 self._unresolved_refs.append(value)
             return value
 
@@ -1199,9 +1187,7 @@ class Parser:
             instruction = InvalidInstruction()
         return instruction
 
-    def _parse_function_body(
-        self, arguments: list[Argument]
-    ) -> list[BasicBlock]:
+    def _parse_function_body(self, arguments: list[Argument]) -> list[BasicBlock]:
         if not self._expect(lcurly):
             return []
 
@@ -1425,8 +1411,7 @@ class Parser:
         if unresolved_globals:
             unresolved_names = [g.name for g in unresolved_globals.values()]
             self._error(
-                "Referenced globals without definition: "
-                + " ".join(unresolved_names)
+                "Referenced globals without definition: " + " ".join(unresolved_names)
             )
 
         if self._errors:

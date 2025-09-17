@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import TypeAlias
 
-from ir.mifunction import MIFunction, get_value_name
-from ir.mioperation import FixedRegisterOperand, MIOperation
-from ir.mlir import Block, Value
+from ir.ir import Block, Value, predecessor_blocks, successor_blocks
+from mir.mifunction import MIFunction, get_value_name
+from mir.mioperation import FixedRegisterOperand, MIOperation
 from target.registers import Register
 
-ValueSet: TypeAlias = set[Value]
+type ValueSet = set[Value]
 
 
 @dataclass(slots=True)
@@ -18,7 +17,7 @@ class BlockLiveness:
     live_out: ValueSet
 
 
-LivenessInfo: TypeAlias = dict[Block, BlockLiveness]
+type LivenessInfo = dict[Block, BlockLiveness]
 
 
 def liveness_step_backward(
@@ -43,9 +42,8 @@ def liveness_step_backward(
 def _simulate_block(
     exclude: set[Register], block: Block, live_at_end: ValueSet
 ) -> ValueSet:
-    live_values = ValueSet(live_at_end)
+    live_values: ValueSet = set(live_at_end)
     for operation in reversed(block.operations):
-        assert isinstance(operation, MIOperation)
         liveness_step_backward(exclude, operation, live_values)
 
     for argument in block.arguments:
@@ -56,7 +54,7 @@ def _simulate_block(
 
 def _rpo_step(result: list[Block], seen: set[Block], block: Block) -> None:
     seen.add(block)
-    for predecessor in block.predecessors():
+    for predecessor in predecessor_blocks(block):
         if predecessor in seen:
             continue
         _rpo_step(result, seen, predecessor)
@@ -75,7 +73,7 @@ def reverse_cfg_rpo(function: MIFunction) -> list[Block]:
 
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     result: ValueSet = set()
-    for successor in block.successors():
+    for successor in successor_blocks(block):
         info = liveness.get(successor)
         if info is None:
             continue
@@ -94,9 +92,7 @@ def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
         print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")
 
 
-def compute_liveness(
-    exclude: set[Register], function: MIFunction
-) -> LivenessInfo:
+def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessInfo:
     liveness: LivenessInfo = {}
     worklist: deque[Block] = deque()
     in_worklist: set[Block] = set()
@@ -126,7 +122,7 @@ def compute_liveness(
         else:
             block_info.live_in = live_in
 
-        for predecessor in block.predecessors():
+        for predecessor in predecessor_blocks(block):
             if predecessor in in_worklist:
                 continue
             in_worklist.add(predecessor)

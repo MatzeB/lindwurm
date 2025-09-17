@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from ir.mioperation import MIOperandSpec
-from ir.mistack import StackObject
+from mir.mioperation import MIOperandSpec
+from mir.mistack import StackObject
 
 
 class RelocationType(Enum):

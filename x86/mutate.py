@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
-from ir.mifunction import MIFunction
-from ir.mioperation import (
+from ir.ir import Operation, Value
+from mir.mifunction import MIFunction
+from mir.mioperation import (
     FixedRegisterResult,
     MIOperation,
     MIOperationProperties,
@@ -11,8 +12,7 @@ from ir.mioperation import (
     RegisterClassResult,
     WriteRegister,
 )
-from ir.mistack import StackObject
-from ir.mlir import Operation, Value
+from mir.mistack import StackObject
 from target.mutate import CommutationInfo
 
 from .encoding import (
@@ -95,14 +95,8 @@ _NATURALLY_COMMUTATIVE = (
 )
 
 for op in _NATURALLY_COMMUTATIVE:
-    assert (
-        cast(ReadRegister, op.OP_src1).operand_index
-        == _NATURAL_COMMUTATION.index0
-    )
-    assert (
-        cast(ReadRegister, op.OP_src2).operand_index
-        == _NATURAL_COMMUTATION.index1
-    )
+    assert cast(ReadRegister, op.OP_src1).operand_index == _NATURAL_COMMUTATION.index0
+    assert cast(ReadRegister, op.OP_src2).operand_index == _NATURAL_COMMUTATION.index1
 
 
 class CommutateCMov(CommutationInfo):
@@ -161,13 +155,12 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     type = value.type
     if isinstance(type, FixedRegisterResult):
         pass
-    elif (
-        isinstance(type, RegisterClassResult)
-        and type.register_class is not CLS_GR64
-    ):
+    elif isinstance(type, RegisterClassResult) and type.register_class is not CLS_GR64:
         raise Exception("COPY only implemented for CLS_GR64")
     properties = MIOperationProperties()
-    operation = MIOperation(name=I_MOV64rr, block=None, properties=properties)
+    operation: MIOperation = Operation(
+        name=I_MOV64rr, block=None, properties=properties
+    )
     add_reg_op(operation, I_MOV64rr.OP_src, value)
     result = add_reg_res(operation, I_MOV64rr.RES_dst)
 
@@ -188,7 +181,7 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackObject]:
 
     op = I_MOV64mr
     properties = op.properties_type()
-    operation = MIOperation(name=op, block=None, properties=properties)
+    operation: MIOperation = Operation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, any_state)
     add_reg_op(operation, op.OP_src, value)
     address = ConstantAddress(
@@ -214,7 +207,7 @@ def reload(
 ) -> Value:
     op = I_MOV64rm
     properties = op.properties_type()
-    operation = MIOperation(name=op, block=None, properties=properties)
+    operation: MIOperation = Operation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, state)
     address = ConstantAddress(
         offset=0,

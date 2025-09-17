@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.mlir import Operation, OpOperand
+from ir.ir import Operation, OpOperand
 
 
 @dataclass(slots=True, frozen=True)

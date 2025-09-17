@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -Eeux -o pipefail
 
 if test ! -e registers.json -o x86.json -nt registers.json ; then

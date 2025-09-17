@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 
 @dataclass(slots=True, frozen=True)
@@ -59,9 +59,7 @@ class FunctionType(Type):
         variable_arguments: bool,
     ) -> None:
         Type.__init__(self)
-        object.__setattr__(
-            self, "contained_types", (return_type, *parameter_types)
-        )
+        object.__setattr__(self, "contained_types", (return_type, *parameter_types))
         object.__setattr__(self, "variable_arguments", variable_arguments)
 
     @property

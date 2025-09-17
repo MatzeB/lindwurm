@@ -1,13 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Callable, Generic, Iterable, TypeVar
-
-NodeT = TypeVar("NodeT")
 
 
 @dataclass(slots=True)
-class _Info(Generic[NodeT]):
+class _Info[NodeT]:
     node: NodeT
     semi_dominator: _Info[NodeT]
     parent: _Info[NodeT] | None
@@ -18,9 +16,7 @@ class _Info(Generic[NodeT]):
 
     pre_num: int
 
-    def __init__(
-        self, node: NodeT, parent: _Info[NodeT] | None, pre_num: int
-    ) -> None:
+    def __init__(self, node: NodeT, parent: _Info[NodeT] | None, pre_num: int) -> None:
         self.node = node
         self.semi_dominator = self
         self.parent = parent
@@ -31,7 +27,7 @@ class _Info(Generic[NodeT]):
         self.pre_num = pre_num
 
 
-def _dom_compress(info: _Info[NodeT]) -> None:
+def _dom_compress[NodeT](info: _Info[NodeT]) -> None:
     ancestor = info.ancestor
     assert ancestor is not None
     ancestor_ancestor = ancestor.ancestor
@@ -43,14 +39,14 @@ def _dom_compress(info: _Info[NodeT]) -> None:
         info.ancestor = ancestor_ancestor
 
 
-def _dom_eval(info: _Info[NodeT]) -> _Info[NodeT]:
+def _dom_eval[NodeT](info: _Info[NodeT]) -> _Info[NodeT]:
     if info.ancestor is None:
         return info
     _dom_compress(info)
     return info.label
 
 
-def compute_dominance(
+def compute_dominance[NodeT](
     entry: NodeT,
     childs: Callable[[NodeT], Iterable[NodeT]],
     parents: Callable[[NodeT], Iterable[NodeT]],
@@ -110,10 +106,7 @@ def compute_dominance(
             parent_bucket.bucket = None
 
             label = _dom_eval(parent_bucket)
-            if (
-                label.semi_dominator.pre_num
-                < parent_bucket.semi_dominator.pre_num
-            ):
+            if label.semi_dominator.pre_num < parent_bucket.semi_dominator.pre_num:
                 parent_bucket.dominator = label
             else:
                 parent_bucket.dominator = info.parent

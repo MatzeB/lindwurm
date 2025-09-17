@@ -228,13 +228,9 @@ id_alwaysinline = _identifier("alwaysinline")
 id_builtin = _identifier("builtin")
 id_cold = _identifier("cold")
 id_convergent = _identifier("convergent")
-id_coro_only_destroy_when_complete = _identifier(
-    "coro_only_destroy_when_complete"
-)
+id_coro_only_destroy_when_complete = _identifier("coro_only_destroy_when_complete")
 id_dead_on_unwind = _identifier("dead_on_unwind")
-id_disable_sanitizer_instrumentation = _identifier(
-    "disable_sanitizer_instrumentation"
-)
+id_disable_sanitizer_instrumentation = _identifier("disable_sanitizer_instrumentation")
 id_fn_ret_thunk_extern = _identifier("fn_ret_thunk_extern")
 id_hot = _identifier("hot")
 id_immarg = _identifier("immarg")

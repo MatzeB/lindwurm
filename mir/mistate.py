@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .mlir import CONSTANT, KEEP, OperationName, Type
+from ir.ir import OperationName, Type
+from mir.traits import CONSTANT, KEEP
 
 
 @dataclass(slots=True)

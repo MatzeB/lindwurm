@@ -5,18 +5,7 @@ from enum import IntEnum
 from sys import stderr
 from typing import TextIO
 
-from ir.mifunction import MIFunction, get_value_name
-from ir.mioperation import (
-    FixedRegisterOperand,
-    FixedRegisterResult,
-    MIOperation,
-    OperandConstraintType,
-    RegisterClassOperand,
-    RegisterClassResult,
-    operand_constraints,
-)
-from ir.mistate import StateType
-from ir.mlir import (
+from ir.ir import (
     TERMINATOR,
     Block,
     Operand,
@@ -24,6 +13,16 @@ from ir.mlir import (
     Type,
     Value,
 )
+from mir.mifunction import MIFunction, get_value_name
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    OperandConstraintType,
+    RegisterClassOperand,
+    RegisterClassResult,
+    operand_constraints,
+)
+from mir.mistate import StateType
 
 
 @dataclass(slots=True)
@@ -121,9 +120,7 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
     sep = ""
     operands = operation.operands
     index = 0
-    constraints: list[OperandConstraintType | None] = []
-    if isinstance(operation, MIOperation):
-        constraints = operand_constraints(operation)
+    constraints: list[OperandConstraintType | None] = operand_constraints(operation)
     num_constraints = len(constraints)
     num_operands = len(operands)
     while index < num_operands:

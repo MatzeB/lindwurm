@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from graph.postorder import postorder
-from ir.mifunction import SCHEDULED, MIFunction
-from ir.mlir import TERMINATOR, Block, Operation
+from ir.ir import TERMINATOR, Block, Operation
+from mir.mifunction import SCHEDULED, MIFunction
 
 
 def users_in_same_block(operation: Operation) -> list[Operation]:

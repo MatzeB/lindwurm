@@ -7,7 +7,7 @@ from .globals import GlobalObject
 from .values import Value
 
 if TYPE_CHECKING:
-    from typing import Iterable, Iterator
+    from collections.abc import Iterable, Iterator
 
     from .basic_block import BasicBlock
     from .module import Module

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Iterable, Iterator
+from typing import TYPE_CHECKING, ClassVar
 
 from .types import Type, typ_label
 from .values import User, Value
@@ -32,7 +33,7 @@ class Instruction(User):
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
-    is_terminator = False
+    is_terminator: ClassVar[bool] = False
 
 
 @dataclass(slots=True)
@@ -42,7 +43,7 @@ class BasicBlock(Value):
     name: str | None = field(init=False, default=None)
 
     def __init__(self) -> None:
-        super(BasicBlock, self).__init__(type=typ_label)  # noqa: UP008
+        super(BasicBlock, self).__init__(type=typ_label)
         self._parent = None
         self.instructions = []
 

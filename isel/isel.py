@@ -3,23 +3,11 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
-from ir.mifunction import MIFunction
-from ir.mioperation import (
-    FixedRegisterOperand,
-    FixedRegisterResult,
-    MIOperation,
-    MIOperationName,
-    MIOperationProperties,
-    OperandConstraintType,
-    RegisterClassOperand,
-    RegisterClassResult,
-    add_mi_operand,
-)
-from ir.mistate import type_state
-from ir.mlir import (
+from ir.ir import (
     TERMINATOR,
     Block,
     BlockArgument,
+    Operation,
     OpOperand,
     Value,
 )
@@ -34,6 +22,19 @@ from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.values import Value as LLVMValue
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperation,
+    MIOperationName,
+    MIOperationProperties,
+    OperandConstraintType,
+    RegisterClassOperand,
+    RegisterClassResult,
+    add_mi_operand,
+)
+from mir.mistate import type_state
 from target.registers import Register, RegisterClass
 
 from .cconv import CallingConvention
@@ -125,7 +126,7 @@ def isel_begin_function(
     calling_convention: CallingConvention,
     entry_block: LLVMBasicBlock,
 ) -> ISelContext:
-    function = MIFunction()
+    function = MIFunction(container=None)
 
     names = {"entry", "exit"}
 
@@ -170,9 +171,7 @@ def isel_begin_function(
         register_name = callee_saved_register.name
         entry_argument.name = register_name
         exit_argument.name = register_name
-        callee_saves.append(
-            CalleeSaved(entry=entry_argument, exit=exit_argument)
-        )
+        callee_saves.append(CalleeSaved(entry=entry_argument, exit=exit_argument))
 
     return ISelContext(
         function=function,
@@ -203,9 +202,7 @@ def isel_map_state(
     ctx.state_map[llvm_instruction] = value
 
 
-def isel_function_arguments(
-    ctx: ISelContext, llvm_function: LLVMFunction
-) -> None:
+def isel_function_arguments(ctx: ISelContext, llvm_function: LLVMFunction) -> None:
     llvm_arguments = llvm_function.arguments
     arguments = ctx.arguments
     assert len(llvm_arguments) == len(arguments)
@@ -317,7 +314,7 @@ def new_mi_operation(
 ) -> MIOperation:
     if properties is None:
         properties = name.properties_type()
-    operation = MIOperation(name=name, block=block, properties=properties)
+    operation: MIOperation = Operation(name=name, block=block, properties=properties)
     operations = block.operations
     if name.has_trait(TERMINATOR):
         operations.append(operation)

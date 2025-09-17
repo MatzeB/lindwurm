@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Iterator, TypeAlias
 
-RegisterUnits: TypeAlias = int  # bitset of register units
+type RegisterUnits = int  # bitset of register units
 
 
 @dataclass(slots=True, frozen=True)
@@ -43,7 +43,7 @@ class RegisterClass:
         return iter(self.members)
 
 
-SubRegIndex: TypeAlias = IntEnum
+type SubRegIndex = IntEnum
 
 
 def get_recursive_sub_register(

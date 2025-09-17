@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from .constants import Constant
 from .linkage import Linkage
@@ -44,7 +45,7 @@ class GlobalVariable(GlobalObject):
         self.thread_local_mode = thread_local_mode
         self.constant = constant
 
-    OP_initializer = 0
+    OP_initializer: ClassVar[int] = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

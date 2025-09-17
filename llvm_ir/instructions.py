@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Iterable, Sequence
+from typing import ClassVar
 
 from .basic_block import BasicBlock, Instruction
 from .types import FunctionType, PointerType, Type, typ_i1, typ_void
@@ -57,7 +58,7 @@ class Alloca(Instruction):
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
-    OP_num_elements = 0
+    OP_num_elements: ClassVar[int] = 0
 
 
 class Return(Instruction):
@@ -66,26 +67,22 @@ class Return(Instruction):
             operands: list[Value] = []
         else:
             operands = [value]
-        Instruction.__init__(
-            self, type=typ_void, operands=operands, parent=parent
-        )
+        Instruction.__init__(self, type=typ_void, operands=operands, parent=parent)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
-    is_terminator = True
+    is_terminator: ClassVar[bool] = True
 
-    OP_VALUE = 0
+    OP_VALUE: ClassVar[int] = 0
 
 
 class Br(Instruction):
-    def __init__(
-        self, parent: BasicBlock | None, operands: Sequence[Value]
-    ) -> None:
+    def __init__(self, parent: BasicBlock | None, operands: Sequence[Value]) -> None:
         assert len(operands) >= 1
         super().__init__(type=typ_void, operands=operands, parent=parent)
 
-    is_terminator = True
+    is_terminator: ClassVar[bool] = True
 
 
 class Switch(Instruction):
@@ -101,10 +98,10 @@ class Switch(Instruction):
             operands += case
         super().__init__(type=typ_void, parent=parent, operands=operands)
 
-    OP_VALUE = 0
-    OP_DEFAULT_DEST = 1
+    OP_VALUE: ClassVar[int] = 0
+    OP_DEFAULT_DEST: ClassVar[int] = 1
 
-    is_terminator = True
+    is_terminator: ClassVar[bool] = True
 
 
 class Phi(Instruction):
@@ -133,9 +130,7 @@ class ComparisonOp(Instruction):
     def __init__(
         self, parent: BasicBlock | None, pred: Predicate, lhs: Value, rhs: Value
     ) -> None:
-        Instruction.__init__(
-            self, type=typ_i1, operands=(lhs, rhs), parent=parent
-        )
+        Instruction.__init__(self, type=typ_i1, operands=(lhs, rhs), parent=parent)
         self.pred = pred
 
     __eq__ = object.__eq__
@@ -149,12 +144,10 @@ class Load(Instruction):
     def __init__(
         self, parent: BasicBlock | None, datatype: Type, ptr: Value, align: int
     ) -> None:
-        Instruction.__init__(
-            self, type=datatype, operands=(ptr,), parent=parent
-        )
+        Instruction.__init__(self, type=datatype, operands=(ptr,), parent=parent)
         self.align = align
 
-    OP_ptr = 0
+    OP_ptr: ClassVar[int] = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -167,13 +160,11 @@ class Store(Instruction):
     def __init__(
         self, parent: BasicBlock | None, value: Value, ptr: Value, align: int
     ) -> None:
-        Instruction.__init__(
-            self, type=typ_void, operands=(value, ptr), parent=parent
-        )
+        Instruction.__init__(self, type=typ_void, operands=(value, ptr), parent=parent)
         self.align = align
 
-    OP_value = 0
-    OP_ptr = 1
+    OP_value: ClassVar[int] = 0
+    OP_ptr: ClassVar[int] = 1
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -199,7 +190,7 @@ class CallBase(Instruction):
         self.tail = tail
         self.function_type = function_type
 
-    OP_target = 0
+    OP_target: ClassVar[int] = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -235,9 +226,9 @@ class Select(Instruction):
             parent=parent,
         )
 
-    OP_cond = 0
-    OP_true = 1
-    OP_false = 2
+    OP_cond: ClassVar[int] = 0
+    OP_true: ClassVar[int] = 1
+    OP_false: ClassVar[int] = 2
 
 
 class ICmp(ComparisonOp):
@@ -249,12 +240,10 @@ class FCmp(ComparisonOp):
 
 
 class UnaryInstruction(Instruction):
-    def __init__(
-        self, type: Type, parent: BasicBlock | None, value: Value
-    ) -> None:
+    def __init__(self, type: Type, parent: BasicBlock | None, value: Value) -> None:
         Instruction.__init__(self, type=type, operands=[value], parent=parent)
 
-    OP_value = 0
+    OP_value: ClassVar[int] = 0
 
 
 class CastInst(UnaryInstruction):
@@ -324,16 +313,14 @@ class BinOp(Instruction):
         lhs: Value,
         rhs: Value,
     ) -> None:
-        Instruction.__init__(
-            self, type=type, operands=(lhs, rhs), parent=parent
-        )
+        Instruction.__init__(self, type=type, operands=(lhs, rhs), parent=parent)
         self.flags = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
 
-    OP_lhs = 0
-    OP_rhs = 1
+    OP_lhs: ClassVar[int] = 0
+    OP_rhs: ClassVar[int] = 1
 
 
 class Add(BinOp):

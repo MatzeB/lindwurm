@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ir.mlir import Trait
+from ir.ir import Trait
 
 MAY_LOAD = Trait("may_load")
 MAY_STORE = Trait("may_store")

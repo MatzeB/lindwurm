@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 

@@ -147,7 +147,7 @@ class Scanner:
                 self._next()
                 break
             value += c.encode()
-        return StringLiteral(value)
+        return StringLiteral(bytes(value))
 
     def _scan_identifier(self) -> Token:
         chars = self._c

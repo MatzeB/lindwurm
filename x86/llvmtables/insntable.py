@@ -47,17 +47,13 @@ class ImmediateOperandInfo(OperandInfo):
 def regopread(
     regclass: RegisterClass, fixed_register: Register | None = None
 ) -> RegisterOperandInfo:
-    return RegisterOperandInfo(
-        regclass, writes=False, fixed_register=fixed_register
-    )
+    return RegisterOperandInfo(regclass, writes=False, fixed_register=fixed_register)
 
 
 def regopwrite(
     regclass: RegisterClass, fixed_register: Register | None = None
 ) -> RegisterOperandInfo:
-    return RegisterOperandInfo(
-        regclass, writes=True, fixed_register=fixed_register
-    )
+    return RegisterOperandInfo(regclass, writes=True, fixed_register=fixed_register)
 
 
 def regopsame(other_idx: int, writes: bool) -> SameRegisterOperandInfo:

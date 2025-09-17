@@ -3,16 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
-from ir.mioperation import (
-    AntiDependencyState,
-    MIOperandSpec,
-    ReadRegister,
-    ReadState,
-    WriteRegister,
-    WriteState,
-)
-from ir.mlir import (
-    KEEP,
+from ir.ir import (
     TERMINATOR,
     Block,
     Operation,
@@ -22,6 +13,15 @@ from ir.mlir import (
 )
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.isel import new_mi_operation
+from mir.mioperation import (
+    AntiDependencyState,
+    MIOperandSpec,
+    ReadRegister,
+    ReadState,
+    WriteRegister,
+    WriteState,
+)
+from mir.traits import KEEP
 from scheduler.schedule import block_rpo
 from x86.isel import add_reg_op, add_reg_res
 
@@ -112,9 +112,7 @@ def _combine_sub32ri(operation: Operation) -> Operation | None:
     return new_operation
 
 
-def _combine_sub32rr(
-    ctx: CombineContext, operation: Operation
-) -> Operation | None:
+def _combine_sub32rr(ctx: CombineContext, operation: Operation) -> Operation | None:
     op = I_SUB32rr
     result_value = result(operation, op.RES_dst)
 
@@ -155,9 +153,7 @@ def _combine_sub32rr(
     return new_operation
 
 
-def _combine_operation(
-    ctx: CombineContext, operation: Operation
-) -> Operation | None:
+def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     op = operation.name
     if op is I_SUB32rr:
         return _combine_sub32rr(ctx, operation)
@@ -169,11 +165,7 @@ def _combine_operation(
         if result.uses:
             no_use = False
             break
-    if (
-        no_use
-        and not operation.has_trait(TERMINATOR)
-        and not operation.has_trait(KEEP)
-    ):
+    if no_use and not operation.has_trait(TERMINATOR) and not operation.has_trait(KEEP):
         assert operation._block is not None
         if DEBUG:
             print(f"Removing unused {operation.name}")

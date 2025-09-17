@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TypeAlias
 
-from target.registers import Register, RegisterClass, SubRegIndex
-
-from .mistate import StateType
-from .mlir import (
+from ir.ir import (
     Block,
     BlockOperand,
     Operation,
@@ -16,8 +12,11 @@ from .mlir import (
     Type,
     Value,
 )
+from target.registers import Register, RegisterClass, SubRegIndex
 
-MIOperation: TypeAlias = Operation
+from .mistate import StateType
+
+type MIOperation = Operation
 
 
 @dataclass(slots=True)
@@ -53,12 +52,8 @@ class RegisterClassResult(Type):
         return register
 
 
-OperandConstraintType: TypeAlias = (
-    FixedRegisterOperand | RegisterClassOperand | StateType
-)
-ResultConstraintType: TypeAlias = (
-    FixedRegisterResult | RegisterClassResult | StateType
-)
+type OperandConstraintType = FixedRegisterOperand | RegisterClassOperand | StateType
+type ResultConstraintType = FixedRegisterResult | RegisterClassResult | StateType
 
 MI_OPERATION = Trait("MI_OPERATION")
 MI_CLOBBERS = Trait("MI_CLOBBERS")
@@ -97,6 +92,7 @@ class WriteRegister(MIOperandSpec):
     tied_to: int | None = None
 
 
+@dataclass(slots=False, frozen=True)
 class MIOperationName(OperationName):
     asmstring: str
     properties_type: type
@@ -105,30 +101,6 @@ class MIOperationName(OperationName):
     def __repr__(self) -> str:
         return self.name
 
-    def __init__(
-        self,
-        name: str,
-        asmstring: str,
-        properties_type: type | None,
-        traits: tuple[Trait, ...],
-        **kwargs: MIOperandSpec,
-    ) -> None:
-        OperationName.__init__(self, name)
-        self.asmstring = asmstring
-        if properties_type is None:
-            properties_type = MIOperationProperties
-        self.properties_type = properties_type
-        operands_results: list[MIOperandSpec] = []
-        for key, value in kwargs.items():
-            if key.startswith(("OP_", "RES_")):
-                operands_results.append(value)
-                setattr(self, key, value)
-            else:
-                raise ValueError(f"Expecte OP_ or RES_ value, got {key}")
-        self.operands_results = operands_results
-        self.traits.add(MI_OPERATION)
-        self.traits.update(traits)
-
     # Overloading __getattr__ to suppress typechecker complaints when accessing
     # OP_xxx and RES_xxx.
     def __getattr__(self, name: str) -> MIOperandSpec:
@@ -136,6 +108,33 @@ class MIOperationName(OperationName):
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+def mioperation_name(
+    name: str,
+    asmstring: str,
+    properties_type: type,
+    traits: tuple[Trait, ...],
+    **kwargs: MIOperandSpec,
+) -> MIOperationName:
+    if properties_type is None:
+        properties_type = MIOperationProperties
+    operands_results: list[MIOperandSpec] = []
+    for key, value in kwargs.items():
+        if not key.startswith(("OP_", "RES_")):
+            raise ValueError(f"Expecte OP_ or RES_ value, got {key}")
+        operands_results.append(value)
+    opname = MIOperationName(
+        name=name,
+        asmstring=asmstring,
+        properties_type=properties_type,
+        operands_results=operands_results,
+    )
+    opname.traits.add(MI_OPERATION)
+    opname.traits.update(traits)
+    for key, value in kwargs.items():
+        opname.__dict__[key] = value
+    return opname
 
 
 @dataclass(slots=True, unsafe_hash=True)

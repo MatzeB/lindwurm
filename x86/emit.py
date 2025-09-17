@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
-from typing import Callable, TextIO, TypeAlias, TypeVar, cast
+from collections.abc import Callable
+from typing import TextIO, TypeVar, cast
 
-from ir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
-from ir.mioperation import (
+from ir.ir import Block, BlockOperand, Operation, Value
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperandSpec,
@@ -17,8 +19,7 @@ from ir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from ir.mistack import StackObject
-from ir.mlir import Block, BlockOperand, Operation, Value
+from mir.mistack import StackObject
 from target.registers import Register, get_recursive_sub_register
 
 from .encoding import (
@@ -201,7 +202,7 @@ def _invalid_op(operation: MIOperation, spec: MIOperandSpec) -> str:
 
 
 TSpec = TypeVar("TSpec", bound=MIOperandSpec)
-OperandFunc: TypeAlias = Callable[[MIOperation, TSpec], str]
+type OperandFunc[TSpec] = Callable[[MIOperation, TSpec], str]
 OPERAND_TO_STR = {
     AddressOperand: _address_op,
     BranchTargetOperand: _branch_target_op,

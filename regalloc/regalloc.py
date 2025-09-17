@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Callable, Iterator, TypeAlias
 
 from graph.postorder import postorder
-from ir.mifunction import SCHEDULED, MIFunction, get_value_name
-from ir.mioperation import (
+from ir.ir import (
+    Block,
+    BlockOperand,
+    Operand,
+    Operation,
+    OpResult,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from mir.mifunction import SCHEDULED, MIFunction, get_value_name
+from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
@@ -15,16 +25,8 @@ from ir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
-from ir.mistack import StackObject
-from ir.mistate import StateType, type_state
-from ir.mlir import (
-    Block,
-    BlockOperand,
-    Operand,
-    Operation,
-    OpResult,
-    Value,
-)
+from mir.mistack import StackObject
+from mir.mistate import StateType, type_state
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
@@ -32,11 +34,11 @@ from .liveness import LivenessInfo, ValueSet, print_liveness
 
 DEBUG = False
 
-InsertionPoint: TypeAlias = Operation
+type InsertionPoint = Operation
 
 
 def _cfg_rpo(entry: Block) -> list[Block]:
-    result = postorder((entry,), Block.successors)
+    result = postorder((entry,), successor_blocks)
     result.reverse()
     return result
 
@@ -117,9 +119,7 @@ def _assign_register(
     if isinstance(type, RegisterClassResult):
         type._register = register
     else:
-        assert (
-            isinstance(type, FixedRegisterResult) and type.register is register
-        )
+        assert isinstance(type, FixedRegisterResult) and type.register is register
 
 
 def _free_register(
@@ -151,9 +151,7 @@ def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[Operand]:
     return last_uses
 
 
-def _desired_register(
-    next_uses: NextUseInfos, result: OpResult
-) -> Register | None:
+def _desired_register(next_uses: NextUseInfos, result: OpResult) -> Register | None:
     result_type = result.type
     if isinstance(result_type, RegisterClassResult):
         next_use = next_uses.get(result)
@@ -301,18 +299,14 @@ def _allocate_operation(
                         f"Reloaded {get_value_name(operand_value)} into "
                         f"{get_value_name(reloaded)} {expected_register.name}"
                     )
-                _assign_register(
-                    state, reloaded, expected_register, " (reload)"
-                )
+                _assign_register(state, reloaded, expected_register, " (reload)")
                 operand.set(reloaded)
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
             if operand in last_uses:
                 # TODO: did we protect the register for previous
                 # operands?
-                _free_register(
-                    state, current_value, current_register, " (last use)"
-                )
+                _free_register(state, current_value, current_register, " (last use)")
             operand.set(copy)
             _assign_register(state, copy, expected_register)
             last_uses.add(operand)
@@ -385,9 +379,7 @@ def _allocate_operation(
             copy = _copy_value(state, current_value, insert_before=operation)
             if last_use:
                 assert current_register is not None
-                _free_register(
-                    state, current_value, current_register, " (last use)"
-                )
+                _free_register(state, current_value, current_register, " (last use)")
             operand.set(copy)
             _assign_register(state, copy, copy_to_register)
             last_uses.add(operand)
@@ -415,9 +407,7 @@ def _allocate_operation(
             if operand in last_uses:
                 if current_register in state.ctx.unallocatable_modeled:
                     continue
-                _free_register(
-                    state, current_value, current_register, " (last use)"
-                )
+                _free_register(state, current_value, current_register, " (last use)")
             continue
 
         if isinstance(constraint, RegisterClassOperand):
@@ -426,9 +416,7 @@ def _allocate_operation(
                 reload_register = _available_from_class(
                     state.assigned_units, register_class
                 )
-                assert (
-                    reload_register is not None
-                )  # TODO: displace to make room
+                assert reload_register is not None  # TODO: displace to make room
                 address = state.spill_infos[operand_value]
                 reloaded = state.ctx.reload(operation, address, current_value)
                 if DEBUG:
@@ -436,9 +424,7 @@ def _allocate_operation(
                         f"Reloaded {get_value_name(operand_value)} into "
                         f"{get_value_name(reloaded)} {reload_register.name}"
                     )
-                _assign_register(
-                    state, operand_value, reload_register, " (reload)"
-                )
+                _assign_register(state, operand_value, reload_register, " (reload)")
                 operand.set(reloaded)
                 current_register = reload_register
             elif current_register not in register_class:
@@ -446,9 +432,7 @@ def _allocate_operation(
                 raise Exception("Resolve class constraint")
 
             if operand in last_uses:
-                _free_register(
-                    state, current_value, current_register, " (last use)"
-                )
+                _free_register(state, current_value, current_register, " (last use)")
             tied_to = constraint.tied_to
             if tied_to is not None:
                 # immediate allocate register to tied result
@@ -467,9 +451,7 @@ def _allocate_operation(
             if not _available(state.assigned_units, register):
                 if register in state.ctx.unallocatable_modeled:
                     continue
-                raise Exception(
-                    f"TODO: displace to free register {register.name}"
-                )
+                raise Exception(f"TODO: displace to free register {register.name}")
             _assign_register(state, result, register)
             continue
         if isinstance(result_type, RegisterClassResult):
@@ -490,9 +472,7 @@ def _allocate_operation(
                 register = desired_register
             else:
                 register_class = result_type.register_class
-                available = _available_from_class(
-                    state.assigned_units, register_class
-                )
+                available = _available_from_class(state.assigned_units, register_class)
                 if available is None:
                     raise Exception("TODO: displace register")
                 register = available
@@ -503,9 +483,7 @@ def _allocate_operation(
         _maybe_free_unused_value(state, result)
 
 
-def _set_terminator_argument_constraints(
-    block: Block, dest_block: Block
-) -> None:
+def _set_terminator_argument_constraints(block: Block, dest_block: Block) -> None:
     arguments = dest_block.arguments
     terminator = block.terminator()
 
@@ -530,18 +508,14 @@ def _set_terminator_argument_constraints(
         register = argument_constraint.register
         assert register is not None
         operand = operands[terminator_operand_index]
-        assert isinstance(
-            constraints[terminator_operand_index], RegisterClassOperand
-        )
-        constraints[terminator_operand_index] = FixedRegisterOperand(
-            register, None
-        )
+        assert isinstance(constraints[terminator_operand_index], RegisterClassOperand)
+        constraints[terminator_operand_index] = FixedRegisterOperand(register, None)
 
 
 def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
     # assign block arguments
     arguments = block.arguments
-    predecessors = block.predecessors()
+    predecessors = predecessor_blocks(block)
     unallocatable_modeled = state.ctx.unallocatable_modeled
     if not predecessors:
         # entry block
@@ -617,8 +591,7 @@ def _allocate_block(
     num_operations = len(operations)
     index = 0
     while index < num_operations:
-        operation = operations[index]
-        assert isinstance(operation, MIOperation)
+        operation: MIOperation = operations[index]
         _allocate_operation(state, last_uses, operation)
         if state.instructions_inserted:
             index = operations.index(operation)
@@ -634,11 +607,8 @@ def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
     new_uses: list[NextUseInfo] = []
     dist = 0
     for operation in reversed(block.operations):
-        assert isinstance(operation, MIOperation)
-
-        for result in operation.results:
-            # TODO: update constraints on interfering values if necessary
-            defs_in_block.add(result)
+        # TODO: update constraints on interfering values if necessary
+        defs_in_block.update(operation.results)
 
         operands = operation.operands
         constraints = operand_constraints(operation)

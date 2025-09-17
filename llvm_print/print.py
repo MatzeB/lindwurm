@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
-from llvm_ir.basic_block import Instruction
+from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantDataArray, ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
@@ -12,7 +12,6 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Add,
     AddrSpaceCast,
-    BasicBlock,
     Alloca,
     And,
     AShr,

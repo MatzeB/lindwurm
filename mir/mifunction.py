@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import cast
 
+from ir.ir import Block, BlockArgument, Operation, OpResult, Region, Value
+
 from .mistate import ANY_STATE_OP, type_state
-from .mlir import Block, BlockArgument, Operation, OpResult, Region, Value
 
 
 @dataclass(slots=True, frozen=True)

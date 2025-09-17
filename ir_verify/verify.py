@@ -1,21 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Callable, Iterator
 
-from ir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from ir.mioperation import (
-    FixedRegisterOperand,
-    FixedRegisterResult,
-    MIOperation,
-    MIOperationName,
-    RegisterClassOperand,
-    RegisterClassResult,
-    operand_constraints,
-)
-from ir.mistate import StateType
-from ir.mlir import (
+from ir.ir import (
     TERMINATOR,
     Block,
     BlockArgument,
@@ -26,6 +15,17 @@ from ir.mlir import (
     Type,
     Value,
 )
+from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperation,
+    MIOperationName,
+    RegisterClassOperand,
+    RegisterClassResult,
+    operand_constraints,
+)
+from mir.mistate import StateType
 from target.registers import (
     Register,
     RegisterClass,
@@ -76,9 +76,7 @@ def _context_block(ctx: VerifyContext, block: Block) -> Iterator[None]:
 
 
 @contextmanager
-def _context_operation(
-    ctx: VerifyContext, operation: Operation
-) -> Iterator[None]:
+def _context_operation(ctx: VerifyContext, operation: Operation) -> Iterator[None]:
     def context_str() -> str:
         return f"Operation {operation.name.name}"
 
@@ -102,7 +100,7 @@ def _context_operand(
 @contextmanager
 def _context_result(ctx: VerifyContext, result: OpResult) -> Iterator[None]:
     def context_str() -> str:
-        return f"Result {result.result_number}"
+        return f"Result {result.number}"
 
     ctx.push_context(context_str)
     yield
@@ -148,9 +146,7 @@ def _check_register_class(
         ctx.error(f"Register {register.name} not a member of {class_name}")
 
 
-def _check_result_constraint(
-    ctx: VerifyContext, constraint: Type | None
-) -> None:
+def _check_result_constraint(ctx: VerifyContext, constraint: Type | None) -> None:
     register: Register | None
     if isinstance(constraint, FixedRegisterResult):
         register = constraint.register
@@ -191,10 +187,7 @@ def _check_operand_constraint(
             and ctx.registers_assigned
             and register is not expected_register
         ):
-            ctx.error(
-                "expected value in register "
-                f"{expected_register}, got {register}"
-            )
+            ctx.error(f"expected value in register {expected_register}, got {register}")
         return
     if isinstance(constraint, RegisterClassOperand):
         register = _check_register_value(ctx, value)
@@ -291,9 +284,7 @@ def _check_result_tie(
     _check_tie(ctx, operand_value, constraint)
 
 
-def _check_result(
-    ctx: VerifyContext, operation: MIOperation, result: OpResult
-) -> None:
+def _check_result(ctx: VerifyContext, operation: MIOperation, result: OpResult) -> None:
     with _context_result(ctx, result):
         constraint = result.type
         for use in result.uses:
@@ -369,9 +360,7 @@ def _check_terminator_operand(
                 )
 
 
-def _check_operation(
-    ctx: VerifyContext, operation: Operation, is_last: bool
-) -> None:
+def _check_operation(ctx: VerifyContext, operation: Operation, is_last: bool) -> None:
     # TODO: fixed register operands should not overlap
     # TODO: fixed register results should not overlap
 
