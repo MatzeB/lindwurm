@@ -41,7 +41,7 @@ class CSEOperationWrapper:
         if operation.properties != other_operation.properties:
             return False
         # TODO: check result constraints?
-        return True
+        return True  # noqa: SIM103
 
 
 def _replace_operation_with(operation: Operation, replacement: Operation) -> None:

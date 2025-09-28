@@ -2,28 +2,27 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
+
+
+class HasUses[OperandT](Protocol):
+    uses: list[OperandT]
 
 
 @dataclass(slots=True)
-class IRObjectWithUseList[IRValueT: Any, IROperandT: IROperand[Any]]:
-    uses: list[IROperandT] = field(init=False, default_factory=list)
-
-
-@dataclass(slots=True)
-class IROperand[IRValueT: IRObjectWithUseList[Any, Any]]:
+class IROperand[ValueT: HasUses[Any]]:
     owner: Operation
-    _value: IRValueT | None
+    _value: ValueT | None
     number: int
 
-    def __init__(self, owner: Operation, value: IRValueT | None, number: int) -> None:
+    def __init__(self, owner: Operation, value: ValueT | None, number: int) -> None:
         self.owner = owner
         self._value = value
         self.number = number
         if value is not None:
             value.uses.append(self)
 
-    def set(self, value: IRValueT) -> None:
+    def set(self, value: ValueT) -> None:
         prev_value = self._value
         if prev_value is not None:
             prev_value.uses.remove(self)
@@ -37,7 +36,7 @@ class IROperand[IRValueT: IRObjectWithUseList[Any, Any]]:
         self._value = None
 
     @property
-    def value(self) -> IRValueT:
+    def value(self) -> ValueT:
         assert self._value is not None
         return self._value
 
@@ -45,27 +44,21 @@ class IROperand[IRValueT: IRObjectWithUseList[Any, Any]]:
     __eq__ = object.__eq__
 
 
-class OpOperand(IROperand["Value"]):
-    pass
-
-
-class BlockOperand(IROperand["Block"]):
-    pass
-
-
-type Operand = OpOperand | BlockOperand
-
-
-class Type:
-    __slots__ = ()
-
-
 @dataclass(slots=True)
-class Value(IRObjectWithUseList["Value", OpOperand]):
+class Value:
+    uses: list[OpOperand] = field(init=False, default_factory=list)
     type: Type
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
+
+
+class OpOperand(IROperand[Value]):
+    pass
+
+
+class Type:
+    __slots__ = ()
 
 
 @dataclass(slots=True)
@@ -94,7 +87,8 @@ class OpResult(Value):
 
 
 @dataclass(slots=True)
-class Block(IRObjectWithUseList["Block", BlockOperand]):
+class Block:
+    uses: list[BlockOperand] = field(init=False, default_factory=list)
     arguments: list[BlockArgument] = field(default_factory=list)
     operations: list[Operation] = field(default_factory=list)
     parent: Region | None = None
@@ -130,6 +124,13 @@ class Block(IRObjectWithUseList["Block", BlockOperand]):
         argument = BlockArgument(type, self, index)
         arguments.append(argument)
         return argument
+
+
+class BlockOperand(IROperand[Block]):
+    pass
+
+
+type Operand = OpOperand | BlockOperand
 
 
 def successor_blocks(block: Block) -> list[Block]:
