@@ -68,13 +68,6 @@ def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None
     return None
 
 
-def maybe_get_fixed_register(value: Value) -> Register | None:
-    constraint = value.type
-    if not isinstance(constraint, FixedRegisterResult):
-        return None
-    return constraint.register
-
-
 def _check_subregister(
     ctx: MIVerifyContext,
     register: Register,
@@ -253,7 +246,11 @@ def _check_terminator_operand(
     operand_constraint: Type | None,
 ) -> None:
     argument_constraint = argument.type
-    argument_register = maybe_get_fixed_register(argument)
+    # Whether the calling convention pinned the register or the allocator picked
+    # it, an incoming operand has to be in it, so both kinds of argument are
+    # checked. Before allocation neither end has a register and every comparison
+    # below is skipped.
+    argument_register = get_assigned_register(ctx, argument)
 
     with context_operand(ctx, operand):
         if not isinstance(operand, OpOperand):

@@ -5,6 +5,7 @@ from typing import Any
 
 from ir.ir import (
     Block,
+    BlockArgument,
     Operation,
     OperationName,
     Value,
@@ -84,6 +85,36 @@ def remove_operands(
         operand.number = number
 
     remapped(operation, mapping)
+
+
+def remove_block_argument(
+    block: Block,
+    index: int,
+    remapped: OperandsRemapped = _ignore_remap,
+) -> BlockArgument:
+    """Drop a block argument together with the operand feeding it in every
+    predecessor.
+
+    Renumbers the remaining arguments, because `BlockArgument.index` is the
+    position an incoming operand is found at: a terminator's operand list
+    interleaves each successor's block operand with one operand per argument of
+    that successor, so both ends have to move together.
+
+    The argument must be unused; the caller is what knows where its value went.
+    """
+    argument = block.arguments[index]
+    assert not argument.uses, "cannot remove a block argument that is still used"
+
+    for block_operand in list(block.uses):
+        terminator = block_operand.owner
+        remove_operands(terminator, block_operand.number + 1 + index, 1, remapped)
+
+    del block.arguments[index]
+    for position, remaining in enumerate(block.arguments):
+        remaining.index = position
+
+    argument._owner = None
+    return argument
 
 
 def invalidate_operation(operation: Operation) -> None:
