@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -28,6 +28,9 @@ class AddressProperties:
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
+
+    def operand_indices(self) -> Iterable[int]:
+        return (self.base, self.index)
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.base = remapped_operand_index(mapping, self.base)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
@@ -177,9 +177,13 @@ def add_mi_operand(
 class ReferencesOperands(Protocol):
     """A properties value that stores operand indices, like an addressing mode.
 
-    Implement this and `remap_mi_operands()` will keep those indices correct,
-    rather than every dialect needing a remapper of its own.
+    Implement this and `remap_mi_operands()` keeps those indices correct when
+    the operand list changes, and the verifier checks they still point
+    somewhere, rather than every dialect needing its own handling of both.
     """
+
+    def operand_indices(self) -> Iterable[int]:
+        """The indices referred to; negative means "no operand"."""
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None: ...
 

@@ -38,6 +38,7 @@ from .mioperation import (
     FixedRegisterResult,
     MIOperation,
     MIOperationName,
+    ReferencesOperands,
     RegisterClassOperand,
     RegisterClassResult,
     operand_constraints,
@@ -311,6 +312,32 @@ def _check_terminator_operand(
                 )
 
 
+def _check_referenced_operands(ctx: MIVerifyContext, operation: MIOperation) -> None:
+    """Operand indices a properties value holds must still point somewhere."""
+    name = operation.name
+    if not isinstance(name, MIOperationName):
+        return
+    operands = operation.operands
+    num_operands = len(operands)
+    properties = operation.properties
+    for spec in name.operands_results:
+        if spec.name is None:
+            continue
+        value = getattr(properties, spec.name, None)
+        if not isinstance(value, ReferencesOperands):
+            continue
+        for index in value.operand_indices():
+            if index < 0:
+                continue
+            if index >= num_operands:
+                ctx.error(
+                    f"{spec.name} refers to operand {index}, "
+                    f"operation has {num_operands}"
+                )
+            elif isinstance(operands[index], BlockOperand):
+                ctx.error(f"{spec.name} refers to block operand {index}")
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
@@ -347,6 +374,8 @@ def _check_operation(
             check_operand(ctx, operation, operand, index)
             constraint = constraints[index] if index < num_constraints else None
             _check_operand(ctx, operation, operand, constraint)
+
+        _check_referenced_operands(ctx, operation)
 
         if operation.has_trait(TERMINATOR):
             index = 0
