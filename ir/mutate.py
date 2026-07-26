@@ -12,17 +12,31 @@ from ir.ir import (
 INVALID = OperationName("INVALID")
 
 
+def _move_uses(uses: Any, target_uses: Any, target: Any) -> None:
+    """Repoint a whole use list at `target`.
+
+    Untyped because the operand type is correlated with the value type in a way
+    the checker cannot follow: a Value is used by OpOperands, a Block by
+    BlockOperands.
+    """
+    for use in uses:
+        use._value = target
+        target_uses.append(use)
+    uses.clear()
+
+
 def replace_uses_with[ValueT: Value | Block](
     object: ValueT, replacement: ValueT
 ) -> None:
+    """Redirect every use of `object` to `replacement`.
+
+    Moves the use list in bulk instead of calling `IROperand.set()` per use.
+    That would be quadratic: every set() removes the operand from `object`'s
+    use list by searching for it.
+    """
     if object is replacement:
         return
-    uses: list[Any] = object.uses
-    replacement_uses: list[Any] = replacement.uses
-    for use in uses:
-        use._value = replacement
-        replacement_uses.append(use)
-    uses.clear()
+    _move_uses(object.uses, replacement.uses, replacement)
 
 
 def invalidate_operation(operation: Operation) -> None:
