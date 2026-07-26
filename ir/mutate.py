@@ -100,10 +100,12 @@ def remove_block_argument(
     interleaves each successor's block operand with one operand per argument of
     that successor, so both ends have to move together.
 
-    The argument must be unused; the caller is what knows where its value went.
+    Uses of the argument are left pointing at it, detached: only the caller
+    knows where the value went, and it may not know yet -- an allocator taking
+    the argument out of a register rewrites each use as it reaches it. Whoever
+    calls this owes those uses a new value.
     """
     argument = block.arguments[index]
-    assert not argument.uses, "cannot remove a block argument that is still used"
 
     for block_operand in list(block.uses):
         terminator = block_operand.owner

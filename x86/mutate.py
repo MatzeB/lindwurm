@@ -178,16 +178,20 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     return result
 
 
-def spill(before: Operation, value: Value) -> tuple[Value, StackObject]:
+def spill(
+    before: Operation, value: Value, stack_address: StackObject | None = None
+) -> tuple[Value, StackObject]:
+    """Store `value` to the frame, into `stack_address` if it already has one."""
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
 
-    # We spill with MOV64mr, so the slot has to hold a full 64bit register.
-    size_bytes = 8
-    alignment = 8
-    stack_address = StackObject(size_bytes=size_bytes, alignment=alignment)
+    if stack_address is None:
+        # We spill with MOV64mr, so the slot has to hold a full 64bit register.
+        size_bytes = 8
+        alignment = 8
+        stack_address = StackObject(size_bytes=size_bytes, alignment=alignment)
 
     op = I_MOV64mr
     properties = op.properties_type()
@@ -210,15 +214,22 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackObject]:
     return result, stack_address
 
 
-def reload(
-    before: Operation,
-    stack_address: StackObject,
-    state: Value,
-) -> Value:
+def reload(before: Operation, stack_address: StackObject) -> Value:
+    """Load a spilled value back out of the frame.
+
+    Instruction order is fixed by the time anything reloads -- scheduling has
+    run, and nothing after register allocation reorders -- so the load only
+    needs some state to hang off, not the state of the store that filled the
+    slot.
+    """
+    block = before.block
+    function = block.parent
+    assert isinstance(function, MIFunction)
+
     op = I_MOV64rm
     properties = op.properties_type()
     operation: MIOperation = Operation(name=op, block=None, properties=properties)
-    add_state_op(operation, op.OP_state, state)
+    add_state_op(operation, op.OP_state, function.any_state())
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.STACK_ADDRESS,

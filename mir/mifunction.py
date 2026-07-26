@@ -57,7 +57,9 @@ def _get_function(value: Value | Block) -> MIFunction | None:
             block = value.owner._block
         else:
             assert isinstance(value, BlockArgument)
-            block = value.owner
+            # A block argument a pass has taken out of its block still has a
+            # name to print, not least in the message of whatever went wrong.
+            block = value._owner
         if block is None:
             return None
     else:

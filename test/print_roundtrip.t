@@ -33,3 +33,5 @@
   Files queens_parse1.ll and queens_parse2.ll are identical
   Files simple_parse1.ll and simple_parse2.ll are identical
   Files simple_sub_parse1.ll and simple_sub_parse2.ll are identical
+  Files spill_parse1.ll and spill_parse2.ll are identical
+  Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical

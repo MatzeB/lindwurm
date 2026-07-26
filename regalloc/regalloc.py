@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 
 from graph.postorder import postorder
 from ir.ir import (
+    TERMINATOR,
     Block,
+    BlockArgument,
     BlockOperand,
     Operand,
     Operation,
@@ -16,6 +18,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from ir.mutate import remove_block_argument
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -27,6 +30,7 @@ from mir.mioperation import (
     RegisterClassResult,
     clobbered_register_units,
     operand_constraints,
+    remap_mi_operands,
 )
 from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
@@ -38,6 +42,9 @@ from .liveness import LivenessInfo, ValueSet, print_liveness
 DEBUG = False
 
 type InsertionPoint = Operation
+
+# Stands in for "never used again in this block" when comparing next uses.
+_NO_NEXT_USE = 1 << 30
 
 
 def _cfg_rpo(entry: Block) -> list[Block]:
@@ -57,13 +64,53 @@ NextUseInfos = defaultdict[Value, NextUseInfo]
 
 
 @dataclass(slots=True)
+class AllocState:
+    """Where each value is at a block boundary.
+
+    A value's bits live in its own register, in its stack slot, or in both --
+    nothing else crosses an edge. Registers are keyed by the pre-regalloc value,
+    which is also the value the instructions on the other side of the edge refer
+    to, so a boundary register is always the one that value was assigned at its
+    definition. Copies and reloads made inside a block are block-local.
+    """
+
+    register: dict[Value, Register] = field(default_factory=dict)
+    in_memory: ValueSet = field(default_factory=set)
+
+    def assigned_units(self) -> RegisterUnits:
+        units: RegisterUnits = 0
+        for register in self.register.values():
+            units |= register.register_units
+        return units
+
+    def describe(self) -> str:
+        parts = []
+        for value, register in self.register.items():
+            memory = "+mem" if value in self.in_memory else ""
+            parts.append(f"{get_value_name(value)}:{register.name}{memory}")
+        for value in self.in_memory:
+            if value not in self.register:
+                parts.append(f"{get_value_name(value)}:mem")
+        return " ".join(sorted(parts))
+
+
+@dataclass(slots=True)
 class RegAllocState:
+    """The allocator's view while walking one block.
+
+    `register`/`in_memory` track the same thing `AllocState` does, plus
+    `current`: the value naming a register right now, which inside a block may
+    be a reload or a copy rather than the pre-regalloc value itself.
+    """
+
     ctx: RegAllocContext
+    block: Block
     assigned_units: RegisterUnits
-    spill_infos: dict[Value, StackObject]
     next_uses: NextUseInfos
     regunit2value: dict[int, Value | None] = field(default_factory=dict)
-    value_map: dict[Value, Value] = field(default_factory=dict)
+    register: dict[Value, Register] = field(default_factory=dict)
+    current: dict[Value, Value] = field(default_factory=dict)
+    in_memory: ValueSet = field(default_factory=set)
     instructions_inserted: bool = False
 
 
@@ -75,10 +122,26 @@ class RegAllocContext:
 
     make_copy: Callable[[MIOperation, Value], Value]
     can_commute: Callable[[Operation], CommutationInfo | None]
-    spill: Callable[[Operation, Value], tuple[Value, StackObject]]
-    reload: Callable[[Operation, StackObject, Value], Value]
+    spill: Callable[[Operation, Value, StackObject | None], tuple[Value, StackObject]]
+    reload: Callable[[Operation, StackObject], Value]
 
     allocated_blocks: set[Block] = field(default_factory=set)
+    # One slot per pre-regalloc value, for the whole function.
+    spill_infos: dict[Value, StackObject] = field(default_factory=dict)
+    # Reload/copy value -> the pre-regalloc value it stands in for. Scaffolding
+    # for this pass only; nothing outside it looks at the relation.
+    origin: dict[Value, Value] = field(default_factory=dict)
+    # State at each allocated block's entry and exit, so an edge can be
+    # reconciled from whichever end is allocated second.
+    entry_states: dict[Block, AllocState] = field(default_factory=dict)
+    exit_states: dict[Block, AllocState] = field(default_factory=dict)
+    # Values feeding a block argument that was demoted to memory, per edge. The
+    # terminator operand is gone by then, so the store is driven from here.
+    pending_transfers: dict[tuple[Block, Block], list[Transfer]] = field(
+        default_factory=dict
+    )
+    # The arguments that were demoted, to check nothing still refers to them.
+    demoted_arguments: list[Value] = field(default_factory=list)
     # Values live across a call and the units any call may trash. Filled in by
     # allocate_registers().
     call_crossing: ValueSet = field(default_factory=set)
@@ -107,6 +170,11 @@ def _iter_bits(value: int) -> Iterator[int]:
         yield bit.bit_length() - 1
 
 
+def _origin(ctx: RegAllocContext, value: Value) -> Value:
+    """The pre-regalloc value a reload or copy stands in for."""
+    return ctx.origin.get(value, value)
+
+
 def _assign_register(
     state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
@@ -116,14 +184,20 @@ def _assign_register(
     assigned_units = state.assigned_units
     assert (assigned_units & register_units) == 0
 
+    original = _origin(state.ctx, value)
     regunit2value = state.regunit2value
     for unit_index in _iter_bits(register_units):
         assert regunit2value.get(unit_index) is None
-        regunit2value[unit_index] = value
+        regunit2value[unit_index] = original
 
     state.assigned_units = assigned_units | register_units
+    state.register[original] = register
+    state.current[original] = value
     type = value.type
     if isinstance(type, RegisterClassResult):
+        # A value keeps one register for its whole life; a reload of a value
+        # that was spilled is a new value and gets its own.
+        assert type._register is None or type._register is register
         type._register = register
     else:
         assert isinstance(type, FixedRegisterResult) and type.register is register
@@ -138,11 +212,15 @@ def _free_register(
     assigned_units = state.assigned_units
     assert (assigned_units & register_units) == register_units
 
+    original = _origin(state.ctx, value)
     regunit2value = state.regunit2value
     for unit_index in _iter_bits(register_units):
-        assert regunit2value.get(unit_index) is value
+        assert regunit2value.get(unit_index) is original
         regunit2value[unit_index] = None
     state.assigned_units = assigned_units & ~register_units
+    if state.register.get(original) is register:
+        del state.register[original]
+        del state.current[original]
 
 
 def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[Operand]:
@@ -232,13 +310,21 @@ def _compute_call_crossing(
     return crossing, all_clobbered
 
 
+def _current_value(state: RegAllocState, value: Value) -> Value | None:
+    """The value naming `value`'s register right now.
+
+    Inside a block that may be a reload rather than the pre-regalloc value
+    itself. None means the value only exists in its stack slot.
+    """
+    return state.current.get(_origin(state.ctx, value))
+
+
 def _copy_value(
     state: RegAllocState,
     value: Value,
     insert_before: MIOperation,
 ) -> Value:
-    current_value = state.value_map.get(value, value)
-    copy = state.ctx.make_copy(insert_before, current_value)
+    copy = state.ctx.make_copy(insert_before, value)
     if DEBUG:
         print(
             f"  {get_value_name(copy)} = COPY "
@@ -248,31 +334,153 @@ def _copy_value(
     return copy
 
 
-def _displace_register(
-    state: RegAllocState, register: Register, before: Operation
+def _spill_value(
+    state: RegAllocState, original: Value, before: Operation, reason: str = ""
 ) -> None:
+    """Give up `original`'s register, storing it to its slot first.
+
+    A value is defined once and never written again, so a slot that was filled
+    earlier still holds the right bits and the store can be skipped.
+    """
+    ctx = state.ctx
+    value = state.current[original]
+    register = state.register[original]
+    if original not in state.in_memory:
+        _spill_memory, stack_object = ctx.spill(
+            before, value, ctx.spill_infos.get(original)
+        )
+        ctx.spill_infos[original] = stack_object
+        state.in_memory.add(original)
+        state.instructions_inserted = True
+        if DEBUG:
+            print(f"  Spilled {get_value_name(original)} to {stack_object}")
+    _free_register(state, value, register, reason)
+
+
+def _reload_value(
+    state: RegAllocState, original: Value, before: Operation, register: Register
+) -> Value:
+    """Load `original` back from its slot into `register`, as a new value."""
+    ctx = state.ctx
+    stack_object = ctx.spill_infos[original]
+    reloaded = ctx.reload(before, stack_object)
+    ctx.origin[reloaded] = original
+    _assign_register(state, reloaded, register, " (reload)")
+    state.instructions_inserted = True
+    if DEBUG:
+        print(
+            f"  Reloaded {get_value_name(original)} into "
+            f"{get_value_name(reloaded)}:{register.name}"
+        )
+    return reloaded
+
+
+def _register_occupant(state: RegAllocState, register: Register) -> Value | None:
+    """The value owning all of `register`'s units, if a single one does."""
+    occupant: Value | None = None
+    for unit_index in _iter_bits(register.register_units):
+        value = state.regunit2value.get(unit_index)
+        if value is None:
+            return None
+        if occupant is None:
+            occupant = value
+        elif occupant is not value:
+            return None
+    if occupant is not None and state.register.get(occupant) is not register:
+        # A sub- or super-register of something else; not ours to spill.
+        return None
+    return occupant
+
+
+def _next_use_distance(state: RegAllocState, value: Value) -> int:
+    """How far away `value`'s next use in this block is; huge if it has none."""
+    next_use = state.next_uses.get(value)
+    if next_use is None or next_use.next_use_distance < 0:
+        return _NO_NEXT_USE
+    return next_use.next_use_distance
+
+
+def _evict_register(
+    state: RegAllocState,
+    register_class: RegisterClass,
+    before: Operation,
+    keep: ValueSet,
+    avoid_units: RegisterUnits = 0,
+) -> Register | None:
+    """Free a register in `register_class` by spilling whoever holds it.
+
+    The victim is the one used again furthest away, which is the standard
+    choice: it is the value we are least likely to need back before the others.
+    """
+    victim: Value | None = None
+    victim_register: Register | None = None
+    victim_distance = -1
+    for register in register_class:
+        if _clobbered(avoid_units, register):
+            continue
+        occupant = _register_occupant(state, register)
+        if occupant is None or occupant in keep:
+            continue
+        distance = _next_use_distance(state, occupant)
+        if distance > victim_distance:
+            victim = occupant
+            victim_register = register
+            victim_distance = distance
+    if victim is None:
+        return None
+    assert victim_register is not None
+    _spill_value(state, victim, before, " (evicted)")
+    return victim_register
+
+
+def _take_register(
+    state: RegAllocState,
+    register_class: RegisterClass,
+    before: Operation,
+    keep: ValueSet,
+    avoid_units: RegisterUnits = 0,
+) -> Register:
+    """A register from `register_class`, spilling someone out of one if needed."""
+    available = _available_from_class(state.assigned_units, register_class, avoid_units)
+    if available is not None:
+        return available
+    register = _evict_register(state, register_class, before, keep, avoid_units)
+    if register is None and avoid_units != 0:
+        # Better to spill around the call than to fail; _check_call_crossing()
+        # is what makes sure we never quietly leave a value in a trashed
+        # register instead.
+        register = _evict_register(state, register_class, before, keep)
+    if register is None:
+        raise Exception(f"No register in {register_class.name} can be freed")
+    return register
+
+
+def _displace_register(
+    state: RegAllocState,
+    register: Register,
+    before: Operation,
+    pinned: ValueSet = frozenset(),  # ty: ignore[invalid-parameter-default]
+) -> None:
+    """Empty `register`, whatever is in it, because something needs exactly it."""
     regunit2value = state.regunit2value
-    register_units = register.register_units
-    for unit_index in _iter_bits(register_units):
+    for unit_index in _iter_bits(register.register_units):
         value = regunit2value.get(unit_index)
         if value is None:
             continue
-        spill_memory, address = state.ctx.spill(before, value)
-        if DEBUG:
-            print(
-                f"Spilled {get_value_name(value)} to address {address}, "
-                f"memory {get_value_name(spill_memory)}"
-            )
-
-        state.spill_infos[value] = address
-        state.value_map[value] = spill_memory
-
-        register = get_register(value)
-        _free_register(state, value, register, " (displaced)")
+        assert value not in pinned, (
+            f"{register.name} is needed by this operation and holds "
+            f"{get_value_name(value)}, which it also reads"
+        )
+        _spill_value(state, value, before, " (displaced)")
 
 
 def _maybe_free_unused_value(state: RegAllocState, value: Value) -> None:
     if value.uses:
+        return
+    if value in state.ctx.liveness[state.block].live_out:
+        # No uses left in the IR, but the value still has to reach a successor:
+        # the operand that fed a block argument is removed when the argument is
+        # demoted to memory, and the store happens at the edge.
         return
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
@@ -284,6 +492,66 @@ def _maybe_free_unused_value(state: RegAllocState, value: Value) -> None:
     else:
         return
     _free_register(state, value, assigned_register, " (no uses)")
+
+
+def _spill_across_call(state: RegAllocState, operation: MIOperation) -> None:
+    """Get everything that outlives a call out of the registers it trashes.
+
+    _avoid_units() keeps such values in callee-saved registers to begin with,
+    and that is much the better answer, but it cannot always win: there may be
+    no callee-saved register left, and a value the calling convention pinned --
+    an incoming argument in RSI, say -- was never free to move. Storing it
+    before the call and reloading it at its next use always works.
+    """
+    clobbered = clobbered_register_units(operation)
+    # What the operation defines is not at risk from it, and everything else
+    # still holding a register here is live past it -- a dead value's register
+    # was freed at its last use.
+    defined = {_origin(state.ctx, result) for result in operation.results}
+    at_risk = [
+        value
+        for value, register in state.register.items()
+        if value not in defined and _clobbered(clobbered, register)
+    ]
+    for value in at_risk:
+        # The store goes in front of the call, so an operand of the call itself
+        # still reads the register it was put in.
+        _spill_value(state, value, operation, " (across call)")
+
+
+def _successor_argument_operands(operation: MIOperation) -> set[int]:
+    """Operand indices of a terminator that feed a successor's block arguments.
+
+    reconcile_edge() decides where those values have to be and puts them there,
+    so allocating the terminator leaves them alone.
+    """
+    argument_operands: set[int] = set()
+    for operand in operation.operands:
+        if not isinstance(operand, BlockOperand):
+            continue
+        successor = operand.value
+        start = operand.number + 1
+        argument_operands.update(range(start, start + len(successor.arguments)))
+    return argument_operands
+
+
+def _resolve_operand(
+    state: RegAllocState, operand: OpOperand
+) -> tuple[Value, Register | None]:
+    """Point `operand` at the value that holds it in a register right now.
+
+    The register is None for a state value, which has none, and for a value
+    that currently only exists in its stack slot.
+    """
+    operand_value = operand.value
+    if operand_value.type is type_state:
+        return operand_value, None
+    current_value = _current_value(state, operand_value)
+    if current_value is None:
+        return operand_value, None
+    if current_value is not operand_value:
+        operand.set(current_value)
+    return current_value, get_register(current_value)
 
 
 def _allocate_operation(
@@ -302,8 +570,29 @@ def _allocate_operation(
     if DEBUG:
         print(f" Allocating: {operation.name.name}")
 
+    skip_operands = (
+        _successor_argument_operands(operation)
+        if operation.has_trait(TERMINATOR)
+        else set()
+    )
+    # Values this operation reads or defines, whose registers must survive until
+    # it has run: making room for one operand must not evict another.
+    pinned: ValueSet = set()
+    for index in range(num_constraints):
+        if index in skip_operands:
+            continue
+        operand = operands[index]
+        if isinstance(operand, BlockOperand):
+            continue
+        operand_value = operand.value
+        if operand_value.type is type_state:
+            continue
+        pinned.add(_origin(state.ctx, operand_value))
+
     # First round: Accomodate fixed registers and tied operands.
     for index in range(num_constraints):
+        if index in skip_operands:
+            continue
         operand = operands[index]
         if isinstance(operand, BlockOperand):
             continue
@@ -311,13 +600,7 @@ def _allocate_operation(
         if isinstance(constraint, StateType):
             continue
         operand_value = operand.value
-        current_value = state.value_map.get(operand_value, operand_value)
-        if current_value.type is type_state:
-            current_register = None
-        else:
-            if current_value is not operand_value:
-                operand.set(current_value)
-            current_register = get_register(current_value)
+        current_value, current_register = _resolve_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
             expected_register = constraint.expected_register
@@ -326,17 +609,13 @@ def _allocate_operation(
             if not _available(state.assigned_units, expected_register):
                 if expected_register in state.ctx.unallocatable_modeled:
                     continue
-                _displace_register(state, expected_register, operation)
+                _displace_register(
+                    state, expected_register, operation, pinned - {operand_value}
+                )
                 assert _available(state.assigned_units, expected_register)
             if current_register is None:
-                address = state.spill_infos[operand_value]
-                reloaded = state.ctx.reload(operation, address, current_value)
-                if DEBUG:
-                    print(
-                        f"Reloaded {get_value_name(operand_value)} into "
-                        f"{get_value_name(reloaded)} {expected_register.name}"
-                    )
-                _assign_register(state, reloaded, expected_register, " (reload)")
+                original = _origin(state.ctx, operand_value)
+                reloaded = _reload_value(state, original, operation, expected_register)
                 operand.set(reloaded)
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
@@ -397,7 +676,10 @@ def _allocate_operation(
                     other_operand = operands[other]
                     other_value = other_operand.value
                     assert isinstance(other_value, Value)
-                    other_register = get_register(other_value)
+                    other_current = _current_value(state, other_value)
+                    other_register = (
+                        None if other_current is None else get_register(other_current)
+                    )
                     if (
                         other_operand in last_uses
                         and other_register is desired_register
@@ -417,17 +699,25 @@ def _allocate_operation(
             ):
                 copy_to_register = desired_register
             if copy_to_register is None:
-                register_class = tied_constraint.register_class
-                available_register = _available_from_class(
-                    state.assigned_units, register_class, tied_avoid_units
+                copy_to_register = _take_register(
+                    state,
+                    tied_constraint.register_class,
+                    operation,
+                    pinned,
+                    tied_avoid_units,
                 )
-                if available_register is None:
-                    raise Exception("TODO: displace register for tied")
-                copy_to_register = available_register
+
+            if current_register is None:
+                # Only in memory: the reload lands in the register the tied
+                # result wants straight away, so no copy is needed on top.
+                original = _origin(state.ctx, operand_value)
+                reloaded = _reload_value(state, original, operation, copy_to_register)
+                operand.set(reloaded)
+                last_uses.add(operand)
+                continue
 
             copy = _copy_value(state, current_value, insert_before=operation)
             if last_use:
-                assert current_register is not None
                 _free_register(state, current_value, current_register, " (last use)")
             operand.set(copy)
             _assign_register(state, copy, copy_to_register)
@@ -436,18 +726,14 @@ def _allocate_operation(
 
     # First pass: rewrite operands, check free registers on last-use.
     for index in range(num_constraints):
+        if index in skip_operands:
+            continue
         operand = operands[index]
         if isinstance(operand, BlockOperand):
             continue
         constraint = constraints[index]
         operand_value = operand.value
-        current_value = state.value_map.get(operand_value, operand_value)
-        if current_value is not operand_value:
-            operand.set(current_value)
-        if current_value.type is type_state:
-            current_register = None
-        else:
-            current_register = get_register(current_value)
+        current_value, current_register = _resolve_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
             assert isinstance(current_value, Value)
@@ -462,19 +748,13 @@ def _allocate_operation(
         if isinstance(constraint, RegisterClassOperand):
             register_class = constraint.register_class
             if current_register is None:
-                reload_register = _available_from_class(
-                    state.assigned_units, register_class
+                original = _origin(state.ctx, operand_value)
+                reload_register = _take_register(
+                    state, register_class, operation, pinned
                 )
-                assert reload_register is not None  # TODO: displace to make room
-                address = state.spill_infos[operand_value]
-                reloaded = state.ctx.reload(operation, address, current_value)
-                if DEBUG:
-                    print(
-                        f"Reloaded {get_value_name(operand_value)} into "
-                        f"{get_value_name(reloaded)} {reload_register.name}"
-                    )
-                _assign_register(state, operand_value, reload_register, " (reload)")
+                reloaded = _reload_value(state, original, operation, reload_register)
                 operand.set(reloaded)
+                current_value = reloaded
                 current_register = reload_register
             elif current_register not in register_class:
                 print(f"Reg: {current_register} cls: {register_class}")
@@ -500,7 +780,10 @@ def _allocate_operation(
             if not _available(state.assigned_units, register):
                 if register in state.ctx.unallocatable_modeled:
                     continue
-                raise Exception(f"TODO: displace to free register {register.name}")
+                # The operation is about to overwrite the register anyway, so
+                # whoever is in it has to go somewhere. Reading it as an operand
+                # is fine: the store goes in front of the operation.
+                _displace_register(state, register, operation)
             _assign_register(state, result, register)
             continue
         if isinstance(result_type, RegisterClassResult):
@@ -526,47 +809,204 @@ def _allocate_operation(
             ):
                 register = desired_register
             else:
-                register_class = result_type.register_class
-                available = _available_from_class(
-                    state.assigned_units, register_class, avoid_units
+                register = _take_register(
+                    state,
+                    result_type.register_class,
+                    operation,
+                    pinned,
+                    avoid_units,
                 )
-                if available is None:
-                    raise Exception("TODO: displace register")
-                register = available
             _assign_register(state, result, register)
+            pinned.add(result)
 
     # free unused registers
     for result in results:
         _maybe_free_unused_value(state, result)
 
+    if operation.name.has_trait(MI_CLOBBERS):
+        _spill_across_call(state, operation)
 
-def _set_terminator_argument_constraints(block: Block, dest_block: Block) -> None:
-    arguments = dest_block.arguments
-    terminator = block.terminator()
 
-    operands = terminator.operands
-    num_operands = len(operands)
-    block_operand_index = None
-    for index in range(num_operands):
-        operand = operands[index]
-        if operand.value is dest_block:
-            block_operand_index = index
-            break
-    assert block_operand_index is not None
+@dataclass(slots=True)
+class Transfer:
+    """One value that has to arrive somewhere on the other side of an edge.
 
-    constraints = operand_constraints(terminator)
-    num_arguments = len(arguments)
-    for index in range(num_arguments):
-        argument = arguments[index]
-        argument_constraint = argument.type
-        if not isinstance(argument_constraint, RegisterClassResult):
+    An edge does not carry a shared set of values: a block argument renames, the
+    source holding the terminator's operand value and the target the argument.
+    For everything that lives straight through, `source` and `target` are the
+    same value. `operand` is the terminator operand to repoint at whatever ends
+    up in the target's register; it is None for straight-through values, which
+    the successor still refers to by name, and for a demoted argument, whose
+    operand is already gone.
+    """
+
+    source: Value
+    target: Value
+    operand: OpOperand | None = None
+
+
+def _emit_store(
+    ctx: RegAllocContext, at: Operation, value: Value, target: Value
+) -> None:
+    """Store `value`'s register into `target`'s slot, creating it if needed."""
+    _memory, stack_object = ctx.spill(at, value, ctx.spill_infos.get(target))
+    ctx.spill_infos[target] = stack_object
+
+
+def _emit_load(
+    ctx: RegAllocContext, at: Operation, source: Value, register: Register
+) -> Value:
+    """Load `source`'s slot into `register` as a new value."""
+    stack_object = ctx.spill_infos[source]
+    reloaded = ctx.reload(at, stack_object)
+    reloaded_type = reloaded.type
+    assert isinstance(reloaded_type, RegisterClassResult)
+    assert register in reloaded_type.register_class
+    reloaded_type._register = register
+    return reloaded
+
+
+def _emit_move(
+    ctx: RegAllocContext, at: Operation, value: Value, register: Register
+) -> Value:
+    """Copy `value` into `register` as a new value."""
+    copy = ctx.make_copy(at, value)
+    copy_type = copy.type
+    assert isinstance(copy_type, RegisterClassResult)
+    assert register in copy_type.register_class
+    copy_type._register = register
+    return copy
+
+
+def reconcile_edge(
+    ctx: RegAllocContext,
+    source: AllocState,
+    target: AllocState,
+    transfers: list[Transfer],
+    at: Operation,
+    reserved: set[Register] = frozenset(),  # ty: ignore[invalid-parameter-default]
+) -> None:
+    """Emit the moves that turn `source` into `target` along one edge.
+
+    Everything goes in front of `at`, the source block's terminator. Split
+    critical edges guarantee that is a legal home: a block with several
+    predecessors only has predecessors with a single successor, so code at the
+    end of one of them belongs to this edge alone. `reserved` names registers
+    that still have to reach another successor and may not be borrowed, for the
+    remaining case of a source block that branches two ways.
+
+    The phases exist to keep every step from destroying something a later one
+    still needs. Stores only read registers, so they invalidate nothing; the
+    register permutation then runs with the sources that survive; and by the
+    time the loads run their destinations are empty, because whatever sat in one
+    either moved or was stored. Cycles in the permutation, and a shortage of
+    scratch registers, are both broken the same way: send one value through its
+    slot, which turns it into a store now and a load at the end.
+    """
+    stores: list[Transfer] = []
+    memory_moves: list[Transfer] = []
+    loads: list[tuple[Transfer, Register]] = []
+    moves: dict[Register, Transfer] = {}
+    # Values that are already in the register the target wants them in. Nothing
+    # has to be emitted for them, but their registers are in use all the same.
+    in_place: dict[Register, Transfer] = {}
+
+    for transfer in transfers:
+        source_register = source.register.get(transfer.source)
+        target_register = target.register.get(transfer.target)
+        if target_register is None:
+            if (
+                transfer.source is transfer.target
+                and transfer.source in source.in_memory
+            ):
+                # Same slot, already filled: a value is written once, so what is
+                # in there is still what the successor wants.
+                continue
+            if source_register is not None:
+                stores.append(transfer)
+            else:
+                memory_moves.append(transfer)
             continue
-        terminator_operand_index = block_operand_index + 1 + index
-        register = argument_constraint.register
-        assert register is not None
-        operand = operands[terminator_operand_index]
-        assert isinstance(constraints[terminator_operand_index], RegisterClassOperand)
-        constraints[terminator_operand_index] = FixedRegisterOperand(register, None)
+        if source_register is target_register:
+            # Already in place, and a block argument keeps the operand it has.
+            in_place[target_register] = transfer
+            continue
+        assert target_register not in reserved, (
+            f"{target_register.name} still has to reach another successor"
+        )
+        if source_register is None:
+            loads.append((transfer, target_register))
+        else:
+            assert target_register not in moves, "two values into one register"
+            moves[target_register] = transfer
+
+    def blocked_registers() -> set[Register]:
+        """Registers that may not be overwritten right now.
+
+        What another successor still needs, what is already sitting where the
+        target wants it, and what a pending move has yet to read.
+        """
+        blocked = set(reserved)
+        blocked.update(in_place)
+        for transfer in moves.values():
+            register = source.register.get(transfer.source)
+            if register is not None:
+                blocked.add(register)
+        return blocked
+
+    def via_memory(target_register: Register) -> None:
+        """Send one transfer into a register through its source's slot instead.
+
+        That is a store now and a load at the end, which leaves the register
+        free in between -- the way out of a permutation cycle and of a shortage
+        of scratch registers alike.
+        """
+        transfer = moves.pop(target_register, None) or in_place.pop(target_register)
+        if transfer.source not in source.in_memory:
+            _emit_store(ctx, at, transfer.source, transfer.source)
+        loads.append((transfer, target_register))
+
+    def scratch_register(transfer: Transfer) -> Register:
+        """A register free to clobber, for a value that has to pass through one."""
+        value_type = transfer.source.type
+        assert isinstance(value_type, RegisterClassResult)
+        while True:
+            blocked = blocked_registers()
+            for register in value_type.register_class:
+                if _clobbered(ctx.unallocatable_units, register):
+                    continue
+                if register not in blocked:
+                    return register
+            # Every register holds something this edge still needs. Park one of
+            # them in its slot and pick it up again at the end.
+            assert moves or in_place, "no register to move memory through"
+            via_memory(next(iter(moves or in_place)))
+
+    for transfer in stores:
+        _emit_store(ctx, at, transfer.source, transfer.target)
+
+    for transfer in memory_moves:
+        scratch = scratch_register(transfer)
+        loaded = _emit_load(ctx, at, transfer.source, scratch)
+        _emit_store(ctx, at, loaded, transfer.target)
+
+    while moves:
+        blocked = blocked_registers()
+        ready = [register for register in moves if register not in blocked]
+        if not ready:
+            # Only cycles left: break one open through memory.
+            via_memory(next(iter(moves)))
+            continue
+        for target_register in ready:
+            transfer = moves.pop(target_register)
+            moved = _emit_move(ctx, at, transfer.source, target_register)
+            if transfer.operand is not None:
+                transfer.operand.set(moved)
+
+    for transfer, target_register in loads:
+        loaded = _emit_load(ctx, at, transfer.source, target_register)
+        if transfer.operand is not None:
+            transfer.operand.set(loaded)
 
 
 def _terminator_argument_operand(
@@ -582,151 +1022,239 @@ def _terminator_argument_operand(
     raise AssertionError(f"{predecessor.name} does not branch to {dest_block.name}")
 
 
-def _end_of_block_units(ctx: RegAllocContext, block: Block) -> RegisterUnits:
-    """Register units still occupied when `block` falls off its end."""
-    units: RegisterUnits = 0
-    for value in ctx.liveness[block].live_out:
-        register = maybe_get_register(value)
-        if register is None or register in ctx.unallocatable_modeled:
-            continue
-        units |= register.register_units
-    return units
+def _tracked(ctx: RegAllocContext, value: Value) -> bool:
+    """Whether the allocator places this value at all.
 
-
-def _choose_argument_register(
-    state: RegAllocState,
-    argument: Value,
-    proposals: list[tuple[Block, OpOperand, Register]],
-) -> Register:
-    """Pick the register a block argument lives in.
-
-    Normally we take whatever register a predecessor already put its outgoing
-    value in, which makes the edge a no-op. An argument that stays live across a
-    call cannot use a caller-saved register though, and is worth a copy in the
-    predecessors instead.
+    State values have no register, and a value pinned to a register the target
+    models but does not hand out -- the stack pointer -- is always where it
+    belongs.
     """
-    argument_type = argument.type
-    if isinstance(argument_type, FixedRegisterResult):
-        return argument_type.register
-    assert isinstance(argument_type, RegisterClassResult)
+    value_type = value.type
+    if isinstance(value_type, RegisterClassResult):
+        return True
+    if isinstance(value_type, FixedRegisterResult):
+        return value_type.register not in ctx.unallocatable_modeled
+    return False
 
-    avoid_units = _avoid_units(state, argument)
-    assigned_units = state.assigned_units
-    # Reuse a predecessor's register when it is still free here; that makes the
-    # edge a no-op. It may be taken already when two arguments are fed by the
-    # same value, or when another live-in landed there.
-    for _predecessor, _operand, register in proposals:
+
+def _block_arguments(ctx: RegAllocContext, block: Block) -> list[BlockArgument]:
+    """The block's arguments that need a place.
+
+    Read `argument.index` rather than the position in this list to find the
+    operand feeding one: demoting an argument renumbers the rest.
+    """
+    return [argument for argument in block.arguments if _tracked(ctx, argument)]
+
+
+def _edge_transfers(
+    ctx: RegAllocContext, predecessor: Block, block: Block
+) -> list[Transfer]:
+    """Everything that has to arrive at `block` when coming from `predecessor`.
+
+    Values living straight through transfer to themselves; a block argument is a
+    rename, from the operand feeding it on this edge. Arguments that were
+    demoted to memory kept their transfer when the operand was removed.
+    """
+    transfers = list(ctx.pending_transfers.get((predecessor, block), ()))
+    for value in ctx.liveness[block].live_in:
+        if _tracked(ctx, value):
+            transfers.append(Transfer(value, value))
+    for argument in _block_arguments(ctx, block):
+        operand = _terminator_argument_operand(predecessor, block, argument.index)
+        operand_value = operand.value
+        assert isinstance(operand_value, Value)
+        transfers.append(Transfer(operand_value, argument, operand))
+    return transfers
+
+
+def _reserved_registers(
+    ctx: RegAllocContext, predecessor: Block, block: Block
+) -> set[Register]:
+    """Registers at the end of `predecessor` that this edge may not touch.
+
+    A predecessor with a single successor hands everything it has to `block`, so
+    nothing is reserved. One that branches two ways also has to keep the other
+    successor's values intact.
+    """
+    successors = successor_blocks(predecessor)
+    if len(successors) <= 1:
+        return set()
+    exit_state = ctx.exit_states.get(predecessor)
+    if exit_state is None:
+        return set()
+    keep: ValueSet = set()
+    for successor in successors:
+        if successor is block:
+            continue
+        keep.update(ctx.liveness[successor].live_in)
+    return {
+        register for value, register in exit_state.register.items() if value in keep
+    }
+
+
+def _reconcile_from(ctx: RegAllocContext, predecessor: Block, block: Block) -> None:
+    """Emit the edge code for predecessor -> block, at the end of predecessor."""
+    if DEBUG:
+        print(f"Reconcile {predecessor.name} -> {block.name}")
+    reconcile_edge(
+        ctx,
+        ctx.exit_states[predecessor],
+        ctx.entry_states[block],
+        _edge_transfers(ctx, predecessor, block),
+        predecessor.terminator(),
+        _reserved_registers(ctx, predecessor, block),
+    )
+
+
+def _demote_argument(
+    ctx: RegAllocContext, block: Block, index: int, argument: Value
+) -> None:
+    """Decide a block argument lives in memory rather than a register.
+
+    A value in memory needs no block argument at all: the slot is the same one
+    on every path into the block, so there is nothing to merge, and a reload
+    inside the block is a new value dominated by it.
+
+    What each predecessor has to store is recorded before the IR changes,
+    because removing the argument takes the operand naming that value with it.
+    Uses of the argument elsewhere turn into reloads as those blocks are
+    allocated, which is why the value keeps its identity as a key in
+    spill_infos long after it has left the IR.
+    """
+    if DEBUG:
+        print(f"  Demote block argument {get_value_name(argument)} to memory")
+    for predecessor in predecessor_blocks(block):
+        operand = _terminator_argument_operand(predecessor, block, index)
+        operand_value = operand.value
+        assert isinstance(operand_value, Value)
+        edge = (predecessor, block)
+        ctx.pending_transfers.setdefault(edge, []).append(
+            Transfer(operand_value, argument)
+        )
+    remove_block_argument(block, index, remap_mi_operands)
+    ctx.demoted_arguments.append(argument)
+
+
+def _entry_state(
+    ctx: RegAllocContext, block: Block, next_uses: NextUseInfos
+) -> AllocState:
+    """Where every live value is when `block` starts.
+
+    Live-ins are inherited from the first allocated predecessor: it is a valid
+    allocation already, so taking it whole never runs out of registers, and it
+    makes that edge free. Block arguments are then placed on top, nearest next
+    use first; whatever no longer fits goes to memory, which always fits.
+    """
+    state = AllocState()
+    predecessors = predecessor_blocks(block)
+    if not predecessors:
+        for argument in _block_arguments(ctx, block):
+            argument_type = argument.type
+            assert isinstance(argument_type, FixedRegisterResult)
+            state.register[argument] = argument_type.register
+        return state
+
+    allocated = [
+        predecessor
+        for predecessor in predecessors
+        if predecessor in ctx.allocated_blocks
+    ]
+    assert allocated, f"{block.name} is allocated before any of its predecessors"
+    model = ctx.exit_states[allocated[0]]
+    live_in = ctx.liveness[block].live_in
+    for value in live_in:
+        if not _tracked(ctx, value):
+            continue
+        register = model.register.get(value)
+        if register is not None:
+            state.register[value] = register
+        if value in model.in_memory:
+            state.in_memory.add(value)
+        assert register is not None or value in state.in_memory, (
+            f"{get_value_name(value)} is live into {block.name} but nowhere at "
+            f"the end of {allocated[0].name}"
+        )
+
+    # Nearest next use first, so what ends up in memory is what we need last.
+    arguments = _block_arguments(ctx, block)
+    arguments.sort(key=lambda argument: _next_use_distance_of(next_uses, argument))
+    assigned_units = state.assigned_units() | ctx.unallocatable_units
+    for argument in arguments:
+        argument_type = argument.type
+        if isinstance(argument_type, FixedRegisterResult):
+            # Entry and exit arguments are pinned by the calling convention.
+            register = argument_type.register
+            assert _available(assigned_units, register)
+            state.register[argument] = register
+            assigned_units |= register.register_units
+            continue
+        assert isinstance(argument_type, RegisterClassResult)
+        register = _argument_register(
+            ctx, block, argument, argument_type, assigned_units, allocated
+        )
+        if register is None:
+            _demote_argument(ctx, block, argument.index, argument)
+            # Every predecessor stores into the slot on its way here, so the
+            # argument arrives in memory.
+            state.in_memory.add(argument)
+            continue
+        state.register[argument] = register
+        assigned_units |= register.register_units
+    return state
+
+
+def _next_use_distance_of(next_uses: NextUseInfos, value: Value) -> int:
+    next_use = next_uses.get(value)
+    if next_use is None or next_use.next_use_distance < 0:
+        return _NO_NEXT_USE
+    return next_use.next_use_distance
+
+
+def _argument_register(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: BlockArgument,
+    argument_type: RegisterClassResult,
+    assigned_units: RegisterUnits,
+    allocated: list[Block],
+) -> Register | None:
+    """The register a block argument gets, or None to put it in memory.
+
+    An incoming value's own register is worth taking: that predecessor's edge
+    then needs nothing at all. A value that stays live across a call cannot use
+    a caller-saved register and is worth a copy in the predecessors instead.
+    """
+    avoid_units = ctx.clobber_units if argument in ctx.call_crossing else 0
+    for predecessor in allocated:
+        operand = _terminator_argument_operand(predecessor, block, argument.index)
+        operand_value = operand.value
+        assert isinstance(operand_value, Value)
+        register = ctx.exit_states[predecessor].register.get(operand_value)
+        if register is None:
+            continue
         if _available(assigned_units, register) and not _clobbered(
             avoid_units, register
         ):
             return register
-
     available = _available_from_class(
         assigned_units, argument_type.register_class, avoid_units
     )
-    if available is None:
-        raise Exception(
-            f"TODO: no free register for block argument {get_value_name(argument)}"
-        )
+    if available is None and avoid_units != 0:
+        available = _available_from_class(assigned_units, argument_type.register_class)
     return available
 
 
-def _reconcile_block_argument(
-    state: RegAllocState,
-    predecessor: Block,
-    operand: OpOperand,
-    register: Register,
-) -> None:
-    """Copy a terminator's outgoing value into the register the block argument
-    already got from another predecessor.
+def _check_demoted_arguments(ctx: RegAllocContext) -> None:
+    """Nothing may still read a block argument that went to memory.
 
-    The register is always free at the end of the predecessor. Splitting
-    critical edges leaves every predecessor of a multi-predecessor block with a
-    single successor, so live_out(predecessor) == live_in(block), and
-    _choose_argument_register() picked a register free of exactly that set. The
-    outgoing argument values are not in it either: live_in(block) drops the
-    block's own arguments, and the values feeding them are not used inside it.
+    Every use of one turns into a reload while its block is allocated, which
+    happens after the argument itself is gone -- so this is the check that the
+    IR is whole again at the end.
     """
-    ctx = state.ctx
-    value = operand.value
-    assert isinstance(value, Value)
-    current_register = get_register(value)
-
-    occupied = _end_of_block_units(ctx, predecessor) & ~current_register.register_units
-    assert _available(occupied | ctx.unallocatable_units, register), (
-        f"{register.name} is taken at the end of {predecessor.name}, "
-        f"cannot move {get_value_name(value)} there for a block argument"
-    )
-
-    copy = ctx.make_copy(predecessor.terminator(), value)
-    copy_type = copy.type
-    assert isinstance(copy_type, RegisterClassResult)
-    copy_type._register = register
-    operand.set(copy)
-    if DEBUG:
-        print(
-            f"  Reconcile {get_value_name(value)}:{current_register} -> "
-            f"{register} in {predecessor.name}"
+    for argument in ctx.demoted_arguments:
+        assert not argument.uses, (
+            f"demoted block argument {get_value_name(argument)} is still used"
         )
-
-
-def _allocate_block_arguments(state: RegAllocState, block: Block) -> None:
-    # assign block arguments
-    arguments = block.arguments
-    predecessors = predecessor_blocks(block)
-    unallocatable_modeled = state.ctx.unallocatable_modeled
-    if not predecessors:
-        # entry block
-        for argument in arguments:
-            type = argument.type
-            assert not isinstance(type, RegisterClassResult)
-            if isinstance(type, FixedRegisterResult):
-                register = type.register
-                if register in unallocatable_modeled:
-                    continue
-                _assign_register(state, argument, register, " (block argument)")
-    else:
-        unallocated_predecessors = []
-        allocated_predecessors = []
-        allocated_blocks = state.ctx.allocated_blocks
-        for predecessor in predecessors:
-            if predecessor not in allocated_blocks:
-                if DEBUG:
-                    print(f"Unallocated predecessor: {predecessor.name}")
-                unallocated_predecessors.append(predecessor)
-            else:
-                allocated_predecessors.append(predecessor)
-
-        for arg_index, argument in enumerate(arguments):
-            # Every already allocated predecessor proposes the register its
-            # outgoing value happens to sit in. They have to agree, otherwise a
-            # copy is needed on the disagreeing edge.
-            proposals: list[tuple[Block, OpOperand, Register]] = []
-            for predecessor in allocated_predecessors:
-                operand = _terminator_argument_operand(predecessor, block, arg_index)
-                operand_value = operand.value
-                assert isinstance(operand_value, Value)
-                operand_register = maybe_get_register(operand_value)
-                if operand_register is None:
-                    continue
-                if operand_register in unallocatable_modeled:
-                    continue
-                proposals.append((predecessor, operand, operand_register))
-
-            if not proposals:
-                continue
-            chosen = _choose_argument_register(state, argument, proposals)
-            _assign_register(state, argument, chosen, " (block argument)")
-            for predecessor, operand, operand_register in proposals:
-                if operand_register is chosen:
-                    continue
-                _reconcile_block_argument(state, predecessor, operand, chosen)
-
-        for predecessor in unallocated_predecessors:
-            _set_terminator_argument_constraints(predecessor, block)
-
-    for argument in arguments:
-        _maybe_free_unused_value(state, argument)
 
 
 def _allocate_block(
@@ -739,16 +1267,6 @@ def _allocate_block(
 
     live_info = ctx.liveness[block]
     last_uses: set[Operand] = _compute_last_uses(block, live_info.live_out)
-    # sanity check state at begin / live-ins should already be allocated
-    for value in live_info.live_in:
-        register = maybe_get_register(value)
-        if register is None:
-            continue
-        if register in ctx.unallocatable_modeled:
-            continue
-        _assign_register(state, value, register, " (live-in)")
-
-    _allocate_block_arguments(state, block)
 
     operations = block.operations
     num_operations = len(operations)
@@ -805,6 +1323,39 @@ def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
             next_use.next_use_distance = next_use_distance
 
 
+def _seed_state(
+    ctx: RegAllocContext, block: Block, entry: AllocState, next_uses: NextUseInfos
+) -> RegAllocState:
+    """Start a block's allocation from the state its edges agreed on."""
+    state = RegAllocState(
+        ctx=ctx,
+        block=block,
+        assigned_units=ctx.unallocatable_units,
+        next_uses=next_uses,
+        in_memory=set(entry.in_memory),
+    )
+    for value, register in entry.register.items():
+        _assign_register(state, value, register, " (live-in)")
+    return state
+
+
+def _snapshot(state: RegAllocState) -> AllocState:
+    """The state as an edge sees it.
+
+    Only a pre-regalloc value crosses an edge in a register: the instructions on
+    the other side name it, and it emits as the register it was given at its
+    definition. A value that currently lives in a reload made inside this block
+    travels in its stack slot instead, which is still filled -- that is where
+    the reload came from.
+    """
+    register = {
+        value: value_register
+        for value, value_register in state.register.items()
+        if state.current[value] is value
+    }
+    return AllocState(register=register, in_memory=set(state.in_memory))
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -814,15 +1365,31 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         ctx.liveness, function
     )
 
-    spill_infos: dict[Value, StackObject] = {}
     entry = function.entry()
     for block in _cfg_rpo(entry):
         next_uses: NextUseInfos = defaultdict(NextUseInfo)
         _compute_next_use_infos(next_uses, block)
-        state = RegAllocState(
-            ctx=ctx,
-            assigned_units=ctx.unallocatable_units,
-            spill_infos=spill_infos,
-            next_uses=next_uses,
-        )
+
+        entry_state = _entry_state(ctx, block, next_uses)
+        ctx.entry_states[block] = entry_state
+        if DEBUG:
+            print(f"Entry state {block.name}: {entry_state.describe()}")
+        # Edges from blocks that are already done can be settled now; the rest
+        # are settled when their source block finishes, below. Between the two,
+        # every edge is covered exactly once.
+        for predecessor in predecessor_blocks(block):
+            if predecessor in ctx.allocated_blocks:
+                _reconcile_from(ctx, predecessor, block)
+
+        state = _seed_state(ctx, block, entry_state, next_uses)
         _allocate_block(ctx, state, block)
+
+        exit_state = _snapshot(state)
+        ctx.exit_states[block] = exit_state
+        if DEBUG:
+            print(f"Exit state {block.name}: {exit_state.describe()}")
+        for successor in successor_blocks(block):
+            if successor in ctx.allocated_blocks:
+                _reconcile_from(ctx, block, successor)
+
+    _check_demoted_arguments(ctx)

@@ -81,7 +81,7 @@ def x86_insert_callee_saves(function: MIFunction) -> list[CalleeSave]:
         reloads: list[tuple[Operation, OpOperand]] = []
         for use in uses:
             assert isinstance(use, OpOperand)
-            reloaded = reload(use.owner, stack_object, function.any_state())
+            reloaded = reload(use.owner, stack_object)
             use.set(reloaded)
             assert isinstance(reloaded, OpResult)
             reloads.append((reloaded.owner, use))
