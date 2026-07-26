@@ -10,11 +10,11 @@ from typing import TextIO
 
 from ir.verify import context_str, print_verify_errors
 from ir_opt.cse import cse_region
-from ir_print.printer import PrintContext, print_function
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
+from mir.print import print_context, print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
@@ -34,7 +34,7 @@ def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
     debug_out = ctx.debug_out
     if debug_out is not None:
         debug_out.write(f"# After {pass_name}:\n")
-        print_ctx = PrintContext(debug_out)
+        print_ctx = print_context(debug_out)
         print_function(print_ctx, function)
 
     verify_ctx = MIVerifyContext()
