@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field
+from sys import stderr
+
+from ir.ir import (
+    TERMINATOR,
+    Block,
+    BlockArgument,
+    BlockOperand,
+    Operation,
+    OpOperand,
+    OpResult,
+    Region,
+    Value,
+)
+
+
+@dataclass(slots=True)
+class VerifyContext:
+    errors: list[str] = field(default_factory=list)
+    context: list[Callable[[], str]] = field(default_factory=list)
+
+    def push_context(self, context_func: Callable[[], str]) -> None:
+        self.context.append(context_func)
+
+    def pop_context(self) -> None:
+        self.context.pop()
+
+    def error(self, message: str) -> None:
+        strings = []
+        for context_func in self.context:
+            strings.append(context_func())
+            strings.append(": ")
+        strings.append(message)
+        self.errors.append("".join(strings))
+
+
+def describe_operation(operation: Operation) -> str:
+    """Short description of an operation, for messages.
+
+    Never interpolate an Operation directly: its dataclass repr walks operands
+    to their uses and back to the owning operations, which blows up on any
+    non-trivial function.
+    """
+    return operation.name.name
+
+
+def describe_block(block: Block) -> str:
+    return block.name or "<unnamed>"
+
+
+@contextmanager
+def context_func(ctx: VerifyContext, format: Callable[[], str]) -> Iterator[None]:
+    ctx.push_context(format)
+    yield
+    ctx.pop_context()
+
+
+def context_str(ctx: VerifyContext, string: str) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: string)
+
+
+def context_block(ctx: VerifyContext, block: Block) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"Block {describe_block(block)}")
+
+
+def context_operation(
+    ctx: VerifyContext, operation: Operation
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"Operation {operation.name.name}")
+
+
+def context_operand(
+    ctx: VerifyContext, operand: OpOperand | BlockOperand
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"OpOperand {operand.number}")
+
+
+def context_result(
+    ctx: VerifyContext, result: OpResult
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"Result {result.number}")
+
+
+def context_block_argument(
+    ctx: VerifyContext, block_argument: BlockArgument
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"Block argument {block_argument.index}")
+
+
+def print_verify_errors(ctx: VerifyContext, heading: str) -> bool:
+    if errors := ctx.errors:
+        stderr.write(f"{heading}\n")
+        for error in errors:
+            stderr.write(f"  {error}\n")
+        return True
+    return False
+
+
+def check_operand(
+    ctx: VerifyContext,
+    operation: Operation,
+    operand: OpOperand | BlockOperand,
+    index: int,
+) -> None:
+    """Structural checks for one operand: type, links and numbering."""
+    if not isinstance(operand, (OpOperand, BlockOperand)):
+        ctx.error(f"Wrong type {type(operand)} in operands list")
+        return
+    with context_operand(ctx, operand):
+        owner = operand.owner
+        if owner is not operation:
+            ctx.error(
+                f"Bad owner link; expected {describe_operation(operation)}, "
+                f"got {describe_operation(owner)}"
+            )
+        if operand.number != index:
+            ctx.error(f"Operand number {operand.number} differs from index {index}")
+        if isinstance(operand, BlockOperand):
+            block = operand.value
+            if not isinstance(block, Block):
+                ctx.error("operand value not assigned or invalid")
+                return
+            if operand not in block.uses:
+                ctx.error("operand missing in block use list")
+            return
+        value = operand._value
+        if not isinstance(value, Value):
+            ctx.error("operand value not assigned or invalid")
+            return
+        if operand not in value.uses:
+            ctx.error("operand missing in use list")
+
+
+def check_result(
+    ctx: VerifyContext, operation: Operation, result: OpResult, index: int
+) -> None:
+    """Structural checks for one result: type, links and numbering."""
+    if not isinstance(result, OpResult):
+        ctx.error(f"Wrong type {type(result)} in results list")
+        return
+    with context_result(ctx, result):
+        owner = result.owner
+        if owner is not operation:
+            ctx.error(
+                f"Bad owner link; expected {describe_operation(operation)}, "
+                f"got {describe_operation(owner)}"
+            )
+        if result.number != index:
+            ctx.error(f"Result number {result.number} differs from index {index}")
+        for use in result.uses:
+            if use.value is not result:
+                ctx.error("Operand in use has wrong value")
+
+
+def _check_terminator_operand(
+    ctx: VerifyContext,
+    operand: OpOperand | BlockOperand,
+) -> None:
+    with context_operand(ctx, operand):
+        if not isinstance(operand, OpOperand):
+            ctx.error("Expected OpOperand to match block argument")
+
+
+def check_operation_structure(
+    ctx: VerifyContext, block: Block, operation: Operation, is_last: bool
+) -> None:
+    """Everything about an operation except its operands and results.
+
+    Block link, terminator placement, and that a terminator carries one operand
+    per argument of each successor. Does not push a context or walk the operand
+    and result lists, so a dialect can drive those itself and interleave its own
+    checks.
+    """
+    operation_block = operation._block
+    if operation_block is not block:
+        ctx.error(
+            f"Bad block link; expected {describe_block(block)}, got "
+            + (describe_block(operation_block) if operation_block else "None")
+        )
+
+    operands = operation.operands
+    if not operation.has_trait(TERMINATOR):
+        if is_last:
+            ctx.error("Last instruction in block is not a terminator")
+        return
+
+    if not is_last:
+        ctx.error("Terminator must be last instruction in block")
+
+    for index, operand in enumerate(operands):
+        if not isinstance(operand, BlockOperand):
+            continue
+        dest_block = operand.value
+        if dest_block is None:
+            continue
+        num_arguments = len(dest_block.arguments)
+        if index + num_arguments >= len(operands):
+            ctx.error(
+                f"Not enough operands for arguments in {describe_block(dest_block)}"
+            )
+            continue
+        for argument_index in range(num_arguments):
+            _check_terminator_operand(ctx, operands[index + 1 + argument_index])
+
+
+def check_operation(
+    ctx: VerifyContext, block: Block, operation: Operation, is_last: bool
+) -> None:
+    if not isinstance(operation, Operation):
+        ctx.error(f"Wrong type {type(operation)} in operations list")
+        return
+    with context_operation(ctx, operation):
+        check_operation_structure(ctx, block, operation, is_last)
+        for index, result in enumerate(operation.results):
+            check_result(ctx, operation, result, index)
+        for index, operand in enumerate(operation.operands):
+            check_operand(ctx, operation, operand, index)
+
+
+def check_block_argument(
+    ctx: VerifyContext, block: Block, index: int, block_argument: BlockArgument
+) -> None:
+    with context_block_argument(ctx, block_argument):
+        owner = block_argument.owner
+        if owner is not block:
+            ctx.error(
+                f"Bad owner link; expected {describe_block(block)}, "
+                f"got {describe_block(owner)}"
+            )
+        argument_index = block_argument.index
+        if argument_index != index:
+            ctx.error(f"Bad index; expected {index}, got {argument_index}")
+
+
+def check_block_structure(
+    ctx: VerifyContext, region: Region, block: Block, is_end: bool
+) -> bool:
+    """Parent link and emptiness. False means do not descend into the block."""
+    parent = block.parent
+    if parent is not region:
+        ctx.error("Block parent is not the region being checked")
+
+    operations = block.operations
+    if is_end:
+        if operations:
+            ctx.error("End block must be empty")
+        return False
+    if not operations:
+        ctx.error("Block should not be empty")
+        return False
+    return True
+
+
+def check_block(
+    ctx: VerifyContext, region: Region, block: Block, is_end: bool = False
+) -> None:
+    with context_block(ctx, block):
+        for index, block_argument in enumerate(block.arguments):
+            check_block_argument(ctx, block, index, block_argument)
+
+        if not check_block_structure(ctx, region, block, is_end):
+            return
+
+        operations = block.operations
+        last = operations[-1]
+        for operation in operations:
+            check_operation(ctx, block, operation, is_last=operation is last)

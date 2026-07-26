@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ir.ir import (
     TERMINATOR,
@@ -15,8 +13,27 @@ from ir.ir import (
     Type,
     Value,
 )
-from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from mir.mioperation import (
+from ir.verify import (
+    VerifyContext,
+    check_block_argument,
+    check_block_structure,
+    check_operand,
+    check_operation_structure,
+    check_result,
+    context_block,
+    context_operand,
+    context_operation,
+    context_result,
+)
+from target.registers import (
+    Register,
+    RegisterClass,
+    SubRegIndex,
+    get_recursive_sub_register,
+)
+
+from .mifunction import REGISTERS_ASSIGNED, MIFunction
+from .mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
@@ -25,89 +42,21 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
-from mir.mistate import StateType
-from target.registers import (
-    Register,
-    RegisterClass,
-    SubRegIndex,
-    get_recursive_sub_register,
-)
+from .mistate import StateType
 
 
 @dataclass(slots=True)
-class VerifyContext:
+class MIVerifyContext(VerifyContext):
+    """Verify context carrying the one thing MIR checks need to know.
+
+    Before register allocation a RegisterClassResult legitimately has no
+    register yet, so most of the register checks only apply afterwards.
+    """
+
     registers_assigned: bool = False
-    errors: list[str] = field(default_factory=list)
-    context: list[Callable[[], str]] = field(default_factory=list)
-
-    def push_context(self, context_func: Callable[[], str]) -> None:
-        self.context.append(context_func)
-
-    def pop_context(self) -> None:
-        self.context.pop()
-
-    def error(self, message: str) -> None:
-        strings = []
-        for context_func in self.context:
-            strings.append(context_func())
-            strings.append(": ")
-        strings.append(message)
-        self.errors.append("".join(strings))
 
 
-@contextmanager
-def context_str(ctx: VerifyContext, string: str) -> Iterator[None]:
-    def context_str() -> str:
-        return string
-
-    ctx.push_context(context_str)
-    yield
-    ctx.pop_context()
-
-
-@contextmanager
-def _context_block(ctx: VerifyContext, block: Block) -> Iterator[None]:
-    def context_str() -> str:
-        return f"Block {block.name}"
-
-    ctx.push_context(context_str)
-    yield
-    ctx.pop_context()
-
-
-@contextmanager
-def _context_operation(ctx: VerifyContext, operation: Operation) -> Iterator[None]:
-    def context_str() -> str:
-        return f"Operation {operation.name.name}"
-
-    ctx.push_context(context_str)
-    yield
-    ctx.pop_context()
-
-
-@contextmanager
-def _context_operand(
-    ctx: VerifyContext, operand: OpOperand | BlockOperand
-) -> Iterator[None]:
-    def context_str() -> str:
-        return f"OpOperand {operand.number}"
-
-    ctx.push_context(context_str)
-    yield
-    ctx.pop_context()
-
-
-@contextmanager
-def _context_result(ctx: VerifyContext, result: OpResult) -> Iterator[None]:
-    def context_str() -> str:
-        return f"Result {result.number}"
-
-    ctx.push_context(context_str)
-    yield
-    ctx.pop_context()
-
-
-def get_assigned_register(ctx: VerifyContext, value: Value) -> Register | None:
+def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
     if not ctx.registers_assigned:
         return None
     constraint = value.type
@@ -126,7 +75,7 @@ def maybe_get_fixed_register(value: Value) -> Register | None:
 
 
 def _check_subregister(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     register: Register,
     subregister_index: SubRegIndex | None,
 ) -> None:
@@ -139,14 +88,14 @@ def _check_subregister(
 
 
 def _check_register_class(
-    ctx: VerifyContext, register: Register, register_class: RegisterClass
+    ctx: MIVerifyContext, register: Register, register_class: RegisterClass
 ) -> None:
     if register not in register_class.members:
         class_name = register_class.name
         ctx.error(f"Register {register.name} not a member of {class_name}")
 
 
-def _check_result_constraint(ctx: VerifyContext, constraint: Type | None) -> None:
+def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> None:
     register: Register | None
     if isinstance(constraint, FixedRegisterResult):
         register = constraint.register
@@ -163,7 +112,7 @@ def _check_result_constraint(ctx: VerifyContext, constraint: Type | None) -> Non
         return
 
 
-def _check_register_value(ctx: VerifyContext, value: Value) -> Register | None:
+def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None:
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
         return value_type.register
@@ -174,7 +123,7 @@ def _check_register_value(ctx: VerifyContext, value: Value) -> Register | None:
 
 
 def _check_operand_constraint(
-    ctx: VerifyContext, constraint: Type | None, value: Value
+    ctx: MIVerifyContext, constraint: Type | None, value: Value
 ) -> None:
     register: Register | None
     if isinstance(constraint, FixedRegisterOperand):
@@ -200,7 +149,7 @@ def _check_operand_constraint(
 
 
 def _check_tie(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     operand_value: Value,
     result_constraint: RegisterClassResult,
 ) -> None:
@@ -219,7 +168,7 @@ def _check_tie(
 
 
 def _check_operand_tie(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     operation: Operation,
     operand: OpOperand,
     constraint: Type | None,
@@ -240,12 +189,12 @@ def _check_operand_tie(
 
 
 def _check_operand(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     operation: MIOperation,
     operand: OpOperand | BlockOperand,
     constraint: Type | None,
 ) -> None:
-    with _context_operand(ctx, operand):
+    with context_operand(ctx, operand):
         if isinstance(operand, BlockOperand):
             block = operand.value
             if not isinstance(block, Block):
@@ -265,7 +214,7 @@ def _check_operand(
 
 
 def _check_result_tie(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     operation: MIOperation,
     constraint: Type | None,
 ) -> None:
@@ -284,8 +233,10 @@ def _check_result_tie(
     _check_tie(ctx, operand_value, constraint)
 
 
-def _check_result(ctx: VerifyContext, operation: MIOperation, result: OpResult) -> None:
-    with _context_result(ctx, result):
+def _check_result(
+    ctx: MIVerifyContext, operation: MIOperation, result: OpResult
+) -> None:
+    with context_result(ctx, result):
         constraint = result.type
         for use in result.uses:
             if use.value is not result:
@@ -295,7 +246,7 @@ def _check_result(ctx: VerifyContext, operation: MIOperation, result: OpResult) 
 
 
 def _check_terminator_operand(
-    ctx: VerifyContext,
+    ctx: MIVerifyContext,
     argument: BlockArgument,
     operand: OpOperand | BlockOperand,
     operand_constraint: Type | None,
@@ -303,7 +254,7 @@ def _check_terminator_operand(
     argument_constraint = argument.type
     argument_register = maybe_get_fixed_register(argument)
 
-    with _context_operand(ctx, operand):
+    with context_operand(ctx, operand):
         if not isinstance(operand, OpOperand):
             ctx.error("Expected OpOperand to match block argument")
             return
@@ -360,14 +311,14 @@ def _check_terminator_operand(
                 )
 
 
-def _check_operation(ctx: VerifyContext, operation: Operation, is_last: bool) -> None:
+def _check_operation(
+    ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
+) -> None:
     # TODO: fixed register operands should not overlap
     # TODO: fixed register results should not overlap
 
-    with _context_operation(ctx, operation):
-        block = operation._block
-        if block is None:
-            ctx.error("Block must not be None")
+    with context_operation(ctx, operation):
+        check_operation_structure(ctx, block, operation, is_last)
 
         properties = operation.properties
         name = operation.name
@@ -382,9 +333,9 @@ def _check_operation(ctx: VerifyContext, operation: Operation, is_last: bool) ->
 
         constraints = operand_constraints(operation)
         num_constraints = len(constraints)
-        results = operation.results
 
-        for result in results:
+        for index, result in enumerate(operation.results):
+            check_result(ctx, operation, result, index)
             _check_result(ctx, operation, result)
 
         operands = operation.operands
@@ -393,18 +344,12 @@ def _check_operation(ctx: VerifyContext, operation: Operation, is_last: bool) ->
             ctx.error("More constraints than operands")
         for index in range(num_operands):
             operand = operands[index]
-            if index < num_constraints:
-                constraint = constraints[index]
-            else:
-                constraint = None
+            check_operand(ctx, operation, operand, index)
+            constraint = constraints[index] if index < num_constraints else None
             _check_operand(ctx, operation, operand, constraint)
 
         if operation.has_trait(TERMINATOR):
-            if not is_last:
-                ctx.error("Terminator must be last instruction in block")
-
             index = 0
-            num_operands = len(operands)
             while index < num_constraints:
                 operand = operands[index]
                 index += 1
@@ -424,29 +369,27 @@ def _check_operation(ctx: VerifyContext, operation: Operation, is_last: bool) ->
                         ctx, argument, operand, operand_constraint
                     )
                 index += num_arguments
-        elif is_last:
-            ctx.error("Last instruction in block is not a terminator")
 
 
-def _check_block(ctx: VerifyContext, block: Block, may_be_empty: bool) -> None:
-    with _context_block(ctx, block):
-        for argument in block.arguments:
-            constraint = argument.type
-            _check_result_constraint(ctx, constraint)
+def _check_block(
+    ctx: MIVerifyContext, function: MIFunction, block: Block, is_end: bool
+) -> None:
+    with context_block(ctx, block):
+        for index, argument in enumerate(block.arguments):
+            check_block_argument(ctx, block, index, argument)
+            _check_result_constraint(ctx, argument.type)
 
-        operations = block.operations
-        if not operations:
-            if not may_be_empty:
-                ctx.error("Block should not be empty")
+        if not check_block_structure(ctx, function, block, is_end):
             return
 
+        operations = block.operations
         last = operations[-1]
         for operation in operations:
-            _check_operation(ctx, operation, is_last=operation is last)
+            _check_operation(ctx, block, operation, is_last=operation is last)
 
 
-def check_function(ctx: VerifyContext, function: MIFunction) -> None:
+def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
+    exit_block = function.exit()
     for block in function.blocks:
-        may_be_empty = block is function.exit()
-        _check_block(ctx, block, may_be_empty)
+        _check_block(ctx, function, block, is_end=block is exit_block)

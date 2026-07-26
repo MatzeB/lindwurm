@@ -8,13 +8,14 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import TextIO
 
+from ir.verify import context_str, print_verify_errors
 from ir_opt.cse import cse_region
 from ir_print.printer import PrintContext, print_function
-from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
+from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.emit import x86_emit_function
@@ -36,14 +37,11 @@ def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
         print_ctx = PrintContext(debug_out)
         print_function(print_ctx, function)
 
-    verify_ctx = VerifyContext()
+    verify_ctx = MIVerifyContext()
     with context_str(verify_ctx, f"after {pass_name}"):
         check_function(verify_ctx, function)
 
-    if errors := verify_ctx.errors:
-        stderr.write("Function check failed:\n")
-        for error in errors:
-            stderr.write(f"  {error}\n")
+    if print_verify_errors(verify_ctx, "Function check failed:"):
         sys.exit(1)
 
 
