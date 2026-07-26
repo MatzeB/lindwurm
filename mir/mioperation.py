@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
 from ir.ir import (
     Block,
@@ -12,6 +14,7 @@ from ir.ir import (
     Type,
     Value,
 )
+from ir.mutate import remove_operands
 from target.registers import Register, RegisterClass, SubRegIndex
 
 from .mistate import StateType
@@ -168,6 +171,68 @@ def add_mi_operand(
     assert len(operands) == len(constraints)
     constraints.append(constraint)
     return operation.add_operand(value)
+
+
+@runtime_checkable
+class ReferencesOperands(Protocol):
+    """A properties value that stores operand indices, like an addressing mode.
+
+    Implement this and `remap_mi_operands()` will keep those indices correct,
+    rather than every dialect needing a remapper of its own.
+    """
+
+    def remap_operands(self, mapping: Sequence[int | None]) -> None: ...
+
+
+def remapped_operand_index(mapping: Sequence[int | None], index: int) -> int:
+    """Follow one stored operand index; negative means "no operand"."""
+    if index < 0:
+        return index
+    new_index = mapping[index]
+    assert new_index is not None, "an operand referenced by properties was removed"
+    return new_index
+
+
+def remap_mi_operands(operation: MIOperation, mapping: Sequence[int | None]) -> None:
+    """Follow a change to the operand list, rebuilding the parallel constraints.
+
+    An operand index that comes from the operation's *definition* cannot move:
+    `MIOperandSpec.operand_index` sits on the `MIOperationName` shared by every
+    instance of that opcode, and emission uses it to find the operand. There is
+    nothing to fix up per operation, so this asserts instead.
+    """
+    name = operation.name
+    if isinstance(name, MIOperationName):
+        properties = operation.properties
+        for spec in name.operands_results:
+            index = getattr(spec, "operand_index", None)
+            if index is not None and index < len(mapping):
+                assert mapping[index] == index, (
+                    f"{name.name}: operand {index} is fixed by the operation "
+                    f"definition and cannot be moved or removed"
+                )
+            if spec.name is None:
+                continue
+            value = getattr(properties, spec.name, None)
+            if isinstance(value, ReferencesOperands):
+                value.remap_operands(mapping)
+
+    constraints = operand_constraints(operation)
+    if not constraints:
+        return
+    remapped: list[OperandConstraintType | None] = [
+        None for new_index in mapping if new_index is not None
+    ]
+    for old_index, new_index in enumerate(mapping):
+        if new_index is not None:
+            remapped[new_index] = constraints[old_index]
+    constraints[:] = remapped
+
+
+def remove_mi_operands(operation: MIOperation, start: int, count: int) -> None:
+    """Drop operands together with their constraints."""
+    remove_operands(operation, start, count, remap_mi_operands)
+    assert len(operation.operands) == len(operand_constraints(operation))
 
 
 def add_mi_block_operand(operation: MIOperation, block: Block) -> BlockOperand:

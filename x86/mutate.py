@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -11,6 +11,7 @@ from mir.mioperation import (
     ReadRegister,
     RegisterClassResult,
     WriteRegister,
+    add_mi_block_operand,
 )
 from mir.mistack import StackObject
 from target.mutate import CommutationInfo
@@ -23,6 +24,7 @@ from .encoding import (
 )
 from .instructions import (
     I_JCC_1,
+    I_JMP_1,
     CMOV32rmProperties,
     CMOV32rrProperties,
     I_ADD32rr,
@@ -44,6 +46,7 @@ from .isel import (
     add_reg_res,
     add_state_op,
     add_state_res,
+    new_mi_operation,
 )
 from .registers import CLS_GR64
 
@@ -149,6 +152,12 @@ def insert_before(before: Operation, insert: Operation) -> None:
     index = block.operations.index(before)
     assert index >= 0
     block.operations.insert(index, insert)
+
+
+def make_jump(block: Block, target: Block) -> MIOperation:
+    jump = new_mi_operation(I_JMP_1, block)
+    add_mi_block_operand(jump, target)
+    return jump
 
 
 def make_copy(before: MIOperation, value: Value) -> Value:

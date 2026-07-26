@@ -13,11 +13,13 @@ from ir_print.printer import PrintContext, print_function
 from ir_verify.verify import VerifyContext, check_function, context_str
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
+from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.emit import x86_emit_function
 from x86.isel import x86_select_instructions
+from x86.mutate import make_jump
 from x86.regalloc import x86_allocate_registers
 
 
@@ -61,6 +63,10 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
     schedule_function(function)
 
     after_pass(ctx, "scheduling", function)
+
+    split_critical_edges(function, make_jump)
+
+    after_pass(ctx, "critical edge splitting", function)
 
     x86_allocate_registers(function)
 

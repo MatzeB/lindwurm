@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from mir.mioperation import MIOperandSpec
+from mir.mioperation import MIOperandSpec, remapped_operand_index
 from mir.mistack import StackObject
 
 
@@ -27,6 +28,10 @@ class AddressProperties:
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
+
+    def remap_operands(self, mapping: Sequence[int | None]) -> None:
+        self.base = remapped_operand_index(mapping, self.base)
+        self.index = remapped_operand_index(mapping, self.index)
 
 
 class CCODE(Enum):
