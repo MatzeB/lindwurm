@@ -4,14 +4,13 @@ version = "0.1.0"
 description = ""
 authors = [{name="Matthias Braun", email="matze@braunis.de"}]
 license = "BSD-1-Clause"
-readme = "README.md"
 requires-python = ">=3.12"
 
 [dependency-groups]
 dev = [
-    "mypy>=1.17.1",
     "prysk>=0.20.0",
     "ruff>=0.12.11",
+    "ty>=0.0.21",
 ]
 
 [tool.ruff.lint]
@@ -57,6 +56,3 @@ ignore = [
     "SIM108",  # if-else-block-instead-of-if-exp
     "SIM113",  # enumerate-for-loop
 ]
-
-[tool.mypy]
-strict = true

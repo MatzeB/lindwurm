@@ -17,7 +17,7 @@ def replace_uses_with[ValueT: Value | Block](
 ) -> None:
     if object is replacement:
         return
-    uses = object.uses
+    uses: list[Any] = object.uses
     replacement_uses: list[Any] = replacement.uses
     for use in uses:
         use._value = replacement

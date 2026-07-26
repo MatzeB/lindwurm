@@ -38,10 +38,10 @@ class CSEOperationWrapper:
         for i in range(num_operands):
             if operands[i].value is not other_operands[i].value:
                 return False
-        if operation.properties != other_operation.properties:
+        if operation.properties != other_operation.properties:  # noqa: SIM103
             return False
         # TODO: check result constraints?
-        return True  # noqa: SIM103
+        return True
 
 
 def _replace_operation_with(operation: Operation, replacement: Operation) -> None:

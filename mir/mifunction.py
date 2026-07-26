@@ -103,11 +103,11 @@ def _value__str__(value: object) -> str:
     return get_value_name(cast(Value, value))
 
 
-Value.__str__ = _value__str__  # type: ignore[method-assign]
+Value.__str__ = _value__str__  # ty: ignore[invalid-assignment]
 
 
 def _block__str__(value: object) -> str:
     return get_value_name(cast(Block, value))
 
 
-Block.__str__ = _block__str__  # type: ignore[method-assign]
+Block.__str__ = _block__str__  # ty: ignore[invalid-assignment]

@@ -9,7 +9,7 @@ from typing import ClassVar, TextIO
 import llvm_ir.instructions as insns
 from llvm_ir.constants import ConstantInt
 
-OP_CXXTYPE = {
+OP_CXXTYPE: dict[type, str] = {
     ConstantInt: "ConstantInt",
     insns.Alloca: "AllocaInst",
     insns.Add: "AddInst",
@@ -38,7 +38,7 @@ OP_CXXTYPE = {
     insns.Xor: "XorInst",
 }
 
-OP_CXXVALUE_ID = {
+OP_CXXVALUE_ID: dict[type, str] = {
     ConstantInt: "Value::ConstantIntVal",
     insns.ICmp: "Instruction::ICmp",
     insns.SExt: "Instruction::SExt",

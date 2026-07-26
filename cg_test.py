@@ -84,7 +84,7 @@ def _main() -> None:
             stderr.write(f"Warning: Could not import module {d}\n")
             continue
         if hasattr(module, "DEBUG"):
-            module.DEBUG = True  # type: ignore[attr-defined]
+            module.DEBUG = True  # ty: ignore[unresolved-attribute]
         else:
             stderr.write(f"Warning: Module {d} has no DEBUG variable\n")
 
