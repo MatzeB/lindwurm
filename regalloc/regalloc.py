@@ -638,18 +638,25 @@ def _reconcile_block_argument(
     register: Register,
 ) -> None:
     """Copy a terminator's outgoing value into the register the block argument
-    already got from another predecessor."""
+    already got from another predecessor.
+
+    The register is always free at the end of the predecessor. Splitting
+    critical edges leaves every predecessor of a multi-predecessor block with a
+    single successor, so live_out(predecessor) == live_in(block), and
+    _choose_argument_register() picked a register free of exactly that set. The
+    outgoing argument values are not in it either: live_in(block) drops the
+    block's own arguments, and the values feeding them are not used inside it.
+    """
     ctx = state.ctx
     value = operand.value
     assert isinstance(value, Value)
     current_register = get_register(value)
 
     occupied = _end_of_block_units(ctx, predecessor) & ~current_register.register_units
-    if not _available(occupied | ctx.unallocatable_units, register):
-        raise Exception(
-            f"TODO: {register.name} is taken at the end of {predecessor.name}, "
-            f"cannot move {get_value_name(value)} there for a block argument"
-        )
+    assert _available(occupied | ctx.unallocatable_units, register), (
+        f"{register.name} is taken at the end of {predecessor.name}, "
+        f"cannot move {get_value_name(value)} there for a block argument"
+    )
 
     copy = ctx.make_copy(predecessor.terminator(), value)
     copy_type = copy.type
