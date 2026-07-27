@@ -15,7 +15,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import remove_operands
-from target.registers import Register, RegisterClass, SubRegIndex
+from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
 
@@ -159,6 +159,20 @@ def operand_constraints(
     properties = operation.properties
     assert isinstance(properties, MIOperationProperties)
     return properties.operand_constraints
+
+
+def clobbered_register_units(operation: MIOperation) -> RegisterUnits:
+    """Physical register units overwritten by an operation."""
+    result = 0
+    for op_result in operation.results:
+        result_type = op_result.type
+        if isinstance(result_type, FixedRegisterResult):
+            result |= result_type.register.register_units
+    if operation.name.has_trait(MI_CLOBBERS):
+        clobbers = getattr(operation.properties, "clobbers", 0)
+        assert isinstance(clobbers, int)
+        result |= clobbers
+    return result
 
 
 def add_mi_operand(

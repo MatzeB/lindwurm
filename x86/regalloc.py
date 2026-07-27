@@ -5,12 +5,17 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from .mutate import can_commute, make_copy, reload, spill
-from .registers import R_EIP, R_RSP
+from .registers import R_EFLAGS, R_EIP, R_RSP
 
 RESERVED = (
     R_RSP,
     R_EIP,
 )
+
+# Registers whose live ranges may not overlap. They cannot reasonably be
+# copied or spilled, so the scheduler keeps intervening clobbers outside each
+# live range.
+UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
 
 def x86_allocate_registers(function: MIFunction) -> None:

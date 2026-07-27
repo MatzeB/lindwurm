@@ -56,3 +56,6 @@ ignore = [
     "SIM108",  # if-else-block-instead-of-if-exp
     "SIM113",  # enumerate-for-loop
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

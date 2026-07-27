@@ -184,17 +184,6 @@ def _available_from_class(
     return None
 
 
-def _operation_clobber(operation: MIOperation) -> RegisterUnits:
-    clobbered_units = 0
-    results = operation.results
-    for result in results:
-        constraint = result.type
-        if isinstance(constraint, FixedRegisterResult):
-            register = constraint.register
-            clobbered_units |= register.register_units
-    return clobbered_units
-
-
 def _copy_value(
     state: RegAllocState,
     value: Value,

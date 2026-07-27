@@ -10,6 +10,7 @@ from target.registers import Register, RegisterUnits
 
 from .registers import (
     CLS_GR64,
+    R_EFLAGS,
     R_R8,
     R_R9,
     R_R12,
@@ -48,7 +49,9 @@ def decide_calling_conv(
 ) -> CallingConvention:
     callee_saves: list[Register] = []
     if for_call:
-        clobbers = CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS
+        clobbers = (
+            CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS
+        ) | R_EFLAGS.register_units
     else:
         callee_saves.extend(GR_CALLEE_SAVED)
         clobbers = 0
