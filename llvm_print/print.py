@@ -9,6 +9,7 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantPointerNull,
 )
+from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
@@ -75,6 +76,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from llvm_ir.values import Value
+from llvm_ir.visibility import Visibility
 
 SIMPLE_TYPES = {
     typ_void: "void",
@@ -147,15 +149,27 @@ PREDICATES = {
 LINKAGES = {
     Linkage.PRIVATE: "private",
     Linkage.INTERNAL: "internal",
-    Linkage.WEAK_ANY: "weak_any",
+    Linkage.WEAK_ANY: "weak",
     Linkage.WEAK_ODR: "weak_odr",
-    Linkage.LINKONCE: "linkonce",
+    Linkage.LINKONCE_ANY: "linkonce",
     Linkage.LINKONCE_ODR: "linkonce_odr",
     Linkage.AVAILABLE_EXTERNALLY: "available_externally",
     Linkage.APPENDING: "appending",
     Linkage.COMMON: "common",
-    Linkage.EXTERNAL_WEAK: "external_weak",
+    Linkage.EXTERNAL_WEAK: "extern_weak",
     Linkage.EXTERNAL: "external",
+}
+
+VISIBILITIES = {
+    Visibility.DEFAULT: "default",
+    Visibility.HIDDEN: "hidden",
+    Visibility.PROTECTED: "protected",
+}
+
+DLL_STORAGE_CLASSES = {
+    DLLStorageClass.DEFAULT: "default",
+    DLLStorageClass.DLLIMPORT: "dllimport",
+    DLLStorageClass.DLLEXPORT: "dllexport",
 }
 
 
@@ -455,11 +469,39 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
             print_type_and_value(out, operand)
 
 
+def print_linkage(out: PrintContext, linkage: Linkage) -> None:
+    # External linkage is the default and stays unwritten.
+    if linkage is not Linkage.EXTERNAL:
+        out.write(f"{LINKAGES[linkage]} ")
+
+
+def print_dso_local(out: PrintContext, global_value: GlobalValue) -> None:
+    # No point in writing what linkage and visibility already imply.
+    if global_value.dso_local and not global_value.implicit_dso_local():
+        out.write("dso_local ")
+
+
+def print_visibility(out: PrintContext, visibility: Visibility) -> None:
+    if visibility is not Visibility.DEFAULT:
+        out.write(f"{VISIBILITIES[visibility]} ")
+
+
+def print_dll_storage_class(
+    out: PrintContext, dll_storage_class: DLLStorageClass
+) -> None:
+    if dll_storage_class is not DLLStorageClass.DEFAULT:
+        out.write(f"{DLL_STORAGE_CLASSES[dll_storage_class]} ")
+
+
 def print_function(out: PrintContext, function: Function) -> None:
     is_declaration = not function.basic_blocks
 
     out.value_names.clear()
     out.write("define " if not is_declaration else "declare ")
+    print_linkage(out, function.linkage)
+    print_dso_local(out, function)
+    print_visibility(out, function.visibility)
+    print_dll_storage_class(out, function.dll_storage_class)
     print_type(out, cast(FunctionType, function.type).return_type)
     out.write(" ")
     print_global_name(out, function)
@@ -498,11 +540,17 @@ def print_function(out: PrintContext, function: Function) -> None:
 def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     global_type = "constant" if variable.constant else "global"
     out.write(f"@{variable.name} = ")
-    # TODO: linkage, ThreadLocalMode, ...
+    # TODO: ThreadLocalMode, ...
     linkage = variable.linkage
     operands = variable.operands
-    if linkage != Linkage.EXTERNAL or not operands:
-        out.write(f"{LINKAGES[linkage]} ")
+    # Without an initializer external linkage has to be spelled out, otherwise
+    # this would read as a definition.
+    if not operands and linkage is Linkage.EXTERNAL:
+        out.write("external ")
+    print_linkage(out, linkage)
+    print_dso_local(out, variable)
+    print_visibility(out, variable.visibility)
+    print_dll_storage_class(out, variable.dll_storage_class)
 
     out.write(f"{global_type} ")
     print_type(out, variable.type)

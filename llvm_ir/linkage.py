@@ -8,7 +8,7 @@ class Linkage(Enum):
     INTERNAL = 2
     WEAK_ANY = 3
     WEAK_ODR = 4
-    LINKONCE = 5
+    LINKONCE_ANY = 5
     LINKONCE_ODR = 6
     AVAILABLE_EXTERNALLY = 7
     APPENDING = 8

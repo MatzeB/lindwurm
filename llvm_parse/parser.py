@@ -12,8 +12,14 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantPointerNull,
 )
+from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.function import Argument, Function
-from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.globals import (
+    GlobalValue,
+    GlobalVariable,
+    is_local_linkage,
+    is_valid_declaration_linkage,
+)
 from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
@@ -81,6 +87,7 @@ from llvm_ir.types import (
     typ_void,
 )
 from llvm_ir.values import Value
+from llvm_ir.visibility import Visibility
 
 from .identifiers import (
     id_add,
@@ -114,11 +121,16 @@ from .identifiers import (
     id_coro_only_destroy_when_complete,
     id_dead_on_unwind,
     id_declare,
+    id_default,
     id_define,
     id_dereferenceable,
     id_dereferenceable_or_null,
     id_disable_sanitizer_instrumentation,
+    id_dllexport,
+    id_dllimport,
     id_double,
+    id_dso_local,
+    id_dso_preemptable,
     id_elementtype,
     id_eq,
     id_extern_weak,
@@ -139,6 +151,7 @@ from .identifiers import (
     id_fsub,
     id_getelementptr,
     id_global,
+    id_hidden,
     id_hot,
     id_icmp,
     id_ifunc,
@@ -211,6 +224,7 @@ from .identifiers import (
     id_preserve_nonecc,
     id_presplitcoroutine,
     id_private,
+    id_protected,
     id_ptr,
     id_ptrtoint,
     id_range,
@@ -321,7 +335,7 @@ LINKAGE_KINDS = {
     id_internal: Linkage.INTERNAL,
     id_weak: Linkage.WEAK_ANY,
     id_weak_odr: Linkage.WEAK_ODR,
-    id_linkonce: Linkage.LINKONCE,
+    id_linkonce: Linkage.LINKONCE_ANY,
     id_linkonce_odr: Linkage.LINKONCE_ODR,
     id_available_externally: Linkage.AVAILABLE_EXTERNALLY,
     id_appending: Linkage.APPENDING,
@@ -622,6 +636,49 @@ class Parser:
             return linkage
         return None
 
+    def _maybe_parse_dso_local(self) -> bool:
+        # The cases linkage and visibility imply are folded in by
+        # `GlobalValue.maybe_set_dso_local()`.
+        if self._maybe_eat(id_dso_local):
+            return True
+        if self._maybe_eat(id_dso_preemptable):
+            return False
+        return False
+
+    def _maybe_parse_visibility(self, linkage: Linkage) -> Visibility:
+        if self._maybe_eat(id_default):
+            visibility = Visibility.DEFAULT
+        elif self._maybe_eat(id_hidden):
+            visibility = Visibility.HIDDEN
+        elif self._maybe_eat(id_protected):
+            visibility = Visibility.PROTECTED
+        else:
+            return Visibility.DEFAULT
+
+        if is_local_linkage(linkage) and visibility is not Visibility.DEFAULT:
+            self._error("Symbol with local linkage must have default visibility")
+            return Visibility.DEFAULT
+        return visibility
+
+    def _maybe_parse_dll_storage_class(
+        self, linkage: Linkage, dso_local: bool
+    ) -> DLLStorageClass:
+        if self._maybe_eat(id_dllimport):
+            dll_storage_class = DLLStorageClass.DLLIMPORT
+        elif self._maybe_eat(id_dllexport):
+            dll_storage_class = DLLStorageClass.DLLEXPORT
+        else:
+            return DLLStorageClass.DEFAULT
+
+        if is_local_linkage(linkage):
+            self._error("Symbol with local linkage cannot have a DLL storage class")
+            return DLLStorageClass.DEFAULT
+        if dso_local and dll_storage_class is DLLStorageClass.DLLIMPORT:
+            # An imported symbol lives in another DSO by definition.
+            self._error("dso_location and DLL storage class mismatch")
+            return DLLStorageClass.DEFAULT
+        return dll_storage_class
+
     def _maybe_parse_thread_local(self) -> ThreadLocalMode | None:
         if not self._maybe_eat(id_thread_local):
             return None
@@ -802,6 +859,9 @@ class Parser:
         linkage = self._maybe_parse_linkage()
         if linkage is None:
             linkage = Linkage.EXTERNAL
+        dso_local = self._maybe_parse_dso_local()
+        visibility = self._maybe_parse_visibility(linkage)
+        dll_storage_class = self._maybe_parse_dll_storage_class(linkage, dso_local)
         _cconv = self._maybe_parse_calling_conv()
         self._maybe_parse_return_attrs()
         return_type = self._parse_type()
@@ -818,6 +878,9 @@ class Parser:
             type=function_type,
             name=name,
             linkage=linkage,
+            visibility=visibility,
+            dll_storage_class=dll_storage_class,
+            dso_local=dso_local,
             arguments=arguments,
         )
         for argument in arguments:
@@ -1321,6 +1384,9 @@ class Parser:
         name: str,
         explicit_linkage: bool,
         linkage: Linkage,
+        visibility: Visibility,
+        dll_storage_class: DLLStorageClass,
+        dso_local: bool,
         thread_local_mode: ThreadLocalMode | None,
     ) -> None:
         # addr_space = self._maybe_parse_addr_space()
@@ -1334,13 +1400,17 @@ class Parser:
             constant = False
         global_type = self._parse_type()
         initializer: Value | None = None
-        if not explicit_linkage or linkage != Linkage.EXTERNAL:
+        # A spelled out declaration linkage says there is no initializer.
+        if not explicit_linkage or not is_valid_declaration_linkage(linkage):
             initializer = self._parse_global_value(global_type)
 
         global_var = GlobalVariable(
             type=global_type,
             name=name,
             linkage=linkage,
+            visibility=visibility,
+            dll_storage_class=dll_storage_class,
+            dso_local=dso_local,
             thread_local_mode=thread_local_mode,
             constant=constant,
             initializer=initializer,
@@ -1366,6 +1436,9 @@ class Parser:
             linkage = Linkage.EXTERNAL
         else:
             explicit_linkage = True
+        dso_local = self._maybe_parse_dso_local()
+        visibility = self._maybe_parse_visibility(linkage)
+        dll_storage_class = self._maybe_parse_dll_storage_class(linkage, dso_local)
         thread_local_mode = self._maybe_parse_thread_local()
         self._maybe_parse_unnamed_addr()
 
@@ -1373,7 +1446,15 @@ class Parser:
             self._next()
             self._error("TODO: alias/ifunc")
             return
-        self._parse_global(name, explicit_linkage, linkage, thread_local_mode)
+        self._parse_global(
+            name,
+            explicit_linkage,
+            linkage,
+            visibility,
+            dll_storage_class,
+            dso_local,
+            thread_local_mode,
+        )
 
     def parse(self) -> Module | None:
         module = self._module
