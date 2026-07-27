@@ -404,6 +404,15 @@ def _register_occupant(state: RegAllocState, register: Register) -> Value | None
     return occupant
 
 
+def _register_occupants(state: RegAllocState, register: Register) -> ValueSet:
+    """Values occupying any unit of `register`, including aliasing registers."""
+    return {
+        value
+        for unit_index in _iter_bits(register.register_units)
+        if (value := state.regunit2value.get(unit_index)) is not None
+    }
+
+
 def _next_use_distance(next_uses: NextUseInfos, value: Value) -> int:
     """How far away `value`'s next use in this block is; huge if it has none."""
     next_use = next_uses.get(value)
@@ -812,11 +821,16 @@ def _assign_results(
             # would trash.
             avoid_units = _avoid_units(state, result)
             desired_register = _desired_register(next_uses, result)
-            if (
-                desired_register is not None
-                and _available(state.assigned_units, desired_register)
-                and not _clobbered(avoid_units, desired_register)
+            can_use_desired = desired_register is not None and not _clobbered(
+                avoid_units, desired_register
+            )
+            if can_use_desired and not _available(
+                state.assigned_units, desired_register
             ):
+                occupants = _register_occupants(state, desired_register)
+                if occupants.isdisjoint(pinned):
+                    _displace_register(state, desired_register, operation, pinned)
+            if can_use_desired and _available(state.assigned_units, desired_register):
                 register = desired_register
             else:
                 register = _take_register(

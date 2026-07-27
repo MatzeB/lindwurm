@@ -29,21 +29,20 @@ the task complete.
 | `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `verify.py`, `print.py` |
 | `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, scheduling, register allocation |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
-| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (callee saves + stack layout), emission |
+| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (stack layout), emission |
 | `combine/` | `instcombine.py` — experiment that generates C++ matcher code, not part of the pipeline |
 
 ## Compilation pipeline
 
 `parse` → `x86_select_instructions` → `cse_region` → `x86_combine` →
-`schedule_function` → `split_critical_edges` → `x86_insert_callee_saves` →
-`x86_allocate_registers` → `x86_remove_unused_callee_saves` →
+`schedule_function` → `split_critical_edges` → `x86_allocate_registers` →
 `x86_layout_frame` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed
 by `check_function()` from `mir/verify.py`, so a pass that leaves the IR malformed
 fails immediately rather than later.
 
-The three passes around register allocation exist to make it tractable:
+The surrounding passes and callee-save value model make allocation tractable:
 
 - **Critical edge splitting** gives each edge its own block. A terminator with
   two targets otherwise has to set up both targets' block arguments before
@@ -51,11 +50,10 @@ The three passes around register allocation exist to make it tractable:
   `ir/critical_edges.py`; `mir/critical_edges.py` only supplies the operand
   handling that keeps constraints in sync, and the target supplies `make_jump`.
   `split_edge()` is usable on a single edge.
-- **Callee-save insertion** stores the incoming callee-saved registers to the
-  frame at entry and reloads them before the return. They arrive as entry block
-  arguments that are live until the return, which would otherwise pin every one
-  of RBX/RBP/R12-R15 for the whole function. Saves are inserted for all of them
-  and the unused ones are removed again after allocation.
+- **Callee-saved registers** arrive as fixed-register entry arguments and feed
+  fixed-register operands on every return. They are ordinary SSA values: the
+  allocator spills them under pressure, carries their stack slots across
+  blocks, and reloads them into their original registers at the return.
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
   spilling created and decides the prologue's `sub rsp`.
 
