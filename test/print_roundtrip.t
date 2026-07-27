@@ -7,12 +7,16 @@
   >     diff --report-identical-files -u ${name}_parse1.ll ${name}_parse2.ll
   > done
   Files abs_parse1.ll and abs_parse2.ll are identical
+  Files ack_parse1.ll and ack_parse2.ll are identical
   Files alloca_parse1.ll and alloca_parse2.ll are identical
   Files call_parse1.ll and call_parse2.ll are identical
   Files cmp_parse1.ll and cmp_parse2.ll are identical
   Files cse_parse1.ll and cse_parse2.ll are identical
   Files euclid_parse1.ll and euclid_parse2.ll are identical
+  Files fannkuch_parse1.ll and fannkuch_parse2.ll are identical
+  Files fib_parse1.ll and fib_parse2.ll are identical
   Files gep_parse1.ll and gep_parse2.ll are identical
+  Files heapsort_parse1.ll and heapsort_parse2.ll are identical
   Files i_parse1.ll and i_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
@@ -29,6 +33,7 @@
   Files llvm.abs_parse1.ll and llvm.abs_parse2.ll are identical
   Files minimal_parse1.ll and minimal_parse2.ll are identical
   Files minimal2_parse1.ll and minimal2_parse2.ll are identical
+  Files nsieve_parse1.ll and nsieve_parse2.ll are identical
   Files q2_parse1.ll and q2_parse2.ll are identical
   Files queens_parse1.ll and queens_parse2.ll are identical
   Files rematerialize_parse1.ll and rematerialize_parse2.ll are identical
@@ -36,3 +41,4 @@
   Files simple_sub_parse1.ll and simple_sub_parse2.ll are identical
   Files spill_parse1.ll and spill_parse2.ll are identical
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
+  Files tak_parse1.ll and tak_parse2.ll are identical
