@@ -33,7 +33,7 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l4,@function (esc)
   _l4:
-  \tmovl\t.Lg(%rip), %eax (esc)
+  \tmovl\tg(%rip), %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\t_l4, .Lfunc_end3-_l4 (esc)
@@ -42,7 +42,7 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l10,@function (esc)
   _l10:
-  \tmovl\t.Larr+28(%rip), %eax (esc)
+  \tmovl\tarr+28(%rip), %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
   .size\t_l10, .Lfunc_end4-_l10 (esc)
@@ -51,7 +51,7 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l11,@function (esc)
   _l11:
-  \tleaq\t.Larr(%rip), %rax (esc)
+  \tleaq\tarr(%rip), %rax (esc)
   \tmovl\t(%rax,%rdi,4), %eax (esc)
   \tretq (esc)
   .Lfunc_end5:
@@ -93,13 +93,13 @@
   .Lfunc_end9:
   .size\t_l23, .Lfunc_end9-_l23 (esc)
   .data
-  .type\t.Lg,@object (esc)
-  .Lg:
+  .type\tg,@object (esc)
+  g:
   \t.long\t42 (esc)
-  .size\t.Lg, 4 (esc)
+  .size\tg, 4 (esc)
   .data
-  .type\t.Larr,@object (esc)
-  .Larr:
+  .type\tarr,@object (esc)
+  arr:
   \t.zero\t40 (esc)
-  .size\t.Larr, 40 (esc)
+  .size\tarr, 40 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

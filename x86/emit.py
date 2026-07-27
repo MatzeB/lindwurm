@@ -8,7 +8,7 @@ from typing import TextIO, TypeVar, cast
 from graph.postorder import postorder
 from ir.ir import Block, BlockOperand, Operation, Value, successor_blocks
 from llvm_ir.constants import ConstantDataSequential, ConstantInt
-from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -47,10 +47,14 @@ def _private_symbol(name: str) -> str:
 
 
 def x86_symbol_names(globals_: Iterable[GlobalValue]) -> dict[str, str]:
+    # Only private linkage takes the assembler's temporary label prefix, which
+    # keeps the symbol out of the object file's symbol table entirely. Internal
+    # linkage keeps its name and is made local by the absence of `.globl`, so
+    # that a debugger or a backtrace can still name it.
     return {
         global_value.name: (
             _private_symbol(global_value.name)
-            if global_value.linkage in (Linkage.PRIVATE, Linkage.INTERNAL)
+            if global_value.linkage is Linkage.PRIVATE
             else global_value.name
         )
         for global_value in globals_
@@ -73,9 +77,7 @@ def _block_label(ctx: _EmitContext, block: Block) -> str:
 
 
 def _begin_function(out: TextIO, name: str, linkage: Linkage) -> None:
-    global_directive = (
-        "" if linkage in (Linkage.PRIVATE, Linkage.INTERNAL) else f".globl\t{name}\n"
-    )
+    global_directive = "" if is_local_linkage(linkage) else f".globl\t{name}\n"
     out.write(
         f"""\
 .text
@@ -129,7 +131,7 @@ def _emit_global(
     alignment = global_variable.alignment
     if alignment > 1:
         out.write(f".p2align\t{alignment.bit_length() - 1}\n")
-    if global_variable.linkage not in (Linkage.PRIVATE, Linkage.INTERNAL):
+    if not is_local_linkage(global_variable.linkage):
         out.write(f".globl\t{name}\n")
     out.write(f".type\t{name},@object\n")
     out.write(f"{name}:\n")
