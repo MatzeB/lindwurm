@@ -19,9 +19,14 @@ from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.emit import Platform, x86_emit_function, x86_emit_globals
+from x86.frame import (
+    x86_insert_callee_saves,
+    x86_layout_frame,
+    x86_remove_unused_callee_saves,
+)
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
-from x86.regalloc import x86_allocate_registers
+from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 
 @dataclass(slots=True)
@@ -59,7 +64,7 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
 
     after_pass(ctx, "combine", function)
 
-    schedule_function(function)
+    schedule_function(function, UNSPILLABLE_REGISTERS)
 
     after_pass(ctx, "scheduling", function)
 
@@ -67,9 +72,17 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
 
     after_pass(ctx, "critical edge splitting", function)
 
+    callee_saves = x86_insert_callee_saves(function)
+
+    after_pass(ctx, "callee-save insertion", function)
+
     x86_allocate_registers(function)
 
+    x86_remove_unused_callee_saves(function, callee_saves)
+
     after_pass(ctx, "register allocation", function)
+
+    x86_layout_frame(function)
 
     x86_emit_function(ctx.asm_out, llvm_function.name, function, ctx.platform)
 

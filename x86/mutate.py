@@ -184,8 +184,9 @@ def spill(before: Operation, value: Value) -> tuple[Value, StackObject]:
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
 
-    size_bytes = 4  # TODO
-    alignment = 4
+    # We spill with MOV64mr, so the slot has to hold a full 64bit register.
+    size_bytes = 8
+    alignment = 8
     stack_address = StackObject(size_bytes=size_bytes, alignment=alignment)
 
     op = I_MOV64mr

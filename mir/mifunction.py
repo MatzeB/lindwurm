@@ -25,6 +25,8 @@ class MIFunction(Region):
     properties: set[Property] = field(init=False, default_factory=set)
     any_state_value: OpResult | None = field(init=False, default=None)
     frame_layout: Operation | None = field(init=False, default=None)
+    # Bytes the prologue subtracts from rsp; set by the frame layout pass.
+    frame_size: int = field(init=False, default=0)
 
     def entry(self) -> Block:
         return self.blocks[0]

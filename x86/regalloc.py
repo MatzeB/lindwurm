@@ -4,12 +4,17 @@ from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
+from . import registers
 from .mutate import can_commute, make_copy, reload, spill
-from .registers import R_EFLAGS, R_EIP, R_RSP
+from .registers import R_EFLAGS, R_EIP, R_RIP, R_RSP
 
 RESERVED = (
     R_RSP,
     R_EIP,
+    R_RIP,
+    # R16-R31 are APX and only exist on very recent cores; the register class
+    # comes straight from the LLVM tables and lists them regardless.
+    *(getattr(registers, f"R_R{number}") for number in range(16, 32)),
 )
 
 # Registers whose live ranges may not overlap. They cannot reasonably be

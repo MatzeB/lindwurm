@@ -5,7 +5,8 @@ from collections.abc import Callable, Iterable
 from enum import Enum
 from typing import TextIO, TypeVar, cast
 
-from ir.ir import Block, BlockOperand, Operation, Value
+from graph.postorder import postorder
+from ir.ir import Block, BlockOperand, Operation, Value, successor_blocks
 from llvm_ir.constants import ConstantDataSequential, ConstantInt
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.linkage import Linkage
@@ -38,11 +39,16 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
+from .instructions import I_JCC_1, I_JMP_1, I_RET64
 
 
 class Platform(Enum):
     MACOS = "macos"
     LINUX = "linux"
+
+
+def _block_label(block: Block) -> str:
+    return f"LBB_{block.name}"
 
 
 def _begin_function(out: TextIO, name: str, platform: Platform) -> None:
@@ -319,8 +325,27 @@ OPERAND_TO_STR = {
 }
 
 
-def _emit_operation(out: TextIO, operation: Operation) -> None:
+def _block_targets(operation: Operation) -> list[Block]:
+    targets: list[Block] = []
+    for operand in operation.operands:
+        if isinstance(operand, BlockOperand):
+            value = operand.value
+            assert isinstance(value, Block)
+            targets.append(value)
+    return targets
+
+
+def _emit_operation(
+    out: TextIO, operation: Operation, frame_size: int, next_block: Block | None
+) -> None:
     if not is_mi_operation(operation):
+        return
+
+    if operation.name is I_RET64 and frame_size != 0:
+        out.write(f"\taddq\t${frame_size}, %rsp\n")
+
+    # An unconditional jump to the block we are about to emit is a no-op.
+    if operation.name is I_JMP_1 and _block_targets(operation)[0] is next_block:
         return
 
     out.write("\t")
@@ -344,11 +369,48 @@ def _emit_operation(out: TextIO, operation: Operation) -> None:
     out.write(asmstring)
     out.write("\n")
 
+    # JCC_1 only encodes the taken target; the other one has to fall through.
+    if operation.name is I_JCC_1:
+        false_target = _block_targets(operation)[1]
+        if false_target is not next_block:
+            out.write(f"\tjmp\t{_block_label(false_target)}\n")
 
-def _emit_block(out: TextIO, block: Block) -> None:
-    out.write(f"LBB_{block.name}:\n")
+
+def _emit_block(
+    out: TextIO, block: Block, frame_size: int, next_block: Block | None
+) -> None:
+    out.write(f"{_block_label(block)}:\n")
     for operation in block.operations:
-        _emit_operation(out, operation)
+        _emit_operation(out, operation, frame_size, next_block)
+
+
+def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
+    """The successor that would like to sit right behind `block`."""
+    terminator = block.terminator()
+    targets = _block_targets(terminator)
+    if not targets:
+        return None
+    # For a conditional branch that is the not-taken target, since only the
+    # taken one gets encoded.
+    successor = targets[1] if terminator.name is I_JCC_1 else targets[0]
+    return None if successor is exit_block else successor
+
+
+def _layout_blocks(function: MIFunction) -> list[Block]:
+    """Order blocks into fall-through chains, entry first."""
+    exit_block = function.exit()
+    order = postorder((function.entry(),), successor_blocks)
+    order.reverse()
+
+    placed: list[Block] = []
+    seen: set[int] = {id(exit_block)}
+    for start in order:
+        block: Block | None = start
+        while block is not None and id(block) not in seen:
+            seen.add(id(block))
+            placed.append(block)
+            block = _fallthrough_successor(block, exit_block)
+    return placed
 
 
 def x86_emit_function(
@@ -362,7 +424,11 @@ def x86_emit_function(
 
     _begin_function(out, name, platform)
 
-    blocks = function.blocks
-    assert function.exit() == blocks[-1]
-    for block in blocks[:-1]:
-        _emit_block(out, block)
+    frame_size = function.frame_size
+    if frame_size != 0:
+        out.write(f"\tsubq\t${frame_size}, %rsp\n")
+
+    layout = _layout_blocks(function)
+    for index, block in enumerate(layout):
+        next_block = layout[index + 1] if index + 1 < len(layout) else None
+        _emit_block(out, block, frame_size, next_block)

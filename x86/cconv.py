@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from isel.cconv import CallingConvention
 from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
+from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_void as llvm_typ_void
 from target.registers import Register, RegisterUnits
 
@@ -45,8 +48,16 @@ GR_RETURN_REGS = (R_RAX, R_RDX)
 
 
 def decide_calling_conv(
-    llvm_function_type: LLVMFunctionType, for_call: bool
+    llvm_function_type: LLVMFunctionType,
+    for_call: bool,
+    argument_types: Sequence[LLVMType] | None = None,
 ) -> CallingConvention:
+    """Registers used to pass arguments and return values.
+
+    `argument_types` overrides the declared parameter types and has to be
+    supplied at a call to a variadic function, whose function type does not
+    describe the variadic part.
+    """
     callee_saves: list[Register] = []
     if for_call:
         clobbers = (
@@ -58,7 +69,12 @@ def decide_calling_conv(
 
     num_gr_parameter_regs = len(GR_PARAMETER_REGS)
     gr_parameter_index = 0
-    llvm_parameter_types = llvm_function_type.parameter_types
+    if argument_types is None:
+        llvm_parameter_types: Sequence[LLVMType] = tuple(
+            llvm_function_type.parameter_types
+        )
+    else:
+        llvm_parameter_types = argument_types
     arguments: list[Register] = []
     for llvm_parameter_type in llvm_parameter_types:
         if isinstance(llvm_parameter_type, LLVMIntegerType):

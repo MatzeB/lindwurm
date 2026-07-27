@@ -114,6 +114,7 @@ from .instructions import (
     I_LEA64r,
     I_MOV8mi,
     I_MOV8mr,
+    I_MOV8ri,
     I_MOV16mi,
     I_MOV16mr,
     I_MOV32mi,
@@ -156,6 +157,7 @@ from .registers import (
     CLS_GR16,
     CLS_GR32,
     CLS_GR64,
+    R_AL,
     R_CL,
     R_RCX,
     X86SubReg,
@@ -720,7 +722,13 @@ def _isel_call(
         return _isel_builtin(ctx, llvm_call)
 
     llvm_function_type = llvm_call.function_type
-    calling_convention = decide_calling_conv(llvm_function_type, for_call=True)
+    # A variadic function type does not describe the variadic arguments, so the
+    # actual operand types decide which registers they go in.
+    calling_convention = decide_calling_conv(
+        llvm_function_type,
+        for_call=True,
+        argument_types=[operand.type for operand in llvm_operands[1:]],
+    )
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
 
@@ -738,10 +746,17 @@ def _isel_call(
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
     for argument, register in zip(
-        llvm_operands[1:], calling_convention.arguments, strict=False
+        llvm_operands[1:], calling_convention.arguments, strict=True
     ):
         operand_constraint = FixedRegisterOperand(register)
         _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
+
+    if llvm_function_type.variable_arguments:
+        # SysV: al holds the number of vector registers used for the variadic
+        # part. We never pass anything in xmm registers, so it is always zero.
+        mov = new_mi_operation(I_MOV8ri, block, I_MOV8ri.properties_type(src=0))
+        vector_count = add_reg_res(mov, I_MOV8ri.RES_dst)
+        add_mi_operand(operation, FixedRegisterOperand(R_AL), vector_count)
 
     result_state = add_state_res(operation, op.RES_state)
     isel_map_state(ctx, llvm_call, result_state)
