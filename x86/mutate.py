@@ -207,20 +207,24 @@ def rematerialize(before: Operation, value: Value) -> Value:
     return result
 
 
-def spill(
-    before: Operation, value: Value, stack_address: StackObject | None = None
-) -> tuple[Value, StackObject]:
-    """Store `value` to the frame, into `stack_address` if it already has one."""
+def make_spill_slot(value: Value) -> StackObject:
+    """A frame slot able to hold `value`'s register.
+
+    Deciding a value needs a slot and filling it are separate steps: the
+    allocator hands out the address as soon as something reloads from it, and
+    places the store that fills it once it knows every point that needs it.
+    """
+    del value
+    # We spill with MOV64mr, so the slot has to hold a full 64bit register.
+    return StackObject(size_bytes=8, alignment=8)
+
+
+def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
+    """Store `value` to the frame, into the slot `stack_address` names."""
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
-
-    if stack_address is None:
-        # We spill with MOV64mr, so the slot has to hold a full 64bit register.
-        size_bytes = 8
-        alignment = 8
-        stack_address = StackObject(size_bytes=size_bytes, alignment=alignment)
 
     op = I_MOV64mr
     properties = op.properties_type()
@@ -240,7 +244,7 @@ def spill(
 
     insert_before(before, operation)
 
-    return result, stack_address
+    return result
 
 
 def reload(before: Operation, stack_address: StackObject) -> Value:

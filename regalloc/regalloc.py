@@ -38,13 +38,13 @@ from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
 from .liveness import LivenessInfo, ValueSet, print_liveness
+from .nextuse import NO_NEXT_USE as _NO_NEXT_USE
+from .nextuse import NextUseDistances, compute_next_uses, print_next_uses
+from .nextuse import distances_at_exit as _distances_at_exit
 
 DEBUG = False
 
 type InsertionPoint = Operation
-
-# Stands in for "never used again in this block" when comparing next uses.
-_NO_NEXT_USE = 1 << 30
 
 
 def _cfg_rpo(entry: Block) -> list[Block]:
@@ -117,6 +117,28 @@ class RegAllocState:
 
 
 @dataclass(slots=True)
+class SpillPoint:
+    """Where a value left the live set, as a position later inserts cannot shift.
+
+    Held as the operation the store would follow, never the one it would come
+    in front of. Everything the allocator inserts from here on goes in front of
+    that operation too, and the store has to stay ahead of all of them: the
+    eviction freed a register, so one of those inserts may be a copy that takes
+    it over, and a store placed behind that would read the wrong value. `after`
+    is None when the eviction sat at the top of the block.
+    """
+
+    block: Block
+    after: Operation | None
+
+    def insertion_point(self) -> Operation:
+        operations = self.block.operations
+        if self.after is None:
+            return operations[0]
+        return operations[operations.index(self.after) + 1]
+
+
+@dataclass(slots=True)
 class Transfer:
     """One value that has to arrive somewhere on the other side of an edge.
 
@@ -143,12 +165,17 @@ class RegAllocContext:
     make_copy: Callable[[MIOperation, Value], Value]
     rematerialize: Callable[[Operation, Value], Value]
     can_commute: Callable[[Operation], CommutationInfo | None]
-    spill: Callable[[Operation, Value, StackObject | None], tuple[Value, StackObject]]
+    make_spill_slot: Callable[[Value], StackObject]
+    spill: Callable[[Operation, Value, StackObject], Value]
     reload: Callable[[Operation, StackObject], Value]
 
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
     spill_infos: dict[Value, StackObject] = field(default_factory=dict)
+    # Where each value was evicted from the live set, in allocation order. The
+    # store that fills its slot has to reach all of them, but need not sit at
+    # any: _emit_deferred_spills() picks the placement once they are all known.
+    spill_points: dict[Value, list[SpillPoint]] = field(default_factory=dict)
     # Reload/copy value -> the pre-regalloc value it stands in for. Scaffolding
     # for this pass only; nothing outside it looks at the relation.
     origin: dict[Value, Value] = field(default_factory=dict)
@@ -163,10 +190,18 @@ class RegAllocContext:
     )
     # The arguments that were demoted, to check nothing still refers to them.
     demoted_arguments: list[Value] = field(default_factory=list)
+    # Values a boundary turned out of their register. Their store goes at the
+    # definition, which dominates every edge, so no edge has to emit one -- and
+    # an edge is a bad place for it, being inside whatever loop it closes.
+    displaced: ValueSet = field(default_factory=set)
     # Values live across a call and the units any call may trash. Filled in by
     # allocate_registers().
     call_crossing: ValueSet = field(default_factory=set)
     clobber_units: RegisterUnits = 0
+    # Position of each value in the function, to break ties by. Values are
+    # compared by identity and hash by address, so anything ordered out of a set
+    # of them would come out differently from one run to the next.
+    value_order: dict[Value, int] = field(default_factory=dict)
 
 
 def get_register(value: Value) -> Register:
@@ -286,6 +321,37 @@ def _desired_register(next_uses: NextUseInfos, result: OpResult) -> Register | N
     return None
 
 
+def _tie_coalesces(
+    state: RegAllocState,
+    tied_constraint: RegisterClassResult,
+    tied_avoid_units: RegisterUnits,
+    current_register: Register | None,
+    desired_register: Register | None,
+) -> bool:
+    """Whether a tied result can just take over its operand's register.
+
+    Only called for an operand at its last use, so nothing reads the register
+    afterwards and the two-address operation may overwrite it in place. The copy
+    the caller would otherwise insert is only worth making when it lands the
+    result somewhere better: in a register the operand may not stay in, or in
+    the one a later fixed-register use wants and can still have. Commuting is
+    tried first, so a desired register the other operand holds is already spoken
+    for by the time this runs.
+    """
+    if current_register is None:
+        return False
+    if _clobbered(tied_avoid_units, current_register):
+        return False
+    if current_register not in tied_constraint.register_class:
+        return False
+    if desired_register is None or desired_register is current_register:
+        return True
+    # A desired register someone else holds is not on offer here -- the tied
+    # path never displaces one -- so copying would only pick an arbitrary
+    # third register.
+    return not _available(state.assigned_units, desired_register)
+
+
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     ctx = state.ctx
     if value in ctx.call_crossing and not _is_rematerializable(value):
@@ -371,29 +437,56 @@ def _copy_value(
     return copy
 
 
+def _stack_object(ctx: RegAllocContext, value: Value) -> StackObject:
+    """The frame slot `value` spills to, created the first time it is asked for.
+
+    Handing out the address does not fill the slot; the store that does is
+    placed by _emit_deferred_spills().
+    """
+    stack_object = ctx.spill_infos.get(value)
+    if stack_object is None:
+        stack_object = ctx.make_spill_slot(value)
+        ctx.spill_infos[value] = stack_object
+    return stack_object
+
+
 def _spill_value(
     state: RegAllocState, original: Value, before: Operation, reason: str = ""
 ) -> None:
-    """Give up `original`'s register, preserving it first when necessary.
+    """Give up `original`'s register, noting that its slot has to be filled.
 
-    A value is defined once and never written again, so a slot that was filled
-    earlier still holds the right bits and the store can be skipped. A
-    rematerializable value needs no slot.
+    `before` records where the value left the live set, not where the store
+    goes: no instruction is emitted here. A value is defined once and never
+    written again, so its bits are the same everywhere between the definition
+    and any eviction, and _emit_deferred_spills() places the store once the
+    whole function is allocated and every point that needs it is on record.
+
+    Only an eviction that finds the slot still empty is recorded, which is what
+    makes a recorded point usable as a placement: the value is in its own
+    register there, rather than in a reload standing in for it. A slot filled
+    earlier still holds the right bits, and a rematerializable value needs no
+    slot at all.
     """
     ctx = state.ctx
     value = state.current[original]
     register = state.register[original]
     rematerializable = _is_rematerializable(original)
-    if original not in state.in_memory and not rematerializable:
-        _spill_memory, stack_object = ctx.spill(
-            before, value, ctx.spill_infos.get(original)
-        )
-        ctx.spill_infos[original] = stack_object
+    if not rematerializable:
+        if original not in state.in_memory:
+            assert value is original, (
+                f"{get_value_name(original)} is not in its own register but has "
+                f"no slot filled either"
+            )
+            stack_object = _stack_object(ctx, original)
+            operations = before.block.operations
+            index = operations.index(before)
+            ctx.spill_points.setdefault(original, []).append(
+                SpillPoint(before.block, operations[index - 1] if index else None)
+            )
+            if DEBUG:
+                print(f"  Spilled {get_value_name(original)} to {stack_object}")
         state.in_memory.add(original)
-        state.instructions_inserted = True
-        if DEBUG:
-            print(f"  Spilled {get_value_name(original)} to {stack_object}")
-    elif rematerializable and DEBUG:
+    elif DEBUG:
         print(f"  Dropped rematerializable {get_value_name(original)}")
     _free_register(state, value, register, reason)
 
@@ -461,11 +554,15 @@ def _evict_register(
     before: Operation,
     keep: ValueSet,
     avoid_units: RegisterUnits = 0,
+    farther_than: int = -1,
 ) -> Register | None:
     """Free a register in `register_class` by spilling whoever holds it.
 
     The victim is the one used again furthest away, which is the standard
     choice: it is the value we are least likely to need back before the others.
+    `farther_than` narrows that to values used further away than the one asking,
+    for callers that would rather not evict at all than evict something needed
+    sooner than what they are placing.
     """
     victim: Value | None = None
     victim_register: Register | None = None
@@ -477,6 +574,8 @@ def _evict_register(
         if occupant is None or occupant in keep:
             continue
         distance = _next_use_distance(state.next_uses, occupant)
+        if distance <= farther_than:
+            continue
         if distance > victim_distance:
             victim = occupant
             victim_register = register
@@ -494,9 +593,27 @@ def _take_register(
     before: Operation,
     keep: ValueSet,
     avoid_units: RegisterUnits = 0,
+    distance: int = 0,
 ) -> Register:
-    """A register from `register_class`, spilling someone out of one if needed."""
+    """A register from `register_class`, spilling someone out of one if needed.
+
+    `distance` is how far off the next use of whatever is being placed is, which
+    decides who is worth turning out for it.
+    """
     available = _available_from_class(state.assigned_units, register_class, avoid_units)
+    if available is not None and not _clobbered(avoid_units, available):
+        return available
+    if avoid_units != 0:
+        # Only registers the value has to avoid are free. Taking one costs a
+        # store and a reload around every call the value crosses, so evicting a
+        # value that is needed later out of one it may keep is the cheaper
+        # trade: it pays for itself once and leaves this value in a register
+        # throughout.
+        register = _evict_register(
+            state, register_class, before, keep, avoid_units, farther_than=distance
+        )
+        if register is not None:
+            return register
     if available is not None:
         return available
     register = _evict_register(state, register_class, before, keep, avoid_units)
@@ -685,15 +802,6 @@ def _pin_fixed_and_tied(
                 tied_avoid_units, desired_register
             ):
                 desired_register = None
-            if (
-                last_use
-                and current_register is not None
-                and current_register is desired_register
-                and not _clobbered(tied_avoid_units, current_register)
-            ):
-                # all good
-                # TODO: "freeze" so reg isn't displaced by other tied ops
-                continue
             # Commute to get desired register
             commutation_info = state.ctx.can_commute(operation)
             if commutation_info is not None:
@@ -725,6 +833,17 @@ def _pin_fixed_and_tied(
                         # as we immediately continue
                         continue
 
+            if last_use and _tie_coalesces(
+                state,
+                tied_constraint,
+                tied_avoid_units,
+                current_register,
+                desired_register,
+            ):
+                # The result takes the operand's register over as-is.
+                # TODO: "freeze" so reg isn't displaced by other tied ops
+                continue
+
             # Grab new or desired_register register and copy into
             copy_to_register = None
             if desired_register is not None and _available(
@@ -738,6 +857,7 @@ def _pin_fixed_and_tied(
                     operation,
                     pinned,
                     tied_avoid_units,
+                    _next_use_distance(next_uses, tied_result),
                 )
 
             if current_register is None:
@@ -873,6 +993,7 @@ def _assign_results(
                     operation,
                     pinned,
                     avoid_units,
+                    _next_use_distance(next_uses, result),
                 )
             _assign_register(state, result, register)
             pinned.add(result)
@@ -946,9 +1067,12 @@ def _allocate_operation(
 def _emit_store(
     ctx: RegAllocContext, at: Operation, value: Value, target: Value
 ) -> None:
-    """Store `value`'s register into `target`'s slot, creating it if needed."""
-    _memory, stack_object = ctx.spill(at, value, ctx.spill_infos.get(target))
-    ctx.spill_infos[target] = stack_object
+    """Store `value`'s register into `target`'s slot, creating it if needed.
+
+    Unlike an eviction this store cannot move: it belongs to one edge, and the
+    loads that read it may sit on that same edge.
+    """
+    ctx.spill(at, value, _stack_object(ctx, target))
 
 
 def _emit_restore(
@@ -1018,10 +1142,12 @@ def reconcile_edge(
         if target_register is None:
             if transfer.source is transfer.target and (
                 transfer.source in source.in_memory
+                or transfer.source in ctx.displaced
                 or _is_rematerializable(transfer.source)
             ):
-                # The same slot is already filled, or the successor can recreate
-                # the same SSA value whenever it needs it.
+                # The same slot is already filled -- by this point, or from the
+                # definition for a value some boundary displaced -- or the
+                # successor can recreate the same SSA value whenever it needs it.
                 continue
             if source_register is not None:
                 stores.append(transfer)
@@ -1241,10 +1367,24 @@ def _entry_state(
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
-    Live-ins are inherited from the first allocated predecessor: it is a valid
-    allocation already, so taking it whole never runs out of registers, and it
-    makes that edge free. Block arguments are then placed on top, nearest next
-    use first; whatever no longer fits goes to memory, which always fits.
+    Live-ins keep what the predecessor gave them; a live-in has only one register
+    it can be in, the one its definition gave it, so its choice is that register
+    or memory. Block arguments are then placed on top, nearest next use first,
+    and one that finds nothing left may take a register off a live-in that is
+    needed later than it is. Whatever misses out goes to memory, which always
+    fits.
+
+    Displacing only under that comparison is what keeps the blocks agreeing with
+    each other. Next-use distances are global, so every block ranks the same two
+    values the same way and reaches the same verdict; a rule that read only the
+    block in front of it would evict a value in one block, leave it in a register
+    in the next, and pay for the difference on every edge between them.
+
+    Predecessors can disagree about register versus memory but never about which
+    register: _snapshot() keeps block-local reloads and rematerializations off
+    the boundary, so a value crosses an edge in its own register or not at all.
+    That is what lets one predecessor stand in for all of them here, with
+    reconcile_edge() making up the difference on the edges that differ.
     """
     state = AllocState()
     predecessors = predecessor_blocks(block)
@@ -1262,28 +1402,34 @@ def _entry_state(
     ]
     assert allocated, f"{block.name} is allocated before any of its predecessors"
     model = ctx.exit_states[allocated[0]]
-    live_in = ctx.liveness[block].live_in
-    for value in live_in:
-        if not _tracked(ctx, value):
-            continue
-        register = model.register.get(value)
-        if register is not None:
-            state.register[value] = register
-        if value in model.in_memory:
-            state.in_memory.add(value)
+    live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
+    for value in live_ins:
         assert (
-            register is not None
-            or value in state.in_memory
+            value in model.register
+            or value in model.in_memory
             or _is_rematerializable(value)
         ), (
             f"{get_value_name(value)} is live into {block.name} but has no "
             f"register, stack slot, or rematerialization recipe at the end of "
             f"{allocated[0].name}"
         )
+        if value in model.in_memory:
+            state.in_memory.add(value)
+
+        # Reserved before any argument is placed, so an argument only ever takes
+        # a register that is free -- or takes one deliberately, below.
+        inherited = model.register.get(value)
+        if inherited is not None:
+            state.register[value] = inherited
 
     # Nearest next use first, so what ends up in memory is what we need last.
     arguments = _block_arguments(ctx, block)
-    arguments.sort(key=lambda argument: _next_use_distance(next_uses, argument))
+    arguments.sort(
+        key=lambda argument: (
+            _next_use_distance(next_uses, argument),
+            ctx.value_order[argument],
+        )
+    )
     assigned_units = state.assigned_units() | ctx.unallocatable_units
     for argument in arguments:
         argument_type = argument.type
@@ -1298,6 +1444,25 @@ def _entry_state(
         register = _argument_register(
             ctx, block, argument, argument_type, assigned_units, allocated
         )
+        avoid_units = ctx.clobber_units if argument in ctx.call_crossing else 0
+        if register is None or _clobbered(avoid_units, register):
+            displaced = _displaced_live_in(
+                ctx,
+                state,
+                next_uses,
+                argument_type.register_class,
+                assigned_units,
+                avoid_units,
+                _next_use_distance(next_uses, argument),
+            )
+            if displaced is not None:
+                value, freed = displaced
+                del state.register[value]
+                _yield_register(ctx, state, value)
+                assigned_units &= ~freed.register_units
+                register = _argument_register(
+                    ctx, block, argument, argument_type, assigned_units, allocated
+                )
         if register is None:
             _demote_argument(ctx, block, argument.index, argument)
             # Every predecessor stores into the slot on its way here, so the
@@ -1307,6 +1472,61 @@ def _entry_state(
         state.register[argument] = register
         assigned_units |= register.register_units
     return state
+
+
+def _displaced_live_in(
+    ctx: RegAllocContext,
+    state: AllocState,
+    next_uses: NextUseInfos,
+    register_class: RegisterClass,
+    assigned_units: RegisterUnits,
+    avoid_units: RegisterUnits,
+    distance: int,
+) -> tuple[Value, Register] | None:
+    """A live-in worth turning out for something needed `distance` from here.
+
+    Belady at the boundary: the value used furthest away yields, and only when
+    it is used further away than the one asking for its register. Registers are
+    walked in class order so which value is picked does not depend on the
+    iteration order of a set of values.
+    """
+    occupants = {register: value for value, register in state.register.items()}
+    victim: tuple[Value, Register] | None = None
+    best: tuple[int, int] | None = None
+    for register in register_class:
+        if _clobbered(avoid_units, register):
+            continue
+        value = occupants.get(register)
+        if value is None:
+            continue
+        if not _available(assigned_units & ~register.register_units, register):
+            # An aliasing register still holds something else.
+            continue
+        key = (_next_use_distance(next_uses, value), ctx.value_order[value])
+        if key[0] <= distance:
+            continue
+        if best is None or key > best:
+            best = key
+            victim = (value, register)
+    return victim
+
+
+def _yield_register(ctx: RegAllocContext, state: AllocState, value: Value) -> None:
+    """Turn `value` out of its register, filling its slot from the definition.
+
+    Nothing is emitted here. Leaving it to the edges would put a store on each
+    one that still holds the value in a register, and an edge into a loop header
+    runs every iteration -- whereas the definition dominates all of them and runs
+    once. Recording it as a spill point is what gets it there, and `displaced`
+    is what tells reconcile_edge() the slot is already taken care of.
+
+    A rematerializable value needs no slot, so it arrives as neither.
+    """
+    if _is_rematerializable(value):
+        return
+    state.in_memory.add(value)
+    ctx.displaced.add(value)
+    _stack_object(ctx, value)
 
 
 def _argument_register(
@@ -1382,7 +1602,20 @@ def _allocate_block(
     ctx.allocated_blocks.add(block)
 
 
-def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
+def _compute_next_use_infos(
+    next_uses: NextUseInfos, block: Block, at_exit: NextUseDistances
+) -> None:
+    """Distances from the top of `block` to each value's next use.
+
+    Seeded from `at_exit`, the distances the global analysis carried back to the
+    end of this block, so a value this block does not touch is not mistaken for
+    one that is finished. Uses inside the block then overwrite those, since they
+    are nearer by construction.
+    """
+    block_length = len(block.operations)
+    for value, distance in at_exit.items():
+        next_uses[value].next_use_distance = min(distance + block_length, _NO_NEXT_USE)
+
     new_uses: list[NextUseInfo] = []
     dist = 0
     for operation in reversed(block.operations):
@@ -1436,6 +1669,60 @@ def _seed_state(
     return state
 
 
+def _after_definition(value: Value) -> Operation:
+    """The operation to insert in front of to land just after `value` is defined.
+
+    A block argument is defined by the block itself, so its store goes at the
+    top; anything else is defined by an operation and goes right behind it.
+    """
+    if isinstance(value, BlockArgument):
+        return value.owner.operations[0]
+    assert isinstance(value, OpResult)
+    operation = value.owner
+    operations = operation.block.operations
+    index = operations.index(operation) + 1
+    assert index < len(operations), (
+        f"{get_value_name(value)} is defined by the last operation of "
+        f"{operation.block.name}, so its spill has nowhere to go"
+    )
+    return operations[index]
+
+
+def _emit_deferred_spills(ctx: RegAllocContext) -> None:
+    """Fill the slot of every value that was evicted, now that all points known.
+
+    A store anywhere between the definition and an eviction does, since a value
+    is defined once and its bits never change afterwards. Two placements are on
+    offer without knowing how often anything runs:
+
+    - The one eviction point, when that is all there is. Nothing else reaches
+      the slot, so the store belongs where the need arose -- often a path that
+      is taken rarely, such as the call a value happens to cross.
+    - The definition otherwise, which dominates every eviction point and so
+      serves all of them with one store rather than one store each.
+
+    TODO: neither is right in general -- an eviction inside a loop runs more
+    often than a definition outside it, so the single-point case can lose badly,
+    and the definition can pay on paths that never spill. What the choice really
+    wants is the cheapest block that dominates the recorded points, which needs
+    loop-nesting depth or block frequencies. Nothing computes either yet.
+    """
+    for value, points in ctx.spill_points.items():
+        at = (
+            points[0].insertion_point()
+            if len(points) == 1 and value not in ctx.displaced
+            else _after_definition(value)
+        )
+        ctx.spill(at, value, ctx.spill_infos[value])
+    # Sorted, because `displaced` is a set of values: iterating it directly would
+    # emit these in a different order from one run to the next.
+    for value in sorted(ctx.displaced, key=lambda value: ctx.value_order[value]):
+        # Turned out at a boundary and nowhere else, so it has no eviction point
+        # of its own; the definition is where its slot gets filled.
+        if value not in ctx.spill_points:
+            ctx.spill(_after_definition(value), value, ctx.spill_infos[value])
+
+
 def _snapshot(state: RegAllocState) -> AllocState:
     """The state as an edge sees it.
 
@@ -1453,6 +1740,23 @@ def _snapshot(state: RegAllocState) -> AllocState:
     return AllocState(register=register, in_memory=set(state.in_memory))
 
 
+def _value_order(function: MIFunction) -> dict[Value, int]:
+    """Number every value by where it appears, for use as a tiebreak.
+
+    Values hash by address, so ordering a set of them is not reproducible from
+    one run to the next. Any decision that would otherwise come down to set
+    iteration order sorts by this instead.
+    """
+    order: dict[Value, int] = {}
+    for block in function.blocks:
+        for argument in block.arguments:
+            order[argument] = len(order)
+        for operation in block.operations:
+            for result in operation.results:
+                order[result] = len(order)
+    return order
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -1461,11 +1765,17 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     ctx.call_crossing, ctx.clobber_units = _compute_call_crossing(
         ctx.liveness, function
     )
+    global_next_uses = compute_next_uses(function)
+    ctx.value_order = _value_order(function)
+    if DEBUG:
+        print_next_uses(function, global_next_uses)
 
     entry = function.entry()
     for block in _cfg_rpo(entry):
         next_uses: NextUseInfos = defaultdict(NextUseInfo)
-        _compute_next_use_infos(next_uses, block)
+        _compute_next_use_infos(
+            next_uses, block, _distances_at_exit(global_next_uses, block)
+        )
 
         entry_state = _entry_state(ctx, block, next_uses)
         ctx.entry_states[block] = entry_state
@@ -1489,4 +1799,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             if successor in ctx.allocated_blocks:
                 _reconcile_from(ctx, block, successor)
 
+    # Last, so that every eviction point is on record before the stores that
+    # have to reach them are placed.
+    _emit_deferred_spills(ctx)
     _check_demoted_arguments(ctx)

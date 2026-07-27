@@ -94,18 +94,19 @@ def _context(trace: Trace) -> RegAllocContext:
         )
         return copy
 
-    def spill(
-        before: Operation, value: Value, stack_object: StackObject | None
-    ) -> tuple[Value, StackObject]:
+    def make_spill_slot(value: Value) -> StackObject:
+        del value
+        stack_object = StackObject(size_bytes=8, alignment=8)
+        trace.new_slot(stack_object)
+        return stack_object
+
+    def spill(before: Operation, value: Value, stack_object: StackObject) -> Value:
         del before
-        if stack_object is None:
-            stack_object = StackObject(size_bytes=8, alignment=8)
-            trace.new_slot(stack_object)
         trace.emitted.append(
             f"store {trace.slot(stack_object)}, "
             f"{trace.name(value)}:{trace.register(value)}"
         )
-        return trace.new_value("s"), stack_object
+        return trace.new_value("s")
 
     def reload(before: Operation, stack_object: StackObject) -> Value:
         del before
@@ -130,6 +131,7 @@ def _context(trace: Trace) -> RegAllocContext:
         make_copy=make_copy,
         rematerialize=rematerialize,
         can_commute=can_commute,
+        make_spill_slot=make_spill_slot,
         spill=spill,
         reload=reload,
     )
