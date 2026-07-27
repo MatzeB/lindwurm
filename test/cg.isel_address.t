@@ -51,7 +51,8 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l11,@function (esc)
   _l11:
-  \tmovl\t.Larr(%rip,%rdi,4), %eax (esc)
+  \tleaq\t.Larr(%rip), %rax (esc)
+  \tmovl\t(%rax,%rdi,4), %eax (esc)
   \tretq (esc)
   .Lfunc_end5:
   .size\t_l11, .Lfunc_end5-_l11 (esc)

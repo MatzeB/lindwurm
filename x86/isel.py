@@ -563,6 +563,17 @@ def _match_address(llvm_value: LLVMValue) -> AddressMatch:
                 continue
 
         if isinstance(base, LLVMGlobalValue):
+            if not base.dso_local:
+                # Where the symbol ends up is only known once everything is
+                # linked, so there is no displacement to fold in here. Left as
+                # the base value, which selects the GOT load.
+                break
+            if index is not None:
+                # A rip-relative displacement takes up the whole address: rip
+                # is the base register, and an index register cannot be
+                # encoded next to it. Leave the symbol to be materialized into
+                # a register of its own, which the index can then apply to.
+                break
             relocation = RelocationType.RIPREL
             symbol = base.name
             base = None
@@ -1150,8 +1161,35 @@ def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
     return _isel_address(ctx, block, llvm_gep)
 
 
+def _isel_got_address(
+    ctx: ISelContext, block: Block, llvm_global_value: LLVMGlobalValue
+) -> Value:
+    """Load the address of a preemptable symbol out of the GOT.
+
+    Whichever module ends up providing the definition writes its address into
+    our GOT entry, so this load is what makes every module agree on one address
+    for the symbol. The entry is filled before the first instruction runs and
+    never changes afterwards, hence no ordering against anything else.
+    """
+    op = I_MOV64rm
+    operation = new_mi_operation(op, block)
+    add_state_op(operation, op.OP_state, ctx.function.any_state())
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.GOTPCREL,
+        symbol_or_stackaddress=llvm_global_value.name,
+    )
+    add_address_op(
+        operation, op.OP_src, address=address, base=None, index=None, scale=0
+    )
+    _result_state = add_state_res(operation, op.RES_state)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _isel_global_value(ctx: ISelContext, llvm_global_value: LLVMGlobalValue) -> Value:
     block = ctx.entry
+    if not llvm_global_value.dso_local:
+        return _isel_got_address(ctx, block, llvm_global_value)
     return _isel_address(ctx, block, llvm_global_value)
 
 
