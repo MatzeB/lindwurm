@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from copy import copy
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpResult, Value
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -175,6 +176,34 @@ def make_copy(before: MIOperation, value: Value) -> Value:
 
     insert_before(before, operation)
 
+    return result
+
+
+def rematerialize(before: Operation, value: Value) -> Value:
+    """Clone a pure, operand-free instruction immediately before `before`."""
+    assert isinstance(value, OpResult)
+    defining_operation = value.owner
+    assert not defining_operation.operands
+    assert defining_operation.results == [value]
+
+    properties = copy(defining_operation.properties)
+    assert isinstance(properties, MIOperationProperties)
+    properties.operand_constraints = []
+    operation = Operation(
+        name=defining_operation.name,
+        block=None,
+        properties=properties,
+    )
+
+    value_type = value.type
+    assert isinstance(value_type, RegisterClassResult)
+    result_type = RegisterClassResult(
+        register_class=value_type.register_class,
+        tied_to=value_type.tied_to,
+    )
+    result_type.subregister_index = value_type.subregister_index
+    result = operation.add_result(result_type)
+    insert_before(before, operation)
     return result
 
 

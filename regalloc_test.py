@@ -62,6 +62,12 @@ class Trace:
         self.names[id(value)] = name
         return value
 
+    def rematerializable_value(self, name: str) -> Value:
+        operation = Operation(STUB_OP)
+        value = operation.add_result(RegisterClassResult(CLS))
+        self.names[id(value)] = name
+        return value
+
     def new_value(self, prefix: str) -> Value:
         self.created += 1
         return self.value(f"{prefix}{self.created}")
@@ -107,6 +113,12 @@ def _context(trace: Trace) -> RegAllocContext:
         trace.emitted.append(f"load {trace.name(loaded)}, {trace.slot(stack_object)}")
         return loaded
 
+    def rematerialize(before: Operation, value: Value) -> Value:
+        del before
+        rematerialized = trace.new_value("r")
+        trace.emitted.append(f"remat {trace.name(rematerialized)}, {trace.name(value)}")
+        return rematerialized
+
     def can_commute(operation: Operation) -> None:
         del operation
         return
@@ -116,6 +128,7 @@ def _context(trace: Trace) -> RegAllocContext:
         unallocatable_units=0,
         unallocatable_modeled=set(),
         make_copy=make_copy,
+        rematerialize=rematerialize,
         can_commute=can_commute,
         spill=spill,
         reload=reload,
@@ -282,6 +295,20 @@ def case_memory_to_memory(ctx: RegAllocContext, trace: Trace) -> Edge:
     return source, target, transfers, set()
 
 
+def case_rematerialize(ctx: RegAllocContext, trace: Trace) -> Edge:
+    del ctx
+    outgoing = trace.rematerializable_value("constant")
+    argument = trace.value("arg", R1)
+    source = AllocState()
+    target = AllocState(register={argument: R1})
+    return (
+        source,
+        target,
+        [Transfer(outgoing, argument, _operand(outgoing))],
+        set(),
+    )
+
+
 def case_memory_to_memory_without_scratch(ctx: RegAllocContext, trace: Trace) -> Edge:
     outgoing = trace.value("out")
     argument = trace.value("arg")
@@ -337,6 +364,7 @@ def main() -> None:
     _run("two block arguments swap registers", case_swap)
     _run("a chain and a cycle", case_chain_and_cycle)
     _run("memory to memory", case_memory_to_memory)
+    _run("rematerialize into a block argument", case_rematerialize)
     _run(
         "memory to memory with no free register", case_memory_to_memory_without_scratch
     )

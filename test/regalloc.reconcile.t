@@ -65,6 +65,12 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     transfer: out -> arg
     emits: load l2, slot.out
     emits: store slot3, l2:r1
+  == rematerialize into a block argument
+    source: (empty)
+    target: arg:r1
+    transfer: constant -> arg (operand)
+    emits: remat r1, constant
+    operand now: arg <- r1:r1
   == memory to memory with no free register
     source: v0:r0 v1:r1 v2:r2 v3:r3 out:mem
     target: t0:r1 t1:r2 t2:r3 t3:r0 arg:mem

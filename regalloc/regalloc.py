@@ -67,11 +67,12 @@ NextUseInfos = defaultdict[Value, NextUseInfo]
 class AllocState:
     """Where each value is at a block boundary.
 
-    A value's bits live in its own register, in its stack slot, or in both --
-    nothing else crosses an edge. Registers are keyed by the pre-regalloc value,
-    which is also the value the instructions on the other side of the edge refer
-    to, so a boundary register is always the one that value was assigned at its
-    definition. Copies and reloads made inside a block are block-local.
+    A value's bits live in its own register, in its stack slot, or in both. A
+    rematerializable value may be in neither because its definition is its
+    recipe. Registers are keyed by the pre-regalloc value, which is also the
+    value the instructions on the other side of the edge refer to, so a boundary
+    register is always the one that value was assigned at its definition.
+    Copies, reloads and rematerializations made inside a block are block-local.
     """
 
     register: dict[Value, Register] = field(default_factory=dict)
@@ -100,7 +101,8 @@ class RegAllocState:
 
     `register`/`in_memory` track the same thing `AllocState` does, plus
     `current`: the value naming a register right now, which inside a block may
-    be a reload or a copy rather than the pre-regalloc value itself.
+    be a reload, rematerialization or copy rather than the pre-regalloc value
+    itself.
     """
 
     ctx: RegAllocContext
@@ -139,6 +141,7 @@ class RegAllocContext:
     unallocatable_modeled: set[Register]
 
     make_copy: Callable[[MIOperation, Value], Value]
+    rematerialize: Callable[[Operation, Value], Value]
     can_commute: Callable[[Operation], CommutationInfo | None]
     spill: Callable[[Operation, Value, StackObject | None], tuple[Value, StackObject]]
     reload: Callable[[Operation, StackObject], Value]
@@ -180,8 +183,29 @@ def _iter_bits(value: int) -> Iterator[int]:
 
 
 def _origin(ctx: RegAllocContext, value: Value) -> Value:
-    """The pre-regalloc value a reload or copy stands in for."""
+    """The pre-regalloc value a restore or copy stands in for."""
     return ctx.origin.get(value, value)
+
+
+def _is_rematerializable(value: Value) -> bool:
+    """Whether recreating `value` is cheaper and safer than storing it.
+
+    Immediates and constant addresses are carried in operation properties, not
+    register operands, so this recognizes them without naming target opcodes.
+    Requiring one result and no operands excludes flags, memory/state
+    dependencies, tied instructions, and every computation that reads a
+    register.
+    """
+    if not isinstance(value, OpResult):
+        return False
+    operation = value.owner
+    return (
+        len(operation.results) == 1
+        and operation.results[0] is value
+        and isinstance(value.type, RegisterClassResult)
+        and not operation.operands
+        and not operation.name.has_trait(MI_CLOBBERS)
+    )
 
 
 def _assign_register(
@@ -204,8 +228,8 @@ def _assign_register(
     state.current[original] = value
     value_type = value.type
     if isinstance(value_type, RegisterClassResult):
-        # A value keeps one register for its whole life; a reload of a value
-        # that was spilled is a new value and gets its own.
+        # A value keeps one register for its whole life; a restored value is a
+        # new value and gets its own.
         assert value_type._register is None or value_type._register is register
         value_type._register = register
     else:
@@ -264,7 +288,7 @@ def _desired_register(next_uses: NextUseInfos, result: OpResult) -> Register | N
 
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     ctx = state.ctx
-    if value in ctx.call_crossing:
+    if value in ctx.call_crossing and not _is_rematerializable(value):
         return ctx.clobber_units
     return 0
 
@@ -325,8 +349,9 @@ def _compute_call_crossing(
 def _current_value(state: RegAllocState, value: Value) -> Value | None:
     """The value naming `value`'s register right now.
 
-    Inside a block that may be a reload rather than the pre-regalloc value
-    itself. None means the value only exists in its stack slot.
+    Inside a block that may be a reload or rematerialization rather than the
+    pre-regalloc value itself. None means the value is in its stack slot or can
+    be rematerialized from its definition.
     """
     return state.current.get(_origin(state.ctx, value))
 
@@ -349,15 +374,17 @@ def _copy_value(
 def _spill_value(
     state: RegAllocState, original: Value, before: Operation, reason: str = ""
 ) -> None:
-    """Give up `original`'s register, storing it to its slot first.
+    """Give up `original`'s register, preserving it first when necessary.
 
     A value is defined once and never written again, so a slot that was filled
-    earlier still holds the right bits and the store can be skipped.
+    earlier still holds the right bits and the store can be skipped. A
+    rematerializable value needs no slot.
     """
     ctx = state.ctx
     value = state.current[original]
     register = state.register[original]
-    if original not in state.in_memory:
+    rematerializable = _is_rematerializable(original)
+    if original not in state.in_memory and not rematerializable:
         _spill_memory, stack_object = ctx.spill(
             before, value, ctx.spill_infos.get(original)
         )
@@ -366,22 +393,29 @@ def _spill_value(
         state.instructions_inserted = True
         if DEBUG:
             print(f"  Spilled {get_value_name(original)} to {stack_object}")
+    elif rematerializable and DEBUG:
+        print(f"  Dropped rematerializable {get_value_name(original)}")
     _free_register(state, value, register, reason)
 
 
-def _reload_value(
+def _restore_value(
     state: RegAllocState, original: Value, before: Operation, register: Register
 ) -> Value:
-    """Load `original` back from its slot into `register`, as a new value."""
+    """Restore `original` into `register` as a new value."""
     ctx = state.ctx
-    stack_object = ctx.spill_infos[original]
-    reloaded = ctx.reload(before, stack_object)
+    if _is_rematerializable(original):
+        reloaded = ctx.rematerialize(before, original)
+        action = "Rematerialized"
+    else:
+        stack_object = ctx.spill_infos[original]
+        reloaded = ctx.reload(before, stack_object)
+        action = "Reloaded"
     ctx.origin[reloaded] = original
     _assign_register(state, reloaded, register, " (reload)")
     state.instructions_inserted = True
     if DEBUG:
         print(
-            f"  Reloaded {get_value_name(original)} into "
+            f"  {action} {get_value_name(original)} into "
             f"{get_value_name(reloaded)}:{register.name}"
         )
     return reloaded
@@ -522,7 +556,7 @@ def _spill_across_call(state: RegAllocState, operation: MIOperation) -> None:
     and that is much the better answer, but it cannot always win: there may be
     no callee-saved register left, and a value the calling convention pinned --
     an incoming argument in RSI, say -- was never free to move. Storing it
-    before the call and reloading it at its next use always works.
+    before the call and restoring it at its next use always works.
     """
     clobbered = clobbered_register_units(operation)
     # What the operation defines is not at risk from it, and everything else
@@ -563,7 +597,7 @@ def _remap_operand(
 
     Mutates the operand if the current holder differs from the original value.
     The register is None for a state value, which has none, and for a value
-    that currently only exists in its stack slot.
+    that currently exists only in its stack slot or defining recipe.
     """
     operand_value = operand.value
     if operand_value.type is type_state:
@@ -614,7 +648,7 @@ def _pin_fixed_and_tied(
                 assert _available(state.assigned_units, expected_register)
             if current_register is None:
                 original = _origin(state.ctx, operand_value)
-                reloaded = _reload_value(state, original, operation, expected_register)
+                reloaded = _restore_value(state, original, operation, expected_register)
                 operand.set(reloaded)
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
@@ -710,7 +744,7 @@ def _pin_fixed_and_tied(
                 # Only in memory: the reload lands in the register the tied
                 # result wants straight away, so no copy is needed on top.
                 original = _origin(state.ctx, operand_value)
-                reloaded = _reload_value(state, original, operation, copy_to_register)
+                reloaded = _restore_value(state, original, operation, copy_to_register)
                 operand.set(reloaded)
                 last_uses.add(operand)
                 continue
@@ -763,7 +797,7 @@ def _resolve_operands(
                 reload_register = _take_register(
                     state, register_class, operation, pinned
                 )
-                reloaded = _reload_value(state, original, operation, reload_register)
+                reloaded = _restore_value(state, original, operation, reload_register)
                 operand.set(reloaded)
                 current_value = reloaded
                 current_register = reload_register
@@ -917,12 +951,15 @@ def _emit_store(
     ctx.spill_infos[target] = stack_object
 
 
-def _emit_load(
+def _emit_restore(
     ctx: RegAllocContext, at: Operation, source: Value, register: Register
 ) -> Value:
-    """Load `source`'s slot into `register` as a new value."""
-    stack_object = ctx.spill_infos[source]
-    reloaded = ctx.reload(at, stack_object)
+    """Restore `source` into `register` from its slot or defining recipe."""
+    if _is_rematerializable(source):
+        reloaded = ctx.rematerialize(at, source)
+    else:
+        stack_object = ctx.spill_infos[source]
+        reloaded = ctx.reload(at, stack_object)
     reloaded_type = reloaded.type
     assert isinstance(reloaded_type, RegisterClassResult)
     assert register in reloaded_type.register_class
@@ -979,12 +1016,12 @@ def reconcile_edge(
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
         if target_register is None:
-            if (
-                transfer.source is transfer.target
-                and transfer.source in source.in_memory
+            if transfer.source is transfer.target and (
+                transfer.source in source.in_memory
+                or _is_rematerializable(transfer.source)
             ):
-                # Same slot, already filled: a value is written once, so what is
-                # in there is still what the successor wants.
+                # The same slot is already filled, or the successor can recreate
+                # the same SSA value whenever it needs it.
                 continue
             if source_register is not None:
                 stores.append(transfer)
@@ -1051,7 +1088,7 @@ def reconcile_edge(
 
     for transfer in memory_moves:
         scratch = scratch_register(transfer)
-        loaded = _emit_load(ctx, at, transfer.source, scratch)
+        loaded = _emit_restore(ctx, at, transfer.source, scratch)
         _emit_store(ctx, at, loaded, transfer.target)
 
     while moves:
@@ -1068,7 +1105,7 @@ def reconcile_edge(
                 transfer.operand.set(moved)
 
     for transfer, target_register in loads:
-        loaded = _emit_load(ctx, at, transfer.source, target_register)
+        loaded = _emit_restore(ctx, at, transfer.source, target_register)
         if transfer.operand is not None:
             transfer.operand.set(loaded)
 
@@ -1234,9 +1271,14 @@ def _entry_state(
             state.register[value] = register
         if value in model.in_memory:
             state.in_memory.add(value)
-        assert register is not None or value in state.in_memory, (
-            f"{get_value_name(value)} is live into {block.name} but nowhere at "
-            f"the end of {allocated[0].name}"
+        assert (
+            register is not None
+            or value in state.in_memory
+            or _is_rematerializable(value)
+        ), (
+            f"{get_value_name(value)} is live into {block.name} but has no "
+            f"register, stack slot, or rematerialization recipe at the end of "
+            f"{allocated[0].name}"
         )
 
     # Nearest next use first, so what ends up in memory is what we need last.
@@ -1399,9 +1441,9 @@ def _snapshot(state: RegAllocState) -> AllocState:
 
     Only a pre-regalloc value crosses an edge in a register: the instructions on
     the other side name it, and it emits as the register it was given at its
-    definition. A value that currently lives in a reload made inside this block
-    travels in its stack slot instead, which is still filled -- that is where
-    the reload came from.
+    definition. A value that currently lives in a reload or rematerialization
+    made inside this block travels through its stack slot or defining recipe
+    instead.
     """
     register = {
         value: value_register

@@ -5,7 +5,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
 from . import registers
-from .mutate import can_commute, make_copy, reload, spill
+from .mutate import can_commute, make_copy, reload, rematerialize, spill
 from .registers import R_EFLAGS, R_EIP, R_RIP, R_RSP
 
 RESERVED = (
@@ -35,6 +35,7 @@ def x86_allocate_registers(function: MIFunction) -> None:
         unallocatable_units=unallocatable_units,
         unallocatable_modeled=unallocatable_modeled,
         make_copy=make_copy,
+        rematerialize=rematerialize,
         can_commute=can_commute,
         spill=spill,
         reload=reload,
