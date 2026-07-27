@@ -6,7 +6,7 @@ linux host with a C toolchain to assemble and link.
 
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py --target linux -o spill_branch.s ${TESTDIR}/spill_branch.ll
+  $ cg_test.py -o spill_branch.s ${TESTDIR}/spill_branch.ll
   $ cc -no-pie -o spill_branch spill_branch.s 2> /dev/null
 
 Half the iterations add k to each accumulator and half subtract it again, so

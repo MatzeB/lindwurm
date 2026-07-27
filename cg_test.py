@@ -18,7 +18,7 @@ from mir.print import print_context, print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
-from x86.emit import Platform, x86_emit_function, x86_emit_globals
+from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
@@ -29,7 +29,7 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 class CGContext:
     asm_out: TextIO
     debug_out: TextIO | None
-    platform: Platform
+    symbol_names: dict[str, str]
 
 
 def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
@@ -47,7 +47,9 @@ def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
         sys.exit(1)
 
 
-def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
+def cg_function(
+    ctx: CGContext, llvm_function: IRFunction, function_number: int
+) -> None:
     function = x86_select_instructions(llvm_function)
 
     after_pass(ctx, "instruction selection", function)
@@ -74,7 +76,14 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
 
     x86_layout_frame(function)
 
-    x86_emit_function(ctx.asm_out, llvm_function.name, function, ctx.platform)
+    x86_emit_function(
+        ctx.asm_out,
+        llvm_function.name,
+        function,
+        function_number=function_number,
+        linkage=llvm_function.linkage,
+        symbol_names=ctx.symbol_names,
+    )
 
 
 def _main() -> None:
@@ -83,12 +92,6 @@ def _main() -> None:
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
-    parser.add_argument(
-        "-t",
-        "--target",
-        default=Platform.MACOS.value,
-        choices=[platform.value for platform in Platform],
-    )
     args = parser.parse_args()
 
     for d in args.debug:
@@ -115,13 +118,15 @@ def _main() -> None:
 
     debug_out = sys.stderr if args.verbose else None
     with asm_out:
-        platform = Platform(args.target)
-        cg_context = CGContext(asm_out, debug_out, platform)
+        symbol_names = x86_symbol_names(llvm_module.globals)
+        cg_context = CGContext(asm_out, debug_out, symbol_names)
+        function_number = 0
         for llvm_function in llvm_module.functions:
             if not llvm_function:
                 continue
-            cg_function(cg_context, llvm_function)
-        x86_emit_globals(asm_out, llvm_module.globals, platform)
+            cg_function(cg_context, llvm_function, function_number)
+            function_number += 1
+        x86_emit_globals(asm_out, llvm_module.globals, symbol_names)
 
 
 if __name__ == "__main__":

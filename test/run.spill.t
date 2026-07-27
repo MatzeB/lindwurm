@@ -6,7 +6,7 @@ to assemble and link.
 
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py --target linux -o spill.s ${TESTDIR}/spill.ll
+  $ cg_test.py -o spill.s ${TESTDIR}/spill.ll
   $ cc -no-pie -o spill spill.s 2> /dev/null
 
 The accumulators' increments cancel out, so the result is their starting sum

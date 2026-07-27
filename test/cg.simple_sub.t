@@ -1,12 +1,15 @@
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/simple_sub.ll
-  .section\t__TEXT,__text,regular,pure_instructions (esc)
-  .build_version macos, 13, 0\tsdk_version 14, 2 (esc)
+  .text
   .globl\tadd_two (esc)
   .p2align\t4, 0x90 (esc)
+  .type\tadd_two,@function (esc)
   add_two:
-  LBB_entry:
+  .LBB0_0:
   \tmovq\t%rdi, %rax (esc)
   \tsubl\t%esi, %eax (esc)
   \tretq (esc)
+  .Lfunc_end0:
+  .size\tadd_two, .Lfunc_end0-add_two (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)

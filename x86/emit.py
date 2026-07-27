@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
-from enum import Enum
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
 from graph.postorder import postorder
@@ -42,36 +42,49 @@ from .encoding import (
 from .instructions import I_JCC_1, I_JMP_1, I_RET64
 
 
-class Platform(Enum):
-    MACOS = "macos"
-    LINUX = "linux"
+def _private_symbol(name: str) -> str:
+    return f".L{name}"
 
 
-def _block_label(block: Block) -> str:
-    return f"LBB_{block.name}"
-
-
-def _begin_function(out: TextIO, name: str, platform: Platform) -> None:
-    if platform is Platform.MACOS:
-        out.write(
-            f"""\
-.section\t__TEXT,__text,regular,pure_instructions
-.build_version macos, 13, 0\tsdk_version 14, 2
-.globl\t{name}
-.p2align\t4, 0x90
-{name}:
-"""
+def x86_symbol_names(globals_: Iterable[GlobalValue]) -> dict[str, str]:
+    return {
+        global_value.name: (
+            _private_symbol(global_value.name)
+            if global_value.linkage in (Linkage.PRIVATE, Linkage.INTERNAL)
+            else global_value.name
         )
-    else:
-        out.write(
-            f"""\
+        for global_value in globals_
+    }
+
+
+@dataclass(slots=True)
+class _EmitContext:
+    out: TextIO
+    symbol_names: Mapping[str, str]
+    block_labels: Mapping[Block, str]
+
+
+def _symbol_name(ctx: _EmitContext, name: str) -> str:
+    return ctx.symbol_names.get(name, name)
+
+
+def _block_label(ctx: _EmitContext, block: Block) -> str:
+    return ctx.block_labels[block]
+
+
+def _begin_function(out: TextIO, name: str, linkage: Linkage) -> None:
+    global_directive = (
+        "" if linkage in (Linkage.PRIVATE, Linkage.INTERNAL) else f".globl\t{name}\n"
+    )
+    out.write(
+        f"""\
 .text
-.globl\t{name}
+{global_directive}\
 .p2align\t4, 0x90
 .type\t{name},@function
 {name}:
 """
-        )
+    )
 
 
 _ASCII_ESCAPES = {
@@ -97,7 +110,9 @@ def _asm_string(data: bytes) -> str:
 
 
 def _emit_global(
-    out: TextIO, global_variable: GlobalVariable, platform: Platform
+    out: TextIO,
+    global_variable: GlobalVariable,
+    symbol_names: Mapping[str, str],
 ) -> None:
     operands = global_variable.operands
     if not operands:
@@ -105,21 +120,18 @@ def _emit_global(
         return
 
     if global_variable.constant:
-        section = (
-            ".section\t__TEXT,__const"
-            if platform is Platform.MACOS
-            else ".section\t.rodata"
-        )
+        section = ".section\t.rodata"
     else:
         section = ".data"
     out.write(f"{section}\n")
 
-    name = global_variable.name
+    name = symbol_names.get(global_variable.name, global_variable.name)
     alignment = global_variable.alignment
     if alignment > 1:
         out.write(f".p2align\t{alignment.bit_length() - 1}\n")
     if global_variable.linkage not in (Linkage.PRIVATE, Linkage.INTERNAL):
         out.write(f".globl\t{name}\n")
+    out.write(f".type\t{name},@object\n")
     out.write(f"{name}:\n")
 
     initializer = operands[0]
@@ -129,7 +141,10 @@ def _emit_global(
         # how much space the object actually takes.
         data = initializer.data_elements
         if data:
-            out.write(f'\t.ascii\t"{_asm_string(data)}"\n')
+            if data.endswith(b"\0"):
+                out.write(f'\t.asciz\t"{_asm_string(data[:-1])}"\n')
+            else:
+                out.write(f'\t.ascii\t"{_asm_string(data)}"\n')
         written = len(data)
     elif isinstance(initializer, ConstantInt):
         size = initializer.type.size_bytes()
@@ -145,18 +160,24 @@ def _emit_global(
 
     if total_size is not None and total_size > written:
         out.write(f"\t.zero\t{total_size - written}\n")
+    size = total_size if total_size is not None else f".-{name}"
+    out.write(f".size\t{name}, {size}\n")
 
 
 def x86_emit_globals(
-    out: TextIO, globals_: Iterable[GlobalValue], platform: Platform
+    out: TextIO,
+    globals_: Iterable[GlobalValue],
+    symbol_names: Mapping[str, str] | None = None,
 ) -> None:
-    for global_value in globals_:
+    global_values = list(globals_)
+    if symbol_names is None:
+        symbol_names = x86_symbol_names(global_values)
+    for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
-            _emit_global(out, global_value, platform)
+            _emit_global(out, global_value, symbol_names)
 
-    if platform is Platform.LINUX:
-        # Without this the linker assumes we want an executable stack.
-        out.write('.section\t.note.GNU-stack,"",@progbits\n')
+    # Without this the linker assumes we want an executable stack.
+    out.write('.section\t.note.GNU-stack,"",@progbits\n')
 
 
 ASSEMBLER_VARIANTS = re.compile(r"{(?P<variants>[^}]*)}")
@@ -224,22 +245,27 @@ def _immediate_op(operation: MIOperation, spec: ImmediateOperand) -> str:
     return f"${value}"
 
 
-def _branch_target_op(operation: MIOperation, spec: BranchTargetOperand) -> str:
+def _branch_target_op(
+    ctx: _EmitContext, operation: MIOperation, spec: BranchTargetOperand
+) -> str:
     operands = operation.operands
     operand = operands[spec.operand_index]
     assert isinstance(operand, BlockOperand)
     block = operand.value
     assert block is not None
-    return f"LBB_{block.name}"
+    return _block_label(ctx, block)
 
 
-def _call_target_op(operation: MIOperation, spec: CallTargetOperand) -> str:
+def _call_target_op(
+    ctx: _EmitContext, operation: MIOperation, spec: CallTargetOperand
+) -> str:
     operand_name = spec.name
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
     assert isinstance(value, ConstantAddress)
     symbol = value.symbol_or_stackaddress
-    result = f"{symbol}"
+    assert isinstance(symbol, str)
+    result = _symbol_name(ctx, symbol)
     offset = value.offset
     if offset != 0:
         result += f"{offset:+d}"
@@ -256,7 +282,7 @@ def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
     return asmname
 
 
-def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
+def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand) -> str:
     operand_name = spec.name
     assert isinstance(operand_name, str)
     address_properties = getattr(operation.properties, operand_name)
@@ -268,9 +294,8 @@ def _address_op(operation: MIOperation, spec: AddressOperand) -> str:
     if address is not None:
         symbol = address.symbol_or_stackaddress
         if isinstance(symbol, str):
-            assert isinstance(symbol, str)
             relocation = address.relocation
-            result = symbol
+            result = _symbol_name(ctx, symbol)
             if relocation is RelocationType.ABSOLUTE:
                 pass
             elif relocation is RelocationType.RIPREL:
@@ -315,10 +340,7 @@ def _invalid_op(operation: MIOperation, spec: MIOperandSpec) -> str:
 TSpec = TypeVar("TSpec", bound=MIOperandSpec)
 type OperandFunc[TSpec] = Callable[[MIOperation, TSpec], str]
 OPERAND_TO_STR = {
-    AddressOperand: _address_op,
-    BranchTargetOperand: _branch_target_op,
     CCodeOperand: _ccode_op,
-    CallTargetOperand: _call_target_op,
     ImmediateOperand: _immediate_op,
     ReadRegister: _read_register_op,
     WriteRegister: _write_register_op,
@@ -336,8 +358,12 @@ def _block_targets(operation: Operation) -> list[Block]:
 
 
 def _emit_operation(
-    out: TextIO, operation: Operation, frame_size: int, next_block: Block | None
+    ctx: _EmitContext,
+    operation: Operation,
+    frame_size: int,
+    next_block: Block | None,
 ) -> None:
+    out = ctx.out
     if not is_mi_operation(operation):
         return
 
@@ -358,12 +384,19 @@ def _emit_operation(
         operand_name = operand_spec.name
         if operand_name is None:
             continue
-        operand_type = type(operand_spec)
-        operand_to_str = cast(
-            OperandFunc[MIOperandSpec],
-            OPERAND_TO_STR.get(operand_type, _invalid_op),
-        )
-        operand_string = operand_to_str(operation, operand_spec)
+        if isinstance(operand_spec, AddressOperand):
+            operand_string = _address_op(ctx, operation, operand_spec)
+        elif isinstance(operand_spec, BranchTargetOperand):
+            operand_string = _branch_target_op(ctx, operation, operand_spec)
+        elif isinstance(operand_spec, CallTargetOperand):
+            operand_string = _call_target_op(ctx, operation, operand_spec)
+        else:
+            operand_type = type(operand_spec)
+            operand_to_str = cast(
+                OperandFunc[MIOperandSpec],
+                OPERAND_TO_STR.get(operand_type, _invalid_op),
+            )
+            operand_string = operand_to_str(operation, operand_spec)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
 
     out.write(asmstring)
@@ -373,15 +406,15 @@ def _emit_operation(
     if operation.name is I_JCC_1:
         false_target = _block_targets(operation)[1]
         if false_target is not next_block:
-            out.write(f"\tjmp\t{_block_label(false_target)}\n")
+            out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
 
 
 def _emit_block(
-    out: TextIO, block: Block, frame_size: int, next_block: Block | None
+    ctx: _EmitContext, block: Block, frame_size: int, next_block: Block | None
 ) -> None:
-    out.write(f"{_block_label(block)}:\n")
+    ctx.out.write(f"{_block_label(ctx, block)}:\n")
     for operation in block.operations:
-        _emit_operation(out, operation, frame_size, next_block)
+        _emit_operation(ctx, operation, frame_size, next_block)
 
 
 def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
@@ -417,18 +450,32 @@ def x86_emit_function(
     out: TextIO,
     name: str,
     function: MIFunction,
-    platform: Platform = Platform.MACOS,
+    *,
+    function_number: int = 0,
+    linkage: Linkage = Linkage.EXTERNAL,
+    symbol_names: Mapping[str, str] | None = None,
 ) -> None:
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
 
-    _begin_function(out, name, platform)
+    if symbol_names is None:
+        symbol_names = {}
+    emitted_name = symbol_names.get(name, name)
+    _begin_function(out, emitted_name, linkage)
 
     frame_size = function.frame_size
     if frame_size != 0:
         out.write(f"\tsubq\t${frame_size}, %rsp\n")
 
     layout = _layout_blocks(function)
+    block_labels = {
+        block: f".LBB{function_number}_{index}" for index, block in enumerate(layout)
+    }
+    ctx = _EmitContext(out, symbol_names, block_labels)
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        _emit_block(out, block, frame_size, next_block)
+        _emit_block(ctx, block, frame_size, next_block)
+
+    end_label = f".Lfunc_end{function_number}"
+    out.write(f"{end_label}:\n")
+    out.write(f".size\t{emitted_name}, {end_label}-{emitted_name}\n")

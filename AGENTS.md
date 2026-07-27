@@ -61,7 +61,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Full pipeline to assembly (`-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag, `--target linux` emits ELF-style asm that can actually be assembled here — the default is macOS) |
+| `cg_test.py` | Full pipeline to ELF-style assembly (`-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag) |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 
