@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\ts32,@function (esc)
   s32:
-  .LBB0_0:
   \tmovl\t%esi, (%rdi) (esc)
   \tretq (esc)
   .Lfunc_end0:
@@ -16,7 +15,6 @@
   .p2align\t4, 0x90 (esc)
   .type\ts64,@function (esc)
   s64:
-  .LBB1_0:
   \tmovq\t%rsi, (%rdi) (esc)
   \tretq (esc)
   .Lfunc_end1:
@@ -26,7 +24,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tsi32,@function (esc)
   si32:
-  .LBB2_0:
   \tmovl\t$42, (%rdi) (esc)
   \tretq (esc)
   .Lfunc_end2:

@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_8,@function (esc)
   _zext_8:
-  .LBB0_0:
   \tmovzbl\t%dil, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
@@ -16,7 +15,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_16,@function (esc)
   _zext_16:
-  .LBB1_0:
   \tmovzwl\t%di, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
@@ -26,7 +24,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_32,@function (esc)
   _zext_32:
-  .LBB2_0:
   \tmovl\t%edi, %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
@@ -36,7 +33,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_8_32,@function (esc)
   _zext_8_32:
-  .LBB3_0:
   \tmovzbl\t%dil, %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
@@ -46,7 +42,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_16_32,@function (esc)
   _zext_16_32:
-  .LBB4_0:
   \tmovzwl\t%di, %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
@@ -56,7 +51,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_8_16,@function (esc)
   _zext_8_16:
-  .LBB5_0:
   \tmovzbl\t%dil, %eax (esc)
   \tretq (esc)
   .Lfunc_end5:
@@ -66,7 +60,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_m8,@function (esc)
   _zext_m8:
-  .LBB6_0:
   \tmovzbl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end6:
@@ -76,7 +69,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_m16,@function (esc)
   _zext_m16:
-  .LBB7_0:
   \tmovzwl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end7:
@@ -86,7 +78,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_m32,@function (esc)
   _zext_m32:
-  .LBB8_0:
   \tmovl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end8:
@@ -96,7 +87,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_8m_32,@function (esc)
   _zext_8m_32:
-  .LBB9_0:
   \tmovzbl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end9:
@@ -106,7 +96,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_16m_32,@function (esc)
   _zext_16m_32:
-  .LBB10_0:
   \tmovzwl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end10:
@@ -116,7 +105,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_zext_8m_16,@function (esc)
   _zext_8m_16:
-  .LBB11_0:
   \tmovzbl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end11:

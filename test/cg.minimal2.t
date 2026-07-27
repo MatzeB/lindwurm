@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tfoobar,@function (esc)
   foobar:
-  .LBB0_0:
   \tmovq\t%rdi, %rax (esc)
   \tretq (esc)
   .Lfunc_end0:

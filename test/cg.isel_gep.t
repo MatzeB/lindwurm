@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_gep_7,@function (esc)
   _gep_7:
-  .LBB0_0:
   \tleaq\t28(%rdi), %rax (esc)
   \tretq (esc)
   .Lfunc_end0:
@@ -16,7 +15,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_gep_a,@function (esc)
   _gep_a:
-  .LBB1_0:
   \tleaq\t(%rdi,%rsi,4), %rax (esc)
   \tretq (esc)
   .Lfunc_end1:

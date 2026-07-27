@@ -412,7 +412,9 @@ def _emit_operation(
 def _emit_block(
     ctx: _EmitContext, block: Block, frame_size: int, next_block: Block | None
 ) -> None:
-    ctx.out.write(f"{_block_label(ctx, block)}:\n")
+    label = ctx.block_labels.get(block)
+    if label is not None:
+        ctx.out.write(f"{label}:\n")
     for operation in block.operations:
         _emit_operation(ctx, operation, frame_size, next_block)
 
@@ -446,6 +448,23 @@ def _layout_blocks(function: MIFunction) -> list[Block]:
     return placed
 
 
+def _referenced_blocks(layout: list[Block]) -> set[Block]:
+    referenced: set[Block] = set()
+    for index, block in enumerate(layout):
+        next_block = layout[index + 1] if index + 1 < len(layout) else None
+        for operation in block.operations:
+            targets = _block_targets(operation)
+            if operation.name is I_JMP_1 and targets[0] is next_block:
+                continue
+            if operation.name is I_JCC_1:
+                referenced.add(targets[0])
+                if targets[1] is not next_block:
+                    referenced.add(targets[1])
+                continue
+            referenced.update(targets)
+    return referenced
+
+
 def x86_emit_function(
     out: TextIO,
     name: str,
@@ -468,8 +487,11 @@ def x86_emit_function(
         out.write(f"\tsubq\t${frame_size}, %rsp\n")
 
     layout = _layout_blocks(function)
+    referenced_blocks = _referenced_blocks(layout)
     block_labels = {
-        block: f".LBB{function_number}_{index}" for index, block in enumerate(layout)
+        block: f".LBB{function_number}_{index}"
+        for index, block in enumerate(layout)
+        if block in referenced_blocks
     }
     ctx = _EmitContext(out, symbol_names, block_labels)
     for index, block in enumerate(layout):

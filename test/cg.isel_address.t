@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l1,@function (esc)
   _l1:
-  .LBB0_0:
   \tmovl\t(%rdi,%rsi), %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
@@ -16,7 +15,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l2,@function (esc)
   _l2:
-  .LBB1_0:
   \tmovl\t(%rdi,%rsi,8), %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
@@ -26,7 +24,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l3,@function (esc)
   _l3:
-  .LBB2_0:
   \tmovl\t(%rdi,%rsi,8), %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
@@ -36,7 +33,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l4,@function (esc)
   _l4:
-  .LBB3_0:
   \tmovl\t.Lg(%rip), %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
@@ -46,7 +42,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l10,@function (esc)
   _l10:
-  .LBB4_0:
   \tmovl\t.Larr+28(%rip), %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
@@ -56,7 +51,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l11,@function (esc)
   _l11:
-  .LBB5_0:
   \tmovl\t.Larr(%rip,%rdi,4), %eax (esc)
   \tretq (esc)
   .Lfunc_end5:
@@ -66,7 +60,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l20,@function (esc)
   _l20:
-  .LBB6_0:
   \tmovl\t12345, %eax (esc)
   \tretq (esc)
   .Lfunc_end6:
@@ -76,7 +69,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l21,@function (esc)
   _l21:
-  .LBB7_0:
   \tmovl\t12345(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end7:
@@ -86,7 +78,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l22,@function (esc)
   _l22:
-  .LBB8_0:
   \tmovl\t12345(,%rdi,4), %eax (esc)
   \tretq (esc)
   .Lfunc_end8:
@@ -96,7 +87,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_l23,@function (esc)
   _l23:
-  .LBB9_0:
   \tmovl\t12345(%rdi,%rsi,4), %eax (esc)
   \tretq (esc)
   .Lfunc_end9:

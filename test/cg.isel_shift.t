@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_shl_7,@function (esc)
   _shl_7:
-  .LBB0_0:
   \tmovq\t%rdi, %rax (esc)
   \tshll\t$7, %eax (esc)
   \tretq (esc)
@@ -17,7 +16,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_shl,@function (esc)
   _shl:
-  .LBB1_0:
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \tshll\t%cl, %eax (esc)
@@ -29,7 +27,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_ashr_7,@function (esc)
   _ashr_7:
-  .LBB2_0:
   \tmovq\t%rdi, %rax (esc)
   \tsarl\t$7, %eax (esc)
   \tretq (esc)
@@ -40,7 +37,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_ashr,@function (esc)
   _ashr:
-  .LBB3_0:
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \tsarl\t%cl, %eax (esc)
@@ -52,7 +48,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_lshr_7,@function (esc)
   _lshr_7:
-  .LBB4_0:
   \tmovq\t%rdi, %rax (esc)
   \tshrl\t$7, %eax (esc)
   \tretq (esc)
@@ -63,7 +58,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_lshr,@function (esc)
   _lshr:
-  .LBB5_0:
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \tshrl\t%cl, %eax (esc)

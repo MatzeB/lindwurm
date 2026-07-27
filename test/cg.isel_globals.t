@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_get_self,@function (esc)
   _get_self:
-  .LBB0_0:
   \tleaq\t_get_self(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end0:
@@ -16,7 +15,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_get_ptr,@function (esc)
   _get_ptr:
-  .LBB1_0:
   \tleaq\t_g_var(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end1:
@@ -26,7 +24,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_get_a,@function (esc)
   _get_a:
-  .LBB2_0:
   \tmovq\t_g_array(%rip,%rdi,2), %rax (esc)
   \tretq (esc)
   .Lfunc_end2:

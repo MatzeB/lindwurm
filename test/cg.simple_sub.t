@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tadd_two,@function (esc)
   add_two:
-  .LBB0_0:
   \tmovq\t%rdi, %rax (esc)
   \tsubl\t%esi, %eax (esc)
   \tretq (esc)

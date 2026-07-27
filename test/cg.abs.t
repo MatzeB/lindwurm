@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\t_my_abs,@function (esc)
   _my_abs:
-  .LBB0_0:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
   \tcmovll\t%edi, %eax (esc)
