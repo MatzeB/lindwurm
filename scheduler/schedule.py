@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from copy import copy
 
 from graph.postorder import postorder
-from ir.ir import TERMINATOR, Block, Operation, OpResult
+from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
 from ir.verify import describe_block, describe_operation
 from mir.mifunction import SCHEDULED, MIFunction
-from mir.mioperation import FixedRegisterResult, clobbered_register_units
+from mir.mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterResult,
+    MIOperationProperties,
+    add_mi_operand,
+    clobbered_register_units,
+    operand_constraints,
+)
+from mir.mistate import type_state
 from target.registers import Register
 
 
@@ -271,6 +280,86 @@ def _check_unspillable_register_ranges(
                     )
 
 
+def _is_clonable_definition(operation: Operation) -> bool:
+    """Whether `operation` can simply be run again wherever it is wanted.
+
+    The operations that define a flag register are compares and tests: they
+    read registers, write nothing but the flags, and order against nothing. One
+    that touches state, or whose other results are live, is not this and has to
+    stay where it is.
+    """
+    if operation.has_trait(TERMINATOR) or operation.name.has_trait(MI_CLOBBERS):
+        return False
+    for operand in operation.operands:
+        value = operand.value
+        # A successor operand belongs to a terminator, which is excluded above,
+        # and there is nothing sensible to copy it to anyway.
+        if not isinstance(value, Value) or value.type is type_state:
+            return False
+    return all(result.type is not type_state for result in operation.results)
+
+
+def _insert_before(before: Operation, insert: Operation) -> None:
+    """Place `insert` directly in front of `before`, in the same block."""
+    block = before.block
+    assert block is not None
+    insert.block = block
+    block.operations.insert(block.operations.index(before), insert)
+
+
+def _clone_before(operation: Operation, before: Operation) -> Operation:
+    """A copy of `operation`, reading the same values, placed before `before`."""
+    properties = copy(operation.properties)
+    assert isinstance(properties, MIOperationProperties)
+    properties.operand_constraints = []
+    clone = Operation(name=operation.name, block=None, properties=properties)
+    for operand, constraint in zip(
+        operation.operands, operand_constraints(operation), strict=True
+    ):
+        assert constraint is not None
+        value = operand.value
+        assert isinstance(value, Value)  # _is_clonable_definition() checked
+        add_mi_operand(clone, constraint, value)
+    for result in operation.results:
+        clone.add_result(copy(result.type))
+    _insert_before(before, clone)
+    return clone
+
+
+def _localize_unspillable_definitions(
+    function: MIFunction, registers: frozenset[Register]
+) -> None:
+    """Give every unspillable-register use a definition in its own block.
+
+    A flag register has one physical instance, so unlike an ordinary value it
+    cannot be copied into another register or spilled to reach another block.
+    What defines one is cheap and pure, though, and its operands are available
+    wherever it is: the definition dominates its uses, so whatever the
+    definition reads dominates them too. Running it again in front of the use
+    therefore costs one instruction and ends the cross-block lifetime.
+
+    The original is left alone. It stays if it still has uses at home, and is
+    dead code otherwise.
+    """
+    for block in function.blocks:
+        for operation in list(block.operations):
+            for op_result in operation.results:
+                if not _is_unspillable_result(op_result.type, registers):
+                    continue
+                remote = [use for use in op_result.uses if use.owner.block is not block]
+                if not remote or not _is_clonable_definition(operation):
+                    continue
+                clones: dict[int, Operation] = {}
+                for use in remote:
+                    user = use.owner
+                    clone = clones.get(id(user))
+                    if clone is None:
+                        clone = _clone_before(operation, user)
+                        clones[id(user)] = clone
+                    index = operation.results.index(op_result)
+                    use.set(clone.results[index])
+
+
 def _check_cross_block_unspillable_register_use(
     block: Block, registers: frozenset[Register]
 ) -> None:
@@ -317,6 +406,10 @@ def schedule_block(block: Block, unspillable_registers: frozenset[Register]) -> 
 def schedule_function(
     function: MIFunction, unspillable_registers: frozenset[Register] = frozenset()
 ) -> None:
+    if unspillable_registers:
+        # Before scheduling, so that each block is left holding a flag lifetime
+        # it can actually order.
+        _localize_unspillable_definitions(function, unspillable_registers)
     for block in function.blocks:
         schedule_block(block, unspillable_registers)
 
