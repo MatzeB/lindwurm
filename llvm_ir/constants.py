@@ -22,6 +22,14 @@ class ConstantInt(ConstantData):
 
 
 @dataclass(slots=True)
+class ConstantPointerNull(ConstantData):
+    """The null pointer. Its type is all there is to it."""
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
 class ConstantDataSequential(ConstantData):
     data_elements: bytes
 

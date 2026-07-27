@@ -4,7 +4,11 @@ from dataclasses import dataclass, field
 from typing import TextIO, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import ConstantDataArray, ConstantInt
+from llvm_ir.constants import (
+    ConstantDataArray,
+    ConstantInt,
+    ConstantPointerNull,
+)
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
@@ -187,6 +191,8 @@ def print_block_label(out: PrintContext, block: BasicBlock) -> None:
 def print_constant(out: PrintContext, value: Value) -> bool:
     if isinstance(value, ConstantInt):
         out.write(str(value.value))
+    elif isinstance(value, ConstantPointerNull):
+        out.write("null")
     elif isinstance(value, GlobalValue):
         out.write(f"@{value.name}")
     elif isinstance(value, ConstantDataArray):

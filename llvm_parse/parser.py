@@ -7,7 +7,11 @@ from typing import TextIO, TypeVar, cast
 
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import CallingConv
-from llvm_ir.constants import ConstantDataArray, ConstantInt
+from llvm_ir.constants import (
+    ConstantDataArray,
+    ConstantInt,
+    ConstantPointerNull,
+)
 from llvm_ir.function import Argument, Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
@@ -185,6 +189,7 @@ from .identifiers import (
     id_noundef,
     id_nounwind,
     id_nsw,
+    id_null,
     id_null_pointer_is_valid,
     id_nuw,
     id_oeq,
@@ -876,6 +881,9 @@ class Parser:
         if t is id_false:
             self._next()
             return ConstantInt(type=value_type, value=0)
+        if t is id_null:
+            self._next()
+            return ConstantPointerNull(type=value_type)
 
         self._error(f"Expected value, got {t}")
         self._next()
