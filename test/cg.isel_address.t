@@ -81,3 +81,9 @@
   LBB_entry:
   \tmovl\t12345(%rdi,%rsi,4), %eax (esc)
   \tretq (esc)
+  .data
+  g:
+  \t.long\t42 (esc)
+  .data
+  arr:
+  \t.zero\t40 (esc)

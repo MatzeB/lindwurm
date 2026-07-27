@@ -18,7 +18,7 @@ from mir.print import print_context, print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
-from x86.emit import x86_emit_function
+from x86.emit import Platform, x86_emit_function, x86_emit_globals
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
 from x86.regalloc import x86_allocate_registers
@@ -28,6 +28,7 @@ from x86.regalloc import x86_allocate_registers
 class CGContext:
     asm_out: TextIO
     debug_out: TextIO | None
+    platform: Platform
 
 
 def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
@@ -70,7 +71,7 @@ def cg_function(ctx: CGContext, llvm_function: IRFunction) -> None:
 
     after_pass(ctx, "register allocation", function)
 
-    x86_emit_function(ctx.asm_out, llvm_function.name, function)
+    x86_emit_function(ctx.asm_out, llvm_function.name, function, ctx.platform)
 
 
 def _main() -> None:
@@ -79,6 +80,12 @@ def _main() -> None:
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
+    parser.add_argument(
+        "-t",
+        "--target",
+        default=Platform.MACOS.value,
+        choices=[platform.value for platform in Platform],
+    )
     args = parser.parse_args()
 
     for d in args.debug:
@@ -105,11 +112,13 @@ def _main() -> None:
 
     debug_out = sys.stderr if args.verbose else None
     with asm_out:
-        cg_context = CGContext(asm_out, debug_out)
+        platform = Platform(args.target)
+        cg_context = CGContext(asm_out, debug_out, platform)
         for llvm_function in llvm_module.functions:
             if not llvm_function:
                 continue
             cg_function(cg_context, llvm_function)
+        x86_emit_globals(asm_out, llvm_module.globals, platform)
 
 
 if __name__ == "__main__":

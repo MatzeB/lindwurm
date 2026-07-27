@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from enum import Enum
 from typing import TextIO, TypeVar, cast
 
 from ir.ir import Block, BlockOperand, Operation, Value
+from llvm_ir.constants import ConstantDataSequential, ConstantInt
+from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.linkage import Linkage
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -36,16 +40,117 @@ from .encoding import (
 )
 
 
-def _begin_function(out: TextIO, name: str) -> None:
-    out.write(
-        f"""\
+class Platform(Enum):
+    MACOS = "macos"
+    LINUX = "linux"
+
+
+def _begin_function(out: TextIO, name: str, platform: Platform) -> None:
+    if platform is Platform.MACOS:
+        out.write(
+            f"""\
 .section\t__TEXT,__text,regular,pure_instructions
 .build_version macos, 13, 0\tsdk_version 14, 2
 .globl\t{name}
 .p2align\t4, 0x90
 {name}:
 """
-    )
+        )
+    else:
+        out.write(
+            f"""\
+.text
+.globl\t{name}
+.p2align\t4, 0x90
+.type\t{name},@function
+{name}:
+"""
+        )
+
+
+_ASCII_ESCAPES = {
+    ord("\\"): "\\\\",
+    ord('"'): '\\"',
+    ord("\n"): "\\n",
+    ord("\t"): "\\t",
+    ord("\r"): "\\r",
+}
+
+
+def _asm_string(data: bytes) -> str:
+    out = []
+    for byte in data:
+        escape = _ASCII_ESCAPES.get(byte)
+        if escape is not None:
+            out.append(escape)
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\{byte:03o}")
+    return "".join(out)
+
+
+def _emit_global(
+    out: TextIO, global_variable: GlobalVariable, platform: Platform
+) -> None:
+    operands = global_variable.operands
+    if not operands:
+        # Declared elsewhere, nothing to define.
+        return
+
+    if global_variable.constant:
+        section = (
+            ".section\t__TEXT,__const"
+            if platform is Platform.MACOS
+            else ".section\t.rodata"
+        )
+    else:
+        section = ".data"
+    out.write(f"{section}\n")
+
+    name = global_variable.name
+    alignment = global_variable.alignment
+    if alignment > 1:
+        out.write(f".p2align\t{alignment.bit_length() - 1}\n")
+    if global_variable.linkage not in (Linkage.PRIVATE, Linkage.INTERNAL):
+        out.write(f".globl\t{name}\n")
+    out.write(f"{name}:\n")
+
+    initializer = operands[0]
+    total_size = global_variable.type.size_bytes()
+    if isinstance(initializer, ConstantDataSequential):
+        # A zeroinitializer parses as an empty byte string, so the type decides
+        # how much space the object actually takes.
+        data = initializer.data_elements
+        if data:
+            out.write(f'\t.ascii\t"{_asm_string(data)}"\n')
+        written = len(data)
+    elif isinstance(initializer, ConstantInt):
+        size = initializer.type.size_bytes()
+        directive = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}.get(size)
+        if size is None or directive is None:
+            raise Exception(f"No directive for {size} byte integer {name}")
+        out.write(f"\t{directive}\t{initializer.value}\n")
+        written = size
+    else:
+        raise Exception(
+            f"Cannot emit initializer {type(initializer).__name__} of {name}"
+        )
+
+    if total_size is not None and total_size > written:
+        out.write(f"\t.zero\t{total_size - written}\n")
+
+
+def x86_emit_globals(
+    out: TextIO, globals_: Iterable[GlobalValue], platform: Platform
+) -> None:
+    for global_value in globals_:
+        if isinstance(global_value, GlobalVariable):
+            _emit_global(out, global_value, platform)
+
+    if platform is Platform.LINUX:
+        # Without this the linker assumes we want an executable stack.
+        out.write('.section\t.note.GNU-stack,"",@progbits\n')
 
 
 ASSEMBLER_VARIANTS = re.compile(r"{(?P<variants>[^}]*)}")
@@ -246,11 +351,16 @@ def _emit_block(out: TextIO, block: Block) -> None:
         _emit_operation(out, operation)
 
 
-def x86_emit_function(out: TextIO, name: str, function: MIFunction) -> None:
+def x86_emit_function(
+    out: TextIO,
+    name: str,
+    function: MIFunction,
+    platform: Platform = Platform.MACOS,
+) -> None:
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
 
-    _begin_function(out, name)
+    _begin_function(out, name, platform)
 
     blocks = function.blocks
     assert function.exit() == blocks[-1]

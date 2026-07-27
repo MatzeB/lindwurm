@@ -25,3 +25,7 @@
   LBB_entry:
   \tmovq\t_g_array(%rip,%rdi,2), %rax (esc)
   \tretq (esc)
+  .data
+  .globl\t_g_var (esc)
+  _g_var:
+  \t.long\t42 (esc)
