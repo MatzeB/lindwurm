@@ -266,6 +266,15 @@ def _call_target_op(
     symbol = value.symbol_or_stackaddress
     assert isinstance(symbol, str)
     result = _symbol_name(ctx, symbol)
+    relocation = value.relocation
+    if relocation is RelocationType.RIPREL:
+        # The branch displacement is pc-relative by construction, the assembler
+        # picks the relocation (or resolves the target locally).
+        pass
+    elif relocation is RelocationType.PLT:
+        result += "@PLT"
+    else:
+        raise Exception(f"Unsupported/invalid call relocation {relocation}")
     offset = value.offset
     if offset != 0:
         result += f"{offset:+d}"

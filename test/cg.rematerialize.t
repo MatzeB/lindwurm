@@ -8,9 +8,9 @@
   rematerialize:
   \tsubq\t$8, %rsp (esc)
   \tleaq\t.Lmessage(%rip), %rdi (esc)
-  \tcallq\tconsume (esc)
+  \tcallq\tconsume@PLT (esc)
   \tleaq\t.Lmessage(%rip), %rdi (esc)
-  \tcallq\tconsume (esc)
+  \tcallq\tconsume@PLT (esc)
   \tleaq\t.Lmessage(%rip), %rax (esc)
   \taddq\t$8, %rsp (esc)
   \tretq (esc)

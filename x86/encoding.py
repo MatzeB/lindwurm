@@ -13,6 +13,7 @@ class RelocationType(Enum):
     RIPREL = 1
     GOTPCREL = 2
     STACK_ADDRESS = 3
+    PLT = 4
 
 
 @dataclass(slots=True, unsafe_hash=True)

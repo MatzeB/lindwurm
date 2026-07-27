@@ -714,6 +714,20 @@ def _isel_builtin(
     raise Exception(f"X86 ISel does not handle builtin {target_name}")
 
 
+def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
+    # A call may only branch to the symbol directly when it cannot be preempted
+    # by another definition at (dynamic) link time; everything else has to go
+    # through the PLT. Note that being defined in this module does not imply
+    # that: an external definition with default visibility stays interposable
+    # unless the frontend ruled that out with `dso_local`.
+    relocation = RelocationType.RIPREL if llvm_target.dso_local else RelocationType.PLT
+    return ConstantAddress(
+        offset=0,
+        relocation=relocation,
+        symbol_or_stackaddress=llvm_target.name,
+    )
+
+
 def _isel_call(
     ctx: ISelContext, llvm_call: LLVMCall
 ) -> tuple[Value | Forward, Value | None]:
@@ -739,11 +753,7 @@ def _isel_call(
     llvm_state_pred = _state_pred(llvm_call)
 
     op = I_CALL64pcrel32
-    address = ConstantAddress(
-        offset=0,
-        relocation=RelocationType.RIPREL,
-        symbol_or_stackaddress=target_name,
-    )
+    address = _constant_call_address(llvm_target)
     properties = op.properties_type(
         dst=address,
         clobbers=calling_convention.clobbers,
