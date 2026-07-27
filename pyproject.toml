@@ -9,6 +9,9 @@ requires-python = ">=3.12"
 [dependency-groups]
 dev = [
     "prysk>=0.20.0",
+    "pytest>=9.1.1",
+    "pytest-prysk>=0.4.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.12.11",
     "ty>=0.0.21",
 ]
@@ -56,6 +59,6 @@ ignore = [
     "SIM108",  # if-else-block-instead-of-if-exp
     "SIM113",  # enumerate-for-loop
 ]
-
 [tool.pytest.ini_options]
+testpaths = ["test"]
 pythonpath = ["."]

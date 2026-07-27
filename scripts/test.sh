@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# prysk defaults to /bin/bash, which does not exist on NixOS.
-if [ $# -eq 0 ]; then
-    set -- test
-fi
-exec uv run prysk --shell="$(command -v bash)" "$@"
+pytest_jobs="${LLPARSE_PYTEST_JOBS:-auto}"
+
+# Run pytest across prysk-collected .t tests.
+# Exit code 5 means no tests collected, which is acceptable.
+uv run pytest -q -n "${pytest_jobs}" "$@" test/ || {
+    rc=$?
+    [ $rc -eq 5 ] || exit $rc
+}
