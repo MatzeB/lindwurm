@@ -115,6 +115,24 @@ class RegAllocState:
 
 
 @dataclass(slots=True)
+class Transfer:
+    """One value that has to arrive somewhere on the other side of an edge.
+
+    An edge does not carry a shared set of values: a block argument renames, the
+    source holding the terminator's operand value and the target the argument.
+    For everything that lives straight through, `source` and `target` are the
+    same value. `operand` is the terminator operand to repoint at whatever ends
+    up in the target's register; it is None for straight-through values, which
+    the successor still refers to by name, and for a demoted argument, whose
+    operand is already gone.
+    """
+
+    source: Value
+    target: Value
+    operand: OpOperand | None = None
+
+
+@dataclass(slots=True)
 class RegAllocContext:
     liveness: LivenessInfo
     unallocatable_units: RegisterUnits
@@ -148,19 +166,10 @@ class RegAllocContext:
     clobber_units: RegisterUnits = 0
 
 
-def maybe_get_register(value: Value) -> Register | None:
-    type = value.type
-    if isinstance(type, RegisterClassResult):
-        return type._register
-    if isinstance(type, FixedRegisterResult):
-        return type.register
-    return None
-
-
 def get_register(value: Value) -> Register:
-    type = value.type
-    assert isinstance(type, (FixedRegisterResult, RegisterClassResult))
-    return type.register
+    value_type = value.type
+    assert isinstance(value_type, (FixedRegisterResult, RegisterClassResult))
+    return value_type.register
 
 
 def _iter_bits(value: int) -> Iterator[int]:
@@ -193,14 +202,17 @@ def _assign_register(
     state.assigned_units = assigned_units | register_units
     state.register[original] = register
     state.current[original] = value
-    type = value.type
-    if isinstance(type, RegisterClassResult):
+    value_type = value.type
+    if isinstance(value_type, RegisterClassResult):
         # A value keeps one register for its whole life; a reload of a value
         # that was spilled is a new value and gets its own.
-        assert type._register is None or type._register is register
-        type._register = register
+        assert value_type._register is None or value_type._register is register
+        value_type._register = register
     else:
-        assert isinstance(type, FixedRegisterResult) and type.register is register
+        assert (
+            isinstance(value_type, FixedRegisterResult)
+            and value_type.register is register
+        )
 
 
 def _free_register(
@@ -392,9 +404,9 @@ def _register_occupant(state: RegAllocState, register: Register) -> Value | None
     return occupant
 
 
-def _next_use_distance(state: RegAllocState, value: Value) -> int:
+def _next_use_distance(next_uses: NextUseInfos, value: Value) -> int:
     """How far away `value`'s next use in this block is; huge if it has none."""
-    next_use = state.next_uses.get(value)
+    next_use = next_uses.get(value)
     if next_use is None or next_use.next_use_distance < 0:
         return _NO_NEXT_USE
     return next_use.next_use_distance
@@ -421,7 +433,7 @@ def _evict_register(
         occupant = _register_occupant(state, register)
         if occupant is None or occupant in keep:
             continue
-        distance = _next_use_distance(state, occupant)
+        distance = _next_use_distance(state.next_uses, occupant)
         if distance > victim_distance:
             victim = occupant
             victim_register = register
@@ -535,11 +547,12 @@ def _successor_argument_operands(operation: MIOperation) -> set[int]:
     return argument_operands
 
 
-def _resolve_operand(
+def _remap_operand(
     state: RegAllocState, operand: OpOperand
 ) -> tuple[Value, Register | None]:
     """Point `operand` at the value that holds it in a register right now.
 
+    Mutates the operand if the current holder differs from the original value.
     The register is None for a state value, which has none, and for a value
     that currently only exists in its stack slot.
     """
@@ -554,42 +567,19 @@ def _resolve_operand(
     return current_value, get_register(current_value)
 
 
-def _allocate_operation(
+def _pin_fixed_and_tied(
     state: RegAllocState,
-    last_uses: set[Operand],
     operation: MIOperation,
+    operands: list[Operand],
+    results: list[OpResult],
+    constraints: list[OperandConstraintType | None],
+    num_constraints: int,
+    skip_operands: set[int],
+    pinned: ValueSet,
+    last_uses: set[Operand],
 ) -> None:
+    """Pass 1: Pin fixed registers and tied operands."""
     next_uses = state.next_uses
-
-    operands = operation.operands
-    results = operation.results
-    constraints = operand_constraints(operation)
-    num_constraints = len(constraints)
-    assert num_constraints <= len(operands)
-
-    if DEBUG:
-        print(f" Allocating: {operation.name.name}")
-
-    skip_operands = (
-        _successor_argument_operands(operation)
-        if operation.has_trait(TERMINATOR)
-        else set()
-    )
-    # Values this operation reads or defines, whose registers must survive until
-    # it has run: making room for one operand must not evict another.
-    pinned: ValueSet = set()
-    for index in range(num_constraints):
-        if index in skip_operands:
-            continue
-        operand = operands[index]
-        if isinstance(operand, BlockOperand):
-            continue
-        operand_value = operand.value
-        if operand_value.type is type_state:
-            continue
-        pinned.add(_origin(state.ctx, operand_value))
-
-    # First round: Accomodate fixed registers and tied operands.
     for index in range(num_constraints):
         if index in skip_operands:
             continue
@@ -600,7 +590,7 @@ def _allocate_operation(
         if isinstance(constraint, StateType):
             continue
         operand_value = operand.value
-        current_value, current_register = _resolve_operand(state, operand)
+        current_value, current_register = _remap_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
             expected_register = constraint.expected_register
@@ -724,7 +714,19 @@ def _allocate_operation(
             last_uses.add(operand)
             continue
 
-    # First pass: rewrite operands, check free registers on last-use.
+
+def _resolve_operands(
+    state: RegAllocState,
+    operation: MIOperation,
+    operands: list[Operand],
+    results: list[OpResult],
+    constraints: list[OperandConstraintType | None],
+    num_constraints: int,
+    skip_operands: set[int],
+    pinned: ValueSet,
+    last_uses: set[Operand],
+) -> None:
+    """Pass 2: Resolve remaining operands, free last uses."""
     for index in range(num_constraints):
         if index in skip_operands:
             continue
@@ -733,7 +735,7 @@ def _allocate_operation(
             continue
         constraint = constraints[index]
         operand_value = operand.value
-        current_value, current_register = _resolve_operand(state, operand)
+        current_value, current_register = _remap_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
             assert isinstance(current_value, Value)
@@ -772,7 +774,15 @@ def _allocate_operation(
                 _assign_register(state, tied_result, current_register)
             continue
 
-    # 2nd pass assign to results.
+
+def _assign_results(
+    state: RegAllocState,
+    operation: MIOperation,
+    results: list[OpResult],
+    pinned: ValueSet,
+) -> None:
+    """Pass 3: Assign registers to results."""
+    next_uses = state.next_uses
     for result in results:
         result_type = result.type
         if isinstance(result_type, FixedRegisterResult):
@@ -819,30 +829,70 @@ def _allocate_operation(
             _assign_register(state, result, register)
             pinned.add(result)
 
+
+def _allocate_operation(
+    state: RegAllocState,
+    last_uses: set[Operand],
+    operation: MIOperation,
+) -> None:
+    operands = operation.operands
+    results = operation.results
+    constraints = operand_constraints(operation)
+    num_constraints = len(constraints)
+    assert num_constraints <= len(operands)
+
+    if DEBUG:
+        print(f" Allocating: {operation.name.name}")
+
+    skip_operands = (
+        _successor_argument_operands(operation)
+        if operation.has_trait(TERMINATOR)
+        else set()
+    )
+    # Values this operation reads or defines, whose registers must survive until
+    # it has run: making room for one operand must not evict another.
+    pinned: ValueSet = set()
+    for index in range(num_constraints):
+        if index in skip_operands:
+            continue
+        operand = operands[index]
+        if isinstance(operand, BlockOperand):
+            continue
+        operand_value = operand.value
+        if operand_value.type is type_state:
+            continue
+        pinned.add(_origin(state.ctx, operand_value))
+
+    _pin_fixed_and_tied(
+        state,
+        operation,
+        operands,
+        results,
+        constraints,
+        num_constraints,
+        skip_operands,
+        pinned,
+        last_uses,
+    )
+    _resolve_operands(
+        state,
+        operation,
+        operands,
+        results,
+        constraints,
+        num_constraints,
+        skip_operands,
+        pinned,
+        last_uses,
+    )
+    _assign_results(state, operation, results, pinned)
+
     # free unused registers
     for result in results:
         _maybe_free_unused_value(state, result)
 
     if operation.name.has_trait(MI_CLOBBERS):
         _spill_across_call(state, operation)
-
-
-@dataclass(slots=True)
-class Transfer:
-    """One value that has to arrive somewhere on the other side of an edge.
-
-    An edge does not carry a shared set of values: a block argument renames, the
-    source holding the terminator's operand value and the target the argument.
-    For everything that lives straight through, `source` and `target` are the
-    same value. `operand` is the terminator operand to repoint at whatever ends
-    up in the target's register; it is None for straight-through values, which
-    the successor still refers to by name, and for a demoted argument, whose
-    operand is already gone.
-    """
-
-    source: Value
-    target: Value
-    operand: OpOperand | None = None
 
 
 def _emit_store(
@@ -1177,7 +1227,7 @@ def _entry_state(
 
     # Nearest next use first, so what ends up in memory is what we need last.
     arguments = _block_arguments(ctx, block)
-    arguments.sort(key=lambda argument: _next_use_distance_of(next_uses, argument))
+    arguments.sort(key=lambda argument: _next_use_distance(next_uses, argument))
     assigned_units = state.assigned_units() | ctx.unallocatable_units
     for argument in arguments:
         argument_type = argument.type
@@ -1201,13 +1251,6 @@ def _entry_state(
         state.register[argument] = register
         assigned_units |= register.register_units
     return state
-
-
-def _next_use_distance_of(next_uses: NextUseInfos, value: Value) -> int:
-    next_use = next_uses.get(value)
-    if next_use is None or next_use.next_use_distance < 0:
-        return _NO_NEXT_USE
-    return next_use.next_use_distance
 
 
 def _argument_register(
@@ -1284,12 +1327,10 @@ def _allocate_block(
 
 
 def _compute_next_use_infos(next_uses: NextUseInfos, block: Block) -> None:
-    defs_in_block = set()
     new_uses: list[NextUseInfo] = []
     dist = 0
     for operation in reversed(block.operations):
         # TODO: update constraints on interfering values if necessary
-        defs_in_block.update(operation.results)
 
         operands = operation.operands
         constraints = operand_constraints(operation)

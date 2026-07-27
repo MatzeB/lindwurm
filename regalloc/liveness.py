@@ -52,25 +52,6 @@ def _simulate_block(
     return live_values
 
 
-def _rpo_step(result: list[Block], seen: set[Block], block: Block) -> None:
-    seen.add(block)
-    for predecessor in predecessor_blocks(block):
-        if predecessor in seen:
-            continue
-        _rpo_step(result, seen, predecessor)
-    result.append(block)
-
-
-def reverse_cfg_rpo(function: MIFunction) -> list[Block]:
-    result: list[Block] = []
-    seen: set[Block] = set()
-
-    exit = function.exit()
-    assert isinstance(exit, Block)
-    _rpo_step(result, seen, exit)
-    return list(reversed(result))
-
-
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     result: ValueSet = set()
     for successor in successor_blocks(block):
