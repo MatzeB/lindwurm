@@ -64,6 +64,69 @@
   \tretq (esc)
   .Lfunc_end5:
   .size\t_lshr, .Lfunc_end5-_lshr (esc)
+  .text
+  .globl\t_shl64_7 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_shl64_7,@function (esc)
+  _shl64_7:
+  \tmovq\t%rdi, %rax (esc)
+  \tshlq\t$7, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end6:
+  .size\t_shl64_7, .Lfunc_end6-_shl64_7 (esc)
+  .text
+  .globl\t_shl64 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_shl64,@function (esc)
+  _shl64:
+  \tmovq\t%rsi, %rcx (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tshlq\t%cl, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end7:
+  .size\t_shl64, .Lfunc_end7-_shl64 (esc)
+  .text
+  .globl\t_ashr64_7 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_ashr64_7,@function (esc)
+  _ashr64_7:
+  \tmovq\t%rdi, %rax (esc)
+  \tsarq\t$7, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end8:
+  .size\t_ashr64_7, .Lfunc_end8-_ashr64_7 (esc)
+  .text
+  .globl\t_ashr64 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_ashr64,@function (esc)
+  _ashr64:
+  \tmovq\t%rsi, %rcx (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tsarq\t%cl, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end9:
+  .size\t_ashr64, .Lfunc_end9-_ashr64 (esc)
+  .text
+  .globl\t_lshr64_7 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_lshr64_7,@function (esc)
+  _lshr64_7:
+  \tmovq\t%rdi, %rax (esc)
+  \tshrq\t$7, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end10:
+  .size\t_lshr64_7, .Lfunc_end10-_lshr64_7 (esc)
+  .text
+  .globl\t_lshr64 (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\t_lshr64,@function (esc)
+  _lshr64:
+  \tmovq\t%rsi, %rcx (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tshrq\t%cl, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end11:
+  .size\t_lshr64, .Lfunc_end11-_lshr64 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
 
 The ELF block labels are unique across functions, so the complete output

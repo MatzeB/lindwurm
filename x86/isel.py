@@ -141,10 +141,16 @@ from .instructions import (
     I_MOVZX32rr16,
     I_SAR32rCL,
     I_SAR32ri,
+    I_SAR64rCL,
+    I_SAR64ri,
     I_SHL32rCL,
     I_SHL32ri,
+    I_SHL64rCL,
+    I_SHL64ri,
     I_SHR32rCL,
     I_SHR32ri,
+    I_SHR64rCL,
+    I_SHR64ri,
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
@@ -949,8 +955,10 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
 def _isel_shift(
     ctx: ISelContext,
     llvm_binop: LLVMBinOp,
-    op_r_i: MIOperationName,
-    op_r_cl: MIOperationName,
+    op32_r_i: MIOperationName,
+    op32_r_cl: MIOperationName,
+    op64_r_i: MIOperationName,
+    op64_r_cl: MIOperationName,
 ) -> Value:
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
@@ -958,6 +966,13 @@ def _isel_shift(
 
     assert isinstance(type, LLVMIntegerType)
     size = type.bits
+    if size <= 32:
+        op_r_i = op32_r_i
+        op_r_cl = op32_r_cl
+    else:
+        assert size == 64
+        op_r_i = op64_r_i
+        op_r_cl = op64_r_cl
 
     if (imm := _match_immediate_simple(rhs)) is not None:
         imm = imm % size
@@ -985,15 +1000,36 @@ def _isel_shift(
 
 
 def _isel_shl(ctx: ISelContext, llvm_shl: LLVMShl) -> Value:
-    return _isel_shift(ctx, llvm_shl, I_SHL32ri, I_SHL32rCL)
+    return _isel_shift(
+        ctx,
+        llvm_shl,
+        I_SHL32ri,
+        I_SHL32rCL,
+        I_SHL64ri,
+        I_SHL64rCL,
+    )
 
 
 def _isel_lshr(ctx: ISelContext, llvm_lshr: LLVMLShr) -> Value:
-    return _isel_shift(ctx, llvm_lshr, I_SHR32ri, I_SHR32rCL)
+    return _isel_shift(
+        ctx,
+        llvm_lshr,
+        I_SHR32ri,
+        I_SHR32rCL,
+        I_SHR64ri,
+        I_SHR64rCL,
+    )
 
 
 def _isel_ashr(ctx: ISelContext, llvm_ashr: LLVMAShr) -> Value:
-    return _isel_shift(ctx, llvm_ashr, I_SAR32ri, I_SAR32rCL)
+    return _isel_shift(
+        ctx,
+        llvm_ashr,
+        I_SAR32ri,
+        I_SAR32rCL,
+        I_SAR64ri,
+        I_SAR64rCL,
+    )
 
 
 def _isel_ext_impl(
