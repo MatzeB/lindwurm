@@ -17,13 +17,24 @@ class Property:
 SCHEDULED = Property("SCHEDULED")
 REGISTERS_ASSIGNED = Property("REGISTERS_ASSIGNED")
 
+# How each property spells itself in the function header. The printer walks
+# this in order and the parser matches against it, so the two cannot drift.
+FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
+    (SCHEDULED, "scheduled"),
+    (REGISTERS_ASSIGNED, "registers_assigned"),
+)
+
 
 @dataclass(slots=True)
 class MIFunction(Region):
+    name: str = field(init=False, default="")
     # TODO: hack? remove naming stuff later...
     names: set[str] = field(init=False, default_factory=set)
     value_names: dict[int, str] = field(init=False, default_factory=dict)
     stack_object_names: dict[int, str] = field(init=False, default_factory=dict)
+    # The slots that have been named, in naming order. `stack_object_names` is
+    # keyed by `id()` and cannot hand the objects themselves back.
+    stack_objects: list[StackObject] = field(init=False, default_factory=list)
     properties: set[Property] = field(init=False, default_factory=set)
     any_state_value: OpResult | None = field(init=False, default=None)
     frame_layout: Operation | None = field(init=False, default=None)
@@ -142,7 +153,17 @@ def get_stack_object_name(
     if name is None:
         name = _unique_name(function, stack_object.name or "stack")
         stack_object_names[stack_object_id] = name
+        function.stack_objects.append(stack_object)
     return name
+
+
+def register_stack_object(
+    function: MIFunction, stack_object: StackObject, name: str
+) -> None:
+    """Give a slot a name that was decided elsewhere, e.g. read from a file."""
+    function.stack_objects.append(stack_object)
+    function.stack_object_names[id(stack_object)] = name
+    function.names.add(name)
 
 
 def _value__str__(value: object) -> str:

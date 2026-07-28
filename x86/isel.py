@@ -1423,6 +1423,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         calling_convention=calling_convention,
         entry_block=ir_function.basic_blocks[0],
     )
+    ctx.function.name = ir_function.name
     isel_function_arguments(ctx, ir_function)
 
     for llvm_block in ir_function:

@@ -1,0 +1,73 @@
+"""Every MIR dump has to parse back into exactly the same text.
+
+Run in-process rather than as a `.t` file: the dump and the reparse each cost
+about 0.2s of work behind 1.4s of importing the generated `x86/instructions.py`,
+so driving the two scripts once per input costs two minutes for six seconds of
+testing.
+"""
+
+from __future__ import annotations
+
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from cg_test import CGContext, cg_function
+from llvm_parse.parser import parse
+from mir.print import print_function
+from x86.emit import x86_symbol_names
+from x86.parse import parse_mir
+from x86.print import print_context
+
+TEST_DIR = Path(__file__).parent
+
+# Inputs instruction selection cannot compile yet, so there is no dump to check.
+# They raise from x86/isel.py; see "Complex GEPs not supported yet" and friends.
+UNSUPPORTED = frozenset(
+    {"alloca", "binarytrees", "fannkuch", "gep", "heapsort", "queens"}
+)
+
+
+def _dump(path: Path) -> str:
+    """The MIR after every pass, as `cg_test.py -v` writes it."""
+    with path.open(encoding="utf-8") as fp:
+        module = parse(fp)
+    assert module is not None, f"{path} did not parse"
+
+    debug_out = StringIO()
+    context = CGContext(
+        asm_out=StringIO(),
+        debug_out=debug_out,
+        symbol_names=x86_symbol_names(module.globals),
+    )
+    function_number = 0
+    for llvm_function in module.functions:
+        if not llvm_function:
+            continue
+        cg_function(context, llvm_function, function_number)
+        function_number += 1
+    return debug_out.getvalue()
+
+
+def _reprint(text: str) -> str:
+    out = StringIO()
+    for function in parse_mir(StringIO(text)):
+        print_function(print_context(out), function)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "path", sorted(TEST_DIR.glob("*.ll")), ids=lambda path: path.stem
+)
+def test_roundtrip(path: Path) -> None:
+    if path.stem in UNSUPPORTED:
+        pytest.skip("instruction selection does not support this input yet")
+
+    dump = _dump(path)
+    # The pass headers are comments; the printer does not write them back.
+    printed = "".join(
+        line for line in dump.splitlines(True) if not line.startswith("#")
+    )
+    assert printed, f"{path} produced no MIR"
+    assert _reprint(printed) == printed

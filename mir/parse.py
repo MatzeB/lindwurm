@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, TextIO
+
+from ir.ir import Block, Operation, OperationName, OpOperand, Type, Value
+
+from .mifunction import (
+    FUNCTION_PROPERTY_KEYWORDS,
+    MIFunction,
+    register_stack_object,
+    set_value_name,
+)
+from .mioperation import (
+    FixedRegisterOperand,
+    RegisterClassOperand,
+    add_mi_block_operand,
+    add_mi_operand,
+    operand_constraints,
+)
+from .mistack import StackObject
+from .mistate import StateType
+from .scan import (
+    COLON,
+    COMMA,
+    DOLLAR,
+    EOS,
+    EQUAL,
+    LBRACE,
+    LPAREN,
+    NEWLINE,
+    RBRACE,
+    RPAREN,
+    Name,
+    Number,
+    Scanner,
+    Token,
+)
+
+
+class ParseError(Exception):
+    """Raised on the first thing that does not make sense.
+
+    A dump is machine-written, so there is nothing to recover to and nothing to
+    gain from soldiering on: report where it went wrong and stop.
+    """
+
+
+def _no_operation_name(_name: str) -> OperationName | None:
+    return None
+
+
+def _no_constraint(_parse: Parser, _for_result: bool) -> Type | None:
+    """Dialects that annotate nothing after a `:` need no hook."""
+    return None
+
+
+def _no_properties(_parse: Parser, _name: OperationName) -> Any:
+    return None
+
+
+def _no_finish(_parse: Parser, _operation: Operation) -> None:
+    """Last look at an operation once its results and operands are in place."""
+
+
+@dataclass(slots=True)
+class ParseContext:
+    """The dialect hooks, mirroring `PrintContext`'s.
+
+    `parse_properties` also consumes whatever separates the properties from the
+    operands, since it is the dialect that chose to write one.
+    """
+
+    lookup_operation_name: Callable[[str], OperationName | None] = _no_operation_name
+    parse_constraint: Callable[[Parser, bool], Type | None] = _no_constraint
+    parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
+    finish_operation: Callable[[Parser, Operation], None] = _no_finish
+
+
+@dataclass(slots=True)
+class Parser:
+    """Reads back what `mir/print.py` writes.
+
+    Everything per-function is reset by `_begin_function()`: names are only
+    unique within a function, and so are the deferred references.
+    """
+
+    scanner: Scanner
+    context: ParseContext
+    function: MIFunction = field(init=False, default_factory=lambda: MIFunction(None))
+    values: dict[str, Value] = field(init=False, default_factory=dict)
+    blocks: dict[str, Block] = field(init=False, default_factory=dict)
+    block_lines: dict[str, int] = field(init=False, default_factory=dict)
+    stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
+    deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
+
+    # ---------------------------------------------------------------- tokens
+
+    @property
+    def token(self) -> Token:
+        return self.scanner.token
+
+    def advance(self) -> Token:
+        return self.scanner.scan()
+
+    def fail(self, message: str) -> ParseError:
+        return ParseError(f"line {self.scanner.token_line}: {message}")
+
+    def maybe(self, token: Token) -> bool:
+        if self.token is not token:
+            return False
+        self.advance()
+        return True
+
+    def expect(self, token: Token) -> None:
+        if self.token is not token:
+            raise self.fail(f"expected '{token.text}', got '{self.token.text}'")
+        self.advance()
+
+    def expect_name(self, what: str) -> str:
+        token = self.token
+        if not isinstance(token, Name):
+            raise self.fail(f"expected {what}, got '{token.text}'")
+        self.advance()
+        return token.text
+
+    def expect_number(self, what: str) -> int:
+        token = self.token
+        if not isinstance(token, Number):
+            raise self.fail(f"expected {what}, got '{token.text}'")
+        self.advance()
+        return token.value
+
+    def maybe_name(self, text: str) -> bool:
+        """Consume the identifier `text` if that is what comes next."""
+        token = self.token
+        if isinstance(token, Name) and token.text == text:
+            self.advance()
+            return True
+        return False
+
+    def skip_newlines(self) -> None:
+        while self.token is NEWLINE:
+            self.advance()
+
+    def end_of_line(self) -> None:
+        if self.token is NEWLINE:
+            self.advance()
+        elif self.token is not EOS and self.token is not RBRACE:
+            raise self.fail(f"unexpected '{self.token.text}' at end of line")
+
+    # ------------------------------------------------------------ references
+
+    def defer(self, resolve: Callable[[], None]) -> None:
+        """Run `resolve` once the whole function has been read."""
+        self.deferred.append(resolve)
+
+    def block_named(self, name: str) -> Block:
+        """The block called `name`, made now if it has not been defined yet.
+
+        A terminator may jump forwards, so a reference creates the block and
+        the definition later fills it in. It joins `function.blocks` only when
+        defined, which is what keeps entry first and exit last.
+        """
+        block = self.blocks.get(name)
+        if block is None:
+            block = Block(parent=self.function)
+            block.name = name
+            self.blocks[name] = block
+            self.block_lines[name] = self.scanner.token_line
+        return block
+
+    def stack_object_named(self, name: str) -> StackObject | None:
+        return self.stack_objects.get(name)
+
+    def _resolve_value(self, operand: OpOperand, name: str, line: int) -> None:
+        value = self.values.get(name)
+        if value is None:
+            raise ParseError(f"line {line}: '{name}' is not defined")
+        operand.set(value)
+
+    def _define_value(self, value: Value, name: str) -> None:
+        if name in self.values:
+            raise self.fail(f"'{name}' is defined twice")
+        self.values[name] = value
+        set_value_name(value, name)
+
+    # -------------------------------------------------------------- function
+
+    def parse(self) -> list[MIFunction]:
+        """Every function in the input."""
+        result: list[MIFunction] = []
+        self.advance()
+        self.skip_newlines()
+        while self.token is not EOS:
+            result.append(self._parse_function())
+            self.skip_newlines()
+        return result
+
+    def _begin_function(self) -> MIFunction:
+        function = MIFunction(container=None)
+        self.function = function
+        self.values = {}
+        self.blocks = {}
+        self.block_lines = {}
+        self.stack_objects = {}
+        self.deferred = []
+        return function
+
+    def _parse_function(self) -> MIFunction:
+        if not self.maybe_name("mi_function"):
+            raise self.fail(f"expected 'mi_function', got '{self.token.text}'")
+        function = self._begin_function()
+
+        keywords = {
+            keyword: property for property, keyword in FUNCTION_PROPERTY_KEYWORDS
+        }
+        while isinstance(self.token, Name):
+            text = self.token.text
+            property = keywords.get(text)
+            if property is not None:
+                function.add_property(property)
+            elif function.name:
+                raise self.fail(f"unknown function keyword '{text}'")
+            else:
+                function.name = text
+            self.advance()
+
+        self.expect(LBRACE)
+        self.skip_newlines()
+        while self.token is not RBRACE:
+            if self.maybe_name("frame"):
+                self._parse_frame()
+            else:
+                self._parse_block()
+            self.skip_newlines()
+        self.expect(RBRACE)
+        self.end_of_line()
+
+        # A successor names a block that may not have been read yet, so a typo
+        # only shows up as a block nothing ever defined.
+        for name, block in self.blocks.items():
+            if block not in function.blocks:
+                line = self.block_lines[name]
+                raise ParseError(f"line {line}: block '{name}' is never defined")
+
+        for resolve in self.deferred:
+            resolve()
+        return function
+
+    def _parse_frame(self) -> None:
+        """`frame { name: size=8, align=8 … size=48 }`."""
+        function = self.function
+        self.expect(LBRACE)
+        self.skip_newlines()
+        while self.token is not RBRACE:
+            name = self.expect_name("a slot name or 'size'")
+            if name == "size" and self.token is EQUAL:
+                self.advance()
+                function.frame_size = self.expect_number("the frame size")
+            else:
+                self.expect(COLON)
+                size = self._keyword_number("size")
+                self.expect(COMMA)
+                alignment = self._keyword_number("align")
+                stack_object = StackObject(size_bytes=size, alignment=alignment)
+                if name in self.stack_objects:
+                    raise self.fail(f"slot '{name}' is declared twice")
+                self.stack_objects[name] = stack_object
+                register_stack_object(function, stack_object, name)
+            self.end_of_line()
+            self.skip_newlines()
+        self.expect(RBRACE)
+
+    def _keyword_number(self, keyword: str) -> int:
+        if not self.maybe_name(keyword):
+            raise self.fail(f"expected '{keyword}', got '{self.token.text}'")
+        self.expect(EQUAL)
+        return self.expect_number(f"a value for '{keyword}'")
+
+    # ----------------------------------------------------------------- block
+
+    def _parse_block(self) -> None:
+        name = self.expect_name("a block name")
+        block = self.block_named(name)
+        if block in self.function.blocks:
+            raise self.fail(f"block '{name}' is defined twice")
+        self.function.blocks.append(block)
+
+        if self.maybe(LPAREN):
+            while not self.maybe(RPAREN):
+                argument_name = self.expect_name("a block argument name")
+                constraint = self._parse_annotation(for_result=True)
+                argument = block.add_argument(constraint)
+                self._define_value(argument, argument_name)
+                if not self.maybe(COMMA):
+                    self.expect(RPAREN)
+                    break
+
+        self.expect(LBRACE)
+        self.skip_newlines()
+        while self.token is not RBRACE:
+            self._parse_operation(block)
+            self.skip_newlines()
+        self.expect(RBRACE)
+        self.end_of_line()
+
+    def _parse_annotation(self, for_result: bool) -> Type:
+        """The `:GR64@sub_32bit` that follows a value name."""
+        self.expect(COLON)
+        constraint = self.context.parse_constraint(self, for_result)
+        if constraint is None:
+            raise self.fail("unrecognised constraint")
+        return constraint
+
+    # ------------------------------------------------------------- operation
+
+    def _parse_operation(self, block: Block) -> None:
+        results: list[tuple[str, Type]] = []
+        opcode = self.expect_name("an operation or result name")
+        while self.token is COLON:
+            results.append((opcode, self._parse_annotation(for_result=True)))
+            if self.maybe(COMMA):
+                opcode = self.expect_name("a result name")
+                continue
+            self.expect(EQUAL)
+            opcode = self.expect_name("an operation name")
+            break
+
+        name = self.context.lookup_operation_name(opcode)
+        if name is None:
+            raise self.fail(f"unknown operation '{opcode}'")
+
+        properties = self.context.parse_properties(self, name)
+        operation = Operation(name=name, block=block, properties=properties)
+        block.operations.append(operation)
+
+        for result_name, constraint in results:
+            result = operation.add_result(constraint)
+            self._define_value(result, result_name)
+
+        if self.token is not NEWLINE and self.token is not RBRACE:
+            self._parse_operands(operation)
+
+        self.context.finish_operation(self, operation)
+        self.end_of_line()
+
+    def _parse_operands(self, operation: Operation) -> None:
+        while True:
+            self._parse_operand(operation)
+            if not self.maybe(COMMA):
+                return
+
+    def _parse_operand(self, operation: Operation) -> None:
+        if self.maybe(DOLLAR):
+            if not self.maybe_name("None"):
+                raise self.fail(f"expected 'None', got '{self.token.text}'")
+            # A cleared operand carries no constraint to print, so there is
+            # none to read back either.
+            operation.add_operand(None)
+            operand_constraints(operation).append(None)
+            return
+
+        line = self.scanner.token_line
+        name = self.expect_name("an operand")
+        if self.token is COLON:
+            constraint = self._parse_annotation(for_result=False)
+            assert isinstance(
+                constraint, (FixedRegisterOperand, RegisterClassOperand, StateType)
+            )
+            operand = add_mi_operand(operation, constraint)
+            self.defer(lambda: self._resolve_value(operand, name, line))
+            return
+
+        # No annotation: a successor, with one operand per block argument.
+        block = self.block_named(name)
+        add_mi_block_operand(operation, block)
+        if self.maybe(LPAREN):
+            while not self.maybe(RPAREN):
+                self._parse_operand(operation)
+                if not self.maybe(COMMA):
+                    self.expect(RPAREN)
+                    break
+
+
+def parse_file(context: ParseContext, fp: TextIO) -> list[MIFunction]:
+    scanner = Scanner(fp)
+    scanner.begin()
+    try:
+        functions = Parser(scanner, context).parse()
+    except ParseError as error:
+        # The parser only sees an `error` token; the scanner knows what was
+        # actually wrong with it, and that is the message worth showing.
+        if scanner.errors:
+            raise ParseError("; ".join(scanner.errors)) from error
+        raise
+    if scanner.errors:
+        raise ParseError("; ".join(scanner.errors))
+    return functions

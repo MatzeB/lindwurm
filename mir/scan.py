@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from string import ascii_letters, digits, hexdigits
+from typing import TextIO
+
+
+@dataclass(slots=True, frozen=True)
+class Token:
+    """Punctuation and structural markers.
+
+    The ones below are module-level singletons; compare them with `is`, the way
+    the rest of the codebase compares `OperationName` and `Register`.
+    """
+
+    text: str
+
+    def __repr__(self) -> str:
+        return self.text
+
+
+@dataclass(slots=True, frozen=True, repr=False)
+class Name(Token):
+    """An identifier: an opcode, a value name, a register, a keyword."""
+
+
+@dataclass(slots=True, frozen=True, repr=False)
+class Number(Token):
+    """An integer literal: decimal, hexadecimal, or explicitly signed."""
+
+    value: int = 0
+
+
+@dataclass(slots=True, frozen=True, repr=False)
+class OperandIndex(Token):
+    """`#3` -- a reference to an operand of the operation being parsed."""
+
+    index: int = 0
+
+
+LPAREN = Token("(")
+RPAREN = Token(")")
+LBRACE = Token("{")
+RBRACE = Token("}")
+COMMA = Token(",")
+COLON = Token(":")
+EQUAL = Token("=")
+PIPE = Token("|")
+AT = Token("@")
+PERCENT = Token("%")
+DOLLAR = Token("$")
+NEWLINE = Token("end of line")
+EOS = Token("end of input")
+ERROR = Token("error")
+
+SINGLE_CHAR_TOKENS = {
+    "(": LPAREN,
+    ")": RPAREN,
+    "{": LBRACE,
+    "}": RBRACE,
+    ",": COMMA,
+    ":": COLON,
+    "=": EQUAL,
+    "|": PIPE,
+    "@": AT,
+    "%": PERCENT,
+    "$": DOLLAR,
+}
+
+# Newlines are significant here, so they are not in this set.
+SPACES = frozenset(" \t\r\x00")
+
+# A value name is `v.10`, a subregister index `sub_32bit`, a symbol possibly
+# `.Lfoo`, so both `.` and `_` are ordinary identifier characters.
+IDENTIFIER_START = frozenset(ascii_letters + "_.")
+IDENTIFIER_REST = frozenset(ascii_letters + digits + "_.")
+DIGITS = frozenset(digits)
+HEX_DIGITS = frozenset(hexdigits)
+HEX_PREFIX = frozenset("xX")
+
+
+@dataclass(slots=True)
+class Scanner:
+    """Tokens for the MIR text format.
+
+    A line ends an operation, so `NEWLINE` is a token -- but a run of blank and
+    comment lines collapses into one, which is what lets a dump keep its
+    `# After scheduling:` headers and still scan like a hand-written file.
+    """
+
+    _istream: TextIO
+    _c: str = field(init=False, default="")
+    _line: int = field(init=False, default=1)
+    #: Set when a `#` turned out to start `#3` rather than a comment, and the
+    #: whitespace before it had already run into an end of line.
+    _at_operand_index: bool = field(init=False, default=False)
+    #: The token `scan()` returned last, and the line it started on.
+    token: Token = field(init=False, default=EOS)
+    token_line: int = field(init=False, default=1)
+    errors: list[str] = field(init=False, default_factory=list)
+
+    def begin(self) -> None:
+        assert self._c == ""
+        self._next()
+
+    def _next(self) -> None:
+        if self._c == "\n":
+            self._line += 1
+        self._c = self._istream.read(1)
+
+    def _error(self, message: str) -> Token:
+        self.errors.append(f"line {self._line}: {message}")
+        return ERROR
+
+    def scan(self) -> Token:
+        """Scan the next token, remember it in `token`, and return it."""
+        token = self._scan()
+        self.token = token
+        return token
+
+    def _scan(self) -> Token:
+        if self._at_operand_index:
+            self._at_operand_index = False
+            self.token_line = self._line
+            return self._scan_operand_index()
+
+        saw_end_of_line = False
+        while True:
+            c = self._c
+            if c == "":
+                break
+            if c == "\n":
+                saw_end_of_line = True
+                self._next()
+                continue
+            if c in SPACES:
+                self._next()
+                continue
+            if c == "#":
+                # `#` is the operand-index sigil and also starts a comment;
+                # only the character after it says which.
+                self._next()
+                if self._c in DIGITS:
+                    self._at_operand_index = True
+                    break
+                while self._c != "" and self._c != "\n":
+                    self._next()
+                continue
+            break
+
+        self.token_line = self._line
+        if saw_end_of_line:
+            # Whatever comes next keeps until the line end has been reported.
+            return NEWLINE
+        if self._at_operand_index:
+            self._at_operand_index = False
+            return self._scan_operand_index()
+
+        c = self._c
+        if c == "":
+            return EOS
+        if c in IDENTIFIER_START:
+            return Name(self._scan_identifier())
+        if c in DIGITS:
+            return self._scan_number(negative=False)
+        if c in "+-":
+            self._next()
+            if self._c not in DIGITS:
+                return self._error(f"stray '{c}'")
+            return self._scan_number(negative=c == "-")
+
+        token = SINGLE_CHAR_TOKENS.get(c)
+        if token is None:
+            return self._error(f"unexpected character '{c}'")
+        self._next()
+        return token
+
+    def _scan_identifier(self) -> str:
+        chars = self._c
+        self._next()
+        while (c := self._c) in IDENTIFIER_REST:
+            chars += c
+            self._next()
+        return chars
+
+    def _scan_operand_index(self) -> Token:
+        number = self._scan_number(negative=False)
+        if not isinstance(number, Number):
+            return number
+        return OperandIndex(f"#{number.value}", number.value)
+
+    def _scan_number(self, negative: bool) -> Token:
+        chars = self._c
+        self._next()
+        if chars == "0" and self._c in HEX_PREFIX:
+            self._next()
+            chars = "0x"
+            body = ""
+            while (c := self._c) in HEX_DIGITS:
+                body += c
+                self._next()
+            if not body:
+                return self._error("'0x' with no digits after it")
+            chars += body
+            value = int(body, 16)
+        else:
+            while (c := self._c) in DIGITS:
+                chars += c
+                self._next()
+            value = int(chars)
+
+        if negative:
+            value = -value
+            chars = f"-{chars}"
+        return Number(chars, value)
+
+
+def scan_all(istream: TextIO) -> list[Token]:
+    """Every token in the stream, for tests and for debugging the scanner."""
+    scanner = Scanner(istream)
+    scanner.begin()
+    result: list[Token] = []
+    while True:
+        token = scanner.scan()
+        result.append(token)
+        if token is EOS or token is ERROR:
+            return result
