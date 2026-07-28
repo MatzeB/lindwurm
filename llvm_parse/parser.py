@@ -576,7 +576,15 @@ class Parser:
     def begin(self) -> None:
         self._next()
 
-    def _error(self, message: str) -> None:
+    def _error(self, message: str, *, at_token: bool = True) -> None:
+        """Report a problem, placed at the token the parser is looking at.
+
+        `at_token=False` is for the ones that belong to the module as a whole
+        rather than to a position in it, where the last line read would only
+        mislead.
+        """
+        if at_token:
+            message = f"line {self._scanner.token_line}: {message}"
         sys.stderr.write(f"{message}\n")
         self._errors.append(message)
 
@@ -594,7 +602,7 @@ class Parser:
     def _expect(self, token: Token) -> Token | None:
         t = self._t
         if t is not token:
-            self._error(f"Expected {token}, got {t}")
+            self._error(f"Expected '{token}', got '{t}'")
             self._next()
             return None
         result = t
@@ -604,7 +612,7 @@ class Parser:
     def _expect_cls(self, cls: type[_TT]) -> _TT | None:
         t = self._t
         if t.__class__ is not cls:
-            self._error(f"Expected {cls.__name__}, got {t}")
+            self._error(f"Expected {cls.__name__}, got '{t}'")
             return None
         result = cast(_TT, t)
         self._next()
@@ -691,7 +699,7 @@ class Parser:
         elif t == id_localexec:
             tlm = ThreadLocalMode.LOCAL_EXEC
         else:
-            self._error(f"Expected localdynamic, initialexec or localexec, got {t}")
+            self._error(f"Expected localdynamic, initialexec or localexec, got '{t}'")
             return None
         self._expect(rparen)
         return tlm
@@ -732,7 +740,7 @@ class Parser:
         elif t == lbracket:
             return self._parse_array_vector_type()
         else:
-            self._error(f"Expected type, got {t}")
+            self._error(f"Expected type, got '{t}'")
             return invalid_type
 
         if self._t == lparen:
@@ -948,7 +956,7 @@ class Parser:
             self._next()
             return ConstantPointerNull(type=value_type)
 
-        self._error(f"Expected value, got {t}")
+        self._error(f"Expected value, got '{t}'")
         self._next()
         return invalid_value
 
@@ -964,7 +972,7 @@ class Parser:
         t = self._t
         pred = PREDICATES.get(t)
         if pred is None:
-            self._error(f"Expected predicate, got {t}")
+            self._error(f"Expected predicate, got '{t}'")
             return Predicate.EQ
         self._next()
         return pred
@@ -1131,7 +1139,7 @@ class Parser:
             self._expect(comma)
             false_label = self._parse_type_and_value()
             return Br(parent=None, operands=(value, true_label, false_label))
-        self._error("br operand must be single lable or i1")
+        self._error("br operand must be single label or i1")
         return None
 
     def _parse_switch(self) -> Switch | None:
@@ -1229,7 +1237,7 @@ class Parser:
             elif op_t is id_select:
                 instruction = self._parse_select()
             else:
-                self._error(f"Unknown instruction {op_t}")
+                self._error(f"Unknown instruction '{op_t}'")
                 instruction = None
 
             if instruction is None:
@@ -1250,7 +1258,7 @@ class Parser:
         elif t is id_switch:
             instruction = self._parse_switch()
         else:
-            self._error(f"Expected instruction, got {t}")
+            self._error(f"Expected instruction, got '{t}'")
             self._next()
             instruction = None
 
@@ -1368,7 +1376,7 @@ class Parser:
         if self._maybe_eat(id_c):
             mt = self._expect_cls(StringLiteral)
             if mt is None:
-                self._error(f"Expected string literal, got {t}")
+                self._error(f"Expected string literal, got '{t}'")
                 return invalid_value
             data = mt.value
             return ConstantDataArray(expected_type, data)
@@ -1376,7 +1384,7 @@ class Parser:
             # TODO
             return ConstantDataArray(expected_type, b"")
 
-        self._error(f"Expected constant value, got {t}")
+        self._error(f"Expected constant value, got '{t}'")
         return invalid_value
 
     def _parse_global(
@@ -1396,7 +1404,7 @@ class Parser:
         elif self._maybe_eat(id_global):
             constant = False
         else:
-            self._error(f"Expected global or constant, got {self._t}")
+            self._error(f"Expected global or constant, got '{self._t}'")
             constant = False
         global_type = self._parse_type()
         initializer: Value | None = None
@@ -1422,7 +1430,7 @@ class Parser:
                     alignment = at.value
                     global_var.alignment = alignment
             else:
-                self._error(f"Unsupported attribute {self._t}")
+                self._error(f"Unsupported attribute '{self._t}'")
 
         self._register_global(global_var)
 
@@ -1478,7 +1486,7 @@ class Parser:
             elif t is eos:
                 break
             else:
-                self._error(f"Expected global, got token {t}")
+                self._error(f"Expected global, got '{t}'")
                 break
 
         unresolved_globals = self._unresolved_globals
@@ -1500,7 +1508,8 @@ class Parser:
         if unresolved_globals:
             unresolved_names = [g.name for g in unresolved_globals.values()]
             self._error(
-                "Referenced globals without definition: " + " ".join(unresolved_names)
+                "Referenced globals without definition: " + " ".join(unresolved_names),
+                at_token=False,
             )
 
         if self._errors:
@@ -1513,4 +1522,9 @@ def parse(fp: TextIO) -> Module | None:
     scanner.begin()
     parser = Parser(scanner)
     parser.begin()
-    return parser.parse()
+    module = parser.parse()
+    if scanner.had_error():
+        # A lexical error the parser managed to step over still means the
+        # module is not what the file said.
+        return None
+    return module

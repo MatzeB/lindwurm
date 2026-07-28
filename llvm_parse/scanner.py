@@ -32,7 +32,9 @@ from .tokens import (
     star,
 )
 
-SPACES = " \t\n\r\x00"
+# A set rather than a string: `"" in " \t"` is true, so at end of input a
+# string would read as whitespace.
+SPACES = frozenset(" \t\n\r\x00")
 
 SINGLE_CHAR_TOKENS = {
     "(": lparen,
@@ -55,18 +57,33 @@ class Scanner:
     _istream: TextIO
     _c: str
     _error: bool
+    _line: int
+    #: The line the token `scan()` returned last started on. The parser reads
+    #: one token ahead, so its own position is no use for placing a message.
+    token_line: int
 
     def __init__(self, istream: TextIO) -> None:
         self._istream = istream
         self._c = ""
         self._error = False
+        self._line = 1
+        self.token_line = 1
 
     def _next(self) -> None:
+        if self._c == "\n":
+            self._line += 1
         self._c = self._istream.read(1)
 
     def begin(self) -> None:
         assert self._c == ""
         self._next()
+
+    def had_error(self) -> bool:
+        return self._error
+
+    def _report(self, message: str) -> None:
+        stderr.write(f"line {self._line}: {message}\n")
+        self._error = True
 
     def _scan_integer_literal(self) -> Token:
         number_str = self._c
@@ -100,8 +117,7 @@ class Scanner:
             raise Exception("TODO")
         if c.isalpha() or c in "._$-":
             return Symbol(self._scan_varname())
-        stderr.write(f"Error: No symbol or string after @, got {c}\n")
-        self._error = True
+        self._report(f"No symbol or string after @, got '{c}'")
         return None
 
     def _scan_value_name(self) -> ValueName | ValueID | None:
@@ -117,8 +133,7 @@ class Scanner:
             return ValueID(int(number))
 
         if not c.isalpha() or c in "._$-":
-            stderr.write("Error: No symbol after %\n")
-            self._error = True
+            self._report("No symbol after %")
             return None
         return ValueName(self._scan_varname())
 
@@ -129,8 +144,7 @@ class Scanner:
             self._next()
             c = self._c
             if c == "":
-                stderr.write("Error: string constant has no end\n")
-                self._error = True
+                self._report("String constant has no end")
                 break
             if c == "\\":
                 self._next()
@@ -170,8 +184,7 @@ class Scanner:
             if rest.isnumeric():
                 return INumber(int(rest))
 
-        stderr.write(f"Error: Unknown identifier '{chars}'\n")
-        self._error = True
+        self._report(f"Unknown identifier '{chars}'")
         return error
 
     def _skip_line_comment(self) -> None:
@@ -182,19 +195,24 @@ class Scanner:
     def scan(self) -> Token:
         while True:
             c = self._c
-            result: Token | None = None
-            if c == "":
-                return eos
             if c in SPACES:
                 self._next()
                 continue
+            if c == ";":
+                self._skip_line_comment()
+                continue
+
+            # Past the whitespace, so this is where the token starts and the
+            # line anything wrong with it should be reported against.
+            self.token_line = self._line
+
+            result: Token | None = None
+            if c == "":
+                return eos
             if c == "@":
                 result = self._scan_symbol()
             elif c == "%":
                 result = self._scan_value_name()
-            elif c == ";":
-                self._skip_line_comment()
-                continue
             elif c == '"':
                 result = self._scan_quote()
             elif c.isalpha() or c == "_":
@@ -207,21 +225,18 @@ class Scanner:
             elif c == ".":
                 self._next()
                 if (c := self._c) != ".":
-                    stderr.write("Expected ...\n")
-                    self._error = True
+                    self._report("Expected ...")
                     self._next()
                     continue
                 self._next()
                 if (c := self._c) != ".":
-                    stderr.write("Expected ...\n")
-                    self._error = True
+                    self._report("Expected ...")
                     self._next()
                     continue
                 self._next()
                 return dotdotdot
             else:
-                stderr.write(f"Unexpected char '{c}'\n")
-                self._error = True
+                self._report(f"Unexpected char '{c}'")
                 self._next()
                 continue
 
