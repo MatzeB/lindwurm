@@ -14,7 +14,7 @@ from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
-from mir.print import print_context, print_function
+from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
@@ -22,6 +22,7 @@ from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
+from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 

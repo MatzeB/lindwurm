@@ -34,6 +34,7 @@
   Files llvm.abs_parse1.ll and llvm.abs_parse2.ll are identical
   Files minimal_parse1.ll and minimal_parse2.ll are identical
   Files minimal2_parse1.ll and minimal2_parse2.ll are identical
+  Files miprint_parse1.ll and miprint_parse2.ll are identical
   Files nsieve_parse1.ll and nsieve_parse2.ll are identical
   Files q2_parse1.ll and q2_parse2.ll are identical
   Files queens_parse1.ll and queens_parse2.ll are identical

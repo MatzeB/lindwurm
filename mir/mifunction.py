@@ -5,6 +5,7 @@ from typing import cast
 
 from ir.ir import Block, BlockArgument, Operation, OpResult, Region, Value
 
+from .mistack import StackObject
 from .mistate import ANY_STATE_OP, type_state
 
 
@@ -22,6 +23,7 @@ class MIFunction(Region):
     # TODO: hack? remove naming stuff later...
     names: set[str] = field(init=False, default_factory=set)
     value_names: dict[int, str] = field(init=False, default_factory=dict)
+    stack_object_names: dict[int, str] = field(init=False, default_factory=dict)
     properties: set[Property] = field(init=False, default_factory=set)
     any_state_value: OpResult | None = field(init=False, default=None)
     frame_layout: Operation | None = field(init=False, default=None)
@@ -51,6 +53,26 @@ class MIFunction(Region):
         return any_state_value
 
 
+def _block_function(block: Block | None) -> MIFunction | None:
+    if block is None:
+        return None
+    region = block.parent
+    if region is None:
+        return None
+    assert isinstance(region, MIFunction)
+    return region
+
+
+def operation_function(operation: Operation) -> MIFunction | None:
+    """The function an operation currently sits in, if any.
+
+    A pass that has taken an operation out of its block still has something to
+    print, not least in the message of whatever went wrong, so this returns
+    None rather than asserting.
+    """
+    return _block_function(operation._block)
+
+
 def _get_function(value: Value | Block) -> MIFunction | None:
     if isinstance(value, Value):
         if isinstance(value, OpResult):
@@ -65,27 +87,26 @@ def _get_function(value: Value | Block) -> MIFunction | None:
     else:
         assert isinstance(value, Block)
         block = value
-    region = block.parent
-    if region is None:
-        return None
-    assert isinstance(region, MIFunction)
-    return region
+    return _block_function(block)
 
 
-def set_value_name(value: Value | Block, name: str) -> str:
-    function = _get_function(value)
-    assert function is not None
+def _unique_name(function: MIFunction, name: str) -> str:
+    """Reserve `name`, adding a numeric suffix if it is taken already."""
     names = function.names
     name_try = name
     index = 0
     while name_try in names:
         name_try = f"{name}.{index}"
         index += 1
-
-    value_names = function.value_names
-    value_id = id(value)
-    value_names[value_id] = name_try
     names.add(name_try)
+    return name_try
+
+
+def set_value_name(value: Value | Block, name: str) -> str:
+    function = _get_function(value)
+    assert function is not None
+    name_try = _unique_name(function, name)
+    function.value_names[id(value)] = name_try
     return name_try
 
 
@@ -100,6 +121,27 @@ def get_value_name(value: Value | Block) -> str:
     name = value_names.get(value_id)
     if name is None:
         name = set_value_name(value, "v")
+    return name
+
+
+def get_stack_object_name(
+    function: MIFunction | None, stack_object: StackObject
+) -> str:
+    """Name a frame slot the way values are named: lazily, and per function.
+
+    Nothing keeps a registry of stack objects -- the spiller hands one out and
+    only the address properties referring to it hold on to it -- so the name is
+    assigned on first use. It lives on the function rather than on the printer
+    so that two dumps of the same function agree on which slot is which.
+    """
+    if function is None:
+        return "$disconnected$"
+    stack_object_names = function.stack_object_names
+    stack_object_id = id(stack_object)
+    name = stack_object_names.get(stack_object_id)
+    if name is None:
+        name = _unique_name(function, stack_object.name or "stack")
+        stack_object_names[stack_object_id] = name
     return name
 
 

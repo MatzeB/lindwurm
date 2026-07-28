@@ -82,7 +82,7 @@ def print_context(out: TextIO) -> PrintContext:
 
 
 def print_function(out: PrintContext, function: MIFunction) -> None:
-    out.write("isel_function {\n")
+    out.write("mi_function {\n")
     for block in function:
         print_block(out, block)
     out.write("}\n")

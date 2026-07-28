@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from dataclasses import Field, fields, is_dataclass
+from typing import Any, TextIO
+
+from ir.ir import Operation
+from ir.print import PrintContext
+from mir.mifunction import MIFunction, get_stack_object_name, operation_function
+from mir.mistack import StackObject
+from mir.print import print_context as mir_print_context
+
+from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
+
+
+def _constant_address_str(address: ConstantAddress, function: MIFunction | None) -> str:
+    """A symbol/relocation/offset triple, printed as the assembler would.
+
+    Unlike `x86/emit.py` this keeps the relocation explicit rather than turning
+    it into a `%rip` base, and never raises: a debug printer has to survive
+    every intermediate state, including a STACK_ADDRESS that `x86_layout_frame`
+    has not resolved yet.
+    """
+    symbol = address.symbol_or_stackaddress
+    relocation = address.relocation
+    show_relocation = relocation is not RelocationType.ABSOLUTE
+    if isinstance(symbol, StackObject):
+        result = get_stack_object_name(function, symbol)
+        # The name already says this is a frame slot, so STACK_ADDRESS adds
+        # nothing. Any other relocation on one is a bug worth seeing.
+        show_relocation = relocation is not RelocationType.STACK_ADDRESS
+    elif isinstance(symbol, str):
+        result = symbol
+    else:
+        result = ""
+
+    if show_relocation:
+        result += f"@{relocation.name}"
+
+    offset = address.offset
+    if not result:
+        result = f"{offset:d}"
+    elif offset != 0:
+        result += f"{offset:+d}"
+    return result
+
+
+def _address_str(
+    address_properties: AddressProperties, function: MIFunction | None
+) -> str:
+    """An addressing mode in AT&T layout, `base`/`index` as operand indices.
+
+    Those are indices into the operation's own operand list, so they print as
+    `#index` rather than as the value they currently point at -- what the
+    properties store is exactly what `remap_mi_operands()` has to keep correct.
+    """
+    address = address_properties.address
+    result = _constant_address_str(address, function) if address is not None else ""
+
+    base = address_properties.base
+    index = address_properties.index
+    if base < 0 and index < 0:
+        return result or "()"
+
+    result += "("
+    if base >= 0:
+        result += f"#{base}"
+    if index >= 0:
+        result += f",#{index}"
+        scale = address_properties.scale
+        if scale > 0:
+            result += f",{1 << scale}"
+    result += ")"
+    return result
+
+
+def _property_str(field: Field[Any], value: Any, function: MIFunction | None) -> str:
+    """Render one properties field, dispatching on its declared type.
+
+    `from __future__ import annotations` leaves annotations as strings, so this
+    matches on the source text. That is not just a shortcut: `RegisterUnits` is
+    a plain `int` alias, and only the annotation tells a clobber mask from an
+    immediate. Properties types are generated from a fixed set of operand kinds
+    (see `x86/llvmtables/make_instruction_defs.py`), so the set of strings to
+    match is small and closed.
+    """
+    match field.type:
+        case "RegisterUnits":
+            assert isinstance(value, int)
+            return hex(value)
+        case "AddressProperties":
+            assert isinstance(value, AddressProperties)
+            return _address_str(value, function)
+        case "ConstantAddress":
+            assert isinstance(value, ConstantAddress)
+            return _constant_address_str(value, function)
+        case "CCODE":
+            assert isinstance(value, CCODE)
+            return value.name
+        case "int":
+            assert isinstance(value, int)
+            return f"{value:d}"
+        case _:
+            return repr(value)
+
+
+def print_attributes(out: PrintContext, operation: Operation) -> None:
+    """The `print_attributes` hook: x86 keeps immediates and addresses here.
+
+    These print ahead of the operands, with a `|` separating the two -- and no
+    separator when there is nothing to separate. Field order is fixed by the
+    operation's properties type, so the values print bare rather than as
+    `name=value`.
+    """
+    properties = operation.properties
+    if not is_dataclass(properties) or isinstance(properties, type):
+        return
+
+    function = operation_function(operation)
+    parts: list[str] = []
+    for field in fields(properties):
+        name = field.name
+        # The parallel operand constraints already print next to the operands.
+        if name == "operand_constraints":
+            continue
+        parts.append(_property_str(field, getattr(properties, name), function))
+
+    if not parts:
+        return
+    out.write(" ")
+    out.write(", ".join(parts))
+    if operation.operands:
+        out.write(" |")
+
+
+def print_context(out: TextIO) -> PrintContext:
+    context = mir_print_context(out)
+    context.print_attributes = print_attributes
+    return context

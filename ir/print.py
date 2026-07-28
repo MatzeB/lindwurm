@@ -146,11 +146,13 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
 
     out.write(operation.name.name)
 
+    # Before the operands: an attribute is part of what the operation *is*,
+    # the way an immediate reads as part of the mnemonic in assembly.
+    out.print_attributes(out, operation)
+
     if operation.operands:
         out.write(" ")
         print_operands(out, operation)
-
-    out.print_attributes(out, operation)
 
     out.write("\n")
 
