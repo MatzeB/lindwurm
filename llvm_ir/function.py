@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from .attributes import Attribute
 from .globals import GlobalObject
 from .values import Value
 
@@ -18,6 +19,7 @@ class Argument(Value):
     """Formal function argument"""
 
     number: int
+    attributes: tuple[Attribute, ...] = ()
     _parent: Function | None = field(init=False, default=None)
 
     __eq__ = object.__eq__
@@ -28,6 +30,7 @@ class Argument(Value):
 class Function(GlobalObject):
     _parent: Module | None = None
     arguments: list[Argument] = field(default_factory=list)
+    return_attributes: tuple[Attribute, ...] = ()
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
 
     @property

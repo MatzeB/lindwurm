@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
+from llvm_ir.attributes import Attribute
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import CallingConv
 from llvm_ir.constants import (
@@ -86,6 +87,7 @@ from llvm_ir.types import (
     typ_label,
     typ_void,
 )
+from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 
@@ -545,7 +547,7 @@ def _common_function_type(value: Value) -> FunctionType | None:
         if not isinstance(user, CallBase):
             return None
         user_function_type = user.function_type
-        if function_type is not None and user_function_type is not function_type:
+        if function_type is not None and user_function_type != function_type:
             return None
         function_type = user_function_type
     return function_type
@@ -704,10 +706,12 @@ class Parser:
         self._expect(rparen)
         return tlm
 
-    def _maybe_parse_unnamed_addr(self) -> None:
-        if self._maybe_eat(id_unnamed_addr) or self._maybe_eat(id_local_unnamed_addr):
-            # TODO: do something with this
-            pass
+    def _maybe_parse_unnamed_addr(self) -> UnnamedAddr:
+        if self._maybe_eat(id_unnamed_addr):
+            return UnnamedAddr.GLOBAL
+        if self._maybe_eat(id_local_unnamed_addr):
+            return UnnamedAddr.LOCAL
+        return UnnamedAddr.NONE
 
     def _parse_array_vector_type(self) -> Type:
         self._eat(lbracket)
@@ -806,11 +810,15 @@ class Parser:
                 break
             argument_type = self._parse_type()
             argument_types.append(argument_type)
-            self._maybe_parse_attrs()
+            attributes = self._maybe_parse_argument_attrs()
             if accept_names:
                 name_or_id = self._maybe_parse_value_name_or_id()
 
-                argument = Argument(type=argument_type, number=number)
+                argument = Argument(
+                    type=argument_type,
+                    number=number,
+                    attributes=attributes,
+                )
                 number += 1
                 arguments.append(argument)
 
@@ -833,34 +841,33 @@ class Parser:
         self._next()
         return calling_conv
 
-    def _maybe_parse_argument_attrs(self) -> None:
+    def _maybe_parse_argument_attrs(self) -> tuple[Attribute, ...]:
+        attributes = []
         while True:
             t = self._t
             if t in PARAMETER_ATTRS_WITH_TYPE:
                 self._next()
                 self._expect(lparen)
-                self._parse_type()
+                argument = self._parse_type()
                 self._expect(rparen)
+                attributes.append(Attribute(cast(str, t.value), argument))
                 continue
             if t in PARAMETER_ATTRS_WITH_INT:
                 self._next()
                 self._expect(lparen)
-                self._expect_cls(IntegerLiteral)
+                argument = self._expect_cls(IntegerLiteral)
                 self._expect(rparen)
+                if argument is not None:
+                    attributes.append(Attribute(cast(str, t.value), argument.value))
                 continue
             if t not in ATTRIBUTES:
                 break
             self._next()
+            attributes.append(Attribute(cast(str, t.value)))
+        return tuple(attributes)
 
-    def _maybe_parse_attrs(self) -> None:
-        while True:
-            t = self._t
-            if t not in ATTRIBUTES:
-                break
-            self._next()
-
-    def _maybe_parse_return_attrs(self) -> None:
-        return self._maybe_parse_attrs()
+    def _maybe_parse_return_attrs(self) -> tuple[Attribute, ...]:
+        return self._maybe_parse_argument_attrs()
 
     def _parse_function_header(self, define: bool) -> Function:
         # TODO incomplete
@@ -871,25 +878,28 @@ class Parser:
         visibility = self._maybe_parse_visibility(linkage)
         dll_storage_class = self._maybe_parse_dll_storage_class(linkage, dso_local)
         _cconv = self._maybe_parse_calling_conv()
-        self._maybe_parse_return_attrs()
+        return_attributes = self._maybe_parse_return_attrs()
         return_type = self._parse_type()
 
         name = self._parse_symbol()
         function_type, arguments = self._parse_formal_arguments(
             return_type, accept_names=True
         )
-        self._maybe_parse_unnamed_addr()
+        unnamed_addr = self._maybe_parse_unnamed_addr()
 
         module = self._module
         function = Function(
             _parent=module,
-            type=function_type,
+            type=self._typ_pointer,
+            value_type=function_type,
             name=name,
             linkage=linkage,
             visibility=visibility,
             dll_storage_class=dll_storage_class,
             dso_local=dso_local,
+            unnamed_addr=unnamed_addr,
             arguments=arguments,
+            return_attributes=return_attributes,
         )
         for argument in arguments:
             argument._parent = function
@@ -1183,16 +1193,18 @@ class Parser:
 
         self._expect(lparen)
         arguments = []
+        argument_attributes = []
         if self._maybe_eat(rparen) is None:
             while True:
                 if self._error_on_eos():
                     return None
 
                 argument_type = self._parse_type()
-                self._maybe_parse_argument_attrs()
+                attributes = self._maybe_parse_argument_attrs()
 
                 argument = self._parse_value(argument_type)
                 arguments.append(argument)
+                argument_attributes.append(attributes)
                 if self._maybe_eat(rparen) is not None:
                     break
                 self._expect(comma)
@@ -1208,6 +1220,7 @@ class Parser:
             target=target,
             arguments=arguments,
             tail=tail,
+            argument_attributes=argument_attributes,
         )
 
     def _parse_instruction(self) -> Instruction:
@@ -1396,6 +1409,7 @@ class Parser:
         dll_storage_class: DLLStorageClass,
         dso_local: bool,
         thread_local_mode: ThreadLocalMode | None,
+        unnamed_addr: UnnamedAddr,
     ) -> None:
         # addr_space = self._maybe_parse_addr_space()
 
@@ -1419,6 +1433,7 @@ class Parser:
             visibility=visibility,
             dll_storage_class=dll_storage_class,
             dso_local=dso_local,
+            unnamed_addr=unnamed_addr,
             thread_local_mode=thread_local_mode,
             constant=constant,
             initializer=initializer,
@@ -1448,7 +1463,7 @@ class Parser:
         visibility = self._maybe_parse_visibility(linkage)
         dll_storage_class = self._maybe_parse_dll_storage_class(linkage, dso_local)
         thread_local_mode = self._maybe_parse_thread_local()
-        self._maybe_parse_unnamed_addr()
+        unnamed_addr = self._maybe_parse_unnamed_addr()
 
         if self._maybe_eat(id_alias) or self._maybe_eat(id_ifunc):
             self._next()
@@ -1462,6 +1477,7 @@ class Parser:
             dll_storage_class,
             dso_local,
             thread_local_mode,
+            unnamed_addr,
         )
 
     def parse(self) -> Module | None:
@@ -1498,9 +1514,10 @@ class Parser:
             if function_type is None:
                 continue
             function = Function(
-                type=function_type,
+                type=self._typ_pointer,
+                value_type=function_type,
                 name=name,
-                linkage=Linkage.PRIVATE,
+                linkage=Linkage.EXTERNAL,
                 _parent=module,
             )
             self._register_global(function)

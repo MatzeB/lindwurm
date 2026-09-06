@@ -7,7 +7,8 @@ from .constants import Constant
 from .dll_storage_class import DLLStorageClass
 from .linkage import Linkage
 from .thread_local import ThreadLocalMode
-from .types import Type
+from .types import PointerType, Type
+from .unnamed_addr import UnnamedAddr
 from .values import Value
 from .visibility import Visibility
 
@@ -35,6 +36,7 @@ class GlobalValue(Constant):
     # derived: the IR may state it for cases we cannot prove. The implied cases
     # are folded in by `maybe_set_dso_local()`, so reading the field is enough.
     dso_local: bool = field(kw_only=True, default=False)
+    unnamed_addr: UnnamedAddr = field(kw_only=True, default=UnnamedAddr.NONE)
 
     def __post_init__(self) -> None:
         self.maybe_set_dso_local()
@@ -89,6 +91,7 @@ class GlobalValue(Constant):
 
 @dataclass(slots=True)
 class GlobalObject(GlobalValue):
+    value_type: Type
     alignment: int = field(init=False, default=1)
 
 
@@ -108,17 +111,20 @@ class GlobalVariable(GlobalObject):
         visibility: Visibility = Visibility.DEFAULT,
         dll_storage_class: DLLStorageClass = DLLStorageClass.DEFAULT,
         dso_local: bool = False,
+        unnamed_addr: UnnamedAddr = UnnamedAddr.NONE,
     ) -> None:
         operands = [initializer] if initializer is not None else []
         GlobalObject.__init__(
             self,
-            type=type,
+            type=PointerType(0),
+            value_type=type,
             operands=operands,
             name=name,
             linkage=linkage,
             visibility=visibility,
             dll_storage_class=dll_storage_class,
             dso_local=dso_local,
+            unnamed_addr=unnamed_addr,
         )
         self.thread_local_mode = thread_local_mode
         self.constant = constant

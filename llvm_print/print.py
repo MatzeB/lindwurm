@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
+from llvm_ir.attributes import Attribute
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import (
     ConstantDataArray,
@@ -75,6 +76,7 @@ from llvm_ir.types import (
     typ_label,
     typ_void,
 )
+from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 
@@ -210,8 +212,13 @@ def print_constant(out: PrintContext, value: Value) -> bool:
     elif isinstance(value, GlobalValue):
         out.write(f"@{value.name}")
     elif isinstance(value, ConstantDataArray):
-        # TODO: properly print with escaping etc.
-        out.write(f'c"{value.data_elements.decode()}"')
+        out.write('c"')
+        for byte in value.data_elements:
+            if 0x20 <= byte < 0x7F and byte not in (ord('"'), ord("\\")):
+                out.write(chr(byte))
+            else:
+                out.write(f"\\{byte:02X}")
+        out.write('"')
     else:
         return False
     return True
@@ -257,6 +264,25 @@ def print_type_and_value(out: PrintContext, value: Value) -> None:
     print_type(out, value.type)
     out.write(" ")
     print_value_name_or_const(out, value)
+
+
+def print_attribute(out: PrintContext, attribute: Attribute) -> None:
+    out.write(attribute.name)
+    argument = attribute.argument
+    if argument is not None:
+        out.write("(")
+        if isinstance(argument, Type):
+            print_type(out, argument)
+        else:
+            out.write(str(argument))
+        out.write(")")
+
+
+def print_attributes(out: PrintContext, attributes: tuple[Attribute, ...]) -> None:
+    for index, attribute in enumerate(attributes):
+        if index:
+            out.write(" ")
+        print_attribute(out, attribute)
 
 
 def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
@@ -318,10 +344,18 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     print_value_name_or_const(out, instruction.operands[0])
     out.write("(")
     sep = ""
-    for operand in instruction.operands[1:]:
+    for index, operand in enumerate(instruction.operands[1:]):
         out.write(sep)
         sep = ", "
-        print_type_and_value(out, operand)
+        print_type(out, operand.type)
+        out.write(" ")
+        argument_attributes = instruction.argument_attributes
+        if index < len(argument_attributes):
+            attributes = argument_attributes[index]
+            print_attributes(out, attributes)
+            if attributes:
+                out.write(" ")
+        print_value_name_or_const(out, operand)
     out.write(")")
 
 
@@ -495,6 +529,7 @@ def print_dll_storage_class(
 
 def print_function(out: PrintContext, function: Function) -> None:
     is_declaration = not function.basic_blocks
+    function_type = cast(FunctionType, function.value_type)
 
     out.value_names.clear()
     out.write("define " if not is_declaration else "declare ")
@@ -502,20 +537,36 @@ def print_function(out: PrintContext, function: Function) -> None:
     print_dso_local(out, function)
     print_visibility(out, function.visibility)
     print_dll_storage_class(out, function.dll_storage_class)
-    print_type(out, cast(FunctionType, function.type).return_type)
+    print_attributes(out, function.return_attributes)
+    if function.return_attributes:
+        out.write(" ")
+    print_type(out, function_type.return_type)
     out.write(" ")
     print_global_name(out, function)
     out.write("(")
-    first = True
-    for arg in function.arguments:
-        if first:
-            first = False
-        else:
+    arguments = function.arguments
+    parameter_types = tuple(function_type.parameter_types)
+    for index, parameter_type in enumerate(parameter_types):
+        if index:
             out.write(", ")
-        print_type(out, arg.type)
-        out.write(" ")
-        print_value_name(out, arg)
+        print_type(out, parameter_type)
+        if index < len(arguments):
+            argument = arguments[index]
+            if argument.attributes:
+                out.write(" ")
+            print_attributes(out, argument.attributes)
+            if not is_declaration:
+                out.write(" ")
+                print_value_name(out, argument)
+    if function_type.variable_arguments:
+        if parameter_types:
+            out.write(", ")
+        out.write("...")
     out.write(")")
+    if function.unnamed_addr is UnnamedAddr.GLOBAL:
+        out.write(" unnamed_addr")
+    elif function.unnamed_addr is UnnamedAddr.LOCAL:
+        out.write(" local_unnamed_addr")
 
     if is_declaration:
         out.write("\n")
@@ -551,9 +602,13 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     print_dso_local(out, variable)
     print_visibility(out, variable.visibility)
     print_dll_storage_class(out, variable.dll_storage_class)
+    if variable.unnamed_addr is UnnamedAddr.GLOBAL:
+        out.write("unnamed_addr ")
+    elif variable.unnamed_addr is UnnamedAddr.LOCAL:
+        out.write("local_unnamed_addr ")
 
     out.write(f"{global_type} ")
-    print_type(out, variable.type)
+    print_type(out, variable.value_type)
     if operands:
         out.write(" ")
         print_constant(out, operands[0])

@@ -137,7 +137,7 @@ def _emit_global(
     out.write(f"{name}:\n")
 
     initializer = operands[0]
-    total_size = global_variable.type.size_bytes()
+    total_size = global_variable.value_type.size_bytes()
     if isinstance(initializer, ConstantDataSequential):
         # A zeroinitializer parses as an empty byte string, so the type decides
         # how much space the object actually takes.

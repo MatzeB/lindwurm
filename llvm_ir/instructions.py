@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import ClassVar
 
+from .attributes import Attribute
 from .basic_block import BasicBlock, Instruction
 from .types import FunctionType, PointerType, Type, typ_i1, typ_void
 from .values import Value
@@ -174,6 +175,7 @@ class Store(Instruction):
 class CallBase(Instruction):
     function_type: FunctionType
     tail: bool
+    argument_attributes: tuple[tuple[Attribute, ...], ...]
 
     def __init__(
         self,
@@ -182,6 +184,7 @@ class CallBase(Instruction):
         target: Value,
         arguments: Iterable[Value],
         tail: bool,
+        argument_attributes: Iterable[tuple[Attribute, ...]] = (),
     ) -> None:
         return_type = function_type.return_type
         Instruction.__init__(
@@ -189,6 +192,7 @@ class CallBase(Instruction):
         )
         self.tail = tail
         self.function_type = function_type
+        self.argument_attributes = tuple(argument_attributes)
 
     OP_target: ClassVar[int] = 0
 

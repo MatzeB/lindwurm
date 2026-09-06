@@ -1417,7 +1417,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
 
 
 def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
-    function_type = cast(LLVMFunctionType, ir_function.type)
+    function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
