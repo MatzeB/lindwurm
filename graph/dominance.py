@@ -48,9 +48,12 @@ def _dom_eval[NodeT](info: _Info[NodeT]) -> _Info[NodeT]:
 
 def compute_dominance[NodeT](
     entry: NodeT,
-    childs: Callable[[NodeT], Iterable[NodeT]],
-    parents: Callable[[NodeT], Iterable[NodeT]],
+    predecessors: Callable[[NodeT], Iterable[NodeT]],
+    successors: Callable[[NodeT], Iterable[NodeT]],
 ) -> None:
+    """
+    Compute dominance dominance relationship for a given flow graph.
+    """
     info_list: list[_Info[NodeT]] = []
     infos: dict[NodeT, _Info[NodeT]] = {}
     info = _Info(entry, parent=None, pre_num=len(info_list))
@@ -65,14 +68,14 @@ def compute_dominance[NodeT](
         info = worklist.pop()
         node = info.node
 
-        for child in reversed(list(childs(node))):
-            if child in visited:
+        for succ in reversed(list(successors(node))):
+            if succ in visited:
                 continue
-            visited.add(child)
+            visited.add(succ)
             # pre_num = len(visited)
-            info = _Info(child, parent=info, pre_num=len(info_list))
+            info = _Info(succ, parent=info, pre_num=len(info_list))
             info_list.append(info)
-            infos[child] = info
+            infos[succ] = info
             worklist.append(info)
 
     for info in reversed(info_list):
@@ -82,7 +85,7 @@ def compute_dominance[NodeT](
         node = info.node
         semi_dominator = info.semi_dominator
         # Step2: initialize semi dominators/compress
-        for parent_node in parents(node):
+        for parent_node in predecessors(node):
             parent_info = infos.get(parent_node)
             if parent_info is None:
                 # unreachable block
