@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from graph.dfs import postorder
+from graph.loops import compute_loopinfo
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -1765,7 +1766,8 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     ctx.call_crossing, ctx.clobber_units = _compute_call_crossing(
         ctx.liveness, function
     )
-    global_next_uses = compute_next_uses(function)
+    loop_info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    global_next_uses = compute_next_uses(function, loop_info)
     ctx.value_order = _value_order(function)
     if DEBUG:
         print_next_uses(function, global_next_uses)
