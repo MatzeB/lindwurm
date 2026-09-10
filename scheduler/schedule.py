@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import copy
 
-from graph.postorder import postorder
+from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
 from ir.verify import describe_block, describe_operation
 from mir.mifunction import SCHEDULED, MIFunction
@@ -32,7 +32,7 @@ def users_in_same_block(operation: Operation) -> list[Operation]:
 
 
 def block_rpo(roots: Iterable[Operation]) -> list[Operation]:
-    result = postorder(roots, users_in_same_block)
+    result = postorder(roots, successors=users_in_same_block)
     result.reverse()
     return result
 

@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
-from graph.postorder import postorder
+from graph.dfs import postorder
 from ir.ir import Block, BlockOperand, Operation, Value, successor_blocks
 from llvm_ir.constants import ConstantDataSequential, ConstantInt
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
@@ -445,7 +445,7 @@ def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
 def _layout_blocks(function: MIFunction) -> list[Block]:
     """Order blocks into fall-through chains, entry first."""
     exit_block = function.exit()
-    order = postorder((function.entry(),), successor_blocks)
+    order = postorder((function.entry(),), successors=successor_blocks)
     order.reverse()
 
     placed: list[Block] = []

@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-from graph.postorder import postorder
+from graph.dfs import postorder
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -48,7 +48,7 @@ type InsertionPoint = Operation
 
 
 def _cfg_rpo(entry: Block) -> list[Block]:
-    result = postorder((entry,), successor_blocks)
+    result = postorder((entry,), successors=successor_blocks)
     result.reverse()
     return result
 
