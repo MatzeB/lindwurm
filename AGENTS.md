@@ -35,7 +35,8 @@ the task complete.
 ## Compilation pipeline
 
 `parse` → `x86_select_instructions` → `cse_region` → `x86_combine` →
-`schedule_function` → `split_critical_edges` → `x86_allocate_registers` →
+`schedule_function` → `x86_form_leas` → `split_critical_edges` →
+`x86_allocate_registers` →
 `x86_layout_frame` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed

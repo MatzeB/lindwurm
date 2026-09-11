@@ -77,6 +77,11 @@ OPERAND_TYPES = {
     "lea64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
+    # A 64-bit address whose low 32 bits are the result: LEA64_32r, the
+    # three-address form of a 32-bit add.
+    "lea64_32mem": OperandType(
+        "AddressOperand", "64", "AddressProperties", variable_operands=True
+    ),
     "anymem": OperandType(
         "AddressOperand", "-1", "AddressProperties", variable_operands=True
     ),

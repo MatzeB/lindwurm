@@ -894,8 +894,20 @@ def _resolve_operands(
     skip_operands: set[int],
     pinned: ValueSet,
     last_uses: set[Operand],
-) -> None:
-    """Pass 2: Resolve remaining operands, free last uses."""
+) -> list[Register]:
+    """Pass 2: Resolve remaining operands, free last uses.
+
+    The operation reads all its operands at once, so a register given up by a
+    last use is not free until every operand is in place: a reload made for a
+    later operand goes in front of the operation and would overwrite it. The
+    frees are collected and done after the loop, once nothing else is placed.
+    A tied operand is the exception, its register passes straight to the result
+    -- which is then pinned, so that a later reload cannot turn it out either.
+
+    Returns the registers the dying operands gave up, in operand order, for
+    the results to prefer.
+    """
+    dying: list[tuple[Value, Register]] = []
     for index in range(num_constraints):
         if index in skip_operands:
             continue
@@ -913,7 +925,7 @@ def _resolve_operands(
             if operand in last_uses:
                 if current_register in state.ctx.unallocatable_modeled:
                     continue
-                _free_register(state, current_value, current_register, " (last use)")
+                dying.append((current_value, current_register))
             continue
 
         if isinstance(constraint, RegisterClassOperand):
@@ -931,17 +943,25 @@ def _resolve_operands(
                 print(f"Reg: {current_register} cls: {register_class}")
                 raise Exception("Resolve class constraint")
 
+            tied_to = constraint.tied_to
+            if tied_to is None:
+                if operand in last_uses:
+                    dying.append((current_value, current_register))
+                continue
             if operand in last_uses:
                 _free_register(state, current_value, current_register, " (last use)")
-            tied_to = constraint.tied_to
-            if tied_to is not None:
-                # immediate allocate register to tied result
-                tied_result = results[tied_to]
-                tied_constraint = tied_result.type
-                assert isinstance(tied_constraint, RegisterClassResult)
-                # TODO: deal with subregisters?
-                _assign_register(state, tied_result, current_register)
+            # immediate allocate register to tied result
+            tied_result = results[tied_to]
+            tied_constraint = tied_result.type
+            assert isinstance(tied_constraint, RegisterClassResult)
+            # TODO: deal with subregisters?
+            _assign_register(state, tied_result, current_register)
+            pinned.add(tied_result)
             continue
+
+    for value, register in dying:
+        _free_register(state, value, register, " (last use)")
+    return [register for _, register in dying]
 
 
 def _assign_results(
@@ -949,8 +969,18 @@ def _assign_results(
     operation: MIOperation,
     results: list[OpResult],
     pinned: ValueSet,
+    vacated: list[Register],
 ) -> None:
-    """Pass 3: Assign registers to results."""
+    """Pass 3: Assign registers to results.
+
+    A class result takes its wish if that register is free, then a register an
+    operand of this operation just died in, then whatever is free. Reusing a
+    dying input's register is what a two-address instruction would have
+    forced; doing it by preference keeps a loop-carried value in one register
+    across `x = x + 1` written as a three-address LEA, so the back edge needs
+    no move, and leaves such an LEA in the shape a peephole can turn back into
+    an add.
+    """
     next_uses = state.next_uses
     for result in results:
         result_type = result.type
@@ -990,8 +1020,20 @@ def _assign_results(
                 occupants = _register_occupants(state, desired_register)
                 if occupants.isdisjoint(pinned):
                     _displace_register(state, desired_register, operation, pinned)
+            reuse = next(
+                (
+                    vacated_register
+                    for vacated_register in vacated
+                    if vacated_register in result_type.register_class
+                    and _available(state.assigned_units, vacated_register)
+                    and not _clobbered(avoid_units, vacated_register)
+                ),
+                None,
+            )
             if can_use_desired and _available(state.assigned_units, desired_register):
                 register = desired_register
+            elif reuse is not None:
+                register = reuse
             else:
                 register = _take_register(
                     state,
@@ -1049,7 +1091,7 @@ def _allocate_operation(
         pinned,
         last_uses,
     )
-    _resolve_operands(
+    vacated = _resolve_operands(
         state,
         operation,
         operands,
@@ -1060,7 +1102,7 @@ def _allocate_operation(
         pinned,
         last_uses,
     )
-    _assign_results(state, operation, results, pinned)
+    _assign_results(state, operation, results, pinned, vacated)
 
     # free unused registers
     for result in results:

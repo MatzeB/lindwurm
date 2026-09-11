@@ -29,6 +29,7 @@ from x86.cost import X86CostModel
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
+from x86.lea import x86_form_leas
 from x86.mutate import make_jump
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
@@ -75,6 +76,10 @@ def cg_function(
     schedule_function(function, UNSPILLABLE_REGISTERS)
 
     after_pass(ctx, "scheduling", function)
+
+    x86_form_leas(function)
+
+    after_pass(ctx, "LEA formation", function)
 
     split_critical_edges(function, make_jump)
 

@@ -31,6 +31,7 @@
   Files isel_trunc_parse1.ll and isel_trunc_parse2.ll are identical
   Files isel_zext_parse1.ll and isel_zext_parse2.ll are identical
   Files jump_parse1.ll and jump_parse2.ll are identical
+  Files lea_parse1.ll and lea_parse2.ll are identical
   Files llvm.abs_parse1.ll and llvm.abs_parse2.ll are identical
   Files minimal_parse1.ll and minimal_parse2.ll are identical
   Files minimal2_parse1.ll and minimal2_parse2.ll are identical
