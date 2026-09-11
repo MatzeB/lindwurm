@@ -1,4 +1,66 @@
-# Block frequencies
+# Block frequencies and function cost
+
+The cost estimator compares the same function immediately before and after
+register allocation. It measures the whole MIR, including original loads and
+stores, copies, spills, reloads, rematerializations, and edge reconciliation.
+It needs no instrumentation in the allocator and also notices instructions
+that a pass removes or replaces.
+
+```sh
+uv run python cg_test.py --regalloc-cost test/euclid.ll
+```
+
+Assembly goes to stdout (or `-o`); the report goes to stderr. The report contains
+static cost, estimated cost per function entry, and the signed difference.
+Lower cost is better under the model. These are heuristic units, not cycles.
+Normal code generation does not compute these statistics unless requested.
+
+## Instruction cost
+
+`estimate_function_cost()` accepts a callback from an `Operation` to a finite,
+nonnegative cost. The x86 implementation is `X86CostModel`:
+
+```text
+instruction cost = instruction + load * MAY_LOAD + store * MAY_STORE
+```
+
+All three parameters default to 1. Ordinary instructions therefore cost 1,
+loads and stores cost 2, and instructions with both memory traits cost 3.
+The memory penalties add: an instruction that reads and writes memory incurs
+both. A register copy costs the same as another ordinary instruction. The
+parameters can be changed in Python, or another callback can distinguish
+particular instructions. No CPU timing data is assumed.
+
+Classification uses the existing instruction traits, not opcode spellings or
+the presence of an address operand. In particular, LEA is not a load. The
+traits describe potential accesses rather than their size or number, and only
+capture implicit memory effects where the instruction definition marks them.
+Calls do not include execution costs of their callees. Non-machine operations
+such as state and frame bookkeeping cost zero.
+
+For each block, the estimator records numeric snapshots:
+
+```text
+static block cost = sum(instruction cost)
+weighted block cost = static block cost * frequency weight
+function cost = sum(block cost)
+```
+
+The before/after measurements share one frequency snapshot made after critical
+edge splitting. Register allocation currently leaves that CFG intact. Measuring
+after allocation includes deferred spill stores at their actual placement. A
+copy inserted in a predecessor is charged at that block's frequency, even if
+the copy serves only one outgoing edge: it executes whenever that block does.
+
+Unreachable blocks contribute to the static total but have zero weighted cost.
+The estimator rejects a snapshot whose reachable CFG has changed. Instruction
+and operand edits that preserve successor slots do not invalidate it.
+
+This is a MIR estimate, taken before frame layout and emission. It excludes
+stack-frame adjustments and final fallthrough-branch elimination/expansion.
+It also excludes instruction scheduling, cache behavior, instruction sizes,
+and instruction-specific latency. It is useful for comparing allocations with
+the same model and branch assumptions, rather than predicting run time.
 
 ## Branch probabilities
 
@@ -61,11 +123,11 @@ space. Very large irreducible regions may warrant a sparse solver later.
 Closed reachable SCCs have infinite expected visits under the branch model.
 They send no flow onward and do not invent an exit. Frequency queries retain
 infinity, while `bounded_weight()` gives heuristic consumers finite weights.
-The default bound is 1,000,000, and callers can supply another finite positive
-maximum. Large finite frequencies are capped as well. Bounded weights permit
-finite heuristic scores for nonterminating functions, at the expense of exact
-frequency ratios after saturation. Uncapped frequency results continue to
-represent the original model.
+Function costs cap weights at 1,000,000 by default (configurable), and reports
+explicitly indicate when the cap was applied. Large finite frequencies are
+capped as well. This permits meaningful finite before/after differences for
+nonterminating functions, at the expense of exact frequency ratios after
+saturation. Uncapped frequency results continue to describe the original model.
 
 Floating-point rounding is expected; tests check conservation with tolerance.
 Extremely small probabilities can underflow and ill-conditioned irreducible
