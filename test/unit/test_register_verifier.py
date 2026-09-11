@@ -1,0 +1,363 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import IntEnum
+
+import pytest
+
+from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationProperties,
+    OperandConstraintType,
+    RegisterClassOperand,
+    RegisterClassResult,
+    add_mi_block_operand,
+    add_mi_operand,
+    mioperation_name,
+    operand_constraints,
+)
+from mir.verify import MIVerifyContext, check_function
+from target.registers import Register, RegisterClass
+
+
+class Part(IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+LOW = Register("low", 1, "low", {})
+HIGH = Register("high", 2, "high", {})
+PAIR = Register("pair", 3, "pair", {Part.LOW: LOW, Part.HIGH: HIGH})
+ALIAS = Register("alias", 3, "alias", {})
+OTHER = Register("other", 4, "other", {})
+CLS = RegisterClass("general", 7, True, 8, 64, (PAIR, ALIAS, LOW, HIGH, OTHER))
+
+
+@dataclass(slots=True)
+class ClobberProperties(MIOperationProperties):
+    clobbers: int = 0
+
+
+def _function(*names: str) -> MIFunction:
+    function = MIFunction(container=None)
+    function.add_property(REGISTERS_ASSIGNED)
+    for name in (*names, "exit"):
+        block = Block(parent=function)
+        block.name = name
+        function.blocks.append(block)
+    return function
+
+
+def _op(block: Block, name: str = "op") -> Operation:
+    opcode = mioperation_name(name, "", MIOperationProperties, ())
+    operation = Operation(opcode, block, MIOperationProperties())
+    block.operations.append(operation)
+    return operation
+
+
+def _class_result(
+    register: Register | None, part: Part | None = None
+) -> RegisterClassResult:
+    result = RegisterClassResult(CLS)
+    result._register = register
+    result.subregister_index = part
+    return result
+
+
+def _define(
+    block: Block, register: Register = PAIR, *, fixed: bool = False
+) -> OpResult:
+    constraint = FixedRegisterResult(register) if fixed else _class_result(register)
+    return _op(block, "define").add_result(constraint)
+
+
+def _use(block: Block, *values: Value) -> Operation:
+    operation = _op(block, "use")
+    for value in values:
+        add_mi_operand(operation, RegisterClassOperand(CLS), value)
+    return operation
+
+
+def _jump(block: Block, *edges: tuple[Block, tuple[Value, ...]]) -> None:
+    operation = _op(block, "jump")
+    operation.name.traits.add(TERMINATOR)
+    for successor, values in edges:
+        add_mi_block_operand(operation, successor)
+        for argument, value in zip(successor.arguments, values, strict=True):
+            constraint = argument.type
+            operand: OperandConstraintType
+            if isinstance(constraint, FixedRegisterResult):
+                operand = FixedRegisterOperand(
+                    constraint.register, constraint.subregister_index
+                )
+            else:
+                assert isinstance(constraint, RegisterClassResult)
+                operand = RegisterClassOperand(constraint.register_class)
+                operand.subregister_index = constraint.subregister_index
+            add_mi_operand(operation, operand, value)
+
+
+def _clobber(block: Block, units: int = ALIAS.register_units) -> Operation:
+    opcode = mioperation_name("clobber", "", ClobberProperties, (MI_CLOBBERS,))
+    operation = Operation(opcode, block, ClobberProperties(units))
+    block.operations.append(operation)
+    return operation
+
+
+def _errors(function: MIFunction) -> str:
+    for block in function.blocks[:-1]:
+        if not block.operations or not block.operations[-1].has_trait(TERMINATOR):
+            _jump(block, (function.exit(), ()))
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    return "\n".join(ctx.errors)
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+@pytest.mark.parametrize("second_register", [PAIR, ALIAS, LOW], ids=lambda r: r.name)
+def test_rejects_overlapping_live_values(
+    fixed: bool, second_register: Register
+) -> None:
+    function = _function("entry")
+    block = function.entry()
+    first = _define(block, fixed=fixed)
+    second = _define(block, second_register)
+    _use(block, first, second)
+    assert "Register overlap" in _errors(function)
+
+
+def test_disjoint_register_units_and_repeated_uses_are_legal() -> None:
+    function = _function("entry")
+    first = _define(function.entry(), LOW)
+    second = _define(function.entry(), HIGH)
+    _use(function.entry(), first, second, first)
+    assert not _errors(function)
+
+
+def test_subregister_selector_does_not_split_a_base_allocation() -> None:
+    function = _function("entry")
+    first = _op(function.entry()).add_result(_class_result(PAIR, Part.LOW))
+    second = _define(function.entry(), HIGH)
+    _use(function.entry(), first, second)
+    assert "Register overlap" in _errors(function)
+
+
+def test_dead_result_is_still_a_write() -> None:
+    function = _function("entry")
+    live = _define(function.entry())
+    _define(function.entry(), ALIAS, fixed=True)
+    _use(function.entry(), live)
+    assert "Register overlap at outputs" in _errors(function)
+
+
+def test_overlapping_dead_results_of_one_instruction_are_rejected() -> None:
+    function = _function("entry")
+    operation = _op(function.entry())
+    operation.add_result(_class_result(PAIR))
+    operation.add_result(FixedRegisterResult(ALIAS))
+    assert "Register overlap at outputs" in _errors(function)
+
+
+@pytest.mark.parametrize("used_later", [False, True])
+def test_dying_input_can_share_output_register(used_later: bool) -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _use(function.entry(), value)
+    output = operation.add_result(_class_result(PAIR))
+    _use(function.entry(), output)
+    if used_later:
+        _use(function.entry(), value)
+    errors = _errors(function)
+    assert ("Register overlap at outputs" in errors) == used_later
+    if not used_later:
+        assert not errors
+
+
+def test_clobber_checks_aliases_of_crossing_values() -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    _clobber(function.entry())
+    _use(function.entry(), value)
+    assert "Clobber overwrites live value" in _errors(function)
+
+
+def test_clobber_can_consume_old_value_and_produce_new_value() -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    call = _clobber(function.entry())
+    add_mi_operand(call, FixedRegisterOperand(PAIR), value)
+    result = call.add_result(FixedRegisterResult(PAIR))
+    _use(function.entry(), result)
+    assert not _errors(function)
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_live_through_empty_blocks_and_cycles(closed: bool) -> None:
+    function = _function("entry", "crossing", "use")
+    entry, crossing, use, exit_block = function.blocks
+    value = _define(entry)
+    _jump(entry, (crossing, ()))
+    _clobber(crossing)
+    _jump(crossing, (use, ()))
+    _use(use, value)
+    _jump(use, (crossing if closed else exit_block, ()))
+    assert "Block crossing: Operation clobber: Clobber overwrites" in _errors(function)
+
+
+def test_unreachable_components_are_checked() -> None:
+    function = _function("entry", "unreachable")
+    value = _define(function.blocks[1])
+    _clobber(function.blocks[1])
+    _use(function.blocks[1], value)
+    assert "Clobber overwrites" in _errors(function)
+
+
+def test_block_arguments_are_definitions_not_live_through_values() -> None:
+    function = _function("entry", "loop")
+    entry, loop, exit_block = function.blocks
+    value = _define(entry)
+    argument = loop.add_argument(_class_result(PAIR))
+    _jump(entry, (loop, (value,)))
+    operation = _use(loop, argument)
+    result = operation.add_result(_class_result(PAIR))
+    _jump(loop, (loop, (result,)), (exit_block, ()))
+    assert not _errors(function)
+
+
+def test_distinct_live_arguments_cannot_share_a_register() -> None:
+    function = _function("entry", "body")
+    value = _define(function.entry())
+    body = function.blocks[1]
+    first = body.add_argument(_class_result(PAIR))
+    second = body.add_argument(_class_result(PAIR))
+    _jump(function.entry(), (body, (value, value)))
+    _use(body, first, second)
+    assert "Register overlap at block entry" in _errors(function)
+
+
+@pytest.mark.parametrize("part", [Part.LOW, Part.HIGH])
+def test_edge_compares_selected_registers(part: Part) -> None:
+    function = _function("entry", "body")
+    value = _define(function.entry())
+    body = function.blocks[1]
+    argument = body.add_argument(_class_result(LOW))
+    _jump(function.entry(), (body, (value,)))
+    constraint = operand_constraints(function.entry().terminator())[1]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.subregister_index = part
+    _use(body, argument)
+    errors = _errors(function)
+    if part is Part.LOW:
+        assert not errors
+    else:
+        assert "Register does not match block argument" in errors
+
+
+@pytest.mark.parametrize("part", [Part.LOW, Part.HIGH])
+def test_ties_compare_selected_registers(part: Part) -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _use(function.entry(), value)
+    operand = operand_constraints(operation)[0]
+    assert isinstance(operand, RegisterClassOperand)
+    operand.subregister_index = part
+    operand.tied_to = 0
+    result = _class_result(LOW)
+    result.tied_to = 0
+    operation.add_result(result)
+    errors = _errors(function)
+    if part is Part.LOW:
+        assert not errors
+    else:
+        assert "Registers on tied operands do not match" in errors
+
+
+def test_unassigned_tied_result_reports_an_error_without_asserting() -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _use(function.entry(), value)
+    result = _class_result(None)
+    result.tied_to = 0
+    operation.add_result(result)
+    assert "No register assigned" in _errors(function)
+
+
+@pytest.mark.parametrize("tie", [-1, 99])
+def test_bad_tie_indices_are_diagnostics(tie: int) -> None:
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _use(function.entry(), value)
+    operand = operand_constraints(operation)[0]
+    assert isinstance(operand, RegisterClassOperand)
+    operand.tied_to = tie
+    result = _class_result(OTHER)
+    result.tied_to = tie
+    operation.add_result(result)
+    assert "tied_to" in _errors(function)
+
+
+def test_preallocation_graph_does_not_require_disjoint_assignments() -> None:
+    function = _function("entry")
+    function.properties.remove(REGISTERS_ASSIGNED)
+    first = _define(function.entry(), fixed=True)
+    second = _define(function.entry(), fixed=True)
+    _use(function.entry(), first, second)
+    assert not _errors(function)
+
+
+def test_preallocation_fixed_input_can_need_a_copy_into_a_superregister() -> None:
+    function = _function("entry")
+    function.properties.remove(REGISTERS_ASSIGNED)
+    value = _define(function.entry(), LOW, fixed=True)
+    operation = _use(function.entry(), value)
+    operand_constraints(operation)[0] = FixedRegisterOperand(PAIR, Part.LOW)
+    assert not _errors(function)
+
+
+def test_invalid_clobber_mask_is_a_diagnostic() -> None:
+    function = _function("entry")
+    _clobber(function.entry(), -1)
+    assert "Clobbers must be a nonnegative" in _errors(function)
+
+
+def test_fixed_operand_must_match_the_assignment() -> None:
+    function = _function("entry")
+    value = _define(function.entry(), OTHER)
+    operation = _use(function.entry(), value)
+    operand_constraints(operation)[0] = FixedRegisterOperand(PAIR)
+    assert "expected value in register" in _errors(function)
+
+
+def test_result_assignment_must_belong_to_its_class() -> None:
+    function = _function("entry")
+    foreign = Register("foreign", 8, "foreign", {})
+    _define(function.entry(), foreign)
+    assert "not a member of general" in _errors(function)
+
+
+def test_external_register_definition_is_not_silently_ignored() -> None:
+    function = _function("entry")
+    other_function = _function("other_entry")
+    value = _define(other_function.entry())
+    _use(function.entry(), value)
+    assert "Register value is not defined in this function" in _errors(function)
+
+
+def test_result_cannot_be_tied_to_a_block_operand() -> None:
+    function = _function("entry")
+    _jump(function.entry(), (function.exit(), ()))
+    result = _class_result(PAIR)
+    result.tied_to = 0
+    function.entry().terminator().add_result(result)
+    assert "tied_to partner must be a register operand" in _errors(function)
+
+
+def test_extra_terminator_constraints_are_a_diagnostic() -> None:
+    function = _function("entry")
+    _jump(function.entry(), (function.exit(), ()))
+    operand_constraints(function.entry().terminator()).append(None)
+    assert "Number of constraints does not match" in _errors(function)

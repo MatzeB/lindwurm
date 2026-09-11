@@ -34,6 +34,7 @@ from target.registers import (
 
 from .mifunction import REGISTERS_ASSIGNED, MIFunction
 from .mioperation import (
+    MI_CLOBBERS,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
@@ -41,9 +42,11 @@ from .mioperation import (
     ReferencesOperands,
     RegisterClassOperand,
     RegisterClassResult,
+    is_mi_operation,
     operand_constraints,
 )
 from .mistate import StateType
+from .verify_registers import assigned_register, check_register_lifetimes
 
 
 @dataclass(slots=True)
@@ -60,12 +63,15 @@ class MIVerifyContext(VerifyContext):
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
     if not ctx.registers_assigned:
         return None
-    constraint = value.type
-    if isinstance(constraint, FixedRegisterResult):
-        return constraint.register
-    if isinstance(constraint, RegisterClassResult):
-        return constraint._register
-    return None
+    return assigned_register(value)
+
+
+def _selected_register(
+    register: Register | None, subregister_index: SubRegIndex | None
+) -> Register | None:
+    if register is None or subregister_index is None:
+        return register
+    return get_recursive_sub_register(register, subregister_index)
 
 
 def _check_subregister(
@@ -111,6 +117,8 @@ def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None
     if isinstance(value_type, FixedRegisterResult):
         return value_type.register
     if isinstance(value_type, RegisterClassResult):
+        if value_type._register is None and ctx.registers_assigned:
+            ctx.error("No register assigned to operand value")
         return value_type._register
     ctx.error("value is not a register value")
     return None
@@ -125,12 +133,12 @@ def _check_operand_constraint(
         _check_subregister(ctx, expected_register, constraint.subregister_index)
 
         register = _check_register_value(ctx, value)
-        if (
-            register is not None
-            and ctx.registers_assigned
-            and register is not expected_register
-        ):
-            ctx.error(f"expected value in register {expected_register}, got {register}")
+        selected = _selected_register(register, constraint.subregister_index)
+        expected = _selected_register(expected_register, constraint.subregister_index)
+        if register is not None and ctx.registers_assigned and selected is not expected:
+            ctx.error(f"expected value in register {expected}, got {selected}")
+        if register is not None and ctx.registers_assigned:
+            _check_subregister(ctx, register, constraint.subregister_index)
         return
     if isinstance(constraint, RegisterClassOperand):
         register = _check_register_value(ctx, value)
@@ -145,16 +153,20 @@ def _check_operand_constraint(
 def _check_tie(
     ctx: MIVerifyContext,
     operand_value: Value,
+    operand_constraint: RegisterClassOperand,
     result_constraint: RegisterClassResult,
 ) -> None:
     if not ctx.registers_assigned:
         return
-    operand_register = get_assigned_register(ctx, operand_value)
+    operand_register = _selected_register(
+        get_assigned_register(ctx, operand_value), operand_constraint.subregister_index
+    )
     if operand_register is None:
         return
-    result_register = result_constraint.register
+    result_register = _selected_register(
+        result_constraint._register, result_constraint.subregister_index
+    )
     if result_register is not None and operand_register is not result_register:
-        # TODO: resolve subregister indices?
         ctx.error(
             "Registers on tied operands do not match: "
             f"{operand_register}, {result_register}"
@@ -173,13 +185,14 @@ def _check_operand_tie(
     if tied_to is None:
         return
     results = operation.results
-    if tied_to >= len(results):
-        ctx.error("tied_to bigger than number of results")
+    if not 0 <= tied_to < len(results):
+        ctx.error("Operand tied_to index is out of range")
+        return
     result_constraint = results[tied_to].type
     if not isinstance(result_constraint, RegisterClassResult):
         ctx.error("tied_to partner must have RegisterClassResult constraint")
         return
-    _check_tie(ctx, operand.value, result_constraint)
+    _check_tie(ctx, operand.value, constraint, result_constraint)
 
 
 def _check_operand(
@@ -218,13 +231,22 @@ def _check_result_tie(
     if tied_to is None:
         return
     operands = operation.operands
-    if tied_to >= len(operands):
-        ctx.error("tied_to bigger than number of operand constraints")
+    if not 0 <= tied_to < len(operands):
+        ctx.error("Result tied_to index is out of range")
+        return
     operand = operands[tied_to]
+    if not isinstance(operand, OpOperand):
+        ctx.error("tied_to partner must be a register operand")
+        return
     operand_value = operand._value
     if not isinstance(operand_value, Value):
         return
-    _check_tie(ctx, operand_value, constraint)
+    constraints = operand_constraints(operation)
+    partner = constraints[tied_to] if tied_to < len(constraints) else None
+    if not isinstance(partner, RegisterClassOperand):
+        ctx.error("tied_to partner must have RegisterClassOperand constraint")
+        return
+    _check_tie(ctx, operand_value, partner, constraint)
 
 
 def _check_result(
@@ -250,7 +272,12 @@ def _check_terminator_operand(
     # it, an incoming operand has to be in it, so both kinds of argument are
     # checked. Before allocation neither end has a register and every comparison
     # below is skipped.
-    argument_register = get_assigned_register(ctx, argument)
+    argument_register = _selected_register(
+        get_assigned_register(ctx, argument),
+        argument_constraint.subregister_index
+        if isinstance(argument_constraint, (FixedRegisterResult, RegisterClassResult))
+        else None,
+    )
 
     with context_operand(ctx, operand):
         if not isinstance(operand, OpOperand):
@@ -276,8 +303,10 @@ def _check_terminator_operand(
                 return
             if operand_value is None:
                 return
-            operand_register = get_assigned_register(ctx, operand_value)
-            # TODO: apply subregister index?
+            operand_register = _selected_register(
+                get_assigned_register(ctx, operand_value),
+                operand_constraint.subregister_index,
+            )
             if (
                 operand_register is not argument_register
                 and operand_register is not None
@@ -297,8 +326,10 @@ def _check_terminator_operand(
                 return
             if operand_value is None:
                 return
-            operand_register = get_assigned_register(ctx, operand_value)
-            # TODO: apply subregister index?
+            operand_register = _selected_register(
+                get_assigned_register(ctx, operand_value),
+                operand_constraint.subregister_index,
+            )
             if (
                 operand_register is not None
                 and operand_register is not argument_register
@@ -338,9 +369,6 @@ def _check_referenced_operands(ctx: MIVerifyContext, operation: MIOperation) -> 
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
-    # TODO: fixed register operands should not overlap
-    # TODO: fixed register results should not overlap
-
     with context_operation(ctx, operation):
         check_operation_structure(ctx, block, operation, is_last)
 
@@ -364,8 +392,12 @@ def _check_operation(
 
         operands = operation.operands
         num_operands = len(operands)
-        if num_constraints > num_operands:
-            ctx.error("More constraints than operands")
+        if is_mi_operation(operation) and num_constraints != num_operands:
+            ctx.error("Number of constraints does not match number of operands")
+        if operation.has_trait(MI_CLOBBERS):
+            clobbers = getattr(properties, "clobbers", None)
+            if not isinstance(clobbers, int) or clobbers < 0:
+                ctx.error("Clobbers must be a nonnegative register-unit bitset")
         for index in range(num_operands):
             operand = operands[index]
             check_operand(ctx, operation, operand, index)
@@ -376,7 +408,7 @@ def _check_operation(
 
         if operation.has_trait(TERMINATOR):
             index = 0
-            while index < num_constraints:
+            while index < min(num_constraints, num_operands):
                 operand = operands[index]
                 index += 1
                 if not isinstance(operand, BlockOperand):
@@ -387,6 +419,9 @@ def _check_operation(
 
                 dest_arguments = dest_block.arguments
                 num_arguments = len(dest_arguments)
+                if index + num_arguments > min(num_operands, num_constraints):
+                    ctx.error("Not enough operands or constraints for block arguments")
+                    break
                 for argument_index in range(num_arguments):
                     argument = dest_arguments[argument_index]
                     operand = operands[index + argument_index]
@@ -416,6 +451,44 @@ def _check_block(
 
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
+    if not function.blocks:
+        ctx.error("Function has no blocks")
+        return
+    initial_errors = len(ctx.errors)
     exit_block = function.exit()
+    blocks = set(function.blocks)
+    definitions: set[Value] = {
+        argument for block in function.blocks for argument in block.arguments
+    }
+    definitions.update(
+        result
+        for block in function.blocks
+        for operation in block.operations
+        for result in operation.results
+    )
     for block in function.blocks:
         _check_block(ctx, function, block, is_end=block is exit_block)
+        for successor_operand in block.successor_operands():
+            if successor_operand.value not in blocks:
+                with context_block(ctx, block):
+                    ctx.error("Successor is outside the function")
+        if ctx.registers_assigned:
+            for operation in block.operations:
+                for operand in operation.operands:
+                    if (
+                        isinstance(operand, OpOperand)
+                        and isinstance(operand._value, Value)
+                        and isinstance(
+                            operand._value.type,
+                            (FixedRegisterResult, RegisterClassResult),
+                        )
+                        and operand._value not in definitions
+                    ):
+                        with (
+                            context_block(ctx, block),
+                            context_operation(ctx, operation),
+                            context_operand(ctx, operand),
+                        ):
+                            ctx.error("Register value is not defined in this function")
+    if ctx.registers_assigned and len(ctx.errors) == initial_errors:
+        check_register_lifetimes(ctx, function)

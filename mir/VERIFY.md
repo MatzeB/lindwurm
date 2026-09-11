@@ -1,0 +1,71 @@
+# Register allocation verification
+
+`check_function()` in `mir/verify.py` performs structural and constraint checks.
+When `REGISTERS_ASSIGNED` is set, it also runs `check_register_lifetimes()` from
+`mir/verify_registers.py`. The x86 allocator sets this property before returning;
+the normal compilation pipeline verifies the function immediately afterwards.
+MIR text preserves the property as `registers_assigned`, so a parsed allocation
+gets the same checks.
+
+The verifier reads only the current function's operations, operands, arguments,
+register assignments, and clobber masks. It neither imports the allocator nor
+uses its liveness, flow events, spill records, or original-value maps.
+
+## Constraints and locations
+
+- Every register result and block argument must have an assignment belonging
+  to its declared register class, or its fixed-register assignment.
+- Fixed operands, register-class operands, and tied operands/results must
+  agree with the assignments. Subregister selectors must exist on the chosen
+  register; ties compare the selected physical registers.
+- Each incoming edge operand must select the same register as its destination
+  block argument. State arguments do not occupy registers.
+- Invalid tie indices and clobber masks produce diagnostics, and structural
+  or constraint errors prevent the lifetime scan from using malformed data.
+
+## Lifetime checks
+
+The verifier first solves backward liveness to a fixed point across **all**
+blocks, including unreachable components and loops with no exit path. Block
+arguments are local definitions whose identities do not propagate backward
+to predecessors. Incoming values are ordinary uses on predecessor terminators,
+so a loop-carried value and the
+next iteration's block argument are not simultaneously live across the edge.
+Values used directly in another block propagate through intervening blocks.
+
+For each block, the scan starts from its computed live-out set:
+
+1. Check outputs against live-after values. Include **all** register results,
+   even unused ones, because their instructions still write the registers.
+2. Remove the current instruction's results. The remaining values cross the
+   instruction and must not overlap its explicit `MI_CLOBBERS` mask.
+3. Add the instruction's register inputs and check their simultaneous lifetimes.
+
+This order allows an instruction to consume a dying input and define its result
+in the same register. A call can similarly read its arguments, clobber their
+registers, and produce a return value there. A value that remains live across
+that call cannot occupy those units.
+
+Interference uses `Register.register_units`, not register-object identity. An
+allocation owns all units of its base register; an instruction's subregister
+selector does not grant another value ownership of the rest of that allocation.
+Separately allocated physical subregisters with disjoint unit sets can coexist.
+Diagnostics identify the block, instruction, phase, values, and registers.
+
+## Final SSA is required
+
+An edge reload or rematerialization is a new SSA definition. A successor cannot
+continue referring to the original definition merely because the allocator
+restored its physical register. Doing that makes the original appear live
+through intervening instructions that legitimately overwrite its register.
+
+The allocator records those restored definitions while reconciling edges, then
+finishes their SSA links after emitting deferred stores: affected live-through
+values get explicit block parameters and incoming operands, and uses are
+rewritten to the parameter at their block's entry. This introduces no machine
+instructions. The temporary records are consumed by this finalization and are
+not consulted by the verifier or preserved as hidden analysis state.
+
+The checks validate register lifetimes and constraints, not general instruction
+semantics or stack-slot contents. The MIR timing model currently reads inputs
+before writing outputs; it has no separate early-clobber operand representation.
