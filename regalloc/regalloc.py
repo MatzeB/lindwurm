@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from copy import copy
 from dataclasses import dataclass, field
 
 from graph.dfs import postorder
@@ -29,6 +30,7 @@ from mir.mioperation import (
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
+    add_mi_operand,
     clobbered_register_units,
     operand_constraints,
     remap_mi_operands,
@@ -203,6 +205,9 @@ class RegAllocContext:
     # compared by identity and hash by address, so anything ordered out of a set
     # of them would come out differently from one run to the next.
     value_order: dict[Value, int] = field(default_factory=dict)
+    # Reconciliation can restore a live-through value without a PHI operand to
+    # repoint. Retain its new definition until final SSA links are rebuilt.
+    edge_restores: dict[tuple[Operation, Value], Value] = field(default_factory=dict)
 
 
 def get_register(value: Value) -> Register:
@@ -1235,6 +1240,8 @@ def reconcile_edge(
         loaded = _emit_restore(ctx, at, transfer.source, target_register)
         if transfer.operand is not None:
             transfer.operand.set(loaded)
+        elif transfer.source is transfer.target:
+            ctx.edge_restores[at, transfer.target] = loaded
 
 
 def _terminator_argument_operand(
@@ -1758,6 +1765,78 @@ def _value_order(function: MIFunction) -> dict[Value, int]:
     return order
 
 
+def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> None:
+    """Express restored live-through values with explicit block arguments.
+
+    Edge reconciliation used to reload/rematerialize a register but leave the
+    successor's uses pointing at the old SSA definition. The machine code was
+    connected through that register; the MIR was not. For each such value, add
+    parameters at the boundaries where it arrives in a register and thread the
+    actual definitions through the edges. This emits no machine instructions.
+
+    Do this after deferred stores so their uses are rewritten as well. All
+    information needed by subsequent passes and verification then lives in the
+    ordinary MIR operand/argument links, without the allocator's context.
+    """
+    restored = {value for _, value in ctx.edge_restores}
+    for value in sorted(restored, key=ctx.value_order.__getitem__):
+        parameters: dict[Block, BlockArgument] = {}
+        assert isinstance(value, (BlockArgument, OpResult))
+        definition_block = (
+            value.owner if isinstance(value, BlockArgument) else value.owner.block
+        )
+        for block in function.blocks:
+            state = ctx.entry_states.get(block)
+            if (
+                block is definition_block
+                or state is None
+                or value not in state.register
+            ):
+                continue
+            constraint = copy(value.type)
+            assert isinstance(constraint, (FixedRegisterResult, RegisterClassResult))
+            if isinstance(constraint, RegisterClassResult):
+                constraint.tied_to = None
+            parameters[block] = block.add_argument(constraint)
+
+        for use in list(value.uses):
+            parameter = parameters.get(use.owner.block)
+            if parameter is not None:
+                use.set(parameter)
+
+        for block, parameter in parameters.items():
+            for edge in list(block.uses):
+                terminator = edge.owner
+                incoming = ctx.edge_restores.get(
+                    (terminator, value), parameters.get(terminator.block, value)
+                )
+                result_constraint = parameter.type
+                if isinstance(result_constraint, FixedRegisterResult):
+                    operand_constraint = FixedRegisterOperand(
+                        result_constraint.register, result_constraint.subregister_index
+                    )
+                else:
+                    assert isinstance(result_constraint, RegisterClassResult)
+                    operand_constraint = RegisterClassOperand(
+                        result_constraint.register_class
+                    )
+                    operand_constraint.subregister_index = (
+                        result_constraint.subregister_index
+                    )
+                # Append through the MIR helper, then move it into this edge's
+                # argument segment, remapping all per-operation operand indices.
+                operand = add_mi_operand(terminator, operand_constraint, incoming)
+                index = edge.number + 1 + parameter.index
+                old_index = operand.number
+                operands = terminator.operands
+                operands.insert(index, operands.pop())
+                mapping = [i if i < index else i + 1 for i in range(old_index)]
+                mapping.append(index)
+                for number, operand in enumerate(operands):
+                    operand.number = number
+                remap_mi_operands(terminator, mapping)
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -1805,3 +1884,4 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     # have to reach them are placed.
     _emit_deferred_spills(ctx)
     _check_demoted_arguments(ctx)
+    _materialize_edge_restores(ctx, function)
