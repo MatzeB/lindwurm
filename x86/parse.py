@@ -218,6 +218,10 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             return _parse_address(parse)
         case "ConstantAddress":
             return _parse_constant_address(parse)
+        case "int | ConstantAddress":
+            if isinstance(parse.token, Number):
+                return parse.expect_number(f"a value for '{field.name}'")
+            return _parse_constant_address(parse)
         case "CCODE":
             name = parse.expect_name("a condition code")
             code = CCODE.__members__.get(name)

@@ -97,6 +97,9 @@ def adjust(data: dict[str, Instance]) -> None:
 
     # TODO: Read pattern to automatically determine?
     for i in (
+        "CMOV16rm",
+        "CMOV32rm",
+        "CMOV64rm",
         "MOV16rm",
         "MOV32rm",
         "MOV64rm",
@@ -117,6 +120,7 @@ def adjust(data: dict[str, Instance]) -> None:
         instance["mayLoad"] = 1
 
     for i in (
+        "SETCCm",
         "MOV64mr",
         "MOV32mr",
         "MOV16mr",
@@ -225,8 +229,15 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             extra_args = operand_type.extra_args
             if extra_args:
                 opinit += f", {extra_args}"
+            symbolic = operand_type.constructor == "ImmediateOperand" and iname(
+                instance
+            ) in {"MOV32ri", "MOV64ri", "MOV64ri32"}
+            if symbolic:
+                opinit += ", symbolic=True"
             opinit += ")"
             property_type = operand_type.property_type
+            if symbolic:
+                property_type = "int | ConstantAddress"
             if property_type:
                 field_spec = FIELD_SPECS.get(property_type)
                 property = Property(name, property_type, field_spec)

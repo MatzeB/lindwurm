@@ -99,6 +99,11 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
         case "int":
             assert isinstance(value, int)
             return f"{value:d}"
+        case "int | ConstantAddress":
+            if isinstance(value, ConstantAddress):
+                return _constant_address_str(value, function)
+            assert isinstance(value, int)
+            return f"{value:d}"
         case _:
             return repr(value)
 

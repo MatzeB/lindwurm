@@ -1,0 +1,149 @@
+# Assembly to MIR
+
+`asm2mir` imports baseline x86-64 AT&T assembly into the existing `MIFunction`
+representation. The first milestone is the output of `llc -o - test/euclid.ll`:
+its implicit division operands, loop-carried registers, and conditional
+fallthroughs become explicit SSA operands and block arguments.
+
+```bash
+bash gen.sh
+llc -o - test/euclid.ll | uv run python -m asm2mir
+uv run python -m asm2mir input.s
+uv run python -m asm2mir --void input.s
+uv run python -m asm2mir --return-register rax --return-register rdx input.s
+llc -o - test/euclid.ll | uv run python -m asm2mir --cost-only
+```
+
+The Python interface is:
+
+```python
+from asm2mir.parser import parse_assembly
+
+with open("input.s", encoding="utf-8") as stream:
+    functions = parse_assembly(stream)
+```
+
+Every returned function passes the MIR verifier and has `scheduled` and
+`registers_assigned` set. It can be printed with `mir.print.print_function`,
+read back with `x86.parse.parse_mir`, and emitted with `x86_emit_function`.
+Instruction order and physical assignments come from the assembly. This is
+an import of already allocated code; rerunning scheduling or allocation is
+not part of this milestone.
+
+## Function costs
+
+`--cost` writes a per-function cost report to stderr alongside the MIR on
+stdout. `--cost-only` writes just the cost report to stdout. Normal import
+does not run cost analysis.
+
+Costs use the shared `X86CostModel`, loop analysis, and block-frequency
+estimator also used by `cg_test.py --regalloc-cost`. Each report includes
+static cost and estimated cost per function entry, with a note when block
+frequencies are capped. The default model charges 1 per machine instruction,
+plus 1 for a possible load and 1 for a possible store. These are heuristic
+units, not cycles. For the captured Euclid assembly the report is:
+
+```text
+Imported function cost for gcd (heuristic units):
+  static: 10.000
+  weighted per entry: 37.000
+```
+
+This measures the imported MIR, including jumps introduced to represent
+fallthrough and stack adjustments already present in the assembly. The
+compiler's register-allocation report measures MIR before frame layout and
+final emission. Weighted comparisons also depend on the recovered CFG and
+the branch heuristic, so different loop shapes can have different frequency
+estimates. See [the shared model documentation](../analysis/README.md).
+
+The `simpllc.sh` wrapper disables LLVM tail duplication for comparisons that
+retain the original loop shape:
+
+```bash
+./simpllc.sh test/euclid.ll | uv run python -m asm2mir --cost-only
+```
+
+With this wrapper, Euclid has static cost 10.000 and weighted cost 75.000.
+
+## Design
+
+1. **Generated syntax (`generate.py`).** `gen.sh` produces the ignored
+   `asm2mir/table.json` alongside `x86/instructions.py`. Both use the same
+   `instructions.json`. The new table retains the AT&T alternative of
+   `AsmString`, named operand ties, and signed immediate information. The
+   existing generator remains responsible for register classes, implicit
+   defs/uses, state effects, and MIR operand positions.
+2. **Typed matching (`matcher.py`, `operands.py`).** Build a mnemonic index
+   once, expanding condition-code suffixes such as `j${cond}`. Candidates
+   use parsers for registers, integer immediates, labels, and addresses;
+   register classes and immediate bounds distinguish the operand forms.
+   Ties recover destinations omitted by two-address assembly syntax.
+   Accumulator-only arithmetic encodings normalize to general register
+   opcodes; branches use `JCC_1`/`JMP_1`. Generic conditional moves and setcc
+   instructions are retained despite LLVM marking them codegen-only.
+   Other ambiguities are errors.
+   The table excludes pseudo, non-64-bit, and VEX/EVEX encodings, including
+   APX variants that can change flag effects despite identical spelling.
+3. **CFG recovery (`parser.py`).** Labels and terminators split blocks.
+   Conditional branches gain explicit fallthrough successors; ordinary
+   fallthroughs gain `JMP_1`. Returns feed the MIR's empty exit block.
+   A synthetic ABI entry handles a backedge to the function label.
+4. **SSA construction (`ssa.py`).** Lower operand effects, then compute
+   register liveness to a fixed point. Live-in registers become block
+   arguments and each predecessor supplies its final definition. Remove
+   trivial register arguments, retaining actual loop/merge phis. Every
+   block carries a leading state argument, and loads, stores, and other
+   modeled side effects thread state in assembly order.
+
+EAX/RAX and the other GPR aliases share an SSA variable for the enclosing
+64-bit register. Operand/result constraints retain the access width;
+32-bit writes define the whole register through x86 zero extension. Explicit
+register operands retain assigned register-class constraints and ties, while
+implicit operands retain fixed-register constraints.
+
+Assembly lacks function signatures. The default assumes one scalar result in
+RAX and the repository's SysV callee-saved registers (including RSP). Use
+`return_registers=()` for void or supply a tuple of result registers. Entry
+arguments are inferred live-ins, so they may conservatively include registers
+read by zeroing idioms such as `xor %eax, %eax`.
+
+## Current boundary
+
+Supported forms include 32/64-bit scalar register operations, conditional
+moves, `leal` with 64-bit addressing, integer immediates,
+direct local jumps and conditional jumps, returns, and
+`displacement(base,index,scale)` addresses with optional components. Symbolic
+RIP-relative and GOTPCREL addresses are supported, as are absolute symbolic
+immediates (a symbol with an optional constant offset) in `movl`, `movq`, and
+`movabsq`. These remain relocations in MIR instead of becoming numeric constants.
+ELF function annotations,
+CFI, debug locations, alignment, and comments are accepted. A file may contain
+multiple functions and global data; data sections and typed objects outside
+functions are skipped. The API returns functions only, so callers must supply
+global definitions when linking re-emitted code. Bare named entry labels work
+for small examples.
+
+This is not a general assembler. Partial 8/16-bit GPR writes require a merge
+operation and are rejected. Calls need signatures and clobber handling;
+indirect control flow, vectors, prefixes, numeric local labels, arbitrary
+assembler expressions, and embedded data are not implemented. Unreachable
+instruction blocks are rejected. Instruction coverage and coarse EFLAGS/state
+effects are limited by the existing MIR definitions; no individual-flag SSA
+or CPU feature validation is performed. CFI and other object-file metadata
+are not preserved. Original encoding choices and source label names are not
+preserved either.
+
+## Validation
+
+`test/asm2mir.euclid.s` is captured from LLVM 21.1.8's output for `euclid.ll`.
+The paired `.t` test records the imported MIR. Python tests cover operand
+selection, implicit defs/uses, ties, aliasing, address/state handling, CFGs,
+SSA dominance, MIR text roundtrips, and rejected inputs. When `llc`, a C
+compiler, and an x86-64 host are available, an integration test obtains fresh
+`llc` output, imports and re-emits it, and executes the resulting GCD function.
+
+`test/test_asm2mir_corpus.py` covers all 25 currently supported `.ll` inputs
+using fresh `llc` output, MIR text roundtrips, and assembly to object files.
+Execution tests also exercise conditional moves, LEA arithmetic, memory
+arithmetic, and symbolic addresses. See [SURVEY.md](SURVEY.md) for the broader
+38-file survey and the remaining gaps.

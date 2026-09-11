@@ -14,3 +14,5 @@ if test ! -e instructions.json -o x86.json -nt instructions.json ; then
 fi
 
 python3 -m x86.llvmtables.make_instruction_defs < instructions.json > x86/instructions.py
+
+python3 -m asm2mir.generate < instructions.json > asm2mir/table.json

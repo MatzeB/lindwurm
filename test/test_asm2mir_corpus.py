@@ -1,0 +1,150 @@
+"""Exercise real llc output so metadata and syntax gaps stay covered."""
+
+from __future__ import annotations
+
+import platform
+import shutil
+import subprocess
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from asm2mir.parser import parse_assembly
+from mir.print import print_function
+from x86.emit import x86_emit_function
+from x86.parse import parse_mir
+from x86.print import print_context
+
+TEST_DIR = Path(__file__).parent
+
+# The September 2026 survey found that the other thirteen inputs need calls.
+# Keep the supported files explicit: a new unsupported input must not silently
+# weaken the regression coverage for a previously supported one.
+SUPPORTED_INPUTS = (
+    "abs",
+    "alloca",
+    "cmp",
+    "cse",
+    "euclid",
+    "gep",
+    "i",
+    "isel",
+    "isel_address",
+    "isel_gep",
+    "isel_globals",
+    "isel_load",
+    "isel_sext",
+    "isel_shift",
+    "isel_store",
+    "isel_trunc",
+    "isel_zext",
+    "jump",
+    "llvm.abs",
+    "minimal",
+    "minimal2",
+    "simple",
+    "simple_sub",
+    "spill",
+    "spill_branch",
+)
+
+
+@pytest.fixture(scope="module")
+def llvm_tools() -> tuple[str, str]:
+    llc = shutil.which("llc")
+    cc = shutil.which("cc")
+    if llc is None or cc is None or platform.machine() != "x86_64":
+        pytest.skip("requires llc, cc, and an x86-64 host")
+    return llc, cc
+
+
+def _import_and_emit(llc: str, filename: str, function_number: int = 0) -> str:
+    assembly = subprocess.run(
+        [llc, "-o", "-", str(TEST_DIR / (filename + ".ll"))],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    functions = parse_assembly(StringIO(assembly))
+    assert functions
+    dump = StringIO()
+    for function in functions:
+        print_function(print_context(dump), function)
+    parsed = parse_mir(StringIO(dump.getvalue()))
+    again = StringIO()
+    output = StringIO()
+    for index, function in enumerate(parsed, function_number):
+        print_function(print_context(again), function)
+        x86_emit_function(output, function.name, function, function_number=index)
+    assert again.getvalue() == dump.getvalue()
+    return output.getvalue()
+
+
+@pytest.mark.parametrize("filename", SUPPORTED_INPUTS)
+def test_corpus_roundtrip(
+    filename: str, llvm_tools: tuple[str, str], tmp_path: Path
+) -> None:
+    llc, cc = llvm_tools
+    output = tmp_path / "output.s"
+    output.write_text(_import_and_emit(llc, filename), encoding="utf-8")
+    # Assemble to an object: external symbols are deliberately unresolved,
+    # since the function importer does not retain global data definitions.
+    subprocess.run(
+        [cc, "-c", str(output), "-o", str(tmp_path / "output.o")], check=True
+    )
+
+
+def test_newly_supported_code_executes(
+    llvm_tools: tuple[str, str], tmp_path: Path
+) -> None:
+    llc, cc = llvm_tools
+    assembly = "".join(
+        _import_and_emit(llc, filename, index * 100)
+        for index, filename in enumerate(("abs", "simple", "isel", "isel_globals"))
+    )
+    output = tmp_path / "output.s"
+    output.write_text(
+        assembly + '.section .note.GNU-stack,"",@progbits\n', encoding="utf-8"
+    )
+    harness = tmp_path / "main.c"
+    harness.write_text(
+        """
+        #include <assert.h>
+        #include <stdint.h>
+        extern int _my_abs(int);
+        extern int add_two(int, int);
+        extern int add_imm(int);
+        extern int sub_imm(int);
+        extern int add_am(int, int *);
+        extern int add_am_variant(int *, int);
+        extern int *_get_local_ptr(void);
+        extern int _get_local(int64_t);
+        extern int *_get_ptr(void);
+        int _g_var = 42;
+        int _g_local = 43;
+        short _g_array[12];
+        int main(void) {
+            int stored = 25;
+            for (int value = -100; value <= 100; ++value) {
+                assert(_my_abs(value) == (value < 0 ? -value : value));
+                assert(add_two(value, 7) == value + 7);
+                assert(add_imm(value) == value + 42);
+                assert(sub_imm(value) == value - 13);
+                assert(add_am(value, &stored) == value + stored);
+                assert(add_am_variant(&stored, value) == value + stored);
+            }
+            assert(_get_local_ptr() == &_g_local);
+            assert(_get_local(0) == 43);
+            assert(_get_ptr() == &_g_var);
+            return 0;
+        }
+    """,
+        encoding="utf-8",
+    )
+    executable = tmp_path / "run"
+    # llc's default small/static code model uses absolute 32-bit relocations.
+    subprocess.run(
+        [cc, "-no-pie", str(output), str(harness), "-o", str(executable)], check=True
+    )
+    subprocess.run([str(executable)], check=True)

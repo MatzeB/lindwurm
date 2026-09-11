@@ -62,6 +62,12 @@ class CCODE(Enum):
 
 
 CCODE_ASMNAME: dict[CCODE, str] = {
+    CCODE.OVERFLOW: "o",
+    CCODE.NOT_OVERFLOW: "no",
+    CCODE.SIGN: "s",
+    CCODE.NOT_SIGN: "ns",
+    CCODE.PARITY: "p",
+    CCODE.NOT_PARITY: "np",
     CCODE.EQUAL: "e",
     CCODE.NOT_EQUAL: "ne",
     CCODE.LESS: "l",
@@ -92,6 +98,7 @@ CCODE_INVERTED: dict[CCODE, CCODE] = {
 @dataclass(slots=True, frozen=True)
 class ImmediateOperand(MIOperandSpec):
     size: int
+    symbolic: bool = False
 
 
 @dataclass(slots=True, frozen=True)

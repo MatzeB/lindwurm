@@ -239,10 +239,20 @@ def _write_register_op(operation: MIOperation, spec: WriteRegister) -> str:
     return _att_register(register)
 
 
-def _immediate_op(operation: MIOperation, spec: ImmediateOperand) -> str:
+def _immediate_op(
+    ctx: _EmitContext, operation: MIOperation, spec: ImmediateOperand
+) -> str:
     operand_name = spec.name
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
+    if isinstance(value, ConstantAddress):
+        assert spec.symbolic and value.relocation is RelocationType.ABSOLUTE
+        symbol = value.symbol_or_stackaddress
+        assert isinstance(symbol, str)
+        result = "$" + _symbol_name(ctx, symbol)
+        if value.offset:
+            result += f"{value.offset:+d}"
+        return result
     assert isinstance(value, int)
     return f"${value}"
 
@@ -352,7 +362,6 @@ TSpec = TypeVar("TSpec", bound=MIOperandSpec)
 type OperandFunc[TSpec] = Callable[[MIOperation, TSpec], str]
 OPERAND_TO_STR = {
     CCodeOperand: _ccode_op,
-    ImmediateOperand: _immediate_op,
     ReadRegister: _read_register_op,
     WriteRegister: _write_register_op,
 }
@@ -401,6 +410,8 @@ def _emit_operation(
             operand_string = _branch_target_op(ctx, operation, operand_spec)
         elif isinstance(operand_spec, CallTargetOperand):
             operand_string = _call_target_op(ctx, operation, operand_spec)
+        elif isinstance(operand_spec, ImmediateOperand):
+            operand_string = _immediate_op(ctx, operation, operand_spec)
         else:
             operand_type = type(operand_spec)
             operand_to_str = cast(

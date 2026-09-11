@@ -6,3 +6,4 @@ instructions.json
 # Generated files
 /x86/registers.py
 /x86/instructions.py
+/asm2mir/table.json
