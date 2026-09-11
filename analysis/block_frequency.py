@@ -1,0 +1,326 @@
+"""Expected block visits per function entry under heuristic branch probabilities.
+
+The caller supplies a loop tree. Single-entry loops are summarized inside out,
+then expanded outside in; a top-level SCC containing irreducible control flow
+uses a local linear solve instead. Neither path assumes the tree's chosen
+header dominates its members. See README.md for the equations and limitations.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from math import fsum, inf, isfinite
+
+from graph.loops import Loop, LoopInfo
+
+DEFAULT_MAX_FREQUENCY = 1_000_000.0
+
+
+@dataclass(slots=True, frozen=True)
+class BranchProbabilityInfo[NodeT]:
+    """A reachable CFG snapshot; probabilities correspond to successor slots."""
+
+    successors: dict[NodeT, tuple[NodeT, ...]]
+    probabilities: dict[NodeT, tuple[float, ...]]
+
+
+@dataclass(slots=True, frozen=True)
+class BlockFrequencyInfo[NodeT]:
+    branches: BranchProbabilityInfo[NodeT]
+    frequencies: dict[NodeT, float]
+
+    def frequency(self, node: NodeT) -> float:
+        """Expected visits; unreachable nodes have zero, closed cycles infinity."""
+        return self.frequencies.get(node, 0.0)
+
+    def edge_frequency(self, node: NodeT, successor_index: int) -> float:
+        probability = self.branches.probabilities[node][successor_index]
+        return self.frequency(node) * probability if probability else 0.0
+
+    def bounded_weight(
+        self, node: NodeT, maximum: float = DEFAULT_MAX_FREQUENCY
+    ) -> float:
+        """A finite heuristic weight, including for nonterminating functions."""
+        if not isfinite(maximum) or maximum <= 0:
+            raise ValueError("maximum frequency must be finite and positive")
+        return min(self.frequency(node), maximum)
+
+
+def compute_branch_probabilities[NodeT](
+    loop_info: LoopInfo[NodeT],
+    successors: Callable[[NodeT], Iterable[NodeT]],
+    *,
+    loop_exit_weight: float = 0.1,
+) -> BranchProbabilityInfo[NodeT]:
+    """Normalize ordinary weight 1 and loop-exit weight 0.1 at each node.
+
+    An edge is an exit if its destination is outside the source's innermost
+    loop (including that loop's descendants). Leaving several loops incurs
+    one penalty. Parallel edges retain separate slots. All weights are positive,
+    so the loop tree and the probability graph have the same reachability.
+    """
+    if not isfinite(loop_exit_weight) or loop_exit_weight <= 0:
+        raise ValueError("loop exit weight must be finite and positive")
+    edges = {node: tuple(successors(node)) for node in loop_info.node2loop}
+    probabilities: dict[NodeT, tuple[float, ...]] = {}
+    for node, targets in edges.items():
+        source_loop = loop_info.node2loop[node]
+        weights = []
+        for target in targets:
+            target_loop = loop_info.node2loop[target]
+            while target_loop.depth > source_loop.depth:
+                assert target_loop.parent is not None
+                target_loop = target_loop.parent
+            exits = source_loop.depth > 0 and target_loop is not source_loop
+            weights.append(loop_exit_weight if exits else 1.0)
+        total = fsum(weights)
+        probabilities[node] = tuple(weight / total for weight in weights)
+    return BranchProbabilityInfo(edges, probabilities)
+
+
+@dataclass(slots=True)
+class _LoopSummary[NodeT]:
+    # Visits to direct nodes, or entries into child loops, per entry at header.
+    visits: dict[NodeT | Loop[NodeT], float]
+    # Eventual exit probabilities, indexed by the original destination node.
+    exits: dict[NodeT, float]
+
+
+def _loop_scopes[NodeT](
+    root: Loop[NodeT],
+) -> tuple[list[Loop[NodeT]], dict[Loop[NodeT], set[NodeT]]]:
+    loops = []
+    worklist = [root]
+    while worklist:
+        loop = worklist.pop()
+        loops.append(loop)
+        worklist.extend(member for member in loop.members if isinstance(member, Loop))
+    scopes: dict[Loop[NodeT], set[NodeT]] = {}
+    for loop in reversed(loops):
+        scope: set[NodeT] = set()
+        for member in loop.members:
+            if isinstance(member, Loop):
+                scope.update(scopes[member])
+            else:
+                scope.add(member)
+        scopes[loop] = scope
+    return loops, scopes
+
+
+def _owners[NodeT](
+    loop: Loop[NodeT], scopes: dict[Loop[NodeT], set[NodeT]]
+) -> dict[NodeT, NodeT | Loop[NodeT]]:
+    result: dict[NodeT, NodeT | Loop[NodeT]] = {}
+    for member in loop.members:
+        if isinstance(member, Loop):
+            result.update((node, member) for node in scopes[member])
+        else:
+            result[member] = member
+    return result
+
+
+def _topological_order[NodeT](
+    edges: dict[NodeT, dict[NodeT, float]],
+) -> list[NodeT]:
+    indegree = dict.fromkeys(edges, 0)
+    for targets in edges.values():
+        for target in targets:
+            indegree[target] += 1
+    ready = deque(node for node, degree in indegree.items() if degree == 0)
+    order = []
+    while ready:
+        node = ready.popleft()
+        order.append(node)
+        for target in edges[node]:
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                ready.append(target)
+    assert len(order) == len(edges), "expected an acyclic layer of the loop tree"
+    return order
+
+
+def _summarize[NodeT](
+    loop: Loop[NodeT],
+    scopes: dict[Loop[NodeT], set[NodeT]],
+    summaries: dict[Loop[NodeT], _LoopSummary[NodeT]],
+    branches: BranchProbabilityInfo[NodeT],
+) -> _LoopSummary[NodeT]:
+    header = loop.members[0]
+    assert not isinstance(header, Loop)
+    owners = _owners(loop, scopes)
+    edges: dict[NodeT | Loop[NodeT], dict[NodeT | Loop[NodeT], float]] = {
+        member: {} for member in loop.members
+    }
+    exits: dict[NodeT | Loop[NodeT], dict[NodeT, float]] = {}
+    for member in loop.members:
+        distribution = (
+            summaries[member].exits.items()
+            if isinstance(member, Loop)
+            else zip(
+                branches.successors[member], branches.probabilities[member], strict=True
+            )
+        )
+        exits[member] = {}
+        for target, probability in distribution:
+            if target == header:
+                continue  # Collect repeated iterations through the scale below.
+            if target in owners:
+                destination = owners[target]
+                edges[member][destination] = (
+                    edges[member].get(destination, 0.0) + probability
+                )
+            else:
+                exits[member][target] = exits[member].get(target, 0.0) + probability
+    visits: dict[NodeT | Loop[NodeT], float] = dict.fromkeys(loop.members, 0.0)
+    visits[header] = 1.0
+    exit_mass: dict[NodeT, float] = {}
+    for member in _topological_order(edges):
+        mass = visits[member]
+        for destination, probability in edges[member].items():
+            visits[destination] += mass * probability
+        for target, probability in exits[member].items():
+            exit_mass[target] = exit_mass.get(target, 0.0) + mass * probability
+    # Exit mass equals 1 - backedge mass. Sum exits directly to avoid cancellation
+    # for long-running loops. Closed top-level SCCs are handled separately.
+    escape = fsum(exit_mass.values())
+    if escape <= 0:
+        raise ArithmeticError("loop exit probability underflowed")
+    return _LoopSummary(
+        {member: mass / escape for member, mass in visits.items()},
+        {target: mass / escape for target, mass in exit_mass.items()},
+    )
+
+
+def _solve_irreducible[NodeT](
+    nodes: list[NodeT],
+    branches: BranchProbabilityInfo[NodeT],
+    incoming: dict[NodeT, float],
+) -> dict[NodeT, float]:
+    """Solve (I - P.T) f = incoming in one transient, top-level SCC.
+
+    Dense Gaussian elimination with partial pivoting is deliberately confined to
+    irreducible regions. The usual reducible path needs no matrix. A closed SCC
+    has a singular system and is recognized before calling this function.
+    """
+    indices = {node: index for index, node in enumerate(nodes)}
+    size = len(nodes)
+    matrix = [[0.0] * (size + 1) for _ in nodes]
+    for node, column in indices.items():
+        matrix[column][-1] = incoming[node]
+        for target, probability in zip(
+            branches.successors[node], branches.probabilities[node], strict=True
+        ):
+            if target == node:
+                continue
+            # Sum non-self probabilities instead of subtracting p(self) from 1.
+            matrix[column][column] += probability
+            if target in indices:
+                matrix[indices[target]][column] -= probability
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda row: abs(matrix[row][column]))
+        matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
+        divisor = matrix[column][column]
+        if divisor == 0:
+            raise ArithmeticError("singular frequency system for a loop with exits")
+        for row in range(column + 1, size):
+            factor = matrix[row][column] / divisor
+            if factor == 0:
+                continue
+            matrix[row][column] = 0.0
+            for index in range(column + 1, size + 1):
+                matrix[row][index] -= factor * matrix[column][index]
+    result = [0.0] * size
+    for row in reversed(range(size)):
+        remainder = fsum(
+            matrix[row][column] * result[column] for column in range(row + 1, size)
+        )
+        result[row] = max(0.0, (matrix[row][-1] - remainder) / matrix[row][row])
+    return dict(zip(nodes, result, strict=True))
+
+
+def compute_block_frequencies[NodeT](
+    loop_info: LoopInfo[NodeT], branches: BranchProbabilityInfo[NodeT]
+) -> BlockFrequencyInfo[NodeT]:
+    """Compute visits with entry frequency 1 using the unchanged CFG snapshot.
+
+    Closed reachable SCCs have infinite frequencies and do not send flow onward.
+    Use bounded_weight() when finite scores are needed. This analysis describes
+    the supplied branch model, not measured execution counts.
+    """
+    root = loop_info.root
+    entry = root.members[0]
+    assert not isinstance(entry, Loop)
+    assert branches.successors.keys() == loop_info.node2loop.keys()
+    loops, scopes = _loop_scopes(root)
+    predecessors: dict[NodeT, list[NodeT]] = {node: [] for node in branches.successors}
+    for node, targets in branches.successors.items():
+        for target in targets:
+            predecessors[target].append(node)
+
+    reducible: dict[Loop[NodeT], bool] = {}
+    summaries: dict[Loop[NodeT], _LoopSummary[NodeT]] = {}
+    closed: set[Loop[NodeT]] = set()
+    for loop in reversed(loops[1:]):
+        scope = scopes[loop]
+        reducible[loop] = all(
+            node == loop.members[0] or all(pred in scope for pred in predecessors[node])
+            for node in scope
+        ) and all(
+            reducible[member] for member in loop.members if isinstance(member, Loop)
+        )
+        if not any(
+            target not in scope
+            for node in scope
+            for target in branches.successors[node]
+        ):
+            closed.add(loop)
+        elif reducible[loop]:
+            summaries[loop] = _summarize(loop, scopes, summaries, branches)
+
+    owners = _owners(root, scopes)
+    edges: dict[NodeT | Loop[NodeT], dict[NodeT | Loop[NodeT], float]] = {
+        member: {} for member in root.members
+    }
+    for node, targets in branches.successors.items():
+        source = owners[node]
+        for target in targets:
+            destination = owners[target]
+            if destination != source:
+                edges[source][destination] = 1.0
+    incoming = dict.fromkeys(branches.successors, 0.0)
+    incoming[entry] = 1.0
+    frequencies: dict[NodeT, float] = {}
+    # Original node order makes the fallback's pivot ties deterministic.
+    component_nodes: dict[NodeT | Loop[NodeT], list[NodeT]] = {
+        member: [] for member in root.members
+    }
+    for node in branches.successors:
+        component_nodes[owners[node]].append(node)
+    for member in _topological_order(edges):
+        nodes = component_nodes[member]
+        if not isinstance(member, Loop):
+            frequencies[member] = incoming[member]
+        elif member in closed:
+            visits = inf if any(incoming[node] > 0 for node in nodes) else 0.0
+            frequencies.update((node, visits) for node in nodes)
+        elif not reducible[member]:
+            frequencies.update(_solve_irreducible(nodes, branches, incoming))
+        else:
+            worklist = [(member, fsum(incoming[node] for node in nodes))]
+            while worklist:
+                loop, count = worklist.pop()
+                for child, local_visits in summaries[loop].visits.items():
+                    visits = count * local_visits if count else 0.0
+                    if isinstance(child, Loop):
+                        worklist.append((child, visits))
+                    else:
+                        frequencies[child] = visits
+        for node in nodes:
+            for target, probability in zip(
+                branches.successors[node], branches.probabilities[node], strict=True
+            ):
+                if owners[target] != member:
+                    incoming[target] += frequencies[node] * probability
+    return BlockFrequencyInfo(branches, frequencies)
