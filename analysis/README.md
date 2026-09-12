@@ -15,6 +15,21 @@ static cost, estimated cost per function entry, and the signed difference.
 Lower cost is better under the model. These are heuristic units, not cycles.
 Normal code generation does not compute these statistics unless requested.
 
+Use `--emit-cost` for a snapshot of the instructions actually emitted, including
+the stack adjustments added after frame layout:
+
+```sh
+uv run python cg_test.py --emit-cost test/euclid.ll
+```
+
+It also reports to stderr and can be combined with `--regalloc-cost`. The
+prologue is charged once per function entry; each return or tail-call epilogue
+is weighted by its block's frequency. Only emitted blocks contribute. Labels,
+directives, and alignment padding have no cost, and direct unconditional jumps
+retain the model's zero cost. `--stop-after` ends before emission, so it produces
+no emission-cost report. Callers of `x86_emit_function()` can supply a
+`cost_model` to receive the numeric `FunctionCost` snapshot.
+
 ## Instruction cost
 
 `estimate_function_cost()` accepts a callback from an `Operation` to a finite,
@@ -99,9 +114,10 @@ Unreachable blocks contribute to the static total but have zero weighted cost.
 The estimator rejects a snapshot whose reachable CFG has changed. Instruction
 and operand edits that preserve successor slots do not invalidate it.
 
-This is a MIR estimate, taken before frame layout and emission. It excludes
-stack-frame adjustments and final fallthrough-branch elimination/expansion.
-It also excludes instruction scheduling, cache behavior, instruction sizes,
+The regalloc comparison uses MIR before frame layout and emission. It excludes
+stack-frame adjustments and final fallthrough-branch elimination/expansion;
+the emission snapshot includes these changes. Both exclude instruction
+scheduling effects, cache behavior, instruction sizes,
 and instruction-specific latency. It is useful for comparing allocations with
 the same model and branch assumptions, rather than predicting run time.
 

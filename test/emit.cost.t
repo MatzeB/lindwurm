@@ -1,0 +1,44 @@
+Emission costs include instructions introduced while writing assembly. A
+frameless leaf is unchanged; an ordinary call needs a prologue and epilogue.
+Two return paths add two static epilogues, but only one executes per entry.
+Tail jumps restore the frame too. Unconditional jumps still cost zero.
+
+  $ PATH=${TESTDIR}/..:$PATH
+  $ cg_test.py --regalloc-cost --emit-cost -o costs.s ${TESTDIR}/emit_cost.ll > stdout
+  Register allocation cost for leaf (heuristic units):
+    static: 2.000 -> 2.000 (+0.000)
+    weighted per entry: 2.000 -> 2.000 (+0.000)
+  Emitted function cost for leaf (heuristic units):
+    static: 2.000
+    weighted per entry: 2.000
+  Register allocation cost for framed (heuristic units):
+    static: 5.000 -> 5.000 (+0.000)
+    weighted per entry: 5.000 -> 5.000 (+0.000)
+  Emitted function cost for framed (heuristic units):
+    static: 7.000
+    weighted per entry: 7.000
+  Register allocation cost for split_return (heuristic units):
+    static: 9.000 -> 10.000 (+1.000)
+    weighted per entry: 8.000 -> 8.500 (+0.500)
+  Emitted function cost for split_return (heuristic units):
+    static: 13.000
+    weighted per entry: 10.500
+  Register allocation cost for framed_tail (heuristic units):
+    static: 3.000 -> 3.000 (+0.000)
+    weighted per entry: 3.000 -> 3.000 (+0.000)
+  Emitted function cost for framed_tail (heuristic units):
+    static: 5.000
+    weighted per entry: 5.000
+
+Reporting goes to stderr and leaves assembly identical. Stopping before
+emission produces no emission-cost report.
+
+  $ test ! -s stdout
+  $ cg_test.py -o plain.s ${TESTDIR}/emit_cost.ll
+  $ cmp plain.s costs.s
+  $ cg_test.py --emit-cost -o only.s ${TESTDIR}/emit_cost.ll > stdout 2> report
+  $ test ! -s stdout
+  $ cmp plain.s only.s
+  $ grep -c '^Emitted function cost' report
+  4
+  $ cg_test.py --emit-cost --stop-after=frame -o stopped.mir ${TESTDIR}/emit_cost.ll

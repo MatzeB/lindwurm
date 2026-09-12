@@ -54,6 +54,7 @@ class CGContext:
     debug_out: TextIO | None
     symbol_names: dict[str, str]
     regalloc_cost_out: TextIO | None = None
+    emit_cost_out: TextIO | None = None
     # Optional numeric snapshots for tools that compare costs without parsing
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
@@ -142,14 +143,27 @@ def cg_function(
     if after_pass(ctx, "frame", function):
         return
 
-    x86_emit_function(
+    emitted_cost = x86_emit_function(
         ctx.asm_out,
         llvm_function.name,
         function,
         function_number=function_number,
         linkage=llvm_function.linkage,
         symbol_names=ctx.symbol_names,
+        cost_model=cost_model if ctx.emit_cost_out is not None else None,
     )
+    if ctx.emit_cost_out is not None:
+        assert emitted_cost is not None
+        out = ctx.emit_cost_out
+        out.write(
+            f"Emitted function cost for {llvm_function.name} (heuristic units):\n"
+        )
+        out.write(f"  static: {emitted_cost.static:.3f}\n")
+        out.write(f"  weighted per entry: {emitted_cost.weighted:.3f}\n")
+        if emitted_cost.capped_blocks:
+            out.write(
+                f"  frequency cap applied to {emitted_cost.capped_blocks} blocks\n"
+            )
 
 
 def _main() -> None:
@@ -167,6 +181,11 @@ def _main() -> None:
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
+    )
+    parser.add_argument(
+        "--emit-cost",
+        action="store_true",
+        help="report emitted instruction costs, including stack adjustments, to stderr",
     )
     args = parser.parse_args()
 
@@ -200,6 +219,7 @@ def _main() -> None:
             debug_out,
             symbol_names,
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
+            emit_cost_out=sys.stderr if args.emit_cost else None,
             stop_after=args.stop_after,
         )
         function_number = 0

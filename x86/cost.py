@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 
-from ir.ir import Operation
-from mir.mioperation import is_mi_operation
+from ir.ir import Operation, OperationName
+from mir.mioperation import MI_OPERATION
 
 from .instructions import I_JMP_1, I_JMP_2, I_JMP_4, I_TAILJMPd64
 from .traits import MAY_LOAD, MAY_STORE
@@ -21,9 +21,9 @@ class X86CostModel:
     (state/frame bookkeeping) cost zero. Traits describe possible effects;
     they do not estimate cache misses, latency, or callee execution time.
 
-    This measures MIR before frame layout and final branch emission. It does
-    not distinguish jumps from fallthroughs, so direct jumps are free for now.
-    Stack-frame adjustments are not included.
+    MIR snapshots omit stack-frame adjustments added by the emitter. Emission
+    can use opcode_cost() to count those instructions with the same weights.
+    Direct jumps remain free in both views for comparability.
     """
 
     instruction: float = 1.0
@@ -38,12 +38,16 @@ class X86CostModel:
             raise ValueError("cost model weights must be finite and nonnegative")
 
     def __call__(self, operation: Operation) -> float:
-        if not is_mi_operation(operation) or any(
-            operation.name is jump for jump in (I_JMP_1, I_JMP_2, I_JMP_4, I_TAILJMPd64)
+        return self.opcode_cost(operation.name)
+
+    def opcode_cost(self, name: OperationName) -> float:
+        """Also price emitted instructions that have no corresponding MIR op."""
+        if not name.has_trait(MI_OPERATION) or any(
+            name is jump for jump in (I_JMP_1, I_JMP_2, I_JMP_4, I_TAILJMPd64)
         ):
             return 0.0
         return (
             self.instruction
-            + self.load * operation.has_trait(MAY_LOAD)
-            + self.store * operation.has_trait(MAY_STORE)
+            + self.load * name.has_trait(MAY_LOAD)
+            + self.store * name.has_trait(MAY_STORE)
         )

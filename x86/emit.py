@@ -3,10 +3,24 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from math import fsum
 from typing import TextIO, TypeVar, cast
 
+from analysis.block_frequency import (
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from analysis.function_cost import BlockCost, FunctionCost
 from graph.dfs import postorder
-from ir.ir import Block, BlockOperand, Operation, Value, successor_blocks
+from graph.loops import compute_loopinfo
+from ir.ir import (
+    Block,
+    BlockOperand,
+    Operation,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from llvm_ir.constants import ConstantDataSequential, ConstantInt
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
@@ -27,6 +41,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject
 from target.registers import Register, get_recursive_sub_register
 
+from .cost import X86CostModel
 from .encoding import (
     CCODE,
     CCODE_ASMNAME,
@@ -39,7 +54,14 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
-from .instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
+from .instructions import (
+    I_JCC_1,
+    I_JMP_1,
+    I_RET64,
+    I_ADD64ri32,
+    I_SUB64ri32,
+    I_TAILJMPd64,
+)
 
 
 def _private_symbol(name: str) -> str:
@@ -66,6 +88,7 @@ class _EmitContext:
     out: TextIO
     symbol_names: Mapping[str, str]
     block_labels: Mapping[Block, str]
+    cost_model: X86CostModel | None = None
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -382,19 +405,25 @@ def _emit_operation(
     operation: Operation,
     frame_size: int,
     next_block: Block | None,
-) -> None:
+) -> float:
+    """Emit an operation and return the static cost of its actual expansion."""
     out = ctx.out
     if not is_mi_operation(operation):
-        return
+        return 0.0
+
+    cost = 0.0
+    cost_model = ctx.cost_model
 
     if (
         operation.name is I_RET64 or operation.name is I_TAILJMPd64
     ) and frame_size != 0:
         out.write(f"\taddq\t${frame_size}, %rsp\n")
+        if cost_model is not None:
+            cost += cost_model.opcode_cost(I_ADD64ri32)
 
     # An unconditional jump to the block we are about to emit is a no-op.
     if operation.name is I_JMP_1 and _block_targets(operation)[0] is next_block:
-        return
+        return cost
 
     out.write("\t")
     operation_name = operation.name
@@ -425,22 +454,29 @@ def _emit_operation(
 
     out.write(asmstring)
     out.write("\n")
+    if cost_model is not None:
+        cost += cost_model(operation)
 
     # JCC_1 only encodes the taken target; the other one has to fall through.
     if operation.name is I_JCC_1:
         false_target = _block_targets(operation)[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
+            if cost_model is not None:
+                cost += cost_model.opcode_cost(I_JMP_1)
+    return cost
 
 
 def _emit_block(
     ctx: _EmitContext, block: Block, frame_size: int, next_block: Block | None
-) -> None:
+) -> float:
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")
-    for operation in block.operations:
+    return fsum(
         _emit_operation(ctx, operation, frame_size, next_block)
+        for operation in block.operations
+    )
 
 
 def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
@@ -497,7 +533,16 @@ def x86_emit_function(
     function_number: int = 0,
     linkage: Linkage = Linkage.EXTERNAL,
     symbol_names: Mapping[str, str] | None = None,
-) -> None:
+    cost_model: X86CostModel | None = None,
+) -> FunctionCost | None:
+    """Emit assembly, optionally returning its frequency-weighted cost.
+
+    Count only emitted blocks/instructions, including stack adjustments and
+    branch expansions. The prologue runs once at entry; each epilogue carries
+    its return or tail-call block's frequency. Labels, directives, and implicit
+    alignment padding have no instruction cost. No analysis runs unless a
+    cost model is supplied.
+    """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
 
@@ -507,8 +552,11 @@ def x86_emit_function(
     _begin_function(out, emitted_name, linkage)
 
     frame_size = function.frame_size
+    prologue_cost = 0.0
     if frame_size != 0:
         out.write(f"\tsubq\t${frame_size}, %rsp\n")
+        if cost_model is not None:
+            prologue_cost = cost_model.opcode_cost(I_SUB64ri32)
 
     layout = _layout_blocks(function)
     referenced_blocks = _referenced_blocks(layout)
@@ -517,11 +565,29 @@ def x86_emit_function(
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels)
+    ctx = _EmitContext(out, symbol_names, block_labels, cost_model)
+    static_costs: dict[Block, float] = {}
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        _emit_block(ctx, block, frame_size, next_block)
+        static_costs[block] = _emit_block(ctx, block, frame_size, next_block)
 
     end_label = f".Lfunc_end{function_number}"
     out.write(f"{end_label}:\n")
     out.write(f".size\t{emitted_name}, {end_label}-{emitted_name}\n")
+
+    if cost_model is None:
+        return None
+    static_costs[function.entry()] += prologue_cost
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    frequencies = compute_block_frequencies(loops, probabilities)
+    return FunctionCost(
+        {
+            block: BlockCost(
+                static=cost,
+                frequency=frequencies.frequency(block),
+                weight=frequencies.bounded_weight(block),
+            )
+            for block, cost in static_costs.items()
+        }
+    )
