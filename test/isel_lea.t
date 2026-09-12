@@ -20,8 +20,8 @@ examples retain SUB for sub_flags_shared so CSE can reuse its flags.
       v.11:GR64@sub_32bit, v.12:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
 
 64-bit arithmetic also uses LEA. Displacements are signed 32-bit values;
-a larger i64 add constant needs a register, and subtracting INT32_MIN stays
-SUB when negating the immediate would exceed the displacement range.
+a larger i64 add constant needs a register. Subtracting INT32_MIN stays SUB
+for i64; for i32, wrapping allows the equivalent negative displacement.
 Memory operands remain folded into ADD/SUB. An ADD with an input comparison,
 a SUB with a different comparison, and a comparison in another block must
 not prevent LEA selection. Matching local comparisons retain SUB.
@@ -46,7 +46,7 @@ not prevent LEA selection. Matching local comparisons retain SUB.
       v.9:GR64 = LEA64r (#0,#1) | v.0:GR64, v.10:GR64
       v.10:GR64@sub_32bit = MOV32ri 2147483648
   mi_function sub32_min {
-      v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 2147483648 | v.0:GR64@sub_32bit
+      v.9:GR64@sub_32bit = LEA64_32r -2147483648(#0) | v.0:GR64
   mi_function sub64_min {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 -2147483648 | v.0:GR64
   mi_function add32_load {

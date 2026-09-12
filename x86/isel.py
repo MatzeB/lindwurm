@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from sys import stderr
 from typing import cast
 
@@ -91,6 +90,7 @@ from mir.mioperation import (
 from mir.mistate import type_state
 from target.registers import RegisterClass
 
+from ._isel_address import AddressMatch, match_address
 from .cconv import decide_calling_conv
 from .encoding import (
     CCODE,
@@ -176,14 +176,6 @@ from .registers import (
     R_RCX,
     X86SubReg,
 )
-
-
-@dataclass(slots=True)
-class AddressMatch:
-    address: ConstantAddress | None
-    llvm_base: LLVMValue | None
-    llvm_index: LLVMValue | None
-    scale: int  # po2 scale
 
 
 def _adjust_regop_constraint(type: OperandConstraintType) -> None:
@@ -540,163 +532,6 @@ def _has_multiple_uses(llvm_value: LLVMValue) -> bool:
     return len(llvm_value.uses) > 1
 
 
-def _match_index_scale(llvm_value: LLVMValue) -> tuple[LLVMValue, int]:
-    # TODO: abort on multiple uses? unless they are all part of an address mode?
-
-    if isinstance(llvm_value, LLVMShl):
-        lhs, rhs = llvm_value.operands
-        imm = _match_immediate(rhs, 32)
-        if imm is not None and 1 <= imm <= 3:
-            return lhs, imm
-    return llvm_value, 0
-
-
-def fits_32bit(value: int) -> bool:
-    assert value >= 0  # TODO: negative values
-    return (value & 0xFFFFFFFF) == value
-
-
-def _match_address(llvm_value: LLVMValue) -> AddressMatch:
-    # TODO: turn GEP into add, shl? Ignore ptr2int; int2ptr.
-    # TODO: accept conversion when we can guarantee apropriate sign/zero
-    #       extensions.
-
-    # Assumptions:
-    #   * `sub x, C` was normalized to `add x, -C`
-    #   * `add C, x` was normalized to `add x, C`
-
-    relocation: RelocationType = RelocationType.ABSOLUTE
-    symbol: str | None = None
-    offset: int = 0
-    base: LLVMValue | None = llvm_value
-    index: LLVMValue | None = None
-    scale: int = 0
-
-    while True:
-        if isinstance(base, (LLVMIntToPtr, LLVMPtrToInt)):
-            base = base.operands[LLVMCastInst.OP_value]
-            continue
-
-        if index is None and base is not None:
-            scaled, new_scale = _match_index_scale(base)
-            if new_scale > 0:
-                base = None
-                index = scaled
-                scale = new_scale
-                continue
-
-        if index is not None and scale == 0:
-            scaled, new_scale = _match_index_scale(index)
-            if new_scale > 0:
-                index = scaled
-                scale = new_scale
-                continue
-
-        if isinstance(base, LLVMGlobalValue):
-            if not base.dso_local:
-                # Where the symbol ends up is only known once everything is
-                # linked, so there is no displacement to fold in here. Left as
-                # the base value, which selects the GOT load.
-                break
-            if index is not None:
-                # A rip-relative displacement takes up the whole address: rip
-                # is the base register, and an index register cannot be
-                # encoded next to it. Leave the symbol to be materialized into
-                # a register of its own, which the index can then apply to.
-                break
-            relocation = RelocationType.RIPREL
-            symbol = base.name
-            base = None
-            break
-
-        if isinstance(base, LLVMConstantInt):
-            new_offset = offset + base.value
-            if not fits_32bit(new_offset):
-                break
-            offset = new_offset
-            base = None
-            break
-
-        if isinstance(base, LLVMGetElementPtr):
-            gep_operands = base.operands
-            new_base = gep_operands[0]
-            if len(gep_operands) != 2:
-                raise Exception("Complex GEPs not supported yet")
-            index0 = gep_operands[1]
-            source_element_type = base.source_element_type
-            type_size_bytes = source_element_type.size_bytes()
-            assert type_size_bytes is not None
-            if isinstance(index0, LLVMConstantInt):
-                to_add = index0.value * type_size_bytes
-                new_offset = offset + to_add
-                if not fits_32bit(new_offset):
-                    break
-                base = new_base
-                offset = new_offset
-                continue
-
-            index0_type = index0.type
-            if not isinstance(index0_type, LLVMIntegerType) or index0_type.bits != 64:
-                raise Exception("non-integer or not sign-extended GEP index")
-
-            if type_size_bytes > 1:
-                is_po2 = (type_size_bytes & (type_size_bytes - 1)) == 0
-                assert is_po2
-                new_scale = type_size_bytes.bit_length() - 1
-            else:
-                new_scale = 0
-
-            # TODO: for scale==0 should try new_base or index0 as base...
-            base = new_base
-            index = index0
-            scale = new_scale
-            continue
-
-        if isinstance(base, LLVMAdd):
-            # TODO: abort on multiple users? unless they are all part of an
-            # address mode?
-
-            lhs, rhs = base.operands
-            if isinstance(rhs, LLVMConstantInt):
-                new_offset = offset + rhs.value
-                if not fits_32bit(new_offset):
-                    break
-                base = lhs
-                offset = new_offset
-                continue
-
-            if index is None:
-                # TODO: for scale==0 decide whether if lhs or rhs becomes
-                # base...
-                base = lhs
-                index = rhs
-                continue
-
-        if isinstance(index, LLVMAdd):
-            lhs, rhs = index.operands
-            if isinstance(rhs, LLVMConstantInt):
-                new_offset = offset + rhs.value * (1 << scale)
-                if not fits_32bit(new_offset):
-                    break
-                index = lhs
-                offset = new_offset
-                continue
-
-        break
-
-    address: ConstantAddress | None = None
-    if offset != 0 or symbol is not None:
-        address = ConstantAddress(
-            offset=offset, symbol_or_stackaddress=symbol, relocation=relocation
-        )
-    return AddressMatch(
-        address=address,
-        llvm_base=base,
-        llvm_index=index,
-        scale=scale,
-    )
-
-
 def _match_load_address_operand(
     llvm_value: LLVMValue,
 ) -> tuple[LLVMInstruction, AddressMatch] | None:
@@ -705,7 +540,7 @@ def _match_load_address_operand(
     if not isinstance(llvm_value, LLVMLoad):
         return None
     load_ptr = llvm_value.operands[LLVMLoad.OP_ptr]
-    address = _match_address(load_ptr)
+    address = match_address(load_ptr)
     return llvm_value, address
 
 
@@ -960,60 +795,13 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
 
-def _sub_has_comparison(llvm_sub: LLVMBinOp) -> bool:
-    """Keep SUB when CSE can share its flags with a local comparison.
-
-    Condition selection also emits SUB, so matching ordered operands suffice
-    for every comparison predicate. Constants need a value comparison because
-    the LLVM input need not intern them. Looking at LLVM uses makes this
-    independent of the order in which the selection worklist visits nodes.
-
-    This deliberately only recognizes comparisons of the subtraction's inputs.
-    Comparisons of its result need separate predicate/overflow reasoning, and
-    an ADD's flags cannot implement a comparison of its two inputs. Flags also
-    cannot be shared across blocks with our current scheduler.
-    """
-    lhs, rhs = llvm_sub.operands
-    immediate = _match_arithmetic_immediate(rhs)
-    for use in lhs.uses:
-        comparison = use.user
-        if (
-            not isinstance(comparison, LLVMICmp)
-            or comparison.parent is not llvm_sub.parent
-            or not comparison.uses
-        ):
-            continue
-        compare_lhs, compare_rhs = comparison.operands
-        if compare_lhs is lhs and (
-            compare_rhs is rhs
-            or (
-                immediate is not None
-                and _match_arithmetic_immediate(compare_rhs) == immediate
-            )
-        ):
-            return True
-    return False
-
-
-def _isel_arithmetic_lea(
-    ctx: ISelContext,
-    llvm_binop: LLVMBinOp,
-    index: LLVMValue | None,
-    displacement: int,
-) -> Value:
-    """Select an untied sum without flags, using a signed 32-bit displacement.
-
-    LEA64_32r reads full registers, but its low 32 result bits only depend on
-    the low 32 input bits, so unspecified upper halves do not affect i32 sums.
-    """
-    op = I_LEA64r if _gpr_bits(llvm_binop.type) == 64 else I_LEA64_32r
+def _isel_arithmetic_lea(ctx: ISelContext, llvm_binop: LLVMBinOp) -> Value | None:
+    bits = _gpr_bits(llvm_binop.type)
+    address = match_address(llvm_binop, bits=bits, fold_root=True)
+    if address.llvm_base is llvm_binop or address.llvm_index is llvm_binop:
+        return None
+    op = I_LEA64r if bits == 64 else I_LEA64_32r
     operation = new_mi_operation(op, isel_parent(ctx, llvm_binop))
-    address = AddressMatch(
-        address=ConstantAddress(offset=displacement) if displacement else None,
-        llvm_base=llvm_binop.operands[0],
-        llvm_index=index,
-        scale=0,
-    )
     _isel_address_op(ctx, operation, op.OP_src, address)
     return add_reg_res(operation, op.RES_dst)
 
@@ -1037,18 +825,18 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
             else (I_ADD32ri, I_ADD32rm, I_ADD32rr)
         )
 
-    if (imm := _match_arithmetic_immediate(rhs)) is not None:
-        displacement = imm - (1 << 32) if imm >= 1 << 31 else imm
-        if subtract:
-            displacement = -displacement
-        if -(1 << 31) <= displacement < 1 << 31 and (
-            not subtract or not _sub_has_comparison(llvm_binop)
-        ):
-            return _isel_arithmetic_lea(ctx, llvm_binop, None, displacement)
+    imm = _match_arithmetic_immediate(rhs)
+    match = _match_load_address_operand(rhs) if imm is None else None
+    if match is None:
+        lea = _isel_arithmetic_lea(ctx, llvm_binop)
+        if lea is not None:
+            return lea
+
+    if imm is not None:
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-    elif (match := _match_load_address_operand(rhs)) is not None:
+    elif match is not None:
         llvm_load, address = match
         op = memory
         operation = new_mi_operation(op, block)
@@ -1060,8 +848,6 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
         result_state = add_state_res(operation, op.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
     else:
-        if not subtract:
-            return _isel_arithmetic_lea(ctx, llvm_binop, rhs, 0)
         op = register
         operation = new_mi_operation(op, block)
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
@@ -1246,7 +1032,9 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
 
 
 def _isel_address(ctx: ISelContext, block: Block, llvm_value: LLVMValue) -> Value:
-    address = _match_address(llvm_value)
+    address = match_address(llvm_value, fold_root=True)
+    if address.llvm_base is llvm_value or address.llvm_index is llvm_value:
+        raise Exception("Address expression cannot be represented by a supported LEA")
 
     operation = new_mi_operation(I_LEA64r, block)
     _isel_address_op(ctx, operation, I_LEA64r.OP_src, address)
@@ -1291,9 +1079,22 @@ def _isel_global_value(ctx: ISelContext, llvm_global_value: LLVMGlobalValue) -> 
     return _isel_address(ctx, block, llvm_global_value)
 
 
-def _isel_inttoptr(_ctx: ISelContext, llvm_inttoptr: LLVMIntToPtr) -> Forward:
+def _isel_inttoptr(ctx: ISelContext, llvm_inttoptr: LLVMIntToPtr) -> Value | Forward:
     llvm_op = llvm_inttoptr.operands[LLVMTrunc.OP_value]
-    return Forward(llvm_op)
+    bits = _gpr_bits(llvm_op.type)
+    if bits == 64:
+        return Forward(llvm_op)
+    # Narrow integer-to-pointer conversions zero-extend. Merely forwarding a
+    # truncated value can expose stale high register bits to an address operand.
+    if bits == 32:
+        register, memory = I_MOV32rr, I_MOV32rm
+    elif bits == 16:
+        register, memory = I_MOVZX32rr16, I_MOVZX32rm16
+    elif bits == 8:
+        register, memory = I_MOVZX32rr8, I_MOVZX32rm8
+    else:
+        raise Exception("Integer-to-pointer conversion width not supported")
+    return _isel_ext_impl(ctx, llvm_inttoptr, register, memory)
 
 
 def _isel_ptrtoint(_ctx: ISelContext, llvm_ptrtoint: LLVMPtrToInt) -> Forward:
@@ -1341,7 +1142,7 @@ def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
 def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[LLVMLoad.OP_ptr]
     llvm_type = llvm_load.type
-    address = _match_address(llvm_ptr)
+    address = match_address(llvm_ptr)
 
     if isinstance(llvm_type, LLVMPointerType):
         bits = 64
@@ -1384,7 +1185,7 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
     llvm_type = llvm_store_value.type
-    address = _match_address(llvm_ptr)
+    address = match_address(llvm_ptr)
 
     bits = _gpr_bits(llvm_type)
     if (mi := _match_arithmetic_immediate(llvm_store_value)) is not None:

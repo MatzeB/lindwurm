@@ -19,9 +19,10 @@ Plan, in three parts that only pay off together:
    and `sub r, imm` (as an encodable negative displacement). LLVM operand use
    checks preserve SUB when a local comparison can share its flags through
    CSE; folded memory operands keep their arithmetic instructions.
-   Still open: scaled-index arithmetic and recognizing comparisons of an
-   arithmetic result. The scheduler also needs to avoid hoisting these
-   flag-free computations across calls and lengthening their live ranges;
+   Scaled indexes and local add chains share the memory-address matcher.
+   Still open: recognizing comparisons of an arithmetic result. The scheduler
+   also needs to avoid hoisting these flag-free computations across calls and
+   lengthening their live ranges;
    the former post-scheduling LEA pass hid this issue.
 
 2. **Allocation hints the result towards the input register.** DONE:
