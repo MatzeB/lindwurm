@@ -33,10 +33,19 @@ from x86.cost import X86CostModel
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
-from x86.lea import x86_form_leas
 from x86.mutate import make_jump
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
+
+PASS_NAMES = {
+    "isel": "instruction selection",
+    "cse": "CSE",
+    "combine": "combine",
+    "schedule": "scheduling",
+    "critical-edges": "critical edge splitting",
+    "regalloc": "register allocation",
+    "frame": "frame layout",
+}
 
 
 @dataclass(slots=True)
@@ -48,9 +57,13 @@ class CGContext:
     # Optional numeric snapshots for tools that compare costs without parsing
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
+    # Print verified MIR to asm_out and end the pipeline at this pass.
+    stop_after: str | None = None
 
 
-def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
+def after_pass(ctx: CGContext, pass_id: str, function: MIFunction) -> bool:
+    """Verify a pass result and return whether the requested endpoint was reached."""
+    pass_name = PASS_NAMES[pass_id]
     debug_out = ctx.debug_out
     if debug_out is not None:
         debug_out.write(f"# After {pass_name}:\n")
@@ -64,33 +77,39 @@ def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
     if print_verify_errors(verify_ctx, "Function check failed:"):
         sys.exit(1)
 
+    if ctx.stop_after == pass_id:
+        print_function(print_context(ctx.asm_out), function)
+        return True
+    return False
+
 
 def cg_function(
     ctx: CGContext, llvm_function: IRFunction, function_number: int
 ) -> None:
     function = x86_select_instructions(llvm_function)
 
-    after_pass(ctx, "instruction selection", function)
+    if after_pass(ctx, "isel", function):
+        return
 
     cse_region(function)
 
-    after_pass(ctx, "CSE", function)
+    if after_pass(ctx, "cse", function):
+        return
 
     x86_combine(function)
 
-    after_pass(ctx, "combine", function)
+    if after_pass(ctx, "combine", function):
+        return
 
     schedule_function(function, UNSPILLABLE_REGISTERS)
 
-    after_pass(ctx, "scheduling", function)
-
-    x86_form_leas(function)
-
-    after_pass(ctx, "LEA formation", function)
+    if after_pass(ctx, "schedule", function):
+        return
 
     split_critical_edges(function, make_jump)
 
-    after_pass(ctx, "critical edge splitting", function)
+    if after_pass(ctx, "critical-edges", function):
+        return
 
     before_cost = None
     frequencies = None
@@ -103,7 +122,7 @@ def cg_function(
 
     x86_allocate_registers(function)
 
-    after_pass(ctx, "register allocation", function)
+    stop = after_pass(ctx, "regalloc", function)
 
     if ctx.regalloc_cost_out is not None or ctx.regalloc_costs is not None:
         assert frequencies is not None and before_cost is not None
@@ -115,7 +134,13 @@ def cg_function(
                 llvm_function.name, before_cost, after_cost, ctx.regalloc_cost_out
             )
 
+    if stop:
+        return
+
     x86_layout_frame(function)
+
+    if after_pass(ctx, "frame", function):
+        return
 
     x86_emit_function(
         ctx.asm_out,
@@ -133,6 +158,11 @@ def _main() -> None:
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
+    parser.add_argument(
+        "--stop-after",
+        choices=PASS_NAMES,
+        help="end after this pass and write verified MIR instead of assembly",
+    )
     parser.add_argument(
         "--regalloc-cost",
         action="store_true",
@@ -170,6 +200,7 @@ def _main() -> None:
             debug_out,
             symbol_names,
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
+            stop_after=args.stop_after,
         )
         function_number = 0
         for llvm_function in llvm_module.functions:
@@ -177,7 +208,8 @@ def _main() -> None:
                 continue
             cg_function(cg_context, llvm_function, function_number)
             function_number += 1
-        x86_emit_globals(asm_out, llvm_module.globals, symbol_names)
+        if args.stop_after is None:
+            x86_emit_globals(asm_out, llvm_module.globals, symbol_names)
 
 
 if __name__ == "__main__":

@@ -15,15 +15,14 @@ wrong register, as an argument does -- the allocator has to copy.
 Plan, in three parts that only pay off together:
 
 1. **Prefer the three-address LEA form** wherever the pattern allows it.
-   DONE for 32-bit `add r, r`, `add r, imm` and `sub r, imm` (as a negative
-   displacement): `x86/lea.py` rewrites ADD32rr/ADD32ri/SUB32ri whose EFLAGS
-   result is dead into LEA64_32r. It runs after scheduling rather than in
-   isel for two reasons: CSE may merge a `sub x, C` with an `icmp x, C`, whose
-   live flags have to stay a SUB, and the scheduler keeps a flag-defining add
-   close to its (dead) flags anchor, which a LEA formed earlier would lose --
-   it got hoisted across calls and cost callee-saved registers. Still open:
-   the `add r, r<<k` shape (index with scale) and LEA formation for 64-bit
-   adds, which instruction selection now supports.
+   DONE in instruction selection for 32- and 64-bit `add r, r`, `add r, imm`
+   and `sub r, imm` (as an encodable negative displacement). LLVM operand use
+   checks preserve SUB when a local comparison can share its flags through
+   CSE; folded memory operands keep their arithmetic instructions.
+   Still open: scaled-index arithmetic and recognizing comparisons of an
+   arithmetic result. The scheduler also needs to avoid hoisting these
+   flag-free computations across calls and lengthening their live ranges;
+   the former post-scheduling LEA pass hid this issue.
 
 2. **Allocation hints the result towards the input register.** DONE:
    `_assign_results()` prefers a register an operand of the operation just

@@ -24,6 +24,7 @@
   Files isel_call_parse1.ll and isel_call_parse2.ll are identical
   Files isel_gep_parse1.ll and isel_gep_parse2.ll are identical
   Files isel_globals_parse1.ll and isel_globals_parse2.ll are identical
+  Files isel_lea_parse1.ll and isel_lea_parse2.ll are identical
   Files isel_load_parse1.ll and isel_load_parse2.ll are identical
   Files isel_sext_parse1.ll and isel_sext_parse2.ll are identical
   Files isel_shift_parse1.ll and isel_shift_parse2.ll are identical

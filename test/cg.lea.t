@@ -1,9 +1,9 @@
-After scheduling, two-address adds whose flags are dead become the
-three-address LEA (x86/lea.py), so the result can land in any register without
+Instruction selection forms three-address LEAs directly for arithmetic
+without a matching comparison, so the result can land in any register without
 a forced copy: add_rr needs no mov, and a subtracted immediate
 turns into a negative displacement. sub_flags_shared shows the exception: CSE
-merged the subtraction with the compare, so its flags are live and it stays a
-SUB.
+merges the subtraction with the compare, so ISel preserves the SUB after
+checking the LLVM operand uses.
 
 add_keeps_input computes ((a + b) >> 1) - a using a logical shift: the original
 a stays live across the add, and the shift prevents arithmetic cancellation.

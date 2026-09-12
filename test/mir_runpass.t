@@ -35,5 +35,5 @@ and allocation then honours the tie between ADD32ri's operand and its result:
 An unknown pass is refused rather than ignored:
 
   $ mir_test.py --run-pass=nonesuch ${TESTDIR}/schedule.mir
-  Unknown pass 'nonesuch'; known passes: cse, combine, schedule, lea, critical-edges, regalloc, frame
+  Unknown pass 'nonesuch'; known passes: cse, combine, schedule, critical-edges, regalloc, frame
   [1]

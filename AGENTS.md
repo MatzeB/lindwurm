@@ -35,7 +35,7 @@ the task complete.
 ## Compilation pipeline
 
 `parse` → `x86_select_instructions` → `cse_region` → `x86_combine` →
-`schedule_function` → `x86_form_leas` → `split_critical_edges` →
+`schedule_function` → `split_critical_edges` →
 `x86_allocate_registers` →
 `x86_layout_frame` → `x86_emit_function`
 
@@ -62,7 +62,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Full pipeline to ELF-style assembly (`-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag) |
+| `cg_test.py` | Full pipeline to ELF-style assembly (`--stop-after=PASS` outputs MIR at that pass, `-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag) |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 

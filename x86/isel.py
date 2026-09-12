@@ -114,6 +114,7 @@ from .instructions import (
     I_CALL64pcrel32,
     I_CMOV32rr,
     I_IDIV32r,
+    I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
     I_MOV8mr,
@@ -959,6 +960,64 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
 
+def _sub_has_comparison(llvm_sub: LLVMBinOp) -> bool:
+    """Keep SUB when CSE can share its flags with a local comparison.
+
+    Condition selection also emits SUB, so matching ordered operands suffice
+    for every comparison predicate. Constants need a value comparison because
+    the LLVM input need not intern them. Looking at LLVM uses makes this
+    independent of the order in which the selection worklist visits nodes.
+
+    This deliberately only recognizes comparisons of the subtraction's inputs.
+    Comparisons of its result need separate predicate/overflow reasoning, and
+    an ADD's flags cannot implement a comparison of its two inputs. Flags also
+    cannot be shared across blocks with our current scheduler.
+    """
+    lhs, rhs = llvm_sub.operands
+    immediate = _match_arithmetic_immediate(rhs)
+    for use in lhs.uses:
+        comparison = use.user
+        if (
+            not isinstance(comparison, LLVMICmp)
+            or comparison.parent is not llvm_sub.parent
+            or not comparison.uses
+        ):
+            continue
+        compare_lhs, compare_rhs = comparison.operands
+        if compare_lhs is lhs and (
+            compare_rhs is rhs
+            or (
+                immediate is not None
+                and _match_arithmetic_immediate(compare_rhs) == immediate
+            )
+        ):
+            return True
+    return False
+
+
+def _isel_arithmetic_lea(
+    ctx: ISelContext,
+    llvm_binop: LLVMBinOp,
+    index: LLVMValue | None,
+    displacement: int,
+) -> Value:
+    """Select an untied sum without flags, using a signed 32-bit displacement.
+
+    LEA64_32r reads full registers, but its low 32 result bits only depend on
+    the low 32 input bits, so unspecified upper halves do not affect i32 sums.
+    """
+    op = I_LEA64r if _gpr_bits(llvm_binop.type) == 64 else I_LEA64_32r
+    operation = new_mi_operation(op, isel_parent(ctx, llvm_binop))
+    address = AddressMatch(
+        address=ConstantAddress(offset=displacement) if displacement else None,
+        llvm_base=llvm_binop.operands[0],
+        llvm_index=index,
+        scale=0,
+    )
+    _isel_address_op(ctx, operation, op.OP_src, address)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) -> Value:
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
@@ -979,6 +1038,13 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
         )
 
     if (imm := _match_arithmetic_immediate(rhs)) is not None:
+        displacement = imm - (1 << 32) if imm >= 1 << 31 else imm
+        if subtract:
+            displacement = -displacement
+        if -(1 << 31) <= displacement < 1 << 31 and (
+            not subtract or not _sub_has_comparison(llvm_binop)
+        ):
+            return _isel_arithmetic_lea(ctx, llvm_binop, None, displacement)
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
@@ -994,6 +1060,8 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
         result_state = add_state_res(operation, op.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
     else:
+        if not subtract:
+            return _isel_arithmetic_lea(ctx, llvm_binop, rhs, 0)
         op = register
         operation = new_mi_operation(op, block)
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)

@@ -16,7 +16,6 @@ from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.frame import x86_layout_frame
-from x86.lea import x86_form_leas
 from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -26,7 +25,6 @@ PASSES: dict[str, Callable[[MIFunction], None]] = {
     "cse": cse_region,
     "combine": x86_combine,
     "schedule": lambda function: schedule_function(function, UNSPILLABLE_REGISTERS),
-    "lea": x86_form_leas,
     "critical-edges": lambda function: split_critical_edges(function, make_jump),
     "regalloc": x86_allocate_registers,
     "frame": x86_layout_frame,
