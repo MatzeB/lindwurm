@@ -9,7 +9,7 @@ from .linkage import Linkage
 from .thread_local import ThreadLocalMode
 from .types import PointerType, Type
 from .unnamed_addr import UnnamedAddr
-from .values import Value
+from .values import User, Value
 from .visibility import Visibility
 
 
@@ -39,6 +39,7 @@ class GlobalValue(Constant):
     unnamed_addr: UnnamedAddr = field(kw_only=True, default=UnnamedAddr.NONE)
 
     def __post_init__(self) -> None:
+        User.__post_init__(self)
         self.maybe_set_dso_local()
 
     def has_local_linkage(self) -> bool:

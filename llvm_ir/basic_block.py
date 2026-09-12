@@ -38,14 +38,9 @@ class Instruction(User):
 
 @dataclass(slots=True)
 class BasicBlock(Value):
+    type: Type = field(init=False, default=typ_label)
     _parent: Function | None = field(init=False, default=None)
     instructions: list[Instruction] = field(init=False, default_factory=list)
-    name: str | None = field(init=False, default=None)
-
-    def __init__(self) -> None:
-        super(BasicBlock, self).__init__(type=typ_label)
-        self._parent = None
-        self.instructions = []
 
     @property
     def parent(self) -> Function:

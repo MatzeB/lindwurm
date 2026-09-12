@@ -32,7 +32,16 @@ class User(Value):
     def __init__(self, type: Type, operands: Iterable[Value]) -> None:
         Value.__init__(self, type=type)
         self.operands = list(operands)
-        for index, op in enumerate(operands):
+        self.__post_init__()
+
+    def __post_init__(self) -> None:
+        """Register uses for both explicit and generated dataclass constructors.
+
+        Generated constructors do not call User.__init__, but do invoke this
+        inherited hook. Subclasses overriding the hook must chain to it.
+        Walk the stored list: the original iterable may have been consumed.
+        """
+        for index, op in enumerate(self.operands):
             op.uses.append(Use(self, index))
 
     __eq__ = object.__eq__
