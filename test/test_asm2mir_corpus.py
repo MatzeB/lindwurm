@@ -18,7 +18,6 @@ from x86.print import print_context
 
 TEST_DIR = Path(__file__).parent
 
-# The September 2026 survey found that the other thirteen inputs need calls.
 # Keep the supported files explicit: a new unsupported input must not silently
 # weaken the regression coverage for a previously supported one.
 SUPPORTED_INPUTS = (
@@ -148,3 +147,28 @@ def test_newly_supported_code_executes(
         [cc, "-no-pie", str(output), str(harness), "-o", str(executable)], check=True
     )
     subprocess.run([str(executable)], check=True)
+
+
+def test_binarytrees_executes(llvm_tools: tuple[str, str], tmp_path: Path) -> None:
+    llc, cc = llvm_tools
+    output = tmp_path / "binarytrees.s"
+    # The importer returns functions only; supply the fixture's format string.
+    output.write_text(
+        _import_and_emit(llc, "binarytrees")
+        + '\n.section .rodata\n.L.str:\n.asciz "check: %ld\\n"\n'
+        + '.section .note.GNU-stack,"",@progbits\n',
+        encoding="utf-8",
+    )
+    executable = tmp_path / "binarytrees"
+    subprocess.run([cc, "-no-pie", str(output), "-o", str(executable)], check=True)
+    for args, expected in (
+        (["3"], 0),
+        (["4"], 31),
+        (["6"], 158),
+        (["8"], 669),
+        ([], 10907),
+    ):
+        result = subprocess.run(
+            [str(executable), *args], check=True, capture_output=True, text=True
+        )
+        assert result.stdout == f"check: {expected}\n"

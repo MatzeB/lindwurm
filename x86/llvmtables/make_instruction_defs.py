@@ -141,6 +141,14 @@ def adjust(data: dict[str, Instance]) -> None:
         # for now...
         instance["Uses"] = []
 
+    # Imported direct tail calls already have their stack/epilogue in place.
+    # Keep a real terminal jump with an explicit memory-state dependency; ABI
+    # register operands are supplied by the importer just as for ordinary calls.
+    tail = data["TAILJMPd64"]
+    tail["AsmString"] = "jmp\t$dst"
+    tail["Uses"] = []
+    tail["hasSideEffects"] = 1
+
 
 @dataclass(frozen=True, slots=True)
 class OperandInfo:

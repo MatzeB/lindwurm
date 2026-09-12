@@ -9,11 +9,11 @@ from typing import TextIO
 from ir.ir import TERMINATOR
 from mir.mifunction import MIFunction
 from target.registers import Register
-from x86.instructions import I_JCC_1, I_JMP_1, I_RET64
+from x86.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
 from x86.registers import R_RAX
 
 from .matcher import Instruction, match_instruction
-from .operands import SYMBOL, AssemblyError
+from .operands import SYMBOL, AssemblyError, call_target
 
 
 @dataclass(slots=True)
@@ -49,7 +49,7 @@ IGNORED_DIRECTIVES = {
 }
 
 
-def _finish(function: AssemblyFunction) -> None:
+def _finish(function: AssemblyFunction, declared: set[str]) -> None:
     blocks = function.blocks
     # Compiler end labels do not describe an executable block.
     if blocks and not blocks[-1].instructions:
@@ -65,18 +65,31 @@ def _finish(function: AssemblyFunction) -> None:
         successors = []
         if opcode in (I_JCC_1, I_JMP_1):
             target = last.bindings["dst"]
-            if not isinstance(target, str) or target not in labels:
+            if (
+                opcode is I_JMP_1
+                and isinstance(target, str)
+                and target not in labels
+                and target in declared
+            ):
+                last.opcode = opcode = I_TAILJMPd64
+                last.bindings["dst"] = call_target(target)
+            elif not isinstance(target, str) or target not in labels:
                 raise AssemblyError(
                     f"line {last.line}: unknown branch target {target!r}"
                 )
-            successors.append(labels[target])
+            else:
+                successors.append(labels[target])
         if opcode is I_JCC_1 or not opcode.has_trait(TERMINATOR):
             if index + 1 == len(blocks):
                 raise AssemblyError(f"line {last.line}: function falls through its end")
             successors.append(index + 1)
             if opcode is not I_JCC_1:
                 block.instructions.append(Instruction(I_JMP_1, {}, last.line))
-        elif opcode is not I_RET64 and opcode is not I_JMP_1:
+        elif (
+            opcode is not I_RET64
+            and opcode is not I_JMP_1
+            and opcode is not I_TAILJMPd64
+        ):
             raise AssemblyError(
                 f"line {last.line}: unsupported terminator {opcode.name}"
             )
@@ -127,8 +140,6 @@ def read_assembly(stream: TextIO) -> list[AssemblyFunction]:
                     and name not in objects
                     and not name.startswith(".")
                 ):
-                    if current is not None:
-                        _finish(current)
                     current = AssemblyFunction(name)
                     functions.append(current)
                 if current is not None:
@@ -139,7 +150,6 @@ def read_assembly(stream: TextIO) -> list[AssemblyFunction]:
             directive = text.split(None, 1)[0]
             if directive in (".size", ".cfi_endproc"):
                 if current is not None:
-                    _finish(current)
                     current = None
                 continue
             if directive.startswith("."):
@@ -178,8 +188,11 @@ def read_assembly(stream: TextIO) -> list[AssemblyFunction]:
             block.instructions.append(match_instruction(text, line_number))
         except AssemblyError as error:
             raise AssemblyError(f"line {line_number}: {error}") from error
-    if current is not None:
-        _finish(current)
+    # Resolve after reading declarations for later functions as well as earlier
+    # ones, including bare function labels from snippets.
+    declared.update(function.name for function in functions)
+    for function in functions:
+        _finish(function, declared)
     return functions
 
 

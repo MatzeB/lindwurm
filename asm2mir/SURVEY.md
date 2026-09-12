@@ -1,5 +1,11 @@
 # Corpus survey
 
+This records the initial survey before call support. Direct scalar SysV calls
+and tail calls are now supported, and `binarytrees.ll` has a native execution
+regression; see [the call model](README.md#calls-without-signatures). The totals
+below have not been resampled. Indirect calls and partial-register writes
+remain unsupported.
+
 Sampled every `test/*.ll` input with LLVM 21.1.8 on x86-64, using the same
 default code generation as `llc -o - test/euclid.ll`. No optimization, target,
 or CPU flags were changed to avoid unsupported output.

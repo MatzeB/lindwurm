@@ -111,11 +111,33 @@ RAX and the repository's SysV callee-saved registers (including RSP). Use
 arguments are inferred live-ins, so they may conservatively include registers
 read by zeroing idioms such as `xor %eax, %eax`.
 
+### Calls without signatures
+
+Direct `call`/`callq` instructions use a conservative scalar SysV model. Each
+call reads all six integer argument registers, RSP, RAX (including the variadic
+argument count in AL), and memory state. It defines fresh values for all
+baseline caller-clobbered GPRs and EFLAGS, and advances memory state. These
+definitions describe the bits left by the call, including ABI-undefined bits;
+they do not claim that every register contains a meaningful return value.
+Callee-saved registers and RSP retain their definitions across the call.
+This prevents later register reads from referring to stale pre-call values
+without requiring source signatures. It is intended for inspecting and
+re-emitting already allocated scalar code.
+
+A `jmp symbol@PLT`, or a jump to another declared function, is a tail-call
+terminator. It consumes argument registers, restored callee-saved registers,
+and memory state, with no local successor. Its stack restoration already
+appears in the input assembly. Plain jumps to local labels stay CFG edges;
+an unknown plain target remains an error. Direct tail jumps have zero cost,
+like other unconditional jumps. Costs count the call-site instruction and its
+memory effects, not execution inside the callee.
+
 ## Current boundary
 
 Supported forms include 32/64-bit scalar register operations, conditional
 moves, `leal` with 64-bit addressing, integer immediates,
-direct local jumps and conditional jumps, returns, and
+direct local jumps and conditional jumps, direct scalar SysV calls and tail
+calls, returns, and
 `displacement(base,index,scale)` addresses with optional components. Symbolic
 RIP-relative and GOTPCREL addresses are supported, as are absolute symbolic
 immediates (a symbol with an optional constant offset) in `movl`, `movq`, and
@@ -128,8 +150,8 @@ global definitions when linking re-emitted code. Bare named entry labels work
 for small examples.
 
 This is not a general assembler. Partial 8/16-bit GPR writes require a merge
-operation and are rejected. Calls need signatures and clobber handling;
-indirect control flow, vectors, prefixes, numeric local labels, arbitrary
+operation and are rejected. Indirect control flow, vector/x87 calling
+conventions, vectors, prefixes, numeric local labels, arbitrary
 assembler expressions, and embedded data are not implemented. Unreachable
 instruction blocks are rejected. Instruction coverage and coarse EFLAGS/state
 effects are limited by the existing MIR definitions; no individual-flag SSA
@@ -146,8 +168,10 @@ SSA dominance, MIR text roundtrips, and rejected inputs. When `llc`, a C
 compiler, and an x86-64 host are available, an integration test obtains fresh
 `llc` output, imports and re-emits it, and executes the resulting GCD function.
 
-`test/test_asm2mir_corpus.py` covers all 25 currently supported `.ll` inputs
+`test/test_asm2mir_corpus.py` covers the original 25 supported `.ll` inputs
 using fresh `llc` output, MIR text roundtrips, and assembly to object files.
 Execution tests also exercise conditional moves, LEA arithmetic, memory
 arithmetic, and symbolic addresses. See [SURVEY.md](SURVEY.md) for the broader
-38-file survey and the remaining gaps.
+38-file survey. A separate binarytrees regression imports and roundtrips all
+four functions, supplies the omitted format string, and executes several tree
+depths, exercising recursive calls, allocation, printing, and tail calls.

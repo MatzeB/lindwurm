@@ -73,6 +73,15 @@ def symbolic_immediate(text: str) -> ConstantAddress:
     )
 
 
+def call_target(text: str) -> ConstantAddress:
+    match = re.fullmatch(rf"({SYMBOL})(@PLT)?", text)
+    if match is None:
+        raise AssemblyError(f"unsupported direct call target {text!r}")
+    return ConstantAddress(
+        0, RelocationType.PLT if match[2] else RelocationType.RIPREL, match[1]
+    )
+
+
 def register_view(reg: Register) -> tuple[Register, SubRegIndex | None]:
     """Use one SSA variable per GPR, with the access width on the constraint.
 

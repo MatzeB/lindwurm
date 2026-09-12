@@ -8,7 +8,7 @@ from math import isfinite
 from ir.ir import Operation
 from mir.mioperation import is_mi_operation
 
-from .instructions import I_JMP_1, I_JMP_2, I_JMP_4
+from .instructions import I_JMP_1, I_JMP_2, I_JMP_4, I_TAILJMPd64
 from .traits import MAY_LOAD, MAY_STORE
 
 
@@ -39,7 +39,7 @@ class X86CostModel:
 
     def __call__(self, operation: Operation) -> float:
         if not is_mi_operation(operation) or any(
-            operation.name is jump for jump in (I_JMP_1, I_JMP_2, I_JMP_4)
+            operation.name is jump for jump in (I_JMP_1, I_JMP_2, I_JMP_4, I_TAILJMPd64)
         ):
             return 0.0
         return (

@@ -64,7 +64,7 @@ def test_real_pipelines_continue_after_unsupported_project_function(
     assert rows[1].after.weighted == 2
 
 
-def test_import_failure_retains_project_costs(tmp_path: Path) -> None:
+def test_direct_calls_have_costs_in_both_pipelines(tmp_path: Path) -> None:
     if shutil.which("llc") is None:
         pytest.skip("requires llc")
     source = tmp_path / "call.ll"
@@ -75,6 +75,5 @@ def test_import_failure_retains_project_costs(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     row = compare_file(source)[0]
-    assert row.llc is None
-    assert row.after is not None
-    assert "llc/asm2mir:" in row.errors
+    assert row.matched
+    assert row.errors == ""

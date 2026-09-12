@@ -27,21 +27,41 @@ from mir.mioperation import (
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from target.registers import Register, RegisterClass
-from x86.cconv import GR_CALLEE_SAVED
+from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
 from x86.encoding import (
     AddressOperand,
     AddressProperties,
     CCodeOperand,
     ImmediateOperand,
 )
-from x86.instructions import I_JMP_1, I_RET64
-from x86.registers import CLS_GR64, X86SubReg
+from x86.instructions import I_JMP_1, I_RET64, I_CALL64pcrel32, I_TAILJMPd64
+from x86.registers import (
+    CLS_GR64,
+    R_EFLAGS,
+    R_R8,
+    R_R9,
+    R_R10,
+    R_R11,
+    R_RAX,
+    R_RCX,
+    R_RDI,
+    R_RDX,
+    R_RSI,
+    R_RSP,
+    X86SubReg,
+)
 
 from .matcher import Instruction
 from .operands import Address, AssemblyError, register_view
 from .parser import AssemblyBlock, AssemblyFunction
 
 type Variable = Register | None  # None is the memory/side-effect state.
+
+# Baseline SysV integer calls; vector/x87 registers remain outside the importer.
+CALL_WRITES = (R_RAX, R_RCX, R_RDX, R_RSI, R_RDI, R_R8, R_R9, R_R10, R_R11, R_EFLAGS)
+CALL_CLOBBERS = 0
+for _register in CALL_WRITES:
+    CALL_CLOBBERS |= _register.register_units
 
 
 @dataclass(slots=True)
@@ -80,10 +100,52 @@ class BlockInfo:
         return operand
 
 
+def _lower_call(info: BlockInfo, instruction: Instruction) -> None:
+    """Conservatively describe a call without inventing a source signature.
+
+    All six integer argument registers may be read; RAX includes the variadic
+    vector-count input in AL. The memory state covers stack arguments and callee
+    effects. Caller-clobbered registers get fresh definitions for the bits the
+    call leaves behind, including ABI-undefined contents, so subsequent uses can
+    never accidentally refer to pre-call values. These are not promises that a
+    callee returns ten meaningful results. This snapshot is for already allocated
+    scalar assembly, not for inferring signatures or rerunning allocation.
+
+    A tail call consumes restored callee-saved registers and transfers control
+    without creating a local return edge. Its epilogue is already in the input.
+    """
+    opcode = instruction.opcode
+    tail = opcode is I_TAILJMPd64
+    properties = (
+        opcode.properties_type(dst=instruction.bindings["dst"])
+        if tail
+        else opcode.properties_type(
+            dst=instruction.bindings["dst"], clobbers=CALL_CLOBBERS
+        )
+    )
+    operation = Operation(opcode, info.block, properties)
+    info.block.operations.append(operation)
+    info.read(operation, None)
+    registers = (R_RSP, *GR_PARAMETER_REGS, R_RAX)
+    if tail:
+        registers = (*registers, *GR_CALLEE_SAVED)
+    for register in dict.fromkeys(registers):
+        info.read(operation, register)
+    info.definitions[None] = operation.add_result(type_state)
+    if not tail:
+        for register in CALL_WRITES:
+            result = operation.add_result(FixedRegisterResult(register))
+            set_value_name(result, register.asmname)
+            info.definitions[register] = result
+
+
 def _lower(info: BlockInfo, instruction: Instruction) -> None:
     opcode = instruction.opcode
+    if opcode is I_CALL64pcrel32 or opcode is I_TAILJMPd64:
+        _lower_call(info, instruction)
+        return
     if opcode.has_trait(MI_CLOBBERS) or opcode.name.startswith("CALL"):
-        raise AssemblyError("calls require call-site signatures and clobber modeling")
+        raise AssemblyError("only direct scalar SysV calls are supported")
     properties = opcode.properties_type(
         **{
             spec.name: instruction.bindings[spec.name]

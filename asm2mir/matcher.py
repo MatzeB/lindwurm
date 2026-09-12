@@ -16,6 +16,7 @@ from x86.encoding import (
     CCODE,
     AddressOperand,
     BranchTargetOperand,
+    CallTargetOperand,
     CCodeOperand,
     ConstantAddress,
     ImmediateOperand,
@@ -28,6 +29,7 @@ from .operands import (
     Address,
     AssemblyError,
     address,
+    call_target,
     integer,
     register,
     split_operands,
@@ -98,6 +100,8 @@ class Candidate:
                 if not re.fullmatch(SYMBOL, text):
                     raise AssemblyError("expected local branch label")
                 value = text
+            elif isinstance(spec, CallTargetOperand):
+                value = call_target(text)
             else:
                 raise AssemblyError(f"unsupported operand format for {name}")
             if name in bindings and bindings[name] != value:
@@ -167,7 +171,16 @@ def match_instruction(text: str, line: int = 0) -> Instruction:
     mnemonic = parts[0]
     if mnemonic == "ret":
         mnemonic = "retq"
+    elif mnemonic == "call":
+        mnemonic = "callq"
     operands = split_operands(parts[1]) if len(parts) == 2 else []
+    # PLT syntax unambiguously denotes an external tail call. Plain symbol
+    # jumps are resolved against local labels/function declarations by the CFG
+    # reader, so a misspelled local target remains an error.
+    if mnemonic in ("jmp", "jmpq") and len(operands) == 1 and "@PLT" in operands[0]:
+        return Instruction(
+            instructions.I_TAILJMPd64, {"dst": call_target(operands[0])}, line
+        )
     matches = []
     failures = []
     for candidate in instruction_index().get(mnemonic, []):
