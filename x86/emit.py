@@ -39,7 +39,7 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
-from .instructions import I_JCC_1, I_JMP_1, I_RET64
+from .instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
 
 
 def _private_symbol(name: str) -> str:
@@ -387,7 +387,9 @@ def _emit_operation(
     if not is_mi_operation(operation):
         return
 
-    if operation.name is I_RET64 and frame_size != 0:
+    if (
+        operation.name is I_RET64 or operation.name is I_TAILJMPd64
+    ) and frame_size != 0:
         out.write(f"\taddq\t${frame_size}, %rsp\n")
 
     # An unconditional jump to the block we are about to emit is a no-op.

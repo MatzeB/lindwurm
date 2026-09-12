@@ -106,6 +106,7 @@ class CalleeSaved:
 @dataclass(slots=True)
 class ISelContext:
     function: MIFunction
+    llvm_function: LLVMFunction
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
     value_map: dict[LLVMValue, Value | Block]
@@ -124,7 +125,7 @@ class ISelContext:
 
 def isel_begin_function(
     calling_convention: CallingConvention,
-    entry_block: LLVMBasicBlock,
+    llvm_function: LLVMFunction,
 ) -> ISelContext:
     function = MIFunction(container=None)
 
@@ -139,7 +140,7 @@ def isel_begin_function(
     function.blocks.append(exit)
 
     value_map: dict[LLVMValue, Value | Block] = {
-        entry_block: entry,
+        llvm_function.basic_blocks[0]: entry,
     }
 
     entry_state = entry.add_argument(type_state)
@@ -175,6 +176,7 @@ def isel_begin_function(
 
     return ISelContext(
         function=function,
+        llvm_function=llvm_function,
         worklist=deque(),
         low_priority_worklist=deque(),
         value_map=value_map,

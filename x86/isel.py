@@ -40,6 +40,7 @@ from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
+from llvm_ir.instructions import Alloca as LLVMAlloca
 from llvm_ir.instructions import AShr as LLVMAShr
 from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
@@ -66,6 +67,7 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
+from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -163,6 +165,7 @@ from .instructions import (
     I_SUB64ri32,
     I_SUB64rm,
     I_SUB64rr,
+    I_TAILJMPd64,
     JCC_1Properties,
     MOV32riProperties,
 )
@@ -605,7 +608,7 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
 
 
 def _isel_call(
-    ctx: ISelContext, llvm_call: LLVMCall
+    ctx: ISelContext, llvm_call: LLVMCall, *, tail: bool = False
 ) -> tuple[Value | Forward, Value | None]:
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
@@ -628,12 +631,16 @@ def _isel_call(
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
 
-    op = I_CALL64pcrel32
     address = _constant_call_address(llvm_target)
-    properties = op.properties_type(
-        dst=address,
-        clobbers=calling_convention.clobbers,
-    )
+    if tail:
+        op = I_TAILJMPd64
+        properties = op.properties_type(dst=address)
+    else:
+        op = I_CALL64pcrel32
+        properties = op.properties_type(
+            dst=address,
+            clobbers=calling_convention.clobbers,
+        )
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
@@ -739,10 +746,72 @@ def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> Value:
     return ctx.function.any_state()
 
 
+def _match_tail_call(
+    function: LLVMFunction, llvm_return: LLVMReturn
+) -> LLVMCall | None:
+    """Recognize the return relationship before scheduling can obscure it.
+
+    The last stateful instruction must be a direct call. Dead pure
+    instructions may intervene, but a load, store, or trapping operation keeps
+    an ordinary call/return. The current ABI supports register arguments only;
+    return values must be forwarded unchanged, with matching types and no
+    other uses. Frame-dependent argument conventions need separate lowering.
+    Conservatively decline any function with an alloca,
+    because its storage must remain alive until the callee has returned.
+    """
+    call = _state_pred(llvm_return)
+    if not isinstance(call, LLVMCall):
+        return None
+    if llvm_return.operands:
+        if (
+            llvm_return.operands[0] is not call
+            or len(call.uses) != 1
+            or call.type != cast(LLVMFunctionType, function.value_type).return_type
+        ):
+            return None
+    elif call.type is not llvm_typ_void:
+        return None
+    target = call.operands[LLVMCall.OP_target]
+    if not isinstance(target, LLVMGlobalValue) or target.name.startswith("llvm."):
+        return None
+    if any(isinstance(inst, LLVMAlloca) for block in function for inst in block):
+        return None
+    unsupported_attributes = {"byval", "sret", "inalloca", "preallocated"}
+    attributes = [
+        *call.argument_attributes,
+        *(arg.attributes for arg in function.arguments),
+    ]
+    if isinstance(target, LLVMFunction):
+        attributes.extend(arg.attributes for arg in target.arguments)
+    if any(
+        attr.name in unsupported_attributes for group in attributes for attr in group
+    ):
+        return None
+    return call
+
+
 def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     llvm_block = llvm_return.parent
     assert llvm_block is not None
     block = isel_block(ctx, llvm_block)
+    if (call := _match_tail_call(ctx.llvm_function, llvm_return)) is not None:
+        state, value = _isel_call(ctx, call, tail=True)
+        assert isinstance(state, OpResult)
+        operation = state.owner
+        # This is an ABI restoration edge, not a branch to emitted code. Its
+        # operands make callee-save restoration visible to allocation and the
+        # independent verifier. Ordinary call arguments precede the edge.
+        add_mi_block_operand(operation, ctx.exit)
+        add_mi_operand(operation, type_state, state)
+        if value is not None:
+            # The callee produces this result after the jump. Forwarding an
+            # operation's own result on its successor edge is an output use,
+            # not a register that must be available before the instruction.
+            assert isinstance(value.type, FixedRegisterResult)
+            add_mi_operand(operation, FixedRegisterOperand(value.type.register), value)
+        isel_add_callee_save_return_operands(ctx, operation)
+        return ctx.function.any_state()
+
     operation = new_mi_operation(I_RET64, block)
 
     add_mi_block_operand(operation, ctx.exit)
@@ -1319,7 +1388,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     calling_convention = decide_calling_conv(function_type, for_call=False)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
-        entry_block=ir_function.basic_blocks[0],
+        llvm_function=ir_function,
     )
     ctx.function.name = ir_function.name
     isel_function_arguments(ctx, ir_function)

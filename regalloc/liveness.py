@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks
 from mir.mifunction import MIFunction, get_value_name
-from mir.mioperation import FixedRegisterOperand, MIOperation
+from mir.mioperation import FixedRegisterOperand, MIOperation, is_forwarded_result
 from target.registers import Register
 
 type ValueSet = set[Value]
@@ -29,7 +29,7 @@ def liveness_step_backward(
         live_values.discard(result)
     for operand in operation.operands:
         value = operand.value
-        if isinstance(value, Value):
+        if isinstance(value, Value) and not is_forwarded_result(operand):
             value_type = value.type
             if (
                 isinstance(value_type, FixedRegisterOperand)

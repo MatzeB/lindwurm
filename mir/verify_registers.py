@@ -20,7 +20,12 @@ from ir.verify import VerifyContext, context_block, context_operation
 from target.registers import Register
 
 from .mifunction import MIFunction, get_value_name
-from .mioperation import MI_CLOBBERS, FixedRegisterResult, RegisterClassResult
+from .mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterResult,
+    RegisterClassResult,
+    is_forwarded_result,
+)
 
 
 def assigned_register(value: Value) -> Register | None:
@@ -49,7 +54,7 @@ def _live_outs(
         used: set[Value] = set()
         for operation in block.operations:
             for operand in operation.operands:
-                if isinstance(operand, OpOperand):
+                if isinstance(operand, OpOperand) and not is_forwarded_result(operand):
                     value = operand.value
                     if value in registers and value not in defined:
                         used.add(value)
@@ -111,6 +116,10 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
     including unused results; an unused output must not overwrite a crossing
     value. Explicit clobber masks apply to crossing values, not to results
     produced by the same instruction (e.g. a call's return value).
+
+    An edge forwarding a result of its own terminator uses the newly written
+    output. Do not count it as an input: a tail call's return register may
+    overlap its argument registers, including the SysV variadic AL input.
     """
     registers: dict[Value, Register] = {}
     for block in function.blocks:
@@ -147,6 +156,7 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
                         if (
                             isinstance(operand, OpOperand)
                             and operand.value in registers
+                            and not is_forwarded_result(operand)
                         ):
                             live.add(operand.value)
                     _check_overlap(ctx, live, registers, order, "at inputs")

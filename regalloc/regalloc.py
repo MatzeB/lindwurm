@@ -32,6 +32,7 @@ from mir.mioperation import (
     RegisterClassResult,
     add_mi_operand,
     clobbered_register_units,
+    is_forwarded_result,
     operand_constraints,
     remap_mi_operands,
 )
@@ -413,7 +414,7 @@ def _compute_call_crossing(
                 crossing.update(live)
             for operand in operation.operands:
                 value = operand.value
-                if isinstance(value, Value):
+                if isinstance(value, Value) and not is_forwarded_result(operand):
                     live.add(value)
     return crossing, all_clobbered
 
@@ -746,6 +747,7 @@ def _pin_fixed_and_tied(
 ) -> None:
     """Pass 1: Pin fixed registers and tied operands."""
     next_uses = state.next_uses
+    fixed_units = 0
     for index in range(num_constraints):
         if index in skip_operands:
             continue
@@ -761,10 +763,25 @@ def _pin_fixed_and_tied(
         if isinstance(constraint, FixedRegisterOperand):
             expected_register = constraint.expected_register
             if current_register is expected_register:
+                fixed_units |= expected_register.register_units
                 continue
             if not _available(state.assigned_units, expected_register):
                 if expected_register in state.ctx.unallocatable_modeled:
                     continue
+                # Fixed arguments form a parallel assignment. Preserve a
+                # source that still occupies another argument's destination;
+                # its operand will reload it when its own turn comes.
+                occupants = _register_occupants(state, expected_register)
+                if occupants & pinned and (
+                    operation.has_trait(MI_CLOBBERS) or operation.has_trait(TERMINATOR)
+                ):
+                    assert not fixed_units & expected_register.register_units
+                    for occupant in sorted(
+                        occupants & pinned, key=state.ctx.value_order.__getitem__
+                    ):
+                        _spill_value(
+                            state, occupant, operation, " (argument permutation)"
+                        )
                 _displace_register(
                     state, expected_register, operation, pinned - {operand_value}
                 )
@@ -773,15 +790,28 @@ def _pin_fixed_and_tied(
                 original = _origin(state.ctx, operand_value)
                 reloaded = _restore_value(state, original, operation, expected_register)
                 operand.set(reloaded)
+                fixed_units |= expected_register.register_units
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
             if operand in last_uses:
-                # TODO: did we protect the register for previous
-                # operands?
-                _free_register(state, current_value, current_register, " (last use)")
+                remaining = [
+                    other
+                    for other in operands
+                    if other is not operand and other.value is current_value
+                ]
+                if remaining:
+                    # Duplicated arguments can leave the original in an
+                    # earlier fixed operand. It dies at the instruction, not
+                    # at this copy; transfer its last-use marker there.
+                    last_uses.add(remaining[-1])
+                else:
+                    _free_register(
+                        state, current_value, current_register, " (last use)"
+                    )
             operand.set(copy)
             _assign_register(state, copy, expected_register)
             last_uses.add(operand)
+            fixed_units |= expected_register.register_units
             # TODO: remember that this copy exists, could potentially
             # re-use it for other things and not immediate free on the op.
             continue
@@ -1165,8 +1195,8 @@ def reconcile_edge(
     critical edges guarantee that is a legal home: a block with several
     predecessors only has predecessors with a single successor, so code at the
     end of one of them belongs to this edge alone. `reserved` names registers
-    that still have to reach another successor and may not be borrowed, for the
-    remaining case of a source block that branches two ways.
+    still read by the terminator or needed by another successor. Their aliases
+    may not be borrowed either (e.g. RAX while a tail call needs AL).
 
     The phases exist to keep every step from destroying something a later one
     still needs. Stores only read registers, so they invalidate nothing; the
@@ -1183,10 +1213,18 @@ def reconcile_edge(
     # Values that are already in the register the target wants them in. Nothing
     # has to be emitted for them, but their registers are in use all the same.
     in_place: dict[Register, Transfer] = {}
+    reserved_units = 0
+    for register in reserved:
+        reserved_units |= register.register_units
 
     for transfer in transfers:
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
+        if transfer.operand is not None and is_forwarded_result(transfer.operand):
+            # Defined by the terminator itself, after all edge moves execute.
+            # The ABI must already agree; no pre-jump copy can fix a mismatch.
+            assert source_register is target_register and target_register is not None
+            continue
         if target_register is None:
             if transfer.source is transfer.target and (
                 transfer.source in source.in_memory
@@ -1206,8 +1244,8 @@ def reconcile_edge(
             # Already in place, and a block argument keeps the operand it has.
             in_place[target_register] = transfer
             continue
-        assert target_register not in reserved, (
-            f"{target_register.name} still has to reach another successor"
+        assert not _clobbered(reserved_units, target_register), (
+            f"{target_register.name} is reserved at the terminator"
         )
         if source_register is None:
             loads.append((transfer, target_register))
@@ -1215,18 +1253,19 @@ def reconcile_edge(
             assert target_register not in moves, "two values into one register"
             moves[target_register] = transfer
 
-    def blocked_registers() -> set[Register]:
+    def blocked_registers() -> RegisterUnits:
         """Registers that may not be overwritten right now.
 
         What another successor still needs, what is already sitting where the
         target wants it, and what a pending move has yet to read.
         """
-        blocked = set(reserved)
-        blocked.update(in_place)
+        blocked = reserved_units
+        for register in in_place:
+            blocked |= register.register_units
         for transfer in moves.values():
             register = source.register.get(transfer.source)
             if register is not None:
-                blocked.add(register)
+                blocked |= register.register_units
         return blocked
 
     def via_memory(target_register: Register) -> None:
@@ -1250,7 +1289,7 @@ def reconcile_edge(
             for register in value_type.register_class:
                 if _clobbered(ctx.unallocatable_units, register):
                     continue
-                if register not in blocked:
+                if not _clobbered(blocked, register):
                     return register
             # Every register holds something this edge still needs. Park one of
             # them in its slot and pick it up again at the end.
@@ -1267,7 +1306,7 @@ def reconcile_edge(
 
     while moves:
         blocked = blocked_registers()
-        ready = [register for register in moves if register not in blocked]
+        ready = [register for register in moves if not _clobbered(blocked, register)]
         if not ready:
             # Only cycles left: break one open through memory.
             via_memory(next(iter(moves)))
@@ -1349,22 +1388,31 @@ def _reserved_registers(
 ) -> set[Register]:
     """Registers at the end of `predecessor` that this edge may not touch.
 
-    A predecessor with a single successor hands everything it has to `block`, so
-    nothing is reserved. One that branches two ways also has to keep the other
-    successor's values intact.
+    Edge moves run before the terminator, so its direct inputs (including tail
+    call arguments) must survive. A branch with two successors also has to
+    keep the other successor's values intact.
     """
     successors = successor_blocks(predecessor)
+    terminator = predecessor.terminator()
+    forwarded = _successor_argument_operands(terminator)
+    direct = {
+        get_register(operand.value)
+        for operand in terminator.operands
+        if isinstance(operand, OpOperand)
+        and operand.number not in forwarded
+        and isinstance(operand.value.type, (FixedRegisterResult, RegisterClassResult))
+    }
     if len(successors) <= 1:
-        return set()
+        return direct
     exit_state = ctx.exit_states.get(predecessor)
     if exit_state is None:
-        return set()
+        return direct
     keep: ValueSet = set()
     for successor in successors:
         if successor is block:
             continue
         keep.update(ctx.liveness[successor].live_in)
-    return {
+    return direct | {
         register for value, register in exit_state.register.items() if value in keep
     }
 

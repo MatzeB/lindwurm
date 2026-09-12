@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from graph.loops import LoopInfo
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks
 from mir.mifunction import MIFunction, get_value_name
+from mir.mioperation import is_forwarded_result
 
 # Stands in for "never used again". Distances saturate here rather than growing
 # without bound, which is what makes a loop that never uses a value terminate:
@@ -80,7 +81,7 @@ def _compute_block_entry(block: Block, at_exit: NextUseDistances) -> NextUseDist
             distances.pop(result, None)
         for operand in operation.operands:
             value = operand.value
-            if isinstance(value, Value):
+            if isinstance(value, Value) and not is_forwarded_result(operand):
                 distances[value] = index
     for argument in block.arguments:
         distances.pop(argument, None)

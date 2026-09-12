@@ -46,4 +46,5 @@
   Files simple_sub_parse1.ll and simple_sub_parse2.ll are identical
   Files spill_parse1.ll and spill_parse2.ll are identical
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
+  Files tailcall_parse1.ll and tailcall_parse2.ll are identical
   Files tak_parse1.ll and tak_parse2.ll are identical

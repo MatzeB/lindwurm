@@ -7,9 +7,11 @@ from typing import Protocol, runtime_checkable
 from ir.ir import (
     Block,
     BlockOperand,
+    Operand,
     Operation,
     OperationName,
     OpOperand,
+    OpResult,
     Trait,
     Type,
     Value,
@@ -20,6 +22,28 @@ from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from .mistate import StateType
 
 type MIOperation = Operation
+
+
+def is_forwarded_result(operand: Operand) -> bool:
+    """Whether an edge operand forwards a result of its own terminator.
+
+    A tail call can define a state and a return value on its ABI exit edge.
+    Those uses happen after the definition, unlike the instruction's inputs.
+    Liveness must not carry them backwards past their definition, and edge
+    reconciliation must not try to materialize them before the terminator.
+    A direct operand referring to its own result is not such an edge use.
+    """
+    value = operand.value
+    operation = operand.owner
+    if not isinstance(value, OpResult) or value.owner is not operation:
+        return False
+    return any(
+        isinstance(target, BlockOperand)
+        and target.number
+        < operand.number
+        <= target.number + len(target.value.arguments)
+        for target in operation.operands
+    )
 
 
 @dataclass(slots=True)
