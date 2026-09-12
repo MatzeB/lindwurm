@@ -56,8 +56,8 @@ final emission. Weighted comparisons also depend on the recovered CFG and
 the branch heuristic, so different loop shapes can have different frequency
 estimates. See [the shared model documentation](../analysis/README.md).
 
-The `simpllc.sh` wrapper disables LLVM tail duplication for comparisons that
-retain the original loop shape:
+The `simpllc.sh` wrapper disables LLVM tail duplication and emits
+position-independent code (`-tail-dup-placement=0 -relocation-model=pic`):
 
 ```bash
 ./simpllc.sh test/euclid.ll | uv run python -m asm2mir --cost-only
