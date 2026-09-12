@@ -37,6 +37,7 @@ from isel.isel import (
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
+from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
@@ -103,11 +104,13 @@ from .instructions import (
     I_JCC_1,
     I_JMP_1,
     I_RET64,
-    ADD32riProperties,
     CMOV32rrProperties,
     I_ADD32ri,
     I_ADD32rm,
     I_ADD32rr,
+    I_ADD64ri32,
+    I_ADD64rm,
+    I_ADD64rr,
     I_CALL64pcrel32,
     I_CMOV32rr,
     I_IDIV32r,
@@ -124,6 +127,8 @@ from .instructions import (
     I_MOV32rr,
     I_MOV64mi32,
     I_MOV64mr,
+    I_MOV64ri,
+    I_MOV64ri32,
     I_MOV64rm,
     I_MOVSX32rm8,
     I_MOVSX32rm16,
@@ -154,9 +159,11 @@ from .instructions import (
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
+    I_SUB64ri32,
+    I_SUB64rm,
+    I_SUB64rr,
     JCC_1Properties,
     MOV32riProperties,
-    SUB32riProperties,
 )
 from .registers import (
     CLS_GR8,
@@ -485,25 +492,47 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 
 
 def _match_immediate_simple(llvm_value: LLVMValue) -> int | None:
+    if isinstance(llvm_value, LLVMConstantPointerNull):
+        return 0
     if not isinstance(llvm_value, LLVMConstantInt):
         return None
     return llvm_value.value
 
 
 def _match_immediate(llvm_value: LLVMValue, size: int) -> int | None:
-    if not isinstance(llvm_value, LLVMConstantInt):
+    value = _match_immediate_simple(llvm_value)
+    if value is None:
         return None
-    value = llvm_value.value
     if value < 0:
-        assert size % 8 == 0
-        size_bytes = size // 8
-        as_bytes = value.to_bytes(size_bytes, byteorder="little", signed=True)
-        value = int.from_bytes(as_bytes, "little", signed=False)
+        if value < -(1 << (size - 1)):
+            return None
+        value &= (1 << size) - 1
 
     max_value = (1 << size) - 1
     if value > max_value:
         return None
     return value
+
+
+def _gpr_bits(llvm_type: LLVMType) -> int:
+    if isinstance(llvm_type, LLVMPointerType):
+        return 64
+    if isinstance(llvm_type, LLVMIntegerType):
+        return llvm_type.bits
+    raise Exception("Expected an integer or pointer type")
+
+
+def _match_arithmetic_immediate(llvm_value: LLVMValue) -> int | None:
+    """64-bit arithmetic and stores sign-extend their 32-bit immediate."""
+    if _gpr_bits(llvm_value.type) != 64:
+        return _match_immediate(llvm_value, 32)
+    value = _match_immediate_simple(llvm_value)
+    if value is None:
+        return None
+    value &= (1 << 64) - 1
+    if value >= 1 << 63:
+        value -= 1 << 64
+    return value if -(1 << 31) <= value < 1 << 31 else None
 
 
 def _has_multiple_uses(llvm_value: LLVMValue) -> bool:
@@ -817,16 +846,19 @@ def _isel_condition(ctx: ISelContext, llvm_conv: LLVMValue) -> tuple[CCODE, Valu
         block = isel_parent(ctx, llvm_conv)
 
         lhs, rhs = llvm_conv.operands
-        imm = _match_immediate(rhs, 32)
+        bits = _gpr_bits(lhs.type)
+        if bits not in (32, 64):
+            raise Exception("Comparison width not supported")
+        imm = _match_arithmetic_immediate(rhs)
         if imm is None:
-            op = I_SUB32rr
+            op = I_SUB64rr if bits == 64 else I_SUB32rr
             operation = new_mi_operation(op, block)
             _isel_reg_op(ctx, operation, op.OP_src1, lhs)
             _isel_reg_op(ctx, operation, op.OP_src2, rhs)
             _result_dst = add_reg_res(operation, op.RES_dst)
             result_flags = add_reg_res(operation, op.RES_EFLAGS)
         else:
-            op = I_SUB32ri
+            op = I_SUB64ri32 if bits == 64 else I_SUB32ri
             properties = op.properties_type(src2=imm)
             operation = new_mi_operation(op, block, properties)
             _isel_reg_op(ctx, operation, op.OP_src1, lhs)
@@ -903,73 +935,71 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     return ctx.function.any_state()
 
 
-def _isel_integer_constant(ctx: ISelContext, llvm_int_const: LLVMConstantInt) -> Value:
-    properties = MOV32riProperties(llvm_int_const.value)
-    entry = ctx.entry
-    operation = new_mi_operation(I_MOV32ri, entry, properties)
-    result_dst = add_reg_res(operation, I_MOV32ri.RES_dst)
-    return result_dst
+def _isel_constant(ctx: ISelContext, value: int, bits: int) -> Value:
+    if not 0 < bits <= 64:
+        raise Exception("Integer constant width not supported")
+    value &= (1 << bits) - 1
+    if value < 1 << 32:
+        # A 32-bit register write zero-extends to the full physical register.
+        op = I_MOV32ri
+    elif value >= (1 << 64) - (1 << 31):
+        op = I_MOV64ri32
+        value -= 1 << 64
+    else:
+        op = I_MOV64ri
+    operation = new_mi_operation(op, ctx.entry, op.properties_type(src=value))
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
-    lhs, rhs = llvm_add.operands
-    block = isel_parent(ctx, llvm_add)
-
-    if (imm := _match_immediate(rhs, 32)) is not None:
-        add32ri_properties = ADD32riProperties(src2=imm)
-        operation = new_mi_operation(I_ADD32ri, block, add32ri_properties)
-        _isel_reg_op(ctx, operation, I_ADD32ri.OP_src1, lhs)
-        result = add_reg_res(operation, I_ADD32ri.RES_dst)
-        add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
-    elif (match := _match_load_address_operand(rhs)) is not None:
-        llvm_load, address = match
-        llvm_block = llvm_add.parent
-        llvm_state_pred = _state_pred(llvm_load)
-        operation = new_mi_operation(I_ADD32rm, block)
-        _isel_state_op(ctx, operation, I_ADD32rm.OP_state, llvm_block, llvm_state_pred)
-        _isel_reg_op(ctx, operation, I_ADD32rm.OP_src1, lhs)
-        _isel_address_op(ctx, operation, I_ADD32rm.OP_src2, address)
-        result_state = add_state_res(operation, I_ADD32rm.RES_state)
-        isel_map_state(ctx, llvm_load, result_state)
-        result = add_reg_res(operation, I_ADD32rm.RES_dst)
-        add_reg_res(operation, I_ADD32rm.RES_EFLAGS)
-    else:
-        operation = new_mi_operation(I_ADD32rr, block)
-        _isel_reg_op(ctx, operation, I_ADD32rr.OP_src1, lhs)
-        _isel_reg_op(ctx, operation, I_ADD32rr.OP_src2, rhs)
-        result = add_reg_res(operation, I_ADD32rr.RES_dst)
-        add_reg_res(operation, I_ADD32rr.RES_EFLAGS)
-    return result
+    return _isel_add_sub(ctx, llvm_add, subtract=False)
 
 
 def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
-    lhs, rhs = llvm_sub.operands
-    block = isel_parent(ctx, llvm_sub)
+    return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
-    if (imm := _match_immediate(rhs, 32)) is not None:
-        properties = SUB32riProperties(src2=imm)
-        operation = new_mi_operation(I_SUB32ri, block, properties)
-        _isel_reg_op(ctx, operation, I_SUB32ri.OP_src1, lhs)
-        result = add_reg_res(operation, I_SUB32ri.RES_dst)
-        add_reg_res(operation, I_ADD32ri.RES_EFLAGS)
+
+def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) -> Value:
+    lhs, rhs = llvm_binop.operands
+    block = isel_parent(ctx, llvm_binop)
+    bits = _gpr_bits(llvm_binop.type)
+    if bits not in (32, 64):
+        raise Exception("Add/subtract width not supported")
+    if subtract:
+        immediate, memory, register = (
+            (I_SUB64ri32, I_SUB64rm, I_SUB64rr)
+            if bits == 64
+            else (I_SUB32ri, I_SUB32rm, I_SUB32rr)
+        )
+    else:
+        immediate, memory, register = (
+            (I_ADD64ri32, I_ADD64rm, I_ADD64rr)
+            if bits == 64
+            else (I_ADD32ri, I_ADD32rm, I_ADD32rr)
+        )
+
+    if (imm := _match_arithmetic_immediate(rhs)) is not None:
+        op = immediate
+        operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
     elif (match := _match_load_address_operand(rhs)) is not None:
         llvm_load, address = match
-        llvm_block = llvm_sub.parent
-        llvm_state_pred = _state_pred(llvm_load)
-        operation = new_mi_operation(I_SUB32rm, block)
-        _isel_state_op(ctx, operation, I_SUB32rm.OP_state, llvm_block, llvm_state_pred)
-        _isel_reg_op(ctx, operation, I_SUB32rm.OP_src1, lhs)
-        _isel_address_op(ctx, operation, I_SUB32rm.OP_src2, address)
-        result_state = add_state_res(operation, I_SUB32rm.RES_state)
+        op = memory
+        operation = new_mi_operation(op, block)
+        _isel_state_op(
+            ctx, operation, op.OP_state, llvm_binop.parent, _state_pred(llvm_load)
+        )
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_address_op(ctx, operation, op.OP_src2, address)
+        result_state = add_state_res(operation, op.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
-        result = add_reg_res(operation, I_SUB32rm.RES_dst)
-        add_reg_res(operation, I_SUB32rm.RES_EFLAGS)
     else:
-        operation = new_mi_operation(I_SUB32rr, block)
-        _isel_reg_op(ctx, operation, I_SUB32rr.OP_src1, lhs)
-        _isel_reg_op(ctx, operation, I_SUB32rr.OP_src2, rhs)
-        result = add_reg_res(operation, I_SUB32rr.RES_dst)
-        add_reg_res(operation, I_SUB32rr.RES_EFLAGS)
+        op = register
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
@@ -1288,11 +1318,8 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     llvm_type = llvm_store_value.type
     address = _match_address(llvm_ptr)
 
-    if not isinstance(llvm_type, LLVMIntegerType):
-        raise Exception("TODO: Store non-integer type")
-
-    bits = llvm_type.bits
-    if (mi := _match_immediate(llvm_store_value, 32)) is not None:
+    bits = _gpr_bits(llvm_type)
+    if (mi := _match_arithmetic_immediate(llvm_store_value)) is not None:
         if bits == 64:
             op = I_MOV64mi32
         elif bits == 32:
@@ -1376,7 +1403,9 @@ def _isel_state(
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
     if isinstance(llvm_value, LLVMConstantInt):
-        return _isel_integer_constant(ctx, llvm_value)
+        return _isel_constant(ctx, llvm_value.value, _gpr_bits(llvm_value.type))
+    if isinstance(llvm_value, LLVMConstantPointerNull):
+        return _isel_constant(ctx, 0, 64)
     if isinstance(llvm_value, LLVMGetElementPtr):
         return _isel_getelementptr(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGlobalValue):

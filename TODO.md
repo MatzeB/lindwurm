@@ -22,8 +22,8 @@ Plan, in three parts that only pay off together:
    live flags have to stay a SUB, and the scheduler keeps a flag-defining add
    close to its (dead) flags anchor, which a LEA formed earlier would lose --
    it got hoisted across calls and cost callee-saved registers. Still open:
-   the `add r, r<<k` shape (index with scale) and 64-bit adds, which isel
-   does not select yet either.
+   the `add r, r<<k` shape (index with scale) and LEA formation for 64-bit
+   adds, which instruction selection now supports.
 
 2. **Allocation hints the result towards the input register.** DONE:
    `_assign_results()` prefers a register an operand of the operation just

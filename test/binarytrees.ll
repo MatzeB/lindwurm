@@ -2,10 +2,6 @@
 ; from clang -O2 output; the depth comes from argv so nothing folds away at
 ; compile time. Nodes are two-pointer cells, so every field access is a plain
 ; pointer-sized getelementptr.
-;
-; Does not compile yet: instruction selection has no pattern for a null
-; pointer constant. Kept here as the reproducer -- it parses and prints back
-; unchanged.
 @.str = private constant [12 x i8] c"check: %ld\0A\00", align 1
 
 define i32 @main(i32 noundef %argc, ptr noundef readonly %argv) {

@@ -29,13 +29,19 @@ from .instructions import (
     CMP32riProperties,
     I_CMP32ri,
     I_CMP32rr,
+    I_CMP64ri32,
+    I_CMP64rr,
     I_MOV32ri,
     I_NEG32r,
     I_SUB32ri,
     I_SUB32rr,
+    I_SUB64ri32,
+    I_SUB64rr,
     I_TEST32rr,
+    I_TEST64rr,
     MOV32riProperties,
     SUB32riProperties,
+    SUB64ri32Properties,
 )
 from .mutate import invert_ccode_uses
 
@@ -153,12 +159,46 @@ def _combine_sub32rr(ctx: CombineContext, operation: Operation) -> Operation | N
     return new_operation
 
 
+def _combine_sub64(operation: Operation) -> Operation | None:
+    """A flags-only subtraction must not force a destructive register write."""
+    op = operation.name
+    assert op is I_SUB64ri32 or op is I_SUB64rr
+    if result(operation, op.RES_dst).uses:
+        return None
+    lhs = operand_value(operation, op.OP_src1)
+    flags = result(operation, op.RES_EFLAGS)
+    if op is I_SUB64ri32:
+        immediate = cast(SUB64ri32Properties, operation.properties).src2
+        if immediate == 0:
+            new_op = I_TEST64rr
+            new_operation = new_mi_operation(new_op, operation.block)
+            add_reg_op(new_operation, new_op.OP_src1, lhs)
+            add_reg_op(new_operation, new_op.OP_src2, lhs)
+        else:
+            new_op = I_CMP64ri32
+            new_operation = new_mi_operation(
+                new_op, operation.block, new_op.properties_type(src2=immediate)
+            )
+            add_reg_op(new_operation, new_op.OP_src1, lhs)
+    else:
+        new_op = I_CMP64rr
+        new_operation = new_mi_operation(new_op, operation.block)
+        add_reg_op(new_operation, new_op.OP_src1, lhs)
+        add_reg_op(new_operation, new_op.OP_src2, operand_value(operation, op.OP_src2))
+    new_flags = add_reg_res(new_operation, new_op.RES_EFLAGS)
+    replace_uses_with(flags, new_flags)
+    invalidate_operation(operation)
+    return new_operation
+
+
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     op = operation.name
     if op is I_SUB32rr:
         return _combine_sub32rr(ctx, operation)
     if op is I_SUB32ri:
         return _combine_sub32ri(operation)
+    if op is I_SUB64ri32 or op is I_SUB64rr:
+        return _combine_sub64(operation)
 
     no_use = True
     for result in operation.results:
