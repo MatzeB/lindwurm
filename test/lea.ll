@@ -20,8 +20,9 @@ define i32 @add_self(i32 %a) {
 
 define i32 @add_keeps_input(i32 %a, i32 %b) {
   %r = add i32 %a, %b
-  %s = sub i32 %r, %a
-  ret i32 %s
+  %s = lshr i32 %r, 1
+  %t = sub i32 %s, %a
+  ret i32 %t
 }
 
 define i32 @sub_flags_shared(i32 %a, i32 %b) {

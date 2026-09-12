@@ -5,6 +5,9 @@ turns into a negative displacement. sub_flags_shared shows the exception: CSE
 merged the subtraction with the compare, so its flags are live and it stays a
 SUB.
 
+add_keeps_input computes ((a + b) >> 1) - a using a logical shift: the original
+a stays live across the add, and the shift prevents arithmetic cancellation.
+
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/lea.ll
@@ -50,6 +53,7 @@ SUB.
   .type\tadd_keeps_input,@function (esc)
   add_keeps_input:
   \tleal\t(%rdi,%rsi), %esi (esc)
+  \tshrl\t$1, %esi (esc)
   \tmovq\t%rsi, %rax (esc)
   \tsubl\t%edi, %eax (esc)
   \tretq (esc)

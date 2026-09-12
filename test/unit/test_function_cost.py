@@ -18,7 +18,18 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import ANY_STATE_OP
 from x86.cost import X86CostModel
-from x86.instructions import I_ADD64mr, I_LEA64r, I_MOV32rr, I_MOV64mr, I_MOV64rm
+from x86.instructions import (
+    I_JCC_1,
+    I_JMP_1,
+    I_JMP_2,
+    I_JMP_4,
+    I_RET64,
+    I_ADD64mr,
+    I_LEA64r,
+    I_MOV32rr,
+    I_MOV64mr,
+    I_MOV64rm,
+)
 
 
 def _function(
@@ -52,6 +63,11 @@ def test_cost_model_uses_memory_traits_and_ignores_bookkeeping() -> None:
     assert model(Operation(I_ADD64mr)) == 3
     assert model(Operation(I_LEA64r)) == 1  # An address operand is not a load.
     assert model(Operation(ANY_STATE_OP)) == 0
+    for jump in (I_JMP_1, I_JMP_2, I_JMP_4):
+        assert model(Operation(jump)) == 0
+        assert X86CostModel(instruction=5)(Operation(jump)) == 0
+    assert model(Operation(I_JCC_1)) == 1
+    assert model(Operation(I_RET64)) == 1
     assert X86CostModel(instruction=2, load=3, store=4)(Operation(I_ADD64mr)) == 9
     with pytest.raises(ValueError, match="weights"):
         X86CostModel(load=-1)

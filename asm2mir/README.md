@@ -40,7 +40,9 @@ Costs use the shared `X86CostModel`, loop analysis, and block-frequency
 estimator also used by `cg_test.py --regalloc-cost`. Each report includes
 static cost and estimated cost per function entry, with a note when block
 frequencies are capped. The default model charges 1 per machine instruction,
-plus 1 for a possible load and 1 for a possible store. These are heuristic
+plus 1 for a possible load and 1 for a possible store. Direct unconditional
+jumps cost zero because MIR does not distinguish them from fallthroughs.
+These are heuristic
 units, not cycles. For the captured Euclid assembly the report is:
 
 ```text
@@ -49,8 +51,8 @@ Imported function cost for gcd (heuristic units):
   weighted per entry: 37.000
 ```
 
-This measures the imported MIR, including jumps introduced to represent
-fallthrough and stack adjustments already present in the assembly. The
+This measures the imported MIR, including stack adjustments already present
+in the assembly; jumps introduced to represent fallthrough cost zero. The
 compiler's register-allocation report measures MIR before frame layout and
 final emission. Weighted comparisons also depend on the recovered CFG and
 the branch heuristic, so different loop shapes can have different frequency
@@ -63,7 +65,9 @@ position-independent code (`-tail-dup-placement=0 -relocation-model=pic`):
 ./simpllc.sh test/euclid.ll | uv run python -m asm2mir --cost-only
 ```
 
-With this wrapper, Euclid has static cost 10.000 and weighted cost 75.000.
+With this wrapper, Euclid has static cost 8.000 and weighted cost 64.000.
+Use `uv run python compare_costs.py` to compare all `test/*.ll` inputs with
+this compiler; see [the comparison helper documentation](../analysis/README.md#comparing-with-llc).
 
 ## Design
 

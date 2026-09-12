@@ -12,7 +12,11 @@ from analysis.block_frequency import (
     compute_block_frequencies,
     compute_branch_probabilities,
 )
-from analysis.function_cost import estimate_function_cost, print_cost_comparison
+from analysis.function_cost import (
+    FunctionCost,
+    estimate_function_cost,
+    print_cost_comparison,
+)
 from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
@@ -41,6 +45,9 @@ class CGContext:
     debug_out: TextIO | None
     symbol_names: dict[str, str]
     regalloc_cost_out: TextIO | None = None
+    # Optional numeric snapshots for tools that compare costs without parsing
+    # the human-readable report. Each entry is (before, after) allocation.
+    regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
 
 
 def after_pass(ctx: CGContext, pass_name: str, function: MIFunction) -> None:
@@ -88,7 +95,7 @@ def cg_function(
     before_cost = None
     frequencies = None
     cost_model = X86CostModel()
-    if ctx.regalloc_cost_out is not None:
+    if ctx.regalloc_cost_out is not None or ctx.regalloc_costs is not None:
         loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
         probabilities = compute_branch_probabilities(loops, successor_blocks)
         frequencies = compute_block_frequencies(loops, probabilities)
@@ -98,12 +105,15 @@ def cg_function(
 
     after_pass(ctx, "register allocation", function)
 
-    if ctx.regalloc_cost_out is not None:
+    if ctx.regalloc_cost_out is not None or ctx.regalloc_costs is not None:
         assert frequencies is not None and before_cost is not None
         after_cost = estimate_function_cost(function, frequencies, cost_model)
-        print_cost_comparison(
-            llvm_function.name, before_cost, after_cost, ctx.regalloc_cost_out
-        )
+        if ctx.regalloc_costs is not None:
+            ctx.regalloc_costs[llvm_function.name] = (before_cost, after_cost)
+        if ctx.regalloc_cost_out is not None:
+            print_cost_comparison(
+                llvm_function.name, before_cost, after_cost, ctx.regalloc_cost_out
+            )
 
     x86_layout_frame(function)
 
