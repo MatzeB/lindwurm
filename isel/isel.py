@@ -7,6 +7,8 @@ from ir.ir import (
     TERMINATOR,
     Block,
     BlockArgument,
+    BlockEdge,
+    IROperand,
     Operation,
     OpOperand,
     Value,
@@ -87,13 +89,13 @@ class WorklistItem:
 
 @dataclass(slots=True, frozen=True)
 class WorklistSSAValue(WorklistItem):
-    operand: OpOperand
+    operand: IROperand
     llvm_value: LLVMValue
 
 
 @dataclass(slots=True, frozen=True)
 class WorklistStateValue(WorklistItem):
-    operand: OpOperand | None
+    operand: IROperand | None
     llvm_instruction: LLVMInstruction
 
 
@@ -245,7 +247,7 @@ def isel_parent(ctx: ISelContext, llvm_instruction: LLVMInstruction) -> Block:
 
 
 def isel_enqueue_state_value(
-    ctx: ISelContext, operand: OpOperand, llvm_instruction: LLVMInstruction
+    ctx: ISelContext, operand: IROperand, llvm_instruction: LLVMInstruction
 ) -> None:
     worklist = ctx.low_priority_worklist
     worklist.append(WorklistStateValue(operand, llvm_instruction))
@@ -286,7 +288,7 @@ def isel_get_state_pred(
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: OpOperand, llvm_value: LLVMValue
+    ctx: ISelContext, operand: IROperand, llvm_value: LLVMValue
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
@@ -300,7 +302,7 @@ def isel_set_or_enqueue(
 
 
 def isel_set(
-    ctx: ISelContext, operand: OpOperand, llvm_value: LLVMValue, value: Value
+    ctx: ISelContext, operand: IROperand, llvm_value: LLVMValue, value: Value
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
@@ -326,19 +328,9 @@ def new_mi_operation(
     return operation
 
 
-def isel_add_callee_save_return_operands(
-    ctx: ISelContext, operation: MIOperation
-) -> None:
+def isel_add_callee_save_return_operands(ctx: ISelContext, edge: BlockEdge) -> None:
     for callee_saved in ctx.callee_saves:
-        entry_arg = callee_saved.entry
-        exit_arg = callee_saved.exit
-
-        exit_constraint = exit_arg.type
-        assert isinstance(exit_constraint, FixedRegisterResult)
-        constraint = FixedRegisterOperand(
-            exit_constraint.register, exit_constraint.subregister_index
-        )
-        add_mi_operand(operation, constraint, entry_arg)
+        edge.add_operand(callee_saved.entry)
 
 
 def isel_add_operand(

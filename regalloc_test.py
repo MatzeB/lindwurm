@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
@@ -198,9 +198,9 @@ def _describe(trace: Trace, state: AllocState) -> str:
     return " ".join(parts) if parts else "(empty)"
 
 
-def _operand(value: Value) -> OpOperand:
-    """A terminator operand pointing at `value`, to watch it get repointed."""
-    return Operation(STUB_OP).add_operand(value)
+def _operand(value: Value) -> BlockEdgeOperand:
+    """An edge operand pointing at `value`, to watch it get repointed."""
+    return Block().add_successor(Block()).add_operand(value)
 
 
 def case_nothing_to_do(ctx: RegAllocContext, trace: Trace) -> Edge:

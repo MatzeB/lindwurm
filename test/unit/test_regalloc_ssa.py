@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from io import StringIO
-from pathlib import Path
 
-from ir.ir import BlockArgument, OpResult
+from ir.ir import BlockArgument, OpOperand, OpResult
 from ir_opt.cse import cse_region
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
@@ -21,20 +20,37 @@ from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
-from x86.registers import R_R15
+from x86.registers import R_RDI
 
 
-def _allocated_ack() -> MIFunction:
-    with (Path(__file__).parents[1] / "ack.ll").open(encoding="utf-8") as source:
-        module = parse(source)
+def _allocated_diamond() -> MIFunction:
+    module = parse(
+        StringIO("""
+        declare void @callee()
+        define i32 @restore(i32 %a, i32 %condition) {
+        entry:
+          %cond = icmp eq i32 %condition, 0
+          br i1 %cond, label %skip, label %call
+        skip:
+          br label %join
+        call:
+          call void @callee()
+          br label %join
+        join:
+          %result = add i32 %a, 1
+          ret i32 %result
+        }
+    """)
+    )
     assert module is not None
     function = x86_select_instructions(
-        next(f for f in module.functions if f.name == "ack")
+        next(f for f in module.functions if f.name == "restore")
     )
     cse_region(function)
     x86_combine(function)
     schedule_function(function, UNSPILLABLE_REGISTERS)
-    split_critical_edges(function, make_jump)
+    for block in split_critical_edges(function):
+        make_jump(block)
     x86_allocate_registers(function)
     return function
 
@@ -46,22 +62,19 @@ def _errors(function: MIFunction) -> str:
 
 
 def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None:
-    function = _allocated_ack()
+    function = _allocated_diamond()
     assert not _errors(function)
-    return_block = next(block for block in function.blocks if block.name == "if_then")
-    preserved = next(
-        arg for arg in return_block.arguments if assigned_register(arg) is R_R15
-    )
-    sources = [
-        edge.owner.operands[edge.number + 1 + preserved.index].value
-        for edge in return_block.uses
-    ]
+    join = next(block for block in function.blocks if block.name == "join")
+    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_RDI)
+    sources = [edge.operands[preserved.index].value for edge in join.ins]
     assert any(isinstance(value, BlockArgument) for value in sources)
     assert any(
         isinstance(value, OpResult) and value.owner.name is I_MOV64rm
         for value in sources
     )
-    assert any(use.owner is return_block.terminator() for use in preserved.uses)
+    assert any(
+        isinstance(use, OpOperand) and use.owner.block is join for use in preserved.uses
+    )
 
     # Serializing and parsing discards every allocator object. The resulting
     # function must still carry everything needed to verify its allocation.
@@ -73,16 +86,16 @@ def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None
 
 
 def test_old_unrewritten_use_is_rejected_even_with_the_correct_register() -> None:
-    function = _allocated_ack()
+    function = _allocated_diamond()
     original = next(
-        arg for arg in function.entry().arguments if assigned_register(arg) is R_R15
+        arg for arg in function.entry().arguments if assigned_register(arg) is R_RDI
     )
-    return_block = next(block for block in function.blocks if block.name == "if_then")
-    preserved = next(
-        arg for arg in return_block.arguments if assigned_register(arg) is R_R15
-    )
+    join = next(block for block in function.blocks if block.name == "join")
+    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_RDI)
     operand = next(
-        use for use in preserved.uses if use.owner is return_block.terminator()
+        use
+        for use in preserved.uses
+        if isinstance(use, OpOperand) and use.owner.block is join
     )
     operand.set(original)
-    assert "Register overlap" in _errors(function)
+    assert "Clobber overwrites live value" in _errors(function)

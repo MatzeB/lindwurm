@@ -9,9 +9,8 @@ from collections import deque
 from dataclasses import dataclass
 
 from graph.loops import LoopInfo
-from ir.ir import Block, Value, predecessor_blocks, successor_blocks
+from ir.ir import Block, Value, predecessor_blocks
 from mir.mifunction import MIFunction, get_value_name
-from mir.mioperation import is_forwarded_result
 
 # Stands in for "never used again". Distances saturate here rather than growing
 # without bound, which is what makes a loop that never uses a value terminate:
@@ -47,7 +46,10 @@ def distances_at_exit(next_uses: NextUseInfo, block: Block) -> NextUseDistances:
     # Loop analysis covers only reachable blocks. Keep the unweighted analysis
     # for unreachable blocks, which have no loop membership in this tree.
     loop = loop_info.node2loop.get(block, loop_info.root)
-    for successor in successor_blocks(block):
+    for edge in block.outs:
+        for operand in edge.operands:
+            result[operand.value] = 0
+        successor = edge.dest
         successor_loop = loop_info.node2loop.get(successor, loop_info.root)
         # A successor stays inside loop if it belongs to loop or a descendant.
         # Comparing depths alone would miss exits into a sibling loop.
@@ -81,7 +83,7 @@ def _compute_block_entry(block: Block, at_exit: NextUseDistances) -> NextUseDist
             distances.pop(result, None)
         for operand in operation.operands:
             value = operand.value
-            if isinstance(value, Value) and not is_forwarded_result(operand):
+            if isinstance(value, Value):
                 distances[value] = index
     for argument in block.arguments:
         distances.pop(argument, None)

@@ -54,14 +54,10 @@ OPERAND_TYPES = {
     "u8imm": OperandType("ImmediateOperand", "8", "int"),
     "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "ConstantAddress"),
     "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
-    "brtarget": OperandType("BranchTargetOperand", "-1", None, variable_operands=True),
-    "brtarget8": OperandType("BranchTargetOperand", "8", None, variable_operands=True),
-    "brtarget16": OperandType(
-        "BranchTargetOperand", "16", None, variable_operands=True
-    ),
-    "brtarget32": OperandType(
-        "BranchTargetOperand", "32", None, variable_operands=True
-    ),
+    "brtarget": OperandType("BranchTargetOperand", "-1", None),
+    "brtarget8": OperandType("BranchTargetOperand", "8", None),
+    "brtarget16": OperandType("BranchTargetOperand", "16", None),
+    "brtarget32": OperandType("BranchTargetOperand", "32", None),
     "i8mem": OperandType(
         "AddressOperand", "8", "AddressProperties", variable_operands=True
     ),
@@ -232,8 +228,6 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             operands_results.append((op_name, opinit))
         elif (operand_type := OPERAND_TYPES.get(arg_def)) is not None:
             opinit = f"{operand_type.constructor}({as_str(name)}"
-            if operand_type.constructor == "BranchTargetOperand":
-                opinit += f", {operand_index}"
             extra_args = operand_type.extra_args
             if extra_args:
                 opinit += f", {extra_args}"
@@ -367,6 +361,26 @@ TRAITMAP: list[tuple[str, str]] = [
 ]
 
 
+def control_flow_shape(instance: Instance) -> str | None:
+    """Return the MIR shape, or `None` for unsupported control flow."""
+    if not instance.get("isTerminator"):
+        return "NONE"
+    # Exception handling and indirect branches need their own edge conventions.
+    name = iname(instance)
+    if name.startswith(("EH_", "CATCHRET", "CLEANUPRET")):
+        return None
+    if instance.get("isReturn"):
+        return "EXIT" if instance.get("isBarrier") else None
+    if instance.get("isBranch") and not instance.get("isIndirectBranch"):
+        targets = sum(
+            arg["def"] in ("brtarget", "brtarget8", "brtarget16", "brtarget32")
+            for arg, _ in instance["InOperandList"]["args"]
+        )
+        if targets == 1:
+            return "JUMP" if instance.get("isBarrier") else "CONDITIONAL"
+    return None
+
+
 def _main() -> None:
     out = sys.stdout
 
@@ -386,6 +400,7 @@ from dataclasses import dataclass, field
 
 from mir.mioperation import (
     AntiDependencyState,
+    ControlFlowShape,
     MIOperationProperties,
     MI_CLOBBERS,
     ReadRegister,
@@ -420,6 +435,9 @@ from . import registers
         opinfo = process_operands(data, instance)
 
         unsupported = opinfo.unsupported
+        control_flow = control_flow_shape(instance)
+        if control_flow is None:
+            unsupported.append("unsupported control-flow shape")
         if unsupported:
             out.write(f"I_{name} = None   # unsupported: {'; '.join(unsupported)}\n")
             continue
@@ -455,6 +473,8 @@ class {data_type}(MIOperationProperties):
         out.write(f"    asmstring={as_str(asmstring)},\n")
         out.write(f"    properties_type={data_type},\n")
         out.write(f"    traits={as_tuple(traits)},\n")
+        if control_flow != "NONE":
+            out.write(f"    control_flow=ControlFlowShape.{control_flow},\n")
         for name, opinit in opinfo.operands_results:
             out.write(f"    {name}={opinit},\n")
         out.write(")\n")

@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TextIO
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Type, Value
+from ir.ir import TERMINATOR, Block, IROperand, Operation, OperationName, Type, Value
 
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -15,7 +15,6 @@ from .mifunction import (
 from .mioperation import (
     FixedRegisterOperand,
     RegisterClassOperand,
-    add_mi_block_operand,
     add_mi_operand,
     operand_constraints,
 )
@@ -174,7 +173,7 @@ class Parser:
     def stack_object_named(self, name: str) -> StackObject | None:
         return self.stack_objects.get(name)
 
-    def _resolve_value(self, operand: OpOperand, name: str, line: int) -> None:
+    def _resolve_value(self, operand: IROperand, name: str, line: int) -> None:
         value = self.values.get(name)
         if value is None:
             raise ParseError(f"line {line}: '{name}' is not defined")
@@ -301,7 +300,10 @@ class Parser:
         self.expect(LBRACE)
         self.skip_newlines()
         while self.token is not RBRACE:
-            self._parse_operation(block)
+            if block.operations and block.operations[-1].has_trait(TERMINATOR):
+                self._parse_edge(block)
+            else:
+                self._parse_operation(block)
             self.skip_newlines()
         self.expect(RBRACE)
         self.end_of_line()
@@ -373,15 +375,28 @@ class Parser:
             self.defer(lambda: self._resolve_value(operand, name, line))
             return
 
-        # No annotation: a successor, with one operand per block argument.
-        block = self.block_named(name)
-        add_mi_block_operand(operation, block)
-        if self.maybe(LPAREN):
-            while not self.maybe(RPAREN):
-                self._parse_operand(operation)
-                if not self.maybe(COMMA):
-                    self.expect(RPAREN)
-                    break
+        raise self.fail(f"expected a constraint for operand '{name}'")
+
+    def _parse_edge(self, block: Block) -> None:
+        target = self.block_named(self.expect_name("an edge destination"))
+        self.expect(COLON)
+        edge = block.add_successor(target)
+        while self.token is not NEWLINE and self.token is not RBRACE:
+            operand = edge.add_operand()
+            if self.maybe(DOLLAR):
+                if not self.maybe_name("None"):
+                    raise self.fail(f"expected 'None', got '{self.token.text}'")
+            else:
+                line = self.scanner.token_line
+                name = self.expect_name("an edge operand")
+                self.defer(
+                    lambda operand=operand, name=name, line=line: self._resolve_value(
+                        operand, name, line
+                    )
+                )
+            if not self.maybe(COMMA):
+                break
+        self.end_of_line()
 
 
 def parse_file(context: ParseContext, fp: TextIO) -> list[MIFunction]:

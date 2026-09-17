@@ -6,7 +6,8 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
   $ cat > tail.mir <<'MIR'
   > mi_function tail registers_assigned {
   >   entry(s:state, count:%AL) {
-  >     out:state, result:%RAX = TAILJMPd64 target@PLT | s:state, count:%AL, exit(out:state, result:%RAX)
+  >     out:state, result:%RAX = TAILJMPd64 target@PLT | s:state, count:%AL
+  >   exit: out, result
   >   }
   >   exit(exit_state:state, exit_result:%RAX) {
   >   }
@@ -16,7 +17,7 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
 
 Forwarding does not exempt other inputs or outputs from overlap checks.
 
-  $ sed 's/count:%AL)/count:%AL, other:%RAX)/; s/count:%AL, exit/count:%AL, other:%RAX, exit/' tail.mir > bad-input.mir
+  $ sed 's/count:%AL)/count:%AL, other:%RAX)/; s/| s:state, count:%AL$/| s:state, count:%AL, other:%RAX/' tail.mir > bad-input.mir
   $ mir_test.py -o bad.mir bad-input.mir
   Function check failed:
     after parsing: Block entry: Operation TAILJMPd64: Register overlap at inputs: count (AL) and other (RAX)

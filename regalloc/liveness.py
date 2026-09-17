@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
-from ir.ir import Block, Value, predecessor_blocks, successor_blocks
+from ir.ir import Block, Value, predecessor_blocks
 from mir.mifunction import MIFunction, get_value_name
-from mir.mioperation import FixedRegisterOperand, MIOperation, is_forwarded_result
+from mir.mioperation import FixedRegisterOperand, MIOperation
 from target.registers import Register
 
 type ValueSet = set[Value]
@@ -29,7 +29,7 @@ def liveness_step_backward(
         live_values.discard(result)
     for operand in operation.operands:
         value = operand.value
-        if isinstance(value, Value) and not is_forwarded_result(operand):
+        if isinstance(value, Value):
             value_type = value.type
             if (
                 isinstance(value_type, FixedRegisterOperand)
@@ -54,8 +54,9 @@ def _simulate_block(
 
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     result: ValueSet = set()
-    for successor in successor_blocks(block):
-        info = liveness.get(successor)
+    for edge in block.outs:
+        result.update(operand.value for operand in edge.operands)
+        info = liveness.get(edge.dest)
         if info is None:
             continue
         result.update(info.live_in)

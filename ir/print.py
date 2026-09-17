@@ -78,36 +78,6 @@ def print_block_name(out: PrintContext, block: Block) -> None:
     out.write(out.value_names.get(block))
 
 
-def print_block_operand(out: PrintContext, operation: Operation, index: int) -> int:
-    """Print a successor and the operands feeding its block arguments."""
-    operands = operation.operands
-    block = operands[index].value
-    assert isinstance(block, Block)
-    index += 1
-    print_block_name(out, block)
-
-    arguments = block.arguments
-    if not arguments:
-        return index
-
-    out.write("(")
-    sep = ""
-    for argument_index in range(index, index + len(arguments)):
-        out.write(sep)
-        sep = ", "
-        if argument_index >= len(operands):
-            out.write("<missing operand>")
-            continue
-        value = operands[argument_index]._value
-        if isinstance(value, Block):
-            print_block_name(out, value)
-        else:
-            print_value_name(out, value)
-            out.print_operand_type(out, operation, argument_index)
-    out.write(")")
-    return index + len(arguments)
-
-
 def print_operands(out: PrintContext, operation: Operation) -> None:
     operands = operation.operands
     num_operands = len(operands)
@@ -120,13 +90,11 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
         if value is None:
             out.write("$None")
             index += 1
-        elif isinstance(value, Value):
+        else:
+            assert isinstance(value, Value)
             print_value_name(out, value)
             out.print_operand_type(out, operation, index)
             index += 1
-        else:
-            assert isinstance(value, Block)
-            index = print_block_operand(out, operation, index)
 
 
 def print_results(out: PrintContext, operation: Operation) -> None:
@@ -174,5 +142,21 @@ def print_block(out: PrintContext, block: Block) -> None:
 
     for operation in block.operations:
         print_operation(out, operation)
+
+    for out_edge in block.outs:
+        out.write("  ")
+        print_value_name(out, out_edge.dest)
+        out.write(": ")
+        sep = ""
+        for operand in out_edge.operands:
+            out.write(sep)
+            sep = ", "
+            value = operand._value
+            if value is None:
+                out.write("$None")
+            else:
+                assert isinstance(value, Value)
+                print_value_name(out, value)
+        out.write("\n")
 
     out.write("  }\n")

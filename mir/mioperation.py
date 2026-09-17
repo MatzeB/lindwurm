@@ -2,16 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Protocol, runtime_checkable
 
 from ir.ir import (
-    Block,
-    BlockOperand,
-    Operand,
+    TERMINATOR,
     Operation,
     OperationName,
     OpOperand,
-    OpResult,
     Trait,
     Type,
     Value,
@@ -22,28 +20,6 @@ from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from .mistate import StateType
 
 type MIOperation = Operation
-
-
-def is_forwarded_result(operand: Operand) -> bool:
-    """Whether an edge operand forwards a result of its own terminator.
-
-    A tail call can define a state and a return value on its ABI exit edge.
-    Those uses happen after the definition, unlike the instruction's inputs.
-    Liveness must not carry them backwards past their definition, and edge
-    reconciliation must not try to materialize them before the terminator.
-    A direct operand referring to its own result is not such an edge use.
-    """
-    value = operand.value
-    operation = operand.owner
-    if not isinstance(value, OpResult) or value.owner is not operation:
-        return False
-    return any(
-        isinstance(target, BlockOperand)
-        and target.number
-        < operand.number
-        <= target.number + len(target.value.arguments)
-        for target in operation.operands
-    )
 
 
 @dataclass(slots=True)
@@ -119,11 +95,25 @@ class WriteRegister(MIOperandSpec):
     tied_to: int | None = None
 
 
+class ControlFlowShape(Enum):
+    """How an opcode uses its block's ordered `outs` edges."""
+
+    NONE = auto()
+    """An ordinary, nonterminating instruction."""
+    JUMP = auto()
+    """One edge: `outs[0]` is the jump destination."""
+    CONDITIONAL = auto()
+    """Two edges: `outs[0]` is taken, `outs[1]` is not taken."""
+    EXIT = auto()
+    """One edge: `outs[0]` carries values to the function's ABI exit."""
+
+
 @dataclass(slots=False, frozen=True)
 class MIOperationName(OperationName):
     asmstring: str
     properties_type: type
     operands_results: list[MIOperandSpec]
+    control_flow: ControlFlowShape = ControlFlowShape.NONE
 
     def __repr__(self) -> str:
         return self.name
@@ -142,6 +132,8 @@ def mioperation_name(
     asmstring: str,
     properties_type: type,
     traits: tuple[Trait, ...],
+    *,
+    control_flow: ControlFlowShape = ControlFlowShape.NONE,
     **kwargs: MIOperandSpec,
 ) -> MIOperationName:
     if properties_type is None:
@@ -156,9 +148,13 @@ def mioperation_name(
         asmstring=asmstring,
         properties_type=properties_type,
         operands_results=operands_results,
+        control_flow=control_flow,
     )
     opname.traits.add(MI_OPERATION)
     opname.traits.update(traits)
+    assert opname.has_trait(TERMINATOR) == (
+        control_flow is not ControlFlowShape.NONE
+    ), f"{name}: `control_flow` must be set for terminators"
     for key, value in kwargs.items():
         opname.__dict__[key] = value
     return opname
@@ -275,10 +271,3 @@ def remove_mi_operands(operation: MIOperation, start: int, count: int) -> None:
     """Drop operands together with their constraints."""
     remove_operands(operation, start, count, remap_mi_operands)
     assert len(operation.operands) == len(operand_constraints(operation))
-
-
-def add_mi_block_operand(operation: MIOperation, block: Block) -> BlockOperand:
-    operand = operation.add_block_operand(block)
-    constraints = operand_constraints(operation)
-    constraints.append(None)
-    return operand

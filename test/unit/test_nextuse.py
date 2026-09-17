@@ -39,7 +39,7 @@ def _function(
         terminator = Operation(branch, block)
         block.operations.append(terminator)
         for successor in successors:
-            terminator.add_block_operand(blocks[successor])
+            block.add_successor(blocks[successor])
     return function, blocks
 
 
@@ -132,3 +132,25 @@ def test_penalties_accumulate_across_separate_loop_exits() -> None:
     info = compute_next_uses(function, loops)
     assert distances_at_exit(info, blocks["b"])[value] == LOOP_EXIT_PENALTY
     assert distances_at_exit(info, blocks["a"])[value] == 2 * LOOP_EXIT_PENALTY + 1
+
+
+def test_terminator_result_is_live_on_edge_but_not_before_definition() -> None:
+    from regalloc.liveness import compute_liveness
+
+    function, blocks = _function({"entry": ("tail",), "tail": ("exit",), "exit": ()})
+    incoming = function.entry().add_argument(Type())
+    tail = blocks["tail"].terminator()
+    tail.add_operand(incoming)
+    result = tail.add_result(Type())
+    blocks["exit"].add_argument(Type())
+    blocks["tail"].outs[0].add_operand(result)
+
+    liveness = compute_liveness(set(), function)
+    assert liveness[blocks["tail"]].live_out == {result}
+    assert liveness[blocks["tail"]].live_in == {incoming}
+    assert liveness[function.entry()].live_out == {incoming}
+
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    next_uses = compute_next_uses(function, loops)
+    assert distances_at_exit(next_uses, blocks["tail"]) == {result: 0}
+    assert next_uses.block_entry_distances[blocks["tail"]] == {incoming: 0}

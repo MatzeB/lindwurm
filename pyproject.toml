@@ -60,5 +60,5 @@ ignore = [
     "SIM113",  # enumerate-for-loop
 ]
 [tool.pytest.ini_options]
-testpaths = ["test"]
+testpaths = ["test", "ir/tests"]
 pythonpath = ["."]

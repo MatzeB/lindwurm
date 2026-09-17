@@ -32,7 +32,7 @@ class SameRegisterOperandInfo(OperandInfo):
 @dataclass(frozen=True, slots=True)
 class AddressOperandInfo(OperandInfo):
     name: str
-    taret_size_bits: int | None
+    target_size_bits: int | None
     addr_size_bits: int
 
 
@@ -41,7 +41,12 @@ class ImmediateOperandInfo(OperandInfo):
     name: str
     size: int
     zero_extend: bool
-    is_branch_target: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class BranchTargetOperandInfo(OperandInfo):
+    name: str
+    addr_size_bits: int
 
 
 def regopread(
@@ -89,14 +94,12 @@ def _imm(
     name: str,
     size_bits: int,
     zero_extend: bool = False,
-    is_branch_target: bool = False,
     encoding_bits: int = 0,  # noqa: ARG001
 ) -> ImmediateOperandInfo:
     info = ImmediateOperandInfo(
         name,
         size_bits,
         zero_extend=zero_extend,
-        is_branch_target=is_branch_target,
     )
     assert name not in operandkinds
     operandkinds[name] = info
@@ -110,7 +113,19 @@ def _addr(
     read_only: bool = False,  # noqa: ARG001
     write_only: bool = False,  # noqa: ARG001
 ) -> AddressOperandInfo:
-    info = AddressOperandInfo(name, target_size_bits, addr_size_bits)
+    info = AddressOperandInfo(
+        name, target_size_bits=target_size_bits, addr_size_bits=addr_size_bits
+    )
+    assert name not in operandkinds
+    operandkinds[name] = info
+    return info
+
+
+def _brtarget(
+    name: str,
+    addr_size_bits: int,
+) -> BranchTargetOperandInfo:
+    info = BranchTargetOperandInfo(name, addr_size_bits=addr_size_bits)
     assert name not in operandkinds
     operandkinds[name] = info
     return info
@@ -122,7 +137,6 @@ i32imm = _imm("i32imm", 32)
 i64imm = _imm("i64imm", 64)
 u8imm = _imm("u8imm", 8, zero_extend=True)
 
-# TODO
 i64i32imm = _imm("i64i32imm", 64, encoding_bits=32)
 i64i8imm = _imm("i64i8imm", 64, encoding_bits=8)
 i64u8imm = _imm("i64u8imm", 64, encoding_bits=8, zero_extend=True)
@@ -133,12 +147,12 @@ i32u8imm = _imm("i32u8imm", 32, encoding_bits=8, zero_extend=True)
 i16i8imm = _imm("i16i8imm", 16, encoding_bits=8)
 i16u8imm = _imm("i16u8imm", 16, encoding_bits=8, zero_extend=True)
 
-i64i32imm_brtarget = _imm("i64i32imm_brtarget", 64, is_branch_target=True)
-i32imm_brtarget = _imm("i32imm_brtarget", 32, is_branch_target=True)
-i16imm_brtarget = _imm("i16imm_brtarget", 16, is_branch_target=True)
-brtarget8 = _imm("brtarget8", 8, is_branch_target=True)
-brtarget16 = _imm("brtarget16", 16, is_branch_target=True)
-brtarget32 = _imm("brtarget32", 32, is_branch_target=True)
+i64i32imm_brtarget = _brtarget("i64i32imm_brtarget", 64)
+i32imm_brtarget = _brtarget("i32imm_brtarget", 32)
+i16imm_brtarget = _brtarget("i16imm_brtarget", 16)
+brtarget8 = _brtarget("brtarget8", 8)
+brtarget16 = _brtarget("brtarget16", 16)
+brtarget32 = _brtarget("brtarget32", 32)
 
 ccode = _imm("ccode", 0)
 

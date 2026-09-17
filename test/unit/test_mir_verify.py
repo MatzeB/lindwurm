@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import pytest
+
+from ir.ir import TERMINATOR, Block, Operation
+from mir.mifunction import MIFunction
+from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
+from mir.verify import MIVerifyContext, check_function
+
+
+def _operation(block: Block, shape: ControlFlowShape) -> Operation:
+    name = mioperation_name(
+        shape.name,
+        "",
+        MIOperationProperties,
+        () if shape is ControlFlowShape.NONE else (TERMINATOR,),
+        control_flow=shape,
+    )
+    operation = Operation(name, block, MIOperationProperties())
+    block.operations.append(operation)
+    return operation
+
+
+def _function(shape: ControlFlowShape, edge_count: int) -> MIFunction:
+    function = MIFunction(container=None)
+    source, dest, exit_block = (Block(parent=function) for _ in range(3))
+    source.name, dest.name, exit_block.name = "source", "dest", "exit"
+    function.blocks.extend((source, dest, exit_block))
+    _operation(source, ControlFlowShape.NONE)
+    _operation(source, shape)
+    _operation(dest, ControlFlowShape.EXIT)
+    dest.add_successor(exit_block)
+    for _ in range(edge_count):
+        source.add_successor(exit_block if shape is ControlFlowShape.EXIT else dest)
+    return function
+
+
+def _errors(function: MIFunction) -> list[str]:
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    return ctx.errors
+
+
+@pytest.mark.parametrize(
+    "shape, expected",
+    [
+        (ControlFlowShape.JUMP, 1),
+        (ControlFlowShape.CONDITIONAL, 2),
+        (ControlFlowShape.EXIT, 1),
+    ],
+)
+@pytest.mark.parametrize("edge_count", [0, 1, 2, 3])
+def test_control_flow_edge_count(
+    shape: ControlFlowShape, expected: int, edge_count: int
+) -> None:
+    errors = _errors(_function(shape, edge_count))
+    if edge_count == expected:
+        assert not errors, "\n".join(errors)
+    else:
+        assert errors == [
+            f"Block source: Operation {shape.name}: {shape.name} requires "
+            f"{expected} outgoing edges, got {edge_count}"
+        ]
+
+
+def test_exit_edge_must_target_function_exit() -> None:
+    function = _function(ControlFlowShape.EXIT, 0)
+    function.entry().add_successor(function.blocks[1])
+    assert _errors(function) == [
+        "Block source: Operation EXIT: EXIT edge must target the function's exit block"
+    ]
+
+
+def test_exit_block_cannot_have_outgoing_edges() -> None:
+    function = _function(ControlFlowShape.EXIT, 1)
+    function.exit().add_successor(function.entry())
+    assert _errors(function) == ["Block exit: Exit block must have no outgoing edges"]
+
+
+def test_empty_block_reports_error_without_accessing_terminator() -> None:
+    function = _function(ControlFlowShape.JUMP, 1)
+    function.entry().operations.clear()
+    assert _errors(function) == ["Block source: Block should not be empty"]
+
+
+def test_none_shape_cannot_end_a_block() -> None:
+    function = _function(ControlFlowShape.NONE, 0)
+    assert _errors(function) == [
+        "Block source: Operation NONE: Last instruction in block is not a terminator"
+    ]

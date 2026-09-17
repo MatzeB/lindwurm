@@ -113,7 +113,8 @@ class AddressOperand(MIOperandSpec):
 
 @dataclass(slots=True, frozen=True)
 class BranchTargetOperand(MIOperandSpec):
-    operand_index: int
+    """Encoding of the target selected by the opcode's `control_flow`."""
+
     size: int
 
 

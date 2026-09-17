@@ -9,7 +9,8 @@ from ir.ir import (
     TERMINATOR,
     Block,
     BlockArgument,
-    BlockOperand,
+    BlockEdge,
+    BlockEdgeOperand,
     Operation,
     OpOperand,
     OpResult,
@@ -73,8 +74,8 @@ def context_operation(
     return context_func(ctx, lambda: f"Operation {operation.name.name}")
 
 
-def context_operand(
-    ctx: VerifyContext, operand: OpOperand | BlockOperand
+def context_op_operand(
+    ctx: VerifyContext, operand: OpOperand
 ) -> AbstractContextManager[None]:
     return context_func(ctx, lambda: f"OpOperand {operand.number}")
 
@@ -91,6 +92,18 @@ def context_block_argument(
     return context_func(ctx, lambda: f"Block argument {block_argument.index}")
 
 
+def context_block_in_edge(
+    ctx: VerifyContext, _edge: BlockEdge, index: int
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"In-edge {index}")
+
+
+def context_block_edge_operand(
+    ctx: VerifyContext, operand: BlockEdgeOperand
+) -> AbstractContextManager[None]:
+    return context_func(ctx, lambda: f"BlockEdge operand {operand.number}")
+
+
 def print_verify_errors(ctx: VerifyContext, heading: str) -> bool:
     if errors := ctx.errors:
         stderr.write(f"{heading}\n")
@@ -100,17 +113,17 @@ def print_verify_errors(ctx: VerifyContext, heading: str) -> bool:
     return False
 
 
-def check_operand(
+def check_op_operand(
     ctx: VerifyContext,
     operation: Operation,
-    operand: OpOperand | BlockOperand,
+    operand: OpOperand,
     index: int,
 ) -> None:
     """Structural checks for one operand: type, links and numbering."""
-    if not isinstance(operand, (OpOperand, BlockOperand)):
+    if not isinstance(operand, OpOperand):
         ctx.error(f"Wrong type {type(operand)} in operands list")
         return
-    with context_operand(ctx, operand):
+    with context_op_operand(ctx, operand):
         owner = operand.owner
         if owner is not operation:
             ctx.error(
@@ -119,14 +132,6 @@ def check_operand(
             )
         if operand.number != index:
             ctx.error(f"Operand number {operand.number} differs from index {index}")
-        if isinstance(operand, BlockOperand):
-            block = operand.value
-            if not isinstance(block, Block):
-                ctx.error("operand value not assigned or invalid")
-                return
-            if operand not in block.uses:
-                ctx.error("operand missing in block use list")
-            return
         value = operand._value
         if not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
@@ -135,7 +140,7 @@ def check_operand(
             ctx.error("operand missing in use list")
 
 
-def check_result(
+def check_op_result(
     ctx: VerifyContext, operation: Operation, result: OpResult, index: int
 ) -> None:
     """Structural checks for one result: type, links and numbering."""
@@ -156,24 +161,14 @@ def check_result(
                 ctx.error("Operand in use has wrong value")
 
 
-def _check_terminator_operand(
-    ctx: VerifyContext,
-    operand: OpOperand | BlockOperand,
-) -> None:
-    with context_operand(ctx, operand):
-        if not isinstance(operand, OpOperand):
-            ctx.error("Expected OpOperand to match block argument")
-
-
 def check_operation_structure(
     ctx: VerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
     """Everything about an operation except its operands and results.
 
-    Block link, terminator placement, and that a terminator carries one operand
-    per argument of each successor. Does not push a context or walk the operand
-    and result lists, so a dialect can drive those itself and interleave its own
-    checks.
+    Block link and terminator placement. Does not push a context or walk the
+    operand and result lists, so a dialect can drive those itself and
+    interleave its own checks.
     """
     operation_block = operation._block
     if operation_block is not block:
@@ -182,7 +177,6 @@ def check_operation_structure(
             + (describe_block(operation_block) if operation_block else "None")
         )
 
-    operands = operation.operands
     if not operation.has_trait(TERMINATOR):
         if is_last:
             ctx.error("Last instruction in block is not a terminator")
@@ -190,21 +184,6 @@ def check_operation_structure(
 
     if not is_last:
         ctx.error("Terminator must be last instruction in block")
-
-    for index, operand in enumerate(operands):
-        if not isinstance(operand, BlockOperand):
-            continue
-        dest_block = operand.value
-        if dest_block is None:
-            continue
-        num_arguments = len(dest_block.arguments)
-        if index + num_arguments >= len(operands):
-            ctx.error(
-                f"Not enough operands for arguments in {describe_block(dest_block)}"
-            )
-            continue
-        for argument_index in range(num_arguments):
-            _check_terminator_operand(ctx, operands[index + 1 + argument_index])
 
 
 def check_operation(
@@ -216,9 +195,9 @@ def check_operation(
     with context_operation(ctx, operation):
         check_operation_structure(ctx, block, operation, is_last)
         for index, result in enumerate(operation.results):
-            check_result(ctx, operation, result, index)
+            check_op_result(ctx, operation, result, index)
         for index, operand in enumerate(operation.operands):
-            check_operand(ctx, operation, operand, index)
+            check_op_operand(ctx, operation, operand, index)
 
 
 def check_block_argument(
@@ -255,12 +234,87 @@ def check_block_structure(
     return True
 
 
+def check_block_in_edge(
+    ctx: VerifyContext, block: Block, edge: BlockEdge, index: int
+) -> None:
+    with context_block_in_edge(ctx, edge, index):
+        if not isinstance(edge, BlockEdge):
+            ctx.error(f"Wrong type {type(edge)} expected BlockEdge")
+            return
+        if edge.dest is not block:
+            ctx.error("has wrong destination")
+            return
+        if not isinstance(edge.source, Block):
+            ctx.error("source is not a block")
+        else:
+            if edge.source.outs.count(edge) != 1:
+                ctx.error("edge must occur exactly once in source.outs")
+            if edge.source.parent is not block.parent:
+                ctx.error("source is in a different region")
+        if block.ins.count(edge) != 1:
+            ctx.error("edge must occur exactly once in destination.ins")
+        block_arguments = block.arguments
+        num_arguments = len(block_arguments)
+        edge_operands = edge.operands
+        num_edge_operands = len(edge_operands)
+        if num_edge_operands != num_arguments:
+            ctx.error(
+                f"operand count ({num_edge_operands}) "
+                f"does not match block argument count ({num_arguments})"
+            )
+        for index, operand in enumerate(edge_operands):
+            if not isinstance(operand, BlockEdgeOperand):
+                ctx.error(f"Wrong type {type(operand)} expected BlockEdgeOperand")
+                continue
+            with context_block_edge_operand(ctx, operand):
+                owner = operand.owner
+                if owner is not edge:
+                    ctx.error("Bad owner link; expected this incoming edge")
+                operand_number = operand.number
+                if operand_number != index:
+                    ctx.error(
+                        f"Bad operand number; expected {index}, got {operand_number}"
+                    )
+                value = operand._value
+                if not isinstance(value, Value):
+                    ctx.error("operand value not assigned or invalid")
+                    continue
+                if operand not in value.uses:
+                    ctx.error("operand missing in use list")
+
+
+def check_block_out_edge(
+    ctx: VerifyContext, block: Block, edge: BlockEdge, index: int
+) -> None:
+    with context_str(ctx, f"Out-edge {index}"):
+        if not isinstance(edge, BlockEdge):
+            ctx.error(f"Wrong type {type(edge)} expected BlockEdge")
+            return
+        if edge.source is not block:
+            ctx.error("has wrong source")
+            return
+        if block.outs.count(edge) != 1:
+            ctx.error("edge must occur exactly once in source.outs")
+        if not isinstance(edge.dest, Block):
+            ctx.error("destination is not a block")
+            return
+        if edge.dest.ins.count(edge) != 1:
+            ctx.error("edge must occur exactly once in destination.ins")
+        if edge.dest.parent is not block.parent:
+            ctx.error("destination is in a different region")
+
+
 def check_block(
     ctx: VerifyContext, region: Region, block: Block, is_end: bool = False
 ) -> None:
     with context_block(ctx, block):
-        for index, block_argument in enumerate(block.arguments):
+        block_arguments = block.arguments
+        for index, block_argument in enumerate(block_arguments):
             check_block_argument(ctx, block, index, block_argument)
+        for index, in_edge in enumerate(block.ins):
+            check_block_in_edge(ctx, block, in_edge, index)
+        for index, out_edge in enumerate(block.outs):
+            check_block_out_edge(ctx, block, out_edge, index)
 
         if not check_block_structure(ctx, region, block, is_end):
             return

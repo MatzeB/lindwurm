@@ -15,7 +15,6 @@ from graph.dfs import postorder
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
-    BlockOperand,
     Operation,
     Value,
     predecessor_blocks,
@@ -26,6 +25,7 @@ from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
+    ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperandSpec,
@@ -55,7 +55,6 @@ from .encoding import (
     RelocationType,
 )
 from .instructions import (
-    I_JCC_1,
     I_JMP_1,
     I_RET64,
     I_ADD64ri32,
@@ -281,14 +280,12 @@ def _immediate_op(
 
 
 def _branch_target_op(
-    ctx: _EmitContext, operation: MIOperation, spec: BranchTargetOperand
+    ctx: _EmitContext, operation: MIOperation, _spec: BranchTargetOperand
 ) -> str:
-    operands = operation.operands
-    operand = operands[spec.operand_index]
-    assert isinstance(operand, BlockOperand)
-    block = operand.value
-    assert block is not None
-    return _block_label(ctx, block)
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    assert name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
+    return _block_label(ctx, operation.block.outs[0].dest)
 
 
 def _call_target_op(
@@ -391,13 +388,13 @@ OPERAND_TO_STR = {
 
 
 def _block_targets(operation: Operation) -> list[Block]:
-    targets: list[Block] = []
-    for operand in operation.operands:
-        if isinstance(operand, BlockOperand):
-            value = operand.value
-            assert isinstance(value, Block)
-            targets.append(value)
-    return targets
+    name = operation.name
+    if not isinstance(name, MIOperationName) or name.control_flow not in (
+        ControlFlowShape.JUMP,
+        ControlFlowShape.CONDITIONAL,
+    ):
+        return []
+    return [edge.dest for edge in operation.block.outs]
 
 
 def _emit_operation(
@@ -411,6 +408,9 @@ def _emit_operation(
     if not is_mi_operation(operation):
         return 0.0
 
+    operation_name = operation.name
+    assert isinstance(operation_name, MIOperationName)
+    shape = operation_name.control_flow
     cost = 0.0
     cost_model = ctx.cost_model
 
@@ -422,12 +422,10 @@ def _emit_operation(
             cost += cost_model.opcode_cost(I_ADD64ri32)
 
     # An unconditional jump to the block we are about to emit is a no-op.
-    if operation.name is I_JMP_1 and _block_targets(operation)[0] is next_block:
+    if shape is ControlFlowShape.JUMP and _block_targets(operation)[0] is next_block:
         return cost
 
     out.write("\t")
-    operation_name = operation.name
-    assert isinstance(operation_name, MIOperationName)
     asmstring = _att_asmstring(operation_name.asmstring)
 
     # Build operand representations
@@ -457,8 +455,8 @@ def _emit_operation(
     if cost_model is not None:
         cost += cost_model(operation)
 
-    # JCC_1 only encodes the taken target; the other one has to fall through.
-    if operation.name is I_JCC_1:
+    # Conditional branches encode the taken target; the other edge falls through.
+    if shape is ControlFlowShape.CONDITIONAL:
         false_target = _block_targets(operation)[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
@@ -487,7 +485,11 @@ def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
         return None
     # For a conditional branch that is the not-taken target, since only the
     # taken one gets encoded.
-    successor = targets[1] if terminator.name is I_JCC_1 else targets[0]
+    name = terminator.name
+    assert isinstance(name, MIOperationName)
+    successor = (
+        targets[1] if name.control_flow is ControlFlowShape.CONDITIONAL else targets[0]
+    )
     return None if successor is exit_block else successor
 
 
@@ -512,16 +514,20 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
     referenced: set[Block] = set()
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        for operation in block.operations:
-            targets = _block_targets(operation)
-            if operation.name is I_JMP_1 and targets[0] is next_block:
-                continue
-            if operation.name is I_JCC_1:
-                referenced.add(targets[0])
-                if targets[1] is not next_block:
-                    referenced.add(targets[1])
-                continue
-            referenced.update(targets)
+        terminator = block.terminator()
+        targets = _block_targets(terminator)
+        if not targets:
+            continue
+        name = terminator.name
+        assert isinstance(name, MIOperationName)
+        if name.control_flow is ControlFlowShape.JUMP and targets[0] is next_block:
+            continue
+        referenced.add(targets[0])
+        if (
+            name.control_flow is ControlFlowShape.CONDITIONAL
+            and targets[1] is not next_block
+        ):
+            referenced.add(targets[1])
     return referenced
 
 

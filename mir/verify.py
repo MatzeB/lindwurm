@@ -3,10 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import (
-    TERMINATOR,
     Block,
     BlockArgument,
-    BlockOperand,
+    BlockEdgeOperand,
     Operation,
     OpOperand,
     OpResult,
@@ -16,12 +15,15 @@ from ir.ir import (
 from ir.verify import (
     VerifyContext,
     check_block_argument,
+    check_block_in_edge,
+    check_block_out_edge,
     check_block_structure,
-    check_operand,
+    check_op_operand,
+    check_op_result,
     check_operation_structure,
-    check_result,
     context_block,
-    context_operand,
+    context_block_edge_operand,
+    context_op_operand,
     context_operation,
     context_result,
 )
@@ -35,6 +37,7 @@ from target.registers import (
 from .mifunction import REGISTERS_ASSIGNED, MIFunction
 from .mioperation import (
     MI_CLOBBERS,
+    ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
@@ -45,7 +48,6 @@ from .mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from .mistate import StateType
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
@@ -195,21 +197,13 @@ def _check_operand_tie(
     _check_tie(ctx, operand.value, constraint, result_constraint)
 
 
-def _check_operand(
+def _check_op_operand(
     ctx: MIVerifyContext,
     operation: MIOperation,
-    operand: OpOperand | BlockOperand,
+    operand: OpOperand,
     constraint: Type | None,
 ) -> None:
-    with context_operand(ctx, operand):
-        if isinstance(operand, BlockOperand):
-            block = operand.value
-            if not isinstance(block, Block):
-                ctx.error("operand value not assigned or invalid")
-                return
-            if operand not in block.uses:
-                ctx.error("operand missing in block use list")
-            return
+    with context_op_operand(ctx, operand):
         value = operand._value
         if not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
@@ -261,11 +255,10 @@ def _check_result(
         _check_result_tie(ctx, operation, constraint)
 
 
-def _check_terminator_operand(
+def _check_block_edge_operand(
     ctx: MIVerifyContext,
     argument: BlockArgument,
-    operand: OpOperand | BlockOperand,
-    operand_constraint: Type | None,
+    operand: BlockEdgeOperand,
 ) -> None:
     argument_constraint = argument.type
     # Whether the calling convention pinned the register or the allocator picked
@@ -279,59 +272,19 @@ def _check_terminator_operand(
         else None,
     )
 
-    with context_operand(ctx, operand):
-        if not isinstance(operand, OpOperand):
-            ctx.error("Expected OpOperand to match block argument")
-            return
+    with context_block_edge_operand(ctx, operand):
         operand_value = operand._value
-        if isinstance(argument_constraint, StateType):
-            if not isinstance(operand_constraint, StateType):
-                ctx.error(
-                    "Expected StateType to match block argument"
-                    f", got {operand_constraint}"
-                )
+        if not isinstance(operand_value, Value):
             return
-        if isinstance(argument_constraint, RegisterClassResult):
-            if not isinstance(
-                operand_constraint,
-                (FixedRegisterOperand, RegisterClassOperand),
-            ):
-                ctx.error(
-                    "Expected register constraint to match block argument"
-                    f", got {operand_constraint}"
-                )
-                return
-            if operand_value is None:
-                return
+        if isinstance(argument_constraint, (RegisterClassResult, FixedRegisterResult)):
+            register = _check_register_value(ctx, operand_value)
             operand_register = _selected_register(
-                get_assigned_register(ctx, operand_value),
-                operand_constraint.subregister_index,
+                register, argument_constraint.subregister_index
             )
             if (
-                operand_register is not argument_register
+                ctx.registers_assigned
                 and operand_register is not None
                 and argument_register is not None
-            ):
-                ctx.error(
-                    "Register does not match block argument: "
-                    f"{operand_register}, expected {argument_register}"
-                )
-            return
-        if isinstance(argument_constraint, FixedRegisterResult):
-            if not isinstance(operand_constraint, FixedRegisterOperand):
-                ctx.error(
-                    "Expected FixedRegisterConstraint to match block argument"
-                    f", got {operand_constraint}"
-                )
-                return
-            if operand_value is None:
-                return
-            operand_register = _selected_register(
-                get_assigned_register(ctx, operand_value),
-                operand_constraint.subregister_index,
-            )
-            if (
-                operand_register is not None
                 and operand_register is not argument_register
             ):
                 ctx.error(
@@ -362,8 +315,6 @@ def _check_referenced_operands(ctx: MIVerifyContext, operation: MIOperation) -> 
                     f"{spec.name} refers to operand {index}, "
                     f"operation has {num_operands}"
                 )
-            elif isinstance(operands[index], BlockOperand):
-                ctx.error(f"{spec.name} refers to block operand {index}")
 
 
 def _check_operation(
@@ -387,7 +338,7 @@ def _check_operation(
         num_constraints = len(constraints)
 
         for index, result in enumerate(operation.results):
-            check_result(ctx, operation, result, index)
+            check_op_result(ctx, operation, result, index)
             _check_result(ctx, operation, result)
 
         operands = operation.operands
@@ -400,51 +351,64 @@ def _check_operation(
                 ctx.error("Clobbers must be a nonnegative register-unit bitset")
         for index in range(num_operands):
             operand = operands[index]
-            check_operand(ctx, operation, operand, index)
+            check_op_operand(ctx, operation, operand, index)
             constraint = constraints[index] if index < num_constraints else None
-            _check_operand(ctx, operation, operand, constraint)
+            _check_op_operand(ctx, operation, operand, constraint)
 
         _check_referenced_operands(ctx, operation)
 
-        if operation.has_trait(TERMINATOR):
-            index = 0
-            while index < min(num_constraints, num_operands):
-                operand = operands[index]
-                index += 1
-                if not isinstance(operand, BlockOperand):
-                    continue
-                dest_block = operand.value
-                if dest_block is None:
-                    continue
 
-                dest_arguments = dest_block.arguments
-                num_arguments = len(dest_arguments)
-                if index + num_arguments > min(num_operands, num_constraints):
-                    ctx.error("Not enough operands or constraints for block arguments")
-                    break
-                for argument_index in range(num_arguments):
-                    argument = dest_arguments[argument_index]
-                    operand = operands[index + argument_index]
-                    operand_constraint = constraints[index + argument_index]
-                    _check_terminator_operand(
-                        ctx, argument, operand, operand_constraint
-                    )
-                index += num_arguments
+def _check_control_flow(
+    ctx: MIVerifyContext,
+    function: MIFunction,
+    block: Block,
+    terminator: Operation,
+) -> None:
+    name = terminator.name
+    if not isinstance(name, MIOperationName):
+        return
+    shape = name.control_flow
+    if shape is ControlFlowShape.NONE:
+        return
+    expected = 2 if shape is ControlFlowShape.CONDITIONAL else 1
+    with context_operation(ctx, terminator):
+        if len(block.outs) != expected:
+            ctx.error(
+                f"{shape.name} requires {expected} outgoing edges, "
+                f"got {len(block.outs)}"
+            )
+            return
+        if shape is ControlFlowShape.EXIT and block.outs[0].dest is not function.exit():
+            ctx.error("EXIT edge must target the function's exit block")
 
 
 def _check_block(
     ctx: MIVerifyContext, function: MIFunction, block: Block, is_end: bool
 ) -> None:
     with context_block(ctx, block):
+        for index, edge in enumerate(block.ins):
+            check_block_in_edge(ctx, block, edge, index)
+        for index, edge in enumerate(block.outs):
+            check_block_out_edge(ctx, block, edge, index)
+        if is_end and block.outs:
+            ctx.error("Exit block must have no outgoing edges")
         for index, argument in enumerate(block.arguments):
             check_block_argument(ctx, block, index, argument)
             _check_result_constraint(ctx, argument.type)
+
+            for edge in block.ins:
+                edge_operands = edge.operands
+                if not (0 <= index < len(edge_operands)):
+                    continue
+                operand = edge_operands[index]
+                _check_block_edge_operand(ctx, argument, operand)
 
         if not check_block_structure(ctx, function, block, is_end):
             return
 
         operations = block.operations
         last = operations[-1]
+        _check_control_flow(ctx, function, block, last)
         for operation in operations:
             _check_operation(ctx, block, operation, is_last=operation is last)
 
@@ -468,8 +432,8 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     )
     for block in function.blocks:
         _check_block(ctx, function, block, is_end=block is exit_block)
-        for successor_operand in block.successor_operands():
-            if successor_operand.value not in blocks:
+        for edge in block.outs:
+            if edge.dest not in blocks:
                 with context_block(ctx, block):
                     ctx.error("Successor is outside the function")
         if ctx.registers_assigned:
@@ -487,7 +451,7 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                         with (
                             context_block(ctx, block),
                             context_operation(ctx, operation),
-                            context_operand(ctx, operand),
+                            context_op_operand(ctx, operand),
                         ):
                             ctx.error("Register value is not defined in this function")
     if ctx.registers_assigned and len(ctx.errors) == initial_errors:

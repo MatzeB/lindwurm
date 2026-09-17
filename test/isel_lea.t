@@ -83,13 +83,17 @@ for equality, unsigned and signed comparisons at both widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
-      JCC_1 EQUAL | v.10:%EFLAGS, yes(v:state), no(v:state)
+      JCC_1 EQUAL | v.10:%EFLAGS
+    yes: v
+    no: v
     }
     yes(v.12:state) {
-      RET64 exit(v.12:state, v.9:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     no(v.13:state) {
-      RET64 exit(v.13:state, v.1:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
@@ -100,13 +104,17 @@ for equality, unsigned and signed comparisons at both widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
-      JCC_1 BELOW | v.10:%EFLAGS, yes(v:state), no(v:state)
+      JCC_1 BELOW | v.10:%EFLAGS
+    yes: v
+    no: v
     }
     yes(v.12:state) {
-      RET64 exit(v.12:state, v.9:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     no(v.13:state) {
-      RET64 exit(v.13:state, v.1:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
@@ -115,13 +123,17 @@ for equality, unsigned and signed comparisons at both widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
       v.11:state = AnyState
-      JCC_1 LESS | v.10:%EFLAGS, yes(v:state), no(v:state)
+      JCC_1 LESS | v.10:%EFLAGS
+    yes: v
+    no: v
     }
     yes(v.12:state) {
-      RET64 exit(v.12:state, v.9:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     no(v.13:state) {
-      RET64 exit(v.13:state, v.1:%RAX, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15)
+      RET64
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }

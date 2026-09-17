@@ -14,7 +14,7 @@ from asm2mir.generate import att_template
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import CONDITIONS, AssemblyError, address
 from asm2mir.parser import parse_assembly
-from ir.ir import BlockArgument, OpOperand, OpResult
+from ir.ir import BlockArgument, IROperand, OpResult
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -105,18 +105,12 @@ def test_euclid_phi_and_implicit_operands() -> None:
     assert division.operands[2].value is cdq.results[1]
     assert division.operands[3].value is loop.arguments[2]
     assert _result_register(division.results[2]) is R_RDX
-    backedge = loop.successor_operands()[0]
-    assert backedge.value is loop
-    assert (
-        loop.terminator().operands[backedge.number + 2].value
-        is loop.operations[2].results[0]
-    )
-    assert (
-        loop.terminator().operands[backedge.number + 3].value
-        is loop.operations[3].results[0]
-    )
+    backedge = loop.outs[0]
+    assert backedge.dest is loop
+    assert backedge.operands[1].value is loop.operations[2].results[0]
+    assert backedge.operands[2].value is loop.operations[3].results[0]
     assert returning.terminator().name is I_RET64
-    assert returning.successor_operands()[0].value is exit_block
+    assert returning.outs[0].dest is exit_block
     assert not exit_block.operations
     assert _result_register(exit_block.arguments[1]) is R_RAX
 
@@ -211,7 +205,7 @@ def test_memory_state_and_address_operands() -> None:
     assert load.operands[0].value is function.entry().arguments[0]
     assert store.operands[0].value is load.results[0]
     assert store.operands[1].value is add.results[0]
-    assert returning.operands[1].value is store.results[0]
+    assert returning.block.outs[0].operands[0].value is store.results[0]
     assert load.properties.src.scale == 2
     assert load.properties.src.base == 1
     assert load.properties.src.index == 2
@@ -252,23 +246,23 @@ def test_cfg_and_mir_roundtrip(body: str) -> None:
     while changed:
         changed = False
         for block in blocks[1:]:
-            predecessors = [edge.owner.block for edge in block.uses]
+            predecessors = [edge.source for edge in block.ins]
             new = {block} | set.intersection(*(dominators[p] for p in predecessors))
             if new != dominators[block]:
                 dominators[block] = new
                 changed = True
     for block in blocks:
-        for operation in block:
-            for operand in operation.operands:
-                if isinstance(operand, OpOperand):
-                    value = operand.value
-                    assert isinstance(value, (BlockArgument, OpResult))
-                    defining_block = (
-                        value.owner
-                        if isinstance(value, BlockArgument)
-                        else value.owner.block
-                    )
-                    assert defining_block in dominators[block]
+        operands: list[IROperand] = [
+            operand for operation in block for operand in operation.operands
+        ]
+        operands.extend(operand for edge in block.outs for operand in edge.operands)
+        for operand in operands:
+            value = operand.value
+            assert isinstance(value, (BlockArgument, OpResult))
+            defining_block = (
+                value.owner if isinstance(value, BlockArgument) else value.owner.block
+            )
+            assert defining_block in dominators[block]
 
 
 def test_void_and_multiple_functions() -> None:

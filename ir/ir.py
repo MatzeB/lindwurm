@@ -1,28 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
-
-
-class HasUses[OperandT](Protocol):
-    uses: list[OperandT]
+from typing import Any
 
 
 @dataclass(slots=True)
-class IROperand[ValueT: HasUses[Any]]:
-    owner: Operation
-    _value: ValueT | None
+class IROperand:
+    _value: Value | None
     number: int
 
-    def __init__(self, owner: Operation, value: ValueT | None, number: int) -> None:
-        self.owner = owner
-        self._value = value
-        self.number = number
+    def __post_init__(self) -> None:
+        value = self._value
         if value is not None:
             value.uses.append(self)
 
-    def set(self, value: ValueT) -> None:
+    def set(self, value: Value) -> None:
         prev_value = self._value
         if prev_value is not None:
             prev_value.uses.remove(self)
@@ -36,7 +29,7 @@ class IROperand[ValueT: HasUses[Any]]:
         self._value = None
 
     @property
-    def value(self) -> ValueT:
+    def value(self) -> Value:
         assert self._value is not None
         return self._value
 
@@ -46,15 +39,27 @@ class IROperand[ValueT: HasUses[Any]]:
 
 @dataclass(slots=True)
 class Value:
-    uses: list[OpOperand] = field(init=False, default_factory=list)
+    uses: list[IROperand] = field(init=False, default_factory=list)
     type: Type
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-class OpOperand(IROperand[Value]):
-    pass
+@dataclass(slots=True)
+class OpOperand(IROperand):
+    owner: Operation
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+@dataclass(slots=True)
+class BlockEdgeOperand(IROperand):
+    owner: BlockEdge
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 class Type:
@@ -87,33 +92,36 @@ class OpResult(Value):
 
 
 @dataclass(slots=True)
+class BlockEdge:
+    """A CFG edge, linked in both source.outs and dest.ins. Edges also contain operands
+    connecting values with the `dest` blocks `BlockArgument`s.
+    """
+
+    source: Block
+    dest: Block
+    operands: list[BlockEdgeOperand] = field(default_factory=list)
+
+    def add_operand(self, value: Value | None = None) -> BlockEdgeOperand:
+        operand = BlockEdgeOperand(value, len(self.operands), self)
+        self.operands.append(operand)
+        return operand
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+@dataclass(slots=True)
 class Block:
-    uses: list[BlockOperand] = field(init=False, default_factory=list)
+    ins: list[BlockEdge] = field(init=False, default_factory=list)
+    outs: list[BlockEdge] = field(init=False, default_factory=list)
     arguments: list[BlockArgument] = field(default_factory=list)
     operations: list[Operation] = field(default_factory=list)
     parent: Region | None = None
 
     name: str | None = field(init=False, default=None)
 
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
     def __iter__(self) -> Iterator[Operation]:
         return iter(self.operations)
-
-    def successor_operands(self) -> list[BlockOperand]:
-        result: list[BlockOperand] = []
-        operations = self.operations
-        if not operations:
-            return []
-        terminator = operations[-1]
-        for operand in terminator.operands:
-            if isinstance(operand, BlockOperand):
-                result.append(operand)
-        return result
-
-    def predecessor_operands(self) -> list[BlockOperand]:
-        return list(self.uses)
 
     def terminator(self) -> Operation:
         return self.operations[-1]
@@ -125,33 +133,32 @@ class Block:
         arguments.append(argument)
         return argument
 
+    def add_successor(self, dest: Block, values: Sequence[Value] = ()) -> BlockEdge:
+        """Append an edge to both endpoints, with operands in the given order."""
+        return self.insert_successor(len(self.outs), dest, values)
 
-class BlockOperand(IROperand[Block]):
-    pass
+    def insert_successor(
+        self, index: int, dest: Block, values: Sequence[Value] = ()
+    ) -> BlockEdge:
+        """Insert an edge to `dest` at `index` in `self.outs`, using `values`."""
+        assert 0 <= index <= len(self.outs)
+        edge = BlockEdge(self, dest)
+        for value in values:
+            edge.add_operand(value)
+        self.outs.insert(index, edge)
+        dest.ins.append(edge)
+        return edge
 
-
-type Operand = OpOperand | BlockOperand
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 def successor_blocks(block: Block) -> list[Block]:
-    result: list[Block] = []
-    for operand in block.successor_operands():
-        value = operand.value
-        if value is None:
-            continue
-        result.append(value)
-    return result
+    return [edge.dest for edge in block.outs]
 
 
 def predecessor_blocks(block: Block) -> list[Block]:
-    result: list[Block] = []
-    for block_operand in block.predecessor_operands():
-        owner = block_operand.owner
-        predecessor = owner._block
-        if predecessor is None:
-            continue
-        result.append(predecessor)
-    return result
+    return [edge.source for edge in block.ins]
 
 
 @dataclass(slots=True)
@@ -162,10 +169,16 @@ class Region:
     def __iter__(self) -> Iterator[Block]:
         return iter(self.blocks)
 
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
 
 @dataclass(slots=True, frozen=True)
 class Trait:
     name: str
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
 
 
 @dataclass(slots=True, frozen=True)
@@ -188,7 +201,7 @@ KEEP = Trait("KEEP")
 class Operation:
     name: OperationName
     _block: Block | None = None
-    operands: list[Operand] = field(init=False, default_factory=list)
+    operands: list[OpOperand] = field(init=False, default_factory=list)
     results: list[OpResult] = field(init=False, default_factory=list)
     properties: Any = None
 
@@ -214,22 +227,16 @@ class Operation:
     def block(self, block: Block) -> None:
         self._block = block
 
-    def add_block_operand(self, block: Block) -> BlockOperand:
-        operands = self.operands
-        operand = BlockOperand(self, block, len(operands))
-        operands.append(operand)
-        return operand
-
     def add_operand(self, value: Value | None = None) -> OpOperand:
         operands = self.operands
-        operand = OpOperand(self, value, len(operands))
+        operand = OpOperand(value, len(operands), self)
         operands.append(operand)
         return operand
 
     def insert_operand(self, index: int, value: Value | None = None) -> OpOperand:
         operands = self.operands
         assert index <= len(operands)
-        operand = OpOperand(self, value, index)
+        operand = OpOperand(value, index, self)
         for op in operands[index:]:
             op.number += 1
         operands.insert(index, operand)
@@ -251,16 +258,3 @@ class Operation:
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
-
-
-def block_argument_op(block: Block, argument: BlockArgument) -> OpOperand:
-    dest_block = argument.owner
-    index = argument.index
-    terminator = block.terminator()
-    operands = terminator.operands
-    for op in operands:
-        if isinstance(op, BlockOperand) and op.value is dest_block:
-            result = operands[op.number + 1 + index]
-            assert isinstance(result, OpOperand)
-            return result
-    raise Exception(f"{dest_block} is not a successor of {block}")

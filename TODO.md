@@ -62,6 +62,12 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 
 ## Smaller items
 
+- Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
+- Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
+  Decide where to store this metadata while keeping MIR layered on top of IR.
+- Reconsider next-use computation for `BlockEdgeOperand`s and `BlockArgument`s:
+  should passing values across block edges count as real uses, or should
+  next-use information reflect the uses of the corresponding block arguments?
 - The register allocator freed a last-use operand's register before the
   operation's other operands were resolved, so a reload for a later operand
   could land in it (found by the register verifier once LEA read two dying

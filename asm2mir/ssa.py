@@ -19,10 +19,8 @@ from mir.mioperation import (
     RegisterClassResult,
     WriteRegister,
     WriteState,
-    add_mi_block_operand,
     add_mi_operand,
     operand_constraints,
-    remap_mi_operands,
 )
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
@@ -111,8 +109,8 @@ def _lower_call(info: BlockInfo, instruction: Instruction) -> None:
     callee returns ten meaningful results. This snapshot is for already allocated
     scalar assembly, not for inferring signatures or rerunning allocation.
 
-    A tail call consumes restored callee-saved registers and transfers control
-    without creating a local return edge. Its epilogue is already in the input.
+    A tail call carries its results and restored callee-saved registers on an
+    ABI exit edge. Its epilogue is already in the input.
     """
     opcode = instruction.opcode
     tail = opcode is I_TAILJMPd64
@@ -127,16 +125,13 @@ def _lower_call(info: BlockInfo, instruction: Instruction) -> None:
     info.block.operations.append(operation)
     info.read(operation, None)
     registers = (R_RSP, *GR_PARAMETER_REGS, R_RAX)
-    if tail:
-        registers = (*registers, *GR_CALLEE_SAVED)
     for register in dict.fromkeys(registers):
         info.read(operation, register)
     info.definitions[None] = operation.add_result(type_state)
-    if not tail:
-        for register in CALL_WRITES:
-            result = operation.add_result(FixedRegisterResult(register))
-            set_value_name(result, register.asmname)
-            info.definitions[register] = result
+    for register in CALL_WRITES:
+        result = operation.add_result(FixedRegisterResult(register))
+        set_value_name(result, register.asmname)
+        info.definitions[register] = result
 
 
 def _lower(info: BlockInfo, instruction: Instruction) -> None:
@@ -222,17 +217,14 @@ def _simplify_arguments(function: MIFunction) -> None:
         changed = False
         for block in function.blocks[1:-1]:
             for argument in list(block.arguments[1:]):
-                incoming = {
-                    edge.owner.operands[edge.number + 1 + argument.index].value
-                    for edge in block.uses
-                }
+                incoming = {edge.operands[argument.index].value for edge in block.ins}
                 incoming.discard(argument)
                 if len(incoming) != 1:
                     continue
                 value = next(iter(incoming))
                 assert isinstance(value, Value)
                 replace_uses_with(argument, value)
-                remove_block_argument(block, argument.index, remapped=remap_mi_operands)
+                remove_block_argument(block, argument)
                 changed = True
 
 
@@ -258,7 +250,7 @@ def build_ssa(
         block.name = f"bb{index}"
         function.blocks.append(block)
         successors = list(source.successors)
-        if source.instructions[-1].opcode is I_RET64:
+        if source.instructions[-1].opcode in (I_RET64, I_TAILJMPd64):
             successors.append(len(source_blocks))
         info = BlockInfo(block, successors)
         infos.append(info)
@@ -310,17 +302,13 @@ def build_ssa(
     for info in infos:
         if not info.successors:
             continue
-        terminator = info.block.terminator()
         for successor in info.successors:
             target = infos[successor]
-            add_mi_block_operand(terminator, target.block)
+            edge = info.block.add_successor(target.block)
             for variable in target.arguments:
                 value = info.definitions.get(variable, info.arguments.get(variable))
                 assert value is not None
-                constraint = (
-                    type_state if variable is None else FixedRegisterOperand(variable)
-                )
-                add_mi_operand(terminator, constraint, value)
+                edge.add_operand(value)
     _simplify_arguments(function)
     function.add_property(SCHEDULED)
     function.add_property(REGISTERS_ASSIGNED)

@@ -107,7 +107,8 @@ def cg_function(
     if after_pass(ctx, "schedule", function):
         return
 
-    split_critical_edges(function, make_jump)
+    for block in split_critical_edges(function):
+        make_jump(block)
 
     if after_pass(ctx, "critical-edges", function):
         return

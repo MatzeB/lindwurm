@@ -3,7 +3,7 @@
 No allocator snapshots, original-value maps, or pre-allocation liveness are
 consulted. The backward dataflow starts at every block, so closed cycles and
 unreachable components are checked too. Block arguments are local definitions;
-their incoming values are uses on predecessor terminators.
+their incoming values are uses on predecessor edges.
 
 An assigned register owns all of its register units. Subregister selectors
 choose the part accessed by an instruction; they do not split that allocation
@@ -24,7 +24,6 @@ from .mioperation import (
     MI_CLOBBERS,
     FixedRegisterResult,
     RegisterClassResult,
-    is_forwarded_result,
 )
 
 
@@ -54,11 +53,15 @@ def _live_outs(
         used: set[Value] = set()
         for operation in block.operations:
             for operand in operation.operands:
-                if isinstance(operand, OpOperand) and not is_forwarded_result(operand):
+                if isinstance(operand, OpOperand):
                     value = operand.value
                     if value in registers and value not in defined:
                         used.add(value)
             defined.update(operation.results)
+        for edge in block.outs:
+            for operand in edge.operands:
+                if operand.value in registers and operand.value not in defined:
+                    used.add(operand.value)
         uses[block] = used
         definitions[block] = defined
 
@@ -69,7 +72,12 @@ def _live_outs(
     while worklist:
         block = worklist.popleft()
         queued.remove(block)
-        outgoing: set[Value] = set()
+        outgoing: set[Value] = {
+            operand.value
+            for edge in block.outs
+            for operand in edge.operands
+            if operand.value in registers
+        }
         for successor in successors[block]:
             outgoing.update(live_in[successor])
         incoming = uses[block] | (outgoing - definitions[block])
@@ -116,10 +124,6 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
     including unused results; an unused output must not overwrite a crossing
     value. Explicit clobber masks apply to crossing values, not to results
     produced by the same instruction (e.g. a call's return value).
-
-    An edge forwarding a result of its own terminator uses the newly written
-    output. Do not count it as an input: a tail call's return register may
-    overlap its argument registers, including the SysV variadic AL input.
     """
     registers: dict[Value, Register] = {}
     for block in function.blocks:
@@ -156,7 +160,6 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
                         if (
                             isinstance(operand, OpOperand)
                             and operand.value in registers
-                            and not is_forwarded_result(operand)
                         ):
                             live.add(operand.value)
                     _check_overlap(ctx, live, registers, order, "at inputs")

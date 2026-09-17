@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import pytest
+
+from ir.ir import (
+    Block,
+    BlockEdge,
+    IROperand,
+    Operation,
+    OperationName,
+    Region,
+    Trait,
+    Type,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+
+
+def test_operand_lifecycle_and_duplicate_uses() -> None:
+    first, second = Value(Type()), Value(Type())
+    operand, other = IROperand(first, 0), IROperand(first, 1)
+    assert first.uses == [operand, other]
+    operand.set(first)
+    assert len(first.uses) == 2 and operand.value is first
+    operand.set(second)
+    assert first.uses == [other] and second.uses == [operand]
+    operand.clear()
+    operand.clear()
+    assert not second.uses and operand._value is None
+    with pytest.raises(AssertionError):
+        _ = operand.value
+    operand.set(first)
+    assert first.uses == [other, operand]
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_insert_operand_keeps_numbering_and_ownership(index: int) -> None:
+    op = Operation(OperationName("op"))
+    value = Value(Type())
+    before = [op.add_operand(value), op.add_operand()]
+    inserted = op.insert_operand(index, value)
+    assert op.operands == [*before[:index], inserted, *before[index:]]
+    assert [operand.number for operand in op.operands] == [0, 1, 2]
+    assert all(operand.owner is op for operand in op.operands)
+    assert value.uses == [before[0], inserted]
+    op.set_operand(before[1].number, value)
+    assert before[1].value is value and value.uses[-1] is before[1]
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_insert_successor_links_and_values(index: int) -> None:
+    source, dest = Block(), Block()
+    before = [source.add_successor(dest), source.add_successor(dest)]
+    first, second = Value(Type()), Value(Type())
+    edge = source.insert_successor(index, dest, [first, second, first])
+    assert source.outs == [*before[:index], edge, *before[index:]]
+    assert dest.ins == [*before, edge]
+    assert [operand.value for operand in edge.operands] == [first, second, first]
+    assert [operand.number for operand in edge.operands] == [0, 1, 2]
+    assert all(operand.owner is edge for operand in edge.operands)
+    assert first.uses == [edge.operands[0], edge.operands[2]]
+    assert second.uses == [edge.operands[1]]
+    assert successor_blocks(source) == [dest, dest, dest]
+    assert predecessor_blocks(dest) == [source, source, source]
+
+
+@pytest.mark.parametrize("index", [-1, 1])
+def test_invalid_successor_index_does_not_register_uses(index: int) -> None:
+    source, dest = Block(), Block()
+    value = Value(Type())
+    with pytest.raises(AssertionError):
+        source.insert_successor(index, dest, [value])
+    assert not source.outs and not dest.ins and not value.uses
+
+
+def test_block_arguments_results_and_containers() -> None:
+    region = Region(None)
+    block = Block(parent=region)
+    region.blocks.append(block)
+    ty = Type()
+    args = [block.add_argument(ty), block.add_argument(ty)]
+    assert [arg.index for arg in args] == [0, 1]
+    assert all(arg.owner is block and arg.type is ty for arg in args)
+    op = Operation(OperationName("op"), properties=42)
+    with pytest.raises(AssertionError):
+        _ = op.block
+    op.block = block
+    block.operations.append(op)
+    results = [op.add_result(ty), op.add_result(ty)]
+    assert [result.number for result in results] == [0, 1]
+    assert all(result.owner is op and result.type is ty for result in results)
+    assert op.block is block and op.properties == 42
+    assert list(region) == [block] and list(block) == [op]
+    assert block.terminator() is op
+
+
+def test_identity_and_traits() -> None:
+    ty = Type()
+    source, dest = Block(), Block()
+    pairs = [
+        (Value(ty), Value(ty)),
+        (Block(), Block()),
+        (BlockEdge(source, dest), BlockEdge(source, dest)),
+        (Region(None), Region(None)),
+        (OperationName("same"), OperationName("same")),
+        (Trait("same"), Trait("same")),
+    ]
+    for first, second in pairs:
+        assert first is not second and len({first, second}) == 2
+    trait = Trait("trait")
+    name = OperationName("op")
+    name.traits.add(trait)
+    op = Operation(name)
+    assert name.has_trait(trait) and op.has_trait(trait)
+    assert not op.has_trait(Trait("trait"))

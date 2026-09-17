@@ -4,7 +4,16 @@ from collections.abc import Iterable
 from copy import copy
 
 from graph.dfs import postorder
-from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from ir.ir import (
+    TERMINATOR,
+    Block,
+    BlockEdgeOperand,
+    IROperand,
+    Operation,
+    OpOperand,
+    OpResult,
+    Value,
+)
 from ir.verify import describe_block, describe_operation
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -19,13 +28,20 @@ from mir.mistate import type_state
 from target.registers import Register
 
 
+def _use_operation(use: IROperand) -> Operation:
+    if isinstance(use, BlockEdgeOperand):
+        return use.owner.source.terminator()
+    assert isinstance(use, OpOperand)
+    return use.owner
+
+
 def users_in_same_block(operation: Operation) -> list[Operation]:
     result: list[Operation] = []
     block = operation.block
     for op_result in operation.results:
         for use in op_result.uses:
-            owner = use.owner
-            if owner.block is not block:
+            owner = _use_operation(use)
+            if owner is operation or owner.block is not block:
                 continue
             result.append(owner)
     return result
@@ -96,8 +112,8 @@ def _use_positions(
         if unspillable is not None and is_unspillable is not unspillable:
             continue
         for use in op_result.uses:
-            if use.owner.block is block:
-                result.append(positions[id(use.owner)])
+            if _use_operation(use).block is block:
+                result.append(positions[id(_use_operation(use))])
     return result
 
 
@@ -292,8 +308,6 @@ def _is_clonable_definition(operation: Operation) -> bool:
         return False
     for operand in operation.operands:
         value = operand.value
-        # A successor operand belongs to a terminator, which is excluded above,
-        # and there is nothing sensible to copy it to anyway.
         if not isinstance(value, Value) or value.type is type_state:
             return False
     return all(result.type is not type_state for result in operation.results)
@@ -346,12 +360,16 @@ def _localize_unspillable_definitions(
             for op_result in operation.results:
                 if not _is_unspillable_result(op_result.type, registers):
                     continue
-                remote = [use for use in op_result.uses if use.owner.block is not block]
+                remote = [
+                    use
+                    for use in op_result.uses
+                    if _use_operation(use).block is not block
+                ]
                 if not remote or not _is_clonable_definition(operation):
                     continue
                 clones: dict[int, Operation] = {}
                 for use in remote:
-                    user = use.owner
+                    user = _use_operation(use)
                     clone = clones.get(id(user))
                     if clone is None:
                         clone = _clone_before(operation, user)
@@ -378,14 +396,14 @@ def _check_cross_block_unspillable_register_use(
                 continue
             assert isinstance(result_type, FixedRegisterResult)
             for use in op_result.uses:
-                use_block = use.owner.block
+                use_block = _use_operation(use).block
                 if use_block is not block:
                     raise Exception(
                         f"{describe_block(block)}: "
                         f"{describe_operation(operation)} defines "
                         f"{result_type.register.name} in an unspillable "
                         f"register, but it is used by "
-                        f"{describe_operation(use.owner)} in "
+                        f"{describe_operation(_use_operation(use))} in "
                         f"{describe_block(use_block)}"
                     )
 

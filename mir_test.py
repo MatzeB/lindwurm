@@ -21,11 +21,17 @@ from x86.parse import parse_mir
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
+
+def _split_critical_edges(function: MIFunction) -> None:
+    for block in split_critical_edges(function):
+        make_jump(block)
+
+
 PASSES: dict[str, Callable[[MIFunction], None]] = {
     "cse": cse_region,
     "combine": x86_combine,
     "schedule": lambda function: schedule_function(function, UNSPILLABLE_REGISTERS),
-    "critical-edges": lambda function: split_critical_edges(function, make_jump),
+    "critical-edges": _split_critical_edges,
     "regalloc": x86_allocate_registers,
     "frame": x86_layout_frame,
 }

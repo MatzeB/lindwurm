@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import copy
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OpResult, Value
+from ir.ir import Block, Operation, OpOperand, OpResult, Value
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -12,7 +12,6 @@ from mir.mioperation import (
     ReadRegister,
     RegisterClassResult,
     WriteRegister,
-    add_mi_block_operand,
 )
 from mir.mistack import StackObject
 from target.mutate import CommutationInfo
@@ -70,6 +69,8 @@ def invert_ccode_uses(value: Value) -> None:
     """Invert ccode: Make it so that inverting ccode + swapping left/right
     inputs of cmp instruction return the same result."""
     for use in value.uses:
+        if not isinstance(use, OpOperand):
+            raise Exception(f"invert_ccode_uses failed: {value} has unsupported uses")
         owner = use.owner
         op = owner.name
         owner_properties = owner.properties
@@ -155,10 +156,8 @@ def insert_before(before: Operation, insert: Operation) -> None:
     block.operations.insert(index, insert)
 
 
-def make_jump(block: Block, target: Block) -> MIOperation:
-    jump = new_mi_operation(I_JMP_1, block)
-    add_mi_block_operand(jump, target)
-    return jump
+def make_jump(block: Block) -> MIOperation:
+    return new_mi_operation(I_JMP_1, block)
 
 
 def make_copy(before: MIOperation, value: Value) -> Value:

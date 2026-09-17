@@ -6,7 +6,8 @@ from typing import cast
 from ir.ir import (
     Block,
     BlockArgument,
-    Operation,
+    BlockEdge,
+    IROperand,
     OpOperand,
     OpResult,
     Value,
@@ -17,7 +18,6 @@ from isel.isel import (
     WorklistSSAValue,
     WorklistStateValue,
     isel_add_callee_save_return_operands,
-    isel_add_operand,
     isel_begin_function,
     isel_block,
     isel_enqueue_state_value,
@@ -85,7 +85,6 @@ from mir.mioperation import (
     ResultConstraintType,
     WriteRegister,
     WriteState,
-    add_mi_block_operand,
     add_mi_operand,
     operand_constraints,
 )
@@ -166,7 +165,6 @@ from .instructions import (
     I_SUB64rm,
     I_SUB64rr,
     I_TAILJMPd64,
-    JCC_1Properties,
     MOV32riProperties,
 )
 from .registers import (
@@ -401,15 +399,15 @@ def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
 
 def _isel_jumptarget(
     ctx: ISelContext,
-    operation: Operation,
     llvm_block: LLVMBasicBlock,
     llvm_dest: LLVMBasicBlock,
-) -> None:
+) -> BlockEdge:
     _add_block_arguments(ctx, llvm_dest)
+    source = isel_block(ctx, llvm_block)
     dest = isel_block(ctx, llvm_dest)
     assert len(dest.arguments) > 0
-    add_mi_block_operand(operation, dest)
-    state_operand = add_mi_operand(operation, type_state)
+    edge = source.add_successor(dest)
+    state_operand = edge.add_operand()
     _set_or_enqueue_state_pred(
         ctx, state_operand, llvm_block, len(llvm_block.instructions) - 1
     )
@@ -417,10 +415,9 @@ def _isel_jumptarget(
         if not isinstance(phi, LLVMPhi):
             break
         value = phi.get_operand_for(llvm_block)
-        register_class = _register_class_for_type(value.type)
-        constraint = RegisterClassOperand(register_class)
-        operand = add_mi_operand(operation, constraint)
+        operand = edge.add_operand()
         isel_set_or_enqueue(ctx, operand, value)
+    return edge
 
 
 def _enqueue_predecessors(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> None:
@@ -433,7 +430,7 @@ def _add_block_arguments(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> BlockA
     block = isel_block(ctx, llvm_block)
     # Already added arguments?
     if len(block.arguments) > 0:
-        if block == ctx.entry:
+        if block is ctx.entry:
             return ctx.entry_state
         return block.arguments[0]
     state_argument = block.add_argument(type_state)
@@ -450,7 +447,7 @@ def _add_block_arguments(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> BlockA
 
 def _set_or_enqueue_state_pred(
     ctx: ISelContext,
-    operand: OpOperand,
+    operand: IROperand,
     llvm_block: LLVMBasicBlock,
     index: int,
 ) -> None:
@@ -719,10 +716,10 @@ def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> Value:
 
     ir_operands = llvm_br.operands
     if len(ir_operands) == 1:
-        operation = new_mi_operation(I_JMP_1, block)
         llvm_dest = ir_operands[0]
         assert isinstance(llvm_dest, LLVMBasicBlock)
-        _isel_jumptarget(ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_dest)
+        _isel_jumptarget(ctx, llvm_block, llvm_dest)
+        new_mi_operation(I_JMP_1, block)
     else:
         assert len(ir_operands) == 3
         llvm_cond = ir_operands[0]
@@ -732,16 +729,13 @@ def _isel_br(ctx: ISelContext, llvm_br: LLVMBr) -> Value:
         assert isinstance(llvm_false_block, LLVMBasicBlock)
         ccode, eflags = _isel_condition(ctx, llvm_cond)
 
-        properties = JCC_1Properties(ccode)
+        # Keep the taken edge first and the fallthrough edge second.
+        _isel_jumptarget(ctx, llvm_block, llvm_true_block)
+        _isel_jumptarget(ctx, llvm_block, llvm_false_block)
+        properties = I_JCC_1.properties_type(cond=ccode)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
 
-        _isel_jumptarget(
-            ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_true_block
-        )
-        _isel_jumptarget(
-            ctx, operation, llvm_block=llvm_block, llvm_dest=llvm_false_block
-        )
     # Terminator doesn't really produce state; return anystate
     return ctx.function.any_state()
 
@@ -797,41 +791,30 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     if (call := _match_tail_call(ctx.llvm_function, llvm_return)) is not None:
         state, value = _isel_call(ctx, call, tail=True)
         assert isinstance(state, OpResult)
-        operation = state.owner
         # This is an ABI restoration edge, not a branch to emitted code. Its
         # operands make callee-save restoration visible to allocation and the
-        # independent verifier. Ordinary call arguments precede the edge.
-        add_mi_block_operand(operation, ctx.exit)
-        add_mi_operand(operation, type_state, state)
+        # independent verifier. Call arguments remain operation operands.
+        edge = block.add_successor(ctx.exit, [state])
         if value is not None:
             # The callee produces this result after the jump. Forwarding an
             # operation's own result on its successor edge is an output use,
             # not a register that must be available before the instruction.
             assert isinstance(value.type, FixedRegisterResult)
-            add_mi_operand(operation, FixedRegisterOperand(value.type.register), value)
-        isel_add_callee_save_return_operands(ctx, operation)
+            edge.add_operand(value)
+        isel_add_callee_save_return_operands(ctx, edge)
         return ctx.function.any_state()
 
-    operation = new_mi_operation(I_RET64, block)
-
-    add_mi_block_operand(operation, ctx.exit)
+    new_mi_operation(I_RET64, block)
+    edge = block.add_successor(ctx.exit)
 
     assert ctx.exit_state.index == 0
-    operand = add_mi_operand(operation, type_state)
+    operand = edge.add_operand()
 
     assert len(ctx.return_values) == len(llvm_return.operands)
-    for block_argument, llvm_value in zip(
-        ctx.return_values, llvm_return.operands, strict=False
-    ):
-        argument_constraint = block_argument.type
-        assert isinstance(argument_constraint, FixedRegisterResult)
-        constraint = FixedRegisterOperand(
-            argument_constraint.register,
-            argument_constraint.subregister_index,
-        )
-        isel_add_operand(ctx, operation, constraint, llvm_value)
+    for llvm_value in llvm_return.operands:
+        isel_set_or_enqueue(ctx, edge.add_operand(), llvm_value)
 
-    isel_add_callee_save_return_operands(ctx, operation)
+    isel_add_callee_save_return_operands(ctx, edge)
 
     instructions = llvm_block.instructions
     _set_or_enqueue_state_pred(ctx, operand, llvm_block, len(instructions) - 1)

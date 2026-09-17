@@ -14,6 +14,7 @@ from analysis.function_cost import estimate_function_cost, print_cost_comparison
 from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
+from ir.mutate import set_edge_destination
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import ANY_STATE_OP
@@ -45,7 +46,7 @@ def _function(
         terminator = Operation(OperationName("branch"), block)
         block.operations.append(terminator)
         for target in targets:
-            terminator.add_block_operand(blocks[target])
+            block.add_successor(blocks[target])
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     branches = compute_branch_probabilities(loops, successor_blocks)
     return function, blocks, compute_block_frequencies(loops, branches)
@@ -126,7 +127,7 @@ def test_rejects_changed_cfg_and_invalid_instruction_cost() -> None:
     function, blocks, frequencies = _function({"entry": ("exit",), "exit": ()})
     with pytest.raises(ValueError, match="instruction costs"):
         estimate_function_cost(function, frequencies, lambda _: float("nan"))
-    blocks["entry"].successor_operands()[0].set(blocks["entry"])
+    set_edge_destination(blocks["entry"].outs[0], blocks["entry"])
     with pytest.raises(ValueError, match="CFG changed"):
         estimate_function_cost(function, frequencies, X86CostModel())
 

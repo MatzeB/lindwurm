@@ -81,11 +81,13 @@ def test_tail_call_roundtrip(target: str) -> None:
     function = functions[0]
     tail = function.entry().terminator()
     assert tail.name is I_TAILJMPd64
-    assert not function.entry().successor_operands()
+    assert function.entry().outs[0].dest is function.exit()
     inputs = {
         assigned_register(op.value) for op in tail.operands if isinstance(op, OpOperand)
     }
-    assert {*GR_PARAMETER_REGS, *GR_CALLEE_SAVED, R_RAX} <= inputs
+    assert {*GR_PARAMETER_REGS, R_RAX} <= inputs
+    outputs = {assigned_register(op.value) for op in function.entry().outs[0].operands}
+    assert {*GR_CALLEE_SAVED, R_RAX} <= outputs
     assert X86CostModel()(tail) == 0
     dump = StringIO()
     print_function(print_context(dump), function)
@@ -102,7 +104,7 @@ def test_jump_to_function_entry_stays_a_cfg_edge() -> None:
     function = parse_assembly(StringIO("example:\njmp example\n"))[0]
     loop = function.blocks[1]
     assert loop.terminator().name is I_JMP_1
-    assert loop.successor_operands()[0].value is loop
+    assert loop.outs[0].dest is loop
 
 
 def test_indirect_call_is_rejected() -> None:

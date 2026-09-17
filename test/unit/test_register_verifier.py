@@ -9,13 +9,12 @@ from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
+    ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperationProperties,
-    OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
-    add_mi_block_operand,
     add_mi_operand,
     mioperation_name,
     operand_constraints,
@@ -83,22 +82,13 @@ def _use(block: Block, *values: Value) -> Operation:
 
 
 def _jump(block: Block, *edges: tuple[Block, tuple[Value, ...]]) -> None:
-    operation = _op(block, "jump")
-    operation.name.traits.add(TERMINATOR)
+    shape = ControlFlowShape.CONDITIONAL if len(edges) == 2 else ControlFlowShape.JUMP
+    opcode = mioperation_name(
+        "jump", "", MIOperationProperties, (TERMINATOR,), control_flow=shape
+    )
+    block.operations.append(Operation(opcode, block, MIOperationProperties()))
     for successor, values in edges:
-        add_mi_block_operand(operation, successor)
-        for argument, value in zip(successor.arguments, values, strict=True):
-            constraint = argument.type
-            operand: OperandConstraintType
-            if isinstance(constraint, FixedRegisterResult):
-                operand = FixedRegisterOperand(
-                    constraint.register, constraint.subregister_index
-                )
-            else:
-                assert isinstance(constraint, RegisterClassResult)
-                operand = RegisterClassOperand(constraint.register_class)
-                operand.subregister_index = constraint.subregister_index
-            add_mi_operand(operation, operand, value)
+        block.add_successor(successor, values)
 
 
 def _clobber(block: Block, units: int = ALIAS.register_units) -> Operation:
@@ -240,21 +230,14 @@ def test_distinct_live_arguments_cannot_share_a_register() -> None:
 
 
 @pytest.mark.parametrize("part", [Part.LOW, Part.HIGH])
-def test_edge_compares_selected_registers(part: Part) -> None:
+def test_edge_uses_argument_subregister_constraint(part: Part) -> None:
     function = _function("entry", "body")
     value = _define(function.entry())
     body = function.blocks[1]
-    argument = body.add_argument(_class_result(LOW))
+    argument = body.add_argument(_class_result(PAIR, part))
     _jump(function.entry(), (body, (value,)))
-    constraint = operand_constraints(function.entry().terminator())[1]
-    assert isinstance(constraint, RegisterClassOperand)
-    constraint.subregister_index = part
     _use(body, argument)
-    errors = _errors(function)
-    if part is Part.LOW:
-        assert not errors
-    else:
-        assert "Register does not match block argument" in errors
+    assert not _errors(function)
 
 
 @pytest.mark.parametrize("part", [Part.LOW, Part.HIGH])
@@ -347,13 +330,13 @@ def test_external_register_definition_is_not_silently_ignored() -> None:
     assert "Register value is not defined in this function" in _errors(function)
 
 
-def test_result_cannot_be_tied_to_a_block_operand() -> None:
+def test_result_cannot_be_tied_to_an_edge_operand() -> None:
     function = _function("entry")
     _jump(function.entry(), (function.exit(), ()))
     result = _class_result(PAIR)
     result.tied_to = 0
     function.entry().terminator().add_result(result)
-    assert "tied_to partner must be a register operand" in _errors(function)
+    assert "Result tied_to index is out of range" in _errors(function)
 
 
 def test_extra_terminator_constraints_are_a_diagnostic() -> None:

@@ -7,6 +7,7 @@ from ir.ir import (
     TERMINATOR,
     Block,
     Operation,
+    OpOperand,
     OpResult,
     Region,
     Value,
@@ -77,6 +78,8 @@ def _combine_sub32ri(operation: Operation) -> Operation | None:
 
     # Attempt to merge with inverted SUB
     for use in src1.uses:
+        if not isinstance(use, OpOperand):
+            continue
         owner = use.owner
         if owner.name is I_SUB32rr:
             owner_src1 = operand_value(owner, I_SUB32rr.OP_src1)

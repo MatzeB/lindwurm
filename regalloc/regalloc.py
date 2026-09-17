@@ -11,8 +11,8 @@ from ir.ir import (
     TERMINATOR,
     Block,
     BlockArgument,
-    BlockOperand,
-    Operand,
+    BlockEdge,
+    BlockEdgeOperand,
     Operation,
     OpOperand,
     OpResult,
@@ -30,11 +30,8 @@ from mir.mioperation import (
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
-    add_mi_operand,
     clobbered_register_units,
-    is_forwarded_result,
     operand_constraints,
-    remap_mi_operands,
 )
 from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
@@ -147,9 +144,9 @@ class Transfer:
     """One value that has to arrive somewhere on the other side of an edge.
 
     An edge does not carry a shared set of values: a block argument renames, the
-    source holding the terminator's operand value and the target the argument.
+    source holding the edge's operand value and the target the argument.
     For everything that lives straight through, `source` and `target` are the
-    same value. `operand` is the terminator operand to repoint at whatever ends
+    same value. `operand` is the edge operand to repoint at whatever ends
     up in the target's register; it is None for straight-through values, which
     the successor still refers to by name, and for a demoted argument, whose
     operand is already gone.
@@ -157,7 +154,7 @@ class Transfer:
 
     source: Value
     target: Value
-    operand: OpOperand | None = None
+    operand: BlockEdgeOperand | None = None
 
 
 @dataclass(slots=True)
@@ -188,10 +185,8 @@ class RegAllocContext:
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
     exit_states: dict[Block, AllocState] = field(default_factory=dict)
     # Values feeding a block argument that was demoted to memory, per edge. The
-    # terminator operand is gone by then, so the store is driven from here.
-    pending_transfers: dict[tuple[Block, Block], list[Transfer]] = field(
-        default_factory=dict
-    )
+    # edge operand is gone by then, so the store is driven from here.
+    pending_transfers: dict[BlockEdge, list[Transfer]] = field(default_factory=dict)
     # The arguments that were demoted, to check nothing still refers to them.
     demoted_arguments: list[Value] = field(default_factory=list)
     # Values a boundary turned out of their register. Their store goes at the
@@ -301,9 +296,9 @@ def _free_register(
         del state.current[original]
 
 
-def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[Operand]:
+def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[OpOperand]:
     seen: ValueSet = set(live_outs)
-    last_uses: set[Operand] = set()
+    last_uses: set[OpOperand] = set()
     for operation in reversed(block.operations):
         # Mark rightmost operand as kill in case multiple ops use same value
         for operand in reversed(operation.operands):
@@ -414,7 +409,7 @@ def _compute_call_crossing(
                 crossing.update(live)
             for operand in operation.operands:
                 value = operand.value
-                if isinstance(value, Value) and not is_forwarded_result(operand):
+                if isinstance(value, Value):
                     live.add(value)
     return crossing, all_clobbered
 
@@ -698,22 +693,6 @@ def _spill_across_call(state: RegAllocState, operation: MIOperation) -> None:
         _spill_value(state, value, operation, " (across call)")
 
 
-def _successor_argument_operands(operation: MIOperation) -> set[int]:
-    """Operand indices of a terminator that feed a successor's block arguments.
-
-    reconcile_edge() decides where those values have to be and puts them there,
-    so allocating the terminator leaves them alone.
-    """
-    argument_operands: set[int] = set()
-    for operand in operation.operands:
-        if not isinstance(operand, BlockOperand):
-            continue
-        successor = operand.value
-        start = operand.number + 1
-        argument_operands.update(range(start, start + len(successor.arguments)))
-    return argument_operands
-
-
 def _remap_operand(
     state: RegAllocState, operand: OpOperand
 ) -> tuple[Value, Register | None]:
@@ -737,23 +716,18 @@ def _remap_operand(
 def _pin_fixed_and_tied(
     state: RegAllocState,
     operation: MIOperation,
-    operands: list[Operand],
+    operands: list[OpOperand],
     results: list[OpResult],
     constraints: list[OperandConstraintType | None],
     num_constraints: int,
-    skip_operands: set[int],
     pinned: ValueSet,
-    last_uses: set[Operand],
+    last_uses: set[OpOperand],
 ) -> None:
     """Pass 1: Pin fixed registers and tied operands."""
     next_uses = state.next_uses
     fixed_units = 0
     for index in range(num_constraints):
-        if index in skip_operands:
-            continue
         operand = operands[index]
-        if isinstance(operand, BlockOperand):
-            continue
         constraint = constraints[index]
         if isinstance(constraint, StateType):
             continue
@@ -917,13 +891,12 @@ def _pin_fixed_and_tied(
 def _resolve_operands(
     state: RegAllocState,
     operation: MIOperation,
-    operands: list[Operand],
+    operands: list[OpOperand],
     results: list[OpResult],
     constraints: list[OperandConstraintType | None],
     num_constraints: int,
-    skip_operands: set[int],
     pinned: ValueSet,
-    last_uses: set[Operand],
+    last_uses: set[OpOperand],
 ) -> list[Register]:
     """Pass 2: Resolve remaining operands, free last uses.
 
@@ -939,11 +912,7 @@ def _resolve_operands(
     """
     dying: list[tuple[Value, Register]] = []
     for index in range(num_constraints):
-        if index in skip_operands:
-            continue
         operand = operands[index]
-        if isinstance(operand, BlockOperand):
-            continue
         constraint = constraints[index]
         operand_value = operand.value
         current_value, current_register = _remap_operand(state, operand)
@@ -1079,7 +1048,7 @@ def _assign_results(
 
 def _allocate_operation(
     state: RegAllocState,
-    last_uses: set[Operand],
+    last_uses: set[OpOperand],
     operation: MIOperation,
 ) -> None:
     operands = operation.operands
@@ -1091,20 +1060,11 @@ def _allocate_operation(
     if DEBUG:
         print(f" Allocating: {operation.name.name}")
 
-    skip_operands = (
-        _successor_argument_operands(operation)
-        if operation.has_trait(TERMINATOR)
-        else set()
-    )
     # Values this operation reads or defines, whose registers must survive until
     # it has run: making room for one operand must not evict another.
     pinned: ValueSet = set()
     for index in range(num_constraints):
-        if index in skip_operands:
-            continue
         operand = operands[index]
-        if isinstance(operand, BlockOperand):
-            continue
         operand_value = operand.value
         if operand_value.type is type_state:
             continue
@@ -1117,7 +1077,6 @@ def _allocate_operation(
         results,
         constraints,
         num_constraints,
-        skip_operands,
         pinned,
         last_uses,
     )
@@ -1128,7 +1087,6 @@ def _allocate_operation(
         results,
         constraints,
         num_constraints,
-        skip_operands,
         pinned,
         last_uses,
     )
@@ -1220,11 +1178,6 @@ def reconcile_edge(
     for transfer in transfers:
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
-        if transfer.operand is not None and is_forwarded_result(transfer.operand):
-            # Defined by the terminator itself, after all edge moves execute.
-            # The ABI must already agree; no pre-jump copy can fix a mismatch.
-            assert source_register is target_register and target_register is not None
-            continue
         if target_register is None:
             if transfer.source is transfer.target and (
                 transfer.source in source.in_memory
@@ -1325,19 +1278,6 @@ def reconcile_edge(
             ctx.edge_restores[at, transfer.target] = loaded
 
 
-def _terminator_argument_operand(
-    predecessor: Block, dest_block: Block, arg_index: int
-) -> OpOperand:
-    """Operand of `predecessor`'s terminator feeding `dest_block`'s argument."""
-    operands = predecessor.terminator().operands
-    for index, operand in enumerate(operands):
-        if operand.value is dest_block:
-            argument_operand = operands[index + 1 + arg_index]
-            assert isinstance(argument_operand, OpOperand)
-            return argument_operand
-    raise AssertionError(f"{predecessor.name} does not branch to {dest_block.name}")
-
-
 def _tracked(ctx: RegAllocContext, value: Value) -> bool:
     """Whether the allocator places this value at all.
 
@@ -1362,77 +1302,74 @@ def _block_arguments(ctx: RegAllocContext, block: Block) -> list[BlockArgument]:
     return [argument for argument in block.arguments if _tracked(ctx, argument)]
 
 
-def _edge_transfers(
-    ctx: RegAllocContext, predecessor: Block, block: Block
-) -> list[Transfer]:
-    """Everything that has to arrive at `block` when coming from `predecessor`.
+def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
+    """Everything that has to arrive at `edge.dest` through `edge`.
 
     Values living straight through transfer to themselves; a block argument is a
     rename, from the operand feeding it on this edge. Arguments that were
     demoted to memory kept their transfer when the operand was removed.
     """
-    transfers = list(ctx.pending_transfers.get((predecessor, block), ()))
+    block = edge.dest
+    transfers = list(ctx.pending_transfers.get(edge, ()))
     for value in ctx.liveness[block].live_in:
         if _tracked(ctx, value):
             transfers.append(Transfer(value, value))
     for argument in _block_arguments(ctx, block):
-        operand = _terminator_argument_operand(predecessor, block, argument.index)
+        operand = edge.operands[argument.index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
         transfers.append(Transfer(operand_value, argument, operand))
     return transfers
 
 
-def _reserved_registers(
-    ctx: RegAllocContext, predecessor: Block, block: Block
-) -> set[Register]:
-    """Registers at the end of `predecessor` that this edge may not touch.
+def _reserved_registers(ctx: RegAllocContext, edge: BlockEdge) -> set[Register]:
+    """Registers at the end of `edge.source` that `edge` may not touch.
 
     Edge moves run before the terminator, so its direct inputs (including tail
     call arguments) must survive. A branch with two successors also has to
     keep the other successor's values intact.
     """
-    successors = successor_blocks(predecessor)
+    predecessor = edge.source
     terminator = predecessor.terminator()
-    forwarded = _successor_argument_operands(terminator)
     direct = {
         get_register(operand.value)
         for operand in terminator.operands
         if isinstance(operand, OpOperand)
-        and operand.number not in forwarded
         and isinstance(operand.value.type, (FixedRegisterResult, RegisterClassResult))
     }
-    if len(successors) <= 1:
+    if len(predecessor.outs) <= 1:
         return direct
     exit_state = ctx.exit_states.get(predecessor)
     if exit_state is None:
         return direct
     keep: ValueSet = set()
-    for successor in successors:
-        if successor is block:
+    for other in predecessor.outs:
+        if other is edge:
             continue
-        keep.update(ctx.liveness[successor].live_in)
+        keep.update(ctx.liveness[other.dest].live_in)
+        keep.update(operand.value for operand in other.operands)
     return direct | {
         register for value, register in exit_state.register.items() if value in keep
     }
 
 
-def _reconcile_from(ctx: RegAllocContext, predecessor: Block, block: Block) -> None:
-    """Emit the edge code for predecessor -> block, at the end of predecessor."""
+def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
+    """Emit the code for `edge` before its source terminator."""
+    predecessor, block = edge.source, edge.dest
     if DEBUG:
         print(f"Reconcile {predecessor.name} -> {block.name}")
     reconcile_edge(
         ctx,
         ctx.exit_states[predecessor],
         ctx.entry_states[block],
-        _edge_transfers(ctx, predecessor, block),
+        _edge_transfers(ctx, edge),
         predecessor.terminator(),
-        _reserved_registers(ctx, predecessor, block),
+        _reserved_registers(ctx, edge),
     )
 
 
 def _demote_argument(
-    ctx: RegAllocContext, block: Block, index: int, argument: Value
+    ctx: RegAllocContext, block: Block, argument: BlockArgument
 ) -> None:
     """Decide a block argument lives in memory rather than a register.
 
@@ -1448,15 +1385,15 @@ def _demote_argument(
     """
     if DEBUG:
         print(f"  Demote block argument {get_value_name(argument)} to memory")
-    for predecessor in predecessor_blocks(block):
-        operand = _terminator_argument_operand(predecessor, block, index)
+    index = argument.index
+    for edge in block.ins:
+        operand = edge.operands[index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
-        edge = (predecessor, block)
         ctx.pending_transfers.setdefault(edge, []).append(
             Transfer(operand_value, argument)
         )
-    remove_block_argument(block, index, remap_mi_operands)
+    remove_block_argument(block, argument)
     ctx.demoted_arguments.append(argument)
 
 
@@ -1562,7 +1499,7 @@ def _entry_state(
                     ctx, block, argument, argument_type, assigned_units, allocated
                 )
         if register is None:
-            _demote_argument(ctx, block, argument.index, argument)
+            _demote_argument(ctx, block, argument)
             # Every predecessor stores into the slot on its way here, so the
             # argument arrives in memory.
             state.in_memory.add(argument)
@@ -1642,8 +1579,11 @@ def _argument_register(
     a caller-saved register and is worth a copy in the predecessors instead.
     """
     avoid_units = ctx.clobber_units if argument in ctx.call_crossing else 0
-    for predecessor in allocated:
-        operand = _terminator_argument_operand(predecessor, block, argument.index)
+    for edge in block.ins:
+        predecessor = edge.source
+        if predecessor not in allocated:
+            continue
+        operand = edge.operands[argument.index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
         register = ctx.exit_states[predecessor].register.get(operand_value)
@@ -1683,7 +1623,7 @@ def _allocate_block(
         print(f"Block {block.name}")
 
     live_info = ctx.liveness[block]
-    last_uses: set[Operand] = _compute_last_uses(block, live_info.live_out)
+    last_uses: set[OpOperand] = _compute_last_uses(block, live_info.live_out)
 
     operations = block.operations
     num_operations = len(operations)
@@ -1713,6 +1653,14 @@ def _compute_next_use_infos(
     block_length = len(block.operations)
     for value, distance in at_exit.items():
         next_uses[value].next_use_distance = min(distance + block_length, _NO_NEXT_USE)
+
+    for edge in block.outs:
+        for argument, operand in zip(edge.dest.arguments, edge.operands, strict=True):
+            constraint = argument.type
+            if isinstance(constraint, FixedRegisterResult):
+                next_uses[operand.value].constraint = FixedRegisterOperand(
+                    constraint.register, constraint.subregister_index
+                )
 
     new_uses: list[NextUseInfo] = []
     dist = 0
@@ -1890,41 +1838,23 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
             parameters[block] = block.add_argument(constraint)
 
         for use in list(value.uses):
-            parameter = parameters.get(use.owner.block)
+            if isinstance(use, BlockEdgeOperand):
+                use_block = use.owner.source
+            else:
+                assert isinstance(use, OpOperand)
+                use_block = use.owner.block
+            parameter = parameters.get(use_block)
             if parameter is not None:
                 use.set(parameter)
 
         for block, parameter in parameters.items():
-            for edge in list(block.uses):
-                terminator = edge.owner
+            for edge in block.ins:
+                terminator = edge.source.terminator()
                 incoming = ctx.edge_restores.get(
-                    (terminator, value), parameters.get(terminator.block, value)
+                    (terminator, value), parameters.get(edge.source, value)
                 )
-                result_constraint = parameter.type
-                if isinstance(result_constraint, FixedRegisterResult):
-                    operand_constraint = FixedRegisterOperand(
-                        result_constraint.register, result_constraint.subregister_index
-                    )
-                else:
-                    assert isinstance(result_constraint, RegisterClassResult)
-                    operand_constraint = RegisterClassOperand(
-                        result_constraint.register_class
-                    )
-                    operand_constraint.subregister_index = (
-                        result_constraint.subregister_index
-                    )
-                # Append through the MIR helper, then move it into this edge's
-                # argument segment, remapping all per-operation operand indices.
-                operand = add_mi_operand(terminator, operand_constraint, incoming)
-                index = edge.number + 1 + parameter.index
-                old_index = operand.number
-                operands = terminator.operands
-                operands.insert(index, operands.pop())
-                mapping = [i if i < index else i + 1 for i in range(old_index)]
-                mapping.append(index)
-                for number, operand in enumerate(operands):
-                    operand.number = number
-                remap_mi_operands(terminator, mapping)
+                assert len(edge.operands) == parameter.index
+                edge.add_operand(incoming)
 
 
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
@@ -1955,9 +1885,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         # Edges from blocks that are already done can be settled now; the rest
         # are settled when their source block finishes, below. Between the two,
         # every edge is covered exactly once.
-        for predecessor in predecessor_blocks(block):
-            if predecessor in ctx.allocated_blocks:
-                _reconcile_from(ctx, predecessor, block)
+        for edge in block.ins:
+            if edge.source in ctx.allocated_blocks:
+                _reconcile_from(ctx, edge)
 
         state = _seed_state(ctx, block, entry_state, next_uses)
         _allocate_block(ctx, state, block)
@@ -1966,9 +1896,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         ctx.exit_states[block] = exit_state
         if DEBUG:
             print(f"Exit state {block.name}: {exit_state.describe()}")
-        for successor in successor_blocks(block):
-            if successor in ctx.allocated_blocks:
-                _reconcile_from(ctx, block, successor)
+        for edge in block.outs:
+            if edge.dest in ctx.allocated_blocks:
+                _reconcile_from(ctx, edge)
 
     # Last, so that every eviction point is on record before the stores that
     # have to reach them are placed.
