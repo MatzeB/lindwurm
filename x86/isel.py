@@ -163,6 +163,14 @@ from .instructions import (
     I_OR64ri32,
     I_OR64rm,
     I_OR64rr,
+    I_ROL32rCL,
+    I_ROL32ri,
+    I_ROL64rCL,
+    I_ROL64ri,
+    I_ROR32rCL,
+    I_ROR32ri,
+    I_ROR64rCL,
+    I_ROR64ri,
     I_SAR32rCL,
     I_SAR32ri,
     I_SAR64rCL,
@@ -171,10 +179,18 @@ from .instructions import (
     I_SHL32ri,
     I_SHL64rCL,
     I_SHL64ri,
+    I_SHLD32rrCL,
+    I_SHLD32rri8,
+    I_SHLD64rrCL,
+    I_SHLD64rri8,
     I_SHR32rCL,
     I_SHR32ri,
     I_SHR64rCL,
     I_SHR64ri,
+    I_SHRD32rrCL,
+    I_SHRD32rri8,
+    I_SHRD64rrCL,
+    I_SHRD64rri8,
     I_SUB32ri,
     I_SUB32rm,
     I_SUB32rr,
@@ -567,6 +583,178 @@ def _match_load_address_operand(
     return llvm_value, address
 
 
+def _isel_funnel_shift(
+    ctx: ISelContext,
+    llvm_value: LLVMInstruction,
+    first: LLVMValue,
+    second: LLVMValue,
+    count: LLVMValue,
+    *,
+    left: bool,
+) -> Value:
+    """Select `fshl`/`fshr`, using a rotate when both sources are equal."""
+    bits = _gpr_bits(llvm_value.type)
+    if bits == 32:
+        if first is second:
+            immediate, variable = (
+                (I_ROL32ri, I_ROL32rCL) if left else (I_ROR32ri, I_ROR32rCL)
+            )
+        else:
+            immediate, variable = (
+                (I_SHLD32rri8, I_SHLD32rrCL) if left else (I_SHRD32rri8, I_SHRD32rrCL)
+            )
+    elif bits == 64:
+        if first is second:
+            immediate, variable = (
+                (I_ROL64ri, I_ROL64rCL) if left else (I_ROR64ri, I_ROR64rCL)
+            )
+        else:
+            immediate, variable = (
+                (I_SHLD64rri8, I_SHLD64rrCL) if left else (I_SHRD64rri8, I_SHRD64rrCL)
+            )
+    else:
+        raise Exception("Funnel shift width not supported")
+
+    # SHLD shifts its first source left and fills its low bits from the second;
+    # SHRD shifts its first source right and fills its high bits from the second.
+    destination, source = (first, second) if left else (second, first)
+    block = isel_parent(ctx, llvm_value)
+    imm = _match_immediate_simple(count)
+    if imm is not None:
+        op = immediate
+        if first is second:
+            properties = op.properties_type(src2=imm % bits)
+        else:
+            properties = op.properties_type(src3=imm % bits)
+        operation = new_mi_operation(op, block, properties)
+        _isel_reg_op(ctx, operation, op.OP_src1, destination)
+        if first is not second:
+            _isel_reg_op(ctx, operation, op.OP_src2, source)
+    else:
+        op = variable
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_CL, count)
+        _isel_reg_op(ctx, operation, op.OP_src1, destination)
+        if first is not second:
+            _isel_reg_op(ctx, operation, op.OP_src2, source)
+
+        constraints = operand_constraints(operation)
+        cl_constraint = constraints[cast(ReadRegister, op.OP_CL).operand_index]
+        assert isinstance(cl_constraint, FixedRegisterOperand)
+        assert cl_constraint.expected_register is R_CL
+        cl_constraint.expected_register = R_RCX
+        cl_constraint.subregister_index = X86SubReg.sub_8bit
+
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _match_masked_count(llvm_value: LLVMValue, mask: int) -> LLVMValue | None:
+    if not isinstance(llvm_value, LLVMAnd):
+        return None
+    lhs, rhs = llvm_value.operands
+    if _match_immediate_simple(lhs) == mask:
+        return rhs
+    if _match_immediate_simple(rhs) == mask:
+        return lhs
+    return None
+
+
+def _match_negation(llvm_value: LLVMValue) -> LLVMValue | None:
+    if not isinstance(llvm_value, LLVMSub):
+        return None
+    lhs, rhs = llvm_value.operands
+    return rhs if _match_immediate_simple(lhs) == 0 else None
+
+
+def _match_funnel_shift_amount(
+    primary: LLVMValue,
+    complement: LLVMValue,
+    bits: int,
+    *,
+    rotate: bool,
+) -> LLVMValue | None:
+    """Match the UB-safe shift-count forms InstCombine turns into fshl/fshr."""
+    primary_imm = _match_immediate_simple(primary)
+    complement_imm = _match_immediate_simple(complement)
+    if primary_imm is not None and complement_imm is not None:
+        if (
+            0 <= primary_imm < bits
+            and 0 <= complement_imm < bits
+            and primary_imm + complement_imm == bits
+        ):
+            return primary
+        return None
+
+    if not rotate:
+        return None
+
+    mask = bits - 1
+    primary_masked = _match_masked_count(primary, mask)
+    if (
+        isinstance(complement, LLVMSub)
+        and _match_immediate_simple(complement.operands[0]) == bits
+        and complement.operands[1] is primary
+        and primary_masked is not None
+    ):
+        return primary
+
+    complement_masked = _match_masked_count(complement, mask)
+    if complement_masked is not None:
+        negated = _match_negation(complement_masked)
+        if negated is primary:
+            return primary
+        if primary_masked is not None and negated is primary_masked:
+            return primary
+    return None
+
+
+def _match_or_funnel_shift(
+    llvm_or: LLVMOr,
+) -> tuple[bool, LLVMValue, LLVMValue, LLVMValue] | None:
+    """Match InstCombine's canonical opposite-shift funnel-shift idioms."""
+    lhs, rhs = llvm_or.operands
+    if isinstance(lhs, LLVMLShr) and isinstance(rhs, LLVMShl):
+        lhs, rhs = rhs, lhs
+    if not isinstance(lhs, LLVMShl) or not isinstance(rhs, LLVMLShr):
+        return None
+    if len(lhs.uses) != 1 or len(rhs.uses) != 1:
+        return None
+
+    first, left_count = lhs.operands
+    second, right_count = rhs.operands
+    bits = _gpr_bits(llvm_or.type)
+    if bits not in (32, 64):
+        return None
+
+    if (
+        count := _match_funnel_shift_amount(
+            left_count, right_count, bits, rotate=first is second
+        )
+    ) is not None:
+        return True, first, second, count
+    if (
+        count := _match_funnel_shift_amount(
+            right_count, left_count, bits, rotate=first is second
+        )
+    ) is not None:
+        return False, first, second, count
+    return None
+
+
+def _isel_builtin_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value | Forward:
+    llvm_state_pred = _state_pred(llvm_call)
+    if llvm_state_pred is not None:
+        state: Forward | Value = Forward(llvm_state_pred)
+    else:
+        llvm_block = llvm_call.parent
+        state = _add_block_arguments(ctx, llvm_block)
+        _enqueue_predecessors(ctx, llvm_block)
+    isel_map_state(ctx, llvm_call, state)
+    return state
+
+
 def _isel_builtin(
     ctx: ISelContext, llvm_call: LLVMCall
 ) -> tuple[Value | Forward, Value | None]:
@@ -598,17 +786,19 @@ def _isel_builtin(
         cmov_result_value = add_reg_res(cmov_operation, I_CMOV32rr.RES_dst)
         isel_map_value(ctx, llvm_call, cmov_result_value)
 
-        llvm_state_pred = _state_pred(llvm_call)
-        state: Forward | Value
-        if llvm_state_pred is not None:
-            state = Forward(llvm_state_pred)
-        else:
-            llvm_block = llvm_call.parent
-            state = _add_block_arguments(ctx, llvm_block)
-            _enqueue_predecessors(ctx, llvm_block)
-        isel_map_state(ctx, llvm_call, state)
-
+        state = _isel_builtin_state(ctx, llvm_call)
         return state, cmov_result_value
+
+    if target_name.startswith(("llvm.fshl.", "llvm.fshr.")):
+        if len(llvm_operands) != 4:
+            raise Exception(f"Invalid funnel shift intrinsic {target_name}")
+        first, second, count = llvm_operands[1:]
+        if first.type != llvm_call.type or second.type != llvm_call.type:
+            raise Exception(f"Invalid funnel shift intrinsic {target_name}")
+        left = target_name.startswith("llvm.fshl.")
+        result = _isel_funnel_shift(ctx, llvm_call, first, second, count, left=left)
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
 
     raise Exception(f"X86 ISel does not handle builtin {target_name}")
 
@@ -943,6 +1133,9 @@ def _isel_and(ctx: ISelContext, llvm_and: LLVMAnd) -> Value:
 
 
 def _isel_or(ctx: ISelContext, llvm_or: LLVMOr) -> Value:
+    if (match := _match_or_funnel_shift(llvm_or)) is not None:
+        left, first, second, count = match
+        return _isel_funnel_shift(ctx, llvm_or, first, second, count, left=left)
     return _isel_bitwise(
         ctx,
         llvm_or,
