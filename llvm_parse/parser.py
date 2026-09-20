@@ -54,8 +54,21 @@ from llvm_ir.globals import (
     is_valid_declaration_linkage,
 )
 from llvm_ir.instructions import (
+    ALLOWED_FLAGS,
+    FAST_MATH_FLAGS,
+    FLAG_AFN,
+    FLAG_ARCP,
+    FLAG_CONTRACT,
+    FLAG_DISJOINT,
+    FLAG_EXACT,
+    FLAG_NINF,
+    FLAG_NNAN,
+    FLAG_NNEG,
     FLAG_NSW,
+    FLAG_NSZ,
     FLAG_NUW,
+    FLAG_REASSOC,
+    FLAG_SAMESIGN,
     Add,
     AddrSpaceCast,
     Alloca,
@@ -66,10 +79,12 @@ from llvm_ir.instructions import (
     Br,
     Call,
     CallBase,
+    CastInst,
     FAdd,
     FCmp,
     FDiv,
     FMul,
+    FNeg,
     FPExt,
     FPToSI,
     FPToUI,
@@ -136,6 +151,7 @@ from llvm_ir.types import (
     is_sized_type,
     is_valid_element_type,
     make_basic_type,
+    supports_fast_math_flags,
     typ_bfloat,
     typ_double,
     typ_float,
@@ -158,6 +174,7 @@ from .identifiers import (
     id_add,
     id_addrspace,
     id_addrspacecast,
+    id_afn,
     id_alias,
     id_align,
     id_alignstack,
@@ -170,6 +187,7 @@ from .identifiers import (
     id_and,
     id_any,
     id_appending,
+    id_arcp,
     id_ashr,
     id_asm,
     id_attributes,
@@ -191,6 +209,7 @@ from .identifiers import (
     id_comdat,
     id_common,
     id_constant,
+    id_contract,
     id_convergent,
     id_coro_only_destroy_when_complete,
     id_datalayout,
@@ -201,6 +220,7 @@ from .identifiers import (
     id_dereferenceable,
     id_dereferenceable_or_null,
     id_disable_sanitizer_instrumentation,
+    id_disjoint,
     id_distinct,
     id_dllexport,
     id_dllimport,
@@ -210,6 +230,7 @@ from .identifiers import (
     id_dso_preemptable,
     id_elementtype,
     id_eq,
+    id_exact,
     id_exactmatch,
     id_extern_weak,
     id_external,
@@ -217,12 +238,14 @@ from .identifiers import (
     id_extractelement,
     id_fadd,
     id_false,
+    id_fast,
     id_fastcc,
     id_fcmp,
     id_fdiv,
     id_float,
     id_fmul,
     id_fn_ret_thunk_extern,
+    id_fneg,
     id_fp128,
     id_fpext,
     id_fptosi,
@@ -266,6 +289,9 @@ from .identifiers import (
     id_naked,
     id_ne,
     id_nest,
+    id_ninf,
+    id_nnan,
+    id_nneg,
     id_no_cfi,
     id_no_sanitize_address,
     id_no_sanitize_hwaddress,
@@ -294,6 +320,7 @@ from .identifiers import (
     id_noundef,
     id_nounwind,
     id_nsw,
+    id_nsz,
     id_null,
     id_null_pointer_is_valid,
     id_nusw,
@@ -329,10 +356,12 @@ from .identifiers import (
     id_range,
     id_readnone,
     id_readonly,
+    id_reassoc,
     id_ret,
     id_returned,
     id_returns_twice,
     id_safestack,
+    id_samesign,
     id_samesize,
     id_sanitize_address,
     id_sanitize_address_dyninit,
@@ -723,8 +752,22 @@ BINOPS = {
     id_xor: Xor,
 }
 
-# The operations that can be told not to wrap.
-WRAPPING_BINOPS = frozenset((Add, Sub, Mul, Shl))
+INSTRUCTION_FLAGS = {
+    id_fast: FAST_MATH_FLAGS,
+    id_reassoc: FLAG_REASSOC,
+    id_nnan: FLAG_NNAN,
+    id_ninf: FLAG_NINF,
+    id_nsz: FLAG_NSZ,
+    id_arcp: FLAG_ARCP,
+    id_contract: FLAG_CONTRACT,
+    id_afn: FLAG_AFN,
+    id_nuw: FLAG_NUW,
+    id_nsw: FLAG_NSW,
+    id_exact: FLAG_EXACT,
+    id_disjoint: FLAG_DISJOINT,
+    id_nneg: FLAG_NNEG,
+    id_samesign: FLAG_SAMESIGN,
+}
 
 PREDICATES = {
     id_eq: Predicate.EQ,
@@ -2098,24 +2141,49 @@ class Parser:
                 self._error("Expected alignment or metadata attachment")
                 break
 
-    def _maybe_parse_wrap_flags(self) -> int:
-        """`nuw` and `nsw`, in any order."""
+    def _maybe_parse_instruction_flags(
+        self, keyword: Token, instruction_class: type[Instruction]
+    ) -> int:
+        """`nuw`, `nsw`, `exact`, `disjoint`, `nneg`, `samesign` and the
+        fast-math flags in any order, as far as the instruction after `keyword`
+        takes them."""
+        allowed = ALLOWED_FLAGS.get(instruction_class, 0)
         flags = 0
-        while True:
-            if self._maybe_eat(id_nuw):
-                flags |= FLAG_NUW
-            elif self._maybe_eat(id_nsw):
-                flags |= FLAG_NSW
+        while (flag := INSTRUCTION_FLAGS.get(self._t)) is not None:
+            if flag & allowed:
+                flags |= flag
             else:
-                return flags
+                self._error(f"{self._t} does not apply to {keyword}")
+            self._next()
+        return flags
 
-    def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
+    def _check_fast_math_type(
+        self, instruction: Instruction, what: str, line: int
+    ) -> None:
+        """A phi, select or call takes fast-math flags only if its result is
+        made of floating point values. `line` is where it started: by now the
+        cursor is past it."""
+        if instruction.flags and not supports_fast_math_flags(instruction.type):
+            self._error(
+                f"line {line}: Fast-math-flags specified for {what} without "
+                "floating-point scalar or vector return type",
+                at_token=False,
+            )
+            instruction.flags = 0
+
+    def _parse_fneg(self) -> FNeg:
+        keyword = self._t
+        self._eat(id_fneg)
+        flags = self._maybe_parse_instruction_flags(keyword, FNeg)
+        value = self._parse_type_and_value()
+        instruction = FNeg(value.type, None, value)
+        instruction.flags = flags
+        return instruction
+
+    def _parse_binop(self, binop: type[BinOp]) -> BinOp:
         keyword = self._t
         self._next()
-        flags = self._maybe_parse_wrap_flags()
-        if flags and binop not in WRAPPING_BINOPS:
-            self._error(f"nuw and nsw do not apply to {keyword}")
-            flags = 0
+        flags = self._maybe_parse_instruction_flags(keyword, binop)
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
         self._expect(comma)
@@ -2125,7 +2193,10 @@ class Parser:
         return result
 
     def _parse_phi(self) -> Phi:
+        keyword = self._t
+        line = self._scanner.token_line
         self._eat(id_phi)
+        flags = self._maybe_parse_instruction_flags(keyword, Phi)
         value_type = self._parse_type()
         operands: list[Value] = []
         metadata: list[tuple[str, Metadata]] = []
@@ -2147,17 +2218,22 @@ class Parser:
 
         instruction = Phi(parent=None, type=value_type, operands=operands)
         instruction.metadata = metadata
+        instruction.flags = flags
+        self._check_fast_math_type(instruction, "phi", line)
         return instruction
 
     def _parse_icmp_or_fcmp(self, op_t: Token) -> ICmp | FCmp:
+        constructor: type[ICmp | FCmp] = ICmp if op_t is id_icmp else FCmp
         self._next()
+        flags = self._maybe_parse_instruction_flags(op_t, constructor)
         pred = self._expect_predicate()
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
         self._expect(comma)
         rhs = self._parse_value(value_type)
-        constructor: type[ICmp | FCmp] = ICmp if op_t is id_icmp else FCmp
-        return constructor(parent=None, pred=pred, lhs=lhs, rhs=rhs)
+        instruction = constructor(parent=None, pred=pred, lhs=lhs, rhs=rhs)
+        instruction.flags = flags
+        return instruction
 
     def _parse_getelementptr(self) -> GetElementPtr:
         self._eat(id_getelementptr)
@@ -2187,21 +2263,15 @@ class Parser:
         instruction.metadata = metadata
         return instruction
 
-    def _parse_cast(
-        self, cast_new: Callable[[Type, BasicBlock | None, Value], Instruction]
-    ) -> Instruction:
+    def _parse_cast(self, cast_new: type[CastInst]) -> CastInst:
         keyword = self._t
         self._next()
-        flags = self._maybe_parse_wrap_flags()
-        if flags and cast_new is not Trunc:
-            self._error(f"nuw and nsw do not apply to {keyword}")
+        flags = self._maybe_parse_instruction_flags(keyword, cast_new)
         value = self._parse_type_and_value()
         self._expect(id_to)
         dest_type = self._parse_type()
 
-        if cast_new is Trunc:
-            return Trunc(dest_type, None, value, flags)
-        return cast_new(dest_type, None, value)
+        return cast_new(dest_type, None, value, flags)
 
     def _parse_load(self) -> Load:
         self._eat(id_load)
@@ -2232,18 +2302,24 @@ class Parser:
         return instruction
 
     def _parse_select(self) -> Select:
+        keyword = self._t
+        line = self._scanner.token_line
         self._eat(id_select)
+        flags = self._maybe_parse_instruction_flags(keyword, Select)
         cond_value = self._parse_type_and_value()
         self._expect(comma)
         true_value = self._parse_type_and_value()
         self._expect(comma)
         false_value = self._parse_type_and_value()
-        return Select(
+        instruction = Select(
             parent=None,
             cond=cond_value,
             true_value=true_value,
             false_value=false_value,
         )
+        instruction.flags = flags
+        self._check_fast_math_type(instruction, "select", line)
+        return instruction
 
     def _parse_br(self) -> Br | None:
         self._eat(id_br)
@@ -2286,7 +2362,10 @@ class Parser:
     def _parse_call(self, tail: bool) -> Call | None:
         if tail:
             self._eat(id_tail)
+        keyword = self._t
+        line = self._scanner.token_line
         self._expect(id_call)
+        flags = self._maybe_parse_instruction_flags(keyword, Call)
 
         return_attributes = self._maybe_parse_return_attrs()
         call_type = self._parse_type()
@@ -2333,6 +2412,8 @@ class Parser:
         )
         call.return_attributes = return_attributes
         call.attributes = self._parse_attributes(call.attribute_groups)
+        call.flags = flags
+        self._check_fast_math_type(call, "call", line)
         return call
 
     def _parse_instruction(self) -> Instruction:
@@ -2361,6 +2442,8 @@ class Parser:
                 instruction = self._parse_cast(cast_new)
             elif op_t is id_select:
                 instruction = self._parse_select()
+            elif op_t is id_fneg:
+                instruction = self._parse_fneg()
             else:
                 self._error(f"Unknown instruction '{op_t}'")
                 instruction = None

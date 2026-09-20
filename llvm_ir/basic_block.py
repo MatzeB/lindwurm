@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 class Instruction(User):
     _parent: BasicBlock | None
     metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
+    # The FLAG_* bits of llvm_ir.instructions: `nsw`, `exact`, `fast`, ...
+    flags: int = field(init=False, default=0)
 
     def __init__(
         self,
@@ -26,6 +28,7 @@ class Instruction(User):
         User.__init__(self, type=type, operands=operands)
         self._parent = parent
         self.metadata = []
+        self.flags = 0
 
     @property
     def parent(self) -> BasicBlock:

@@ -25,9 +25,17 @@ TEST_DIR = Path(__file__).parent
 # Inputs instruction selection cannot compile yet, so there is no dump to check.
 # They raise from x86/isel.py; see "Complex GEPs not supported yet" and friends.
 # `globals` is a parser test whose functions use constant expression operands,
-# and `wrap_flags` one that multiplies: "No ISEL pattern for value Mul".
+# and `instruction_flags` one that multiplies: "No ISEL pattern for value Mul".
 UNSUPPORTED = frozenset(
-    {"alloca", "fannkuch", "gep", "globals", "heapsort", "queens", "wrap_flags"}
+    {
+        "alloca",
+        "fannkuch",
+        "gep",
+        "globals",
+        "heapsort",
+        "instruction_flags",
+        "queens",
+    }
 )
 
 

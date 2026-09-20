@@ -22,6 +22,7 @@
   Files globals_parse1.ll and globals_parse2.ll are identical
   Files heapsort_parse1.ll and heapsort_parse2.ll are identical
   Files i_parse1.ll and i_parse2.ll are identical
+  Files instruction_flags_parse1.ll and instruction_flags_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
   Files isel_call_parse1.ll and isel_call_parse2.ll are identical
@@ -50,4 +51,3 @@
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
   Files tailcall_parse1.ll and tailcall_parse2.ll are identical
   Files tak_parse1.ll and tak_parse2.ll are identical
-  Files wrap_flags_parse1.ll and wrap_flags_parse2.ll are identical

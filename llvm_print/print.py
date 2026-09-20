@@ -42,8 +42,8 @@ from llvm_ir.globals import (
     GlobalVariable,
 )
 from llvm_ir.instructions import (
-    FLAG_NSW,
-    FLAG_NUW,
+    FAST_MATH_FLAGS,
+    FLAG_KEYWORDS,
     Add,
     AddrSpaceCast,
     Alloca,
@@ -53,10 +53,12 @@ from llvm_ir.instructions import (
     BitCast,
     Br,
     Call,
+    CastInst,
     FAdd,
     FCmp,
     FDiv,
     FMul,
+    FNeg,
     FPExt,
     FPToSI,
     FPToUI,
@@ -557,11 +559,13 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write(f", align {align}")
 
 
-def print_wrap_flags(out: PrintContext, flags: int) -> None:
-    if (flags & FLAG_NUW) != 0:
-        out.write("nuw ")
-    if (flags & FLAG_NSW) != 0:
-        out.write("nsw ")
+def print_instruction_flags(out: PrintContext, flags: int) -> None:
+    if flags & FAST_MATH_FLAGS == FAST_MATH_FLAGS:
+        out.write("fast ")
+        flags &= ~FAST_MATH_FLAGS
+    for flag, keyword in FLAG_KEYWORDS.items():
+        if flags & flag:
+            out.write(f"{keyword} ")
 
 
 def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
@@ -569,7 +573,7 @@ def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     out.write(" = ")
     out.write(identifier)
     out.write(" ")
-    print_wrap_flags(out, instruction.flags)
+    print_instruction_flags(out, instruction.flags)
     print_type(out, instruction.type)
     out.write(" ")
     print_value_name_or_const(out, instruction.operands[0])
@@ -596,6 +600,7 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     if instruction.tail:
         out.write("tail ")
     out.write("call ")
+    print_instruction_flags(out, instruction.flags)
     print_attributes(out, instruction.return_attributes)
     if instruction.return_attributes:
         out.write(" ")
@@ -629,11 +634,18 @@ def print_call(out: PrintContext, instruction: Call) -> None:
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
     print_value_name(out, instruction)
     out.write(f" = {name} ")
-    if isinstance(instruction, Trunc):
-        print_wrap_flags(out, instruction.flags)
+    if isinstance(instruction, CastInst):
+        print_instruction_flags(out, instruction.flags)
     print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
     out.write(" to ")
     print_type(out, instruction.type)
+
+
+def print_fneg(out: PrintContext, instruction: FNeg) -> None:
+    print_value_name(out, instruction)
+    out.write(" = fneg ")
+    print_instruction_flags(out, instruction.flags)
+    print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
 
 
 def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
@@ -657,6 +669,7 @@ def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
     out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
+    print_instruction_flags(out, instruction.flags)
     out.write(PREDICATES.get(instruction.pred, "$unknown_predicate"))
     out.write(" ")
     print_type_and_value(out, instruction.operands[0])
@@ -678,6 +691,7 @@ def print_load(out: PrintContext, instruction: Load) -> None:
 def print_phi(out: PrintContext, instruction: Phi) -> None:
     print_value_name(out, instruction)
     out.write(" = phi ")
+    print_instruction_flags(out, instruction.flags)
     print_type(out, instruction.type)
     out.write(" ")
     operands = instruction.operands
@@ -703,6 +717,7 @@ def print_return(out: PrintContext, instruction: Return) -> None:
 def print_select(out: PrintContext, instruction: Select) -> None:
     print_value_name(out, instruction)
     out.write(" = select ")
+    print_instruction_flags(out, instruction.flags)
     operands = instruction.operands
     print_type_and_value(out, operands[Select.OP_cond])
     out.write(", ")
@@ -760,6 +775,8 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_load(out, instruction)
     elif isinstance(instruction, Select):
         print_select(out, instruction)
+    elif isinstance(instruction, FNeg):
+        print_fneg(out, instruction)
     elif isinstance(instruction, Store):
         print_store(out, instruction)
     elif isinstance(instruction, Switch):

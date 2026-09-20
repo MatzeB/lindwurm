@@ -226,6 +226,27 @@ def is_floating_point_type(type: Type) -> bool:
     return type in FLOATING_POINT_TYPES
 
 
+def supports_fast_math_flags(type: Type) -> bool:
+    """Whether a phi, select or call of this type may carry fast-math flags:
+    a floating point type or a vector of one, or a literal struct or (nested)
+    array made of nothing but one such type."""
+    if isinstance(type, StructType):
+        element_types = type.element_types
+        if (
+            isinstance(type, IdentifiedStructType)
+            or not element_types
+            or any(element != element_types[0] for element in element_types)
+        ):
+            return False
+        type = element_types[0]
+    else:
+        while isinstance(type, ArrayType):
+            type = type.element_type
+    if isinstance(type, VectorType):
+        type = type.element_type
+    return is_floating_point_type(type)
+
+
 def is_first_class_type(type: Type) -> bool:
     """Whether values of `type` exist: everything but functions, void and
     opaque structs."""

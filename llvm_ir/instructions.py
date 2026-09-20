@@ -34,8 +34,58 @@ class Predicate(Enum):
     UNE = 19
 
 
+# Promises an instruction makes about its operands; the result is poison where
+# one does not hold. They never change a result that is not poison, so whoever
+# does not want to use them may ignore them.
 FLAG_NSW = 1 << 0
 FLAG_NUW = 1 << 1
+# The division leaves no remainder, the shift moves out no set bits.
+FLAG_EXACT = 1 << 2
+# The operands of an `or` have no set bit in common, so it is also an `add`.
+FLAG_DISJOINT = 1 << 3
+# The operand of a `zext` or `uitofp` is not negative, so it is also a `sext`
+# or `sitofp`.
+FLAG_NNEG = 1 << 4
+# The operands of an `icmp` have the same sign, so signed and unsigned
+# predicates agree.
+FLAG_SAMESIGN = 1 << 5
+
+# The fast-math flags: what an optimizer may assume about, or do to, floating
+# point arithmetic.
+FLAG_REASSOC = 1 << 6  # Reassociate.
+FLAG_NNAN = 1 << 7  # No operand or result is a NaN.
+FLAG_NINF = 1 << 8  # No operand or result is an infinity.
+FLAG_NSZ = 1 << 9  # The sign of a zero does not matter.
+FLAG_ARCP = 1 << 10  # Multiply by the reciprocal instead of dividing.
+FLAG_CONTRACT = 1 << 11  # Fuse operations, as in a multiply-add.
+FLAG_AFN = 1 << 12  # Approximate library functions.
+# `fast` is all of them.
+FAST_MATH_FLAGS = (
+    FLAG_REASSOC
+    | FLAG_NNAN
+    | FLAG_NINF
+    | FLAG_NSZ
+    | FLAG_ARCP
+    | FLAG_CONTRACT
+    | FLAG_AFN
+)
+
+# The keywords, in the order they are written.
+FLAG_KEYWORDS = {
+    FLAG_REASSOC: "reassoc",
+    FLAG_NNAN: "nnan",
+    FLAG_NINF: "ninf",
+    FLAG_NSZ: "nsz",
+    FLAG_ARCP: "arcp",
+    FLAG_CONTRACT: "contract",
+    FLAG_AFN: "afn",
+    FLAG_NUW: "nuw",
+    FLAG_NSW: "nsw",
+    FLAG_EXACT: "exact",
+    FLAG_DISJOINT: "disjoint",
+    FLAG_NNEG: "nneg",
+    FLAG_SAMESIGN: "samesign",
+}
 
 
 @dataclass(slots=True)
@@ -260,20 +310,20 @@ class UnaryInstruction(Instruction):
     OP_value: ClassVar[int] = 0
 
 
-class CastInst(UnaryInstruction):
+class FNeg(UnaryInstruction):
     pass
 
 
-class Trunc(CastInst):
-    # FLAG_NUW, FLAG_NSW: the bits cut off are all zero, or all copies of the
-    # sign of the result.
-    flags: int
-
+class CastInst(UnaryInstruction):
     def __init__(
         self, type: Type, parent: BasicBlock | None, value: Value, flags: int = 0
     ) -> None:
-        CastInst.__init__(self, type=type, parent=parent, value=value)
+        UnaryInstruction.__init__(self, type=type, parent=parent, value=value)
         self.flags = flags
+
+
+class Trunc(CastInst):
+    pass
 
 
 class SExt(CastInst):
@@ -326,8 +376,6 @@ class AddrSpaceCast(CastInst):
 
 @dataclass(slots=True)
 class BinOp(Instruction):
-    flags: int
-
     def __init__(
         self,
         parent: BasicBlock | None,
@@ -336,7 +384,6 @@ class BinOp(Instruction):
         rhs: Value,
     ) -> None:
         Instruction.__init__(self, type=type, operands=(lhs, rhs), parent=parent)
-        self.flags = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -415,3 +462,36 @@ class Or(BinOp):
 
 class Xor(BinOp):
     pass
+
+
+# Which of the flags each instruction takes; none for the ones not listed.
+ALLOWED_FLAGS: dict[type[Instruction], int] = {
+    Add: FLAG_NUW | FLAG_NSW,
+    Sub: FLAG_NUW | FLAG_NSW,
+    Mul: FLAG_NUW | FLAG_NSW,
+    Shl: FLAG_NUW | FLAG_NSW,
+    Trunc: FLAG_NUW | FLAG_NSW,
+    UDiv: FLAG_EXACT,
+    SDiv: FLAG_EXACT,
+    LShr: FLAG_EXACT,
+    AShr: FLAG_EXACT,
+    Or: FLAG_DISJOINT,
+    ZExt: FLAG_NNEG,
+    UIToFP: FLAG_NNEG | FAST_MATH_FLAGS,
+    ICmp: FLAG_SAMESIGN,
+    FNeg: FAST_MATH_FLAGS,
+    FAdd: FAST_MATH_FLAGS,
+    FSub: FAST_MATH_FLAGS,
+    FMul: FAST_MATH_FLAGS,
+    FDiv: FAST_MATH_FLAGS,
+    FRem: FAST_MATH_FLAGS,
+    FCmp: FAST_MATH_FLAGS,
+    SIToFP: FAST_MATH_FLAGS,
+    FPTrunc: FAST_MATH_FLAGS,
+    FPExt: FAST_MATH_FLAGS,
+    # As far as their result is of a floating point type, see
+    # `supports_fast_math_flags()`.
+    Phi: FAST_MATH_FLAGS,
+    Select: FAST_MATH_FLAGS,
+    Call: FAST_MATH_FLAGS,
+}
