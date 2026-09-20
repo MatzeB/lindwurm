@@ -74,6 +74,117 @@ class FunctionType(Type):
         return None
 
 
+@dataclass(slots=True, frozen=True)
+class ByteType(Type):
+    """`bN`: raw memory contents of N bits, which may hold pointer bits."""
+
+    bits: int
+
+    def size_bytes(self) -> int:
+        return (self.bits + 7) // 8
+
+
+@dataclass(slots=True, frozen=True)
+class VectorType(Type):
+    num_elements: int
+    # `<vscale x N x T>`: `num_elements` is then the minimum element count.
+    scalable: bool
+
+    def __init__(
+        self, element_type: Type, num_elements: int, scalable: bool = False
+    ) -> None:
+        Type.__init__(self)
+        object.__setattr__(self, "contained_types", (element_type,))
+        object.__setattr__(self, "num_elements", num_elements)
+        object.__setattr__(self, "scalable", scalable)
+
+    @property
+    def element_type(self) -> Type:
+        return self.contained_types[0]
+
+
+@dataclass(slots=True, frozen=True)
+class StructType(Type):
+    """A literal struct: `{ i32, ptr }` or packed `<{ i8, i32 }>`.
+
+    Literal structs compare structurally. Layout needs the datalayout's
+    alignments, which are not modeled yet, so `size_bytes()` stays unknown.
+    """
+
+    packed: bool
+
+    def __init__(self, element_types: Iterable[Type], packed: bool = False) -> None:
+        Type.__init__(self)
+        object.__setattr__(self, "contained_types", tuple(element_types))
+        object.__setattr__(self, "packed", packed)
+
+    @property
+    def element_types(self) -> tuple[Type, ...]:
+        return self.contained_types
+
+    @property
+    def opaque(self) -> bool:
+        return False
+
+
+@dataclass(slots=True, frozen=True, eq=False)
+class IdentifiedStructType(StructType):
+    """A struct declared at module level: `%name = type { ... }`.
+
+    Identified by its declaration rather than its contents, so it compares by
+    identity; that is also what allows it to contain pointers-to-itself style
+    recursion through other identified structs. The body arrives after the
+    first mention for forward references, hence `set_body()` on an otherwise
+    frozen type. A type without a body is opaque.
+    """
+
+    # None for a numbered type (`%0 = type ...`); `Module.struct_types` order
+    # decides the number.
+    name: str | None
+    _has_body: bool
+
+    def __init__(self, name: str | None) -> None:
+        StructType.__init__(self, (), False)
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "_has_body", False)
+
+    def set_body(self, element_types: Iterable[Type], packed: bool = False) -> None:
+        assert not self._has_body
+        object.__setattr__(self, "contained_types", tuple(element_types))
+        object.__setattr__(self, "packed", packed)
+        object.__setattr__(self, "_has_body", True)
+
+    @property
+    def opaque(self) -> bool:
+        return not self._has_body
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True, frozen=True)
+class TargetExtType(Type):
+    """`target("name", types..., ints...)`: opaque to everything but a target."""
+
+    name: str
+    int_parameters: tuple[int, ...]
+
+    def __init__(
+        self,
+        name: str,
+        type_parameters: Iterable[Type] = (),
+        int_parameters: Iterable[int] = (),
+    ) -> None:
+        Type.__init__(self)
+        object.__setattr__(self, "contained_types", tuple(type_parameters))
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "int_parameters", tuple(int_parameters))
+
+    @property
+    def type_parameters(self) -> tuple[Type, ...]:
+        return self.contained_types
+
+
 def make_basic_type(name: str, _size_bytes: int | None) -> Type:
     def size_bytes(_self: object) -> int | None:
         return _size_bytes
@@ -83,9 +194,65 @@ def make_basic_type(name: str, _size_bytes: int | None) -> Type:
     return result
 
 
+typ_half = make_basic_type("half", 2)
+typ_bfloat = make_basic_type("bfloat", 2)
 typ_float = make_basic_type("float", 4)
 typ_double = make_basic_type("double", 8)
+typ_x86_fp80 = make_basic_type("x86_fp80", 16)
+typ_fp128 = make_basic_type("fp128", 16)
+typ_ppc_fp128 = make_basic_type("ppc_fp128", 16)
 typ_void = make_basic_type("void", None)
 typ_label = make_basic_type("label", None)
+typ_metadata = make_basic_type("metadata", None)
+typ_token = make_basic_type("token", None)
+typ_x86_amx = make_basic_type("x86_amx", None)
 
 typ_i1 = IntegerType(1)
+
+FLOATING_POINT_TYPES = frozenset(
+    (
+        typ_half,
+        typ_bfloat,
+        typ_float,
+        typ_double,
+        typ_x86_fp80,
+        typ_fp128,
+        typ_ppc_fp128,
+    )
+)
+
+
+def is_floating_point_type(type: Type) -> bool:
+    return type in FLOATING_POINT_TYPES
+
+
+def is_first_class_type(type: Type) -> bool:
+    """Whether values of `type` exist: everything but functions, void and
+    opaque structs."""
+    if isinstance(type, FunctionType) or type is typ_void:
+        return False
+    return not (isinstance(type, StructType) and type.opaque)
+
+
+def is_valid_element_type(type: Type) -> bool:
+    """Whether `type` may be an array or struct member, or sit in memory."""
+    if isinstance(type, FunctionType):
+        return False
+    return type not in (typ_void, typ_label, typ_metadata, typ_token, typ_x86_amx)
+
+
+def is_sized_type(type: Type, _visiting: frozenset[Type] = frozenset()) -> bool:
+    """Whether a global or alloca of `type` has a size known at compile time."""
+    if not is_valid_element_type(type):
+        return False
+    if isinstance(type, (PointerType, TargetExtType)):
+        return True
+    if isinstance(type, VectorType):
+        return not type.scalable
+    if isinstance(type, StructType) and type.opaque:
+        return False
+    if type in _visiting:
+        # A struct containing itself by value has no finite size.
+        return False
+    visiting = _visiting | {type}
+    return all(is_sized_type(member, visiting) for member in type.contained_types)

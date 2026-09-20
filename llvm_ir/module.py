@@ -2,15 +2,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .attributes import AttributeGroup
 from .function import Function
-from .globals import GlobalValue
+from .globals import Comdat, GlobalValue
+from .metadata import MDNode, NamedMetadata
+from .types import IdentifiedStructType
 
 
 @dataclass(slots=True)
 class Module:
     module_id: str
     source_filename: bytes = b""
-    target_triple: str = ""
+    target_triple: bytes = b""
+    data_layout: bytes = b""
+    module_asm: list[bytes] = field(init=False, default_factory=list)
+    # In declaration order, which also numbers the unnamed ones.
+    struct_types: list[IdentifiedStructType] = field(init=False, default_factory=list)
+    comdats: dict[str, Comdat] = field(init=False, default_factory=dict)
+    attribute_groups: dict[int, AttributeGroup] = field(
+        init=False, default_factory=dict
+    )
+    metadata_nodes: dict[int, MDNode] = field(init=False, default_factory=dict)
+    named_metadata: list[NamedMetadata] = field(init=False, default_factory=list)
     globals: list[GlobalValue] = field(init=False, default_factory=list)
     functions: list[Function] = field(init=False, default_factory=list)
     symbols: dict[str, GlobalValue] = field(init=False, default_factory=dict)
@@ -20,6 +33,9 @@ class Module:
             self.functions.append(global_)
         self.globals.append(global_)
         name = global_.name
+        if not name:
+            # Unnamed globals are known by their position among each other.
+            return
         assert name not in self.symbols
         self.symbols[name] = global_
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import ClassVar
+from enum import Enum
+from typing import TYPE_CHECKING, ClassVar
 
+from .attributes import Attribute, AttributeGroup
 from .constants import Constant
 from .dll_storage_class import DLLStorageClass
 from .linkage import Linkage
@@ -11,6 +13,9 @@ from .types import PointerType, Type
 from .unnamed_addr import UnnamedAddr
 from .values import User, Value
 from .visibility import Visibility
+
+if TYPE_CHECKING:
+    from .metadata import Metadata
 
 
 def is_local_linkage(linkage: Linkage) -> bool:
@@ -90,16 +95,61 @@ class GlobalValue(Constant):
     __hash__ = object.__hash__
 
 
+class ComdatSelectionKind(Enum):
+    """How the linker picks among the sections of one comdat group. The value
+    is the keyword."""
+
+    ANY = "any"
+    EXACT_MATCH = "exactmatch"
+    LARGEST = "largest"
+    NO_DEDUPLICATE = "nodeduplicate"
+    SAME_SIZE = "samesize"
+
+
+@dataclass(slots=True)
+class Comdat:
+    """`$name = comdat kind`: a group of globals the linker keeps or drops
+    together."""
+
+    name: str
+    # None while only references have been seen.
+    selection_kind: ComdatSelectionKind | None = None
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
 @dataclass(slots=True)
 class GlobalObject(GlobalValue):
     value_type: Type
     alignment: int = field(init=False, default=1)
+    section: bytes | None = field(init=False, default=None)
+    partition: bytes | None = field(init=False, default=None)
+    comdat: Comdat | None = field(init=False, default=None)
+    # `!kind !node` attachments, in source order. A kind may repeat.
+    metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
+
+
+class SanitizerFlag(Enum):
+    """Per global sanitizer settings. The value is the keyword."""
+
+    NO_SANITIZE_ADDRESS = "no_sanitize_address"
+    NO_SANITIZE_HWADDRESS = "no_sanitize_hwaddress"
+    SANITIZE_MEMTAG = "sanitize_memtag"
+    SANITIZE_ADDRESS_DYNINIT = "sanitize_address_dyninit"
 
 
 @dataclass(slots=True)
 class GlobalVariable(GlobalObject):
     thread_local_mode: ThreadLocalMode | None
     constant: bool
+    # The initializer may change before the first instruction of the program
+    # runs, so its value says nothing about what a load sees.
+    externally_initialized: bool
+    code_model: str | None
+    sanitizer_flags: list[SanitizerFlag]
+    attributes: tuple[Attribute, ...]
+    attribute_groups: list[AttributeGroup]
 
     def __init__(
         self,
@@ -113,11 +163,13 @@ class GlobalVariable(GlobalObject):
         dll_storage_class: DLLStorageClass = DLLStorageClass.DEFAULT,
         dso_local: bool = False,
         unnamed_addr: UnnamedAddr = UnnamedAddr.NONE,
+        address_space_id: int = 0,
+        externally_initialized: bool = False,
     ) -> None:
         operands = [initializer] if initializer is not None else []
         GlobalObject.__init__(
             self,
-            type=PointerType(0),
+            type=PointerType(address_space_id),
             value_type=type,
             operands=operands,
             name=name,
@@ -129,8 +181,44 @@ class GlobalVariable(GlobalObject):
         )
         self.thread_local_mode = thread_local_mode
         self.constant = constant
+        self.externally_initialized = externally_initialized
+        self.code_model = None
+        self.sanitizer_flags = []
+        self.attributes = ()
+        self.attribute_groups = []
 
     OP_initializer: ClassVar[int] = 0
+
+    @property
+    def initializer(self) -> Value | None:
+        operands = self.operands
+        return operands[0] if operands else None
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class GlobalAlias(GlobalValue):
+    """`@name = alias <value_type>, <aliasee>`: another name for (part of) a
+    definition in this module."""
+
+    value_type: Type
+    thread_local_mode: ThreadLocalMode | None = None
+    partition: bytes | None = field(init=False, default=None)
+
+    OP_aliasee: ClassVar[int] = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class GlobalIFunc(GlobalObject):
+    """`@name = ifunc <value_type>, <resolver>`: a function whose address the
+    dynamic loader obtains by calling the resolver."""
+
+    OP_resolver: ClassVar[int] = 0
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
