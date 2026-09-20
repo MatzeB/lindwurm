@@ -144,50 +144,36 @@ code, selected where the zero is now.
 
 ## LLVM IR parser and printer: what is still missing
 
-Measured on 2026-09-20 with `scripts/parser_inventory.py` over 8,315 files of
-LLVM's tests (Assembler, Bitcode, Verifier, Transforms/InstCombine,
-SimplifyCFG, GlobalOpt and CodeGen/X86): 4,273 parse, print and parse back,
-668 are skipped, 3,374 fail. The numbers are files by their *first* error, so
-whatever sits behind an earlier error is undercounted (invoke and landingpad
-hide behind `personality`, for instance). Rerun the script to see what moved.
+Measured with `scripts/parser_inventory.py` over 8,315 files of LLVM's tests
+(Assembler, Bitcode, Verifier, Transforms/InstCombine, SimplifyCFG, GlobalOpt
+and CodeGen/X86). On 2026-09-20 3,374 of the 7,647 files that are not skipped
+failed to parse, print and parse back; a day of work later 77 do (99.0% pass).
+The numbers are files by their *first* error. Rerun the script to see what
+moved, and on other directories to find what these did not exercise.
 
-Bugs in what is there:
+What is left, as far as it is real:
 
-- **Value numbering (1,345 files).** `_value_def()` gives every value a
-  number, the named ones too, and an instruction written without `%N =` gets
-  none although LLVM numbers every unnamed non-void result. `%1 = ...` in a
-  function with named arguments therefore fails with "Bad value number".
-- **The printer invents names (78).** Unnamed values print as `%v0`, `%v1`,
-  which collides with values really called that; they should print as the
-  numbers LLVM would give them, which needs the point above.
-- **Any instruction may stand without a result name (54)**, e.g. a dead
-  `load`; only call, store and the terminators are accepted that way.
-- **Result types of vector instructions (37).** A `getelementptr` with a
-  vector operand and an `icmp`/`fcmp` of vectors get the scalar type `ptr` and
-  `i1`. Operands of a resolved `%value` are not checked against the type
-  written in front of them either, which is how this went unnoticed.
-- **Metadata after a declaration (24).** A `declare` takes its attachments in
-  front of the return type; the parser looks for them behind the header and
-  swallows the `!named = ...` that follows.
-- `bitcast` between a vector and a scalar of the same size is rejected in
-  constant expressions (13); labels starting with `.` do not scan (10);
-  `fcmp true`/`false` (9); `/* */` comments (1).
+- **Intrinsics called without a declaration (7 files).** LLVM declares them
+  on the fly and mangles the overload into the name (`@llvm.umax` called with
+  `i32` becomes `@llvm.umax.i32`). The parser only declares one that is always
+  called with the same type.
+- `module asm(target_features: "...", target_cpu: "...")`, a recent addition
+  (1), `riscv_vls_cc(N)` with its argument (1), a label that is a negative
+  number (1).
+- Forward references from inside `!DIArgList(...)`: a value there is kept
+  directly, not as an operand, so one that is defined later stays a
+  placeholder. Values as direct metadata operands do resolve.
+- The printer normalizes rather than preserves: use-list order directives and
+  the ThinLTO summary are dropped, numbered values are renumbered.
 
-Missing instructions: `extractvalue`/`insertvalue` (151), `atomicrmw`,
-`cmpxchg`, `fence` (72), `freeze` (44), `indirectbr`, `callbr`, `invoke`,
-`landingpad`, `resume` and the funclet instructions (34 visible), `va_arg` (7),
-`ptrtoaddr` (7).
+The rest of the 77 is not valid input for LLVM's own assembler either: tests
+that run from a `.bc` file next to them and show typed pointers, removed
+calling conventions (`hhvmcc`), linkages (`linker_private`) and constant
+expressions (`select`, `icmp`, `or`), templates with placeholders (`iXLen`,
+`RETTYPE`), and tests of `-allow-incomplete-ir`.
 
-Missing pieces of instructions that exist: inline `asm` as a callee (244),
-`metadata` operands as the old debug intrinsics and constrained FP intrinsics
-pass them (197), calling conventions other than the six known ones, on calls
-and functions alike (196), `volatile` and `atomic` loads and stores (146),
-`addrspace`, `inalloca` and `swifterror` on `alloca` (96), operand bundles
-(37), `musttail`/`notail` (34), `#dbg_value` records (10).
-
-Function headers: `personality` (196); `section`, `comdat`, `align`, `gc`,
-`prefix`, `prologue`, `addrspace`, `partition` (150); unnamed functions `@0`
-(10); attachments on declarations (see above).
-
-Module level: ThinLTO summaries `^0 = ...` (13), which can simply be skipped,
-`!GenericDINode(... operands: {...})` (a few), `uselistorder` (1).
+Beyond parsing: nearly everything the parser accepts now is more than
+instruction selection compiles. `freeze` has no pattern (see the ANY_REG plan
+above for why it must stay a real definition), nor have the aggregate, vector,
+atomic and exception handling instructions; calling conventions other than C
+are recorded but not honoured.

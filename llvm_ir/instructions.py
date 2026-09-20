@@ -362,6 +362,8 @@ ATOMIC_RMW_OPERATIONS = frozenset(
         "fmin",
         "fmaximum",
         "fminimum",
+        "fmaximumnum",
+        "fminimumnum",
         "uinc_wrap",
         "udec_wrap",
         "usub_cond",
