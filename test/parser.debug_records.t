@@ -15,6 +15,10 @@ The use-list order directives and the summary are read and dropped.
     %sum = add i32 %later, %x
     ret i32 %sum
   }
+  define void @odd_kind() {
+  0:
+    ret void, !\342abc !5
+  }
   define void @blocks(i32 %x) {
   0:
     %zero = icmp eq i32 %x, 0

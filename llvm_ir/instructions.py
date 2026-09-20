@@ -209,7 +209,8 @@ class Phi(Instruction):
         self, parent: BasicBlock | None, type: Type, operands: Sequence[Value]
     ) -> None:
         operands_len = len(operands)
-        assert operands_len >= 2 and (operands_len % 2) == 0
+        # A block without predecessors has a phi without inputs.
+        assert (operands_len % 2) == 0
         Instruction.__init__(self, type=type, operands=operands, parent=parent)
 
     def get_operand_for(self, bb: BasicBlock) -> Value:
@@ -247,6 +248,8 @@ class ComparisonOp(Instruction):
 @dataclass(slots=True)
 class Load(Instruction):
     align: int
+    # An atomic access of a vector that is atomic per element only.
+    elementwise: bool
     # The access has effects beyond memory and may not be removed or reordered.
     volatile: bool
     # Set for an atomic access: `load atomic ...`.
@@ -259,6 +262,7 @@ class Load(Instruction):
     ) -> None:
         Instruction.__init__(self, type=datatype, operands=(ptr,), parent=parent)
         self.align = align
+        self.elementwise = False
         self.volatile = False
         self.ordering = None
         self.sync_scope = None
@@ -374,6 +378,8 @@ class AtomicRMW(Instruction):
 
     operation: str
     volatile: bool
+    # Atomic per element of a vector only.
+    elementwise: bool
     ordering: AtomicOrdering
     sync_scope: bytes | None
     align: int
@@ -391,6 +397,7 @@ class AtomicRMW(Instruction):
         )
         self.operation = operation
         self.volatile = False
+        self.elementwise = False
         self.ordering = ordering
         self.sync_scope = None
         self.align = 1

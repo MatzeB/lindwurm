@@ -1248,6 +1248,14 @@ class Parser:
             return t
         return None
 
+    def _maybe_eat_word(self, word: str) -> bool:
+        """A word that is no keyword of its own, such as a recent addition."""
+        t = self._t
+        if t.__class__ is Identifier and t.value == word:
+            self._next()
+            return True
+        return False
+
     def _maybe_eat_cls(self, cls: type[_TT]) -> _TT | None:
         t = self._t
         if t.__class__ is cls:
@@ -1620,7 +1628,19 @@ class Parser:
                 if argument is not None:
                     attributes.append(Attribute(cast(str, t.value), argument.value))
                 continue
-            if t not in ATTRIBUTES:
+            if (string := self._maybe_eat_cls(StringLiteral)) is not None:
+                name = string.value.decode("utf-8", errors="surrogateescape")
+                string_argument: str | None = None
+                if self._maybe_eat(equal) is not None:
+                    value = self._expect_cls(StringLiteral)
+                    if value is not None:
+                        string_argument = value.value.decode(
+                            "utf-8", errors="surrogateescape"
+                        )
+                attributes.append(Attribute(name, string_argument, is_string=True))
+                continue
+            # A word that is no keyword is an attribute newer than this parser.
+            if t not in ATTRIBUTES and t.__class__ is not Identifier:
                 break
             self._next()
             argument = self._capture_parenthesized() if self._t is lparen else None
@@ -2350,10 +2370,11 @@ class Parser:
 
     def _parse_ret(self) -> Return:
         self._eat(id_ret)
-        if self._maybe_eat(id_void) is None:
-            value: Value | None = self._parse_type_and_value()
-        else:
-            value = None
+        # `void` may also be the start of a function type: `ret void ()* null`.
+        return_type = self._parse_type()
+        value: Value | None = None
+        if return_type is not typ_void:
+            value = self._parse_value(return_type)
         return Return(parent=None, value=value)
 
     def _expect_predicate(self, is_fcmp: bool) -> Predicate:
@@ -2483,6 +2504,7 @@ class Parser:
         <ordering> [, align N]`"""
         self._eat(id_atomicrmw)
         volatile = self._maybe_eat(id_volatile) is not None
+        elementwise = self._maybe_eat_word("elementwise")
         t = self._t
         operation = str(t.value) if isinstance(t, (SimpleToken, Identifier)) else ""
         if operation not in ATOMIC_RMW_OPERATIONS:
@@ -2500,6 +2522,7 @@ class Parser:
             self._error("Atomicrmw cannot be unordered")
         instruction = AtomicRMW(None, operation, ptr, value, ordering)
         instruction.volatile = volatile
+        instruction.elementwise = elementwise
         instruction.sync_scope = sync_scope
         self._parse_memory_properties(instruction)
         return instruction
@@ -2656,7 +2679,8 @@ class Parser:
         operands: list[Value] = []
         metadata: list[tuple[str, Metadata]] = []
 
-        while True:
+        # A phi in a block without predecessors has no inputs.
+        while self._t is lbracket:
             self._expect(lbracket)
             in_value = self._parse_value(value_type)
             self._expect(comma)
@@ -2732,6 +2756,7 @@ class Parser:
         self._eat(id_load)
         is_atomic = self._maybe_eat(id_atomic) is not None
         volatile = self._maybe_eat(id_volatile) is not None
+        elementwise = self._maybe_eat_word("elementwise")
         load_type = self._parse_type()
         self._expect(comma)
         ptr = self._parse_type_and_value()
@@ -2742,6 +2767,7 @@ class Parser:
             align=1,
         )
         instruction.volatile = volatile
+        instruction.elementwise = elementwise
         if is_atomic:
             instruction.sync_scope = self._maybe_parse_sync_scope()
             instruction.ordering = self._parse_ordering()
@@ -3288,6 +3314,13 @@ class Parser:
             if self._t is eos:
                 break
 
+            if self._t is id_uselistorder:
+                # Behind the last block; it must not open another one.
+                self._skip_use_list_order()
+                if self._maybe_eat(rcurly) is not None:
+                    break
+                continue
+
             if (label := self._maybe_eat_cls(Label)) is not None:
                 block_name_or_id = label.value
                 current_block = None
@@ -3301,12 +3334,6 @@ class Parser:
 
                 self._value_def(block_name_or_id, current_block)
                 block_name_or_id = None
-
-            if self._t is id_uselistorder:
-                self._skip_use_list_order()
-                if self._maybe_eat(rcurly) is not None:
-                    break
-                continue
 
             instruction = self._parse_instruction()
             while self._attachment_comma_eaten or self._maybe_eat(comma) is not None:

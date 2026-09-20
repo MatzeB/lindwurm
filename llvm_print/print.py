@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from io import StringIO
 from typing import TextIO, cast
 
 from llvm_ir.attributes import Attribute, AttributeGroup
@@ -312,6 +313,20 @@ def number_function_values(out: PrintContext, function: Function) -> None:
                 numbers[id(instruction)] = len(numbers)
 
 
+def block_name_in(function: Value, block: Value) -> str:
+    """The name of a block as seen from outside its function: its own, or the
+    number it has among the unnamed values of that function."""
+    if block.name is not None:
+        return format_name(block.name)
+    if isinstance(function, Function):
+        numbering = PrintContext(StringIO())
+        number_function_values(numbering, function)
+        number = numbering.value_numbers.get(id(block))
+        if number is not None:
+            return str(number)
+    return "<unnamed>"
+
+
 def get_value_name(out: PrintContext, value: Value) -> str:
     """The name of a local value as it is written behind `%`, or in front of
     the `:` of a label."""
@@ -473,9 +488,7 @@ def print_constant(out: PrintContext, value: Value) -> bool:
         out.write("blockaddress(")
         print_constant(out, function)
         out.write(", ")
-        # The label belongs to another function, whose unnamed values this
-        # context knows nothing about.
-        out.write(f"%{format_name(block.name)}" if block.name else "%<unnamed>")
+        out.write(f"%{block_name_in(function, block)}")
         out.write(")")
     elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
         keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"
@@ -676,6 +689,8 @@ def print_atomicrmw(out: PrintContext, instruction: AtomicRMW) -> None:
     out.write(" = atomicrmw ")
     if instruction.volatile:
         out.write("volatile ")
+    if instruction.elementwise:
+        out.write("elementwise ")
     out.write(f"{instruction.operation} ")
     print_constant_operands(out, instruction.operands)
     print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
@@ -958,6 +973,8 @@ def print_load(out: PrintContext, instruction: Load) -> None:
         out.write("atomic ")
     if instruction.volatile:
         out.write("volatile ")
+    if instruction.elementwise:
+        out.write("elementwise ")
     print_type(out, instruction.type)
     out.write(", ")
     print_type_and_value(out, instruction.operands[0])
@@ -1112,7 +1129,7 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
             print_type_and_value(out, operand)
 
     for kind, metadata in instruction.metadata:
-        out.write(f", !{kind} ")
+        out.write(f", !{format_metadata_name(kind)} ")
         print_metadata(out, metadata)
 
 
@@ -1324,10 +1341,12 @@ def print_global_object_metadata(
 
 def format_metadata_name(name: str) -> str:
     """A metadata name escapes what it cannot hold instead of quoting."""
-    chars = []
+    chars: list[str] = []
     for byte in name.encode("utf-8", errors="surrogateescape"):
         char = chr(byte)
-        if char.isascii() and (char.isalnum() or char in "-$._"):
+        # A digit in front would read as a node number.
+        plain = char.isalnum() and (chars or not char.isdigit())
+        if char.isascii() and (plain or char in "-$._"):
             chars.append(char)
         else:
             chars.append(f"\\{byte:02X}")

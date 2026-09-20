@@ -73,6 +73,22 @@
   one:
     ret i32 1
   }
+  @table = constant [1 x ptr] [ptr blockaddress(@unnamed_blocks, %2)]
+  define ptr @unnamed_blocks(i32 %0) {
+  1:
+    br label %2
+  
+  2:
+    ret ptr blockaddress(@unnamed_blocks, %2)
+  }
+  define i32 @ret_function_pointer_type_and_empty_phi() {
+  entry:
+    ret i32 0
+  
+  unreachable_block:
+    %nothing = phi i32 
+    ret i32 %nothing
+  }
   define void @nowhere(ptr %address) {
   0:
     indirectbr ptr %address, []

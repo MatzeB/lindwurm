@@ -47,4 +47,10 @@ define i32 @read_modify_write(ptr %p, i32 %x, float %f) {
   ret i32 %g
 }
 
+define <2 x float> @elementwise(ptr %p, <2 x float> %v) {
+  %loaded = load atomic elementwise <2 x float>, ptr %p monotonic, align 4
+  %old = atomicrmw elementwise fadd ptr %p, <2 x float> %v seq_cst
+  ret <2 x float> %old
+}
+
 !0 = !{}

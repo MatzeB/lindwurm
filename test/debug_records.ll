@@ -11,8 +11,13 @@ entry:
     #dbg_label(!3, !2)
     #dbg_assign(i32 7, !1, !DIExpression(), !4, ptr %p, !DIExpression(), !2)
   %sum = add i32 %later, %x
-  uselistorder i32 %x, { 2, 0, 1 }
   ret i32 %sum
+  uselistorder i32 %x, { 2, 0, 1 }
+}
+
+; A kind name that starts with a digit is escaped.
+define void @odd_kind() {
+  ret void, !\342abc !5
 }
 
 define void @blocks(i32 %x) {

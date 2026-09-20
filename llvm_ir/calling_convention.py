@@ -49,6 +49,8 @@ CALLING_CONVENTION_KEYWORDS: dict[str, int] = {
     "aarch64_vector_pcs": 97,
     "aarch64_sve_vector_pcs": 98,
     "amdgpu_gfx": 100,
+    "amdgpu_cs_chain": 104,
+    "amdgpu_cs_chain_preserve": 105,
     "m68k_rtdcc": 106,
     "graalcc": 107,
     "riscv_vector_cc": 110,
