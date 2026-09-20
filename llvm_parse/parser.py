@@ -80,6 +80,7 @@ from llvm_ir.instructions import (
     Call,
     CallBase,
     CastInst,
+    ExtractElement,
     FAdd,
     FCmp,
     FDiv,
@@ -93,6 +94,7 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    InsertElement,
     IntToPtr,
     Load,
     LShr,
@@ -106,6 +108,7 @@ from llvm_ir.instructions import (
     Select,
     SExt,
     Shl,
+    ShuffleVector,
     SIToFP,
     SRem,
     Store,
@@ -118,6 +121,7 @@ from llvm_ir.instructions import (
     URem,
     Xor,
     ZExt,
+    shuffle_mask,
 )
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import (
@@ -947,6 +951,20 @@ def _vector_op_result_type(
     ):
         return None
     return VectorType(first.element_type, mask.num_elements, mask.scalable)
+
+
+def _is_valid_shuffle_mask(vector_type: Type, mask: Value) -> bool:
+    """A constant whose elements are poison or pick one of the elements of the
+    two input vectors. A scalable mask can only be all zero or all poison."""
+    assert isinstance(vector_type, VectorType)
+    try:
+        elements = shuffle_mask(mask)
+    except ValueError:
+        return False
+    if elements is None:
+        return True
+    limit = 2 * vector_type.num_elements
+    return all(element is None or 0 <= element < limit for element in elements)
 
 
 def _is_keyword(token: Token) -> bool:
@@ -2173,6 +2191,35 @@ class Parser:
             )
             instruction.flags = 0
 
+    def _parse_vector_operation(self) -> Instruction | None:
+        """`extractelement`, `insertelement` and `shufflevector`: two or three
+        typed operands."""
+        keyword = self._t
+        opcode = CONSTANT_EXPR_VECTOR_OPS[keyword]
+        line = self._scanner.token_line
+        self._next()
+        num_operands = 2 if opcode is ConstantExprOpcode.EXTRACTELEMENT else 3
+        operands = [self._parse_type_and_value()]
+        while len(operands) < num_operands:
+            if self._maybe_eat(comma) is None:
+                self._error(f"Expected {num_operands} operands to {keyword}")
+                return None
+            operands.append(self._parse_type_and_value())
+        if invalid_type in (operand.type for operand in operands):
+            return None
+
+        valid = _vector_op_result_type(opcode, operands) is not None
+        if valid and opcode is ConstantExprOpcode.SHUFFLEVECTOR:
+            valid = _is_valid_shuffle_mask(operands[0].type, operands[2])
+        if not valid:
+            self._error(f"line {line}: Invalid {keyword} operands", at_token=False)
+            return None
+        if opcode is ConstantExprOpcode.EXTRACTELEMENT:
+            return ExtractElement(None, *operands)
+        if opcode is ConstantExprOpcode.INSERTELEMENT:
+            return InsertElement(None, *operands)
+        return ShuffleVector(None, *operands)
+
     def _parse_fneg(self) -> FNeg:
         keyword = self._t
         self._eat(id_fneg)
@@ -2446,6 +2493,8 @@ class Parser:
                 instruction = self._parse_select()
             elif op_t is id_fneg:
                 instruction = self._parse_fneg()
+            elif op_t in CONSTANT_EXPR_VECTOR_OPS:
+                instruction = self._parse_vector_operation()
             else:
                 self._error(f"Unknown instruction '{op_t}'")
                 instruction = None

@@ -54,6 +54,7 @@ from llvm_ir.instructions import (
     Br,
     Call,
     CastInst,
+    ExtractElement,
     FAdd,
     FCmp,
     FDiv,
@@ -67,6 +68,7 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    InsertElement,
     IntToPtr,
     Load,
     LShr,
@@ -80,6 +82,7 @@ from llvm_ir.instructions import (
     Select,
     SExt,
     Shl,
+    ShuffleVector,
     SIToFP,
     SRem,
     Store,
@@ -642,6 +645,24 @@ def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
     print_type(out, instruction.type)
 
 
+VECTOR_OPERATIONS: dict[type[Instruction], str] = {
+    ExtractElement: "extractelement",
+    InsertElement: "insertelement",
+    ShuffleVector: "shufflevector",
+}
+
+
+def print_vector_operation(
+    out: PrintContext, instruction: Instruction, name: str
+) -> None:
+    print_value_name(out, instruction)
+    out.write(f" = {name} ")
+    for index, operand in enumerate(instruction.operands):
+        if index:
+            out.write(", ")
+        print_type_and_value(out, operand)
+
+
 def print_fneg(out: PrintContext, instruction: FNeg) -> None:
     print_value_name(out, instruction)
     out.write(" = fneg ")
@@ -780,6 +801,8 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_select(out, instruction)
     elif isinstance(instruction, FNeg):
         print_fneg(out, instruction)
+    elif (vector_operation := VECTOR_OPERATIONS.get(itype)) is not None:
+        print_vector_operation(out, instruction, vector_operation)
     elif isinstance(instruction, Store):
         print_store(out, instruction)
     elif isinstance(instruction, Switch):

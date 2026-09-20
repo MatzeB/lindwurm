@@ -26,6 +26,7 @@ TEST_DIR = Path(__file__).parent
 # They raise from x86/isel.py; see "Complex GEPs not supported yet" and friends.
 # `globals` is a parser test whose functions use constant expression operands,
 # and `instruction_flags` one that divides: "No ISEL pattern for value UDiv".
+# `vector_ops` is a parser test as well: there are no vector registers yet.
 UNSUPPORTED = frozenset(
     {
         "alloca",
@@ -35,6 +36,7 @@ UNSUPPORTED = frozenset(
         "heapsort",
         "instruction_flags",
         "queens",
+        "vector_ops",
     }
 )
 

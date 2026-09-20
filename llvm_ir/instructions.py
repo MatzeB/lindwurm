@@ -7,7 +7,16 @@ from typing import ClassVar
 
 from .attributes import Attribute, AttributeGroup
 from .basic_block import BasicBlock, Instruction
-from .types import FunctionType, PointerType, Type, typ_i1, typ_void
+from .constants import ConstantAggregateZero, ConstantInt, ConstantVector, UndefValue
+from .types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_i1,
+    typ_void,
+)
 from .values import Value
 
 
@@ -283,6 +292,101 @@ class GetElementPtr(Instruction):
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+class ExtractElement(Instruction):
+    """`extractelement <N x T> %vector, iM %index`: one element of a vector."""
+
+    def __init__(self, parent: BasicBlock | None, vector: Value, index: Value) -> None:
+        vector_type = vector.type
+        assert isinstance(vector_type, VectorType)
+        Instruction.__init__(
+            self,
+            type=vector_type.element_type,
+            operands=(vector, index),
+            parent=parent,
+        )
+
+    OP_vector: ClassVar[int] = 0
+    OP_index: ClassVar[int] = 1
+
+
+class InsertElement(Instruction):
+    """`insertelement <N x T> %vector, T %element, iM %index`: the vector with
+    one element replaced."""
+
+    def __init__(
+        self, parent: BasicBlock | None, vector: Value, element: Value, index: Value
+    ) -> None:
+        Instruction.__init__(
+            self, type=vector.type, operands=(vector, element, index), parent=parent
+        )
+
+    OP_vector: ClassVar[int] = 0
+    OP_element: ClassVar[int] = 1
+    OP_index: ClassVar[int] = 2
+
+
+class ShuffleVector(Instruction):
+    """`shufflevector <N x T> %a, <N x T> %b, <M x i32> mask`: M elements picked
+    from the concatenation of `%a` and `%b`.
+
+    The mask is a constant and kept as the third operand, as the constant
+    expression does; `mask()` decodes it.
+    """
+
+    def __init__(
+        self, parent: BasicBlock | None, first: Value, second: Value, mask: Value
+    ) -> None:
+        first_type, mask_type = first.type, mask.type
+        assert isinstance(first_type, VectorType)
+        assert isinstance(mask_type, VectorType)
+        result_type = VectorType(
+            first_type.element_type, mask_type.num_elements, mask_type.scalable
+        )
+        Instruction.__init__(
+            self, type=result_type, operands=(first, second, mask), parent=parent
+        )
+
+    OP_first: ClassVar[int] = 0
+    OP_second: ClassVar[int] = 1
+    OP_mask: ClassVar[int] = 2
+
+    def mask(self) -> tuple[int | None, ...] | None:
+        """The index each result element is taken from, None for one that is
+        `poison`. None altogether for a scalable vector, whose mask can only
+        be all zero or all poison and has no fixed length."""
+        return shuffle_mask(self.operands[ShuffleVector.OP_mask])
+
+
+def shuffle_mask(mask: Value) -> tuple[int | None, ...] | None:
+    """Decode the mask operand of a shufflevector; see `ShuffleVector.mask()`.
+    Raises ValueError for a value that is no valid mask."""
+    mask_type = mask.type
+    if not isinstance(mask_type, VectorType) or mask_type.element_type != IntegerType(
+        32
+    ):
+        raise ValueError("shufflevector mask must be a vector of i32")
+    element: int | None
+    if isinstance(mask, ConstantAggregateZero):
+        element = 0
+    elif isinstance(mask, UndefValue):
+        element = None
+    elif isinstance(mask, ConstantVector) and not mask_type.scalable:
+        elements: list[int | None] = []
+        for operand in mask.operands:
+            if isinstance(operand, ConstantInt):
+                elements.append(operand.value)
+            elif isinstance(operand, UndefValue):
+                elements.append(None)
+            else:
+                raise ValueError("shufflevector mask elements must be constants")
+        return tuple(elements)
+    else:
+        raise ValueError("shufflevector mask must be a constant")
+    if mask_type.scalable:
+        return None
+    return (element,) * mask_type.num_elements
 
 
 class Select(Instruction):

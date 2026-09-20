@@ -58,3 +58,4 @@
   Files tailcall_parse1.ll and tailcall_parse2.ll are identical
   Files tak_parse1.ll and tak_parse2.ll are identical
   Files unreachable_parse1.ll and unreachable_parse2.ll are identical
+  Files vector_ops_parse1.ll and vector_ops_parse2.ll are identical
