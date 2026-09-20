@@ -26,6 +26,7 @@ from ir.verify import (
     context_op_operand,
     context_operation,
     context_result,
+    context_str,
 )
 from target.registers import (
     Register,
@@ -48,6 +49,7 @@ from .mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from .mistate import StateType
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
@@ -276,6 +278,10 @@ def _check_block_edge_operand(
         operand_value = operand._value
         if not isinstance(operand_value, Value):
             return
+        if isinstance(argument_constraint, StateType):
+            if not isinstance(operand_value.type, StateType):
+                ctx.error("Expected state value to match block argument")
+            return
         if isinstance(argument_constraint, (RegisterClassResult, FixedRegisterResult)):
             register = _check_register_value(ctx, operand_value)
             operand_register = _selected_register(
@@ -378,8 +384,15 @@ def _check_control_flow(
                 f"got {len(block.outs)}"
             )
             return
-        if shape is ControlFlowShape.EXIT and block.outs[0].dest is not function.exit():
-            ctx.error("EXIT edge must target the function's exit block")
+        exit_block = function.exit()
+        if shape is ControlFlowShape.EXIT:
+            if block.outs[0].dest is not exit_block:
+                ctx.error("EXIT edge must target the function's exit block")
+            return
+        # The exit block stands for the ABI boundary and is never laid out, so a
+        # branch has nothing there to jump to.
+        if any(edge.dest is exit_block for edge in block.outs):
+            ctx.error(f"{shape.name} edge must not target the function's exit block")
 
 
 def _check_block(
@@ -413,6 +426,38 @@ def _check_block(
             _check_operation(ctx, block, operation, is_last=operation is last)
 
 
+def _check_register_definitions(
+    ctx: MIVerifyContext, block: Block, definitions: set[Value]
+) -> None:
+    """Register values used by `block` must be defined in its function."""
+
+    def is_undefined(value: Value | None) -> bool:
+        return (
+            isinstance(value, Value)
+            and isinstance(value.type, (FixedRegisterResult, RegisterClassResult))
+            and value not in definitions
+        )
+
+    message = "Register value is not defined in this function"
+    with context_block(ctx, block):
+        for operation in block.operations:
+            for operand in operation.operands:
+                if isinstance(operand, OpOperand) and is_undefined(operand._value):
+                    with (
+                        context_operation(ctx, operation),
+                        context_op_operand(ctx, operand),
+                    ):
+                        ctx.error(message)
+        for index, edge in enumerate(block.outs):
+            for edge_operand in edge.operands:
+                if is_undefined(edge_operand._value):
+                    with (
+                        context_str(ctx, f"Out-edge {index}"),
+                        context_block_edge_operand(ctx, edge_operand),
+                    ):
+                        ctx.error(message)
+
+
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
     if not function.blocks:
@@ -437,22 +482,6 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                 with context_block(ctx, block):
                     ctx.error("Successor is outside the function")
         if ctx.registers_assigned:
-            for operation in block.operations:
-                for operand in operation.operands:
-                    if (
-                        isinstance(operand, OpOperand)
-                        and isinstance(operand._value, Value)
-                        and isinstance(
-                            operand._value.type,
-                            (FixedRegisterResult, RegisterClassResult),
-                        )
-                        and operand._value not in definitions
-                    ):
-                        with (
-                            context_block(ctx, block),
-                            context_operation(ctx, operation),
-                            context_op_operand(ctx, operand),
-                        ):
-                            ctx.error("Register value is not defined in this function")
+            _check_register_definitions(ctx, block, definitions)
     if ctx.registers_assigned and len(ctx.errors) == initial_errors:
         check_register_lifetimes(ctx, function)

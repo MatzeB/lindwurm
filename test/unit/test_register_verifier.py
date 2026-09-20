@@ -82,7 +82,14 @@ def _use(block: Block, *values: Value) -> Operation:
 
 
 def _jump(block: Block, *edges: tuple[Block, tuple[Value, ...]]) -> None:
-    shape = ControlFlowShape.CONDITIONAL if len(edges) == 2 else ControlFlowShape.JUMP
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    if len(edges) == 2:
+        shape = ControlFlowShape.CONDITIONAL
+    elif edges[0][0] is function.exit():
+        shape = ControlFlowShape.EXIT
+    else:
+        shape = ControlFlowShape.JUMP
     opcode = mioperation_name(
         "jump", "", MIOperationProperties, (TERMINATOR,), control_flow=shape
     )
@@ -207,14 +214,14 @@ def test_unreachable_components_are_checked() -> None:
 
 
 def test_block_arguments_are_definitions_not_live_through_values() -> None:
-    function = _function("entry", "loop")
-    entry, loop, exit_block = function.blocks
+    function = _function("entry", "loop", "done")
+    entry, loop, done, _ = function.blocks
     value = _define(entry)
     argument = loop.add_argument(_class_result(PAIR))
     _jump(entry, (loop, (value,)))
     operation = _use(loop, argument)
     result = operation.add_result(_class_result(PAIR))
-    _jump(loop, (loop, (result,)), (exit_block, ()))
+    _jump(loop, (loop, (result,)), (done, ()))
     assert not _errors(function)
 
 
@@ -328,6 +335,18 @@ def test_external_register_definition_is_not_silently_ignored() -> None:
     value = _define(other_function.entry())
     _use(function.entry(), value)
     assert "Register value is not defined in this function" in _errors(function)
+
+
+def test_external_register_definition_on_an_edge_is_not_silently_ignored() -> None:
+    function = _function("entry", "dest")
+    other_function = _function("other_entry")
+    value = _define(other_function.entry())
+    function.blocks[1].add_argument(_class_result(PAIR))
+    _jump(function.entry(), (function.blocks[1], (value,)))
+    assert (
+        "Block entry: Out-edge 0: BlockEdge operand 0: "
+        "Register value is not defined in this function"
+    ) in _errors(function)
 
 
 def test_result_cannot_be_tied_to_an_edge_operand() -> None:

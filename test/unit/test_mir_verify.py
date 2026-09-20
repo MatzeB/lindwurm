@@ -4,8 +4,15 @@ import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
 from mir.mifunction import MIFunction
-from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
+from mir.mioperation import (
+    ControlFlowShape,
+    FixedRegisterResult,
+    MIOperationProperties,
+    mioperation_name,
+)
+from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
+from target.registers import Register
 
 
 def _operation(block: Block, shape: ControlFlowShape) -> Operation:
@@ -69,6 +76,35 @@ def test_exit_edge_must_target_function_exit() -> None:
     assert _errors(function) == [
         "Block source: Operation EXIT: EXIT edge must target the function's exit block"
     ]
+
+
+@pytest.mark.parametrize(
+    "shape, edge_count",
+    [(ControlFlowShape.JUMP, 1), (ControlFlowShape.CONDITIONAL, 2)],
+)
+def test_branch_edge_must_not_target_function_exit(
+    shape: ControlFlowShape, edge_count: int
+) -> None:
+    function = _function(shape, edge_count - 1)
+    function.entry().add_successor(function.exit())
+    assert _errors(function) == [
+        f"Block source: Operation {shape.name}: {shape.name} edge must not "
+        "target the function's exit block"
+    ]
+
+
+def test_state_argument_requires_a_state_value() -> None:
+    function = _function(ControlFlowShape.JUMP, 0)
+    source, dest, _ = function.blocks
+    state = source.add_argument(type_state)
+    register = source.add_argument(FixedRegisterResult(Register("r", 1, "r", {})))
+    dest.add_argument(type_state)
+    edge = source.add_successor(dest, (register,))
+    assert _errors(function) == [
+        "Block dest: BlockEdge operand 0: Expected state value to match block argument"
+    ]
+    edge.operands[0].set(state)
+    assert not _errors(function)
 
 
 def test_exit_block_cannot_have_outgoing_edges() -> None:
