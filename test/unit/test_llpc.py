@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import runpy
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+DRIVER = Path(__file__).resolve().parents[2] / "llpc"
+type Main = Callable[[list[str]], int]
+
+
+@pytest.fixture
+def driver(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[Main, list[list[str]]]:
+    monkeypatch.chdir(tmp_path)
+    commands: list[list[str]] = []
+
+    def run(command: list[str], *, check: bool) -> None:
+        assert check
+        commands.append(command)
+        output = command[command.index("-o") + 1]
+        if output != "-":
+            Path(output).write_text("; generated output\n", encoding="utf-8")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return cast(Main, runpy.run_path(str(DRIVER))["main"]), commands
+
+
+@pytest.mark.parametrize(
+    ("options", "output", "stages"),
+    [([], "a.out", 4), (["-S"], "main.s", 2), (["-c"], "main.o", 3)],
+)
+def test_output_modes(
+    driver: tuple[Main, list[list[str]]], options: list[str], output: str, stages: int
+) -> None:
+    main, commands = driver
+    assert main([*options, "main.cpp"]) == 0
+    assert len(commands) == stages
+    assert Path(output).exists()
+    assert "-emit-llvm" in commands[0]
+    assert commands[1][:2] == [sys.executable, str(DRIVER.with_name("cg_test.py"))]
+    assert not Path(commands[0][-1]).parent.exists()
+
+
+@pytest.mark.parametrize("option", ["-S", "-c"])
+def test_multiple_sources_and_explicit_output(
+    driver: tuple[Main, list[list[str]]], option: str
+) -> None:
+    main, commands = driver
+    assert main([option, "dir/first.cpp", "second.c"]) == 0
+    suffix = ".s" if option == "-S" else ".o"
+    assert Path("first" + suffix).exists() and Path("second" + suffix).exists()
+    commands.clear()
+    assert main([option, "main.cpp", "-ocustom name"]) == 0
+    assert commands[-1][-1] == "custom name"
+    assert Path("custom name").exists()
+
+
+def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
+    main, commands = driver
+    assert (
+        main(
+            [
+                "-D",
+                "NAME=two words",
+                "-I",
+                "include dir",
+                "-DN=1",
+                "-Iother",
+                "-std=c++20",
+                "-O2",
+                "-pthread",
+                "main.cpp",
+                "support.o",
+                "-Wl,--start-group",
+                "libfirst.a",
+                "-l",
+                "second",
+                "-lthird",
+                "-Wl,--end-group",
+                "-L",
+                "library dir",
+                "-Lother",
+                "-o",
+                "program",
+            ]
+        )
+        == 0
+    )
+    frontend, _, assembler, linker = commands
+    assert frontend[1:10] == [
+        "-O1",
+        "-D",
+        "NAME=two words",
+        "-I",
+        "include dir",
+        "-DN=1",
+        "-Iother",
+        "-std=c++20",
+        "-O2",
+    ]
+    assert "-pthread" in frontend and "-pthread" in assembler
+    assert Path(linker[0]).name == "clang++"
+    assert linker[1:] == [
+        "-pthread",
+        assembler[-1],
+        str(Path("support.o").absolute()),
+        "-Wl,--start-group",
+        str(Path("libfirst.a").absolute()),
+        "-l",
+        "second",
+        "-lthird",
+        "-Wl,--end-group",
+        "-L",
+        "library dir",
+        "-Lother",
+        "-o",
+        "program",
+    ]
+    assert "-lthird" not in frontend and "-std=c++20" not in assembler
+
+
+def test_link_existing_objects(driver: tuple[Main, list[list[str]]]) -> None:
+    main, commands = driver
+    assert main(["main.o", "-lm", "-o", "program"]) == 0
+    assert len(commands) == 1
+    assert commands[0][1:] == [str(Path("main.o").absolute()), "-lm", "-o", "program"]
+
+
+@pytest.mark.parametrize("failed_stage", [0, 1, 2, 3])
+def test_failure_stops_pipeline_and_cleans_up(
+    monkeypatch: pytest.MonkeyPatch, failed_stage: int
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], *, check: bool) -> None:
+        assert check
+        commands.append(command)
+        if len(commands) == failed_stage + 1:
+            raise subprocess.CalledProcessError(7, command)
+        Path(command[-1]).write_text("; generated output\n", encoding="utf-8")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    main = cast(Main, runpy.run_path(str(DRIVER))["main"])
+    assert main(["main.cpp"]) == 7
+    assert len(commands) == failed_stage + 1
+    assert not Path(commands[0][-1]).parent.exists()
+
+
+@pytest.mark.parametrize(
+    "args", [[], ["-o"], ["-I"], ["-c", "a.c", "b.c", "-o", "a.o"]]
+)
+def test_invalid_arguments(
+    driver: tuple[Main, list[list[str]]], args: list[str]
+) -> None:
+    main, commands = driver
+    with pytest.raises(SystemExit) as error:
+        main(args)
+    assert error.value.code == 2
+    assert not commands
+
+
+def test_ir_annotations_preserve_strings(tmp_path: Path) -> None:
+    prepare_ir = cast(Callable[[str], None], runpy.run_path(str(DRIVER))["prepare_ir"])
+    path = tmp_path / "input.ll"
+    path.write_text(
+        'target triple = "x86_64-unknown-linux-gnu"\n'
+        '@message = constant [4 x i8] c" #1\\00"\n'
+        'define range(i32 0, 2) i32 @"quoted #2"(ptr captures(none) %p) #0 {\n'
+        "  %x = load i32, ptr @value, !tbaa !5\n"
+        "  ret i32 %x, !dbg !6\n}\n"
+        "attributes #0 = { nounwind }\n!5 = !{}\n!6 = !{}\n"
+    )
+    prepare_ir(str(path))
+    assert path.read_text() == (
+        '@message = constant [4 x i8] c" #1\\00"\n'
+        'define i32 @"quoted #2"(ptr %p) {\n'
+        "  %x = load i32, ptr @value\n  ret i32 %x\n}\n"
+    )
+
+
+@pytest.mark.skipif(
+    shutil.which("clang") is None or shutil.which("clang++") is None,
+    reason="requires clang and clang++",
+)
+def test_real_cpp_pipeline(tmp_path: Path) -> None:
+    (tmp_path / "config.h").write_text("#define EXPECTED 42\n")
+    source = tmp_path / "main.cpp"
+    source.write_text(
+        '#include "config.h"\n'
+        'extern "C" int abs(int);\n'
+        "int main(int argc, char **) { return abs(argc - VALUE) - EXPECTED; }\n"
+    )
+    base = [sys.executable, str(DRIVER), str(source), "-I", str(tmp_path), "-DVALUE=43"]
+    for mode, output in [("-S", "main.s"), ("-c", "main.o")]:
+        subprocess.run([*base, mode, "-o", str(tmp_path / output)], check=True)
+        assert (tmp_path / output).stat().st_size > 0
+    executable = tmp_path / "program"
+    subprocess.run([*base, "-Wl,--as-needed", "-lm", "-o", str(executable)], check=True)
+    subprocess.run([str(executable)], check=True)
