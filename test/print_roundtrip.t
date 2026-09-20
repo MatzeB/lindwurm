@@ -25,6 +25,7 @@
   Files instruction_flags_parse1.ll and instruction_flags_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
+  Files isel_bitwise_parse1.ll and isel_bitwise_parse2.ll are identical
   Files isel_call_parse1.ll and isel_call_parse2.ll are identical
   Files isel_gep_parse1.ll and isel_gep_parse2.ll are identical
   Files isel_globals_parse1.ll and isel_globals_parse2.ll are identical

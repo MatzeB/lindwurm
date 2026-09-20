@@ -41,6 +41,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
 from llvm_ir.instructions import Alloca as LLVMAlloca
+from llvm_ir.instructions import And as LLVMAnd
 from llvm_ir.instructions import AShr as LLVMAShr
 from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
@@ -51,6 +52,7 @@ from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
+from llvm_ir.instructions import Or as LLVMOr
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.instructions import PtrToInt as LLVMPtrToInt
@@ -63,6 +65,7 @@ from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
 from llvm_ir.instructions import Trunc as LLVMTrunc
 from llvm_ir.instructions import Unreachable as LLVMUnreachable
+from llvm_ir.instructions import Xor as LLVMXor
 from llvm_ir.instructions import ZExt as LLVMZExt
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -114,6 +117,12 @@ from .instructions import (
     I_ADD64ri32,
     I_ADD64rm,
     I_ADD64rr,
+    I_AND32ri,
+    I_AND32rm,
+    I_AND32rr,
+    I_AND64ri32,
+    I_AND64rm,
+    I_AND64rr,
     I_CALL64pcrel32,
     I_CMOV32rr,
     I_IDIV32r,
@@ -148,6 +157,12 @@ from .instructions import (
     I_MOVZX32rm16,
     I_MOVZX32rr8,
     I_MOVZX32rr16,
+    I_OR32ri,
+    I_OR32rm,
+    I_OR32rr,
+    I_OR64ri32,
+    I_OR64rm,
+    I_OR64rr,
     I_SAR32rCL,
     I_SAR32ri,
     I_SAR64rCL,
@@ -167,6 +182,12 @@ from .instructions import (
     I_SUB64rm,
     I_SUB64rr,
     I_TAILJMPd64,
+    I_XOR32ri,
+    I_XOR32rm,
+    I_XOR32rr,
+    I_XOR64ri32,
+    I_XOR64rm,
+    I_XOR64rr,
     MOV32riProperties,
 )
 from .registers import (
@@ -861,6 +882,92 @@ def _isel_sub(ctx: ISelContext, llvm_sub: LLVMSub) -> Value:
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
 
+def _isel_bitwise(
+    ctx: ISelContext,
+    llvm_binop: LLVMBinOp,
+    op32_i: MIOperationName,
+    op32_m: MIOperationName,
+    op32_r: MIOperationName,
+    op64_i: MIOperationName,
+    op64_m: MIOperationName,
+    op64_r: MIOperationName,
+) -> Value:
+    lhs, rhs = llvm_binop.operands
+    block = isel_parent(ctx, llvm_binop)
+    bits = _gpr_bits(llvm_binop.type)
+    if bits == 32:
+        immediate, memory, register = op32_i, op32_m, op32_r
+    elif bits == 64:
+        immediate, memory, register = op64_i, op64_m, op64_r
+    else:
+        raise Exception("Bitwise operation width not supported")
+
+    imm = _match_arithmetic_immediate(rhs)
+    match = _match_load_address_operand(rhs) if imm is None else None
+    if imm is not None:
+        op = immediate
+        operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+    elif match is not None:
+        llvm_load, address = match
+        op = memory
+        operation = new_mi_operation(op, block)
+        _isel_state_op(
+            ctx, operation, op.OP_state, llvm_binop.parent, _state_pred(llvm_load)
+        )
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_address_op(ctx, operation, op.OP_src2, address)
+        result_state = add_state_res(operation, op.RES_state)
+        isel_map_state(ctx, llvm_load, result_state)
+    else:
+        op = register
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _isel_and(ctx: ISelContext, llvm_and: LLVMAnd) -> Value:
+    return _isel_bitwise(
+        ctx,
+        llvm_and,
+        I_AND32ri,
+        I_AND32rm,
+        I_AND32rr,
+        I_AND64ri32,
+        I_AND64rm,
+        I_AND64rr,
+    )
+
+
+def _isel_or(ctx: ISelContext, llvm_or: LLVMOr) -> Value:
+    return _isel_bitwise(
+        ctx,
+        llvm_or,
+        I_OR32ri,
+        I_OR32rm,
+        I_OR32rr,
+        I_OR64ri32,
+        I_OR64rm,
+        I_OR64rr,
+    )
+
+
+def _isel_xor(ctx: ISelContext, llvm_xor: LLVMXor) -> Value:
+    return _isel_bitwise(
+        ctx,
+        llvm_xor,
+        I_XOR32ri,
+        I_XOR32rm,
+        I_XOR32rr,
+        I_XOR64ri32,
+        I_XOR64rm,
+        I_XOR64rr,
+    )
+
+
 def _isel_arithmetic_lea(ctx: ISelContext, llvm_binop: LLVMBinOp) -> Value | None:
     bits = _gpr_bits(llvm_binop.type)
     address = match_address(llvm_binop, bits=bits, fold_root=True)
@@ -1351,6 +1458,12 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_add(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSub):
         return _isel_sub(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMAnd):
+        return _isel_and(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMOr):
+        return _isel_or(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMXor):
+        return _isel_xor(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSRem):
         return _isel_srem(ctx, llvm_value)
     if isinstance(llvm_value, LLVMPhi):
