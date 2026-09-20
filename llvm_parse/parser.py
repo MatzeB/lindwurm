@@ -723,6 +723,9 @@ BINOPS = {
     id_xor: Xor,
 }
 
+# The operations that can be told not to wrap.
+WRAPPING_BINOPS = frozenset((Add, Sub, Mul, Shl))
+
 PREDICATES = {
     id_eq: Predicate.EQ,
     id_ne: Predicate.NE,
@@ -1742,8 +1745,8 @@ class Parser:
             lhs.type, operands=[lhs, rhs], opcode=opcode, nuw=nuw, nsw=nsw
         )
 
-    def _parse_getelementptr_constant(self, expected_type: Type) -> Value:
-        self._eat(id_getelementptr)
+    def _maybe_parse_gep_flags(self) -> tuple[bool, bool, bool]:
+        """`inbounds`, `nusw` and `nuw`, in any order."""
         inbounds = nusw = nuw = False
         while True:
             if self._maybe_eat(id_inbounds) is not None:
@@ -1753,7 +1756,11 @@ class Parser:
             elif self._maybe_eat(id_nuw) is not None:
                 nuw = True
             else:
-                break
+                return inbounds, nusw, nuw
+
+    def _parse_getelementptr_constant(self, expected_type: Type) -> Value:
+        self._eat(id_getelementptr)
+        inbounds, nusw, nuw = self._maybe_parse_gep_flags()
         in_range: tuple[int, int] | None = None
         if self._maybe_eat(id_inrange) is not None:
             self._expect(lparen)
@@ -2091,17 +2098,24 @@ class Parser:
                 self._error("Expected alignment or metadata attachment")
                 break
 
-    def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
-        self._next()
+    def _maybe_parse_wrap_flags(self) -> int:
+        """`nuw` and `nsw`, in any order."""
         flags = 0
         while True:
             if self._maybe_eat(id_nuw):
                 flags |= FLAG_NUW
-                continue
-            if self._maybe_eat(id_nsw):
+            elif self._maybe_eat(id_nsw):
                 flags |= FLAG_NSW
-                continue
-            break
+            else:
+                return flags
+
+    def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
+        keyword = self._t
+        self._next()
+        flags = self._maybe_parse_wrap_flags()
+        if flags and binop not in WRAPPING_BINOPS:
+            self._error(f"nuw and nsw do not apply to {keyword}")
+            flags = 0
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
         self._expect(comma)
@@ -2147,7 +2161,7 @@ class Parser:
 
     def _parse_getelementptr(self) -> GetElementPtr:
         self._eat(id_getelementptr)
-        inbounds = self._maybe_eat(id_inbounds) is not None
+        inbounds, nusw, nuw = self._maybe_parse_gep_flags()
         source_element_type = self._parse_type()
         self._expect(comma)
         base = self._parse_type_and_value()
@@ -2167,6 +2181,8 @@ class Parser:
             operands=operands,
             source_element_type=source_element_type,
             inbounds=inbounds,
+            nusw=nusw,
+            nuw=nuw,
         )
         instruction.metadata = metadata
         return instruction
@@ -2174,11 +2190,17 @@ class Parser:
     def _parse_cast(
         self, cast_new: Callable[[Type, BasicBlock | None, Value], Instruction]
     ) -> Instruction:
+        keyword = self._t
         self._next()
+        flags = self._maybe_parse_wrap_flags()
+        if flags and cast_new is not Trunc:
+            self._error(f"nuw and nsw do not apply to {keyword}")
         value = self._parse_type_and_value()
         self._expect(id_to)
         dest_type = self._parse_type()
 
+        if cast_new is Trunc:
+            return Trunc(dest_type, None, value, flags)
         return cast_new(dest_type, None, value)
 
     def _parse_load(self) -> Load:

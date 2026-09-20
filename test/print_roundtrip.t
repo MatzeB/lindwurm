@@ -50,3 +50,4 @@
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
   Files tailcall_parse1.ll and tailcall_parse2.ll are identical
   Files tak_parse1.ll and tak_parse2.ll are identical
+  Files wrap_flags_parse1.ll and wrap_flags_parse2.ll are identical

@@ -557,16 +557,19 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write(f", align {align}")
 
 
+def print_wrap_flags(out: PrintContext, flags: int) -> None:
+    if (flags & FLAG_NUW) != 0:
+        out.write("nuw ")
+    if (flags & FLAG_NSW) != 0:
+        out.write("nsw ")
+
+
 def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
     out.write(identifier)
     out.write(" ")
-    flags = instruction.flags
-    if (flags & FLAG_NUW) != 0:
-        out.write("nuw ")
-    if (flags & FLAG_NSW) != 0:
-        out.write("nsw ")
+    print_wrap_flags(out, instruction.flags)
     print_type(out, instruction.type)
     out.write(" ")
     print_value_name_or_const(out, instruction.operands[0])
@@ -626,6 +629,8 @@ def print_call(out: PrintContext, instruction: Call) -> None:
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
     print_value_name(out, instruction)
     out.write(f" = {name} ")
+    if isinstance(instruction, Trunc):
+        print_wrap_flags(out, instruction.flags)
     print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
     out.write(" to ")
     print_type(out, instruction.type)
@@ -634,8 +639,13 @@ def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
 def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
     print_value_name(out, instruction)
     out.write(" = getelementptr ")
+    # `inbounds` says `nusw` as well.
     if instruction.inbounds:
         out.write("inbounds ")
+    elif instruction.nusw:
+        out.write("nusw ")
+    if instruction.nuw:
+        out.write("nuw ")
     print_type(out, instruction.source_element_type)
     operands = instruction.operands
     for operand in operands:

@@ -215,6 +215,10 @@ class GetElementPtr(Instruction):
     source_element_type: Type
     # result_element_type: Type
     inbounds: bool
+    # No unsigned-signed wrap, which `inbounds` implies, and no unsigned wrap
+    # of the address computation.
+    nusw: bool = False
+    nuw: bool = False
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -261,7 +265,15 @@ class CastInst(UnaryInstruction):
 
 
 class Trunc(CastInst):
-    pass
+    # FLAG_NUW, FLAG_NSW: the bits cut off are all zero, or all copies of the
+    # sign of the result.
+    flags: int
+
+    def __init__(
+        self, type: Type, parent: BasicBlock | None, value: Value, flags: int = 0
+    ) -> None:
+        CastInst.__init__(self, type=type, parent=parent, value=value)
+        self.flags = flags
 
 
 class SExt(CastInst):
