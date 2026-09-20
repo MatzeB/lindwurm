@@ -37,6 +37,7 @@
   Files isel_poison_parse1.ll and isel_poison_parse2.ll are identical
   Files isel_sext_parse1.ll and isel_sext_parse2.ll are identical
   Files isel_shift_parse1.ll and isel_shift_parse2.ll are identical
+  Files isel_srem_state_parse1.ll and isel_srem_state_parse2.ll are identical
   Files isel_store_parse1.ll and isel_store_parse2.ll are identical
   Files isel_trunc_parse1.ll and isel_trunc_parse2.ll are identical
   Files isel_zext_parse1.ll and isel_zext_parse2.ll are identical

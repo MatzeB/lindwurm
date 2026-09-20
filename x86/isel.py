@@ -1601,7 +1601,14 @@ def _isel_trunc(_ctx: ISelContext, llvm_trunc: LLVMTrunc) -> Forward:
     return Forward(llvm_op)
 
 
-def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
+def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> tuple[Value, Value]:
+    state = ctx.state_map.get(llvm_srem)
+    if state is not None:
+        value = ctx.value_map.get(llvm_srem)
+        assert isinstance(state, Value)
+        assert isinstance(value, Value)
+        return state, value
+
     ir_lhs, ir_rhs = llvm_srem.operands
 
     block = isel_parent(ctx, llvm_srem)
@@ -1621,7 +1628,18 @@ def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
     isel_map_state(ctx, llvm_srem, result_state)
     _result_div = add_reg_res(operation_div, I_IDIV32r.RES_EAX)
     result_mod = add_reg_res(operation_div, I_IDIV32r.RES_EDX)
-    return result_mod
+    isel_map_value(ctx, llvm_srem, result_mod)
+    return result_state, result_mod
+
+
+def _isel_srem_state(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
+    state, _value = _isel_srem(ctx, llvm_srem)
+    return state
+
+
+def _isel_srem_value(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
+    _state, value = _isel_srem(ctx, llvm_srem)
+    return value
 
 
 def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
@@ -1768,6 +1786,8 @@ def _isel_state(
         return _isel_load_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMStore):
         return _isel_store(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMSRem):
+        return _isel_srem_state(ctx, llvm_instruction)
     instruction_name = type(llvm_instruction).__name__
     stderr.write(f"No ISEL pattern for state at {instruction_name}\n")
     return None
@@ -1800,7 +1820,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     if isinstance(llvm_value, LLVMXor):
         return _isel_xor(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSRem):
-        return _isel_srem(ctx, llvm_value)
+        return _isel_srem_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMPhi):
         return _isel_phi(ctx, llvm_value)
     if isinstance(llvm_value, LLVMLoad):
