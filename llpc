@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-SOURCE_SUFFIXES = {".c", ".C", ".cc", ".cpp", ".cxx", ".c++", ".i", ".ii"}
+C_SOURCE_SUFFIXES = {".c", ".i", ".m"}
+CXX_SOURCE_SUFFIXES = {".C", ".cc", ".cpp", ".cxx", ".c++", ".ii", ".mm"}
+SOURCE_SUFFIXES = C_SOURCE_SUFFIXES | CXX_SOURCE_SUFFIXES
 VALUE_OPTIONS = {
     "-D",
     "-U",
@@ -65,6 +67,21 @@ COMPILE_PREFIXES = (
 )
 
 
+def _is_cxx_language(language: str) -> bool:
+    return "++" in language or language in {"cuda", "hip"}
+
+
+def _source_language(filename: str, forced_language: str | None) -> str | None:
+    if forced_language is not None:
+        return forced_language
+    suffix = Path(filename).suffix
+    if suffix in CXX_SOURCE_SUFFIXES:
+        return "c++"
+    if suffix in C_SOURCE_SUFFIXES:
+        return "c"
+    return None
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description="Compile C/C++ through clang LLVM IR and cg_test.py.",
@@ -78,9 +95,10 @@ def main(argv: list[str]) -> int:
     compile_flags: list[str] = ["-O1"]
     assemble_flags: list[str] = []
     link_args: list[str] = []
-    inputs: list[tuple[int, str]] = []
+    inputs: list[tuple[int, str, str | None]] = []
     assembly_only = object_only = False
     output: str | None = None
+    forced_language: str | None = None
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
@@ -94,14 +112,23 @@ def main(argv: list[str]) -> int:
             output = arg[2:] or next(args, None)
             if output is None:
                 parser.error("missing argument to -o")
-        elif arg in ("-E", "-emit-llvm", "-fsyntax-only", "-x") or arg.startswith("@"):
+        elif arg in ("-E", "-emit-llvm", "-fsyntax-only") or arg.startswith("@"):
             parser.error(f"unsupported option: {arg}")
+        elif arg == "-x" or arg.startswith("-x"):
+            language = arg[2:] or next(args, None)
+            if language is None:
+                parser.error("missing argument to -x")
+            if language.startswith("="):
+                language = language[1:]
+            if not language:
+                parser.error("missing argument to -x")
+            forced_language = None if language == "none" else language
         elif arg == "--":
             for filename in args:
-                inputs.append((len(link_args), filename))
+                inputs.append((len(link_args), filename, forced_language))
                 link_args.append(str(Path(filename).absolute()))
         elif not arg.startswith("-"):
-            inputs.append((len(link_args), arg))
+            inputs.append((len(link_args), arg, forced_language))
             link_args.append(str(Path(arg).absolute()))
         else:
             option = [arg]
@@ -124,7 +151,9 @@ def main(argv: list[str]) -> int:
     if not inputs:
         parser.error("no input files")
     sources = [
-        (index, name) for index, name in inputs if Path(name).suffix in SOURCE_SUFFIXES
+        (index, name, language)
+        for index, name, language in inputs
+        if _source_language(name, language) is not None
     ]
     if assembly_only or object_only:
         if len(sources) != len(inputs):
@@ -138,16 +167,19 @@ def main(argv: list[str]) -> int:
     try:
         with TemporaryDirectory(prefix="llpc-") as directory:
             temporary = Path(directory)
-            for index, filename in sources:
+            for index, filename, forced_language in sources:
                 source = str(Path(filename).absolute())
                 llvm_ir = str(temporary / f"{index}.ll")
                 assembly = str(temporary / f"{index}.s")
+                language = _source_language(filename, forced_language)
+                assert language is not None
                 if assembly_only:
                     assembly = output or Path(filename).with_suffix(".s").name
                 subprocess.run(
                     [
-                        clang,
+                        clangxx if _is_cxx_language(language) else clang,
                         *compile_flags,
+                        *(["-x", forced_language] if forced_language is not None else []),
                         "-S",
                         "-emit-llvm",
                         source,

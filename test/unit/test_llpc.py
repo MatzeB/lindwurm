@@ -126,6 +126,33 @@ def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
     assert "-lthird" not in frontend and "-std=c++20" not in assembler
 
 
+def test_frontend_follows_source_language(driver: tuple[Main, list[list[str]]]) -> None:
+    main, commands = driver
+    assert main(["-c", "source.c", "source.cpp"]) == 0
+    assert Path(commands[0][0]).name == "clang"
+    assert Path(commands[3][0]).name == "clang++"
+
+
+def test_x_language_overrides_source_suffix_and_accepts_extensionless_input(
+    driver: tuple[Main, list[list[str]]],
+) -> None:
+    main, commands = driver
+    assert main(["-c", "-xc++", "generated", "-x=c", "source.cpp"]) == 0
+    assert Path(commands[0][0]).name == "clang++"
+    assert commands[0][1:4] == ["-O1", "-x", "c++"]
+    assert Path(commands[3][0]).name == "clang"
+    assert commands[3][1:4] == ["-O1", "-x", "c"]
+
+
+def test_x_none_restores_suffix_inference(driver: tuple[Main, list[list[str]]]) -> None:
+    main, commands = driver
+    assert main(["-c", "-x", "c", "first.c", "-x", "none", "second.cpp"]) == 0
+    assert Path(commands[0][0]).name == "clang"
+    assert commands[0][1:4] == ["-O1", "-x", "c"]
+    assert Path(commands[3][0]).name == "clang++"
+    assert "-x" not in commands[3]
+
+
 def test_link_existing_objects(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert main(["main.o", "-lm", "-o", "program"]) == 0
