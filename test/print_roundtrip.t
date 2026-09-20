@@ -12,6 +12,7 @@
   Files alloca_parse1.ll and alloca_parse2.ll are identical
   Files binarytrees_parse1.ll and binarytrees_parse2.ll are identical
   Files call_parse1.ll and call_parse2.ll are identical
+  Files calls_parse1.ll and calls_parse2.ll are identical
   Files cmp_parse1.ll and cmp_parse2.ll are identical
   Files cse_parse1.ll and cse_parse2.ll are identical
   Files emit_cost_parse1.ll and emit_cost_parse2.ll are identical

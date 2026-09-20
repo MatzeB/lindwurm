@@ -55,6 +55,7 @@ from llvm_ir.instructions import (
     BitCast,
     Br,
     Call,
+    CallBase,
     CastInst,
     ExtractElement,
     ExtractValue,
@@ -72,11 +73,13 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    InlineAsm,
     InsertElement,
     InsertValue,
     IntToPtr,
     Load,
     LShr,
+    MetadataAsValue,
     Mul,
     Or,
     Phi,
@@ -94,6 +97,7 @@ from llvm_ir.instructions import (
     Store,
     Sub,
     Switch,
+    TailCallKind,
     Trunc,
     UDiv,
     UIToFP,
@@ -378,8 +382,30 @@ def print_constant_expr(out: PrintContext, value: ConstantExpr) -> None:
     out.write(")")
 
 
+def print_inline_asm(out: PrintContext, value: InlineAsm) -> None:
+    out.write("asm ")
+    for is_set, keyword in (
+        (value.side_effects, "sideeffect"),
+        (value.align_stack, "alignstack"),
+        (value.intel_dialect, "inteldialect"),
+        (value.can_unwind, "unwind"),
+    ):
+        if is_set:
+            out.write(f"{keyword} ")
+    out.write(f"{format_string(value.asm_string)}, {format_string(value.constraints)}")
+
+
 def print_constant(out: PrintContext, value: Value) -> bool:
-    if isinstance(value, ConstantInt):
+    if isinstance(value, MetadataAsValue):
+        # The type `metadata` has been written; this is what it wraps.
+        wrapped = value.value
+        if wrapped is not None:
+            print_type_and_value(out, wrapped)
+        else:
+            print_metadata(out, value.metadata)
+    elif isinstance(value, InlineAsm):
+        print_inline_asm(out, value)
+    elif isinstance(value, ConstantInt):
         if value.type == IntegerType(1):
             out.write("true" if value.value else "false")
         else:
@@ -633,20 +659,30 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     if return_type is not typ_void:
         print_value_name(out, instruction)
         out.write(" = ")
-    if instruction.tail:
-        out.write("tail ")
+    if instruction.tail_kind is not TailCallKind.NONE:
+        out.write(f"{instruction.tail_kind.value} ")
     out.write("call ")
     print_instruction_flags(out, instruction.flags)
+    print_call_site(out, instruction)
+
+
+def print_call_site(out: PrintContext, instruction: CallBase) -> None:
+    """A call from its calling convention on: what `call` and `invoke` share."""
+    print_calling_convention(out, instruction.calling_convention)
     print_attributes(out, instruction.return_attributes)
     if instruction.return_attributes:
         out.write(" ")
+    target = instruction.operands[CallBase.OP_target]
+    target_type = target.type
+    if isinstance(target_type, PointerType) and target_type.address_space_id:
+        out.write(f"addrspace({target_type.address_space_id}) ")
     # TODO: when can we print the short form of just return_type?
     print_type(out, instruction.function_type)
     out.write(" ")
-    print_value_name_or_const(out, instruction.operands[0])
+    print_value_name_or_const(out, target)
     out.write("(")
     sep = ""
-    for index, operand in enumerate(instruction.operands[1:]):
+    for index, operand in enumerate(instruction.arguments):
         out.write(sep)
         sep = ", "
         print_type(out, operand.type)
@@ -658,6 +694,8 @@ def print_call(out: PrintContext, instruction: Call) -> None:
             if attributes:
                 out.write(" ")
         print_value_name_or_const(out, operand)
+    if instruction.forwards_variadic_arguments:
+        out.write(f"{sep}...")
     out.write(")")
 
     if instruction.attributes:
@@ -665,6 +703,17 @@ def print_call(out: PrintContext, instruction: Call) -> None:
         print_attributes(out, instruction.attributes)
     for group in instruction.attribute_groups:
         out.write(f" #{group.number}")
+    if instruction.bundles:
+        out.write(" [ ")
+        for index, bundle in enumerate(instruction.bundles):
+            if index:
+                out.write(", ")
+            out.write(f"{format_string(bundle.tag)}(")
+            print_constant_operands(
+                out, instruction.operands[bundle.start : bundle.end]
+            )
+            out.write(")")
+        out.write(" ]")
 
 
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:

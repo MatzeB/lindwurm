@@ -31,6 +31,7 @@ TEST_DIR = Path(__file__).parent
 UNSUPPORTED = frozenset(
     {
         "alloca",
+        "calls",
         "fannkuch",
         "gep",
         "globals",

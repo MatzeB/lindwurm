@@ -8,6 +8,7 @@ from typing import ClassVar
 from .attributes import Attribute, AttributeGroup
 from .basic_block import BasicBlock, Instruction
 from .constants import ConstantAggregateZero, ConstantInt, ConstantVector, UndefValue
+from .metadata import Metadata
 from .types import (
     ArrayType,
     FunctionType,
@@ -19,7 +20,7 @@ from .types import (
     typ_i1,
     typ_void,
 )
-from .values import Value
+from .values import Use, User, Value
 
 
 class Predicate(Enum):
@@ -253,14 +254,81 @@ class Store(Instruction):
     __hash__ = object.__hash__
 
 
+class TailCallKind(Enum):
+    """What a call says about being a tail call. The value is the keyword."""
+
+    NONE = ""
+    TAIL = "tail"
+    MUSTTAIL = "musttail"
+    NOTAIL = "notail"
+
+
+@dataclass(slots=True)
+class OperandBundle:
+    """`"tag"(inputs...)` on a call: operands the callee does not receive, for
+    whoever knows the tag. The inputs are operands of the call, behind its
+    arguments; `start` and `end` say which."""
+
+    tag: bytes
+    start: int
+    end: int
+
+
+@dataclass(slots=True)
+class InlineAsm(Value):
+    """`asm "code", "constraints"` as the callee of a call."""
+
+    asm_string: bytes
+    constraints: bytes
+    side_effects: bool = False
+    align_stack: bool = False
+    intel_dialect: bool = False
+    can_unwind: bool = False
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+class MetadataAsValue(User):
+    """A `metadata` operand, as debug and constrained floating point
+    intrinsics take them.
+
+    A value in that position, `metadata i32 %x`, is operand 0, so that it is a
+    use like any other and a forward reference to it resolves. Everything else
+    is `metadata`.
+    """
+
+    metadata: Metadata | None
+
+    def __init__(
+        self, type: Type, metadata: Metadata | None, value: Value | None = None
+    ) -> None:
+        User.__init__(self, type=type, operands=() if value is None else (value,))
+        self.metadata = metadata
+
+    @property
+    def value(self) -> Value | None:
+        operands = self.operands
+        return operands[0] if operands else None
+
+
 @dataclass(slots=True)
 class CallBase(Instruction):
     function_type: FunctionType
-    tail: bool
+    tail_kind: TailCallKind
     argument_attributes: tuple[tuple[Attribute, ...], ...]
     return_attributes: tuple[Attribute, ...]
     attributes: tuple[Attribute, ...]
     attribute_groups: list[AttributeGroup]
+    # The number of the calling convention, see `llvm_ir.calling_convention`.
+    calling_convention: int
+    # How many of the operands behind the target are arguments; operand bundle
+    # inputs follow them.
+    num_arguments: int
+    bundles: list[OperandBundle]
+    # `...` at the end of the arguments: a musttail call passing on the
+    # variadic arguments of its caller.
+    forwards_variadic_arguments: bool
 
     def __init__(
         self,
@@ -275,14 +343,36 @@ class CallBase(Instruction):
         Instruction.__init__(
             self, type=return_type, operands=(target, *arguments), parent=parent
         )
-        self.tail = tail
+        self.tail_kind = TailCallKind.TAIL if tail else TailCallKind.NONE
         self.function_type = function_type
         self.argument_attributes = tuple(argument_attributes)
         self.return_attributes = ()
         self.attributes = ()
         self.attribute_groups = []
+        self.calling_convention = 0
+        self.num_arguments = len(self.operands) - 1
+        self.bundles = []
+        self.forwards_variadic_arguments = False
 
     OP_target: ClassVar[int] = 0
+
+    @property
+    def tail(self) -> bool:
+        """Whether the call is marked as one that may or must be a tail call."""
+        return self.tail_kind in (TailCallKind.TAIL, TailCallKind.MUSTTAIL)
+
+    @property
+    def arguments(self) -> list[Value]:
+        """What the callee receives: not the target, not the bundle inputs."""
+        return self.operands[1 : 1 + self.num_arguments]
+
+    def add_bundle(self, tag: bytes, inputs: Iterable[Value]) -> None:
+        operands = self.operands
+        start = len(operands)
+        for value in inputs:
+            value.uses.append(Use(self, len(operands)))
+            operands.append(value)
+        self.bundles.append(OperandBundle(tag, start, len(operands)))
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

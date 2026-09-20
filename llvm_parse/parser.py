@@ -98,11 +98,13 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    InlineAsm,
     InsertElement,
     InsertValue,
     IntToPtr,
     Load,
     LShr,
+    MetadataAsValue,
     Mul,
     Or,
     Phi,
@@ -120,6 +122,7 @@ from llvm_ir.instructions import (
     Store,
     Sub,
     Switch,
+    TailCallKind,
     Trunc,
     UDiv,
     UIToFP,
@@ -282,6 +285,7 @@ from .identifiers import (
     id_inreg,
     id_insertelement,
     id_insertvalue,
+    id_inteldialect,
     id_internal,
     id_inttoptr,
     id_jumptable,
@@ -300,6 +304,7 @@ from .identifiers import (
     id_module,
     id_mul,
     id_mustprogress,
+    id_musttail,
     id_naked,
     id_ne,
     id_nest,
@@ -331,6 +336,7 @@ from .identifiers import (
     id_nosanitize_bounds,
     id_nosanitize_coverage,
     id_nosync,
+    id_notail,
     id_noundef,
     id_nounwind,
     id_nsw,
@@ -392,6 +398,7 @@ from .identifiers import (
     id_shadowcallstack,
     id_shl,
     id_shufflevector,
+    id_sideeffect,
     id_signext,
     id_sitofp,
     id_skipprofile,
@@ -434,6 +441,7 @@ from .identifiers import (
     id_unnamed_addr,
     id_uno,
     id_unreachable,
+    id_unwind,
     id_urem,
     id_uwtable,
     id_va_arg,
@@ -784,6 +792,12 @@ FLOAT_ONLY_PREDICATES = frozenset(
         Predicate.UNE,
     )
 )
+
+TAIL_CALL_KINDS = {
+    id_tail: TailCallKind.TAIL,
+    id_musttail: TailCallKind.MUSTTAIL,
+    id_notail: TailCallKind.NOTAIL,
+}
 
 INSTRUCTION_FLAGS = {
     id_fast: FAST_MATH_FLAGS,
@@ -2623,17 +2637,122 @@ class Parser:
             cases=cases,
         )
 
-    def _parse_call(self, tail: bool) -> Call | None:
-        if tail:
-            self._eat(id_tail)
+    def _parse_inline_asm(self) -> Value:
+        """`asm [sideeffect] [alignstack] [inteldialect] [unwind] "code",
+        "constraints"`"""
+        self._eat(id_asm)
+        side_effects = self._maybe_eat(id_sideeffect) is not None
+        align_stack = self._maybe_eat(id_alignstack) is not None
+        intel_dialect = self._maybe_eat(id_inteldialect) is not None
+        can_unwind = self._maybe_eat(id_unwind) is not None
+        asm_string = self._expect_cls(StringLiteral)
+        self._expect(comma)
+        constraints = self._expect_cls(StringLiteral)
+        if asm_string is None or constraints is None:
+            return invalid_value
+        return InlineAsm(
+            type=self._typ_pointer,
+            asm_string=asm_string.value,
+            constraints=constraints.value,
+            side_effects=side_effects,
+            align_stack=align_stack,
+            intel_dialect=intel_dialect,
+            can_unwind=can_unwind,
+        )
+
+    def _parse_metadata_operand(self) -> Value:
+        """What follows the type `metadata` in an argument list."""
+        wrapper = MetadataAsValue(typ_metadata, None)
+
+        def patch(node: MDNode) -> None:
+            wrapper.metadata = node
+
+        metadata = self._parse_metadata(patch)
+        if isinstance(metadata, ValueAsMetadata):
+            return MetadataAsValue(typ_metadata, None, metadata.value)
+        wrapper.metadata = metadata
+        return wrapper
+
+    def _parse_call_arguments(
+        self,
+    ) -> tuple[list[Value], list[tuple[Attribute, ...]], bool] | None:
+        """`(type [attributes] value, ...)`; the flag says whether the list
+        ended in a literal `...`."""
+        self._expect(lparen)
+        arguments: list[Value] = []
+        argument_attributes: list[tuple[Attribute, ...]] = []
+        forwards_variadic_arguments = False
+        if self._maybe_eat(rparen) is not None:
+            return arguments, argument_attributes, False
+        while True:
+            if self._error_on_eos():
+                return None
+            if self._maybe_eat(dotdotdot) is not None:
+                # Passes on the variadic arguments of a musttail caller.
+                forwards_variadic_arguments = True
+                self._expect(rparen)
+                break
+            argument_type = self._parse_type()
+            attributes = self._maybe_parse_argument_attrs()
+            if argument_type is typ_metadata:
+                argument = self._parse_metadata_operand()
+            else:
+                argument = self._parse_value(argument_type)
+            arguments.append(argument)
+            argument_attributes.append(attributes)
+            if self._maybe_eat(rparen) is not None:
+                break
+            if self._expect(comma) is None:
+                return None
+        return arguments, argument_attributes, forwards_variadic_arguments
+
+    def _maybe_parse_operand_bundles(self, call: CallBase) -> None:
+        """`[ "tag"(type value, ...), ... ]`"""
+        if self._maybe_eat(lbracket) is None:
+            return
+        while True:
+            if self._error_on_eos():
+                return
+            tag = self._expect_cls(StringLiteral)
+            self._expect(lparen)
+            inputs: list[Value] = []
+            if self._maybe_eat(rparen) is None:
+                while True:
+                    input_type = self._parse_type()
+                    if input_type is typ_metadata:
+                        inputs.append(self._parse_metadata_operand())
+                    else:
+                        inputs.append(self._parse_value(input_type))
+                    if self._maybe_eat(rparen) is not None:
+                        break
+                    if self._expect(comma) is None:
+                        return
+            if tag is not None:
+                call.add_bundle(tag.value, inputs)
+            if self._maybe_eat(rbracket) is not None:
+                return
+            if self._expect(comma) is None:
+                return
+
+    def _parse_call(self) -> Call | None:
+        """`[tail | musttail | notail] call [fast-math flags] [cconv]
+        [ret attrs] [addrspace(N)] <type> <callee>(<args>) [fn attrs]
+        [operand bundles]`"""
+        tail_kind = TAIL_CALL_KINDS.get(self._t, TailCallKind.NONE)
+        if tail_kind is not TailCallKind.NONE:
+            self._next()
         keyword = self._t
         line = self._scanner.token_line
         self._expect(id_call)
         flags = self._maybe_parse_instruction_flags(keyword, Call)
-
+        calling_convention = self._maybe_parse_calling_conv()
         return_attributes = self._maybe_parse_return_attrs()
+        address_space_id = self._maybe_parse_addrspace()
         call_type = self._parse_type()
-        target = self._parse_value(self._typ_pointer)
+        if self._t is id_asm:
+            target = self._parse_inline_asm()
+        else:
+            target = self._parse_value(PointerType(address_space_id))
 
         function_type: FunctionType | None
         if isinstance(call_type, FunctionType):
@@ -2643,23 +2762,10 @@ class Parser:
             function_type = None
             return_type = call_type
 
-        self._expect(lparen)
-        arguments = []
-        argument_attributes = []
-        if self._maybe_eat(rparen) is None:
-            while True:
-                if self._error_on_eos():
-                    return None
-
-                argument_type = self._parse_type()
-                attributes = self._maybe_parse_argument_attrs()
-
-                argument = self._parse_value(argument_type)
-                arguments.append(argument)
-                argument_attributes.append(attributes)
-                if self._maybe_eat(rparen) is not None:
-                    break
-                self._expect(comma)
+        parsed_arguments = self._parse_call_arguments()
+        if parsed_arguments is None:
+            return None
+        arguments, argument_attributes, forwards_variadic_arguments = parsed_arguments
 
         argument_types = tuple(argument.type for argument in arguments)
         if function_type is None:
@@ -2671,11 +2777,15 @@ class Parser:
             function_type=function_type,
             target=target,
             arguments=arguments,
-            tail=tail,
+            tail=False,
             argument_attributes=argument_attributes,
         )
+        call.tail_kind = tail_kind
+        call.forwards_variadic_arguments = forwards_variadic_arguments
+        call.calling_convention = calling_convention
         call.return_attributes = return_attributes
         call.attributes = self._parse_attributes(call.attribute_groups)
+        self._maybe_parse_operand_bundles(call)
         call.flags = flags
         self._check_fast_math_type(call, "call", line)
         return call
@@ -2695,10 +2805,8 @@ class Parser:
             return self._parse_icmp_or_fcmp(t)
         if (binop := BINOPS.get(t)) is not None:
             return self._parse_binop(binop)
-        if t is id_tail:
-            return self._parse_call(True)
-        if t is id_call:
-            return self._parse_call(False)
+        if t is id_call or t in TAIL_CALL_KINDS:
+            return self._parse_call()
         if t is id_getelementptr:
             return self._parse_getelementptr()
         if (cast_new := CASTS.get(t)) is not None:

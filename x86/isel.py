@@ -842,6 +842,10 @@ def _isel_call(
 
     if not isinstance(llvm_target, LLVMGlobalValue):
         raise Exception("TODO: Call with non-constant target")
+    if llvm_call.bundles:
+        # Their inputs are operands behind the arguments; taking them for
+        # arguments would pass them to the callee.
+        raise Exception("TODO: Call with operand bundles")
 
     target_name = llvm_target.name
     if target_name.startswith("llvm."):
