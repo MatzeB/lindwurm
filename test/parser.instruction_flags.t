@@ -2,7 +2,7 @@
 
   $ parser_test.py ${TESTDIR}/instruction_flags.ll
   define i32 @arithmetic(i32 %a, i32 %b) {
-  v0:
+  0:
     %add = add nuw nsw i32 %a, %b
     %sub = sub nuw nsw i32 %add, %b
     %mul = mul nsw i32 %sub, %a
@@ -11,7 +11,7 @@
     ret i32 %plain
   }
   define i32 @truncate(i64 %a) {
-  v0:
+  0:
     %both = trunc nuw nsw i64 %a to i32
     %signed = trunc nsw i64 %a to i32
     %unsigned = trunc nuw i64 %a to i32
@@ -22,7 +22,7 @@
     ret i32 %z
   }
   define ptr @address(ptr %p) {
-  v0:
+  0:
     %a = getelementptr inbounds nuw i8, ptr %p, i64 1
     %b = getelementptr nusw nuw i8, ptr %a, i64 1
     %c = getelementptr nuw i8, ptr %b, i64 1
@@ -31,7 +31,7 @@
     ret ptr %e
   }
   define i32 @exact(i32 %a, i32 %b) {
-  v0:
+  0:
     %udiv = udiv exact i32 %a, %b
     %sdiv = sdiv exact i32 %udiv, %b
     %lshr = lshr exact i32 %sdiv, 2
@@ -40,13 +40,13 @@
     ret i32 %plain
   }
   define i32 @disjoint(i32 %a, i32 %b) {
-  v0:
+  0:
     %or = or disjoint i32 %a, %b
     %plain = or i32 %or, 1
     ret i32 %plain
   }
   define float @nonnegative(i32 %a) {
-  v0:
+  0:
     %wide = zext nneg i32 %a to i64
     %plain = zext i32 %a to i64
     %sum = add i64 %wide, %plain
@@ -54,7 +54,7 @@
     ret float %float
   }
   define i1 @samesign(i32 %a, i32 %b) {
-  v0:
+  0:
     %less = icmp samesign ult i32 %a, %b
     %equal = icmp eq i32 %a, %b
     %both = or i1 %less, %equal

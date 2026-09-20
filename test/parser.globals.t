@@ -164,11 +164,11 @@ to itself, which print_roundtrip.t checks.
     ret void
   }
   define ptr @resolver() {
-  v0:
+  0:
     ret ptr @callee
   }
   define ptr @operands(ptr %p) {
-  v0:
+  0:
     %q = getelementptr i8, ptr getelementptr inbounds ([3 x i32], ptr @a_ints, i64 0, i64 1), i64 4
     store ptr blockaddress(@operands, %done), ptr %p
     store float 2.500000e+00, ptr %p

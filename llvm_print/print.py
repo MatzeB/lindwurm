@@ -255,7 +255,9 @@ DLL_STORAGE_CLASSES = {
 @dataclass
 class PrintContext:
     out: TextIO
-    value_names: dict[int, str] = field(init=False, default_factory=dict)
+    # The numbers of the unnamed values of the function being printed, by
+    # `id()`: what `%N` each of them is.
+    value_numbers: dict[int, int] = field(init=False, default_factory=dict)
     # The numbers of the unnamed globals and struct types of the module being
     # printed, by `id()`.
     global_numbers: dict[int, int] = field(init=False, default_factory=dict)
@@ -265,14 +267,35 @@ class PrintContext:
         self.out.write(string)
 
 
+def number_function_values(out: PrintContext, function: Function) -> None:
+    """Number the unnamed values of `function` the way the assembler does:
+    arguments, blocks and non-void instructions, in the order they appear."""
+    numbers = out.value_numbers
+    numbers.clear()
+    for argument in function.arguments:
+        if argument.name is None:
+            numbers[id(argument)] = len(numbers)
+    for block in function:
+        if block.name is None:
+            numbers[id(block)] = len(numbers)
+        for instruction in block:
+            if instruction.name is None and instruction.type is not typ_void:
+                numbers[id(instruction)] = len(numbers)
+
+
 def get_value_name(out: PrintContext, value: Value) -> str:
+    """The name of a local value as it is written behind `%`, or in front of
+    the `:` of a label."""
     name = value.name
-    if name is None:
-        name = out.value_names.get(id(value))
-        if name is None:
-            name = f"v{len(out.value_names)}"
-            out.value_names[id(value)] = name
-    return name
+    if name is not None:
+        return format_name(name)
+    numbers = out.value_numbers
+    number = numbers.get(id(value))
+    if number is None:
+        # Not part of a numbered function: printed on its own.
+        number = len(numbers)
+        numbers[id(value)] = number
+    return str(number)
 
 
 def format_string(data: bytes) -> str:
@@ -294,8 +317,7 @@ def format_name(name: str) -> str:
 
 
 def print_value_name(out: PrintContext, value: Value) -> None:
-    name = get_value_name(out, value)
-    out.write(f"%{format_name(name)}")
+    out.write(f"%{get_value_name(out, value)}")
 
 
 def print_block_label(out: PrintContext, block: BasicBlock) -> None:
@@ -852,7 +874,7 @@ def print_function(out: PrintContext, function: Function) -> None:
     is_declaration = not function.basic_blocks
     function_type = cast(FunctionType, function.value_type)
 
-    out.value_names.clear()
+    number_function_values(out, function)
     out.write("define " if not is_declaration else "declare ")
     print_linkage(out, function.linkage)
     print_dso_local(out, function)

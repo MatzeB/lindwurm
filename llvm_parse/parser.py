@@ -1382,7 +1382,9 @@ class Parser:
                 )
             while len(value_array) < name_or_id:
                 value_array.append(None)
-        value_array.append(value)
+        if not isinstance(name_or_id, str):
+            # Only what has no name takes a number.
+            value_array.append(value)
 
     def _parse_formal_arguments(
         self, return_type: Type, accept_names: bool
@@ -2465,67 +2467,61 @@ class Parser:
         self._check_fast_math_type(call, "call", line)
         return call
 
-    def _parse_instruction(self) -> Instruction:
-        instruction: Instruction | None
+    def _parse_operation(self) -> Instruction | None:
+        """The instruction starting at its keyword, after any `%name =`."""
         t = self._t
-        if (name_or_id := self._maybe_parse_value_name_or_id()) is not None:
-            self._expect(equal)
-            op_t = self._t
-            if op_t is id_phi:
-                instruction = self._parse_phi()
-            elif op_t is id_alloca:
-                instruction = self._parse_alloca()
-            elif op_t is id_load:
-                instruction = self._parse_load()
-            elif op_t is id_icmp or op_t is id_fcmp:
-                instruction = self._parse_icmp_or_fcmp(op_t)
-            elif (binop := BINOPS.get(op_t)) is not None:
-                instruction = self._parse_binop(binop)
-            elif op_t is id_tail:
-                instruction = self._parse_call(True)
-            elif op_t is id_call:
-                instruction = self._parse_call(False)
-            elif op_t is id_getelementptr:
-                instruction = self._parse_getelementptr()
-            elif (cast_new := CASTS.get(op_t)) is not None:
-                instruction = self._parse_cast(cast_new)
-            elif op_t is id_select:
-                instruction = self._parse_select()
-            elif op_t is id_fneg:
-                instruction = self._parse_fneg()
-            elif op_t in CONSTANT_EXPR_VECTOR_OPS:
-                instruction = self._parse_vector_operation()
-            else:
-                self._error(f"Unknown instruction '{op_t}'")
-                instruction = None
-
-            if instruction is None:
-                instruction = InvalidInstruction()
-            self._value_def(name_or_id, instruction)
-            return instruction
-
+        if t is id_phi:
+            return self._parse_phi()
+        if t is id_alloca:
+            return self._parse_alloca()
+        if t is id_load:
+            return self._parse_load()
+        if t is id_store:
+            return self._parse_store()
+        if t is id_icmp or t is id_fcmp:
+            return self._parse_icmp_or_fcmp(t)
+        if (binop := BINOPS.get(t)) is not None:
+            return self._parse_binop(binop)
         if t is id_tail:
-            instruction = self._parse_call(True)
-        elif t is id_call:
-            instruction = self._parse_call(False)
-        elif t is id_store:
-            instruction = self._parse_store()
-        elif t is id_ret:
-            instruction = self._parse_ret()
-        elif t is id_br:
-            instruction = self._parse_br()
-        elif t is id_unreachable:
+            return self._parse_call(True)
+        if t is id_call:
+            return self._parse_call(False)
+        if t is id_getelementptr:
+            return self._parse_getelementptr()
+        if (cast_new := CASTS.get(t)) is not None:
+            return self._parse_cast(cast_new)
+        if t is id_select:
+            return self._parse_select()
+        if t is id_fneg:
+            return self._parse_fneg()
+        if t in CONSTANT_EXPR_VECTOR_OPS:
+            return self._parse_vector_operation()
+        if t is id_ret:
+            return self._parse_ret()
+        if t is id_br:
+            return self._parse_br()
+        if t is id_switch:
+            return self._parse_switch()
+        if t is id_unreachable:
             self._next()
-            instruction = Unreachable(parent=None)
-        elif t is id_switch:
-            instruction = self._parse_switch()
-        else:
-            self._error(f"Expected instruction, got '{t}'")
-            self._next()
-            instruction = None
+            return Unreachable(parent=None)
+        self._error(f"Expected instruction, got '{t}'")
+        self._next()
+        return None
 
+    def _parse_instruction(self) -> Instruction:
+        name_or_id = self._maybe_parse_value_name_or_id()
+        if name_or_id is not None:
+            self._expect(equal)
+        instruction = self._parse_operation()
         if instruction is None:
             instruction = InvalidInstruction()
+        if name_or_id is not None and instruction.type is typ_void:
+            self._error("Instructions returning void cannot have a name")
+        elif name_or_id is not None or instruction.type is not typ_void:
+            # Every result without a name takes the next number, whether or not
+            # that number is written out.
+            self._value_def(name_or_id, instruction)
         return instruction
 
     def _parse_function_body(self, arguments: list[Argument]) -> list[BasicBlock]:

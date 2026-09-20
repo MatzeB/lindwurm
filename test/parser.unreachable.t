@@ -15,7 +15,7 @@
     ret i32 %a
   }
   define void @never() {
-  v0:
+  0:
     unreachable
   }
   declare i32 @next(i32)
@@ -44,10 +44,10 @@ It is a terminator: whatever follows starts a new block.
 
   $ printf '%s\n' 'define void @f() {' '  unreachable' '  ret void' '}' | parser_test.py
   define void @f() {
-  v0:
+  0:
     unreachable
   
-  v1:
+  1:
     ret void
   }
 

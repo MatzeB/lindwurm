@@ -2,14 +2,14 @@
 
   $ parser_test.py ${TESTDIR}/vector_ops.ll
   define i32 @extract(<4 x i32> %v, i64 %i) {
-  v0:
+  0:
     %first = extractelement <4 x i32> %v, i32 0
     %variable = extractelement <4 x i32> %v, i64 %i
     %sum = add i32 %first, %variable
     ret i32 %sum
   }
   define <4 x float> @insert(<4 x float> %v, float %f, i8 %i) {
-  v0:
+  0:
     %a = insertelement <4 x float> %v, float %f, i32 3
     %b = insertelement <4 x float> %a, float 1.000000e+00, i8 %i
     %c = insertelement <4 x float> poison, float %f, i64 0
@@ -17,12 +17,12 @@
     ret <4 x float> %sum
   }
   define <2 x ptr> @pointers(<2 x ptr> %v, ptr %p) {
-  v0:
+  0:
     %res = insertelement <2 x ptr> %v, ptr %p, i32 1
     ret <2 x ptr> %res
   }
   define <8 x i32> @shuffle(<4 x i32> %a, <4 x i32> %b) {
-  v0:
+  0:
     %reversed = shufflevector <4 x i32> %a, <4 x i32> poison, <4 x i32> <i32 3, i32 2, i32 1, i32 0>
     %mixed = shufflevector <4 x i32> %reversed, <4 x i32> %b, <4 x i32> <i32 0, i32 5, i32 poison, i32 7>
     %narrow = shufflevector <4 x i32> %mixed, <4 x i32> %b, <2 x i32> <i32 1, i32 6>
@@ -32,7 +32,7 @@
     ret <8 x i32> %wide
   }
   define <vscale x 4 x i32> @scalable(<vscale x 4 x i32> %v, i32 %x) {
-  v0:
+  0:
     %first = insertelement <vscale x 4 x i32> poison, i32 %x, i64 0
     %splat = shufflevector <vscale x 4 x i32> %first, <vscale x 4 x i32> poison, <vscale x 4 x i32> zeroinitializer
     %element = extractelement <vscale x 4 x i32> %splat, i32 1
@@ -40,7 +40,7 @@
     ret <vscale x 4 x i32> %res
   }
   define i32 @with_metadata(<4 x i32> %v) {
-  v0:
+  0:
     %res = extractelement <4 x i32> %v, i32 2, !note !0
     ret i32 %res
   }
