@@ -298,6 +298,12 @@ def format_float_literal(type: Type, bits: int) -> str:
     reproduce the value exactly, and as the bits of the equivalent double
     otherwise. The wider types always print their own bits, behind the prefix
     naming the type.
+
+    "Exactly" means as a double, whatever the type: released LLVM versions read
+    a decimal literal as a double and refuse to narrow it if that loses
+    anything, so `float 1.000000e-01` is an error there although it names the
+    float nearest to a tenth. A decimal that is exact as a double reads the
+    same under both rules.
     """
     if type is typ_x86_fp80:
         return f"0xK{bits:020X}"
@@ -308,18 +314,17 @@ def format_float_literal(type: Type, bits: int) -> str:
         return f"{prefix}{low:016X}{high:016X}"
 
     fmt = FORMATS[type]
+    # Exact: every one of these formats fits a double.
+    double_bits, exact = convert(bits, fmt, DOUBLE)
+    assert exact
     value = decode(fmt, bits)
     if value.float_class is FloatClass.FINITE:
-        magnitude = value.magnitude
-        # Exact: every one of these formats fits a double.
-        decimal = f"{float(magnitude):.6e}"
+        decimal = f"{float(value.magnitude):.6e}"
         if value.negative:
             decimal = f"-{decimal}"
         try:
-            if parse_float_literal(fmt, decimal) == bits:
+            if parse_float_literal(DOUBLE, decimal) == double_bits:
                 return decimal
         except FloatLiteralError:
             pass
-    double_bits, exact = convert(bits, fmt, DOUBLE)
-    assert exact
     return f"0x{double_bits:016X}"

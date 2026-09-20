@@ -29,7 +29,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 NEGATIVE_TEST = re.compile(
     r"RUN:.*\bnot\s+(--crash\s+)?(llvm-as|opt|llc|llvm-dis|llvm-link|verify-uselistorder)"
 )
-TIMEOUT_SECONDS = 20
+TIMEOUT_SECONDS = 120
+# Set by `--all`: the files are plain modules, not tests with RUN lines.
+CHECK_EVERY_FILE = False
 
 
 def _parse(text: str, errors: io.StringIO) -> object | None:
@@ -59,7 +61,9 @@ def check_file(path: str) -> tuple[str, str, str]:
     except OSError:
         return path, "SKIP", ""
     head = text[:3000]
-    if NEGATIVE_TEST.search(head) or "split-file" in head or "RUN:" not in head:
+    if not CHECK_EVERY_FILE and (
+        NEGATIVE_TEST.search(head) or "split-file" in head or "RUN:" not in head
+    ):
         return path, "SKIP", ""
 
     errors = io.StringIO()
@@ -101,7 +105,14 @@ def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     arguments.add_argument("patterns", nargs="+", help="glob patterns of .ll files")
     arguments.add_argument("--top", type=int, default=60, help="buckets to show")
+    arguments.add_argument(
+        "--all",
+        action="store_true",
+        help="check every file, such as compiler output, not only LLVM tests",
+    )
     options = arguments.parse_args()
+    global CHECK_EVERY_FILE
+    CHECK_EVERY_FILE = options.all
 
     signal.signal(signal.SIGALRM, _on_timeout)
     files: list[str] = []

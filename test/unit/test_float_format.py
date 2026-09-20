@@ -129,9 +129,11 @@ def test_literals_that_do_not_fit(text: str, message: str) -> None:
         (typ_double, _double_bits(-2.5e10), "-2.500000e+10"),
         (typ_double, _double_bits(math.pi), "0x400921FB54442D18"),
         (typ_double, _double_bits(math.inf), "0x7FF0000000000000"),
-        # A float prints as the double of the same value, and in decimal if six
-        # digits give back the float, not only if they give back that double.
-        (typ_float, 0x3DCCCCCD, "1.000000e-01"),
+        # A float prints as the double of the same value, in decimal only if
+        # six digits give back that double: released LLVM versions read a
+        # decimal as a double and refuse to narrow it inexactly.
+        (typ_float, 0x3DCCCCCD, "0x3FB99999A0000000"),
+        (typ_float, 0x3E800000, "2.500000e-01"),
         (typ_float, 0x7F800001, "0x7FF0000020000000"),
         (typ_half, 0x3C00, "1.000000e+00"),
         (typ_x86_fp80, 0x3FFF8000000000000000, "0xK3FFF8000000000000000"),

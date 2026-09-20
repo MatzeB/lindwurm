@@ -34,7 +34,7 @@ to itself, which print_roundtrip.t checks.
   @f_half = global half 1.500000e+00
   @f_bfloat = global bfloat -2.000000e+00
   @f_float = global float 1.000000e+00
-  @f_float_inexact = global float 1.000000e-01
+  @f_float_inexact = global float 0x3FB99999A0000000
   @f_double = global double 2.500000e+10
   @f_double_hex = global double 0x400921FB54442D18
   @f_double_c99 = global double 3.000000e+00

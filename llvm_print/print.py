@@ -649,7 +649,7 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write(", ")
         print_type_and_value(out, size)
     align = instruction.align
-    if align != 1:
+    if align:
         out.write(f", align {align}")
     pointer_type = instruction.type
     assert isinstance(pointer_type, PointerType)
@@ -680,7 +680,7 @@ def print_cmpxchg(out: PrintContext, instruction: AtomicCmpXchg) -> None:
         instruction.success_ordering,
         instruction.failure_ordering,
     )
-    if instruction.align > 1:
+    if instruction.align:
         out.write(f", align {instruction.align}")
 
 
@@ -694,7 +694,7 @@ def print_atomicrmw(out: PrintContext, instruction: AtomicRMW) -> None:
     out.write(f"{instruction.operation} ")
     print_constant_operands(out, instruction.operands)
     print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
-    if instruction.align > 1:
+    if instruction.align:
         out.write(f", align {instruction.align}")
 
 
@@ -981,7 +981,7 @@ def print_load(out: PrintContext, instruction: Load) -> None:
     if instruction.ordering is not None:
         print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
     align = instruction.align
-    if align > 1:
+    if align:
         out.write(f", align {align}")
 
 
@@ -1036,7 +1036,7 @@ def print_store(out: PrintContext, instruction: Store) -> None:
     if instruction.ordering is not None:
         print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
     align = instruction.align
-    if align > 1:
+    if align:
         out.write(f", align {align}")
 
 
@@ -1232,7 +1232,7 @@ def print_function(out: PrintContext, function: Function) -> None:
             out.write("(")
             print_comdat_name(out, comdat)
             out.write(")")
-    if function.alignment != 1:
+    if function.alignment:
         out.write(f" align {function.alignment}")
     if function.gc is not None:
         out.write(f" gc {format_string(function.gc)}")
@@ -1398,7 +1398,7 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     for sanitizer_flag in variable.sanitizer_flags:
         out.write(f", {sanitizer_flag.value}")
     alignment = variable.alignment
-    if variable.alignment != 1:
+    if variable.alignment:
         out.write(f", align {alignment}")
     print_global_object_metadata(out, variable)
     for group in variable.attribute_groups:

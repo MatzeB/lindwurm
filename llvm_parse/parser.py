@@ -2403,13 +2403,13 @@ class Parser:
         allocated_type = self._parse_type()
 
         array_size: Value = ConstantInt(type=IntegerType(bits=32), value=1)
-        align = 1
+        align = 0
         address_space_id = 0
         metadata: list[tuple[str, Metadata]] = []
         first = True
         while self._maybe_eat(comma) is not None:
             if self._maybe_eat(id_align) is not None:
-                align = self._parse_alignment() or 1
+                align = self._parse_alignment() or 0
             elif self._t is id_addrspace:
                 address_space_id = self._maybe_parse_addrspace()
             elif self._t.__class__ is MetadataName:
@@ -2462,7 +2462,7 @@ class Parser:
         """`, align N` and the metadata attachments."""
         while self._maybe_eat(comma) is not None:
             if self._maybe_eat(id_align) is not None:
-                instruction.align = self._parse_alignment() or 1
+                instruction.align = self._parse_alignment() or 0
             elif self._t.__class__ is MetadataName:
                 self._parse_metadata_attachment(instruction.metadata)
             else:
@@ -2764,7 +2764,7 @@ class Parser:
             parent=None,
             datatype=load_type,
             ptr=ptr,
-            align=1,
+            align=0,
         )
         instruction.volatile = volatile
         instruction.elementwise = elementwise
@@ -2785,7 +2785,7 @@ class Parser:
             parent=None,
             value=store_value,
             ptr=ptr,
-            align=1,
+            align=0,
         )
         instruction.volatile = volatile
         if is_atomic:

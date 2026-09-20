@@ -119,6 +119,7 @@ class AtomicOrdering(Enum):
 @dataclass(slots=True)
 class Alloca(Instruction):
     allocated_type: Type
+    # As everywhere: a power of two, or 0 if the input does not say.
     align: int
     # The argument memory of a call, allocated by the caller.
     inalloca: bool
@@ -332,7 +333,7 @@ class AtomicCmpXchg(Instruction):
         self.success_ordering = success_ordering
         self.failure_ordering = failure_ordering
         self.sync_scope = None
-        self.align = 1
+        self.align = 0
 
     OP_ptr: ClassVar[int] = 0
     OP_expected: ClassVar[int] = 1
@@ -402,7 +403,7 @@ class AtomicRMW(Instruction):
         self.elementwise = False
         self.ordering = ordering
         self.sync_scope = None
-        self.align = 1
+        self.align = 0
 
     OP_ptr: ClassVar[int] = 0
     OP_value: ClassVar[int] = 1

@@ -122,7 +122,9 @@ class Comdat:
 @dataclass(slots=True)
 class GlobalObject(GlobalValue):
     value_type: Type
-    alignment: int = field(init=False, default=1)
+    # A power of two, or 0 if the input does not say: the target decides then.
+    # An explicit `align 1` is 1, which is not the same thing.
+    alignment: int = field(init=False, default=0)
     section: bytes | None = field(init=False, default=None)
     partition: bytes | None = field(init=False, default=None)
     comdat: Comdat | None = field(init=False, default=None)
