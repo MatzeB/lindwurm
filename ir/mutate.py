@@ -39,26 +39,18 @@ Dialects keeping data alongside the operands -- MIR keeps a constraint per
 operand -- follow the change through this.
 """
 
-type BlockEdgeOperandsRemapped = Callable[[BlockEdge, Sequence[int | None]], None]
 
-
-def _ignore_remap(
-    _owner: Operation | BlockEdge, _mapping: Sequence[int | None]
-) -> None:
+def _ignore_remap(_owner: Operation, _mapping: Sequence[int | None]) -> None:
     pass
 
 
-def _remove_operands[OwnerT: Operation | BlockEdge](
-    owner: OwnerT,
-    start: int,
-    count: int,
-    remapped: Callable[[OwnerT, Sequence[int | None]], None] = _ignore_remap,
-) -> None:
+def _remove_operands(
+    owner: Operation | BlockEdge, start: int, count: int
+) -> list[int | None]:
     """Drop `count` operands starting at `start`, detaching them from their
     values.
 
-    Renumbers the survivors. Whatever else refers to operands by index has to
-    follow via `remapped`.
+    Renumbers the survivors and returns the mapping from old to new indices.
     """
     operands = owner.operands
     assert 0 <= start <= len(operands)
@@ -78,22 +70,21 @@ def _remove_operands[OwnerT: Operation | BlockEdge](
     del operands[start:stop]
     for number, operand in enumerate(operands):
         operand.number = number
-
-    remapped(owner, mapping)
+    return mapping
 
 
 def remove_operands(
     owner: Operation, start: int, count: int, remapped: OperandsRemapped = _ignore_remap
 ) -> None:
-    _remove_operands(owner, start, count, remapped)
+    """Drop `count` operands of `owner` starting at `start`.
+
+    Whatever else refers to operands by index has to follow via `remapped`.
+    """
+    remapped(owner, _remove_operands(owner, start, count))
 
 
-def remove_block_argument(
-    block: Block,
-    argument: BlockArgument,
-    remapped: BlockEdgeOperandsRemapped = _ignore_remap,
-) -> BlockArgument:
-    """Drop `argument` from `block` together with the operand feeding it in
+def remove_block_argument(argument: BlockArgument) -> BlockArgument:
+    """Drop `argument` from its block together with the operand feeding it in
     every predecessor.
 
     Renumbers the remaining arguments, because `BlockArgument.index` is the
@@ -105,11 +96,12 @@ def remove_block_argument(
     `argument` out of a register rewrites each use as it reaches it. Whoever
     calls this owes those uses a new value.
     """
+    block = argument.owner
     index = argument.index
-    assert argument._owner is block and block.arguments[index] is argument
+    assert block.arguments[index] is argument
 
     for edge in block.ins:
-        _remove_operands(edge, index, 1, remapped)
+        _remove_operands(edge, index, 1)
 
     del block.arguments[index]
     for position, remaining in enumerate(block.arguments):

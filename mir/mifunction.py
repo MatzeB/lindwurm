@@ -25,7 +25,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
 )
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
     # TODO: hack? remove naming stuff later...

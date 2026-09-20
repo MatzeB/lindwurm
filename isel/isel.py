@@ -10,7 +10,6 @@ from ir.ir import (
     BlockEdge,
     IROperand,
     Operation,
-    OpOperand,
     Value,
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
@@ -31,10 +30,8 @@ from mir.mioperation import (
     MIOperation,
     MIOperationName,
     MIOperationProperties,
-    OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
-    add_mi_operand,
 )
 from mir.mistate import type_state
 from target.registers import Register, RegisterClass
@@ -331,14 +328,3 @@ def new_mi_operation(
 def isel_add_callee_save_return_operands(ctx: ISelContext, edge: BlockEdge) -> None:
     for callee_saved in ctx.callee_saves:
         edge.add_operand(callee_saved.entry)
-
-
-def isel_add_operand(
-    ctx: ISelContext,
-    operation: MIOperation,
-    constraint: OperandConstraintType,
-    llvm_value: LLVMValue,
-) -> OpOperand:
-    operand = add_mi_operand(operation, constraint)
-    isel_set_or_enqueue(ctx, operand, llvm_value)
-    return operand

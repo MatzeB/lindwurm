@@ -1400,7 +1400,7 @@ def _demote_argument(
         ctx.pending_transfers.setdefault(edge, []).append(
             Transfer(operand_value, argument)
         )
-    remove_block_argument(block, argument)
+    remove_block_argument(argument)
     ctx.demoted_arguments.append(argument)
 
 

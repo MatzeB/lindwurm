@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ir.ir import Block, BlockEdge, Operation, OperationName, Region, Type, Value
+from ir.ir import Block, Operation, OperationName, Region, Type, Value
 from ir.mutate import (
     INVALID,
     invalidate_operation,
@@ -54,11 +54,7 @@ def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
         edge.add_operand(value)
     # Removing an argument intentionally leaves its uses for the caller to fix.
     use = dest.terminator().add_operand(removed)
-    mappings: list[tuple[BlockEdge, list[int | None]]] = []
-    remove_block_argument(
-        dest, removed, lambda edge, remap: mappings.append((edge, list(remap)))
-    )
-    assert mappings == [(edge, [None, 0]) for edge in edges]
+    assert remove_block_argument(removed) is removed
     assert kept.index == 0 and removed._owner is None
     assert use.value is removed
     replace_uses_with(removed, kept)
@@ -181,20 +177,20 @@ def test_invalid_operand_range_leaves_operation_intact(start: int, count: int) -
 def test_remove_argument_without_predecessors() -> None:
     block = Block()
     first, second = block.add_argument(Type()), block.add_argument(Type())
-    assert remove_block_argument(block, first) is first
+    assert remove_block_argument(first) is first
     assert block.arguments == [second] and second.index == 0
     assert first._owner is None
     with pytest.raises(AssertionError):
         _ = first.owner
 
 
-def test_remove_argument_rejects_wrong_block() -> None:
-    block, other = Block(), Block()
-    arg, wrong = block.add_argument(Type()), other.add_argument(Type())
+def test_remove_argument_rejects_detached_argument() -> None:
+    block = Block()
+    removed, kept = block.add_argument(Type()), block.add_argument(Type())
+    remove_block_argument(removed)
     with pytest.raises(AssertionError):
-        remove_block_argument(block, wrong)
-    assert block.arguments == [arg] and other.arguments == [wrong]
-    assert wrong.owner is other
+        remove_block_argument(removed)
+    assert block.arguments == [kept] and kept.owner is block
 
 
 def test_invalidate_operation_detaches_operand_uses() -> None:

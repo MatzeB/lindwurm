@@ -56,10 +56,8 @@ from .encoding import (
 )
 from .instructions import (
     I_JMP_1,
-    I_RET64,
     I_ADD64ri32,
     I_SUB64ri32,
-    I_TAILJMPd64,
 )
 
 
@@ -414,9 +412,8 @@ def _emit_operation(
     cost = 0.0
     cost_model = ctx.cost_model
 
-    if (
-        operation.name is I_RET64 or operation.name is I_TAILJMPd64
-    ) and frame_size != 0:
+    # Every way out of the function leaves with the caller's stack pointer.
+    if shape is ControlFlowShape.EXIT and frame_size != 0:
         out.write(f"\taddq\t${frame_size}, %rsp\n")
         if cost_model is not None:
             cost += cost_model.opcode_cost(I_ADD64ri32)

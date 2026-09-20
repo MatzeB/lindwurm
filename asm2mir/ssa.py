@@ -224,7 +224,7 @@ def _simplify_arguments(function: MIFunction) -> None:
                 value = next(iter(incoming))
                 assert isinstance(value, Value)
                 replace_uses_with(argument, value)
-                remove_block_argument(block, argument)
+                remove_block_argument(argument)
                 changed = True
 
 
