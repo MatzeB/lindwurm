@@ -67,7 +67,7 @@ incomplete. Partial-register merge semantics are a separate follow-up.
 ## Repeating the supported-corpus checks
 
 ```bash
-bash gen.sh
+make generated
 uv run pytest -q test/test_asm2mir.py test/test_asm2mir_corpus.py
 ```
 

@@ -161,7 +161,7 @@ def _index(records: list[dict[str, Any]]) -> dict[str, list[Candidate]]:
 def instruction_index() -> dict[str, list[Candidate]]:
     path = Path(__file__).with_name("table.json")
     if not path.exists():
-        raise AssemblyError("missing asm2mir/table.json; run bash gen.sh")
+        raise AssemblyError("missing asm2mir/table.json; run make generated")
     with path.open(encoding="utf-8") as stream:
         return _index(json.load(stream))
 

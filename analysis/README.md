@@ -86,7 +86,7 @@ An assembly syntax failure rejects that file's llc measurements; after parsing,
 import and project compilation failures are isolated per function. Missing costs
 are shown as `--`, never zero. `--strict` returns a failing exit status if any
 input fails. `--timeout SECONDS` bounds each llc invocation (default 60 seconds).
-Run `bash gen.sh` first if the generated instruction or assembly matching tables
+Run `make generated` first if the generated instruction or assembly matching tables
 are missing, and make sure `llc` is on PATH.
 
 Imported assembly includes frame setup and teardown, while this project's

@@ -6,7 +6,7 @@ its implicit division operands, loop-carried registers, and conditional
 fallthroughs become explicit SSA operands and block arguments.
 
 ```bash
-bash gen.sh
+make generated
 llc -o - test/euclid.ll | uv run python -m asm2mir
 uv run python -m asm2mir input.s
 uv run python -m asm2mir --void input.s
@@ -71,7 +71,7 @@ this compiler; see [the comparison helper documentation](../analysis/README.md#c
 
 ## Design
 
-1. **Generated syntax (`generate.py`).** `gen.sh` produces the ignored
+1. **Generated syntax (`generate.py`).** `make generated` produces the ignored
    `asm2mir/table.json` alongside `x86/instructions.py`. Both use the same
    `instructions.json`. The new table retains the AT&T alternative of
    `AsmString`, named operand ties, and signed immediate information. The

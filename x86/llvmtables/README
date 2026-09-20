@@ -5,3 +5,8 @@ checkout + build LLVM revision 096d061c1c2f91edef7186bd8b61067020f49898
 LLVMDIR=...
 cd $LLVMDIR
 llvm-tblgen --dump-json -Iinclude -Ilib/Target/X86 lib/Target/X86/X86.td > insn.json
+
+Copy or rename `insn.json` to the repository root as `x86.json`, then run
+`make generated`. Make tracks the ignored generated tables and only rebuilds a
+table when its JSON input or generator source has changed. It uses `x86.json`
+by default; set `LLPARSE_X86_JSON` to use a shared dump from another worktree.

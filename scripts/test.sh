@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+make generated
 pytest_jobs="${LLPARSE_PYTEST_JOBS:-auto}"
 
 # Run pytest across prysk-collected .t tests.
