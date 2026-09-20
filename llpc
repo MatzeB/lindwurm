@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -64,25 +63,6 @@ COMPILE_PREFIXES = (
     "-Xclang",
     "-Xpreprocessor",
 )
-
-
-def prepare_ir(filename: str) -> None:
-    """Remove clang annotations that the LLVM IR parser does not yet accept."""
-    path = Path(filename)
-    # Preserve quoted strings, including global initializers and symbol names.
-    annotations = re.compile(
-        r'("(?:[^"\\]|\\.)*")|\s+#\d+|,\s*![\w.]+\s+!\d+'
-        r"|\s+(?:range|captures)\([^)]*\)"
-    )
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    path.write_text(
-        "".join(
-            annotations.sub(lambda match: match[1] or "", line)
-            for line in lines
-            if not line.startswith(("target ", "attributes ", "!"))
-        ),
-        encoding="utf-8",
-    )
 
 
 def main(argv: list[str]) -> int:
@@ -176,7 +156,6 @@ def main(argv: list[str]) -> int:
                     ],
                     check=True,
                 )
-                prepare_ir(llvm_ir)
                 subprocess.run(
                     [sys.executable, str(cg_test), llvm_ir, "-o", assembly], check=True
                 )
@@ -187,8 +166,18 @@ def main(argv: list[str]) -> int:
                     if object_only
                     else str(temporary / f"{index}.o")
                 )
+                # Compiler wrappers may inject C/C++ flags that do not apply to .s.
                 subprocess.run(
-                    [clang, *assemble_flags, "-c", assembly, "-o", obj], check=True
+                    [
+                        clang,
+                        "-Wno-unused-command-line-argument",
+                        *assemble_flags,
+                        "-c",
+                        assembly,
+                        "-o",
+                        obj,
+                    ],
+                    check=True,
                 )
                 link_args[index] = obj
             if not assembly_only and not object_only:

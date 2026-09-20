@@ -334,6 +334,7 @@ id_alignstack = _identifier("alignstack")
 id_uwtable = _identifier("uwtable")
 id_vscale_range = _identifier("vscale_range")
 id_range = _identifier("range")
+id_captures = _identifier("captures")
 
 # }}}
 

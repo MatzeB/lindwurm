@@ -47,7 +47,6 @@ from llvm_ir.globals import (
     ComdatSelectionKind,
     GlobalAlias,
     GlobalIFunc,
-    GlobalObject,
     GlobalValue,
     GlobalVariable,
     SanitizerFlag,
@@ -184,6 +183,7 @@ from .identifiers import (
     id_byval,
     id_c,
     id_call,
+    id_captures,
     id_ccc,
     id_code_model,
     id_cold,
@@ -680,6 +680,7 @@ ATTRIBUTES = {
     id_uwtable,
     id_vscale_range,
     id_range,
+    id_captures,
 }
 
 PARAMETER_ATTRS_WITH_TYPE = {
@@ -691,6 +692,7 @@ PARAMETER_ATTRS_WITH_TYPE = {
     id_elementtype,
 }
 PARAMETER_ATTRS_WITH_INT = {
+    id_align,
     id_dereferenceable,
     id_dereferenceable_or_null,
     id_alignstack,
@@ -1381,16 +1383,20 @@ class Parser:
                 continue
             if t in PARAMETER_ATTRS_WITH_INT:
                 self._next()
-                self._expect(lparen)
+                parenthesized = self._maybe_eat(lparen) is not None
                 argument = self._expect_cls(IntegerLiteral)
-                self._expect(rparen)
+                if parenthesized:
+                    self._expect(rparen)
+                elif t is not id_align:
+                    self._error(f"Expected parenthesized argument for {t}")
                 if argument is not None:
                     attributes.append(Attribute(cast(str, t.value), argument.value))
                 continue
             if t not in ATTRIBUTES:
                 break
             self._next()
-            attributes.append(Attribute(cast(str, t.value)))
+            argument = self._capture_parenthesized() if self._t is lparen else None
+            attributes.append(Attribute(cast(str, t.value), argument))
         return tuple(attributes)
 
     def _maybe_parse_return_attrs(self) -> tuple[Attribute, ...]:
@@ -1430,6 +1436,9 @@ class Parser:
         )
         for argument in arguments:
             argument._parent = function
+        function.attributes = self._parse_attributes(function.attribute_groups)
+        while self._t.__class__ is MetadataName:
+            self._parse_metadata_attachment(function.metadata)
         return function
 
     def _parse_type_and_value(self) -> Value:
@@ -2060,22 +2069,27 @@ class Parser:
     def _parse_alloca(self) -> Alloca:
         self._eat(id_alloca)
         allocated_type = self._parse_type()
-
-        align = 1
-        while self._maybe_eat(comma):
-            if self._maybe_eat(id_align):
-                if (at := self._expect_cls(IntegerLiteral)) is not None:
-                    align = at.value
-            else:
-                self._error("TODO: other alloca properties")
-
         array_size = ConstantInt(type=IntegerType(bits=32), value=1)
-        return Alloca(
+        instruction = Alloca(
             parent=None,
             array_size=array_size,
             allocated_type=allocated_type,
-            align=align,
+            align=1,
         )
+        self._parse_memory_properties(instruction)
+        return instruction
+
+    def _parse_memory_properties(self, instruction: Alloca | Load | Store) -> None:
+        while self._maybe_eat(comma) is not None:
+            if self._maybe_eat(id_align) is not None:
+                if (alignment := self._expect_cls(IntegerLiteral)) is not None:
+                    instruction.align = alignment.value
+            elif self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(instruction.metadata)
+                break
+            else:
+                self._error("Expected alignment or metadata attachment")
+                break
 
     def _parse_binop(self, binop: Callable[..., BinOp]) -> BinOp:
         self._next()
@@ -2100,6 +2114,7 @@ class Parser:
         self._eat(id_phi)
         value_type = self._parse_type()
         operands: list[Value] = []
+        metadata: list[tuple[str, Metadata]] = []
 
         while True:
             self._expect(lbracket)
@@ -2112,8 +2127,13 @@ class Parser:
 
             if not self._maybe_eat(comma):
                 break
+            if self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(metadata)
+                break
 
-        return Phi(parent=None, type=value_type, operands=operands)
+        instruction = Phi(parent=None, type=value_type, operands=operands)
+        instruction.metadata = metadata
+        return instruction
 
     def _parse_icmp_or_fcmp(self, op_t: Token) -> ICmp | FCmp:
         self._next()
@@ -2132,18 +2152,24 @@ class Parser:
         self._expect(comma)
         base = self._parse_type_and_value()
         operands = [base]
+        metadata: list[tuple[str, Metadata]] = []
         while self._maybe_eat(comma):
             if self._error_on_eos():
                 break
+            if self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(metadata)
+                break
             index = self._parse_type_and_value()
             operands.append(index)
-        return GetElementPtr(
+        instruction = GetElementPtr(
             type=self._typ_pointer,
             _parent=None,
             operands=operands,
             source_element_type=source_element_type,
             inbounds=inbounds,
         )
+        instruction.metadata = metadata
+        return instruction
 
     def _parse_cast(
         self, cast_new: Callable[[Type, BasicBlock | None, Value], Instruction]
@@ -2160,38 +2186,28 @@ class Parser:
         load_type = self._parse_type()
         self._expect(comma)
         ptr = self._parse_type_and_value()
-        align = 1
-        while self._maybe_eat(comma):
-            if self._maybe_eat(id_align):
-                if (at := self._expect_cls(IntegerLiteral)) is not None:
-                    align = at.value
-            else:
-                self._error("TODO: other load properties")
-        return Load(
+        instruction = Load(
             parent=None,
             datatype=load_type,
             ptr=ptr,
-            align=align,
+            align=1,
         )
+        self._parse_memory_properties(instruction)
+        return instruction
 
     def _parse_store(self) -> Store:
         self._eat(id_store)
         store_value = self._parse_type_and_value()
         self._expect(comma)
         ptr = self._parse_type_and_value()
-        align = 1
-        while self._maybe_eat(comma):
-            if self._maybe_eat(id_align):
-                if (at := self._expect_cls(IntegerLiteral)) is not None:
-                    align = at.value
-            else:
-                self._error("TODO: other store properties")
-        return Store(
+        instruction = Store(
             parent=None,
             value=store_value,
             ptr=ptr,
-            align=align,
+            align=1,
         )
+        self._parse_memory_properties(instruction)
+        return instruction
 
     def _parse_select(self) -> Select:
         self._eat(id_select)
@@ -2250,6 +2266,7 @@ class Parser:
             self._eat(id_tail)
         self._expect(id_call)
 
+        return_attributes = self._maybe_parse_return_attrs()
         call_type = self._parse_type()
         target = self._parse_value(self._typ_pointer)
 
@@ -2284,7 +2301,7 @@ class Parser:
             function_type = FunctionType(
                 return_type, argument_types, variable_arguments=False
             )
-        return Call(
+        call = Call(
             parent=None,
             function_type=function_type,
             target=target,
@@ -2292,6 +2309,9 @@ class Parser:
             tail=tail,
             argument_attributes=argument_attributes,
         )
+        call.return_attributes = return_attributes
+        call.attributes = self._parse_attributes(call.attribute_groups)
+        return call
 
     def _parse_instruction(self) -> Instruction:
         instruction: Instruction | None
@@ -2378,6 +2398,8 @@ class Parser:
                 block_name_or_id = None
 
             instruction = self._parse_instruction()
+            while self._maybe_eat(comma) is not None:
+                self._parse_metadata_attachment(instruction.metadata)
             current_block.append(instruction)
             instruction._parent = current_block
             if instruction.is_terminator:
@@ -2678,11 +2700,14 @@ class Parser:
             return
         self._type_aliases[key] = aliased
 
-    def _parse_global_object_metadata(self, global_object: GlobalObject) -> None:
+    def _parse_metadata_attachment(
+        self, attachments: list[tuple[str, Metadata]]
+    ) -> None:
         """`!kind !N`"""
-        kind = cast(str, self._t.value)
-        self._eat_cls(MetadataName)
-        attachments = global_object.metadata
+        name = self._expect_cls(MetadataName)
+        if name is None:
+            return
+        kind = cast(str, name.value)
         index = len(attachments)
 
         def patch(node: MDNode) -> None:
@@ -2774,7 +2799,7 @@ class Parser:
                 if sanitizer_flag not in global_var.sanitizer_flags:
                     global_var.sanitizer_flags.append(sanitizer_flag)
             elif t.__class__ is MetadataName:
-                self._parse_global_object_metadata(global_var)
+                self._parse_metadata_attachment(global_var.metadata)
             else:
                 self._error(f"Unknown global variable property '{t}'")
                 break
@@ -2850,7 +2875,7 @@ class Parser:
             elif self._t.__class__ is MetadataName and isinstance(
                 global_value, GlobalIFunc
             ):
-                self._parse_global_object_metadata(global_value)
+                self._parse_metadata_attachment(global_value.metadata)
             else:
                 self._error(f"Unknown {kind} property '{self._t}'")
                 break

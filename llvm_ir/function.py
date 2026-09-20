@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .attributes import Attribute
+from .attributes import Attribute, AttributeGroup
 from .globals import GlobalObject
 from .values import Value
 
@@ -31,6 +31,8 @@ class Function(GlobalObject):
     _parent: Module | None = None
     arguments: list[Argument] = field(default_factory=list)
     return_attributes: tuple[Attribute, ...] = ()
+    attributes: tuple[Attribute, ...] = ()
+    attribute_groups: list[AttributeGroup] = field(default_factory=list)
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
 
     @property

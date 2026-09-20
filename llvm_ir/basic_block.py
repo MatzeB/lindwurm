@@ -9,11 +9,13 @@ from .values import User, Value
 
 if TYPE_CHECKING:
     from .function import Function
+    from .metadata import Metadata
 
 
 @dataclass(slots=True)
 class Instruction(User):
     _parent: BasicBlock | None
+    metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
 
     def __init__(
         self,
@@ -23,6 +25,7 @@ class Instruction(User):
     ) -> None:
         User.__init__(self, type=type, operands=operands)
         self._parent = parent
+        self.metadata = []
 
     @property
     def parent(self) -> BasicBlock:

@@ -515,7 +515,9 @@ def print_attribute(
             out.write(format_string(argument.encode(errors="surrogateescape")))
         return
     out.write(attribute.name)
-    if in_group and isinstance(argument, int):
+    if attribute.name == "align" and not in_group and isinstance(argument, int):
+        out.write(f" {argument}")
+    elif in_group and isinstance(argument, int):
         out.write(f"={argument}")
     elif argument is not None:
         out.write("(")
@@ -591,6 +593,9 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     if instruction.tail:
         out.write("tail ")
     out.write("call ")
+    print_attributes(out, instruction.return_attributes)
+    if instruction.return_attributes:
+        out.write(" ")
     # TODO: when can we print the short form of just return_type?
     print_type(out, instruction.function_type)
     out.write(" ")
@@ -610,6 +615,12 @@ def print_call(out: PrintContext, instruction: Call) -> None:
                 out.write(" ")
         print_value_name_or_const(out, operand)
     out.write(")")
+
+    if instruction.attributes:
+        out.write(" ")
+        print_attributes(out, instruction.attributes)
+    for group in instruction.attribute_groups:
+        out.write(f" #{group.number}")
 
 
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
@@ -755,6 +766,10 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
                 out.write(", ")
             print_type_and_value(out, operand)
 
+    for kind, metadata in instruction.metadata:
+        out.write(f", !{kind} ")
+        print_metadata(out, metadata)
+
 
 def print_linkage(out: PrintContext, linkage: Linkage) -> None:
     # External linkage is the default and stays unwritten.
@@ -820,6 +835,15 @@ def print_function(out: PrintContext, function: Function) -> None:
         out.write(" unnamed_addr")
     elif function.unnamed_addr is UnnamedAddr.LOCAL:
         out.write(" local_unnamed_addr")
+
+    if function.attributes:
+        out.write(" ")
+        print_attributes(out, function.attributes)
+    for group in function.attribute_groups:
+        out.write(f" #{group.number}")
+    for kind, metadata in function.metadata:
+        out.write(f" !{kind} ")
+        print_metadata(out, metadata)
 
     if is_declaration:
         out.write("\n")

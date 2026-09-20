@@ -166,10 +166,8 @@ def test_invalid_arguments(
     assert not commands
 
 
-def test_ir_annotations_preserve_strings(tmp_path: Path) -> None:
-    prepare_ir = cast(Callable[[str], None], runpy.run_path(str(DRIVER))["prepare_ir"])
-    path = tmp_path / "input.ll"
-    path.write_text(
+def test_clang_ir_reaches_codegen_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = (
         'target triple = "x86_64-unknown-linux-gnu"\n'
         '@message = constant [4 x i8] c" #1\\00"\n'
         'define range(i32 0, 2) i32 @"quoted #2"(ptr captures(none) %p) #0 {\n'
@@ -177,27 +175,38 @@ def test_ir_annotations_preserve_strings(tmp_path: Path) -> None:
         "  ret i32 %x, !dbg !6\n}\n"
         "attributes #0 = { nounwind }\n!5 = !{}\n!6 = !{}\n"
     )
-    prepare_ir(str(path))
-    assert path.read_text() == (
-        '@message = constant [4 x i8] c" #1\\00"\n'
-        'define i32 @"quoted #2"(ptr %p) {\n'
-        "  %x = load i32, ptr @value\n  ret i32 %x\n}\n"
-    )
+    commands: list[list[str]] = []
+
+    def run(command: list[str], *, check: bool) -> None:
+        assert check
+        commands.append(command)
+        if len(commands) == 1:
+            Path(command[-1]).write_text(source, encoding="utf-8")
+        else:
+            assert Path(command[2]).read_text(encoding="utf-8") == source
+
+    monkeypatch.setattr(subprocess, "run", run)
+    main = cast(Main, runpy.run_path(str(DRIVER))["main"])
+    assert main(["-S", "main.cpp"]) == 0
+    assert len(commands) == 2
 
 
 @pytest.mark.skipif(
     shutil.which("clang") is None or shutil.which("clang++") is None,
     reason="requires clang and clang++",
 )
-def test_real_cpp_pipeline(tmp_path: Path) -> None:
+@pytest.mark.parametrize("debug_flags", [[], ["-gline-tables-only"]])
+def test_real_cpp_pipeline(tmp_path: Path, debug_flags: list[str]) -> None:
     (tmp_path / "config.h").write_text("#define EXPECTED 42\n")
     source = tmp_path / "main.cpp"
     source.write_text(
         '#include "config.h"\n'
         'extern "C" int abs(int);\n'
-        "int main(int argc, char **) { return abs(argc - VALUE) - EXPECTED; }\n"
+        "int expected = EXPECTED;\n"
+        "int main(int argc, char **) { return abs(argc - VALUE) - expected; }\n"
     )
     base = [sys.executable, str(DRIVER), str(source), "-I", str(tmp_path), "-DVALUE=43"]
+    base.extend(debug_flags)
     for mode, output in [("-S", "main.s"), ("-c", "main.o")]:
         subprocess.run([*base, mode, "-o", str(tmp_path / output)], check=True)
         assert (tmp_path / output).stat().st_size > 0
