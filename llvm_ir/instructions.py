@@ -9,9 +9,11 @@ from .attributes import Attribute, AttributeGroup
 from .basic_block import BasicBlock, Instruction
 from .constants import ConstantAggregateZero, ConstantInt, ConstantVector, UndefValue
 from .types import (
+    ArrayType,
     FunctionType,
     IntegerType,
     PointerType,
+    StructType,
     Type,
     VectorType,
     typ_i1,
@@ -439,6 +441,82 @@ class FNeg(UnaryInstruction):
     pass
 
 
+class Freeze(UnaryInstruction):
+    """`freeze T %x`: `%x`, or one arbitrary but fixed value if `%x` is undef
+    or poison. Every use of the result sees the same bits."""
+
+
+class VAArg(UnaryInstruction):
+    """`va_arg ptr %list, T`: the next variadic argument, as a `T`."""
+
+
+@dataclass(slots=True)
+class ExtractValue(Instruction):
+    """`extractvalue {T, U} %aggregate, 1`: a member of a struct or array."""
+
+    indices: tuple[int, ...]
+
+    def __init__(
+        self,
+        type: Type,
+        parent: BasicBlock | None,
+        aggregate: Value,
+        indices: Iterable[int],
+    ) -> None:
+        Instruction.__init__(self, type=type, operands=(aggregate,), parent=parent)
+        self.indices = tuple(indices)
+
+    OP_aggregate: ClassVar[int] = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class InsertValue(Instruction):
+    """`insertvalue {T, U} %aggregate, U %member, 1`: the aggregate with one
+    member replaced."""
+
+    indices: tuple[int, ...]
+
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        aggregate: Value,
+        member: Value,
+        indices: Iterable[int],
+    ) -> None:
+        Instruction.__init__(
+            self, type=aggregate.type, operands=(aggregate, member), parent=parent
+        )
+        self.indices = tuple(indices)
+
+    OP_aggregate: ClassVar[int] = 0
+    OP_member: ClassVar[int] = 1
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+def indexed_member_type(aggregate_type: Type, indices: Iterable[int]) -> Type | None:
+    """The type `indices` lead to inside a struct or array type, None if they
+    lead nowhere."""
+    current = aggregate_type
+    for index in indices:
+        if isinstance(current, StructType):
+            members = current.element_types
+            if not 0 <= index < len(members):
+                return None
+            current = members[index]
+        elif isinstance(current, ArrayType):
+            if not 0 <= index < current.num_elements:
+                return None
+            current = current.element_type
+        else:
+            return None
+    return current
+
+
 class CastInst(UnaryInstruction):
     def __init__(
         self, type: Type, parent: BasicBlock | None, value: Value, flags: int = 0
@@ -489,6 +567,11 @@ class IntToPtr(CastInst):
 
 class PtrToInt(CastInst):
     pass
+
+
+class PtrToAddr(CastInst):
+    """Like `ptrtoint`, but only the address of the pointer, not whatever else
+    its bits may hold."""
 
 
 class BitCast(CastInst):

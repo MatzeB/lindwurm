@@ -215,10 +215,6 @@ Global properties
   line 1: Unknown global variable property 'frobnicate'
   [1]
 
-  $ check '@g = global i32 0 #7'
-  Use of undefined attribute group #7
-  [1]
-
   $ check '@g = global i32 0, !dbg !9'
   line 2: Use of undefined metadata '!9'
   [1]

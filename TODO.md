@@ -191,6 +191,3 @@ Function headers: `personality` (196); `section`, `comdat`, `align`, `gc`,
 
 Module level: ThinLTO summaries `^0 = ...` (13), which can simply be skipped,
 `!GenericDINode(... operands: {...})` (a few), `uselistorder` (1).
-
-91 files use an attribute group they never define; those tests run on a `.bc`
-file next to them, LLVM rejects their text as well.

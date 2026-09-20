@@ -83,6 +83,7 @@ from llvm_ir.instructions import (
     CallBase,
     CastInst,
     ExtractElement,
+    ExtractValue,
     FAdd,
     FCmp,
     FDiv,
@@ -92,11 +93,13 @@ from llvm_ir.instructions import (
     FPToSI,
     FPToUI,
     FPTrunc,
+    Freeze,
     FRem,
     FSub,
     GetElementPtr,
     ICmp,
     InsertElement,
+    InsertValue,
     IntToPtr,
     Load,
     LShr,
@@ -104,6 +107,7 @@ from llvm_ir.instructions import (
     Or,
     Phi,
     Predicate,
+    PtrToAddr,
     PtrToInt,
     Return,
     SDiv,
@@ -121,8 +125,10 @@ from llvm_ir.instructions import (
     UIToFP,
     Unreachable,
     URem,
+    VAArg,
     Xor,
     ZExt,
+    indexed_member_type,
     shuffle_mask,
 )
 from llvm_ir.linkage import Linkage
@@ -241,6 +247,7 @@ from .identifiers import (
     id_external,
     id_externally_initialized,
     id_extractelement,
+    id_extractvalue,
     id_fadd,
     id_false,
     id_fast,
@@ -255,6 +262,7 @@ from .identifiers import (
     id_fptosi,
     id_fptoui,
     id_fptrunc,
+    id_freeze,
     id_frem,
     id_fsub,
     id_gc,
@@ -273,6 +281,7 @@ from .identifiers import (
     id_inrange,
     id_inreg,
     id_insertelement,
+    id_insertvalue,
     id_internal,
     id_inttoptr,
     id_jumptable,
@@ -427,6 +436,7 @@ from .identifiers import (
     id_unreachable,
     id_urem,
     id_uwtable,
+    id_va_arg,
     id_void,
     id_vscale,
     id_vscale_range,
@@ -609,6 +619,7 @@ CASTS = {
     id_fptrunc: FPTrunc,
     id_inttoptr: IntToPtr,
     id_ptrtoint: PtrToInt,
+    id_ptrtoaddr: PtrToAddr,
     id_sext: SExt,
     id_sitofp: SIToFP,
     id_trunc: Trunc,
@@ -1058,6 +1069,9 @@ class Parser:
     _typ_pointer: Type
     # Whether `%name` may refer to a value, i.e. a function body is being read.
     _in_function: bool
+    # An instruction with a list of its own at the end (the indices of an
+    # `extractvalue`) has already eaten the comma of its first attachment.
+    _attachment_comma_eaten: bool
     # Where the construct being parsed started, if errors should be reported
     # there. The token under the cursor is one ahead, and by the time a
     # definition turns out to be wrong that is often on the next line.
@@ -1087,6 +1101,7 @@ class Parser:
         self._t = error
         self._typ_pointer = PointerType(address_space_id=0)
         self._in_function = False
+        self._attachment_comma_eaten = False
         self._error_line = None
         self._unresolved_globals = {}
         self._numbered_globals = []
@@ -2364,6 +2379,62 @@ class Parser:
             return InsertElement(None, *operands)
         return ShuffleVector(None, *operands)
 
+    def _parse_va_arg(self) -> VAArg:
+        self._eat(id_va_arg)
+        va_list = self._parse_type_and_value()
+        self._expect(comma)
+        argument_type = self._parse_type()
+        if not is_first_class_type(argument_type):
+            self._error("Invalid argument type for va_arg")
+        return VAArg(argument_type, None, va_list)
+
+    def _parse_aggregate_operation(self) -> Instruction | None:
+        """`extractvalue` and `insertvalue`: an aggregate, for the latter the
+        new member, and the constant indices of the member."""
+        keyword = self._t
+        line = self._scanner.token_line
+        self._next()
+        aggregate = self._parse_type_and_value()
+        member: Value | None = None
+        if keyword is id_insertvalue:
+            self._expect(comma)
+            member = self._parse_type_and_value()
+
+        indices: list[int] = []
+        while self._t is comma:
+            self._next()
+            if self._t.__class__ is MetadataName:
+                # The attachments of the instruction; the comma was theirs.
+                self._attachment_comma_eaten = True
+                break
+            index = self._parse_unsigned("Index")
+            if index is None:
+                return None
+            indices.append(index)
+        if invalid_type in (aggregate.type, member.type if member else None):
+            return None
+
+        member_type = indexed_member_type(aggregate.type, indices) if indices else None
+        if not isinstance(aggregate.type, (StructType, ArrayType)) or (
+            member_type is None
+        ):
+            what = "an index" if not indices else "valid indices"
+            self._error(
+                f"line {line}: {keyword} needs an aggregate and {what}",
+                at_token=False,
+            )
+            return None
+        if member is None:
+            return ExtractValue(member_type, None, aggregate, indices)
+        if member.type != member_type:
+            self._error(
+                f"line {line}: Inserted value is a '{_type_string(member.type)}', "
+                f"the member a '{_type_string(member_type)}'",
+                at_token=False,
+            )
+            return None
+        return InsertValue(None, aggregate, member, indices)
+
     def _parse_fneg(self) -> FNeg:
         keyword = self._t
         self._eat(id_fneg)
@@ -2636,6 +2707,14 @@ class Parser:
             return self._parse_select()
         if t is id_fneg:
             return self._parse_fneg()
+        if t is id_freeze:
+            self._next()
+            value = self._parse_type_and_value()
+            return Freeze(value.type, None, value)
+        if t is id_va_arg:
+            return self._parse_va_arg()
+        if t is id_extractvalue or t is id_insertvalue:
+            return self._parse_aggregate_operation()
         if t in CONSTANT_EXPR_VECTOR_OPS:
             return self._parse_vector_operation()
         if t is id_ret:
@@ -2695,7 +2774,8 @@ class Parser:
                 block_name_or_id = None
 
             instruction = self._parse_instruction()
-            while self._maybe_eat(comma) is not None:
+            while self._attachment_comma_eaten or self._maybe_eat(comma) is not None:
+                self._attachment_comma_eaten = False
                 self._parse_metadata_attachment(instruction.metadata)
             current_block.append(instruction)
             instruction._parent = current_block
@@ -3427,11 +3507,8 @@ class Parser:
         for comdat in self._module.comdats.values():
             if comdat.selection_kind is None:
                 self._error(f"Use of undefined comdat '${comdat.name}'", at_token=False)
-        for group in self._module.attribute_groups.values():
-            if not group.defined:
-                self._error(
-                    f"Use of undefined attribute group #{group.number}", at_token=False
-                )
+        # A reference to an attribute group that is never defined is not an
+        # error: the assembler takes it for a group without attributes.
         nodes = self._module.metadata_nodes
         for number, line, patch in self._metadata_patches:
             node = nodes.get(number)

@@ -57,6 +57,7 @@ from llvm_ir.instructions import (
     Call,
     CastInst,
     ExtractElement,
+    ExtractValue,
     FAdd,
     FCmp,
     FDiv,
@@ -66,11 +67,13 @@ from llvm_ir.instructions import (
     FPToSI,
     FPToUI,
     FPTrunc,
+    Freeze,
     FRem,
     FSub,
     GetElementPtr,
     ICmp,
     InsertElement,
+    InsertValue,
     IntToPtr,
     Load,
     LShr,
@@ -78,6 +81,7 @@ from llvm_ir.instructions import (
     Or,
     Phi,
     Predicate,
+    PtrToAddr,
     PtrToInt,
     Return,
     SDiv,
@@ -96,6 +100,7 @@ from llvm_ir.instructions import (
     UnaryInstruction,
     Unreachable,
     URem,
+    VAArg,
     Xor,
     ZExt,
 )
@@ -196,6 +201,7 @@ CASTS: dict[type[Instruction], str] = {
     FPTrunc: "fptrunc",
     IntToPtr: "inttoptr",
     PtrToInt: "ptrtoint",
+    PtrToAddr: "ptrtoaddr",
     SExt: "sext",
     SIToFP: "sitofp",
     Trunc: "trunc",
@@ -689,6 +695,17 @@ def print_vector_operation(
         print_type_and_value(out, operand)
 
 
+def print_aggregate_operation(
+    out: PrintContext, instruction: ExtractValue | InsertValue
+) -> None:
+    print_value_name(out, instruction)
+    keyword = "extractvalue" if isinstance(instruction, ExtractValue) else "insertvalue"
+    out.write(f" = {keyword} ")
+    print_constant_operands(out, instruction.operands)
+    for index in instruction.indices:
+        out.write(f", {index}")
+
+
 def print_fneg(out: PrintContext, instruction: FNeg) -> None:
     print_value_name(out, instruction)
     out.write(" = fneg ")
@@ -827,6 +844,18 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_select(out, instruction)
     elif isinstance(instruction, FNeg):
         print_fneg(out, instruction)
+    elif isinstance(instruction, Freeze):
+        print_value_name(out, instruction)
+        out.write(" = freeze ")
+        print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
+    elif isinstance(instruction, VAArg):
+        print_value_name(out, instruction)
+        out.write(" = va_arg ")
+        print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
+        out.write(", ")
+        print_type(out, instruction.type)
+    elif isinstance(instruction, (ExtractValue, InsertValue)):
+        print_aggregate_operation(out, instruction)
     elif (vector_operation := VECTOR_OPERATIONS.get(itype)) is not None:
         print_vector_operation(out, instruction, vector_operation)
     elif isinstance(instruction, Store):
@@ -1202,7 +1231,10 @@ def print_module(out: PrintContext, module: Module) -> None:
             out.write(f"$unknown_global_value_{global_value.__class__}")
 
     for group in module.attribute_groups.values():
-        print_attribute_group(out, group)
+        # One that was only referenced has nothing to define, and a definition
+        # without attributes is not valid.
+        if group.attributes:
+            print_attribute_group(out, group)
     for named in module.named_metadata:
         out.write(f"!{format_metadata_name(named.name)} = !{{")
         for index, node in enumerate(named.operands):

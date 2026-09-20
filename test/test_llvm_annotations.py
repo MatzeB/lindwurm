@@ -105,11 +105,28 @@ def test_metadata_after_variable_length_operands() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        "declare i32 @f() #7",
-        "define i32 @f() { %x = call i32 @g() #7 ret i32 %x } declare i32 @g()",
         "define i32 @f() { ret i32 0, !custom !7 }",
         "define i32 @f() !custom !7 { ret i32 0 }",
     ],
 )
-def test_undefined_annotation_reference_is_rejected(source: str) -> None:
+def test_undefined_metadata_reference_is_rejected(source: str) -> None:
     assert parse(StringIO(source)) is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "declare i32 @f() #7",
+        "define i32 @f() { %x = call i32 @g() #7 ret i32 %x } declare i32 @g()",
+    ],
+)
+def test_undefined_attribute_group_is_an_empty_one(source: str) -> None:
+    # As in LLVM, whose validateEndOfModule() merges the groups it finds and
+    # skips the others; its own tests rely on that.
+    module = parse(StringIO(source))
+    assert module is not None
+    output = StringIO()
+    print_module(PrintContext(output), module)
+    assert "#7" in output.getvalue()
+    assert "attributes #7" not in output.getvalue()
+    assert parse(StringIO(output.getvalue())) is not None
