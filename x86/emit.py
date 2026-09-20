@@ -20,7 +20,11 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from llvm_ir.constants import ConstantDataSequential, ConstantInt
+from llvm_ir.constants import (
+    ConstantAggregateZero,
+    ConstantDataSequential,
+    ConstantInt,
+)
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
@@ -158,9 +162,10 @@ def _emit_global(
 
     initializer = operands[0]
     total_size = global_variable.value_type.size_bytes()
-    if isinstance(initializer, ConstantDataSequential):
-        # A zeroinitializer parses as an empty byte string, so the type decides
-        # how much space the object actually takes.
+    if isinstance(initializer, ConstantAggregateZero):
+        # The type decides how much space the object takes, see below.
+        written = 0
+    elif isinstance(initializer, ConstantDataSequential):
         data = initializer.data_elements
         if data:
             if data.endswith(b"\0"):

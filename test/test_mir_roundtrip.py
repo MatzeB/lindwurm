@@ -24,7 +24,8 @@ TEST_DIR = Path(__file__).parent
 
 # Inputs instruction selection cannot compile yet, so there is no dump to check.
 # They raise from x86/isel.py; see "Complex GEPs not supported yet" and friends.
-UNSUPPORTED = frozenset({"alloca", "fannkuch", "gep", "heapsort", "queens"})
+# `globals` is a parser test whose functions use constant expression operands.
+UNSUPPORTED = frozenset({"alloca", "fannkuch", "gep", "globals", "heapsort", "queens"})
 
 
 def _dump(path: Path) -> str:

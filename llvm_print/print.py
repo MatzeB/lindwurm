@@ -1,18 +1,46 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
-from llvm_ir.attributes import Attribute
+from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import (
+    BINARY_OPCODES,
+    CAST_OPCODES,
+    BlockAddress,
+    ConstantAggregateZero,
+    ConstantArray,
+    ConstantByte,
     ConstantDataArray,
+    ConstantExpr,
+    ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    ConstantPtrAuth,
+    ConstantSplat,
+    ConstantStruct,
+    ConstantTargetNone,
+    ConstantTokenNone,
+    ConstantVector,
+    DSOLocalEquivalent,
+    GetElementPtrConstantExpr,
+    NoCFIValue,
+    PoisonValue,
+    UndefValue,
 )
 from llvm_ir.dll_storage_class import DLLStorageClass
+from llvm_ir.float_format import format_float_literal
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.globals import (
+    Comdat,
+    GlobalAlias,
+    GlobalIFunc,
+    GlobalObject,
+    GlobalValue,
+    GlobalVariable,
+)
 from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
@@ -64,17 +92,42 @@ from llvm_ir.instructions import (
     ZExt,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.metadata import (
+    MDFieldString,
+    MDInteger,
+    MDKeyword,
+    MDNode,
+    MDSpecializedNode,
+    MDString,
+    MDTuple,
+    Metadata,
+    ValueAsMetadata,
+)
 from llvm_ir.module import Module
+from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.types import (
     ArrayType,
+    ByteType,
     FunctionType,
+    IdentifiedStructType,
     IntegerType,
     PointerType,
+    StructType,
+    TargetExtType,
     Type,
+    VectorType,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_fp128,
+    typ_half,
     typ_label,
+    typ_metadata,
+    typ_ppc_fp128,
+    typ_token,
     typ_void,
+    typ_x86_amx,
+    typ_x86_fp80,
 )
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
@@ -83,9 +136,27 @@ from llvm_ir.visibility import Visibility
 SIMPLE_TYPES = {
     typ_void: "void",
     typ_label: "label",
+    typ_metadata: "metadata",
+    typ_token: "token",
+    typ_x86_amx: "x86_amx",
+    typ_half: "half",
+    typ_bfloat: "bfloat",
     typ_float: "float",
     typ_double: "double",
+    typ_x86_fp80: "x86_fp80",
+    typ_fp128: "fp128",
+    typ_ppc_fp128: "ppc_fp128",
 }
+
+THREAD_LOCAL_MODES = {
+    ThreadLocalMode.GENERAL_DYNAMIC: "thread_local",
+    ThreadLocalMode.LOCAL_DYNAMIC: "thread_local(localdynamic)",
+    ThreadLocalMode.INITIAL_EXEC: "thread_local(initialexec)",
+    ThreadLocalMode.LOCAL_EXEC: "thread_local(localexec)",
+}
+
+# A name of this shape needs no quotes.
+PLAIN_NAME = re.compile(r"[-a-zA-Z$._][-a-zA-Z$._0-9]*")
 
 BINOPS: dict[type[Instruction], str] = {
     Add: "add",
@@ -179,6 +250,10 @@ DLL_STORAGE_CLASSES = {
 class PrintContext:
     out: TextIO
     value_names: dict[int, str] = field(init=False, default_factory=dict)
+    # The numbers of the unnamed globals and struct types of the module being
+    # printed, by `id()`.
+    global_numbers: dict[int, int] = field(init=False, default_factory=dict)
+    type_numbers: dict[int, int] = field(init=False, default_factory=dict)
 
     def write(self, string: str) -> None:
         self.out.write(string)
@@ -194,9 +269,27 @@ def get_value_name(out: PrintContext, value: Value) -> str:
     return name
 
 
+def format_string(data: bytes) -> str:
+    """`data` between quotes, with everything but plain characters escaped."""
+    chars = []
+    for byte in data:
+        if 0x20 <= byte < 0x7F and byte not in (ord('"'), ord("\\")):
+            chars.append(chr(byte))
+        else:
+            chars.append(f"\\{byte:02X}")
+    return '"' + "".join(chars) + '"'
+
+
+def format_name(name: str) -> str:
+    """A global, local, comdat or metadata name, quoted if it has to be."""
+    if PLAIN_NAME.fullmatch(name) is not None:
+        return name
+    return format_string(name.encode("utf-8", errors="surrogateescape"))
+
+
 def print_value_name(out: PrintContext, value: Value) -> None:
     name = get_value_name(out, value)
-    out.write(f"%{name}")
+    out.write(f"%{format_name(name)}")
 
 
 def print_block_label(out: PrintContext, block: BasicBlock) -> None:
@@ -204,21 +297,125 @@ def print_block_label(out: PrintContext, block: BasicBlock) -> None:
     out.write(f"{name}:\n")
 
 
+def print_constant_operands(out: PrintContext, operands: list[Value]) -> None:
+    for index, operand in enumerate(operands):
+        if index:
+            out.write(", ")
+        print_type_and_value(out, operand)
+
+
+def print_constant_expr(out: PrintContext, value: ConstantExpr) -> None:
+    opcode = value.opcode
+    out.write(opcode.value)
+    if isinstance(value, GetElementPtrConstantExpr):
+        if value.inbounds:
+            out.write(" inbounds")
+        elif value.nusw:
+            out.write(" nusw")
+        if value.nuw:
+            out.write(" nuw")
+        if value.in_range is not None:
+            start, end = value.in_range
+            out.write(f" inrange({start}, {end})")
+        out.write(" (")
+        assert value.source_element_type is not None
+        print_type(out, value.source_element_type)
+        out.write(", ")
+    else:
+        if value.nuw:
+            out.write(" nuw")
+        if value.nsw:
+            out.write(" nsw")
+        out.write(" (")
+    print_constant_operands(out, value.operands)
+    if opcode in CAST_OPCODES:
+        out.write(" to ")
+        print_type(out, value.type)
+    else:
+        assert (
+            opcode in BINARY_OPCODES
+            or isinstance(value, GetElementPtrConstantExpr)
+            or len(value.operands) in (2, 3)
+        )
+    out.write(")")
+
+
 def print_constant(out: PrintContext, value: Value) -> bool:
     if isinstance(value, ConstantInt):
+        if value.type == IntegerType(1):
+            out.write("true" if value.value else "false")
+        else:
+            out.write(str(value.value))
+    elif isinstance(value, ConstantByte):
         out.write(str(value.value))
+    elif isinstance(value, ConstantFP):
+        out.write(format_float_literal(value.type, value.bits))
     elif isinstance(value, ConstantPointerNull):
         out.write("null")
     elif isinstance(value, GlobalValue):
-        out.write(f"@{value.name}")
+        print_global_name(out, value)
+    elif isinstance(value, (ConstantAggregateZero, ConstantTargetNone)):
+        out.write("zeroinitializer")
+    elif isinstance(value, ConstantTokenNone):
+        out.write("none")
+    elif isinstance(value, PoisonValue):
+        out.write("poison")
+    elif isinstance(value, UndefValue):
+        out.write("undef")
     elif isinstance(value, ConstantDataArray):
-        out.write('c"')
-        for byte in value.data_elements:
-            if 0x20 <= byte < 0x7F and byte not in (ord('"'), ord("\\")):
-                out.write(chr(byte))
-            else:
-                out.write(f"\\{byte:02X}")
-        out.write('"')
+        out.write("c")
+        out.write(format_string(value.data_elements))
+    elif isinstance(value, ConstantArray):
+        out.write("[")
+        print_constant_operands(out, value.operands)
+        out.write("]")
+    elif isinstance(value, ConstantVector):
+        out.write("<")
+        print_constant_operands(out, value.operands)
+        out.write(">")
+    elif isinstance(value, ConstantStruct):
+        value_type = value.type
+        assert isinstance(value_type, StructType)
+        opening, closing = ("<{", "}>") if value_type.packed else ("{", "}")
+        out.write(opening)
+        if value.operands:
+            out.write(" ")
+            print_constant_operands(out, value.operands)
+            out.write(" ")
+        out.write(closing)
+    elif isinstance(value, ConstantSplat):
+        out.write("splat (")
+        print_constant_operands(out, value.operands)
+        out.write(")")
+    elif isinstance(value, ConstantExpr):
+        print_constant_expr(out, value)
+    elif isinstance(value, BlockAddress):
+        function, block = value.operands
+        out.write("blockaddress(")
+        print_constant(out, function)
+        out.write(", ")
+        # The label belongs to another function, whose unnamed values this
+        # context knows nothing about.
+        out.write(f"%{format_name(block.name)}" if block.name else "%<unnamed>")
+        out.write(")")
+    elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
+        keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"
+        out.write(f"{keyword} ")
+        print_constant(out, value.operands[0])
+    elif isinstance(value, ConstantPtrAuth):
+        operands = list(value.operands)
+        # Trailing operands at their default stay unwritten.
+        while len(operands) > 2:
+            last = operands[-1]
+            is_default = isinstance(last, ConstantPointerNull) or (
+                isinstance(last, ConstantInt) and last.value == 0
+            )
+            if not is_default:
+                break
+            operands.pop()
+        out.write("ptrauth (")
+        print_constant_operands(out, operands)
+        out.write(")")
     else:
         return False
     return True
@@ -231,7 +428,7 @@ def print_value_name_or_const(out: PrintContext, value: Value) -> None:
 
 def print_function_type(out: PrintContext, function_type: FunctionType) -> None:
     print_type(out, function_type.return_type)
-    out.write("(")
+    out.write(" (")
     sep = ""
     for parameter_type in function_type.parameter_types:
         out.write(sep)
@@ -243,17 +440,58 @@ def print_function_type(out: PrintContext, function_type: FunctionType) -> None:
     out.write(")")
 
 
+def print_struct_type_name(out: PrintContext, type: IdentifiedStructType) -> None:
+    name = type.name
+    if name is not None:
+        out.write(f"%{format_name(name)}")
+        return
+    number = out.type_numbers.get(id(type))
+    out.write(f"%{number}" if number is not None else "%<unnamed>")
+
+
+def print_struct_body(out: PrintContext, type: StructType) -> None:
+    opening, closing = ("<{", "}>") if type.packed else ("{", "}")
+    out.write(opening)
+    for index, element_type in enumerate(type.element_types):
+        out.write(", " if index else " ")
+        print_type(out, element_type)
+    if type.element_types:
+        out.write(" ")
+    out.write(closing)
+
+
 def print_type(out: PrintContext, type: Type) -> None:
     if (identifier := SIMPLE_TYPES.get(type)) is not None:
         out.write(identifier)
     elif isinstance(type, IntegerType):
         out.write(f"i{type.bits}")
+    elif isinstance(type, ByteType):
+        out.write(f"b{type.bits}")
     elif isinstance(type, PointerType):
         out.write("ptr")
+        if type.address_space_id:
+            out.write(f" addrspace({type.address_space_id})")
     elif isinstance(type, ArrayType):
         out.write(f"[{type.num_elements} x ")
         print_type(out, type.element_type)
         out.write("]")
+    elif isinstance(type, VectorType):
+        out.write("<vscale x " if type.scalable else "<")
+        out.write(f"{type.num_elements} x ")
+        print_type(out, type.element_type)
+        out.write(">")
+    elif isinstance(type, IdentifiedStructType):
+        print_struct_type_name(out, type)
+    elif isinstance(type, StructType):
+        print_struct_body(out, type)
+    elif isinstance(type, TargetExtType):
+        out.write(f"target({format_string(type.name.encode())}")
+        for type_parameter in type.type_parameters:
+            out.write(", ")
+            print_type(out, type_parameter)
+        for int_parameter in type.int_parameters:
+            out.write(f", {int_parameter}")
+        out.write(")")
     elif isinstance(type, FunctionType):
         print_function_type(out, type)
     else:
@@ -266,10 +504,20 @@ def print_type_and_value(out: PrintContext, value: Value) -> None:
     print_value_name_or_const(out, value)
 
 
-def print_attribute(out: PrintContext, attribute: Attribute) -> None:
-    out.write(attribute.name)
+def print_attribute(
+    out: PrintContext, attribute: Attribute, in_group: bool = False
+) -> None:
     argument = attribute.argument
-    if argument is not None:
+    if attribute.is_string:
+        out.write(format_string(attribute.name.encode(errors="surrogateescape")))
+        if isinstance(argument, str):
+            out.write("=")
+            out.write(format_string(argument.encode(errors="surrogateescape")))
+        return
+    out.write(attribute.name)
+    if in_group and isinstance(argument, int):
+        out.write(f"={argument}")
+    elif argument is not None:
         out.write("(")
         if isinstance(argument, Type):
             print_type(out, argument)
@@ -286,7 +534,12 @@ def print_attributes(out: PrintContext, attributes: tuple[Attribute, ...]) -> No
 
 
 def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
-    out.write(f"@{global_value.name}")
+    name = global_value.name
+    if name:
+        out.write(f"@{format_name(name)}")
+        return
+    number = out.global_numbers.get(id(global_value))
+    out.write(f"@{number}" if number is not None else "@<unnamed>")
 
 
 def print_alloca(out: PrintContext, instruction: Alloca) -> None:
@@ -588,10 +841,93 @@ def print_function(out: PrintContext, function: Function) -> None:
     out.write("}\n")
 
 
+def print_unnamed_addr(out: PrintContext, global_value: GlobalValue) -> None:
+    if global_value.unnamed_addr is UnnamedAddr.GLOBAL:
+        out.write("unnamed_addr ")
+    elif global_value.unnamed_addr is UnnamedAddr.LOCAL:
+        out.write("local_unnamed_addr ")
+
+
+def print_comdat_name(out: PrintContext, comdat: Comdat) -> None:
+    out.write(f"${format_name(comdat.name)}")
+
+
+def print_metadata_node_or_reference(out: PrintContext, node: MDNode) -> None:
+    if node.number is not None:
+        out.write(f"!{node.number}")
+    else:
+        print_metadata_node(out, node)
+
+
+def print_metadata(out: PrintContext, metadata: Metadata | None) -> None:
+    if metadata is None:
+        out.write("null")
+    elif isinstance(metadata, MDString):
+        out.write("!")
+        out.write(format_string(metadata.value))
+    elif isinstance(metadata, MDFieldString):
+        out.write(format_string(metadata.value))
+    elif isinstance(metadata, MDInteger):
+        out.write(str(metadata.value))
+    elif isinstance(metadata, MDKeyword):
+        out.write(" | ".join(metadata.words))
+    elif isinstance(metadata, ValueAsMetadata):
+        print_type_and_value(out, metadata.value)
+    elif isinstance(metadata, MDNode):
+        print_metadata_node_or_reference(out, metadata)
+    else:
+        out.write("$unknown_metadata")
+
+
+def print_metadata_node(out: PrintContext, node: MDNode) -> None:
+    """The node written out, whether or not it has a number."""
+    if node.distinct:
+        out.write("distinct ")
+    if isinstance(node, MDTuple):
+        out.write("!{")
+        for index, operand in enumerate(node.operands):
+            if index:
+                out.write(", ")
+            print_metadata(out, operand)
+        out.write("}")
+    elif isinstance(node, MDSpecializedNode):
+        out.write(f"!{node.kind}(")
+        for index, (field_name, value) in enumerate(node.fields):
+            if index:
+                out.write(", ")
+            if field_name is not None:
+                out.write(f"{field_name}: ")
+            print_metadata(out, value)
+        out.write(")")
+    else:
+        out.write("$unknown_metadata_node")
+
+
+def print_global_object_metadata(
+    out: PrintContext, global_object: GlobalObject
+) -> None:
+    for kind, node in global_object.metadata:
+        assert isinstance(node, MDNode)
+        out.write(f", !{format_metadata_name(kind)} ")
+        print_metadata_node_or_reference(out, node)
+
+
+def format_metadata_name(name: str) -> str:
+    """A metadata name escapes what it cannot hold instead of quoting."""
+    chars = []
+    for byte in name.encode("utf-8", errors="surrogateescape"):
+        char = chr(byte)
+        if char.isascii() and (char.isalnum() or char in "-$._"):
+            chars.append(char)
+        else:
+            chars.append(f"\\{byte:02X}")
+    return "".join(chars)
+
+
 def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     global_type = "constant" if variable.constant else "global"
-    out.write(f"@{variable.name} = ")
-    # TODO: ThreadLocalMode, ...
+    print_global_name(out, variable)
+    out.write(" = ")
     linkage = variable.linkage
     operands = variable.operands
     # Without an initializer external linkage has to be spelled out, otherwise
@@ -602,27 +938,135 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     print_dso_local(out, variable)
     print_visibility(out, variable.visibility)
     print_dll_storage_class(out, variable.dll_storage_class)
-    if variable.unnamed_addr is UnnamedAddr.GLOBAL:
-        out.write("unnamed_addr ")
-    elif variable.unnamed_addr is UnnamedAddr.LOCAL:
-        out.write("local_unnamed_addr ")
+    if variable.thread_local_mode is not None:
+        out.write(f"{THREAD_LOCAL_MODES[variable.thread_local_mode]} ")
+    print_unnamed_addr(out, variable)
+    variable_type = variable.type
+    assert isinstance(variable_type, PointerType)
+    if variable_type.address_space_id:
+        out.write(f"addrspace({variable_type.address_space_id}) ")
+    if variable.externally_initialized:
+        out.write("externally_initialized ")
 
     out.write(f"{global_type} ")
     print_type(out, variable.value_type)
     if operands:
         out.write(" ")
         print_constant(out, operands[0])
+    if variable.section is not None:
+        out.write(f", section {format_string(variable.section)}")
+    if variable.partition is not None:
+        out.write(f", partition {format_string(variable.partition)}")
+    if variable.code_model is not None:
+        out.write(f', code_model "{variable.code_model}"')
+    comdat = variable.comdat
+    if comdat is not None:
+        out.write(", comdat")
+        if comdat.name != variable.name:
+            out.write("(")
+            print_comdat_name(out, comdat)
+            out.write(")")
+    for sanitizer_flag in variable.sanitizer_flags:
+        out.write(f", {sanitizer_flag.value}")
     alignment = variable.alignment
     if variable.alignment != 1:
         out.write(f", align {alignment}")
+    print_global_object_metadata(out, variable)
+    for group in variable.attribute_groups:
+        out.write(f" #{group.number}")
+    if variable.attributes:
+        out.write(" ")
+        print_attributes(out, variable.attributes)
     out.write("\n")
 
 
+def print_alias_or_ifunc(
+    out: PrintContext, global_value: GlobalAlias | GlobalIFunc
+) -> None:
+    print_global_name(out, global_value)
+    out.write(" = ")
+    print_linkage(out, global_value.linkage)
+    print_dso_local(out, global_value)
+    print_visibility(out, global_value.visibility)
+    print_dll_storage_class(out, global_value.dll_storage_class)
+    if isinstance(global_value, GlobalAlias) and global_value.thread_local_mode:
+        out.write(f"{THREAD_LOCAL_MODES[global_value.thread_local_mode]} ")
+    print_unnamed_addr(out, global_value)
+    out.write("alias " if isinstance(global_value, GlobalAlias) else "ifunc ")
+    print_type(out, global_value.value_type)
+    out.write(", ")
+    target = global_value.operands[0]
+    if isinstance(target, ConstantExpr):
+        # Written without its type, which the expression implies.
+        print_constant(out, target)
+    else:
+        print_type_and_value(out, target)
+    if global_value.partition is not None:
+        out.write(f", partition {format_string(global_value.partition)}")
+    if isinstance(global_value, GlobalIFunc):
+        print_global_object_metadata(out, global_value)
+    out.write("\n")
+
+
+def print_attribute_group(out: PrintContext, group: AttributeGroup) -> None:
+    out.write(f"attributes #{group.number} = {{")
+    for attribute in group.attributes:
+        out.write(" ")
+        print_attribute(out, attribute, in_group=True)
+    out.write(" }\n")
+
+
 def print_module(out: PrintContext, module: Module) -> None:
+    out.global_numbers.clear()
+    out.type_numbers.clear()
+    for global_value in module.globals:
+        if not global_value.name:
+            out.global_numbers[id(global_value)] = len(out.global_numbers)
+    for struct_type in module.struct_types:
+        if struct_type.name is None:
+            out.type_numbers[id(struct_type)] = len(out.type_numbers)
+
+    if module.source_filename:
+        out.write(f"source_filename = {format_string(module.source_filename)}\n")
+    if module.data_layout:
+        out.write(f"target datalayout = {format_string(module.data_layout)}\n")
+    if module.target_triple:
+        out.write(f"target triple = {format_string(module.target_triple)}\n")
+    for asm in module.module_asm:
+        out.write(f"module asm {format_string(asm)}\n")
+    for struct_type in module.struct_types:
+        print_struct_type_name(out, struct_type)
+        out.write(" = type ")
+        if struct_type.opaque:
+            out.write("opaque")
+        else:
+            print_struct_body(out, struct_type)
+        out.write("\n")
+    for comdat in module.comdats.values():
+        assert comdat.selection_kind is not None
+        print_comdat_name(out, comdat)
+        out.write(f" = comdat {comdat.selection_kind.value}\n")
+
     for global_value in module.globals:
         if isinstance(global_value, Function):
             print_function(out, global_value)
         elif isinstance(global_value, GlobalVariable):
             print_global_variable(out, global_value)
+        elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
+            print_alias_or_ifunc(out, global_value)
         else:
             out.write(f"$unknown_global_value_{global_value.__class__}")
+
+    for group in module.attribute_groups.values():
+        print_attribute_group(out, group)
+    for named in module.named_metadata:
+        out.write(f"!{format_metadata_name(named.name)} = !{{")
+        for index, node in enumerate(named.operands):
+            if index:
+                out.write(", ")
+            print_metadata_node_or_reference(out, node)
+        out.write("}\n")
+    for number, node in sorted(module.metadata_nodes.items()):
+        out.write(f"!{number} = ")
+        print_metadata_node(out, node)
+        out.write("\n")

@@ -5,19 +5,52 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TextIO, TypeVar, cast
 
-from llvm_ir.attributes import Attribute
+from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import CallingConv
 from llvm_ir.constants import (
+    BlockAddress,
+    ConstantAggregateZero,
+    ConstantArray,
+    ConstantByte,
     ConstantDataArray,
+    ConstantExpr,
+    ConstantExprOpcode,
+    ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    ConstantPtrAuth,
+    ConstantSplat,
+    ConstantStruct,
+    ConstantTargetNone,
+    ConstantTokenNone,
+    ConstantVector,
+    DSOLocalEquivalent,
+    GetElementPtrConstantExpr,
+    NoCFIValue,
+    PoisonValue,
+    UndefValue,
 )
 from llvm_ir.dll_storage_class import DLLStorageClass
+from llvm_ir.float_format import (
+    DOUBLE,
+    FORMATS,
+    FloatLiteralError,
+    convert,
+    float_type_bits,
+    parse_double_double_literal,
+    parse_float_literal,
+)
 from llvm_ir.function import Argument, Function
 from llvm_ir.globals import (
+    Comdat,
+    ComdatSelectionKind,
+    GlobalAlias,
+    GlobalIFunc,
+    GlobalObject,
     GlobalValue,
     GlobalVariable,
+    SanitizerFlag,
     is_local_linkage,
     is_valid_declaration_linkage,
 )
@@ -72,27 +105,59 @@ from llvm_ir.instructions import (
     ZExt,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.metadata import (
+    MDFieldString,
+    MDForwardReference,
+    MDInteger,
+    MDKeyword,
+    MDNode,
+    MDSpecializedNode,
+    MDString,
+    MDTuple,
+    Metadata,
+    NamedMetadata,
+    ValueAsMetadata,
+)
 from llvm_ir.module import Module
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
     ArrayType,
+    ByteType,
     FunctionType,
+    IdentifiedStructType,
     IntegerType,
     PointerType,
+    StructType,
+    TargetExtType,
     Type,
+    VectorType,
+    is_first_class_type,
+    is_floating_point_type,
+    is_sized_type,
+    is_valid_element_type,
     make_basic_type,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_fp128,
+    typ_half,
     typ_label,
+    typ_metadata,
+    typ_ppc_fp128,
+    typ_token,
     typ_void,
+    typ_x86_amx,
+    typ_x86_fp80,
 )
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 
 from .identifiers import (
+    IDENTIFIERS,
     id_add,
+    id_addrspace,
     id_addrspacecast,
     id_alias,
     id_align,
@@ -104,10 +169,15 @@ from .identifiers import (
     id_allocsize,
     id_alwaysinline,
     id_and,
+    id_any,
     id_appending,
     id_ashr,
+    id_asm,
+    id_attributes,
     id_available_externally,
+    id_bfloat,
     id_bitcast,
+    id_blockaddress,
     id_br,
     id_builtin,
     id_byref,
@@ -115,12 +185,15 @@ from .identifiers import (
     id_c,
     id_call,
     id_ccc,
+    id_code_model,
     id_cold,
     id_coldcc,
+    id_comdat,
     id_common,
     id_constant,
     id_convergent,
     id_coro_only_destroy_when_complete,
+    id_datalayout,
     id_dead_on_unwind,
     id_declare,
     id_default,
@@ -128,15 +201,20 @@ from .identifiers import (
     id_dereferenceable,
     id_dereferenceable_or_null,
     id_disable_sanitizer_instrumentation,
+    id_distinct,
     id_dllexport,
     id_dllimport,
     id_double,
     id_dso_local,
+    id_dso_local_equivalent,
     id_dso_preemptable,
     id_elementtype,
     id_eq,
+    id_exactmatch,
     id_extern_weak,
     id_external,
+    id_externally_initialized,
+    id_extractelement,
     id_fadd,
     id_false,
     id_fastcc,
@@ -145,6 +223,7 @@ from .identifiers import (
     id_float,
     id_fmul,
     id_fn_ret_thunk_extern,
+    id_fp128,
     id_fpext,
     id_fptosi,
     id_fptoui,
@@ -153,6 +232,7 @@ from .identifiers import (
     id_fsub,
     id_getelementptr,
     id_global,
+    id_half,
     id_hidden,
     id_hot,
     id_icmp,
@@ -162,11 +242,14 @@ from .identifiers import (
     id_inbounds,
     id_initialexec,
     id_inlinehint,
+    id_inrange,
     id_inreg,
+    id_insertelement,
     id_internal,
     id_inttoptr,
     id_jumptable,
     id_label,
+    id_largest,
     id_linkonce,
     id_linkonce_odr,
     id_load,
@@ -175,23 +258,30 @@ from .identifiers import (
     id_localexec,
     id_lshr,
     id_memory,
+    id_metadata,
     id_minsize,
+    id_module,
     id_mul,
     id_mustprogress,
     id_naked,
     id_ne,
     id_nest,
+    id_no_cfi,
+    id_no_sanitize_address,
+    id_no_sanitize_hwaddress,
     id_noalias,
     id_nobuiltin,
     id_nocallback,
     id_nocapture,
     id_nocf_check,
+    id_nodeduplicate,
     id_noduplicate,
     id_nofpclass,
     id_nofree,
     id_noimplicitfloat,
     id_noinline,
     id_nomerge,
+    id_none,
     id_nonlazybind,
     id_nonnull,
     id_noprofile,
@@ -206,6 +296,7 @@ from .identifiers import (
     id_nsw,
     id_null,
     id_null_pointer_is_valid,
+    id_nusw,
     id_nuw,
     id_oeq,
     id_oge,
@@ -213,13 +304,17 @@ from .identifiers import (
     id_ole,
     id_olt,
     id_one,
+    id_opaque,
     id_optdebug,
     id_optforfuzzing,
     id_optnone,
     id_optsize,
     id_or,
     id_ord,
+    id_partition,
     id_phi,
+    id_poison,
+    id_ppc_fp128,
     id_preallocated,
     id_preserve_allcc,
     id_preserve_mostcc,
@@ -228,6 +323,8 @@ from .identifiers import (
     id_private,
     id_protected,
     id_ptr,
+    id_ptrauth,
+    id_ptrtoaddr,
     id_ptrtoint,
     id_range,
     id_readnone,
@@ -236,18 +333,22 @@ from .identifiers import (
     id_returned,
     id_returns_twice,
     id_safestack,
+    id_samesize,
     id_sanitize_address,
+    id_sanitize_address_dyninit,
     id_sanitize_hwaddress,
     id_sanitize_memory,
     id_sanitize_memtag,
     id_sanitize_thread,
     id_sdiv,
+    id_section,
     id_select,
     id_sext,
     id_sge,
     id_sgt,
     id_shadowcallstack,
     id_shl,
+    id_shufflevector,
     id_signext,
     id_sitofp,
     id_skipprofile,
@@ -256,6 +357,7 @@ from .identifiers import (
     id_source_filename,
     id_speculatable,
     id_speculative_load_hardening,
+    id_splat,
     id_srem,
     id_sret,
     id_ssp,
@@ -269,10 +371,14 @@ from .identifiers import (
     id_swiftself,
     id_switch,
     id_tail,
+    id_target,
     id_thread_local,
     id_to,
+    id_token,
+    id_triple,
     id_true,
     id_trunc,
+    id_type,
     id_udiv,
     id_ueq,
     id_uge,
@@ -280,12 +386,14 @@ from .identifiers import (
     id_uitofp,
     id_ule,
     id_ult,
+    id_undef,
     id_une,
     id_unnamed_addr,
     id_uno,
     id_urem,
     id_uwtable,
     id_void,
+    id_vscale,
     id_vscale_range,
     id_weak,
     id_weak_odr,
@@ -293,6 +401,8 @@ from .identifiers import (
     id_writable,
     id_writeonly,
     id_x,
+    id_x86_amx,
+    id_x86_fp80,
     id_xor,
     id_zeroext,
     id_zeroinitializer,
@@ -300,37 +410,125 @@ from .identifiers import (
 )
 from .scanner import Scanner
 from .tokens import (
+    AttrGroupID,
+    BNumber,
+    ComdatName,
+    FloatBitsLiteral,
+    FloatLiteral,
+    HexDoubleLiteral,
+    Identifier,
     IntegerLiteral,
     INumber,
     Label,
     LabelID,
+    MetadataName,
+    SimpleToken,
     StringLiteral,
     Symbol,
+    SymbolID,
     Token,
     ValueID,
     ValueName,
+    bar,
     comma,
     dotdotdot,
     eos,
     equal,
     error,
+    exclaim,
+    greater,
     lbracket,
     lcurly,
+    less,
     lparen,
     rbracket,
     rcurly,
     rparen,
+    star,
 )
 
 _TT = TypeVar("_TT", bound=Token, covariant=True)
 
 BASIC_TYPES = {
+    id_bfloat: typ_bfloat,
     id_double: typ_double,
     id_float: typ_float,
+    id_fp128: typ_fp128,
+    id_half: typ_half,
     id_label: typ_label,
+    id_metadata: typ_metadata,
+    id_ppc_fp128: typ_ppc_fp128,
     id_ptr: PointerType(address_space_id=0),
+    id_token: typ_token,
     id_void: typ_void,
+    id_x86_amx: typ_x86_amx,
+    id_x86_fp80: typ_x86_fp80,
 }
+
+# The spellings that give the bits of one particular floating point type.
+FLOAT_BITS_PREFIX_TYPES = {
+    "0xK": typ_x86_fp80,
+    "0xL": typ_fp128,
+    "0xM": typ_ppc_fp128,
+    "0xH": typ_half,
+    "0xR": typ_bfloat,
+}
+
+COMDAT_SELECTION_KINDS = {
+    id_any: ComdatSelectionKind.ANY,
+    id_exactmatch: ComdatSelectionKind.EXACT_MATCH,
+    id_largest: ComdatSelectionKind.LARGEST,
+    id_nodeduplicate: ComdatSelectionKind.NO_DEDUPLICATE,
+    id_samesize: ComdatSelectionKind.SAME_SIZE,
+}
+
+SANITIZER_FLAGS = {
+    id_no_sanitize_address: SanitizerFlag.NO_SANITIZE_ADDRESS,
+    id_no_sanitize_hwaddress: SanitizerFlag.NO_SANITIZE_HWADDRESS,
+    id_sanitize_memtag: SanitizerFlag.SANITIZE_MEMTAG,
+    id_sanitize_address_dyninit: SanitizerFlag.SANITIZE_ADDRESS_DYNINIT,
+}
+
+CODE_MODELS = (b"tiny", b"small", b"kernel", b"medium", b"large")
+MAX_ALIGNMENT = 1 << 32
+
+CONSTANT_EXPR_CASTS = {
+    id_trunc: ConstantExprOpcode.TRUNC,
+    id_bitcast: ConstantExprOpcode.BITCAST,
+    id_addrspacecast: ConstantExprOpcode.ADDRSPACECAST,
+    id_inttoptr: ConstantExprOpcode.INTTOPTR,
+    id_ptrtoint: ConstantExprOpcode.PTRTOINT,
+    id_ptrtoaddr: ConstantExprOpcode.PTRTOADDR,
+}
+CONSTANT_EXPR_BINOPS = {
+    id_add: ConstantExprOpcode.ADD,
+    id_sub: ConstantExprOpcode.SUB,
+    id_xor: ConstantExprOpcode.XOR,
+}
+CONSTANT_EXPR_VECTOR_OPS = {
+    id_extractelement: ConstantExprOpcode.EXTRACTELEMENT,
+    id_insertelement: ConstantExprOpcode.INSERTELEMENT,
+    id_shufflevector: ConstantExprOpcode.SHUFFLEVECTOR,
+}
+
+# The constant expressions an alias may name without a type in front.
+UNTYPED_ALIASEE_STARTS = frozenset(
+    (id_bitcast, id_getelementptr, id_addrspacecast, id_inttoptr)
+)
+
+# Linkages an alias or ifunc may have.
+ALIAS_LINKAGES = frozenset(
+    (
+        Linkage.EXTERNAL,
+        Linkage.PRIVATE,
+        Linkage.INTERNAL,
+        Linkage.WEAK_ANY,
+        Linkage.WEAK_ODR,
+        Linkage.LINKONCE_ANY,
+        Linkage.LINKONCE_ODR,
+        Linkage.AVAILABLE_EXTERNALLY,
+    )
+)
 
 LINKAGE_KINDS = {
     id_private: Linkage.PRIVATE,
@@ -345,6 +543,27 @@ LINKAGE_KINDS = {
     id_extern_weak: Linkage.EXTERNAL_WEAK,
     id_external: Linkage.EXTERNAL,
 }
+
+# What an unnamed global without even a `@N =` can start with.
+UNNAMED_GLOBAL_STARTS = frozenset(
+    (
+        *LINKAGE_KINDS,
+        id_dso_local,
+        id_dso_preemptable,
+        id_default,
+        id_hidden,
+        id_protected,
+        id_dllimport,
+        id_dllexport,
+        id_thread_local,
+        id_unnamed_addr,
+        id_local_unnamed_addr,
+        id_addrspace,
+        id_externally_initialized,
+        id_global,
+        id_constant,
+    )
+)
 
 CCONV_KINDS = {
     id_ccc: CallingConv.C,
@@ -540,6 +759,150 @@ class InvalidInstruction(Instruction):
         super().__init__(type=invalid_type, parent=None, operands=())
 
 
+def _is_valid_vector_element_type(element_type: Type) -> bool:
+    return isinstance(
+        element_type, (IntegerType, ByteType, PointerType)
+    ) or is_floating_point_type(element_type)
+
+
+def _scalar_type(type: Type) -> Type:
+    return type.element_type if isinstance(type, VectorType) else type
+
+
+def _wrap_integer(value: int, bits: int) -> int:
+    """`value` as the constant of that many bits reads: truncated, and signed
+    like everything LLVM prints, except for the `true` of an `i1`."""
+    value &= (1 << bits) - 1
+    if bits > 1 and value >> (bits - 1):
+        value -= 1 << bits
+    return value
+
+
+def _bit_width(type: Type) -> int | None:
+    """Bits of an integer, byte or floating point type, else None."""
+    if isinstance(type, (IntegerType, ByteType)):
+        return type.bits
+    if is_floating_point_type(type):
+        return float_type_bits(type)
+    return None
+
+
+def _is_valid_cast(opcode: ConstantExprOpcode, source: Type, dest: Type) -> bool:
+    if isinstance(source, VectorType) != isinstance(dest, VectorType):
+        return False
+    if (
+        isinstance(source, VectorType)
+        and isinstance(dest, VectorType)
+        and (source.num_elements, source.scalable) != (dest.num_elements, dest.scalable)
+    ):
+        # Only a bitcast may regroup the bits of a vector.
+        if opcode is not ConstantExprOpcode.BITCAST:
+            return False
+        source_bits = _bit_width(source.element_type)
+        dest_bits = _bit_width(dest.element_type)
+        return (
+            source_bits is not None
+            and dest_bits is not None
+            and source.scalable == dest.scalable
+            and source_bits * source.num_elements == dest_bits * dest.num_elements
+        )
+    source, dest = _scalar_type(source), _scalar_type(dest)
+
+    if opcode is ConstantExprOpcode.TRUNC:
+        return (
+            isinstance(source, IntegerType)
+            and isinstance(dest, IntegerType)
+            and source.bits > dest.bits
+        )
+    if opcode is ConstantExprOpcode.INTTOPTR:
+        return isinstance(source, IntegerType) and isinstance(dest, PointerType)
+    if opcode in (ConstantExprOpcode.PTRTOINT, ConstantExprOpcode.PTRTOADDR):
+        return isinstance(source, PointerType) and isinstance(dest, IntegerType)
+    if opcode is ConstantExprOpcode.ADDRSPACECAST:
+        return (
+            isinstance(source, PointerType)
+            and isinstance(dest, PointerType)
+            and source != dest
+        )
+    assert opcode is ConstantExprOpcode.BITCAST
+    if isinstance(source, PointerType) or isinstance(dest, PointerType):
+        return source == dest
+    source_bits, dest_bits = _bit_width(source), _bit_width(dest)
+    return source_bits is not None and source_bits == dest_bits
+
+
+def _struct_index(index: Value) -> int | None:
+    """Which member an index into a struct selects: an `i32` constant, or a
+    vector of them that all say the same."""
+    if _scalar_type(index.type) != IntegerType(32):
+        return None
+    if isinstance(index, ConstantAggregateZero):
+        return 0
+    elements = index.operands if isinstance(index, ConstantVector) else [index]
+    members = {
+        element.value if isinstance(element, ConstantInt) else None
+        for element in elements
+    }
+    return members.pop() if len(members) == 1 else None
+
+
+def _are_valid_gep_indices(source_element_type: Type, indices: list[Value]) -> bool:
+    """Whether `indices` walk into `source_element_type`. The first one steps
+    over whole elements and fits any type."""
+    current = source_element_type
+    for index in indices[1:]:
+        if isinstance(current, StructType):
+            member = _struct_index(index)
+            if member is None or not 0 <= member < len(current.element_types):
+                return False
+            current = current.element_types[member]
+        elif isinstance(current, (ArrayType, VectorType)):
+            current = current.element_type
+        else:
+            return False
+    return True
+
+
+def _vector_op_result_type(
+    opcode: ConstantExprOpcode, operands: list[Value]
+) -> Type | None:
+    """The type of a vector constant expression, None for bad operands."""
+    types = [operand.type for operand in operands]
+    if opcode is ConstantExprOpcode.EXTRACTELEMENT:
+        if len(types) != 2:
+            return None
+        vector, index = types
+        if not isinstance(vector, VectorType) or not isinstance(index, IntegerType):
+            return None
+        return vector.element_type
+    if len(types) != 3:
+        return None
+    if opcode is ConstantExprOpcode.INSERTELEMENT:
+        vector, element, index = types
+        if (
+            not isinstance(vector, VectorType)
+            or element != vector.element_type
+            or not isinstance(index, IntegerType)
+        ):
+            return None
+        return vector
+    assert opcode is ConstantExprOpcode.SHUFFLEVECTOR
+    first, second, mask = types
+    if (
+        not isinstance(first, VectorType)
+        or first != second
+        or not isinstance(mask, VectorType)
+        or mask.element_type != IntegerType(32)
+        or mask.scalable != first.scalable
+    ):
+        return None
+    return VectorType(first.element_type, mask.num_elements, mask.scalable)
+
+
+def _is_keyword(token: Token) -> bool:
+    return isinstance(token, SimpleToken) and token.value in IDENTIFIERS
+
+
 def _common_function_type(value: Value) -> FunctionType | None:
     function_type: FunctionType | None = None
     for use in value.uses:
@@ -553,16 +916,45 @@ def _common_function_type(value: Value) -> FunctionType | None:
     return function_type
 
 
+@dataclass(slots=True)
+class PendingBlockAddress:
+    """A `blockaddress` whose function has not been defined yet."""
+
+    block_address: BlockAddress
+    placeholder: UnresolvedValueReference
+    function: str | int
+    line: int
+
+
 class Parser:
     _errors: list[str]
     _module: Module
     _scanner: Scanner
     _t: Token
     _typ_pointer: Type
-    _unresolved_globals: dict[str, UnresolvedGlobal]
+    # Whether `%name` may refer to a value, i.e. a function body is being read.
+    _in_function: bool
+    # Where the construct being parsed started, if errors should be reported
+    # there. The token under the cursor is one ahead, and by the time a
+    # definition turns out to be wrong that is often on the next line.
+    _error_line: int | None
+    # Globals by name and, for the unnamed ones, by number.
+    _unresolved_globals: dict[str | int, UnresolvedGlobal]
+    _numbered_globals: list[GlobalValue | None]
     _unresolved_refs: list[UnresolvedValueReference]
     _value_map: dict[str, Value]
     _value_array: list[Value | None]
+    # `%name` and `%N` types, and where the ones still lacking a definition
+    # were first mentioned.
+    _named_types: dict[str | int, IdentifiedStructType]
+    # `%name = type [4 x i8]`: names for types that are not structs.
+    _type_aliases: dict[str | int, Type]
+    _undefined_types: dict[str | int, int]
+    # The labels of every function defined so far, for `blockaddress`.
+    _function_blocks: dict[str | int, dict[str | int, BasicBlock]]
+    _pending_block_addresses: list[PendingBlockAddress]
+    # `!N` used before its definition: where to put the node once it exists.
+    _metadata_patches: list[tuple[int, int, Callable[[MDNode], None]]]
 
     def __init__(self, scanner: Scanner) -> None:
         self._errors = []
@@ -570,10 +962,19 @@ class Parser:
         self._scanner = scanner
         self._t = error
         self._typ_pointer = PointerType(address_space_id=0)
+        self._in_function = False
+        self._error_line = None
         self._unresolved_globals = {}
+        self._numbered_globals = []
         self._unresolved_refs = []
         self._value_map = {}
         self._value_array = []
+        self._named_types = {}
+        self._type_aliases = {}
+        self._undefined_types = {}
+        self._function_blocks = {}
+        self._pending_block_addresses = []
+        self._metadata_patches = []
 
     def begin(self) -> None:
         self._next()
@@ -586,7 +987,10 @@ class Parser:
         mislead.
         """
         if at_token:
-            message = f"line {self._scanner.token_line}: {message}"
+            line = self._error_line
+            if line is None:
+                line = self._scanner.token_line
+            message = f"line {line}: {message}"
         sys.stderr.write(f"{message}\n")
         self._errors.append(message)
 
@@ -692,17 +1096,22 @@ class Parser:
     def _maybe_parse_thread_local(self) -> ThreadLocalMode | None:
         if not self._maybe_eat(id_thread_local):
             return None
-        self._expect(lparen)
+        if self._maybe_eat(lparen) is None:
+            return ThreadLocalMode.GENERAL_DYNAMIC
         t = self._t
-        if t == id_localdynamic:
+        if t is id_localdynamic:
             tlm = ThreadLocalMode.LOCAL_DYNAMIC
-        elif t == id_initialexec:
+        elif t is id_initialexec:
             tlm = ThreadLocalMode.INITIAL_EXEC
-        elif t == id_localexec:
+        elif t is id_localexec:
             tlm = ThreadLocalMode.LOCAL_EXEC
         else:
             self._error(f"Expected localdynamic, initialexec or localexec, got '{t}'")
-            return None
+            if t is not rparen:
+                self._next()
+            self._maybe_eat(rparen)
+            return ThreadLocalMode.GENERAL_DYNAMIC
+        self._next()
         self._expect(rparen)
         return tlm
 
@@ -713,49 +1122,167 @@ class Parser:
             return UnnamedAddr.LOCAL
         return UnnamedAddr.NONE
 
-    def _parse_array_vector_type(self) -> Type:
-        self._eat(lbracket)
-
+    def _parse_unsigned(self, what: str) -> int | None:
         t = self._expect_cls(IntegerLiteral)
-        if not t:
+        if t is None:
+            return None
+        if t.value < 0:
+            self._error(f"{what} must not be negative")
+            return None
+        return cast(int, t.value)
+
+    def _maybe_parse_addrspace(self) -> int:
+        """`addrspace(N)`, or address space 0 if there is none."""
+        if self._maybe_eat(id_addrspace) is None:
+            return 0
+        self._expect(lparen)
+        address_space_id = self._parse_unsigned("Address space")
+        self._expect(rparen)
+        if address_space_id is None:
+            return 0
+        if address_space_id >= 1 << 24:
+            self._error("Address space must fit 24 bits")
+            return 0
+        return address_space_id
+
+    def _parse_array_vector_type(self, is_vector: bool) -> Type:
+        """After the `[` or `<`: `N x type` and the closing bracket."""
+        scalable = False
+        if is_vector and self._maybe_eat(id_vscale) is not None:
+            scalable = True
+            self._expect(id_x)
+
+        num_elements = self._parse_unsigned("Type dimension")
+        if num_elements is None:
             num_elements = 0
-        else:
-            num_elements = t.value
-            if num_elements < 0:
-                self._error("Type dimension must not be negative")
-            if num_elements.bit_count() > 64:
-                self._error("Type dimension must fit 64 bit")
+        elif num_elements.bit_length() > 64:
+            self._error("Type dimension must fit 64 bit")
 
         self._expect(id_x)
 
         element_type = self._parse_type()
 
-        self._expect(rbracket)
-        return ArrayType(element_type, num_elements)
+        if not is_vector:
+            self._expect(rbracket)
+            if not is_valid_element_type(element_type):
+                self._error("Invalid array element type")
+                return invalid_type
+            return ArrayType(element_type, num_elements)
+
+        self._expect(greater)
+        if num_elements == 0:
+            self._error("Zero element vector is illegal")
+        if not _is_valid_vector_element_type(element_type):
+            self._error("Invalid vector element type")
+            return invalid_type
+        return VectorType(element_type, num_elements, scalable)
+
+    def _parse_struct_body(self) -> list[Type]:
+        self._eat(lcurly)
+        element_types: list[Type] = []
+        if self._maybe_eat(rcurly) is not None:
+            return element_types
+        while True:
+            if self._error_on_eos():
+                break
+            element_type = self._parse_type()
+            if not is_valid_element_type(element_type):
+                self._error("Invalid element type for struct")
+            element_types.append(element_type)
+            if self._maybe_eat(rcurly) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+        return element_types
+
+    def _named_type(self, key: str | int) -> IdentifiedStructType:
+        """The struct type `%key`, created as a forward reference if it is
+        new."""
+        named_type = self._named_types.get(key)
+        if named_type is None:
+            named_type = IdentifiedStructType(key if isinstance(key, str) else None)
+            self._named_types[key] = named_type
+            self._undefined_types[key] = self._scanner.token_line
+            self._module.struct_types.append(named_type)
+        return named_type
+
+    def _parse_target_ext_type(self) -> Type:
+        """`target("name", types..., ints...)`"""
+        self._eat(id_target)
+        self._expect(lparen)
+        name_token = self._expect_cls(StringLiteral)
+        name = name_token.value.decode(errors="replace") if name_token else ""
+        type_parameters: list[Type] = []
+        int_parameters: list[int] = []
+        while self._maybe_eat(comma) is not None:
+            if self._error_on_eos():
+                break
+            if (integer := self._maybe_eat_cls(IntegerLiteral)) is not None:
+                int_parameters.append(integer.value)
+            elif int_parameters:
+                self._error("Expected integer, types come before the integers")
+                break
+            else:
+                type_parameters.append(self._parse_type())
+        self._expect(rparen)
+        return TargetExtType(name, type_parameters, int_parameters)
 
     def _parse_type(self) -> Type:
         t = self._t
         ir_type = BASIC_TYPES.get(t)
         if ir_type is not None:
             self._next()
+            if isinstance(ir_type, PointerType):
+                ir_type = PointerType(self._maybe_parse_addrspace())
         elif t.__class__ is INumber:
+            if not 1 <= t.value < 1 << 23:
+                self._error("Bitwidth for integer type out of range")
             ir_type = IntegerType(bits=t.value)
             self._next()
-        elif t == lbracket:
-            return self._parse_array_vector_type()
+        elif t.__class__ is BNumber:
+            if not 1 <= t.value < 1 << 23:
+                self._error("Bitwidth for byte type out of range")
+            ir_type = ByteType(bits=t.value)
+            self._next()
+        elif t is lbracket:
+            self._next()
+            ir_type = self._parse_array_vector_type(is_vector=False)
+        elif t is less:
+            self._next()
+            if self._t is lcurly:
+                ir_type = StructType(self._parse_struct_body(), packed=True)
+                self._expect(greater)
+            else:
+                ir_type = self._parse_array_vector_type(is_vector=True)
+        elif t is lcurly:
+            ir_type = StructType(self._parse_struct_body())
+        elif t.__class__ is ValueName or t.__class__ is ValueID:
+            ir_type = self._type_aliases.get(t.value)
+            if ir_type is None:
+                ir_type = self._named_type(t.value)
+            self._next()
+        elif t is id_target:
+            ir_type = self._parse_target_ext_type()
         else:
             self._error(f"Expected type, got '{t}'")
             return invalid_type
 
-        if self._t == lparen:
-            function_type, arguments = self._parse_formal_arguments(
-                return_type=ir_type, accept_names=False
-            )
-            assert not arguments
-            return function_type
-
-        # TODO type modifiers?
-        return ir_type
+        # Suffixes: a function type, or the pointer spellings of old IR.
+        while True:
+            t = self._t
+            if t is lparen:
+                ir_type, arguments = self._parse_formal_arguments(
+                    return_type=ir_type, accept_names=False
+                )
+                assert not arguments
+            elif t is star:
+                self._next()
+                ir_type = self._typ_pointer
+            elif t is id_addrspace and not isinstance(ir_type, PointerType):
+                ir_type = PointerType(self._maybe_parse_addrspace())
+                self._expect(star)
+            else:
+                return ir_type
 
     def _parse_symbol(self) -> str:
         t = self._expect_cls(Symbol)
@@ -909,20 +1436,47 @@ class Parser:
         value_type = self._parse_type()
         return self._parse_value(value_type)
 
-    def _lookup_global(self, name: str) -> GlobalValue:
-        global_ = self._module.symbols.get(name)
+    def _lookup_global(
+        self, key: str | int, pointer_type: Type | None = None
+    ) -> GlobalValue:
+        """The global `@key`, or a stand-in until its definition shows up."""
+        global_: GlobalValue | None
+        if isinstance(key, str):
+            global_ = self._module.symbols.get(key)
+        else:
+            numbered = self._numbered_globals
+            global_ = numbered[key] if key < len(numbered) else None
         if global_ is None:
             unresolved_globals = self._unresolved_globals
-            global_ = unresolved_globals.get(name)
+            global_ = unresolved_globals.get(key)
             if global_ is None:
-                global_ = UnresolvedGlobal(self._typ_pointer, name, Linkage.EXTERNAL)
-                unresolved_globals[name] = global_
+                if not isinstance(pointer_type, PointerType):
+                    pointer_type = self._typ_pointer
+                name = key if isinstance(key, str) else ""
+                unresolved = UnresolvedGlobal(pointer_type, name, Linkage.EXTERNAL)
+                unresolved_globals[key] = unresolved
+                return unresolved
+        return global_
+
+    def _parse_global_reference(self, expected_type: Type) -> GlobalValue:
+        t = self._t
+        assert t.__class__ is Symbol or t.__class__ is SymbolID
+        global_ = self._lookup_global(t.value, expected_type)
+        if not isinstance(expected_type, PointerType):
+            if expected_type is not invalid_type:
+                self._error("Global variable reference must have pointer type")
+        elif global_.type != expected_type:
+            self._error(f"'{t}' is not in the address space of the expected type")
+        self._next()
         return global_
 
     def _parse_value(self, value_type: Type) -> Value:
         value: Value | None
         t = self._t
         cls = t.__class__
+        if not self._in_function:
+            return self._parse_constant(value_type)
+
         if cls is ValueName:
             value_name = t.value
             self._next()
@@ -947,24 +1501,540 @@ class Parser:
                 self._unresolved_refs.append(value)
             return value
 
-        if cls is Symbol:
-            global_ = self._lookup_global(t.value)
+        return self._parse_constant(value_type)
+
+    def _parse_type_and_constant(self) -> Value:
+        constant_type = self._parse_type()
+        return self._parse_constant(constant_type)
+
+    def _parse_constant_list(self, closing: Token) -> list[Value]:
+        """`type value, ...` up to and including `closing`."""
+        elements: list[Value] = []
+        if self._maybe_eat(closing) is not None:
+            return elements
+        while True:
+            if self._error_on_eos():
+                break
+            elements.append(self._parse_type_and_constant())
+            if self._maybe_eat(closing) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+        return elements
+
+    def _check_constant_type(self, actual: Type, expected: Type) -> bool:
+        if actual == expected or invalid_type in (actual, expected):
+            return True
+        self._error("Constant expression type mismatch")
+        return False
+
+    def _parse_float_constant(self, expected_type: Type) -> Value:
+        t = self._t
+        self._next()
+        if not is_floating_point_type(expected_type):
+            if expected_type is not invalid_type:
+                self._error("Floating-point constant invalid for type")
+            return invalid_value
+
+        cls = t.__class__
+        if cls is FloatBitsLiteral:
+            prefix, bits, num_bits = t.value
+            required_type = FLOAT_BITS_PREFIX_TYPES.get(prefix, expected_type)
+            if required_type is not expected_type:
+                self._error(f"Floating-point constant '{t}' does not have this type")
+                return invalid_value
+            if num_bits != float_type_bits(expected_type):
+                self._error("Float hex literal has incorrect number of bits")
+                return invalid_value
+            return ConstantFP(type=expected_type, bits=bits)
+
+        fmt = FORMATS.get(expected_type)
+        if fmt is None:
+            assert expected_type is typ_ppc_fp128
+            if cls is not FloatLiteral:
+                self._error("Floating-point constant invalid for type")
+                return invalid_value
+            try:
+                bits = parse_double_double_literal(t.value)
+            except FloatLiteralError as e:
+                self._error(str(e).capitalize())
+                return invalid_value
+            return ConstantFP(type=expected_type, bits=bits)
+        if cls is HexDoubleLiteral:
+            # Every type up to double is spelled as the double of that value.
+            bits, exact = convert(t.value, DOUBLE, fmt)
+            if not exact or fmt.bits > DOUBLE.bits:
+                self._error("Floating-point constant invalid for type")
+                return invalid_value
+            return ConstantFP(type=expected_type, bits=bits)
+
+        assert cls is FloatLiteral
+        try:
+            bits = parse_float_literal(fmt, t.value)
+        except FloatLiteralError as e:
+            self._error(str(e).capitalize())
+            return invalid_value
+        return ConstantFP(type=expected_type, bits=bits)
+
+    def _parse_zero_initializer(self, expected_type: Type) -> Value:
+        self._eat(id_zeroinitializer)
+        if isinstance(expected_type, IntegerType):
+            return ConstantInt(type=expected_type, value=0)
+        if isinstance(expected_type, ByteType):
+            return ConstantByte(type=expected_type, value=0)
+        if isinstance(expected_type, PointerType):
+            return ConstantPointerNull(type=expected_type)
+        if is_floating_point_type(expected_type):
+            return ConstantFP(type=expected_type, bits=0)
+        if isinstance(expected_type, TargetExtType):
+            return ConstantTargetNone(type=expected_type)
+        if isinstance(expected_type, (ArrayType, VectorType, StructType)):
+            if not is_first_class_type(expected_type):
+                self._error("Invalid type for null constant")
+            return ConstantAggregateZero(type=expected_type)
+        if expected_type is not invalid_type:
+            self._error("Invalid type for null constant")
+        return invalid_value
+
+    def _parse_struct_constant(self, expected_type: Type, packed: bool) -> Value:
+        elements = self._parse_constant_list(rcurly)
+        if packed:
+            self._expect(greater)
+        if not isinstance(expected_type, StructType):
+            if expected_type is not invalid_type:
+                self._error("Constant expression type mismatch")
+            return invalid_value
+        if expected_type.packed != packed:
+            self._error("Packed'ness of initializer and type don't match")
+        element_types = expected_type.element_types
+        if len(elements) != len(element_types):
+            self._error("Initializer with struct type has wrong # elements")
+            return invalid_value
+        for index, (element, element_type) in enumerate(
+            zip(elements, element_types, strict=True)
+        ):
+            if element.type != element_type and element.type is not invalid_type:
+                self._error(f"Element {index} of struct initializer doesn't match")
+        return ConstantStruct(expected_type, elements)
+
+    def _parse_sequence_constant(self, expected_type: Type, is_vector: bool) -> Value:
+        """After the `[` or `<`: the elements of an array or vector."""
+        elements = self._parse_constant_list(greater if is_vector else rbracket)
+        kind = "Vector" if is_vector else "Array"
+        if not elements:
+            if is_vector:
+                self._error("Constant vector must not be empty")
+                return invalid_value
+            if not isinstance(expected_type, ArrayType) or expected_type.num_elements:
+                self._error("Invalid empty array initializer")
+                return invalid_value
+            return ConstantArray(expected_type, ())
+
+        element_type = elements[0].type
+        for index, element in enumerate(elements):
+            if element.type != element_type and element.type is not invalid_type:
+                self._error(f"{kind} element #{index} differs in type from the first")
+        if element_type is invalid_type:
+            return invalid_value
+        actual_type: Type
+        if is_vector:
+            if not _is_valid_vector_element_type(element_type):
+                self._error(
+                    "Vector elements must have integer, pointer or floating point type"
+                )
+                return invalid_value
+            actual_type = VectorType(element_type, len(elements))
+        else:
+            actual_type = ArrayType(element_type, len(elements))
+        if not self._check_constant_type(actual_type, expected_type):
+            return invalid_value
+        if is_vector:
+            return ConstantVector(expected_type, elements)
+        return ConstantArray(expected_type, elements)
+
+    def _parse_string_constant(self, expected_type: Type) -> Value:
+        self._eat(id_c)
+        string = self._expect_cls(StringLiteral)
+        if string is None:
+            return invalid_value
+        data = string.value
+        if not (
+            isinstance(expected_type, ArrayType)
+            and expected_type.element_type in (IntegerType(8), ByteType(8))
+            and expected_type.num_elements == len(data)
+        ):
+            if expected_type is not invalid_type:
+                self._error("Constant expression type mismatch")
+            return invalid_value
+        return ConstantDataArray(expected_type, data)
+
+    def _parse_splat_constant(self, expected_type: Type) -> Value:
+        self._eat(id_splat)
+        self._expect(lparen)
+        element = self._parse_type_and_constant()
+        self._expect(rparen)
+        if not isinstance(expected_type, VectorType):
+            if expected_type is not invalid_type:
+                self._error("Vector constant must have vector type")
+            return invalid_value
+        if not self._check_constant_type(element.type, expected_type.element_type):
+            return invalid_value
+        if expected_type.scalable:
+            return ConstantSplat(expected_type, operands=[element])
+        return ConstantVector(expected_type, [element] * expected_type.num_elements)
+
+    def _parse_cast_constant(
+        self, opcode: ConstantExprOpcode, expected_type: Type
+    ) -> Value:
+        self._next()
+        self._expect(lparen)
+        source = self._parse_type_and_constant()
+        self._expect(id_to)
+        dest_type = self._parse_type()
+        self._expect(rparen)
+        if invalid_type in (source.type, dest_type):
+            return invalid_value
+        if not _is_valid_cast(opcode, source.type, dest_type):
+            self._error(f"Invalid {opcode.value} between these types")
+            return invalid_value
+        if not self._check_constant_type(dest_type, expected_type):
+            return invalid_value
+        return ConstantExpr(dest_type, operands=[source], opcode=opcode)
+
+    def _parse_binary_constant(
+        self, opcode: ConstantExprOpcode, expected_type: Type
+    ) -> Value:
+        self._next()
+        nuw = nsw = False
+        if opcode is not ConstantExprOpcode.XOR:
+            while True:
+                if self._maybe_eat(id_nuw) is not None:
+                    nuw = True
+                elif self._maybe_eat(id_nsw) is not None:
+                    nsw = True
+                else:
+                    break
+        self._expect(lparen)
+        lhs = self._parse_type_and_constant()
+        self._expect(comma)
+        rhs = self._parse_type_and_constant()
+        self._expect(rparen)
+        if invalid_type in (lhs.type, rhs.type):
+            return invalid_value
+        if lhs.type != rhs.type:
+            self._error("Operands of constexpr must have same type")
+            return invalid_value
+        if not isinstance(_scalar_type(lhs.type), IntegerType):
+            self._error("Constexpr requires integer or integer vector operands")
+            return invalid_value
+        if not self._check_constant_type(lhs.type, expected_type):
+            return invalid_value
+        return ConstantExpr(
+            lhs.type, operands=[lhs, rhs], opcode=opcode, nuw=nuw, nsw=nsw
+        )
+
+    def _parse_getelementptr_constant(self, expected_type: Type) -> Value:
+        self._eat(id_getelementptr)
+        inbounds = nusw = nuw = False
+        while True:
+            if self._maybe_eat(id_inbounds) is not None:
+                inbounds = True
+            elif self._maybe_eat(id_nusw) is not None:
+                nusw = True
+            elif self._maybe_eat(id_nuw) is not None:
+                nuw = True
+            else:
+                break
+        in_range: tuple[int, int] | None = None
+        if self._maybe_eat(id_inrange) is not None:
+            self._expect(lparen)
+            start = self._expect_cls(IntegerLiteral)
+            self._expect(comma)
+            end = self._expect_cls(IntegerLiteral)
+            self._expect(rparen)
+            if start is not None and end is not None:
+                if start.value >= end.value:
+                    self._error("Expected end to be larger than start")
+                in_range = (start.value, end.value)
+
+        self._expect(lparen)
+        source_element_type = self._parse_type()
+        self._expect(comma)
+        operands = self._parse_constant_list(rparen)
+        if not operands or invalid_type in (operand.type for operand in operands):
+            if not operands:
+                self._error("Expected base pointer of getelementptr")
+            return invalid_value
+        if source_element_type is invalid_type:
+            return invalid_value
+
+        base, *indices = operands
+        if not isinstance(_scalar_type(base.type), PointerType):
+            self._error("Base of getelementptr must be a pointer")
+            return invalid_value
+        result_type = base.type
+        for index in indices:
+            if not isinstance(_scalar_type(index.type), IntegerType):
+                self._error("Getelementptr index must be an integer")
+                return invalid_value
+            if isinstance(index.type, VectorType) and not isinstance(
+                result_type, VectorType
+            ):
+                result_type = VectorType(
+                    base.type, index.type.num_elements, index.type.scalable
+                )
+        if not is_sized_type(source_element_type):
+            self._error("Base element of getelementptr must be sized")
+            return invalid_value
+        if not _are_valid_gep_indices(source_element_type, indices):
+            self._error("Invalid getelementptr indices")
+            return invalid_value
+        if not self._check_constant_type(result_type, expected_type):
+            return invalid_value
+        return GetElementPtrConstantExpr(
+            result_type,
+            operands=operands,
+            opcode=ConstantExprOpcode.GETELEMENTPTR,
+            nuw=nuw,
+            source_element_type=source_element_type,
+            inbounds=inbounds,
+            nusw=nusw,
+            in_range=in_range,
+        )
+
+    def _parse_vector_op_constant(
+        self, opcode: ConstantExprOpcode, expected_type: Type
+    ) -> Value:
+        self._next()
+        self._expect(lparen)
+        operands = self._parse_constant_list(rparen)
+        if invalid_type in (operand.type for operand in operands):
+            return invalid_value
+        result_type = _vector_op_result_type(opcode, operands)
+        if result_type is None:
+            self._error(f"Invalid {opcode.value} operands")
+            return invalid_value
+        if not self._check_constant_type(result_type, expected_type):
+            return invalid_value
+        return ConstantExpr(result_type, operands=operands, opcode=opcode)
+
+    def _parse_block_address(self, expected_type: Type) -> Value:
+        """`blockaddress(@function, %block)`"""
+        self._eat(id_blockaddress)
+        line = self._scanner.token_line
+        self._expect(lparen)
+        t = self._t
+        if t.__class__ is not Symbol and t.__class__ is not SymbolID:
+            self._error("Expected function name in blockaddress")
+            return invalid_value
+        function_key = t.value
+        function = self._lookup_global(function_key)
+        self._next()
+        self._expect(comma)
+        label = self._t
+        if label.__class__ is not ValueName and label.__class__ is not ValueID:
+            self._error("Expected basic block name in blockaddress")
+            return invalid_value
+        self._next()
+        self._expect(rparen)
+
+        if isinstance(expected_type, PointerType):
+            result_type: Type = expected_type
+        else:
+            if expected_type is not invalid_type:
+                self._error("Constant expression type mismatch")
+            result_type = self._typ_pointer
+        placeholder = UnresolvedValueReference(type=typ_label, name_or_id=label.value)
+        block_address = BlockAddress(result_type, (function, placeholder))
+        pending = PendingBlockAddress(block_address, placeholder, function_key, line)
+        if function_key in self._function_blocks:
+            self._resolve_block_address(pending)
+        else:
+            # Its own function included: that one is only complete at its end.
+            self._pending_block_addresses.append(pending)
+        return block_address
+
+    def _resolve_block_address(self, pending: PendingBlockAddress) -> None:
+        label = pending.placeholder.name_or_id
+        block = self._function_blocks[pending.function].get(label)
+        if block is None:
+            self._error(
+                f"line {pending.line}: Referenced value %{label} is not a basic block",
+                at_token=False,
+            )
+            return
+        replace_all_uses_with(pending.placeholder, block)
+
+    def _parse_global_wrapper(
+        self, cls: type[DSOLocalEquivalent | NoCFIValue], expected_type: Type
+    ) -> Value:
+        """`dso_local_equivalent @function`, `no_cfi @function`"""
+        keyword = self._t
+        self._next()
+        t = self._t
+        if t.__class__ is not Symbol and t.__class__ is not SymbolID:
+            self._error(f"Expected global value name in {keyword}")
+            return invalid_value
+        global_ = self._parse_global_reference(expected_type)
+        if cls is DSOLocalEquivalent and isinstance(global_, GlobalVariable):
+            self._error(
+                "Expected a function, alias to function, or ifunc in "
+                "dso_local_equivalent"
+            )
+        return cls(global_.type, (global_,))
+
+    def _parse_ptrauth(self, expected_type: Type) -> Value:
+        """`ptrauth (ptr, i32 key[, i64 disc[, ptr addrdisc[, ptr deactivation]]])`"""
+        self._eat(id_ptrauth)
+        self._expect(lparen)
+        operands = self._parse_constant_list(rparen)
+        if invalid_type in (operand.type for operand in operands):
+            return invalid_value
+        if not 2 <= len(operands) <= 5:
+            self._error("Expected two to five operands to ptrauth")
+            return invalid_value
+        pointer_type = operands[0].type
+        if not isinstance(pointer_type, PointerType):
+            self._error("Constant ptrauth base pointer must be a pointer")
+            return invalid_value
+        defaults: list[Value] = [
+            ConstantInt(type=IntegerType(64), value=0),
+            ConstantPointerNull(type=self._typ_pointer),
+            ConstantPointerNull(type=self._typ_pointer),
+        ]
+        operands.extend(defaults[len(operands) - 2 :])
+        expected_operand_types = (
+            ("key", IntegerType(32), "i32"),
+            ("integer discriminator", IntegerType(64), "i64"),
+        )
+        for index, (what, operand_type, spelling) in enumerate(
+            expected_operand_types, start=1
+        ):
+            operand = operands[index]
+            if not isinstance(operand, ConstantInt) or operand.type != operand_type:
+                self._error(f"Constant ptrauth {what} must be {spelling} constant")
+                return invalid_value
+        for what, operand in (
+            ("address discriminator", operands[3]),
+            ("deactivation symbol", operands[4]),
+        ):
+            if not isinstance(operand.type, PointerType):
+                self._error(f"Constant ptrauth {what} must be a pointer")
+                return invalid_value
+        if not self._check_constant_type(pointer_type, expected_type):
+            return invalid_value
+        return ConstantPtrAuth(pointer_type, operands=operands)
+
+    def _parse_constant(self, expected_type: Type) -> Value:
+        """A constant of `expected_type`: what initializes a global, and any
+        operand that is not a `%value`."""
+        outer_error_line = self._error_line
+        self._error_line = self._scanner.token_line
+        try:
+            return self._parse_constant_here(expected_type)
+        finally:
+            self._error_line = outer_error_line
+
+    def _parse_constant_here(self, expected_type: Type) -> Value:
+        t = self._t
+        cls = t.__class__
+        if cls is ValueName or cls is ValueID:
+            self._error(f"Invalid use of function-local name '{t}'")
             self._next()
-            return global_
+            return invalid_value
+        if cls is Symbol or cls is SymbolID:
+            return self._parse_global_reference(expected_type)
 
         if cls is IntegerLiteral:
             self._next()
-            return ConstantInt(type=value_type, value=t.value)
+            if isinstance(expected_type, IntegerType):
+                value = _wrap_integer(t.value, expected_type.bits)
+                return ConstantInt(type=expected_type, value=value)
+            if isinstance(expected_type, ByteType):
+                value = _wrap_integer(t.value, expected_type.bits)
+                return ConstantByte(type=expected_type, value=value)
+            if expected_type is not invalid_type:
+                self._error("Integer constant must have integer type")
+            return invalid_value
 
-        if t is id_true:
+        if cls is FloatLiteral or cls is HexDoubleLiteral or cls is FloatBitsLiteral:
+            return self._parse_float_constant(expected_type)
+
+        if t is id_true or t is id_false:
             self._next()
-            return ConstantInt(type=value_type, value=1)
-        if t is id_false:
-            self._next()
-            return ConstantInt(type=value_type, value=0)
+            if expected_type != IntegerType(1):
+                if expected_type is not invalid_type:
+                    self._error("Constant expression type mismatch")
+                return invalid_value
+            return ConstantInt(type=expected_type, value=int(t is id_true))
         if t is id_null:
             self._next()
-            return ConstantPointerNull(type=value_type)
+            if not isinstance(expected_type, PointerType):
+                if expected_type is not invalid_type:
+                    self._error("Null must be a pointer type")
+                return invalid_value
+            return ConstantPointerNull(type=expected_type)
+        if t is id_none:
+            self._next()
+            if expected_type is not typ_token:
+                if expected_type is not invalid_type:
+                    self._error("Invalid type for none constant")
+                return invalid_value
+            return ConstantTokenNone(type=expected_type)
+        if t is id_undef or t is id_poison:
+            self._next()
+            if not is_first_class_type(expected_type) or expected_type in (
+                typ_label,
+                typ_metadata,
+                invalid_type,
+            ):
+                if expected_type is not invalid_type:
+                    self._error(f"Invalid type for {t} constant")
+                return invalid_value
+            if t is id_poison:
+                return PoisonValue(type=expected_type)
+            return UndefValue(type=expected_type)
+        if t is id_zeroinitializer:
+            return self._parse_zero_initializer(expected_type)
+
+        if t is lcurly:
+            self._next()
+            return self._parse_struct_constant(expected_type, packed=False)
+        if t is less:
+            self._next()
+            if self._maybe_eat(lcurly) is not None:
+                return self._parse_struct_constant(expected_type, packed=True)
+            return self._parse_sequence_constant(expected_type, is_vector=True)
+        if t is lbracket:
+            self._next()
+            return self._parse_sequence_constant(expected_type, is_vector=False)
+        if t is id_c:
+            return self._parse_string_constant(expected_type)
+        if t is id_splat:
+            return self._parse_splat_constant(expected_type)
+
+        if (opcode := CONSTANT_EXPR_CASTS.get(t)) is not None:
+            return self._parse_cast_constant(opcode, expected_type)
+        if (opcode := CONSTANT_EXPR_BINOPS.get(t)) is not None:
+            return self._parse_binary_constant(opcode, expected_type)
+        if (opcode := CONSTANT_EXPR_VECTOR_OPS.get(t)) is not None:
+            return self._parse_vector_op_constant(opcode, expected_type)
+        if t is id_getelementptr:
+            return self._parse_getelementptr_constant(expected_type)
+        if t is id_blockaddress:
+            return self._parse_block_address(expected_type)
+        if t is id_dso_local_equivalent:
+            return self._parse_global_wrapper(DSOLocalEquivalent, expected_type)
+        if t is id_no_cfi:
+            return self._parse_global_wrapper(NoCFIValue, expected_type)
+        if t is id_ptrauth:
+            return self._parse_ptrauth(expected_type)
+        if t in BINOPS or t in CASTS or t in (id_icmp, id_fcmp, id_select):
+            self._error(f"{t} constexprs are no longer supported")
+            self._next()
+            if self._t is lparen:
+                self._capture_parenthesized()
+            return invalid_value
 
         self._error(f"Expected value, got '{t}'")
         self._next()
@@ -1336,16 +2406,59 @@ class Parser:
 
         return basic_blocks
 
-    def _register_global(self, global_: GlobalValue) -> None:
+    def _register_global(self, global_: GlobalValue, number: int | None = None) -> None:
+        """Add `global_` to the module. An unnamed one has no name and takes
+        `number`, or the next free number if that is None."""
         name = global_.name
         module = self._module
-        if name in module.globals:
-            self._error(f"Multiple definitions for global @{name}")
-            return
-        unresolved = self._unresolved_globals.pop(name, None)
+        key: str | int
+        if name:
+            if name in module.symbols:
+                self._error(f"Redefinition of global '@{name}'")
+                return
+            key = name
+        else:
+            numbered_globals = self._numbered_globals
+            next_number = len(numbered_globals)
+            if number is None:
+                number = next_number
+            elif number < next_number:
+                self._error(
+                    f"Variable expected to be numbered '@{next_number}' or greater"
+                )
+                return
+            numbered_globals.extend([None] * (number - next_number))
+            numbered_globals.append(global_)
+            key = number
+
+        unresolved = self._unresolved_globals.pop(key, None)
         if unresolved is not None:
+            if unresolved.type != global_.type:
+                self._error(
+                    "Forward reference and definition of global have different types"
+                )
             replace_all_uses_with(unresolved, global_)
         module.add_global(global_)
+
+    def _record_function_blocks(self, function: str | int) -> None:
+        """Remember the labels of the function body just read, and resolve
+        every `blockaddress` that was waiting for them."""
+        blocks: dict[str | int, BasicBlock] = {}
+        for name, value in self._value_map.items():
+            if isinstance(value, BasicBlock):
+                blocks[name] = value
+        for number, numbered_value in enumerate(self._value_array):
+            if isinstance(numbered_value, BasicBlock) and numbered_value.name is None:
+                blocks[number] = numbered_value
+        self._function_blocks[function] = blocks
+
+        still_pending = []
+        for pending in self._pending_block_addresses:
+            if pending.function == function:
+                self._resolve_block_address(pending)
+            else:
+                still_pending.append(pending)
+        self._pending_block_addresses = still_pending
 
     def _parse_define(self) -> None:
         self._eat(id_define)
@@ -1356,8 +2469,11 @@ class Parser:
 
         function = self._parse_function_header(define=True)
         self._register_global(function)
+        self._in_function = True
         basic_blocks = self._parse_function_body(function.arguments)
+        self._in_function = False
         function.basic_blocks = basic_blocks
+        self._record_function_blocks(function.name)
 
         self._value_map.clear()
         self._value_array.clear()
@@ -1377,32 +2493,211 @@ class Parser:
         self._value_array.clear()
         self._unresolved_refs.clear()
 
-    def _parse_global_value(self, expected_type: Type) -> Value:
-        # TODO: very incomplete and misses the ValID + convert step.
-        t = self._t
-        if (symbol := self._maybe_eat_cls(Symbol)) is not None:
-            name = symbol.value
-            return self._lookup_global(name)
-        if (literal := self._maybe_eat_cls(IntegerLiteral)) is not None:
-            integer_value = literal.value
-            return ConstantInt(expected_type, integer_value)
-        if self._maybe_eat(id_c):
-            mt = self._expect_cls(StringLiteral)
-            if mt is None:
-                self._error(f"Expected string literal, got '{t}'")
-                return invalid_value
-            data = mt.value
-            return ConstantDataArray(expected_type, data)
-        if self._maybe_eat(id_zeroinitializer):
-            # TODO
-            return ConstantDataArray(expected_type, b"")
+    def _capture_parenthesized(self) -> str:
+        """The text between the `(` under the cursor and its `)`."""
+        self._eat(lparen)
+        parts: list[str] = []
+        depth = 1
+        while True:
+            t = self._t
+            if t is eos:
+                self._error("Unexpected end of stream")
+                break
+            if t is lparen:
+                depth += 1
+            elif t is rparen:
+                depth -= 1
+                if depth == 0:
+                    self._next()
+                    break
+            text = str(t)
+            if parts and t is not comma and t is not rparen and parts[-1] != "(":
+                parts.append(" ")
+            parts.append(text)
+            self._next()
+        return "".join(parts)
 
-        self._error(f"Expected constant value, got '{t}'")
-        return invalid_value
+    def _attribute_group(self, number: int) -> AttributeGroup:
+        groups = self._module.attribute_groups
+        group = groups.get(number)
+        if group is None:
+            group = AttributeGroup(number)
+            groups[number] = group
+        return group
+
+    def _parse_attributes(
+        self, group_references: list[AttributeGroup] | None
+    ) -> tuple[Attribute, ...]:
+        """The attributes of a global or of an attribute group. `#N` is only
+        accepted if there is a list to collect them."""
+        attributes: list[Attribute] = []
+        while True:
+            t = self._t
+            if (group_id := self._maybe_eat_cls(AttrGroupID)) is not None:
+                if group_references is None:
+                    self._error("Cannot have an attribute group reference here")
+                else:
+                    group_references.append(self._attribute_group(group_id.value))
+                continue
+            if (string := self._maybe_eat_cls(StringLiteral)) is not None:
+                name = string.value.decode("utf-8", errors="surrogateescape")
+                argument: Type | int | str | None = None
+                if self._maybe_eat(equal) is not None:
+                    value = self._expect_cls(StringLiteral)
+                    if value is not None:
+                        argument = value.value.decode("utf-8", errors="surrogateescape")
+                attributes.append(Attribute(name, argument, is_string=True))
+                continue
+            if t not in ATTRIBUTES and t.__class__ is not Identifier:
+                break
+            self._next()
+            name = cast(str, t.value)
+            if self._maybe_eat(equal) is not None:
+                # `align=8`: how the keyword attributes with a value read in an
+                # attribute group.
+                integer = self._expect_cls(IntegerLiteral)
+                attributes.append(Attribute(name, integer.value if integer else None))
+            elif self._t is not lparen:
+                attributes.append(Attribute(name))
+            elif t in PARAMETER_ATTRS_WITH_TYPE:
+                self._next()
+                attributes.append(Attribute(name, self._parse_type()))
+                self._expect(rparen)
+            else:
+                attributes.append(Attribute(name, self._capture_parenthesized()))
+        return tuple(attributes)
+
+    def _parse_attribute_group(self) -> None:
+        """`attributes #N = { ... }`"""
+        self._eat(id_attributes)
+        group_id = self._expect_cls(AttrGroupID)
+        self._expect(equal)
+        self._expect(lcurly)
+        attributes = self._parse_attributes(group_references=None)
+        self._expect(rcurly)
+        if group_id is None:
+            return
+        group = self._attribute_group(group_id.value)
+        if group.defined:
+            self._error(f"Redefinition of attribute group #{group.number}")
+            return
+        if not attributes:
+            self._error("Attribute group has no attributes")
+        group.attributes = attributes
+        group.defined = True
+
+    def _parse_comdat_definition(self) -> None:
+        """`$name = comdat any`"""
+        name = cast(str, self._t.value)
+        self._eat_cls(ComdatName)
+        self._expect(equal)
+        self._expect(id_comdat)
+        selection_kind = COMDAT_SELECTION_KINDS.get(self._t)
+        if selection_kind is None:
+            self._error(f"Expected comdat selection kind, got '{self._t}'")
+            self._next()
+            return
+        self._next()
+        comdat = self._comdat(name)
+        if comdat.selection_kind is not None:
+            self._error(f"Redefinition of comdat '${name}'")
+            return
+        comdat.selection_kind = selection_kind
+
+    def _comdat(self, name: str) -> Comdat:
+        comdats = self._module.comdats
+        comdat = comdats.get(name)
+        if comdat is None:
+            comdat = Comdat(name)
+            comdats[name] = comdat
+        return comdat
+
+    def _parse_comdat_reference(self, global_name: str) -> Comdat | None:
+        """`comdat` or `comdat($name)`; without a name it is the global's."""
+        self._eat(id_comdat)
+        if self._maybe_eat(lparen) is not None:
+            name_token = self._expect_cls(ComdatName)
+            self._expect(rparen)
+            if name_token is None:
+                return None
+            return self._comdat(name_token.value)
+        if not global_name:
+            self._error("Comdat cannot be unnamed")
+            return None
+        return self._comdat(global_name)
+
+    def _parse_type_definition(self) -> None:
+        """`%name = type { ... }`, `%name = type opaque`, and for old IR
+        `%name = type <any type>`, which merely names that type."""
+        key = cast("str | int", self._t.value)
+        self._next()
+        self._expect(equal)
+        self._expect(id_type)
+
+        is_forward_reference = key in self._undefined_types
+        defined = key in self._named_types or key in self._type_aliases
+        if defined and not is_forward_reference:
+            self._error(f"Redefinition of type '%{key}'")
+            self._parse_type()
+            return
+
+        t = self._t
+        is_struct = t is id_opaque or t is lcurly
+        if t is less:
+            # Either a packed struct or a vector: both start the same way.
+            struct_types = self._module.struct_types
+            position = len(struct_types)
+            packed_struct = self._parse_type()
+            if not isinstance(packed_struct, StructType):
+                self._define_type_alias(key, packed_struct, is_forward_reference)
+                return
+            named_type = self._named_type(key)
+            if not is_forward_reference:
+                # Ahead of the types its body mentioned for the first time.
+                struct_types.remove(named_type)
+                struct_types.insert(position, named_type)
+            self._undefined_types.pop(key, None)
+            named_type.set_body(packed_struct.element_types, packed=True)
+            return
+        if not is_struct:
+            self._define_type_alias(key, self._parse_type(), is_forward_reference)
+            return
+
+        named_type = self._named_type(key)
+        self._undefined_types.pop(key, None)
+        if self._maybe_eat(id_opaque) is None:
+            named_type.set_body(self._parse_struct_body())
+
+    def _define_type_alias(
+        self, key: str | int, aliased: Type, is_forward_reference: bool
+    ) -> None:
+        if is_forward_reference:
+            # Every mention so far became a struct, which this is not.
+            self._error(f"Forward references to non-struct type '%{key}'")
+            self._undefined_types.pop(key, None)
+            return
+        self._type_aliases[key] = aliased
+
+    def _parse_global_object_metadata(self, global_object: GlobalObject) -> None:
+        """`!kind !N`"""
+        kind = cast(str, self._t.value)
+        self._eat_cls(MetadataName)
+        attachments = global_object.metadata
+        index = len(attachments)
+
+        def patch(node: MDNode) -> None:
+            attachments[index] = (kind, node)
+
+        metadata = self._parse_metadata(patch)
+        if not isinstance(metadata, MDNode):
+            self._error("Expected metadata node for attachment")
+            return
+        attachments.append((kind, metadata))
 
     def _parse_global(
         self,
         name: str,
+        number: int | None,
         explicit_linkage: bool,
         linkage: Linkage,
         visibility: Visibility,
@@ -1411,7 +2706,8 @@ class Parser:
         thread_local_mode: ThreadLocalMode | None,
         unnamed_addr: UnnamedAddr,
     ) -> None:
-        # addr_space = self._maybe_parse_addr_space()
+        address_space_id = self._maybe_parse_addrspace()
+        externally_initialized = self._maybe_eat(id_externally_initialized) is not None
 
         if self._maybe_eat(id_constant):
             constant = True
@@ -1424,7 +2720,13 @@ class Parser:
         initializer: Value | None = None
         # A spelled out declaration linkage says there is no initializer.
         if not explicit_linkage or not is_valid_declaration_linkage(linkage):
-            initializer = self._parse_global_value(global_type)
+            initializer = self._parse_constant(global_type)
+
+        if global_type is not invalid_type:
+            if not is_valid_element_type(global_type):
+                self._error("Invalid type for global variable")
+            elif initializer is not None and not is_sized_type(global_type):
+                self._error("Global variable definition must have a sized type")
 
         global_var = GlobalVariable(
             type=global_type,
@@ -1437,22 +2739,138 @@ class Parser:
             thread_local_mode=thread_local_mode,
             constant=constant,
             initializer=initializer,
+            address_space_id=address_space_id,
+            externally_initialized=externally_initialized,
         )
 
         while self._maybe_eat(comma) is not None:
-            if self._maybe_eat(id_align) is not None:
-                if (at := self._expect_cls(IntegerLiteral)) is not None:
-                    alignment = at.value
+            t = self._t
+            if self._maybe_eat(id_section) is not None:
+                if (string := self._expect_cls(StringLiteral)) is not None:
+                    global_var.section = string.value
+            elif self._maybe_eat(id_partition) is not None:
+                if (string := self._expect_cls(StringLiteral)) is not None:
+                    global_var.partition = string.value
+            elif self._maybe_eat(id_align) is not None:
+                alignment = self._parse_unsigned("Alignment")
+                if alignment is None:
+                    pass
+                elif alignment.bit_count() != 1:
+                    self._error("Alignment is not a power of two")
+                elif alignment > MAX_ALIGNMENT:
+                    self._error("Huge alignments are not supported yet")
+                else:
                     global_var.alignment = alignment
+            elif self._maybe_eat(id_code_model) is not None:
+                if (string := self._expect_cls(StringLiteral)) is not None:
+                    if string.value not in CODE_MODELS:
+                        self._error(f"Invalid code model {string}")
+                    else:
+                        global_var.code_model = string.value.decode()
+            elif t is id_comdat:
+                global_var.comdat = self._parse_comdat_reference(name)
+            elif (sanitizer_flag := SANITIZER_FLAGS.get(t)) is not None:
+                self._next()
+                if sanitizer_flag not in global_var.sanitizer_flags:
+                    global_var.sanitizer_flags.append(sanitizer_flag)
+            elif t.__class__ is MetadataName:
+                self._parse_global_object_metadata(global_var)
             else:
-                self._error(f"Unsupported attribute '{self._t}'")
+                self._error(f"Unknown global variable property '{t}'")
+                break
 
-        self._register_global(global_var)
+        global_var.attributes = self._parse_attributes(global_var.attribute_groups)
+        self._register_global(global_var, number)
 
-    def _parse_named_global(self) -> None:
-        name = self._t.value
+    def _parse_alias_or_ifunc(
+        self,
+        name: str,
+        number: int | None,
+        linkage: Linkage,
+        visibility: Visibility,
+        dll_storage_class: DLLStorageClass,
+        dso_local: bool,
+        thread_local_mode: ThreadLocalMode | None,
+        unnamed_addr: UnnamedAddr,
+    ) -> None:
+        """`alias <type>, <aliasee>` or `ifunc <type>, <resolver>`"""
+        is_alias = self._t is id_alias
+        kind = "alias" if is_alias else "ifunc"
         self._next()
-        self._expect(equal)
+        if linkage not in ALIAS_LINKAGES:
+            self._error(f"Invalid linkage type for {kind}")
+            linkage = Linkage.EXTERNAL
+
+        value_type = self._parse_type()
+        self._expect(comma)
+        if self._t in UNTYPED_ALIASEE_STARTS:
+            # The type of these follows from the expression alone.
+            target = self._parse_constant(invalid_type)
+        else:
+            target = self._parse_type_and_constant()
+        if target.type is not invalid_type and not isinstance(target.type, PointerType):
+            self._error(f"An {kind} or ifunc must have pointer type")
+
+        global_type = (
+            target.type if isinstance(target.type, PointerType) else self._typ_pointer
+        )
+        global_value: GlobalAlias | GlobalIFunc
+        if is_alias:
+            global_value = GlobalAlias(
+                type=global_type,
+                operands=[target],
+                name=name,
+                linkage=linkage,
+                visibility=visibility,
+                dll_storage_class=dll_storage_class,
+                dso_local=dso_local,
+                unnamed_addr=unnamed_addr,
+                value_type=value_type,
+                thread_local_mode=thread_local_mode,
+            )
+        else:
+            if thread_local_mode is not None:
+                self._error("An ifunc cannot be thread_local")
+            global_value = GlobalIFunc(
+                type=global_type,
+                operands=[target],
+                name=name,
+                linkage=linkage,
+                visibility=visibility,
+                dll_storage_class=dll_storage_class,
+                dso_local=dso_local,
+                unnamed_addr=unnamed_addr,
+                value_type=value_type,
+            )
+
+        while self._maybe_eat(comma) is not None:
+            if self._maybe_eat(id_partition) is not None:
+                if (string := self._expect_cls(StringLiteral)) is not None:
+                    global_value.partition = string.value
+            elif self._t.__class__ is MetadataName and isinstance(
+                global_value, GlobalIFunc
+            ):
+                self._parse_global_object_metadata(global_value)
+            else:
+                self._error(f"Unknown {kind} property '{self._t}'")
+                break
+        self._register_global(global_value, number)
+
+    def _parse_global_definition(self) -> None:
+        """A global variable, alias or ifunc: `@name = ...`, `@N = ...`, or
+        unnamed with nothing in front at all."""
+        t = self._t
+        name = ""
+        number: int | None = None
+        if t.__class__ is Symbol:
+            name = t.value
+            self._next()
+            self._expect(equal)
+        elif t.__class__ is SymbolID:
+            number = t.value
+            self._next()
+            self._expect(equal)
+
         linkage = self._maybe_parse_linkage()
         if linkage is None:
             explicit_linkage = False
@@ -1465,12 +2883,21 @@ class Parser:
         thread_local_mode = self._maybe_parse_thread_local()
         unnamed_addr = self._maybe_parse_unnamed_addr()
 
-        if self._maybe_eat(id_alias) or self._maybe_eat(id_ifunc):
-            self._next()
-            self._error("TODO: alias/ifunc")
+        if self._t is id_alias or self._t is id_ifunc:
+            self._parse_alias_or_ifunc(
+                name,
+                number,
+                linkage,
+                visibility,
+                dll_storage_class,
+                dso_local,
+                thread_local_mode,
+                unnamed_addr,
+            )
             return
         self._parse_global(
             name,
+            number,
             explicit_linkage,
             linkage,
             visibility,
@@ -1480,30 +2907,266 @@ class Parser:
             unnamed_addr,
         )
 
+    def _parse_metadata_node_reference(self, patch: Callable[[MDNode], None]) -> MDNode:
+        """The number after a `!`. `patch` stores the node wherever this
+        reference is kept, should it only be defined later."""
+        number_token = self._expect_cls(IntegerLiteral)
+        number = number_token.value if number_token is not None else -1
+        node = self._module.metadata_nodes.get(number)
+        if node is None:
+            node = MDForwardReference(number=number)
+            self._metadata_patches.append((number, self._scanner.token_line, patch))
+        return node
+
+    def _parse_metadata_tuple(self) -> MDTuple:
+        self._eat(lcurly)
+        node = MDTuple()
+        operands = node.operands
+        if self._maybe_eat(rcurly) is not None:
+            return node
+        while True:
+            if self._error_on_eos():
+                break
+
+            def patch(
+                resolved: MDNode,
+                operands: list[Metadata | None] = operands,
+                index: int = len(operands),
+            ) -> None:
+                operands[index] = resolved
+
+            operands.append(self._parse_metadata(patch))
+            if self._maybe_eat(rcurly) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+        return node
+
+    def _parse_specialized_metadata_field(
+        self, patch: Callable[[MDNode], None]
+    ) -> Metadata | None:
+        t = self._t
+        if (integer := self._maybe_eat_cls(IntegerLiteral)) is not None:
+            return MDInteger(integer.value)
+        if (string := self._maybe_eat_cls(StringLiteral)) is not None:
+            return MDFieldString(string.value)
+        if t.__class__ is Identifier or (
+            _is_keyword(t) and t not in BASIC_TYPES and t is not id_null
+        ):
+            # `DIFlagPublic | DIFlagArtificial`, `DW_TAG_member`, `true`
+            words = [str(t.value)]
+            self._next()
+            while self._maybe_eat(bar) is not None:
+                words.append(str(self._t.value))
+                self._next()
+            return MDKeyword(tuple(words))
+        return self._parse_metadata(patch)
+
+    def _parse_specialized_metadata(self, kind: str) -> MDSpecializedNode:
+        """After `!DIName`: `(field: value, ...)` or `(value, ...)`"""
+        node = MDSpecializedNode(kind=kind)
+        fields = node.fields
+        self._expect(lparen)
+        if self._maybe_eat(rparen) is not None:
+            return node
+        while True:
+            if self._error_on_eos():
+                break
+            label = self._maybe_eat_cls(Label)
+            field_name = cast(str, label.value) if label is not None else None
+
+            def patch(
+                resolved: MDNode,
+                fields: list[tuple[str | None, Metadata | None]] = fields,
+                index: int = len(fields),
+                field_name: str | None = field_name,
+            ) -> None:
+                fields[index] = (field_name, resolved)
+
+            fields.append((field_name, self._parse_specialized_metadata_field(patch)))
+            if self._maybe_eat(rparen) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+        return node
+
+    def _parse_metadata(self, patch: Callable[[MDNode], None]) -> Metadata | None:
+        """Anything that can be a metadata operand; `null` gives None."""
+        if self._maybe_eat(id_null) is not None:
+            return None
+        distinct = self._maybe_eat(id_distinct) is not None
+        node: MDNode
+        if (name := self._maybe_eat_cls(MetadataName)) is not None:
+            node = self._parse_specialized_metadata(name.value)
+        elif self._maybe_eat(exclaim) is not None:
+            if self._t is lcurly:
+                node = self._parse_metadata_tuple()
+            elif distinct:
+                self._error(f"Expected metadata node after distinct, got '{self._t}'")
+                return None
+            elif (string := self._maybe_eat_cls(StringLiteral)) is not None:
+                return MDString(string.value)
+            else:
+                return self._parse_metadata_node_reference(patch)
+        elif distinct:
+            self._error(f"Expected metadata node after distinct, got '{self._t}'")
+            return None
+        else:
+            return ValueAsMetadata(self._parse_type_and_value())
+        node.distinct = distinct
+        return node
+
+    def _parse_metadata_definition(self) -> None:
+        """`!N = [distinct] !{ ... }` or `!N = !DIName(...)`"""
+        self._eat(exclaim)
+        line = self._scanner.token_line
+        number_token = self._expect_cls(IntegerLiteral)
+        self._expect(equal)
+        nodes = self._module.metadata_nodes
+
+        def patch(node: MDNode) -> None:
+            # `!1 = !0` is not a thing, so nothing can end up here.
+            raise AssertionError(node)
+
+        metadata = self._parse_metadata(patch)
+        if number_token is None:
+            return
+        number = number_token.value
+        if not isinstance(metadata, MDNode) or isinstance(metadata, MDForwardReference):
+            self._error(
+                f"line {line}: Expected metadata node for !{number}", at_token=False
+            )
+            return
+        if number in nodes:
+            self._error(
+                f"line {line}: Metadata id !{number} is already used", at_token=False
+            )
+            return
+        metadata.number = number
+        nodes[number] = metadata
+
+    def _parse_named_metadata(self) -> None:
+        """`!name = !{!0, !1}`"""
+        name = cast(str, self._t.value)
+        self._eat_cls(MetadataName)
+        self._expect(equal)
+        self._expect(exclaim)
+        named = NamedMetadata(name)
+        operands = named.operands
+        self._module.named_metadata.append(named)
+        if self._expect(lcurly) is None or self._maybe_eat(rcurly) is not None:
+            return
+        while True:
+            if self._error_on_eos():
+                break
+
+            def patch(
+                resolved: MDNode,
+                operands: list[MDNode] = operands,
+                index: int = len(operands),
+            ) -> None:
+                operands[index] = resolved
+
+            metadata = self._parse_metadata(patch)
+            if isinstance(metadata, MDNode):
+                operands.append(metadata)
+            else:
+                self._error("Named metadata operands must be metadata nodes")
+            if self._maybe_eat(rcurly) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+
+    def _parse_target_definition(self) -> None:
+        """`target triple = "..."`, `target datalayout = "..."`"""
+        self._eat(id_target)
+        t = self._t
+        if t is not id_triple and t is not id_datalayout:
+            self._error(f"Expected triple or datalayout, got '{t}'")
+            return
+        self._next()
+        self._expect(equal)
+        string = self._expect_cls(StringLiteral)
+        if string is None:
+            return
+        if t is id_triple:
+            self._module.target_triple = string.value
+        else:
+            self._module.data_layout = string.value
+
+    def _finish_module(self) -> None:
+        """Report everything that was referenced but never defined."""
+        for key, line in self._undefined_types.items():
+            self._error(
+                f"line {line}: Use of undefined type named '%{key}'", at_token=False
+            )
+        for comdat in self._module.comdats.values():
+            if comdat.selection_kind is None:
+                self._error(f"Use of undefined comdat '${comdat.name}'", at_token=False)
+        for group in self._module.attribute_groups.values():
+            if not group.defined:
+                self._error(
+                    f"Use of undefined attribute group #{group.number}", at_token=False
+                )
+        nodes = self._module.metadata_nodes
+        for number, line, patch in self._metadata_patches:
+            node = nodes.get(number)
+            if node is None:
+                self._error(
+                    f"line {line}: Use of undefined metadata '!{number}'",
+                    at_token=False,
+                )
+                continue
+            patch(node)
+        for pending in self._pending_block_addresses:
+            self._error(
+                f"line {pending.line}: Expected function name in blockaddress",
+                at_token=False,
+            )
+
     def parse(self) -> Module | None:
         module = self._module
         while True:
-            if self._maybe_eat(id_source_filename):
-                self._expect(equal)
-                source_filename = self._expect_cls(StringLiteral)
-                if source_filename is not None:
-                    module.source_filename = source_filename.value
-            else:
-                break
-
-        while True:
             t = self._t
+            cls = t.__class__
+            # A function body reports against its own tokens; everything else
+            # is about one definition, and said where that starts.
+            self._error_line = None if t is id_define else self._scanner.token_line
             if t is id_define:
                 self._parse_define()
             elif t is id_declare:
                 self._parse_declare()
-            elif isinstance(t, Symbol):
-                self._parse_named_global()
+            elif cls is Symbol or cls is SymbolID or t in UNNAMED_GLOBAL_STARTS:
+                self._parse_global_definition()
+            elif cls is ValueName or cls is ValueID:
+                self._parse_type_definition()
+            elif cls is ComdatName:
+                self._parse_comdat_definition()
+            elif t is id_attributes:
+                self._parse_attribute_group()
+            elif t is exclaim:
+                self._parse_metadata_definition()
+            elif cls is MetadataName:
+                self._parse_named_metadata()
+            elif t is id_target:
+                self._parse_target_definition()
+            elif t is id_source_filename:
+                self._next()
+                self._expect(equal)
+                source_filename = self._expect_cls(StringLiteral)
+                if source_filename is not None:
+                    module.source_filename = source_filename.value
+            elif t is id_module:
+                self._next()
+                self._expect(id_asm)
+                if (string := self._expect_cls(StringLiteral)) is not None:
+                    module.module_asm.append(string.value)
             elif t is eos:
                 break
             else:
                 self._error(f"Expected global, got '{t}'")
                 break
+        self._error_line = None
 
         unresolved_globals = self._unresolved_globals
         for global_ in list(unresolved_globals.values()):
@@ -1523,11 +3186,12 @@ class Parser:
             self._register_global(function)
 
         if unresolved_globals:
-            unresolved_names = [g.name for g in unresolved_globals.values()]
+            unresolved_names = [f"@{key}" for key in unresolved_globals]
             self._error(
                 "Referenced globals without definition: " + " ".join(unresolved_names),
                 at_token=False,
             )
+        self._finish_module()
 
         if self._errors:
             return None

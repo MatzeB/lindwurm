@@ -79,3 +79,28 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   allocator should be able to copy the value out rather than assert.
 - `alloca` and complex `gep` inputs do not compile; both are on the asm2mir
   side of the comparison and missing from ours.
+
+## Emit the global variables the parser now accepts
+
+`llvm_parse` reads every form of global variable, initializer and constant
+expression (see `test/globals.ll`), but `x86/emit.py:_emit_global()` still only
+writes integers of 1/2/4/8 bytes, `c"..."` strings and zero fill, and raises for
+everything else. Open, roughly in the order real programs need it:
+
+- Symbol references (`ptr @x` -> `.quad x`), and `getelementptr`, `ptrtoint`,
+  `add`/`sub` constant expressions as `symbol + offset` relocations. GEP
+  offsets need struct layout, which needs the datalayout: `Module.data_layout`
+  is kept as the raw string and `StructType.size_bytes()` returns None.
+- Arrays, structs (with padding) and vectors, recursively; `ConstantFP` (the
+  bits are ready to be written); `undef`/`poison` as zeros.
+- `section`, `comdat`, `thread_local` (`.tdata`/`.tbss`), `common` (`.comm`),
+  weak and linkonce linkage (`.weak`), `align` on anything but variables.
+- Unnamed (`@0`) and quoted (`@"two words"`) globals: `x86_symbol_names()` is
+  keyed by name and writes names unquoted, so these come out as broken
+  assembly rather than an error. LLVM calls the unnamed ones `__unnamed_N`.
+- `blockaddress`, aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
+
+Parser leftovers next to globals: functions take none of `#N` attribute
+groups, `section`, `comdat`, `align`, `gc`, `prefix`, `prologue`,
+`personality` or metadata attachments yet, and instructions take no metadata,
+which is what stands between the parser and unmodified clang output.
