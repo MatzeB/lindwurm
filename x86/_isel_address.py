@@ -20,6 +20,7 @@ from llvm_ir.instructions import (
     ICmp,
     IntToPtr,
     Load,
+    Mul,
     PtrToInt,
     Shl,
     Sub,
@@ -80,6 +81,21 @@ def _single_local_use(value: Instruction) -> bool:
     return isinstance(user, Instruction) and user.parent is value.parent
 
 
+def _expand_multiple(
+    value: Value, factor: int, scale: int
+) -> tuple[list[tuple[Value, int]], int] | None:
+    """`value * factor` as address terms: a power of two is a scale, and one
+    more than that is the same register as base and scaled index."""
+    if factor <= 0:
+        return None
+    if factor & (factor - 1) == 0:
+        return [(value, scale + factor.bit_length() - 1)], 0
+    rest = factor - 1
+    if rest & (rest - 1) == 0:
+        return [(value, scale), (value, scale + rest.bit_length() - 1)], 0
+    return None
+
+
 def _expand(
     value: Value, scale: int, bits: int, *, force: bool
 ) -> tuple[list[tuple[Value, int]], int] | None:
@@ -118,6 +134,12 @@ def _expand(
         lhs, rhs = value.operands
         if isinstance(rhs, ConstantInt) and 0 <= rhs.value < bits:
             return [(lhs, scale + rhs.value)], 0
+    elif isinstance(value, Mul):
+        lhs, rhs = value.operands
+        if isinstance(lhs, ConstantInt):
+            lhs, rhs = rhs, lhs
+        if isinstance(rhs, ConstantInt) and not isinstance(lhs, ConstantInt):
+            return _expand_multiple(lhs, rhs.value, scale)
     elif isinstance(value, GetElementPtr):
         if len(value.operands) != 2:
             raise Exception("Complex GEPs not supported yet")
@@ -171,6 +193,10 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
             index, scale = value, term_scale
         else:
             return None
+
+    if base is None and index is not None and scale == 1:
+        # x*2 as x+x: an index without a base needs a four byte displacement.
+        base, scale = index, 0
 
     address = ConstantAddress(offset=offset) if offset else None
     if isinstance(base, GlobalValue) and base.dso_local and index is None:

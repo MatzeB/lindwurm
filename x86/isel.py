@@ -52,6 +52,7 @@ from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
+from llvm_ir.instructions import Mul as LLVMMul
 from llvm_ir.instructions import Or as LLVMOr
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
@@ -126,6 +127,14 @@ from .instructions import (
     I_CALL64pcrel32,
     I_CMOV32rr,
     I_IDIV32r,
+    I_IMUL32rm,
+    I_IMUL32rmi,
+    I_IMUL32rr,
+    I_IMUL32rri,
+    I_IMUL64rm,
+    I_IMUL64rmi32,
+    I_IMUL64rr,
+    I_IMUL64rri32,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
@@ -1161,6 +1170,87 @@ def _isel_xor(ctx: ISelContext, llvm_xor: LLVMXor) -> Value:
     )
 
 
+def _isel_mul(ctx: ISelContext, llvm_mul: LLVMMul) -> Value:
+    """`imul`, which has a three-address form for a constant factor. A small
+    factor is cheaper as an address computation or a shift.
+
+    The low bits of a product depend on the low bits of the factors only, so a
+    narrow multiply runs as a 32-bit one like the other narrow operations.
+    """
+    lhs, rhs = llvm_mul.operands
+    if _match_immediate_simple(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    block = isel_parent(ctx, llvm_mul)
+    bits = _gpr_bits(llvm_mul.type)
+    if bits > 64:
+        raise Exception("Multiply width not supported")
+    wide = bits > 32
+    # A memory operand reads as many bytes as the instruction is wide.
+    fold_loads = bits in (32, 64)
+
+    factor = _match_immediate_simple(rhs)
+    if factor is not None:
+        factor &= (1 << bits) - 1
+        if factor in (2, 3, 5, 9) and fold_loads:
+            # lea (%r,%r,{1,2,4,8}): no flags, no tie, short encoding.
+            lea = _isel_arithmetic_lea(ctx, llvm_mul)
+            if lea is not None:
+                return lea
+        if factor > 1 and factor & (factor - 1) == 0:
+            op = I_SHL64ri if wide else I_SHL32ri
+            shift = factor.bit_length() - 1
+            operation = new_mi_operation(op, block, op.properties_type(src2=shift))
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+            result = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+            return result
+
+    imm = _match_arithmetic_immediate(rhs) if bits >= 32 else factor
+    if imm is not None:
+        match = _match_load_address_operand(lhs) if fold_loads else None
+        if match is not None:
+            llvm_load, address = match
+            op = I_IMUL64rmi32 if wide else I_IMUL32rmi
+            operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+            _isel_state_op(
+                ctx, operation, op.OP_state, llvm_mul.parent, _state_pred(llvm_load)
+            )
+            _isel_address_op(ctx, operation, op.OP_src1, address)
+            isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+        else:
+            op = I_IMUL64rri32 if wide else I_IMUL32rri
+            operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
+
+    match = None
+    if fold_loads:
+        # Either factor may come from memory.
+        match = _match_load_address_operand(rhs)
+        if match is None and (match := _match_load_address_operand(lhs)) is not None:
+            lhs, rhs = rhs, lhs
+    if match is not None:
+        llvm_load, address = match
+        op = I_IMUL64rm if wide else I_IMUL32rm
+        operation = new_mi_operation(op, block)
+        _isel_state_op(
+            ctx, operation, op.OP_state, llvm_mul.parent, _state_pred(llvm_load)
+        )
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_address_op(ctx, operation, op.OP_src2, address)
+        isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+    else:
+        op = I_IMUL64rr if wide else I_IMUL32rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
 def _isel_arithmetic_lea(ctx: ISelContext, llvm_binop: LLVMBinOp) -> Value | None:
     bits = _gpr_bits(llvm_binop.type)
     address = match_address(llvm_binop, bits=bits, fold_root=True)
@@ -1653,6 +1743,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_sub(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAnd):
         return _isel_and(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMMul):
+        return _isel_mul(ctx, llvm_value)
     if isinstance(llvm_value, LLVMOr):
         return _isel_or(ctx, llvm_value)
     if isinstance(llvm_value, LLVMXor):
