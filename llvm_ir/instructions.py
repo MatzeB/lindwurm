@@ -18,6 +18,7 @@ from .types import (
     Type,
     VectorType,
     typ_i1,
+    typ_token,
     typ_void,
 )
 from .values import Use, User, Value
@@ -544,6 +545,198 @@ class CallBase(Instruction):
 
 class Call(CallBase):
     pass
+
+
+class Invoke(CallBase):
+    """`invoke ... to label %normal unwind label %unwind`: a call that ends
+    its block. The two destinations are the last operands."""
+
+    is_terminator: ClassVar[bool] = True
+
+    def set_destinations(self, normal: Value, unwind: Value) -> None:
+        operands = self.operands
+        for destination in (normal, unwind):
+            destination.uses.append(Use(self, len(operands)))
+            operands.append(destination)
+
+    @property
+    def normal_destination(self) -> Value:
+        return self.operands[-2]
+
+    @property
+    def unwind_destination(self) -> Value:
+        return self.operands[-1]
+
+
+class CallBr(CallBase):
+    """`callbr ... to label %fallthrough [label %indirect, ...]`: a call, of
+    inline assembly in practice, that may branch to one of several labels. The
+    destinations are the last operands, the fallthrough first."""
+
+    # Set by `set_destinations()`.
+    num_indirect_destinations: int
+
+    is_terminator: ClassVar[bool] = True
+
+    def set_destinations(self, fallthrough: Value, indirect: Iterable[Value]) -> None:
+        operands = self.operands
+        count = -1
+        for destination in (fallthrough, *indirect):
+            destination.uses.append(Use(self, len(operands)))
+            operands.append(destination)
+            count += 1
+        self.num_indirect_destinations = count
+
+    @property
+    def destinations(self) -> list[Value]:
+        """The fallthrough destination followed by the indirect ones."""
+        return self.operands[-(self.num_indirect_destinations + 1) :]
+
+
+class LandingPadClause(Enum):
+    """The value is the keyword."""
+
+    CATCH = "catch"
+    FILTER = "filter"
+
+
+@dataclass(slots=True)
+class LandingPad(Instruction):
+    """`landingpad <type> [cleanup] (catch T v | filter [N x T] v)*`: where an
+    invoke unwinds to. The operands are the clause values."""
+
+    cleanup: bool
+    clauses: tuple[LandingPadClause, ...]
+
+    def __init__(
+        self,
+        type: Type,
+        parent: BasicBlock | None,
+        cleanup: bool,
+        clauses: Iterable[tuple[LandingPadClause, Value]],
+    ) -> None:
+        clause_list = list(clauses)
+        Instruction.__init__(
+            self,
+            type=type,
+            operands=[value for _kind, value in clause_list],
+            parent=parent,
+        )
+        self.cleanup = cleanup
+        self.clauses = tuple(kind for kind, _value in clause_list)
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+class Resume(Instruction):
+    """`resume T %exception`: carry on unwinding out of this function."""
+
+    def __init__(self, parent: BasicBlock | None, value: Value) -> None:
+        Instruction.__init__(self, type=typ_void, operands=(value,), parent=parent)
+
+    is_terminator: ClassVar[bool] = True
+
+
+class IndirectBr(Instruction):
+    """`indirectbr ptr %address, [label %a, ...]`: jump to a `blockaddress`.
+    Operand 0 is the address, the rest the blocks it may name."""
+
+    def __init__(
+        self, parent: BasicBlock | None, address: Value, destinations: Iterable[Value]
+    ) -> None:
+        Instruction.__init__(
+            self, type=typ_void, operands=(address, *destinations), parent=parent
+        )
+
+    is_terminator: ClassVar[bool] = True
+
+    OP_address: ClassVar[int] = 0
+
+
+@dataclass(slots=True)
+class CatchSwitch(Instruction):
+    """`catchswitch within <parent> [label %handler, ...] unwind (to caller |
+    label %next)`. Operand 0 is the parent pad or `none`, then the handlers,
+    then the unwind destination if there is one."""
+
+    unwinds_to_caller: bool
+
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        parent_pad: Value,
+        handlers: Iterable[Value],
+        unwind_destination: Value | None,
+    ) -> None:
+        operands = [parent_pad, *handlers]
+        if unwind_destination is not None:
+            operands.append(unwind_destination)
+        Instruction.__init__(self, type=typ_token, operands=operands, parent=parent)
+        self.unwinds_to_caller = unwind_destination is None
+
+    is_terminator: ClassVar[bool] = True
+
+    OP_parent_pad: ClassVar[int] = 0
+
+    @property
+    def handlers(self) -> list[Value]:
+        operands = self.operands
+        return operands[1:] if self.unwinds_to_caller else operands[1:-1]
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+class FuncletPad(Instruction):
+    """`catchpad` and `cleanuppad`: `within <parent> [arguments]`. Operand 0 is
+    the parent pad, a catchswitch for a catchpad, or `none`."""
+
+    def __init__(
+        self, parent: BasicBlock | None, parent_pad: Value, arguments: Iterable[Value]
+    ) -> None:
+        Instruction.__init__(
+            self, type=typ_token, operands=(parent_pad, *arguments), parent=parent
+        )
+
+    OP_parent_pad: ClassVar[int] = 0
+
+
+class CatchPad(FuncletPad):
+    pass
+
+
+class CleanupPad(FuncletPad):
+    pass
+
+
+class CatchRet(Instruction):
+    """`catchret from %catchpad to label %continue`"""
+
+    def __init__(
+        self, parent: BasicBlock | None, pad: Value, destination: Value
+    ) -> None:
+        Instruction.__init__(
+            self, type=typ_void, operands=(pad, destination), parent=parent
+        )
+
+    is_terminator: ClassVar[bool] = True
+
+
+class CleanupRet(Instruction):
+    """`cleanupret from %cleanuppad unwind (to caller | label %next)`"""
+
+    def __init__(
+        self, parent: BasicBlock | None, pad: Value, unwind_destination: Value | None
+    ) -> None:
+        operands = [pad] if unwind_destination is None else [pad, unwind_destination]
+        Instruction.__init__(self, type=typ_void, operands=operands, parent=parent)
+
+    is_terminator: ClassVar[bool] = True
+
+    @property
+    def unwinds_to_caller(self) -> bool:
+        return len(self.operands) == 1
 
 
 @dataclass(slots=True)

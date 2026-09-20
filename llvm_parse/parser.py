@@ -85,7 +85,13 @@ from llvm_ir.instructions import (
     Br,
     Call,
     CallBase,
+    CallBr,
     CastInst,
+    CatchPad,
+    CatchRet,
+    CatchSwitch,
+    CleanupPad,
+    CleanupRet,
     ExtractElement,
     ExtractValue,
     FAdd,
@@ -101,12 +107,17 @@ from llvm_ir.instructions import (
     Freeze,
     FRem,
     FSub,
+    FuncletPad,
     GetElementPtr,
     ICmp,
+    IndirectBr,
     InlineAsm,
     InsertElement,
     InsertValue,
     IntToPtr,
+    Invoke,
+    LandingPad,
+    LandingPadClause,
     Load,
     LShr,
     MetadataAsValue,
@@ -116,6 +127,7 @@ from llvm_ir.instructions import (
     Predicate,
     PtrToAddr,
     PtrToInt,
+    Resume,
     Return,
     SDiv,
     Select,
@@ -226,7 +238,16 @@ from .identifiers import (
     id_byval,
     id_c,
     id_call,
+    id_callbr,
+    id_caller,
     id_captures,
+    id_catch,
+    id_catchpad,
+    id_catchret,
+    id_catchswitch,
+    id_cleanup,
+    id_cleanuppad,
+    id_cleanupret,
     id_cmpxchg,
     id_code_model,
     id_cold,
@@ -267,6 +288,7 @@ from .identifiers import (
     id_fcmp,
     id_fdiv,
     id_fence,
+    id_filter,
     id_float,
     id_fmul,
     id_fn_ret_thunk_extern,
@@ -278,6 +300,7 @@ from .identifiers import (
     id_fptrunc,
     id_freeze,
     id_frem,
+    id_from,
     id_fsub,
     id_gc,
     id_getelementptr,
@@ -290,6 +313,7 @@ from .identifiers import (
     id_immarg,
     id_inalloca,
     id_inbounds,
+    id_indirectbr,
     id_initialexec,
     id_inlinehint,
     id_inrange,
@@ -299,8 +323,10 @@ from .identifiers import (
     id_inteldialect,
     id_internal,
     id_inttoptr,
+    id_invoke,
     id_jumptable,
     id_label,
+    id_landingpad,
     id_largest,
     id_linkonce,
     id_linkonce_odr,
@@ -390,6 +416,7 @@ from .identifiers import (
     id_readonly,
     id_reassoc,
     id_release,
+    id_resume,
     id_ret,
     id_returned,
     id_returns_twice,
@@ -468,6 +495,7 @@ from .identifiers import (
     id_weak,
     id_weak_odr,
     id_willreturn,
+    id_within,
     id_writable,
     id_writeonly,
     id_x,
@@ -817,6 +845,11 @@ ATOMIC_ORDERINGS = {
     id_release: AtomicOrdering.RELEASE,
     id_acq_rel: AtomicOrdering.ACQUIRE_RELEASE,
     id_seq_cst: AtomicOrdering.SEQUENTIALLY_CONSISTENT,
+}
+
+LANDING_PAD_CLAUSES = {
+    id_catch: LandingPadClause.CATCH,
+    id_filter: LandingPadClause.FILTER,
 }
 
 TAIL_CALL_KINDS = {
@@ -2885,17 +2918,9 @@ class Parser:
             if self._expect(comma) is None:
                 return
 
-    def _parse_call(self) -> Call | None:
-        """`[tail | musttail | notail] call [fast-math flags] [cconv]
-        [ret attrs] [addrspace(N)] <type> <callee>(<args>) [fn attrs]
-        [operand bundles]`"""
-        tail_kind = TAIL_CALL_KINDS.get(self._t, TailCallKind.NONE)
-        if tail_kind is not TailCallKind.NONE:
-            self._next()
-        keyword = self._t
-        line = self._scanner.token_line
-        self._expect(id_call)
-        flags = self._maybe_parse_instruction_flags(keyword, Call)
+    def _parse_call_site[CallT: CallBase](self, cls: type[CallT]) -> CallT | None:
+        """What `call`, `invoke` and `callbr` share: `[cconv] [ret attrs]
+        [addrspace(N)] <type> <callee>(<args>) [fn attrs] [operand bundles]`"""
         calling_convention = self._maybe_parse_calling_conv()
         return_attributes = self._maybe_parse_return_attrs()
         address_space_id = self._maybe_parse_addrspace()
@@ -2923,7 +2948,7 @@ class Parser:
             function_type = FunctionType(
                 return_type, argument_types, variable_arguments=False
             )
-        call = Call(
+        call = cls(
             parent=None,
             function_type=function_type,
             target=target,
@@ -2931,15 +2956,162 @@ class Parser:
             tail=False,
             argument_attributes=argument_attributes,
         )
-        call.tail_kind = tail_kind
         call.forwards_variadic_arguments = forwards_variadic_arguments
         call.calling_convention = calling_convention
         call.return_attributes = return_attributes
         call.attributes = self._parse_attributes(call.attribute_groups)
         self._maybe_parse_operand_bundles(call)
+        return call
+
+    def _parse_call(self) -> Call | None:
+        """`[tail | musttail | notail] call [fast-math flags] <call site>`"""
+        tail_kind = TAIL_CALL_KINDS.get(self._t, TailCallKind.NONE)
+        if tail_kind is not TailCallKind.NONE:
+            self._next()
+        keyword = self._t
+        line = self._scanner.token_line
+        self._expect(id_call)
+        flags = self._maybe_parse_instruction_flags(keyword, Call)
+        call = self._parse_call_site(Call)
+        if call is None:
+            return None
+        call.tail_kind = tail_kind
         call.flags = flags
         self._check_fast_math_type(call, "call", line)
         return call
+
+    def _parse_label(self) -> Value:
+        """`label %block`"""
+        self._expect(id_label)
+        return self._parse_value(typ_label)
+
+    def _parse_label_list(self) -> list[Value]:
+        """`[label %a, label %b]`, possibly empty."""
+        labels: list[Value] = []
+        self._expect(lbracket)
+        if self._maybe_eat(rbracket) is not None:
+            return labels
+        while True:
+            if self._error_on_eos():
+                break
+            labels.append(self._parse_label())
+            if self._maybe_eat(rbracket) is not None:
+                break
+            if self._expect(comma) is None:
+                break
+        return labels
+
+    def _parse_invoke(self) -> Invoke | None:
+        """`invoke <call site> to label %normal unwind label %unwind`"""
+        self._eat(id_invoke)
+        invoke = self._parse_call_site(Invoke)
+        self._expect(id_to)
+        normal = self._parse_label()
+        self._expect(id_unwind)
+        unwind = self._parse_label()
+        if invoke is not None:
+            invoke.set_destinations(normal, unwind)
+        return invoke
+
+    def _parse_callbr(self) -> CallBr | None:
+        """`callbr <call site> to label %fallthrough [label %indirect, ...]`"""
+        self._eat(id_callbr)
+        callbr = self._parse_call_site(CallBr)
+        self._expect(id_to)
+        fallthrough = self._parse_label()
+        indirect = self._parse_label_list()
+        if callbr is not None:
+            callbr.set_destinations(fallthrough, indirect)
+        return callbr
+
+    def _parse_landingpad(self) -> LandingPad:
+        """`landingpad <type> [cleanup] (catch <T> <v> | filter <[N x T]> <v>)*`"""
+        self._eat(id_landingpad)
+        result_type = self._parse_type()
+        cleanup = self._maybe_eat(id_cleanup) is not None
+        clauses: list[tuple[LandingPadClause, Value]] = []
+        while (kind := LANDING_PAD_CLAUSES.get(self._t)) is not None:
+            self._next()
+            value = self._parse_type_and_constant()
+            is_array = isinstance(value.type, ArrayType)
+            if is_array != (kind is LandingPadClause.FILTER) and (
+                value.type is not invalid_type
+            ):
+                # The type of the clause value is what tells them apart.
+                self._error(
+                    "A filter clause takes an array, a catch clause anything else"
+                )
+            clauses.append((kind, value))
+        if not cleanup and not clauses:
+            self._error("Landingpad needs a cleanup or at least one clause")
+        return LandingPad(result_type, None, cleanup, clauses)
+
+    def _parse_indirectbr(self) -> IndirectBr:
+        """`indirectbr ptr <address>, [label %a, ...]`"""
+        self._eat(id_indirectbr)
+        address = self._parse_type_and_value()
+        if not isinstance(address.type, PointerType) and (
+            address.type is not invalid_type
+        ):
+            self._error("Indirectbr address must have pointer type")
+        self._expect(comma)
+        return IndirectBr(None, address, self._parse_label_list())
+
+    def _parse_parent_pad(self) -> Value:
+        """`within none`, `within %pad`"""
+        self._expect(id_within)
+        return self._parse_value(typ_token)
+
+    def _maybe_parse_unwind_destination(self) -> Value | None:
+        """`unwind to caller` gives None, `unwind label %next` the block."""
+        self._expect(id_unwind)
+        if self._maybe_eat(id_to) is not None:
+            self._expect(id_caller)
+            return None
+        return self._parse_label()
+
+    def _parse_catchswitch(self) -> CatchSwitch:
+        self._eat(id_catchswitch)
+        parent_pad = self._parse_parent_pad()
+        handlers = self._parse_label_list()
+        if not handlers:
+            self._error("Catchswitch needs at least one handler")
+        unwind_destination = self._maybe_parse_unwind_destination()
+        return CatchSwitch(None, parent_pad, handlers, unwind_destination)
+
+    def _parse_funclet_pad(self, cls: type[FuncletPad]) -> FuncletPad:
+        """`catchpad within %catchswitch [args]`, `cleanuppad within none []`"""
+        self._next()
+        parent_pad = self._parse_parent_pad()
+        self._expect(lbracket)
+        arguments: list[Value] = []
+        if self._maybe_eat(rbracket) is None:
+            while True:
+                if self._error_on_eos():
+                    break
+                argument_type = self._parse_type()
+                if argument_type is typ_metadata:
+                    arguments.append(self._parse_metadata_operand())
+                else:
+                    arguments.append(self._parse_value(argument_type))
+                if self._maybe_eat(rbracket) is not None:
+                    break
+                if self._expect(comma) is None:
+                    break
+        return cls(None, parent_pad, arguments)
+
+    def _parse_catchret(self) -> CatchRet:
+        self._eat(id_catchret)
+        self._expect(id_from)
+        pad = self._parse_value(typ_token)
+        self._expect(id_to)
+        return CatchRet(None, pad, self._parse_label())
+
+    def _parse_cleanupret(self) -> CleanupRet:
+        self._eat(id_cleanupret)
+        self._expect(id_from)
+        pad = self._parse_value(typ_token)
+        return CleanupRet(None, pad, self._maybe_parse_unwind_destination())
 
     def _parse_operation(self) -> Instruction | None:
         """The instruction starting at its keyword, after any `%name =`."""
@@ -2991,6 +3163,27 @@ class Parser:
         if t is id_unreachable:
             self._next()
             return Unreachable(parent=None)
+        if t is id_invoke:
+            return self._parse_invoke()
+        if t is id_callbr:
+            return self._parse_callbr()
+        if t is id_landingpad:
+            return self._parse_landingpad()
+        if t is id_resume:
+            self._next()
+            return Resume(None, self._parse_type_and_value())
+        if t is id_indirectbr:
+            return self._parse_indirectbr()
+        if t is id_catchswitch:
+            return self._parse_catchswitch()
+        if t is id_catchpad:
+            return self._parse_funclet_pad(CatchPad)
+        if t is id_cleanuppad:
+            return self._parse_funclet_pad(CleanupPad)
+        if t is id_catchret:
+            return self._parse_catchret()
+        if t is id_cleanupret:
+            return self._parse_cleanupret()
         self._error(f"Expected instruction, got '{t}'")
         self._next()
         return None

@@ -59,7 +59,12 @@ from llvm_ir.instructions import (
     Br,
     Call,
     CallBase,
+    CallBr,
     CastInst,
+    CatchPad,
+    CatchRet,
+    CatchSwitch,
+    CleanupRet,
     ExtractElement,
     ExtractValue,
     FAdd,
@@ -75,12 +80,16 @@ from llvm_ir.instructions import (
     Freeze,
     FRem,
     FSub,
+    FuncletPad,
     GetElementPtr,
     ICmp,
+    IndirectBr,
     InlineAsm,
     InsertElement,
     InsertValue,
     IntToPtr,
+    Invoke,
+    LandingPad,
     Load,
     LShr,
     MetadataAsValue,
@@ -90,6 +99,7 @@ from llvm_ir.instructions import (
     Predicate,
     PtrToAddr,
     PtrToInt,
+    Resume,
     Return,
     SDiv,
     Select,
@@ -727,8 +737,13 @@ def print_call_site(out: PrintContext, instruction: CallBase) -> None:
     target_type = target.type
     if isinstance(target_type, PointerType) and target_type.address_space_id:
         out.write(f"addrspace({target_type.address_space_id}) ")
-    # TODO: when can we print the short form of just return_type?
-    print_type(out, instruction.function_type)
+    # The argument types follow from the arguments, except for a variadic
+    # callee, which needs its whole type written out.
+    function_type = instruction.function_type
+    if function_type.variable_arguments:
+        print_type(out, function_type)
+    else:
+        print_type(out, function_type.return_type)
     out.write(" ")
     print_value_name_or_const(out, target)
     out.write("(")
@@ -765,6 +780,99 @@ def print_call_site(out: PrintContext, instruction: CallBase) -> None:
             )
             out.write(")")
         out.write(" ]")
+
+
+def print_label_list(out: PrintContext, labels: list[Value]) -> None:
+    out.write("[")
+    print_constant_operands(out, labels)
+    out.write("]")
+
+
+def print_unwind_destination(out: PrintContext, destination: Value | None) -> None:
+    out.write(" unwind ")
+    if destination is None:
+        out.write("to caller")
+    else:
+        print_type_and_value(out, destination)
+
+
+CONTROL_TRANSFER_INSTRUCTIONS = (
+    Invoke,
+    CallBr,
+    LandingPad,
+    Resume,
+    IndirectBr,
+    CatchSwitch,
+    FuncletPad,
+    CatchRet,
+    CleanupRet,
+)
+
+
+def print_control_transfer(out: PrintContext, instruction: Instruction) -> None:
+    """invoke, callbr, indirectbr and everything that deals with unwinding."""
+    if instruction.type is not typ_void:
+        print_value_name(out, instruction)
+        out.write(" = ")
+    operands = instruction.operands
+    if isinstance(instruction, Invoke):
+        out.write("invoke ")
+        print_call_site(out, instruction)
+        out.write("\n          to ")
+        print_type_and_value(out, instruction.normal_destination)
+        out.write(" unwind ")
+        print_type_and_value(out, instruction.unwind_destination)
+    elif isinstance(instruction, CallBr):
+        out.write("callbr ")
+        print_call_site(out, instruction)
+        fallthrough, *indirect = instruction.destinations
+        out.write("\n          to ")
+        print_type_and_value(out, fallthrough)
+        out.write(" ")
+        print_label_list(out, indirect)
+    elif isinstance(instruction, LandingPad):
+        out.write("landingpad ")
+        print_type(out, instruction.type)
+        if instruction.cleanup:
+            out.write("\n          cleanup")
+        for kind, value in zip(instruction.clauses, operands, strict=True):
+            out.write(f"\n          {kind.value} ")
+            print_type_and_value(out, value)
+    elif isinstance(instruction, Resume):
+        out.write("resume ")
+        print_type_and_value(out, operands[0])
+    elif isinstance(instruction, IndirectBr):
+        out.write("indirectbr ")
+        print_type_and_value(out, operands[IndirectBr.OP_address])
+        out.write(", ")
+        print_label_list(out, operands[1:])
+    elif isinstance(instruction, CatchSwitch):
+        out.write("catchswitch within ")
+        print_value_name_or_const(out, operands[CatchSwitch.OP_parent_pad])
+        out.write(" ")
+        print_label_list(out, instruction.handlers)
+        print_unwind_destination(
+            out, None if instruction.unwinds_to_caller else operands[-1]
+        )
+    elif isinstance(instruction, FuncletPad):
+        keyword = "catchpad" if isinstance(instruction, CatchPad) else "cleanuppad"
+        out.write(f"{keyword} within ")
+        print_value_name_or_const(out, operands[FuncletPad.OP_parent_pad])
+        out.write(" [")
+        print_constant_operands(out, operands[1:])
+        out.write("]")
+    elif isinstance(instruction, CatchRet):
+        out.write("catchret from ")
+        print_value_name_or_const(out, operands[0])
+        out.write(" to ")
+        print_type_and_value(out, operands[1])
+    else:
+        assert isinstance(instruction, CleanupRet)
+        out.write("cleanupret from ")
+        print_value_name_or_const(out, operands[0])
+        print_unwind_destination(
+            out, None if instruction.unwinds_to_caller else operands[1]
+        )
 
 
 def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
@@ -954,6 +1062,8 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_load(out, instruction)
     elif isinstance(instruction, Select):
         print_select(out, instruction)
+    elif isinstance(instruction, CONTROL_TRANSFER_INSTRUCTIONS):
+        print_control_transfer(out, instruction)
     elif isinstance(instruction, AtomicCmpXchg):
         print_cmpxchg(out, instruction)
     elif isinstance(instruction, AtomicRMW):

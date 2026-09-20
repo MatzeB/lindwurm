@@ -17,6 +17,7 @@
   Files cse_parse1.ll and cse_parse2.ll are identical
   Files emit_cost_parse1.ll and emit_cost_parse2.ll are identical
   Files euclid_parse1.ll and euclid_parse2.ll are identical
+  Files exceptions_parse1.ll and exceptions_parse2.ll are identical
   Files fannkuch_parse1.ll and fannkuch_parse2.ll are identical
   Files fib_parse1.ll and fib_parse2.ll are identical
   Files function_headers_parse1.ll and function_headers_parse2.ll are identical

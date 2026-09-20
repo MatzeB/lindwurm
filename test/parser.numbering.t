@@ -25,7 +25,7 @@
   }
   define i32 @implicit(ptr %p) {
   0:
-    %1 = call i32 (i32) @callee(i32 1)
+    %1 = call i32 @callee(i32 1)
     %2 = load i32, ptr %p
     %3 = add i32 %1, %2
     ret i32 %3

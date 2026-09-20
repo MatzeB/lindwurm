@@ -80,10 +80,10 @@
     %narrow = fptrunc fast double %wide to float
     %sel = select nnan i1 %cmp, float %narrow, float %unsigned
     %plain_sel = select i1 %plain_cmp, float %sel, float %a
-    %root = call fast float (float) @sqrtf(float %plain_sel)
-    %tail = tail call nnan nsz float (float) @sqrtf(float %root)
-    %two = call ninf { float, float } (float) @pair(float %tail)
-    %vec = call contract <2 x double> (<2 x double>) @vector(<2 x double> zeroinitializer)
+    %root = call fast float @sqrtf(float %plain_sel)
+    %tail = tail call nnan nsz float @sqrtf(float %root)
+    %two = call ninf { float, float } @pair(float %tail)
+    %vec = call contract <2 x double> @vector(<2 x double> zeroinitializer)
     br i1 %c, label %join, label %other
   
   other:

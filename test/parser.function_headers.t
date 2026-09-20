@@ -48,7 +48,7 @@
   }
   define ptr @1() {
   0:
-    call void () @0()
+    call void @0()
     ret ptr @0
   }
   attributes #0 = { nounwind }

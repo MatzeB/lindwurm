@@ -8,7 +8,7 @@
     br i1 %bad, label %dead, label %live
   
   dead:
-    call void () @abort()
+    call void @abort()
     unreachable
   
   live:
@@ -21,17 +21,17 @@
   declare i32 @next(i32)
   define i32 @pressure(i32 %a, i32 %b, i32 %c) {
   entry:
-    %x = call i32 (i32) @next(i32 %a)
+    %x = call i32 @next(i32 %a)
     %bad = icmp eq i32 %x, 0
     br i1 %bad, label %dead, label %loop
   
   dead:
-    call void () @abort()
+    call void @abort()
     unreachable
   
   loop:
     %i = phi i32 [%x, %entry], [%n, %loop]
-    %n = call i32 (i32) @next(i32 %i)
+    %n = call i32 @next(i32 %i)
     %sum = add i32 %n, %b
     %done = icmp eq i32 %sum, %c
     br i1 %done, label %exit, label %loop

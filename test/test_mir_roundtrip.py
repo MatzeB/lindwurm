@@ -32,6 +32,7 @@ UNSUPPORTED = frozenset(
     {
         "alloca",
         "calls",
+        "exceptions",
         "fannkuch",
         "gep",
         "globals",
