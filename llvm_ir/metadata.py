@@ -69,6 +69,9 @@ class MDTuple(MDNode):
     """`!{ ... }`; an operand may be `null`."""
 
     operands: list[Metadata | None] = field(default_factory=list)
+    # Written without the `!`, as a field of a specialized node:
+    # `!GenericDINode(tag: 3, operands: {!0, !1})`.
+    bare: bool = False
 
 
 @dataclass(slots=True, eq=False)

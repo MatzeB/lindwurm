@@ -419,6 +419,25 @@ class Fence(Instruction):
     __hash__ = object.__hash__
 
 
+@dataclass(slots=True)
+class DbgRecord(Instruction):
+    """`#dbg_value(i32 %x, !var, !DIExpression(), !location)` and its like:
+    debug information about the instruction that follows. The arguments are
+    operands, each a `MetadataAsValue`. It computes nothing and may be ignored.
+    """
+
+    kind: str
+
+    def __init__(
+        self, parent: BasicBlock | None, kind: str, arguments: Iterable[Value]
+    ) -> None:
+        Instruction.__init__(self, type=typ_void, operands=arguments, parent=parent)
+        self.kind = kind
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
 class TailCallKind(Enum):
     """What a call says about being a tail call. The value is the keyword."""
 

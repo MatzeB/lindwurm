@@ -92,6 +92,7 @@ from llvm_ir.instructions import (
     CatchSwitch,
     CleanupPad,
     CleanupRet,
+    DbgRecord,
     ExtractElement,
     ExtractValue,
     FAdd,
@@ -486,6 +487,8 @@ from .identifiers import (
     id_unreachable,
     id_unwind,
     id_urem,
+    id_uselistorder,
+    id_uselistorder_bb,
     id_uwtable,
     id_va_arg,
     id_void,
@@ -511,6 +514,7 @@ from .tokens import (
     AttrGroupID,
     BNumber,
     ComdatName,
+    DbgRecordName,
     FloatBitsLiteral,
     FloatLiteral,
     HexDoubleLiteral,
@@ -522,6 +526,7 @@ from .tokens import (
     MetadataName,
     SimpleToken,
     StringLiteral,
+    SummaryID,
     Symbol,
     SymbolID,
     Token,
@@ -2980,6 +2985,70 @@ class Parser:
         self._check_fast_math_type(call, "call", line)
         return call
 
+    def _parse_dbg_record(self) -> DbgRecord:
+        """`#dbg_value(<metadata>, ...)`: metadata operands without the type
+        in front."""
+        kind = cast(str, self._t.value)
+        self._next()
+        self._expect(lparen)
+        arguments: list[Value] = []
+        if self._maybe_eat(rparen) is None:
+            while True:
+                if self._error_on_eos():
+                    break
+                arguments.append(self._parse_metadata_operand())
+                if self._maybe_eat(rparen) is not None:
+                    break
+                if self._expect(comma) is None:
+                    break
+        return DbgRecord(None, kind, arguments)
+
+    def _skip_use_list_order(self) -> None:
+        """`uselistorder <type> <value>, { 1, 0 }` and `uselistorder_bb @f, %bb,
+        { 1, 0 }`.
+
+        The order of a use list means nothing to this representation, so the
+        directive is read and dropped.
+        """
+        if self._maybe_eat(id_uselistorder_bb) is not None:
+            self._parse_global_reference(self._typ_pointer)
+            self._expect(comma)
+            if self._t.__class__ in (ValueName, ValueID):
+                self._next()
+            else:
+                self._error(f"Expected basic block name, got '{self._t}'")
+        else:
+            self._eat(id_uselistorder)
+            self._parse_type_and_value()
+        self._expect(comma)
+        self._expect(lcurly)
+        while self._maybe_eat_cls(IntegerLiteral) is not None:
+            if self._maybe_eat(comma) is None:
+                break
+        self._expect(rcurly)
+
+    def _skip_summary_entry(self) -> None:
+        """`^0 = module: (...)`: the ThinLTO summary describes the module for a
+        linker and is not kept."""
+        self._eat_cls(SummaryID)
+        self._expect(equal)
+        # `kind:` and then either `(...)` or a single value.
+        self._next()
+        if self._t is not lparen:
+            self._next()
+            return
+        depth = 0
+        while self._t is not eos:
+            t = self._t
+            self._next()
+            if t is lparen:
+                depth += 1
+            elif t is rparen:
+                depth -= 1
+                if depth == 0:
+                    return
+        self._error("Unexpected end of stream")
+
     def _parse_label(self) -> Value:
         """`label %block`"""
         self._expect(id_label)
@@ -3163,6 +3232,8 @@ class Parser:
         if t is id_unreachable:
             self._next()
             return Unreachable(parent=None)
+        if t.__class__ is DbgRecordName:
+            return self._parse_dbg_record()
         if t is id_invoke:
             return self._parse_invoke()
         if t is id_callbr:
@@ -3230,6 +3301,12 @@ class Parser:
 
                 self._value_def(block_name_or_id, current_block)
                 block_name_or_id = None
+
+            if self._t is id_uselistorder:
+                self._skip_use_list_order()
+                if self._maybe_eat(rcurly) is not None:
+                    break
+                continue
 
             instruction = self._parse_instruction()
             while self._attachment_comma_eaten or self._maybe_eat(comma) is not None:
@@ -3812,6 +3889,11 @@ class Parser:
             return MDInteger(integer.value)
         if (string := self._maybe_eat_cls(StringLiteral)) is not None:
             return MDFieldString(string.value)
+        if t is lcurly:
+            # `operands: {!0, !1}` of a GenericDINode.
+            operands = self._parse_metadata_tuple()
+            operands.bare = True
+            return operands
         if t.__class__ is Identifier or (
             _is_keyword(t) and t not in BASIC_TYPES and t is not id_null
         ):
@@ -4009,6 +4091,10 @@ class Parser:
                 self._parse_named_metadata()
             elif t is id_target:
                 self._parse_target_definition()
+            elif t is id_uselistorder or t is id_uselistorder_bb:
+                self._skip_use_list_order()
+            elif cls is SummaryID:
+                self._skip_summary_entry()
             elif t is id_source_filename:
                 self._next()
                 self._expect(equal)

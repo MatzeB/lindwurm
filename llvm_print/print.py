@@ -65,6 +65,7 @@ from llvm_ir.instructions import (
     CatchRet,
     CatchSwitch,
     CleanupRet,
+    DbgRecord,
     ExtractElement,
     ExtractValue,
     FAdd,
@@ -1062,6 +1063,13 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_load(out, instruction)
     elif isinstance(instruction, Select):
         print_select(out, instruction)
+    elif isinstance(instruction, DbgRecord):
+        out.write(f"#{instruction.kind}(")
+        for index, argument in enumerate(instruction.operands):
+            if index:
+                out.write(", ")
+            print_constant(out, argument)
+        out.write(")")
     elif isinstance(instruction, CONTROL_TRANSFER_INSTRUCTIONS):
         print_control_transfer(out, instruction)
     elif isinstance(instruction, AtomicCmpXchg):
@@ -1286,7 +1294,7 @@ def print_metadata_node(out: PrintContext, node: MDNode) -> None:
     if node.distinct:
         out.write("distinct ")
     if isinstance(node, MDTuple):
-        out.write("!{")
+        out.write("{" if node.bare else "!{")
         for index, operand in enumerate(node.operands):
             if index:
                 out.write(", ")

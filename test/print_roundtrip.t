@@ -15,6 +15,7 @@
   Files calls_parse1.ll and calls_parse2.ll are identical
   Files cmp_parse1.ll and cmp_parse2.ll are identical
   Files cse_parse1.ll and cse_parse2.ll are identical
+  Files debug_records_parse1.ll and debug_records_parse2.ll are identical
   Files emit_cost_parse1.ll and emit_cost_parse2.ll are identical
   Files euclid_parse1.ll and euclid_parse2.ll are identical
   Files exceptions_parse1.ll and exceptions_parse2.ll are identical

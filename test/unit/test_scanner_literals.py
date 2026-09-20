@@ -10,6 +10,7 @@ from llvm_parse.tokens import (
     AttrGroupID,
     BNumber,
     ComdatName,
+    DbgRecordName,
     FloatBitsLiteral,
     FloatLiteral,
     HexDoubleLiteral,
@@ -20,6 +21,7 @@ from llvm_parse.tokens import (
     LabelID,
     MetadataName,
     StringLiteral,
+    SummaryID,
     Symbol,
     SymbolID,
     Token,
@@ -92,6 +94,8 @@ def _scan(text: str) -> list[Token]:
         ("$group", ComdatName("group")),
         ('$"two words"', ComdatName("two words")),
         ("#4", AttrGroupID(4)),
+        ("#dbg_value", DbgRecordName("dbg_value")),
+        ("^12", SummaryID(12)),
         ("!dbg", MetadataName("dbg")),
         ("!llvm.module.flags", MetadataName("llvm.module.flags")),
         ("!with\\20space", MetadataName("with space")),
@@ -127,7 +131,7 @@ def test_integer_is_not_glued_to_varargs() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["0x", "0xK", "0xH12345", "+", "-nan(1)", "+5", "@", "#x"]
+    "text", ["0x", "0xK", "0xH12345", "+", "-nan(1)", "+5", "@", "# ", "^x"]
 )
 def test_malformed(text: str) -> None:
     _tokens, had_error = _scan_all(text)

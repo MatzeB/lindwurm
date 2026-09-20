@@ -133,6 +133,26 @@ class AttrGroupID(Token):
         return f"#{self.value}"
 
 
+class DbgRecordName(Token):
+    """`#dbg_value` and its like: a debug record in a function body."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(value=name)
+
+    def __repr__(self) -> str:
+        return f"#{self.value}"
+
+
+class SummaryID(Token):
+    """`^0`: an entry of the ThinLTO module summary."""
+
+    def __init__(self, summary_id: int) -> None:
+        super().__init__(value=summary_id)
+
+    def __repr__(self) -> str:
+        return f"^{self.value}"
+
+
 class MetadataName(Token):
     def __init__(self, name: str) -> None:
         super().__init__(value=name)

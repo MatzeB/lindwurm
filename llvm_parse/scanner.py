@@ -11,6 +11,7 @@ from .tokens import (
     AttrGroupID,
     BNumber,
     ComdatName,
+    DbgRecordName,
     FloatBitsLiteral,
     FloatLiteral,
     HexDoubleLiteral,
@@ -21,6 +22,7 @@ from .tokens import (
     LabelID,
     MetadataName,
     StringLiteral,
+    SummaryID,
     Symbol,
     SymbolID,
     Token,
@@ -296,7 +298,17 @@ class Scanner:
         self._next()
         if self._c.isdigit():
             return AttrGroupID(int(self._scan_while(str.isdigit)))
-        self._report("No number after #")
+        if _is_name_start(self._c):
+            return DbgRecordName(self._scan_while(_is_name_char))
+        self._report("No number or name after #")
+        return None
+
+    def _scan_summary_id(self) -> Token | None:
+        assert self._c == "^"
+        self._next()
+        if self._c.isdigit():
+            return SummaryID(int(self._scan_while(str.isdigit)))
+        self._report("No number after ^")
         return None
 
     def _scan_exclaim(self) -> Token:
@@ -450,6 +462,8 @@ class Scanner:
                 result = self._scan_comdat_name()
             elif c == "#":
                 result = self._scan_attr_group_id()
+            elif c == "^":
+                result = self._scan_summary_id()
             elif c == "!":
                 result = self._scan_exclaim()
             elif c == '"':
