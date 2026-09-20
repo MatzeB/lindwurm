@@ -104,3 +104,40 @@ Parser leftovers next to globals: functions take none of `#N` attribute
 groups, `section`, `comdat`, `align`, `gc`, `prefix`, `prologue`,
 `personality` or metadata attachments yet, and instructions take no metadata,
 which is what stands between the parser and unmodified clang output.
+
+## `poison` and `undef` without an instruction or a register
+
+Instruction selection turns `poison` and `undef` into zero (`_isel_value()` and
+`_match_immediate_simple()` in `x86/isel.py`). That is correct, but it costs a
+`mov $0` and a register per function where neither is needed. In optimized
+code most of them are call arguments: dead argument elimination rewrites the
+unread parameters of, for example, the fortified `printf` wrappers to
+`i64 poison`, and the ideal code leaves the argument register alone.
+
+Plan: an `ANY_REG` operation with a register class result, no operands and no
+code, selected where the zero is now.
+
+- What matters is that such a value has no live range. Rather than requiring
+  one node per use and verifying it -- an invariant CSE breaks by merging
+  identical operand-less operations, and every pass duplicating a use would
+  have to keep -- give the allocator one rule at the use site: an operand
+  whose value is defined by `ANY_REG` is never looked up, kept, spilled or
+  transferred. Any register satisfying the operand constraint will do,
+  *without evicting anything*; it may even hold another live value, as a read
+  disturbs nothing. A tied operand takes the register of the result; a
+  fixed-register operand (a call argument) and an edge operand feeding a block
+  argument need nothing at all. The use count is then irrelevant.
+- The value is `undef`-like: each use may see different bits. That is legal
+  for everything derived from poison, and no backend pass assumes otherwise.
+  `freeze poison` is the exception, it promises one consistent value and has
+  to stay a real definition (zero); `freeze` is not parsed yet.
+- Touch points: the operation and its printing/parsing, the use-site rule,
+  liveness and next-use (skip those operands), `reconcile_edge()` (skip those
+  transfers), `mir/verify_registers.py` (the definition writes no register),
+  emission (nothing). Select it in the block of its user, not in the entry
+  block like the constants.
+- It can land in two steps. `_is_rematerializable()` already accepts an
+  operation with one result and no operands, so an `ANY_REG` that merely emits
+  nothing should allocate correctly unchanged: never spilled, dropped under
+  pressure, recreated per use. It only holds a register while live. The
+  use-site rule is then an optimization on top.

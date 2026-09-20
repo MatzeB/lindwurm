@@ -37,6 +37,7 @@ from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
+from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
@@ -539,7 +540,8 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 
 
 def _match_immediate_simple(llvm_value: LLVMValue) -> int | None:
-    if isinstance(llvm_value, LLVMConstantPointerNull):
+    if isinstance(llvm_value, (LLVMConstantPointerNull, LLVMUndefValue)):
+        # Any value does for undef and poison; see `_isel_value()`.
         return 0
     if not isinstance(llvm_value, LLVMConstantInt):
         return None
@@ -1776,6 +1778,11 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_constant(ctx, llvm_value.value, _gpr_bits(llvm_value.type))
     if isinstance(llvm_value, LLVMConstantPointerNull):
         return _isel_constant(ctx, 0, 64)
+    if isinstance(llvm_value, LLVMUndefValue):
+        # `undef` and `poison`: any value is a correct one, so take zero. That
+        # costs an instruction and a register where none is needed; TODO.md has
+        # the plan for a value that costs neither.
+        return _isel_constant(ctx, 0, _gpr_bits(llvm_value.type))
     if isinstance(llvm_value, LLVMGetElementPtr):
         return _isel_getelementptr(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGlobalValue):
