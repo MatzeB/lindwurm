@@ -141,3 +141,56 @@ code, selected where the zero is now.
   nothing should allocate correctly unchanged: never spilled, dropped under
   pressure, recreated per use. It only holds a register while live. The
   use-site rule is then an optimization on top.
+
+## LLVM IR parser and printer: what is still missing
+
+Measured on 2026-09-20 with `scripts/parser_inventory.py` over 8,315 files of
+LLVM's tests (Assembler, Bitcode, Verifier, Transforms/InstCombine,
+SimplifyCFG, GlobalOpt and CodeGen/X86): 4,273 parse, print and parse back,
+668 are skipped, 3,374 fail. The numbers are files by their *first* error, so
+whatever sits behind an earlier error is undercounted (invoke and landingpad
+hide behind `personality`, for instance). Rerun the script to see what moved.
+
+Bugs in what is there:
+
+- **Value numbering (1,345 files).** `_value_def()` gives every value a
+  number, the named ones too, and an instruction written without `%N =` gets
+  none although LLVM numbers every unnamed non-void result. `%1 = ...` in a
+  function with named arguments therefore fails with "Bad value number".
+- **The printer invents names (78).** Unnamed values print as `%v0`, `%v1`,
+  which collides with values really called that; they should print as the
+  numbers LLVM would give them, which needs the point above.
+- **Any instruction may stand without a result name (54)**, e.g. a dead
+  `load`; only call, store and the terminators are accepted that way.
+- **Result types of vector instructions (37).** A `getelementptr` with a
+  vector operand and an `icmp`/`fcmp` of vectors get the scalar type `ptr` and
+  `i1`. Operands of a resolved `%value` are not checked against the type
+  written in front of them either, which is how this went unnoticed.
+- **Metadata after a declaration (24).** A `declare` takes its attachments in
+  front of the return type; the parser looks for them behind the header and
+  swallows the `!named = ...` that follows.
+- `bitcast` between a vector and a scalar of the same size is rejected in
+  constant expressions (13); labels starting with `.` do not scan (10);
+  `fcmp true`/`false` (9); `/* */` comments (1).
+
+Missing instructions: `extractvalue`/`insertvalue` (151), `atomicrmw`,
+`cmpxchg`, `fence` (72), `freeze` (44), `indirectbr`, `callbr`, `invoke`,
+`landingpad`, `resume` and the funclet instructions (34 visible), `va_arg` (7),
+`ptrtoaddr` (7).
+
+Missing pieces of instructions that exist: inline `asm` as a callee (244),
+`metadata` operands as the old debug intrinsics and constrained FP intrinsics
+pass them (197), calling conventions other than the six known ones, on calls
+and functions alike (196), `volatile` and `atomic` loads and stores (146),
+`addrspace`, `inalloca` and `swifterror` on `alloca` (96), operand bundles
+(37), `musttail`/`notail` (34), `#dbg_value` records (10).
+
+Function headers: `personality` (196); `section`, `comdat`, `align`, `gc`,
+`prefix`, `prologue`, `addrspace`, `partition` (150); unnamed functions `@0`
+(10); attachments on declarations (see above).
+
+Module level: ThinLTO summaries `^0 = ...` (13), which can simply be skipped,
+`!GenericDINode(... operands: {...})` (a few), `uselistorder` (1).
+
+91 files use an attribute group they never define; those tests run on a `.bc`
+file next to them, LLVM rejects their text as well.
