@@ -126,6 +126,10 @@ from .instructions import (
     I_AND64rr,
     I_CALL64pcrel32,
     I_CMOV32rr,
+    I_CMP8ri,
+    I_CMP8rr,
+    I_CMP16ri,
+    I_CMP16rr,
     I_IDIV32r,
     I_IMUL32rm,
     I_IMUL32rmi,
@@ -207,6 +211,8 @@ from .instructions import (
     I_SUB64rm,
     I_SUB64rr,
     I_TAILJMPd64,
+    I_TEST8rr,
+    I_TEST16rr,
     I_XOR32ri,
     I_XOR32rm,
     I_XOR32rr,
@@ -901,6 +907,34 @@ def _isel_call_value(ctx: ISelContext, llvm_call: LLVMCall) -> Value:
     return result_value
 
 
+def _isel_narrow_compare(ctx: ISelContext, llvm_icmp: LLVMICmp, bits: int) -> Value:
+    """The flags of an 8 or 16 bit comparison.
+
+    Whatever a narrow value has above its own bits is garbage, so the compare
+    has to be of that width too. There is no narrow subtraction it could share
+    its work with, which is why this is a `cmp` or `test` from the start rather
+    than the `sub` the wider comparisons begin as.
+    """
+    lhs, rhs = llvm_icmp.operands
+    block = isel_parent(ctx, llvm_icmp)
+    imm = _match_immediate(rhs, bits)
+    if imm == 0:
+        op = I_TEST8rr if bits == 8 else I_TEST16rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, lhs)
+    elif imm is not None:
+        op = I_CMP8ri if bits == 8 else I_CMP16ri
+        operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+    else:
+        op = I_CMP8rr if bits == 8 else I_CMP16rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    return add_reg_res(operation, op.RES_EFLAGS)
+
+
 def _isel_condition(ctx: ISelContext, llvm_conv: LLVMValue) -> tuple[CCODE, Value]:
     if isinstance(llvm_conv, LLVMICmp):
         pred = llvm_conv.pred
@@ -909,6 +943,8 @@ def _isel_condition(ctx: ISelContext, llvm_conv: LLVMValue) -> tuple[CCODE, Valu
 
         lhs, rhs = llvm_conv.operands
         bits = _gpr_bits(lhs.type)
+        if bits in (8, 16):
+            return ccode, _isel_narrow_compare(ctx, llvm_conv, bits)
         if bits not in (32, 64):
             raise Exception("Comparison width not supported")
         imm = _match_arithmetic_immediate(rhs)
@@ -1611,6 +1647,13 @@ def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
         op = I_MOV64rm
     elif bits == 32:
         op = I_MOV32rm
+    elif bits == 16:
+        # A narrow value only means something in its low bits, so the load is
+        # free to zero the rest. Writing the whole register instead of ax or al
+        # keeps it from depending on what the register held before.
+        op = I_MOVZX32rm16
+    elif bits in (1, 8):
+        op = I_MOVZX32rm8
     else:
         raise Exception("TODO: Load other bit sizes")
 
