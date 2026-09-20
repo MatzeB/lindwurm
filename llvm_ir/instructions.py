@@ -41,6 +41,9 @@ class Predicate(Enum):
     UNO = 17
     UEQ = 18
     UNE = 19
+    # `fcmp true` and `fcmp false`: the comparison that always or never holds.
+    FCMP_TRUE = 20
+    FCMP_FALSE = 21
 
 
 # Promises an instruction makes about its operands; the result is poison where
@@ -201,7 +204,14 @@ class ComparisonOp(Instruction):
     def __init__(
         self, parent: BasicBlock | None, pred: Predicate, lhs: Value, rhs: Value
     ) -> None:
-        Instruction.__init__(self, type=typ_i1, operands=(lhs, rhs), parent=parent)
+        # Vectors compare element by element.
+        result_type: Type = typ_i1
+        operand_type = lhs.type
+        if isinstance(operand_type, VectorType):
+            result_type = VectorType(
+                typ_i1, operand_type.num_elements, operand_type.scalable
+            )
+        Instruction.__init__(self, type=result_type, operands=(lhs, rhs), parent=parent)
         self.pred = pred
 
     __eq__ = object.__eq__

@@ -6,6 +6,8 @@ from typing import TextIO, cast
 
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES
+from llvm_ir.calling_convention import C as CALLING_CONVENTION_C
 from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
@@ -222,6 +224,8 @@ PREDICATES = {
     Predicate.UNO: "uno",
     Predicate.UEQ: "ueq",
     Predicate.UNE: "une",
+    Predicate.FCMP_TRUE: "true",
+    Predicate.FCMP_FALSE: "false",
 }
 
 
@@ -863,6 +867,13 @@ def print_visibility(out: PrintContext, visibility: Visibility) -> None:
         out.write(f"{VISIBILITIES[visibility]} ")
 
 
+def print_calling_convention(out: PrintContext, calling_convention: int) -> None:
+    if calling_convention == CALLING_CONVENTION_C:
+        return
+    keyword = CALLING_CONVENTION_NAMES.get(calling_convention)
+    out.write(f"{keyword} " if keyword else f"cc {calling_convention} ")
+
+
 def print_dll_storage_class(
     out: PrintContext, dll_storage_class: DLLStorageClass
 ) -> None:
@@ -876,10 +887,17 @@ def print_function(out: PrintContext, function: Function) -> None:
 
     number_function_values(out, function)
     out.write("define " if not is_declaration else "declare ")
+    if is_declaration:
+        # A declaration has its attachments in front.
+        for kind, metadata in function.metadata:
+            out.write(f"!{format_metadata_name(kind)} ")
+            print_metadata(out, metadata)
+            out.write(" ")
     print_linkage(out, function.linkage)
     print_dso_local(out, function)
     print_visibility(out, function.visibility)
     print_dll_storage_class(out, function.dll_storage_class)
+    print_calling_convention(out, function.calling_convention)
     print_attributes(out, function.return_attributes)
     if function.return_attributes:
         out.write(" ")
@@ -911,18 +929,45 @@ def print_function(out: PrintContext, function: Function) -> None:
     elif function.unnamed_addr is UnnamedAddr.LOCAL:
         out.write(" local_unnamed_addr")
 
+    function_pointer_type = function.type
+    assert isinstance(function_pointer_type, PointerType)
+    if function_pointer_type.address_space_id:
+        out.write(f" addrspace({function_pointer_type.address_space_id})")
     if function.attributes:
         out.write(" ")
         print_attributes(out, function.attributes)
     for group in function.attribute_groups:
         out.write(f" #{group.number}")
-    for kind, metadata in function.metadata:
-        out.write(f" !{kind} ")
-        print_metadata(out, metadata)
+    if function.section is not None:
+        out.write(f" section {format_string(function.section)}")
+    if function.partition is not None:
+        out.write(f" partition {format_string(function.partition)}")
+    comdat = function.comdat
+    if comdat is not None:
+        out.write(" comdat")
+        if comdat.name != function.name:
+            out.write("(")
+            print_comdat_name(out, comdat)
+            out.write(")")
+    if function.alignment != 1:
+        out.write(f" align {function.alignment}")
+    if function.gc is not None:
+        out.write(f" gc {format_string(function.gc)}")
+    for keyword, constant in (
+        ("prefix", function.prefix_data),
+        ("prologue", function.prologue_data),
+        ("personality", function.personality),
+    ):
+        if constant is not None:
+            out.write(f" {keyword} ")
+            print_type_and_value(out, constant)
 
     if is_declaration:
         out.write("\n")
         return
+    for kind, metadata in function.metadata:
+        out.write(f" !{format_metadata_name(kind)} ")
+        print_metadata(out, metadata)
 
     out.write(" {\n")
     first = True

@@ -1,0 +1,62 @@
+; Everything a function header can carry.
+$group = comdat any
+$in_own_comdat = comdat any
+
+declare i32 @personality_routine(...)
+
+define fastcc i32 @conventions(i32 %a) {
+  ret i32 %a
+}
+
+declare x86_stdcallcc void @stdcall(i32)
+declare cc 1023 void @numbered_convention()
+declare tailcc void @tail_convention()
+
+define void @placed() section ".text.cold" partition "part" comdat($group) align 32 {
+  ret void
+}
+
+define void @in_own_comdat() comdat {
+  ret void
+}
+
+define void @collected() gc "statepoint-example" {
+  ret void
+}
+
+define void @with_data() prefix i32 123 prologue i8 -112 personality ptr @personality_routine {
+  ret void
+}
+
+define void @forward_personality() personality ptr @declared_later {
+  ret void
+}
+
+declare i32 @declared_later(...)
+
+define void @other_space() addrspace(1) {
+  ret void
+}
+
+define dso_local hidden coldcc noundef ptr @everything(ptr noundef %p) local_unnamed_addr #0 section "s" comdat($group) align 8 gc "g" prefix i8 1 prologue i8 2 personality ptr @personality_routine !note !0 {
+  ret ptr %p
+}
+
+; A declaration has its attachments in front; what follows it is not one.
+declare !note !0 !other !1 void @declared_with_metadata()
+declare void @before_named_metadata()
+
+define void @0() {
+  ret void
+}
+
+define ptr @1() {
+  call void @0()
+  ret ptr @0
+}
+
+attributes #0 = { nounwind }
+
+!named = !{!0}
+!0 = !{}
+!1 = !{!"other"}

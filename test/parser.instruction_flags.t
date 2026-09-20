@@ -97,7 +97,7 @@
 
 Each flag belongs to a few instructions only.
 
-  $ check() { printf '%s\n' "define i32 @f(i32 %a, i64 %b) {" "  %x = $1" "  ret i32 %x" "}" | parser_test.py; }
+  $ check() { printf '%s\n' "define void @f(i32 %a, i64 %b) {" "  %x = $1" "  ret void" "}" | parser_test.py; }
   $ check 'xor nsw i32 %a, 1'
   line 2: nsw does not apply to xor
   [1]

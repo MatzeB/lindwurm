@@ -18,11 +18,13 @@
   Files euclid_parse1.ll and euclid_parse2.ll are identical
   Files fannkuch_parse1.ll and fannkuch_parse2.ll are identical
   Files fib_parse1.ll and fib_parse2.ll are identical
+  Files function_headers_parse1.ll and function_headers_parse2.ll are identical
   Files gep_parse1.ll and gep_parse2.ll are identical
   Files globals_parse1.ll and globals_parse2.ll are identical
   Files heapsort_parse1.ll and heapsort_parse2.ll are identical
   Files i_parse1.ll and i_parse2.ll are identical
   Files instruction_flags_parse1.ll and instruction_flags_parse2.ll are identical
+  Files instruction_types_parse1.ll and instruction_types_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
   Files isel_bitwise_parse1.ll and isel_bitwise_parse2.ll are identical

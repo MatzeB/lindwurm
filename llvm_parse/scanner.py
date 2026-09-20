@@ -370,6 +370,11 @@ class Scanner:
             chars[word_length].isalnum() or chars[word_length] == "_"
         ):
             word_length += 1
+        if word_length == 0:
+            # Something like `.x` or `-x` that did not turn out to be a label.
+            self._report(f"Unexpected char '{chars[0]}'")
+            self._push_back(chars[1:])
+            return error
         self._push_back(chars[word_length:])
         chars = chars[:word_length]
 
@@ -398,6 +403,25 @@ class Scanner:
         while self._c != "" and self._c != "\n":
             self._next()
 
+    def _skip_block_comment(self) -> None:
+        """`/* ... */`"""
+        assert self._c == "/"
+        self._next()
+        if self._c != "*":
+            self._report("Unexpected char '/'")
+            return
+        previous = ""
+        while True:
+            self._next()
+            c = self._c
+            if c == "":
+                self._report("Comment has no end")
+                return
+            if previous == "*" and c == "/":
+                self._next()
+                return
+            previous = c
+
     def scan(self) -> Token:
         while True:
             c = self._c
@@ -406,6 +430,9 @@ class Scanner:
                 continue
             if c == ";":
                 self._skip_line_comment()
+                continue
+            if c == "/":
+                self._skip_block_comment()
                 continue
 
             # Past the whitespace, so this is where the token starts and the
@@ -441,17 +468,17 @@ class Scanner:
                 return token
             elif c == ".":
                 self._next()
-                if (c := self._c) != ".":
-                    self._report("Expected ...")
+                if self._c != ".":
+                    # A label such as `.L.entry:`.
+                    self._push_back(".")
+                    result = self._scan_identifier()
+                else:
                     self._next()
-                    continue
-                self._next()
-                if (c := self._c) != ".":
-                    self._report("Expected ...")
+                    if self._c != ".":
+                        self._report("Expected ...")
+                        continue
                     self._next()
-                    continue
-                self._next()
-                return dotdotdot
+                    return dotdotdot
             else:
                 self._report(f"Unexpected char '{c}'")
                 self._next()

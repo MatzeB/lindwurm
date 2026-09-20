@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from .attributes import Attribute, AttributeGroup
 from .globals import GlobalObject
-from .values import Value
+from .values import Use, Value
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -34,12 +34,59 @@ class Function(GlobalObject):
     attributes: tuple[Attribute, ...] = ()
     attribute_groups: list[AttributeGroup] = field(default_factory=list)
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
+    # The number of the calling convention, see `llvm_ir.calling_convention`.
+    calling_convention: int = field(init=False, default=0)
+    # The name of the garbage collector strategy: `gc "name"`.
+    gc: bytes | None = field(init=False, default=None)
+    # Where among the operands the constants hung off a function are, if it
+    # has them. They are operands so that a forward reference gets resolved.
+    _personality_index: int | None = field(init=False, default=None)
+    _prefix_index: int | None = field(init=False, default=None)
+    _prologue_index: int | None = field(init=False, default=None)
 
     @property
     def parent(self) -> Module:
         parent = self._parent
         assert parent is not None
         return parent
+
+    def _add_operand(self, value: Value) -> int:
+        operands = self.operands
+        index = len(operands)
+        operands.append(value)
+        value.uses.append(Use(self, index))
+        return index
+
+    def _operand(self, index: int | None) -> Value | None:
+        return self.operands[index] if index is not None else None
+
+    @property
+    def personality(self) -> Value | None:
+        """`personality ptr @function`: what unwinding through this function
+        consults."""
+        return self._operand(self._personality_index)
+
+    def set_personality(self, value: Value) -> None:
+        assert self._personality_index is None
+        self._personality_index = self._add_operand(value)
+
+    @property
+    def prefix_data(self) -> Value | None:
+        """`prefix <constant>`: data placed right in front of the entry point."""
+        return self._operand(self._prefix_index)
+
+    def set_prefix_data(self, value: Value) -> None:
+        assert self._prefix_index is None
+        self._prefix_index = self._add_operand(value)
+
+    @property
+    def prologue_data(self) -> Value | None:
+        """`prologue <constant>`: bytes placed at the start of the body."""
+        return self._operand(self._prologue_index)
+
+    def set_prologue_data(self, value: Value) -> None:
+        assert self._prologue_index is None
+        self._prologue_index = self._add_operand(value)
 
     def __iter__(self) -> Iterator[BasicBlock]:
         return iter(self.basic_blocks)

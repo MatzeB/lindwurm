@@ -3,11 +3,13 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from io import StringIO
 from typing import TextIO, TypeVar, cast
 
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.calling_convention import CallingConv
+from llvm_ir.calling_convention import CALLING_CONVENTION_KEYWORDS
+from llvm_ir.calling_convention import C as CALLING_CONVENTION_C
 from llvm_ir.constants import (
     BlockAddress,
     ConstantAggregateZero,
@@ -207,10 +209,8 @@ from .identifiers import (
     id_c,
     id_call,
     id_captures,
-    id_ccc,
     id_code_model,
     id_cold,
-    id_coldcc,
     id_comdat,
     id_common,
     id_constant,
@@ -244,7 +244,6 @@ from .identifiers import (
     id_fadd,
     id_false,
     id_fast,
-    id_fastcc,
     id_fcmp,
     id_fdiv,
     id_float,
@@ -258,6 +257,7 @@ from .identifiers import (
     id_fptrunc,
     id_frem,
     id_fsub,
+    id_gc,
     id_getelementptr,
     id_global,
     id_half,
@@ -344,15 +344,15 @@ from .identifiers import (
     id_or,
     id_ord,
     id_partition,
+    id_personality,
     id_phi,
     id_poison,
     id_ppc_fp128,
     id_preallocated,
-    id_preserve_allcc,
-    id_preserve_mostcc,
-    id_preserve_nonecc,
+    id_prefix,
     id_presplitcoroutine,
     id_private,
+    id_prologue,
     id_protected,
     id_ptr,
     id_ptrauth,
@@ -600,15 +600,6 @@ UNNAMED_GLOBAL_STARTS = frozenset(
     )
 )
 
-CCONV_KINDS = {
-    id_ccc: CallingConv.C,
-    id_fastcc: CallingConv.FAST,
-    id_coldcc: CallingConv.COLD,
-    id_preserve_nonecc: CallingConv.PRESERVE_NONE,
-    id_preserve_mostcc: CallingConv.PRESERVE_MOST,
-    id_preserve_allcc: CallingConv.PRESERVE_ALL,
-}
-
 CASTS = {
     id_addrspacecast: AddrSpaceCast,
     id_bitcast: BitCast,
@@ -758,6 +749,31 @@ BINOPS = {
     id_xor: Xor,
 }
 
+INTEGER_ONLY_PREDICATES = frozenset(
+    (
+        Predicate.EQ,
+        Predicate.NE,
+        Predicate.SLT,
+        Predicate.SGT,
+        Predicate.SLE,
+        Predicate.SGE,
+    )
+)
+FLOAT_ONLY_PREDICATES = frozenset(
+    (
+        Predicate.OEQ,
+        Predicate.ONE,
+        Predicate.OLT,
+        Predicate.OGT,
+        Predicate.OLE,
+        Predicate.OGE,
+        Predicate.ORD,
+        Predicate.UNO,
+        Predicate.UEQ,
+        Predicate.UNE,
+    )
+)
+
 INSTRUCTION_FLAGS = {
     id_fast: FAST_MATH_FLAGS,
     id_reassoc: FLAG_REASSOC,
@@ -841,9 +857,35 @@ def _bit_width(type: Type) -> int | None:
     return None
 
 
+def _type_string(type: Type) -> str:
+    """`type` as the printer writes it, for messages."""
+    # The printer is only needed for messages; it imports nothing from here.
+    from llvm_print.print import PrintContext, print_type
+
+    out = StringIO()
+    print_type(PrintContext(out), type)
+    return out.getvalue()
+
+
+def _total_bits(type: Type) -> int | None:
+    """Bits of a scalar, or of all elements of a fixed vector of scalars."""
+    if isinstance(type, VectorType):
+        element_bits = _bit_width(type.element_type)
+        if element_bits is None or type.scalable:
+            return None
+        return element_bits * type.num_elements
+    return _bit_width(type)
+
+
 def _is_valid_cast(opcode: ConstantExprOpcode, source: Type, dest: Type) -> bool:
     if isinstance(source, VectorType) != isinstance(dest, VectorType):
-        return False
+        # A bitcast reinterprets the bits of a whole vector as one scalar, or
+        # the other way around; nothing else mixes the two.
+        return (
+            opcode is ConstantExprOpcode.BITCAST
+            and (source_size := _total_bits(source)) is not None
+            and source_size == _total_bits(dest)
+        )
     if (
         isinstance(source, VectorType)
         and isinstance(dest, VectorType)
@@ -951,6 +993,20 @@ def _vector_op_result_type(
     ):
         return None
     return VectorType(first.element_type, mask.num_elements, mask.scalable)
+
+
+def _getelementptr_result_type(operands: list[Value]) -> Type:
+    """The type of the base, and a vector of it if any operand is a vector."""
+    base_type = operands[0].type
+    if isinstance(base_type, VectorType):
+        return base_type
+    for operand in operands[1:]:
+        operand_type = operand.type
+        if isinstance(operand_type, VectorType):
+            return VectorType(
+                base_type, operand_type.num_elements, operand_type.scalable
+            )
+    return base_type
 
 
 def _is_valid_shuffle_mask(vector_type: Type, mask: Value) -> bool:
@@ -1430,13 +1486,24 @@ class Parser:
         )
         return function_type, arguments
 
-    def _maybe_parse_calling_conv(self) -> CallingConv:
+    def _maybe_parse_calling_conv(self) -> int:
+        """`fastcc` and its like, or `cc <number>`; the C convention if there
+        is none."""
         t = self._t
-        calling_conv = CCONV_KINDS.get(t)
-        if calling_conv is None:
-            return CallingConv.C
-        self._next()
-        return calling_conv
+        if isinstance(t, (SimpleToken, Identifier)):
+            word = str(t.value)
+            number = CALLING_CONVENTION_KEYWORDS.get(word)
+            if number is not None:
+                self._next()
+                return number
+            if word == "cc":
+                self._next()
+                return self._parse_unsigned("Calling convention") or 0
+            if word[:2] == "cc" and word[2:].isdecimal():
+                # Old IR writes the number right behind: `cc10`.
+                self._next()
+                return int(word[2:])
+        return CALLING_CONVENTION_C
 
     def _maybe_parse_argument_attrs(self) -> tuple[Attribute, ...]:
         attributes = []
@@ -1470,28 +1537,44 @@ class Parser:
     def _maybe_parse_return_attrs(self) -> tuple[Attribute, ...]:
         return self._maybe_parse_argument_attrs()
 
-    def _parse_function_header(self, define: bool) -> Function:
-        # TODO incomplete
+    def _parse_function_header(self, define: bool) -> tuple[Function, int | None]:
+        """Everything of a function up to its body, and the number it was
+        given if it has no name.
+
+        A declaration takes its metadata attachments in front, a definition
+        behind the header.
+        """
+        leading_metadata: list[tuple[str, Metadata]] = []
+        if not define:
+            while self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(leading_metadata)
+
         linkage = self._maybe_parse_linkage()
         if linkage is None:
             linkage = Linkage.EXTERNAL
         dso_local = self._maybe_parse_dso_local()
         visibility = self._maybe_parse_visibility(linkage)
         dll_storage_class = self._maybe_parse_dll_storage_class(linkage, dso_local)
-        _cconv = self._maybe_parse_calling_conv()
+        calling_convention = self._maybe_parse_calling_conv()
         return_attributes = self._maybe_parse_return_attrs()
         return_type = self._parse_type()
 
-        name = self._parse_symbol()
+        name = ""
+        number: int | None = None
+        if (symbol_id := self._maybe_eat_cls(SymbolID)) is not None:
+            number = symbol_id.value
+        else:
+            name = self._parse_symbol()
         function_type, arguments = self._parse_formal_arguments(
             return_type, accept_names=True
         )
         unnamed_addr = self._maybe_parse_unnamed_addr()
+        address_space_id = self._maybe_parse_addrspace()
 
         module = self._module
         function = Function(
             _parent=module,
-            type=self._typ_pointer,
+            type=PointerType(address_space_id),
             value_type=function_type,
             name=name,
             linkage=linkage,
@@ -1502,12 +1585,54 @@ class Parser:
             arguments=arguments,
             return_attributes=return_attributes,
         )
+        function.calling_convention = calling_convention
+        function.metadata.extend(leading_metadata)
         for argument in arguments:
             argument._parent = function
-        function.attributes = self._parse_attributes(function.attribute_groups)
-        while self._t.__class__ is MetadataName:
-            self._parse_metadata_attachment(function.metadata)
-        return function
+        function.attributes = self._parse_attributes(
+            function.attribute_groups, in_function_header=True
+        )
+
+        function.section = self._maybe_parse_string_property(id_section)
+        function.partition = self._maybe_parse_string_property(id_partition)
+        if self._t is id_comdat:
+            function.comdat = self._parse_comdat_reference(name)
+        if self._maybe_eat(id_align) is not None:
+            alignment = self._parse_alignment()
+            if alignment is not None:
+                function.alignment = alignment
+        function.gc = self._maybe_parse_string_property(id_gc)
+        if self._maybe_eat(id_prefix) is not None:
+            function.set_prefix_data(self._parse_type_and_constant())
+        if self._maybe_eat(id_prologue) is not None:
+            function.set_prologue_data(self._parse_type_and_constant())
+        if self._maybe_eat(id_personality) is not None:
+            function.set_personality(self._parse_type_and_constant())
+
+        if define:
+            while self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(function.metadata)
+        return function, number
+
+    def _maybe_parse_string_property(self, keyword: Token) -> bytes | None:
+        """`keyword "string"`, if that is what comes next."""
+        if self._maybe_eat(keyword) is None:
+            return None
+        string = self._expect_cls(StringLiteral)
+        return string.value if string is not None else None
+
+    def _parse_alignment(self) -> int | None:
+        """The number behind `align`: a power of two."""
+        alignment = self._parse_unsigned("Alignment")
+        if alignment is None:
+            return None
+        if alignment.bit_count() != 1:
+            self._error("Alignment is not a power of two")
+            return None
+        if alignment > MAX_ALIGNMENT:
+            self._error("Huge alignments are not supported yet")
+            return None
+        return alignment
 
     def _parse_type_and_value(self) -> Value:
         value_type = self._parse_type()
@@ -1559,6 +1684,7 @@ class Parser:
             self._next()
             value = self._value_map.get(value_name)
             if value is not None:
+                self._check_value_type(value, value_type, value_name)
                 return value
             value = UnresolvedValueReference(type=value_type, name_or_id=value_name)
             self._unresolved_refs.append(value)
@@ -1576,9 +1702,23 @@ class Parser:
             if value is None:
                 value = UnresolvedValueReference(type=value_type, name_or_id=value_id)
                 self._unresolved_refs.append(value)
+            else:
+                self._check_value_type(value, value_type, value_id)
             return value
 
         return self._parse_constant(value_type)
+
+    def _check_value_type(
+        self, value: Value, expected_type: Type, name_or_id: str | int
+    ) -> None:
+        """A `%value` has the type of its definition, whatever is written in
+        front of the use."""
+        if value.type == expected_type or invalid_type in (value.type, expected_type):
+            return
+        self._error(
+            f"'%{name_or_id}' defined with type '{_type_string(value.type)}' "
+            f"but expected '{_type_string(expected_type)}'"
+        )
 
     def _parse_type_and_constant(self) -> Value:
         constant_type = self._parse_type()
@@ -1853,17 +1993,11 @@ class Parser:
         if not isinstance(_scalar_type(base.type), PointerType):
             self._error("Base of getelementptr must be a pointer")
             return invalid_value
-        result_type = base.type
         for index in indices:
             if not isinstance(_scalar_type(index.type), IntegerType):
                 self._error("Getelementptr index must be an integer")
                 return invalid_value
-            if isinstance(index.type, VectorType) and not isinstance(
-                result_type, VectorType
-            ):
-                result_type = VectorType(
-                    base.type, index.type.num_elements, index.type.scalable
-                )
+        result_type = _getelementptr_result_type(operands)
         if not is_sized_type(source_element_type):
             self._error("Base element of getelementptr must be sized")
             return invalid_value
@@ -2129,12 +2263,20 @@ class Parser:
             value = None
         return Return(parent=None, value=value)
 
-    def _expect_predicate(self) -> Predicate:
+    def _expect_predicate(self, is_fcmp: bool) -> Predicate:
         t = self._t
         pred = PREDICATES.get(t)
+        if is_fcmp and (t is id_true or t is id_false):
+            pred = Predicate.FCMP_TRUE if t is id_true else Predicate.FCMP_FALSE
+        elif pred in (INTEGER_ONLY_PREDICATES if is_fcmp else FLOAT_ONLY_PREDICATES):
+            # `ult`, `ugt`, `ule` and `uge` mean something to both; the rest
+            # belongs to one of them.
+            pred = None
         if pred is None:
-            self._error(f"Expected predicate, got '{t}'")
-            return Predicate.EQ
+            kind = "a floating point" if is_fcmp else "an integer"
+            self._error(f"Expected {kind} predicate, got '{t}'")
+            pred = Predicate.EQ
+        # Past it also if it was wrong: the operands still parse then.
         self._next()
         return pred
 
@@ -2277,7 +2419,7 @@ class Parser:
         constructor: type[ICmp | FCmp] = ICmp if op_t is id_icmp else FCmp
         self._next()
         flags = self._maybe_parse_instruction_flags(op_t, constructor)
-        pred = self._expect_predicate()
+        pred = self._expect_predicate(op_t is id_fcmp)
         value_type = self._parse_type()
         lhs = self._parse_value(value_type)
         self._expect(comma)
@@ -2303,7 +2445,7 @@ class Parser:
             index = self._parse_type_and_value()
             operands.append(index)
         instruction = GetElementPtr(
-            type=self._typ_pointer,
+            type=_getelementptr_result_type(operands),
             _parent=None,
             operands=operands,
             source_element_type=source_element_type,
@@ -2579,6 +2721,7 @@ class Parser:
             if value is None:
                 self._error(f"No definition for value %{name_or_id}")
                 continue
+            self._check_value_type(value, unresolved_ref.type, name_or_id)
             replace_all_uses_with(unresolved_ref, value)
 
         return basic_blocks
@@ -2644,13 +2787,13 @@ class Parser:
         assert not self._value_array
         assert not self._unresolved_refs
 
-        function = self._parse_function_header(define=True)
-        self._register_global(function)
+        function, number = self._parse_function_header(define=True)
+        self._register_global(function, number)
         self._in_function = True
         basic_blocks = self._parse_function_body(function.arguments)
         self._in_function = False
         function.basic_blocks = basic_blocks
-        self._record_function_blocks(function.name)
+        self._record_function_blocks(function.name or len(self._numbered_globals) - 1)
 
         self._value_map.clear()
         self._value_array.clear()
@@ -2663,8 +2806,8 @@ class Parser:
         assert not self._value_array
         assert not self._unresolved_refs
 
-        function = self._parse_function_header(define=False)
-        self._register_global(function)
+        function, number = self._parse_function_header(define=False)
+        self._register_global(function, number)
 
         self._value_map.clear()
         self._value_array.clear()
@@ -2703,7 +2846,10 @@ class Parser:
         return group
 
     def _parse_attributes(
-        self, group_references: list[AttributeGroup] | None
+        self,
+        group_references: list[AttributeGroup] | None,
+        *,
+        in_function_header: bool = False,
     ) -> tuple[Attribute, ...]:
         """The attributes of a global or of an attribute group. `#N` is only
         accepted if there is a list to collect them."""
@@ -2726,6 +2872,10 @@ class Parser:
                 attributes.append(Attribute(name, argument, is_string=True))
                 continue
             if t not in ATTRIBUTES and t.__class__ is not Identifier:
+                break
+            if in_function_header and t is id_align:
+                # `align 16` is a property of the function, written behind its
+                # attributes; only an attribute group spells it `align=16`.
                 break
             self._next()
             name = cast(str, t.value)
@@ -2932,14 +3082,8 @@ class Parser:
                 if (string := self._expect_cls(StringLiteral)) is not None:
                     global_var.partition = string.value
             elif self._maybe_eat(id_align) is not None:
-                alignment = self._parse_unsigned("Alignment")
-                if alignment is None:
-                    pass
-                elif alignment.bit_count() != 1:
-                    self._error("Alignment is not a power of two")
-                elif alignment > MAX_ALIGNMENT:
-                    self._error("Huge alignments are not supported yet")
-                else:
+                alignment = self._parse_alignment()
+                if alignment is not None:
                     global_var.alignment = alignment
             elif self._maybe_eat(id_code_model) is not None:
                 if (string := self._expect_cls(StringLiteral)) is not None:
