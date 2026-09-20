@@ -1178,6 +1178,13 @@ def reconcile_edge(
     for transfer in transfers:
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
+        transfer_source = transfer.source
+        if isinstance(transfer_source, OpResult) and transfer_source.owner is at:
+            # Defined by the terminator itself, after all edge moves execute.
+            # The registers must already agree; nothing emitted in front of the
+            # terminator can fix a mismatch.
+            assert source_register is target_register and target_register is not None
+            continue
         if target_register is None:
             if transfer.source is transfer.target and (
                 transfer.source in source.in_memory

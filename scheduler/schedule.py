@@ -28,9 +28,17 @@ from mir.mistate import type_state
 from target.registers import Register
 
 
+def _terminator(block: Block) -> Operation:
+    """The terminator of `block`, which need not be in last place yet."""
+    for operation in reversed(block.operations):
+        if operation.has_trait(TERMINATOR):
+            return operation
+    raise Exception(f"{describe_block(block)}: block with edges has no terminator")
+
+
 def _use_operation(use: IROperand) -> Operation:
     if isinstance(use, BlockEdgeOperand):
-        return use.owner.source.terminator()
+        return _terminator(use.owner.source)
     assert isinstance(use, OpOperand)
     return use.owner
 
