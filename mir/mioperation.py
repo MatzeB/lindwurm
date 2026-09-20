@@ -106,6 +106,9 @@ class ControlFlowShape(Enum):
     """Two edges: `outs[0]` is taken, `outs[1]` is not taken."""
     EXIT = auto()
     """One edge: `outs[0]` carries values to the function's ABI exit."""
+    NORETURN = auto()
+    """No edges: control does not continue after the instruction, as after a
+    trap. Nothing is live behind it, not even the callee-saved values."""
 
 
 @dataclass(slots=False, frozen=True)

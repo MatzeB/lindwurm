@@ -54,6 +54,7 @@ def _errors(function: MIFunction) -> list[str]:
         (ControlFlowShape.JUMP, 1),
         (ControlFlowShape.CONDITIONAL, 2),
         (ControlFlowShape.EXIT, 1),
+        (ControlFlowShape.NORETURN, 0),
     ],
 )
 @pytest.mark.parametrize("edge_count", [0, 1, 2, 3])

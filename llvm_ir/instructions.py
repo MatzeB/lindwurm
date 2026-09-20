@@ -128,6 +128,17 @@ class Return(Instruction):
     OP_VALUE: ClassVar[int] = 0
 
 
+class Unreachable(Instruction):
+    """Control never gets here, typically after a call that does not return.
+    Reaching it is undefined behavior, so it has no successors and needs no
+    code."""
+
+    def __init__(self, parent: BasicBlock | None) -> None:
+        Instruction.__init__(self, type=typ_void, operands=(), parent=parent)
+
+    is_terminator: ClassVar[bool] = True
+
+
 class Br(Instruction):
     def __init__(self, parent: BasicBlock | None, operands: Sequence[Value]) -> None:
         assert len(operands) >= 1

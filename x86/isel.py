@@ -62,6 +62,7 @@ from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
 from llvm_ir.instructions import Trunc as LLVMTrunc
+from llvm_ir.instructions import Unreachable as LLVMUnreachable
 from llvm_ir.instructions import ZExt as LLVMZExt
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -105,6 +106,7 @@ from .instructions import (
     I_JCC_1,
     I_JMP_1,
     I_RET64,
+    I_TRAP,
     CMOV32rrProperties,
     I_ADD32ri,
     I_ADD32rm,
@@ -823,6 +825,18 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     return ctx.function.any_state()
 
 
+def _isel_unreachable(ctx: ISelContext, llvm_unreachable: LLVMUnreachable) -> Value:
+    """Trap: reaching this is undefined, and `ud2` makes it a fault rather than
+    a run into whatever comes next. The block gets no edge, so nothing, the
+    callee-saved values included, has to survive up to here."""
+    llvm_block = llvm_unreachable.parent
+    block = isel_block(ctx, llvm_block)
+    operation = new_mi_operation(I_TRAP, block)
+    llvm_state_pred = _state_pred(llvm_unreachable)
+    _isel_state_op(ctx, operation, I_TRAP.OP_state, llvm_block, llvm_state_pred)
+    return add_state_res(operation, I_TRAP.RES_state)
+
+
 def _isel_constant(ctx: ISelContext, value: int, bits: int) -> Value:
     if not 0 < bits <= 64:
         raise Exception("Integer constant width not supported")
@@ -1313,6 +1327,8 @@ def _isel_state(
         return _isel_br(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMReturn):
         return _isel_return(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMUnreachable):
+        return _isel_unreachable(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMLoad):
         return _isel_load_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMStore):

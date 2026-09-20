@@ -79,9 +79,12 @@ def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessIn
     worklist: deque[Block] = deque()
     in_worklist: set[Block] = set()
 
-    exit = function.exit()
-    worklist.append(exit)
-    in_worklist.add(exit)
+    # Backwards from every block without successors: the exit, and the ones
+    # that end in a trap and never get there.
+    for block in function.blocks:
+        if not block.outs:
+            worklist.append(block)
+            in_worklist.add(block)
 
     while worklist:
         block = worklist.popleft()

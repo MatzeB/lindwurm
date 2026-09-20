@@ -145,6 +145,10 @@ def adjust(data: dict[str, Instance]) -> None:
     tail["Uses"] = []
     tail["hasSideEffects"] = 1
 
+    # LLVM leaves `ud2` an ordinary instruction and ends the block without a
+    # terminator. Here it is what ends a block control never leaves.
+    data["TRAP"]["isTerminator"] = 1
+
 
 @dataclass(frozen=True, slots=True)
 class OperandInfo:
@@ -369,6 +373,8 @@ def control_flow_shape(instance: Instance) -> str | None:
     name = iname(instance)
     if name.startswith(("EH_", "CATCHRET", "CLEANUPRET")):
         return None
+    if name == "TRAP":
+        return "NORETURN"
     if instance.get("isReturn"):
         return "EXIT" if instance.get("isBarrier") else None
     if instance.get("isBranch") and not instance.get("isIndirectBranch"):

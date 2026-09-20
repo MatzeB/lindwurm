@@ -51,3 +51,4 @@
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
   Files tailcall_parse1.ll and tailcall_parse2.ll are identical
   Files tak_parse1.ll and tak_parse2.ll are identical
+  Files unreachable_parse1.ll and unreachable_parse2.ll are identical

@@ -89,6 +89,7 @@ from llvm_ir.instructions import (
     UDiv,
     UIToFP,
     UnaryInstruction,
+    Unreachable,
     URem,
     Xor,
     ZExt,
@@ -759,6 +760,8 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_binop(out, cast(BinOp, instruction), identifier)
     elif isinstance(instruction, Return):
         print_return(out, instruction)
+    elif isinstance(instruction, Unreachable):
+        out.write("unreachable")
     elif isinstance(instruction, Br):
         print_br(out, instruction)
     elif isinstance(instruction, (ICmp, FCmp)):

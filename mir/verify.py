@@ -364,6 +364,14 @@ def _check_operation(
         _check_referenced_operands(ctx, operation)
 
 
+EDGE_COUNTS = {
+    ControlFlowShape.JUMP: 1,
+    ControlFlowShape.CONDITIONAL: 2,
+    ControlFlowShape.EXIT: 1,
+    ControlFlowShape.NORETURN: 0,
+}
+
+
 def _check_control_flow(
     ctx: MIVerifyContext,
     function: MIFunction,
@@ -376,7 +384,7 @@ def _check_control_flow(
     shape = name.control_flow
     if shape is ControlFlowShape.NONE:
         return
-    expected = 2 if shape is ControlFlowShape.CONDITIONAL else 1
+    expected = EDGE_COUNTS[shape]
     with context_operation(ctx, terminator):
         if len(block.outs) != expected:
             ctx.error(

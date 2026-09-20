@@ -114,6 +114,7 @@ from llvm_ir.instructions import (
     Trunc,
     UDiv,
     UIToFP,
+    Unreachable,
     URem,
     Xor,
     ZExt,
@@ -419,6 +420,7 @@ from .identifiers import (
     id_une,
     id_unnamed_addr,
     id_uno,
+    id_unreachable,
     id_urem,
     id_uwtable,
     id_void,
@@ -2463,6 +2465,9 @@ class Parser:
             instruction = self._parse_ret()
         elif t is id_br:
             instruction = self._parse_br()
+        elif t is id_unreachable:
+            self._next()
+            instruction = Unreachable(parent=None)
         elif t is id_switch:
             instruction = self._parse_switch()
         else:
