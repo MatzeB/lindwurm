@@ -103,10 +103,26 @@ FLAG_KEYWORDS = {
 }
 
 
+class AtomicOrdering(Enum):
+    """How an atomic memory access is ordered against the ones of other
+    threads. The value is the keyword."""
+
+    UNORDERED = "unordered"
+    MONOTONIC = "monotonic"
+    ACQUIRE = "acquire"
+    RELEASE = "release"
+    ACQUIRE_RELEASE = "acq_rel"
+    SEQUENTIALLY_CONSISTENT = "seq_cst"
+
+
 @dataclass(slots=True)
 class Alloca(Instruction):
     allocated_type: Type
     align: int
+    # The argument memory of a call, allocated by the caller.
+    inalloca: bool
+    # Holds the error value a swifterror parameter points to.
+    swifterror: bool
 
     def __init__(
         self,
@@ -114,12 +130,18 @@ class Alloca(Instruction):
         array_size: Value,
         allocated_type: Type,
         align: int,
+        address_space_id: int = 0,
     ) -> None:
         Instruction.__init__(
-            self, type=PointerType(0), operands=[array_size], parent=parent
+            self,
+            type=PointerType(address_space_id),
+            operands=[array_size],
+            parent=parent,
         )
         self.allocated_type = allocated_type
         self.align = align
+        self.inalloca = False
+        self.swifterror = False
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -224,12 +246,21 @@ class ComparisonOp(Instruction):
 @dataclass(slots=True)
 class Load(Instruction):
     align: int
+    # The access has effects beyond memory and may not be removed or reordered.
+    volatile: bool
+    # Set for an atomic access: `load atomic ...`.
+    ordering: AtomicOrdering | None
+    # `syncscope("name")`: whom the access is atomic against, None for everyone.
+    sync_scope: bytes | None
 
     def __init__(
         self, parent: BasicBlock | None, datatype: Type, ptr: Value, align: int
     ) -> None:
         Instruction.__init__(self, type=datatype, operands=(ptr,), parent=parent)
         self.align = align
+        self.volatile = False
+        self.ordering = None
+        self.sync_scope = None
 
     OP_ptr: ClassVar[int] = 0
 
@@ -240,15 +271,148 @@ class Load(Instruction):
 @dataclass(slots=True)
 class Store(Instruction):
     align: int
+    # The access has effects beyond memory and may not be removed or reordered.
+    volatile: bool
+    # Set for an atomic access: `store atomic ...`.
+    ordering: AtomicOrdering | None
+    # `syncscope("name")`: whom the access is atomic against, None for everyone.
+    sync_scope: bytes | None
 
     def __init__(
         self, parent: BasicBlock | None, value: Value, ptr: Value, align: int
     ) -> None:
         Instruction.__init__(self, type=typ_void, operands=(value, ptr), parent=parent)
         self.align = align
+        self.volatile = False
+        self.ordering = None
+        self.sync_scope = None
 
     OP_value: ClassVar[int] = 0
     OP_ptr: ClassVar[int] = 1
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class AtomicCmpXchg(Instruction):
+    """`cmpxchg ptr %p, T %expected, T %new <ordering> <ordering>`: store
+    `%new` if memory holds `%expected`. The result is `{ T, i1 }`, what was
+    loaded and whether the store happened."""
+
+    weak: bool
+    volatile: bool
+    success_ordering: AtomicOrdering
+    failure_ordering: AtomicOrdering
+    sync_scope: bytes | None
+    align: int
+
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        ptr: Value,
+        expected: Value,
+        new: Value,
+        success_ordering: AtomicOrdering,
+        failure_ordering: AtomicOrdering,
+    ) -> None:
+        Instruction.__init__(
+            self,
+            type=StructType((expected.type, typ_i1)),
+            operands=(ptr, expected, new),
+            parent=parent,
+        )
+        self.weak = False
+        self.volatile = False
+        self.success_ordering = success_ordering
+        self.failure_ordering = failure_ordering
+        self.sync_scope = None
+        self.align = 1
+
+    OP_ptr: ClassVar[int] = 0
+    OP_expected: ClassVar[int] = 1
+    OP_new: ClassVar[int] = 2
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+# The operations of `atomicrmw`, as they are written.
+ATOMIC_RMW_OPERATIONS = frozenset(
+    (
+        "xchg",
+        "add",
+        "sub",
+        "and",
+        "nand",
+        "or",
+        "xor",
+        "max",
+        "min",
+        "umax",
+        "umin",
+        "fadd",
+        "fsub",
+        "fmax",
+        "fmin",
+        "fmaximum",
+        "fminimum",
+        "uinc_wrap",
+        "udec_wrap",
+        "usub_cond",
+        "usub_sat",
+    )
+)
+
+
+@dataclass(slots=True)
+class AtomicRMW(Instruction):
+    """`atomicrmw <operation> ptr %p, T %value <ordering>`: replace what memory
+    holds by the operation applied to it and `%value`. The result is what it
+    held before."""
+
+    operation: str
+    volatile: bool
+    ordering: AtomicOrdering
+    sync_scope: bytes | None
+    align: int
+
+    def __init__(
+        self,
+        parent: BasicBlock | None,
+        operation: str,
+        ptr: Value,
+        value: Value,
+        ordering: AtomicOrdering,
+    ) -> None:
+        Instruction.__init__(
+            self, type=value.type, operands=(ptr, value), parent=parent
+        )
+        self.operation = operation
+        self.volatile = False
+        self.ordering = ordering
+        self.sync_scope = None
+        self.align = 1
+
+    OP_ptr: ClassVar[int] = 0
+    OP_value: ClassVar[int] = 1
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class Fence(Instruction):
+    """`fence <ordering>`: a barrier between the atomic accesses before and
+    after it."""
+
+    ordering: AtomicOrdering
+    sync_scope: bytes | None
+
+    def __init__(self, parent: BasicBlock | None, ordering: AtomicOrdering) -> None:
+        Instruction.__init__(self, type=typ_void, operands=(), parent=parent)
+        self.ordering = ordering
+        self.sync_scope = None
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

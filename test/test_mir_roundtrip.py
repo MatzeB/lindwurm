@@ -39,6 +39,7 @@ UNSUPPORTED = frozenset(
         "heapsort",
         "instruction_flags",
         "instruction_types",
+        "memory_ops",
         "misc_instructions",
         "queens",
         "vector_ops",

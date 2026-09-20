@@ -51,6 +51,9 @@ from llvm_ir.instructions import (
     Alloca,
     And,
     AShr,
+    AtomicCmpXchg,
+    AtomicOrdering,
+    AtomicRMW,
     BinOp,
     BitCast,
     Br,
@@ -62,6 +65,7 @@ from llvm_ir.instructions import (
     FAdd,
     FCmp,
     FDiv,
+    Fence,
     FMul,
     FNeg,
     FPExt,
@@ -611,14 +615,61 @@ def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
 def print_alloca(out: PrintContext, instruction: Alloca) -> None:
     print_value_name(out, instruction)
     out.write(" = alloca ")
+    if instruction.inalloca:
+        out.write("inalloca ")
+    if instruction.swifterror:
+        out.write("swifterror ")
     print_type(out, instruction.allocated_type)
     size = instruction.operands[Alloca.OP_num_elements]
     if not isinstance(size, ConstantInt) or size.value != 1:
         out.write(", ")
-        print_value_name_or_const(out, size)
+        print_type_and_value(out, size)
     align = instruction.align
     if align != 1:
         out.write(f", align {align}")
+    pointer_type = instruction.type
+    assert isinstance(pointer_type, PointerType)
+    if pointer_type.address_space_id:
+        out.write(f", addrspace({pointer_type.address_space_id})")
+
+
+def print_atomic_properties(
+    out: PrintContext, sync_scope: bytes | None, *orderings: AtomicOrdering
+) -> None:
+    if sync_scope is not None:
+        out.write(f" syncscope({format_string(sync_scope)})")
+    for ordering in orderings:
+        out.write(f" {ordering.value}")
+
+
+def print_cmpxchg(out: PrintContext, instruction: AtomicCmpXchg) -> None:
+    print_value_name(out, instruction)
+    out.write(" = cmpxchg ")
+    if instruction.weak:
+        out.write("weak ")
+    if instruction.volatile:
+        out.write("volatile ")
+    print_constant_operands(out, instruction.operands)
+    print_atomic_properties(
+        out,
+        instruction.sync_scope,
+        instruction.success_ordering,
+        instruction.failure_ordering,
+    )
+    if instruction.align > 1:
+        out.write(f", align {instruction.align}")
+
+
+def print_atomicrmw(out: PrintContext, instruction: AtomicRMW) -> None:
+    print_value_name(out, instruction)
+    out.write(" = atomicrmw ")
+    if instruction.volatile:
+        out.write("volatile ")
+    out.write(f"{instruction.operation} ")
+    print_constant_operands(out, instruction.operands)
+    print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
+    if instruction.align > 1:
+        out.write(f", align {instruction.align}")
 
 
 def print_instruction_flags(out: PrintContext, flags: int) -> None:
@@ -794,9 +845,15 @@ def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
 def print_load(out: PrintContext, instruction: Load) -> None:
     print_value_name(out, instruction)
     out.write(" = load ")
+    if instruction.ordering is not None:
+        out.write("atomic ")
+    if instruction.volatile:
+        out.write("volatile ")
     print_type(out, instruction.type)
     out.write(", ")
     print_type_and_value(out, instruction.operands[0])
+    if instruction.ordering is not None:
+        print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
     align = instruction.align
     if align > 1:
         out.write(f", align {align}")
@@ -842,10 +899,16 @@ def print_select(out: PrintContext, instruction: Select) -> None:
 
 def print_store(out: PrintContext, instruction: Store) -> None:
     out.write("store ")
+    if instruction.ordering is not None:
+        out.write("atomic ")
+    if instruction.volatile:
+        out.write("volatile ")
     operands = instruction.operands
     print_type_and_value(out, operands[0])
     out.write(", ")
     print_type_and_value(out, operands[1])
+    if instruction.ordering is not None:
+        print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
     align = instruction.align
     if align > 1:
         out.write(f", align {align}")
@@ -891,6 +954,13 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_load(out, instruction)
     elif isinstance(instruction, Select):
         print_select(out, instruction)
+    elif isinstance(instruction, AtomicCmpXchg):
+        print_cmpxchg(out, instruction)
+    elif isinstance(instruction, AtomicRMW):
+        print_atomicrmw(out, instruction)
+    elif isinstance(instruction, Fence):
+        out.write("fence")
+        print_atomic_properties(out, instruction.sync_scope, instruction.ordering)
     elif isinstance(instruction, FNeg):
         print_fneg(out, instruction)
     elif isinstance(instruction, Freeze):

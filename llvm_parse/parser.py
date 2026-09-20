@@ -57,6 +57,7 @@ from llvm_ir.globals import (
 )
 from llvm_ir.instructions import (
     ALLOWED_FLAGS,
+    ATOMIC_RMW_OPERATIONS,
     FAST_MATH_FLAGS,
     FLAG_AFN,
     FLAG_ARCP,
@@ -76,6 +77,9 @@ from llvm_ir.instructions import (
     Alloca,
     And,
     AShr,
+    AtomicCmpXchg,
+    AtomicOrdering,
+    AtomicRMW,
     BinOp,
     BitCast,
     Br,
@@ -87,6 +91,7 @@ from llvm_ir.instructions import (
     FAdd,
     FCmp,
     FDiv,
+    Fence,
     FMul,
     FNeg,
     FPExt,
@@ -187,6 +192,8 @@ from llvm_ir.visibility import Visibility
 
 from .identifiers import (
     IDENTIFIERS,
+    id_acq_rel,
+    id_acquire,
     id_add,
     id_addrspace,
     id_addrspacecast,
@@ -206,6 +213,8 @@ from .identifiers import (
     id_arcp,
     id_ashr,
     id_asm,
+    id_atomic,
+    id_atomicrmw,
     id_attributes,
     id_available_externally,
     id_bfloat,
@@ -218,6 +227,7 @@ from .identifiers import (
     id_c,
     id_call,
     id_captures,
+    id_cmpxchg,
     id_code_model,
     id_cold,
     id_comdat,
@@ -256,6 +266,7 @@ from .identifiers import (
     id_fast,
     id_fcmp,
     id_fdiv,
+    id_fence,
     id_float,
     id_fmul,
     id_fn_ret_thunk_extern,
@@ -302,6 +313,7 @@ from .identifiers import (
     id_metadata,
     id_minsize,
     id_module,
+    id_monotonic,
     id_mul,
     id_mustprogress,
     id_musttail,
@@ -377,6 +389,7 @@ from .identifiers import (
     id_readnone,
     id_readonly,
     id_reassoc,
+    id_release,
     id_ret,
     id_returned,
     id_returns_twice,
@@ -392,6 +405,7 @@ from .identifiers import (
     id_sdiv,
     id_section,
     id_select,
+    id_seq_cst,
     id_sext,
     id_sge,
     id_sgt,
@@ -420,6 +434,7 @@ from .identifiers import (
     id_swifterror,
     id_swiftself,
     id_switch,
+    id_syncscope,
     id_tail,
     id_target,
     id_thread_local,
@@ -440,12 +455,14 @@ from .identifiers import (
     id_une,
     id_unnamed_addr,
     id_uno,
+    id_unordered,
     id_unreachable,
     id_unwind,
     id_urem,
     id_uwtable,
     id_va_arg,
     id_void,
+    id_volatile,
     id_vscale,
     id_vscale_range,
     id_weak,
@@ -792,6 +809,15 @@ FLOAT_ONLY_PREDICATES = frozenset(
         Predicate.UNE,
     )
 )
+
+ATOMIC_ORDERINGS = {
+    id_unordered: AtomicOrdering.UNORDERED,
+    id_monotonic: AtomicOrdering.MONOTONIC,
+    id_acquire: AtomicOrdering.ACQUIRE,
+    id_release: AtomicOrdering.RELEASE,
+    id_acq_rel: AtomicOrdering.ACQUIRE_RELEASE,
+    id_seq_cst: AtomicOrdering.SEQUENTIALLY_CONSISTENT,
+}
 
 TAIL_CALL_KINDS = {
     id_tail: TailCallKind.TAIL,
@@ -2310,29 +2336,142 @@ class Parser:
         return pred
 
     def _parse_alloca(self) -> Alloca:
+        """`alloca [inalloca] [swifterror] <type> [, <type> <count>]
+        [, align N] [, addrspace(N)]`"""
         self._eat(id_alloca)
+        inalloca = self._maybe_eat(id_inalloca) is not None
+        swifterror = self._maybe_eat(id_swifterror) is not None
         allocated_type = self._parse_type()
-        array_size = ConstantInt(type=IntegerType(bits=32), value=1)
+
+        array_size: Value = ConstantInt(type=IntegerType(bits=32), value=1)
+        align = 1
+        address_space_id = 0
+        metadata: list[tuple[str, Metadata]] = []
+        first = True
+        while self._maybe_eat(comma) is not None:
+            if self._maybe_eat(id_align) is not None:
+                align = self._parse_alignment() or 1
+            elif self._t is id_addrspace:
+                address_space_id = self._maybe_parse_addrspace()
+            elif self._t.__class__ is MetadataName:
+                self._parse_metadata_attachment(metadata)
+            elif first:
+                array_size = self._parse_type_and_value()
+                if not isinstance(array_size.type, IntegerType) and (
+                    array_size.type is not invalid_type
+                ):
+                    self._error("Element count must have integer type")
+            else:
+                self._error("Expected alignment, address space or metadata")
+                break
+            first = False
         instruction = Alloca(
             parent=None,
             array_size=array_size,
             allocated_type=allocated_type,
-            align=1,
+            align=align,
+            address_space_id=address_space_id,
         )
-        self._parse_memory_properties(instruction)
+        instruction.inalloca = inalloca
+        instruction.swifterror = swifterror
+        instruction.metadata = metadata
         return instruction
 
-    def _parse_memory_properties(self, instruction: Alloca | Load | Store) -> None:
+    def _maybe_parse_sync_scope(self) -> bytes | None:
+        """`syncscope("name")`"""
+        if self._maybe_eat(id_syncscope) is None:
+            return None
+        self._expect(lparen)
+        name = self._expect_cls(StringLiteral)
+        self._expect(rparen)
+        return name.value if name is not None else None
+
+    def _parse_ordering(self) -> AtomicOrdering:
+        ordering = ATOMIC_ORDERINGS.get(self._t)
+        if ordering is None:
+            self._error(f"Expected ordering on atomic instruction, got '{self._t}'")
+            if self._t.__class__ is Identifier:
+                # A word that is no ordering; the rest still parses behind it.
+                self._next()
+            return AtomicOrdering.SEQUENTIALLY_CONSISTENT
+        self._next()
+        return ordering
+
+    def _parse_memory_properties(
+        self, instruction: Load | Store | AtomicCmpXchg | AtomicRMW
+    ) -> None:
+        """`, align N` and the metadata attachments."""
         while self._maybe_eat(comma) is not None:
             if self._maybe_eat(id_align) is not None:
-                if (alignment := self._expect_cls(IntegerLiteral)) is not None:
-                    instruction.align = alignment.value
+                instruction.align = self._parse_alignment() or 1
             elif self._t.__class__ is MetadataName:
                 self._parse_metadata_attachment(instruction.metadata)
-                break
             else:
                 self._error("Expected alignment or metadata attachment")
                 break
+
+    def _parse_cmpxchg(self) -> AtomicCmpXchg | None:
+        """`cmpxchg [weak] [volatile] ptr, T expected, T new [syncscope]
+        <ordering> <ordering> [, align N]`"""
+        self._eat(id_cmpxchg)
+        weak = self._maybe_eat(id_weak) is not None
+        volatile = self._maybe_eat(id_volatile) is not None
+        ptr = self._parse_type_and_value()
+        self._expect(comma)
+        expected = self._parse_type_and_value()
+        self._expect(comma)
+        new = self._parse_type_and_value()
+        sync_scope = self._maybe_parse_sync_scope()
+        success_ordering = self._parse_ordering()
+        failure_ordering = self._parse_ordering()
+        if invalid_type in (ptr.type, expected.type, new.type):
+            return None
+        if expected.type != new.type:
+            self._error("Compare value and new value type do not match")
+            return None
+        if AtomicOrdering.UNORDERED in (success_ordering, failure_ordering):
+            self._error("Cmpxchg cannot be unordered")
+        instruction = AtomicCmpXchg(
+            None, ptr, expected, new, success_ordering, failure_ordering
+        )
+        instruction.weak = weak
+        instruction.volatile = volatile
+        instruction.sync_scope = sync_scope
+        self._parse_memory_properties(instruction)
+        return instruction
+
+    def _parse_atomicrmw(self) -> AtomicRMW | None:
+        """`atomicrmw [volatile] <operation> ptr, T value [syncscope]
+        <ordering> [, align N]`"""
+        self._eat(id_atomicrmw)
+        volatile = self._maybe_eat(id_volatile) is not None
+        t = self._t
+        operation = str(t.value) if isinstance(t, (SimpleToken, Identifier)) else ""
+        if operation not in ATOMIC_RMW_OPERATIONS:
+            self._error(f"Expected binary operation in atomicrmw, got '{t}'")
+            # Carry on behind the word, so that the operands do not pile up
+            # errors of their own.
+            operation = "xchg"
+        self._next()
+        ptr = self._parse_type_and_value()
+        self._expect(comma)
+        value = self._parse_type_and_value()
+        sync_scope = self._maybe_parse_sync_scope()
+        ordering = self._parse_ordering()
+        if ordering is AtomicOrdering.UNORDERED:
+            self._error("Atomicrmw cannot be unordered")
+        instruction = AtomicRMW(None, operation, ptr, value, ordering)
+        instruction.volatile = volatile
+        instruction.sync_scope = sync_scope
+        self._parse_memory_properties(instruction)
+        return instruction
+
+    def _parse_fence(self) -> Fence:
+        self._eat(id_fence)
+        sync_scope = self._maybe_parse_sync_scope()
+        instruction = Fence(None, self._parse_ordering())
+        instruction.sync_scope = sync_scope
+        return instruction
 
     def _maybe_parse_instruction_flags(
         self, keyword: Token, instruction_class: type[Instruction]
@@ -2553,6 +2692,8 @@ class Parser:
 
     def _parse_load(self) -> Load:
         self._eat(id_load)
+        is_atomic = self._maybe_eat(id_atomic) is not None
+        volatile = self._maybe_eat(id_volatile) is not None
         load_type = self._parse_type()
         self._expect(comma)
         ptr = self._parse_type_and_value()
@@ -2562,11 +2703,17 @@ class Parser:
             ptr=ptr,
             align=1,
         )
+        instruction.volatile = volatile
+        if is_atomic:
+            instruction.sync_scope = self._maybe_parse_sync_scope()
+            instruction.ordering = self._parse_ordering()
         self._parse_memory_properties(instruction)
         return instruction
 
     def _parse_store(self) -> Store:
         self._eat(id_store)
+        is_atomic = self._maybe_eat(id_atomic) is not None
+        volatile = self._maybe_eat(id_volatile) is not None
         store_value = self._parse_type_and_value()
         self._expect(comma)
         ptr = self._parse_type_and_value()
@@ -2576,6 +2723,10 @@ class Parser:
             ptr=ptr,
             align=1,
         )
+        instruction.volatile = volatile
+        if is_atomic:
+            instruction.sync_scope = self._maybe_parse_sync_scope()
+            instruction.ordering = self._parse_ordering()
         self._parse_memory_properties(instruction)
         return instruction
 
@@ -2801,6 +2952,12 @@ class Parser:
             return self._parse_load()
         if t is id_store:
             return self._parse_store()
+        if t is id_cmpxchg:
+            return self._parse_cmpxchg()
+        if t is id_atomicrmw:
+            return self._parse_atomicrmw()
+        if t is id_fence:
+            return self._parse_fence()
         if t is id_icmp or t is id_fcmp:
             return self._parse_icmp_or_fcmp(t)
         if (binop := BINOPS.get(t)) is not None:
