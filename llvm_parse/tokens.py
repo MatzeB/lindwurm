@@ -37,6 +37,8 @@ lcurly = make_token("{")
 bar = make_token("|")
 rcurly = make_token("}")
 
+exclaim = make_token("!")
+
 dotdotdot = make_token("...")
 
 eos = make_token("end of stream")
@@ -51,12 +53,92 @@ class IntegerLiteral(Token):
         return str(self.value)
 
 
+class FloatLiteral(Token):
+    """A floating point literal whose value depends on the type it is read
+    as: decimal, C style hexadecimal, `inf`, `qnan` or `nan(0x...)`."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(value=text)
+
+    def __repr__(self) -> str:
+        return str(self.value)
+
+
+class HexDoubleLiteral(Token):
+    """`0x` and the 64 bits of a double, which is how `half`, `bfloat`, `float`
+    and `double` constants are all spelled."""
+
+    def __init__(self, bits: int) -> None:
+        super().__init__(value=bits)
+
+    def __repr__(self) -> str:
+        return f"0x{self.value:016X}"
+
+
+class FloatBitsLiteral(Token):
+    """The bits of a floating point value in its own format: `0xK`, `0xL`,
+    `0xM`, `0xH`, `0xR` or `f0x`. The value is `(prefix, bits, number of bits)`.
+    """
+
+    def __init__(self, prefix: str, bits: int, num_bits: int) -> None:
+        super().__init__(value=(prefix, bits, num_bits))
+
+    def __repr__(self) -> str:
+        prefix, bits, num_bits = self.value
+        if prefix in ("0xL", "0xM"):
+            # These spell the low 64 bits first.
+            return f"{prefix}{bits & ((1 << 64) - 1):016X}{bits >> 64:016X}"
+        return f"{prefix}{bits:0{num_bits // 4}X}"
+
+
+class Identifier(Token):
+    """A word that is no keyword. Only metadata has a use for these."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(value=name)
+
+    def __repr__(self) -> str:
+        return str(self.value)
+
+
 class Symbol(Token):
     def __init__(self, name: str) -> None:
         super().__init__(value=name)
 
     def __repr__(self) -> str:
         return f"@{self.value}"
+
+
+class SymbolID(Token):
+    def __init__(self, symbol_id: int) -> None:
+        super().__init__(value=symbol_id)
+
+    def __repr__(self) -> str:
+        return f"@{self.value}"
+
+
+class ComdatName(Token):
+    def __init__(self, name: str) -> None:
+        super().__init__(value=name)
+
+    def __repr__(self) -> str:
+        return f"${self.value}"
+
+
+class AttrGroupID(Token):
+    def __init__(self, group_id: int) -> None:
+        super().__init__(value=group_id)
+
+    def __repr__(self) -> str:
+        return f"#{self.value}"
+
+
+class MetadataName(Token):
+    def __init__(self, name: str) -> None:
+        super().__init__(value=name)
+
+    def __repr__(self) -> str:
+        return f"!{self.value}"
 
 
 class Label(Token):
@@ -99,6 +181,14 @@ class INumber(Token):
         return f"i{self.value:d}"
 
 
+class BNumber(Token):
+    def __init__(self, bits: int) -> None:
+        super().__init__(value=bits)
+
+    def __repr__(self) -> str:
+        return f"b{self.value:d}"
+
+
 class StringLiteral(Token):
     def __init__(self, value: bytes) -> None:
         super().__init__(value=value)
@@ -109,7 +199,7 @@ class StringLiteral(Token):
         for c in value:
             if c < 20 or c >= 128:
                 escaped1 += f"\\{c:02X}".encode("ascii")
-            elif c == "92":
+            elif c == 92:
                 escaped1 += b"\\\\"
             elif c == 34:
                 escaped1 += b"\\22"

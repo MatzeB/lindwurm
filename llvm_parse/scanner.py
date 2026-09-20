@@ -1,16 +1,28 @@
 from __future__ import annotations
 
+import re
+import string
+from collections.abc import Callable
 from sys import stderr
 from typing import TextIO
 
 from .identifiers import IDENTIFIERS
 from .tokens import (
+    AttrGroupID,
+    BNumber,
+    ComdatName,
+    FloatBitsLiteral,
+    FloatLiteral,
+    HexDoubleLiteral,
+    Identifier,
     IntegerLiteral,
     INumber,
     Label,
     LabelID,
+    MetadataName,
     StringLiteral,
     Symbol,
+    SymbolID,
     Token,
     ValueID,
     ValueName,
@@ -21,6 +33,7 @@ from .tokens import (
     eos,
     equal,
     error,
+    exclaim,
     greater,
     lbracket,
     lcurly,
@@ -52,12 +65,30 @@ SINGLE_CHAR_TOKENS = {
     "}": rcurly,
 }
 
+HEX_DIGITS = frozenset(string.hexdigits)
+# `0x` followed by one of these letters gives the bits of a wider or narrower
+# format than double; the number is how many bits that format has.
+HEX_FLOAT_PREFIXES = {"K": 80, "L": 128, "M": 128, "H": 16, "R": 16}
+HEX_WORD = re.compile(r"[usf]0x[0-9a-fA-F]+")
+UINT64_MASK = (1 << 64) - 1
+
+
+def _is_name_char(c: str) -> bool:
+    """Whether `c` may be part of a label or an unquoted name."""
+    return c != "" and (c.isalnum() or c in "._$-")
+
+
+def _is_name_start(c: str) -> bool:
+    return c != "" and (c.isalpha() or c in "._$-")
+
 
 class Scanner:
     _istream: TextIO
     _c: str
     _error: bool
     _line: int
+    # Characters read too far, to be scanned again. Never holds a newline.
+    _pushed_back: str
     #: The line the token `scan()` returned last started on. The parser reads
     #: one token ahead, so its own position is no use for placing a message.
     token_line: int
@@ -67,12 +98,26 @@ class Scanner:
         self._c = ""
         self._error = False
         self._line = 1
+        self._pushed_back = ""
         self.token_line = 1
 
     def _next(self) -> None:
         if self._c == "\n":
             self._line += 1
-        self._c = self._istream.read(1)
+        pushed_back = self._pushed_back
+        if pushed_back:
+            self._c = pushed_back[0]
+            self._pushed_back = pushed_back[1:]
+        else:
+            self._c = self._istream.read(1)
+
+    def _push_back(self, chars: str) -> None:
+        """Make `chars` the input again, in front of the current character."""
+        if not chars:
+            return
+        assert "\n" not in chars
+        self._pushed_back = chars[1:] + self._c + self._pushed_back
+        self._c = chars[0]
 
     def begin(self) -> None:
         assert self._c == ""
@@ -85,107 +130,268 @@ class Scanner:
         stderr.write(f"line {self._line}: {message}\n")
         self._error = True
 
-    def _scan_integer_literal(self) -> Token:
-        number_str = self._c
-        self._next()
-        while (c := self._c).isdigit():
-            number_str += c
-            self._next()
-        number = int(number_str)
-        if self._c == ":":
-            self._next()
-            return LabelID(number)
-        return IntegerLiteral(number)
-
-    def _scan_varname(self) -> str:
-        c = self._c
-        chars = c
-        assert c.isalpha() or c in "._$-"
-        self._next()
-
-        while (c := self._c).isalpha() or c.isdigit() or c in "._$-":
+    def _scan_while(self, accept: Callable[[str], bool]) -> str:
+        chars = ""
+        while (c := self._c) != "" and accept(c):
             chars += c
             self._next()
         return chars
 
-    def _scan_symbol(self) -> Symbol | None:
+    def _scan_exponent(self, markers: str) -> str:
+        """`[eE][-+]?[0-9]+`, or nothing if that is not what follows."""
+        c = self._c
+        if c == "" or c not in markers:
+            return ""
+        chars = c
+        self._next()
+        if self._c != "" and self._c in "+-":
+            chars += self._c
+            self._next()
+        digits = self._scan_while(str.isdigit)
+        if not digits:
+            self._push_back(chars)
+            return ""
+        return chars + digits
+
+    def _scan_hex_literal(self, sign: str) -> Token:
+        """After `0x`: the bits of a floating point value, or a C style
+        hexadecimal floating point literal."""
+        prefix = ""
+        if sign == "" and self._c in HEX_FLOAT_PREFIXES:
+            prefix = self._c
+            self._next()
+        digits = self._scan_while(HEX_DIGITS.__contains__)
+        if not digits:
+            self._report("Expected hexadecimal digits after 0x")
+            return error
+
+        if self._c == ".":
+            self._next()
+            fraction = self._scan_while(HEX_DIGITS.__contains__)
+            exponent = self._scan_exponent("pP")
+            if prefix or not exponent:
+                self._report("Malformed hexadecimal floating-point literal")
+                return error
+            return FloatLiteral(f"{sign}0x{digits}.{fraction}{exponent}")
+        if sign:
+            self._report("Hexadecimal floating-point bits cannot have a sign")
+            return error
+
+        if not prefix:
+            return HexDoubleLiteral(int(digits, 16) & UINT64_MASK)
+        if prefix == "K":
+            # The 16 bits of sign and exponent first, then the significand.
+            bits = (int(digits[:4], 16) << 64) | int(digits[4:20] or "0", 16)
+            too_long = len(digits) > 20
+        elif prefix in "LM":
+            # The low 64 bits first.
+            bits = int(digits[:16], 16) | (int(digits[16:32] or "0", 16) << 64)
+            too_long = len(digits) > 32
+        else:
+            bits = int(digits, 16)
+            too_long = bits >= 1 << 16
+        if too_long:
+            self._report(f"Hexadecimal constant too large for 0x{prefix}")
+            return error
+        return FloatBitsLiteral(f"0x{prefix}", bits, HEX_FLOAT_PREFIXES[prefix])
+
+    def _scan_special_float(self, sign: str) -> Token:
+        """After a sign that no digit follows: `inf`, `qnan`, `nan(0x...)`."""
+        word = self._scan_while(_is_name_char)
+        if word in ("inf", "qnan"):
+            return FloatLiteral(sign + word)
+        if word in ("nan", "snan") and self._c == "(":
+            self._next()
+            payload = self._scan_while(lambda c: c not in ")\n")
+            if self._c != ")":
+                self._report("Unclosed nan literal")
+                return error
+            self._next()
+            if payload[:2] == "0x" and all(c in HEX_DIGITS for c in payload[2:]):
+                return FloatLiteral(f"{sign}{word}({payload})")
+        self._report(f"Expected number after '{sign}', got '{word}'")
+        return error
+
+    def _scan_number(self) -> Token:
+        sign = ""
+        if self._c in "+-":
+            sign = self._c
+            self._next()
+            if not self._c.isdigit():
+                return self._scan_special_float(sign)
+
+        digits = self._scan_while(str.isdigit)
+        if digits == "0" and self._c == "x":
+            self._next()
+            return self._scan_hex_literal(sign)
+
+        if self._c == ".":
+            self._next()
+            if self._c == ".":
+                # `0...` cannot happen, but do not swallow a following `...`.
+                self._push_back(".")
+            else:
+                fraction = self._scan_while(str.isdigit)
+                exponent = self._scan_exponent("eE")
+                return FloatLiteral(f"{sign}{digits}.{fraction}{exponent}")
+
+        if sign == "+":
+            self._report("Integer literal cannot have a plus sign")
+            return error
+        if sign == "" and self._c == ":":
+            self._next()
+            return LabelID(int(digits))
+        return IntegerLiteral(int(sign + digits))
+
+    def _scan_quoted_name(self) -> str | None:
+        token = self._scan_quote()
+        if token is None:
+            return None
+        # A name is a byte string as far as LLVM is concerned.
+        return token.value.decode("utf-8", errors="surrogateescape")
+
+    def _scan_symbol(self) -> Token | None:
         assert self._c == "@"
         self._next()
         c = self._c
 
         if c == '"':
-            raise Exception("TODO")
-        if c.isalpha() or c in "._$-":
-            return Symbol(self._scan_varname())
+            name = self._scan_quoted_name()
+            return Symbol(name) if name is not None else None
+        if c.isdigit():
+            return SymbolID(int(self._scan_while(str.isdigit)))
+        if _is_name_start(c):
+            return Symbol(self._scan_while(_is_name_char))
         self._report(f"No symbol or string after @, got '{c}'")
         return None
 
-    def _scan_value_name(self) -> ValueName | ValueID | None:
+    def _scan_value_name(self) -> Token | None:
         assert self._c == "%"
         self._next()
         c = self._c
+        if c == '"':
+            name = self._scan_quoted_name()
+            return ValueName(name) if name is not None else None
         if c.isdigit():
-            number = c
+            return ValueID(int(self._scan_while(str.isdigit)))
+        if _is_name_start(c):
+            return ValueName(self._scan_while(_is_name_char))
+        self._report("No symbol after %")
+        return None
+
+    def _scan_comdat_name(self) -> Token | None:
+        assert self._c == "$"
+        self._next()
+        c = self._c
+        if c == '"':
+            name = self._scan_quoted_name()
+            return ComdatName(name) if name is not None else None
+        if _is_name_start(c):
+            return ComdatName(self._scan_while(_is_name_char))
+        self._report("No name after $")
+        return None
+
+    def _scan_attr_group_id(self) -> Token | None:
+        assert self._c == "#"
+        self._next()
+        if self._c.isdigit():
+            return AttrGroupID(int(self._scan_while(str.isdigit)))
+        self._report("No number after #")
+        return None
+
+    def _scan_exclaim(self) -> Token:
+        assert self._c == "!"
+        self._next()
+        c = self._c
+        if not (_is_name_start(c) or c == "\\"):
+            return exclaim
+        name = bytearray()
+        while _is_name_char(c := self._c) or c == "\\":
             self._next()
-            while (c := self._c).isdigit():
-                number += c
-                self._next()
-            return ValueID(int(number))
+            if c != "\\":
+                name += c.encode()
+                continue
+            escape = self._c
+            self._next()
+            escape += self._c
+            self._next()
+            if len(escape) == 2 and all(h in HEX_DIGITS for h in escape):
+                name.append(int(escape, 16))
+            else:
+                self._report("Bad escape in metadata name")
+        return MetadataName(name.decode("utf-8", errors="surrogateescape"))
 
-        if not c.isalpha() or c in "._$-":
-            self._report("No symbol after %")
-            return None
-        return ValueName(self._scan_varname())
-
-    def _scan_quote(self) -> Token | None:
+    def _scan_quote(self) -> StringLiteral | None:
         assert self._c == '"'
-        value = bytearray()
+        # The string ends at the next quote whatever precedes it; only then do
+        # the escapes mean anything.
+        raw = ""
         while True:
             self._next()
             c = self._c
             if c == "":
                 self._report("String constant has no end")
                 break
-            if c == "\\":
-                self._next()
-                c = self._c
-                if c == "\\":
-                    value += b"\\"
-                else:
-                    c0 = c
-                    self._next()
-                    c1 = self._c
-                    value.append(int(c0 + c1, 16))
-                continue
             if c == '"':
                 self._next()
                 break
-            value += c.encode()
+            raw += c
+
+        value = bytearray()
+        index = 0
+        while index < len(raw):
+            c = raw[index]
+            index += 1
+            if c != "\\":
+                value += c.encode("utf-8", errors="surrogateescape")
+            elif raw[index : index + 1] == "\\":
+                value += b"\\"
+                index += 1
+            elif len(digits := raw[index : index + 2]) == 2 and all(
+                digit in HEX_DIGITS for digit in digits
+            ):
+                value.append(int(digits, 16))
+                index += 2
+            else:
+                # Not an escape, so the backslash stands for itself.
+                value += b"\\"
         return StringLiteral(bytes(value))
 
     def _scan_identifier(self) -> Token:
-        chars = self._c
-        self._next()
-
-        while (c := self._c) != "" and (c.isalpha() or c.isdigit() or c == "_"):
-            chars += c
-            self._next()
-
-        if c == ":":
+        # A label may hold more than a keyword does, so whether this is one
+        # only shows at its end.
+        chars = self._scan_while(_is_name_char)
+        if self._c == ":":
             self._next()
             return Label(chars)
+
+        word_length = 0
+        while word_length < len(chars) and (
+            chars[word_length].isalnum() or chars[word_length] == "_"
+        ):
+            word_length += 1
+        self._push_back(chars[word_length:])
+        chars = chars[:word_length]
 
         identifier = IDENTIFIERS.get(chars)
         if identifier is not None:
             return identifier
 
-        if chars[0] == "i":
-            rest = chars[1:]
-            if rest.isnumeric():
-                return INumber(int(rest))
+        if chars[0] in "ib" and chars[1:].isdecimal():
+            bits = int(chars[1:])
+            return INumber(bits) if chars[0] == "i" else BNumber(bits)
 
-        self._report(f"Unknown identifier '{chars}'")
-        return error
+        if HEX_WORD.fullmatch(chars) is not None:
+            digits = chars[3:]
+            value = int(digits, 16)
+            if chars[0] == "f":
+                return FloatBitsLiteral("f0x", value, 4 * len(digits))
+            if chars[0] == "s" and value != 0:
+                # Signed at the width of its highest set bit.
+                value -= 1 << value.bit_length()
+            return IntegerLiteral(value)
+
+        return Identifier(chars)
 
     def _skip_line_comment(self) -> None:
         self._next()
@@ -213,12 +419,23 @@ class Scanner:
                 result = self._scan_symbol()
             elif c == "%":
                 result = self._scan_value_name()
+            elif c == "$":
+                result = self._scan_comdat_name()
+            elif c == "#":
+                result = self._scan_attr_group_id()
+            elif c == "!":
+                result = self._scan_exclaim()
             elif c == '"':
                 result = self._scan_quote()
+                if result is not None and self._c == ":":
+                    # A quoted label.
+                    self._next()
+                    name = result.value.decode("utf-8", errors="surrogateescape")
+                    result = Label(name)
             elif c.isalpha() or c == "_":
                 result = self._scan_identifier()
-            elif c.isdigit() or c == "-":
-                result = self._scan_integer_literal()
+            elif c.isdigit() or c in "+-":
+                result = self._scan_number()
             elif (token := SINGLE_CHAR_TOKENS.get(c)) is not None:
                 self._next()
                 return token
