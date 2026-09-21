@@ -19,7 +19,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir.mutate import remove_block_argument
+from ir.mutate import invalidate_operation, remove_block_argument
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -1862,6 +1862,26 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
                 edge.add_operand(incoming)
 
 
+def _remove_unused_rematerializable_definitions(function: MIFunction) -> None:
+    """Drop definitions whose every use was given a rematerialization.
+
+    A rematerializable value that loses its register is recreated in front of
+    each later use, which can leave the original without any use at all. It was
+    still given a register, so removing it only takes an instruction away.
+    """
+    for block in function.blocks:
+        for operation in list(block.operations):
+            results = operation.results
+            if (
+                len(results) == 1
+                and _is_rematerializable(results[0])
+                and not results[0].uses
+            ):
+                if DEBUG:
+                    print(f"Removed unused {get_value_name(results[0])}")
+                invalidate_operation(operation)
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -1910,3 +1930,4 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     _emit_deferred_spills(ctx)
     _check_demoted_arguments(ctx)
     _materialize_edge_restores(ctx, function)
+    _remove_unused_rematerializable_definitions(function)
