@@ -83,6 +83,7 @@ from llvm_ir.instructions import Sub as LLVMSub
 from llvm_ir.instructions import Trunc as LLVMTrunc
 from llvm_ir.instructions import UIToFP as LLVMUIToFP
 from llvm_ir.instructions import Unreachable as LLVMUnreachable
+from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.instructions import Xor as LLVMXor
 from llvm_ir.instructions import ZExt as LLVMZExt
@@ -169,6 +170,8 @@ from .instructions import (
     I_CVTTSD2SIrr,
     I_CVTTSS2SI64rr,
     I_CVTTSS2SIrr,
+    I_DIV32r,
+    I_DIV64r,
     I_DIVSDrm,
     I_DIVSDrr,
     I_DIVSSrm,
@@ -276,8 +279,11 @@ from .instructions import (
     I_TAILJMPd64,
     I_TEST8rr,
     I_TEST16rr,
+    I_TEST64rr,
     I_UCOMISDrr,
     I_UCOMISSrr,
+    I_VFMADD213SDr,
+    I_VFMADD213SSr,
     I_XOR32ri,
     I_XOR32rm,
     I_XOR32rr,
@@ -1195,12 +1201,69 @@ def _isel_va_arg(ctx: ISelContext, instruction: LLVMVAArg) -> tuple[Value, Value
     return access.finish(), result
 
 
+def _function_has_fma(function: LLVMFunction) -> bool:
+    """Honor explicit FMA features without raising the default SSE2 baseline.
+
+    +fma implies AVX, but an explicit -avx disables the VEX instruction. CPU
+    name expansion is deliberately left to a future target-feature model.
+    """
+    features: dict[str, bool] = {}
+    attributes = [
+        *(attr for group in function.attribute_groups for attr in group.attributes),
+        *function.attributes,
+    ]
+    for attr in attributes:
+        if attr.name == "target-features" and isinstance(attr.argument, str):
+            for item in attr.argument.split(","):
+                item = item.strip()
+                if item.startswith(("+", "-")):
+                    features[item[1:]] = item[0] == "+"
+    return features.get("fma", False) and features.get("avx", True)
+
+
+def _isel_fmuladd(ctx: ISelContext, call: LLVMCall) -> Value:
+    width = _float_bits(call.type)
+    block = isel_parent(ctx, call)
+    a, b, c = call.arguments
+    if _function_has_fma(ctx.llvm_function):
+        op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, a)
+        _isel_reg_op(ctx, operation, op.OP_src2, b)
+        _isel_reg_op(ctx, operation, op.OP_src3, c)
+        return add_reg_res(operation, op.RES_dst)
+    # fmuladd permits an intermediate rounding; unlike llvm.fma, it need not
+    # be fused. Use the existing scalar SSE2 instructions on baseline targets.
+    multiply = I_MULSSrr if width == 32 else I_MULSDrr
+    operation = new_mi_operation(multiply, block)
+    _isel_reg_op(ctx, operation, multiply.OP_src1, a)
+    _isel_reg_op(ctx, operation, multiply.OP_src2, b)
+    product = add_reg_res(operation, multiply.RES_dst)
+    add = I_ADDSSrr if width == 32 else I_ADDSDrr
+    operation = new_mi_operation(add, block)
+    add_reg_op(operation, add.OP_src1, product)
+    _isel_reg_op(ctx, operation, add.OP_src2, c)
+    return add_reg_res(operation, add.RES_dst)
+
+
 def _isel_builtin(
     ctx: ISelContext, llvm_call: LLVMCall
 ) -> tuple[Value | Forward, Value | None]:
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
     target_name = llvm_target.name
+    if target_name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64"):
+        expected = typ_float if target_name.endswith("f32") else typ_double
+        if (
+            llvm_call.type is not expected
+            or len(llvm_call.arguments) != 3
+            or any(arg.type is not expected for arg in llvm_call.arguments)
+            or llvm_call.function_type.variable_arguments
+        ):
+            raise ValueError(f"Invalid floating-point intrinsic {target_name}")
+        result = _isel_fmuladd(ctx, llvm_call)
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
     if target_name in (
         "llvm.sqrt.f32",
         "llvm.sqrt.f64",
@@ -1777,6 +1840,93 @@ def _isel_bitcast(ctx: ISelContext, instruction: LLVMBitCast) -> Value | Forward
     return _register_move(ctx, isel_parent(ctx, instruction), op, source)
 
 
+def _cmov_value(
+    block: Block,
+    bits: int,
+    condition: CCODE,
+    flags: Value,
+    otherwise: Value,
+    selected: Value,
+) -> Value:
+    op = I_CMOV32rr if bits == 32 else I_CMOV64rr
+    operation = new_mi_operation(op, block, op.properties_type(cond=condition))
+    add_reg_op(operation, op.OP_EFLAGS, flags)
+    add_reg_op(operation, op.OP_src1, otherwise)
+    add_reg_op(operation, op.OP_src2, selected)
+    return add_reg_res(operation, op.RES_dst)
+
+
+def _isel_u64_to_fp(ctx: ISelContext, instruction: LLVMUIToFP) -> Value:
+    block = isel_parent(ctx, instruction)
+    source = instruction.operands[0]
+    width = _float_bits(instruction.type)
+    # For the upper half of u64, convert ((x >> 1) | (x & 1)) and double.
+    # The sticky low bit preserves round-to-nearest-even, including values
+    # just above a halfway point. Merely shifting loses that information.
+    shift = new_mi_operation(I_SHR64ri, block, I_SHR64ri.properties_type(src2=1))
+    _isel_reg_op(ctx, shift, I_SHR64ri.OP_src1, source)
+    half = add_reg_res(shift, I_SHR64ri.RES_dst)
+    add_reg_res(shift, I_SHR64ri.RES_EFLAGS)
+    low = new_mi_operation(I_AND64ri32, block, I_AND64ri32.properties_type(src2=1))
+    _isel_reg_op(ctx, low, I_AND64ri32.OP_src1, source)
+    sticky = add_reg_res(low, I_AND64ri32.RES_dst)
+    add_reg_res(low, I_AND64ri32.RES_EFLAGS)
+    merge = new_mi_operation(I_OR64rr, block)
+    add_reg_op(merge, I_OR64rr.OP_src1, half)
+    add_reg_op(merge, I_OR64rr.OP_src2, sticky)
+    rounded_half = add_reg_res(merge, I_OR64rr.RES_dst)
+    add_reg_res(merge, I_OR64rr.RES_EFLAGS)
+    convert = I_CVTSI642SSrr if width == 32 else I_CVTSI642SDrr
+    small = _register_move(ctx, block, convert, source)
+    large_half = _register_move(ctx, block, convert, rounded_half)
+    op = I_ADDSSrr if width == 32 else I_ADDSDrr
+    double = new_mi_operation(op, block)
+    add_reg_op(double, op.OP_src1, large_half)
+    add_reg_op(double, op.OP_src2, large_half)
+    large = add_reg_res(double, op.RES_dst)
+    to_int = I_MOVPDI2DIrr if width == 32 else I_MOVPQIto64rr
+    small_bits = _register_move(ctx, block, to_int, small)
+    large_bits = _register_move(ctx, block, to_int, large)
+    test = new_mi_operation(I_TEST64rr, block)
+    _isel_reg_op(ctx, test, I_TEST64rr.OP_src1, source)
+    _isel_reg_op(ctx, test, I_TEST64rr.OP_src2, source)
+    flags = add_reg_res(test, I_TEST64rr.RES_EFLAGS)
+    bits = _cmov_value(block, width, CCODE.SIGN, flags, small_bits, large_bits)
+    to_fp = I_MOVDI2PDIrr if width == 32 else I_MOV64toPQIrr
+    return _register_move(ctx, block, to_fp, bits)
+
+
+def _isel_fp_to_u64(ctx: ISelContext, instruction: LLVMFPToUI) -> Value:
+    block = isel_parent(ctx, instruction)
+    source = instruction.operands[0]
+    width = _float_bits(source.type)
+    # Above 2^63, subtract that exactly representable offset, truncate using
+    # the signed instruction, then restore the high bit. Out-of-range inputs
+    # are LLVM poison; these ordinary conversions assume masked FP exceptions.
+    threshold = _fp_bits_constant(
+        ctx, 0x5F000000 if width == 32 else 0x43E0000000000000, source.type
+    )
+    op = I_SUBSSrr if width == 32 else I_SUBSDrr
+    subtract = new_mi_operation(op, block)
+    _isel_reg_op(ctx, subtract, op.OP_src1, source)
+    add_reg_op(subtract, op.OP_src2, threshold)
+    shifted = add_reg_res(subtract, op.RES_dst)
+    convert = I_CVTTSS2SI64rr if width == 32 else I_CVTTSD2SI64rr
+    small = _register_move(ctx, block, convert, source)
+    large_low = _register_move(ctx, block, convert, shifted)
+    restore = new_mi_operation(I_XOR64rr, block)
+    add_reg_op(restore, I_XOR64rr.OP_src1, large_low)
+    add_reg_op(restore, I_XOR64rr.OP_src2, _isel_constant(ctx, -(1 << 63), 64))
+    large = add_reg_res(restore, I_XOR64rr.RES_dst)
+    add_reg_res(restore, I_XOR64rr.RES_EFLAGS)
+    op = I_UCOMISSrr if width == 32 else I_UCOMISDrr
+    compare = new_mi_operation(op, block)
+    _isel_reg_op(ctx, compare, op.OP_src1, source)
+    add_reg_op(compare, op.OP_src2, threshold)
+    flags = add_reg_res(compare, op.RES_EFLAGS)
+    return _cmov_value(block, 64, CCODE.ABOVE_EQUAL, flags, small, large)
+
+
 def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
     source = instruction.operands[0]
     source_type, dest_type = source.type, instruction.type
@@ -1801,7 +1951,7 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
         wide = source_type == LLVMIntegerType(64)
         if isinstance(instruction, LLVMUIToFP):
             if wide:
-                raise ValueError("Unsigned i64/FP conversions are not implemented")
+                return _isel_u64_to_fp(ctx, instruction)
             # A 32-bit copy zeroes the upper half, making u32 a positive i64.
             operand = _register_move(ctx, block, I_MOV32rr, source)
             wide = True
@@ -1815,7 +1965,7 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
         wide = dest_type == LLVMIntegerType(64)
         if isinstance(instruction, LLVMFPToUI):
             if wide:
-                raise ValueError("Unsigned i64/FP conversions are not implemented")
+                return _isel_fp_to_u64(ctx, instruction)
             # Valid u32 results fit signed i64; only the low 32 bits are used.
             wide = True
         op = ((I_CVTTSS2SIrr, I_CVTTSD2SIrr), (I_CVTTSS2SI64rr, I_CVTTSD2SI64rr))[wide][
@@ -2438,6 +2588,65 @@ def _isel_trunc(_ctx: ISelContext, llvm_trunc: LLVMTrunc) -> Forward:
     return Forward(llvm_op)
 
 
+def _isel_urem(ctx: ISelContext, instruction: LLVMURem) -> tuple[Value, Value]:
+    bits = _gpr_bits(instruction.type)
+    if not 1 <= bits <= 64:
+        raise ValueError("urem supports scalar integer widths from 1 to 64 bits")
+    block = isel_parent(ctx, instruction)
+
+    def unsigned_operand(value: LLVMValue) -> LLVMValue | Value:
+        # Narrow values may have arbitrary high bits (notably after trunc).
+        # DIV must see the unsigned value at the actual LLVM integer width.
+        if bits in (32, 64):
+            return value
+        if bits in (8, 16):
+            op = I_MOVZX32rr8 if bits == 8 else I_MOVZX32rr16
+            return _register_move(ctx, block, op, value)
+        mask = (1 << bits) - 1
+        if bits < 32:
+            op = I_AND32ri
+            operation = new_mi_operation(op, block, op.properties_type(src2=mask))
+            _isel_reg_op(ctx, operation, op.OP_src1, value)
+        else:
+            op = I_AND64rr
+            operation = new_mi_operation(op, block)
+            _isel_reg_op(ctx, operation, op.OP_src1, value)
+            add_reg_op(operation, op.OP_src2, _isel_constant(ctx, mask, 64))
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
+
+    lhs, rhs = (unsigned_operand(value) for value in instruction.operands)
+    op = I_DIV32r if bits <= 32 else I_DIV64r
+    low = op.OP_EAX if bits <= 32 else op.OP_RAX
+    high = op.OP_EDX if bits <= 32 else op.OP_RDX
+    quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
+    remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
+    operation = new_mi_operation(op, block)
+    _isel_state_op(
+        ctx, operation, op.OP_state, instruction.parent, _state_pred(instruction)
+    )
+    if isinstance(lhs, LLVMValue):
+        _isel_reg_op(ctx, operation, low, lhs)
+    else:
+        add_reg_op(operation, low, lhs)
+    # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
+    add_reg_op(operation, high, _isel_constant(ctx, 0, 32))
+    if isinstance(rhs, LLVMValue):
+        _isel_reg_op(ctx, operation, op.OP_src1, rhs)
+    else:
+        add_reg_op(operation, op.OP_src1, rhs)
+    state = add_state_res(operation, op.RES_state)
+    add_reg_res(operation, quotient)
+    result = add_reg_res(operation, remainder)
+    # DIV leaves flags undefined: model the clobber so a live comparison is
+    # never scheduled across it.
+    add_reg_res(operation, op.RES_EFLAGS)
+    isel_map_state(ctx, instruction, state)
+    isel_map_value(ctx, instruction, result)
+    return state, result
+
+
 def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> tuple[Value, Value]:
     state = ctx.state_map.get(llvm_srem)
     if state is not None:
@@ -2641,6 +2850,9 @@ def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
 def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
 ) -> Value | Forward | None:
+    if isinstance(llvm_instruction, LLVMURem):
+        state, _value = _isel_urem(ctx, llvm_instruction)
+        return state
     if isinstance(llvm_instruction, LLVMVAArg):
         state, _value = _isel_va_arg(ctx, llvm_instruction)
         return state
@@ -2664,6 +2876,9 @@ def _isel_state(
 
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
+    if isinstance(llvm_value, LLVMURem):
+        _state, value = _isel_urem(ctx, llvm_value)
+        return value
     if isinstance(llvm_value, LLVMConstantFP):
         return _fp_bits_constant(ctx, llvm_value.bits, llvm_value.type)
     if isinstance(llvm_value, (LLVMFAdd, LLVMFSub, LLVMFMul, LLVMFDiv)):

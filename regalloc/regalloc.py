@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from graph.dfs import postorder
 from graph.loops import compute_loopinfo
 from ir.ir import (
-    TERMINATOR,
     Block,
     BlockArgument,
     BlockEdge,
@@ -742,19 +741,18 @@ def _pin_fixed_and_tied(
             if not _available(state.assigned_units, expected_register):
                 if expected_register in state.ctx.unallocatable_modeled:
                     continue
-                # Fixed arguments form a parallel assignment. Preserve a
-                # source that still occupies another argument's destination;
-                # its operand will reload it when its own turn comes.
+                # Fixed inputs form a parallel assignment, including DIV's
+                # implicit RAX/RDX inputs, not just call arguments. Preserve
+                # a source occupying another input's destination; its operand
+                # will reload it when its own turn comes.
                 occupants = _register_occupants(state, expected_register)
-                if occupants & pinned and (
-                    operation.has_trait(MI_CLOBBERS) or operation.has_trait(TERMINATOR)
-                ):
+                if occupants & pinned:
                     assert not fixed_units & expected_register.register_units
                     for occupant in sorted(
                         occupants & pinned, key=state.ctx.value_order.__getitem__
                     ):
                         _spill_value(
-                            state, occupant, operation, " (argument permutation)"
+                            state, occupant, operation, " (fixed input permutation)"
                         )
                 _displace_register(
                     state, expected_register, operation, pinned - {operand_value}

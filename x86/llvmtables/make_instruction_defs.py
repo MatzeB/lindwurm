@@ -153,7 +153,14 @@ def adjust(data: dict[str, Instance]) -> None:
         for precision in ("SS", "SD")
         for form in ("rr", "rm")
     ]
-    scalar_fp += ["SQRTSSr", "SQRTSDr", "CVTSS2SDrr", "CVTSD2SSrr"]
+    scalar_fp += [
+        "SQRTSSr",
+        "SQRTSDr",
+        "CVTSS2SDrr",
+        "CVTSD2SSrr",
+        "VFMADD213SSr",
+        "VFMADD213SDr",
+    ]
     scalar_fp += [
         f"CVT{source}2{dest}rr" for source in ("SI", "SI64") for dest in ("SS", "SD")
     ]

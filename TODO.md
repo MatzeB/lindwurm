@@ -16,12 +16,18 @@ What works now:
 
 - Common 32/64-bit integer arithmetic, bitwise operations, shifts and funnel
   shifts/rotates; integer/pointer loads and stores; branches and phi values.
-  Width coverage still varies by instruction.
+  Scalar `urem` supports widths 1 through 64, clearing unused high bits before
+  unsigned DIV and threading its state and flag clobber. Width coverage still
+  varies by instruction; wider integers and vector remainder are unsupported.
 - Scalar `float`/`double` loads/stores, exact constants, `fadd`, `fsub`, `fmul`,
   `fdiv`, and bitwise `fneg` using baseline SSE2. All `fcmp` predicates handle
   unordered operands; FP branches, phi values and selects work. Also supported:
   `llvm.sqrt`/`llvm.fabs`, `fpext`/`fptrunc`, integer/FP bitcasts, signed i32/i64
-  conversions and unsigned i32 conversions. XMM copies and full-register spills
+  conversions and unsigned i32/i64 conversions. Unsigned i64 uses SSE2 sequences
+  with sticky-bit rounding for integer-to-FP and a 2^63 offset for FP-to-integer.
+  `llvm.fmuladd.f32/f64` emits a single scalar FMA when the function explicitly
+  enables `+fma` in `target-features` (unless AVX is disabled); otherwise it uses
+  a legal SSE2 multiply/add pair. XMM copies and full-register spills
   preserve live values across calls and control-flow edges. Ordinary LLVM FP
   operations assume the default environment; constrained FP is not implemented.
 - Direct calls and indirect calls through registers or memory operands,
@@ -73,10 +79,11 @@ Next improvements, with priorities to be checked against real inputs:
    than 64 bits still need wide-integer selection. Preserve useful GEP nowrap
    guarantees once justified, and fold static alloca addresses directly into
    memory operands where possible.
-3. Complete integer division/remainder: currently only i32 `srem` is selected.
-   Add signed and unsigned quotient/remainder at 32 and 64 bits, preserving
-   state ordering and fixed-register constraints. Close width gaps in other
-   operations and lower `freeze`.
+3. Complete integer division/remainder: i32 `srem` and scalar `urem` through
+   64 bits are selected. Add signed/unsigned quotient and wider signed
+   remainder, preserving state ordering and fixed-register constraints.
+   Optimize constant divisors and share quotient/remainder work where safe.
+   Close width gaps in other operations and lower `freeze`.
 4. Extend the calling convention to aggregate arguments/results and the
    associated `byval`/`sret` handling. Other calling conventions are parsed but
    not implemented. Add `switch` lowering, initially as compare/branch sequences.
@@ -92,9 +99,12 @@ Next improvements, with priorities to be checked against real inputs:
    `inalloca`, `swifterror`, nonzero alloca address spaces and oversized frames
    currently fail explicitly. Lifetime-based slot reuse needs separate
    control-flow and escape analysis; keep whole-frame storage until then.
-7. Extend FP support with remainder/libcalls, unsigned i64 and narrow integer
+7. Extend FP support with remainder/libcalls and narrow integer
    conversions, other FP formats, vector operations/ABI, and constrained FP with
-   an explicit rounding/exception-state design. Improve FP select lowering
+   an explicit rounding/exception-state design. Add `llvm.fma` (which requires
+   fusion, unlike `llvm.fmuladd`) and a proper target-feature/CPU model; currently
+   FMA selection only consults explicit per-function feature attributes.
+   Improve FP select lowering
    (currently GPR bitcasts plus CMOV) and constant materialization (currently
    integer immediates plus MOVD/MOVQ; consider a constant pool). Atomics,
    exception handling, operand bundles and additional intrinsics also remain

@@ -127,9 +127,9 @@ def _source() -> str:
             )
         for opcode, widths in (
             ("sitofp", (32, 64)),
-            ("uitofp", (32,)),
+            ("uitofp", (32, 64)),
             ("fptosi", (32, 64)),
-            ("fptoui", (32,)),
+            ("fptoui", (32, 64)),
         ):
             for width in widths:
                 src, dst = (
@@ -504,6 +504,55 @@ def test_conversions(fp_library: ctypes.CDLL, suffix: str) -> None:
     truncate = fp_library.truncate
     truncate.argtypes, truncate.restype = [ctypes.c_double], ctypes.c_float
     assert truncate(1.1) == struct.unpack("f", struct.pack("f", 1.1))[0]
+
+
+def _rounded_integer(value: int, precision: int) -> float:
+    """Round directly to the target precision, avoiding Python double rounding."""
+    negative = value < 0
+    value = abs(value)
+    shift = max(0, value.bit_length() - precision)
+    if shift:
+        low = value & ((1 << shift) - 1)
+        high = value >> shift
+        halfway = 1 << (shift - 1)
+        if low > halfway or (low == halfway and high & 1):
+            high += 1
+        value = high << shift
+    return float(-value if negative else value)
+
+
+@pytest.mark.parametrize("suffix,precision", [("f", 24), ("d", 53)])
+def test_i64_conversions(fp_library: ctypes.CDLL, suffix: str, precision: int) -> None:
+    ty = ctypes.c_float if suffix == "f" else ctypes.c_double
+    to_unsigned = getattr(fp_library, f"fptoui64_{suffix}")
+    to_unsigned.argtypes, to_unsigned.restype = [ty], ctypes.c_uint64
+    from_unsigned = getattr(fp_library, f"uitofp64_{suffix}")
+    from_unsigned.argtypes, from_unsigned.restype = [ctypes.c_uint64], ty
+    to_signed = getattr(fp_library, f"fptosi64_{suffix}")
+    to_signed.argtypes, to_signed.restype = [ty], ctypes.c_int64
+    from_signed = getattr(fp_library, f"sitofp64_{suffix}")
+    from_signed.argtypes, from_signed.restype = [ctypes.c_int64], ty
+    mask = (1 << 64) - 1
+    values = {0, 1, (1 << 63) - 1, 1 << 63, (1 << 63) + 1, mask}
+    values.update((i * 0x9E3779B97F4A7C15) & mask for i in range(1000))
+    for exponent in range(precision, 64):
+        halfway = 1 << (exponent - precision)
+        for multiple in (1, 3, 5):
+            values.update(
+                (1 << exponent) + multiple * halfway + delta for delta in (-1, 0, 1)
+            )
+    for value in sorted(values):
+        expected = _rounded_integer(value, precision)
+        assert from_unsigned(value) == expected, value
+        if expected < 2**64:
+            assert to_unsigned(expected) == int(expected)
+        signed = value if value < 2**63 else value - 2**64
+        expected_signed = _rounded_integer(signed, precision)
+        assert from_signed(signed) == expected_signed
+        if -(2**63) <= expected_signed < 2**63:
+            assert to_signed(expected_signed) == int(expected_signed)
+    for value in (-0.75, -0.0, 0.0, 0.75, 123.75):
+        assert to_unsigned(value) == int(value)
 
 
 def test_float_mir_roundtrip() -> None:
