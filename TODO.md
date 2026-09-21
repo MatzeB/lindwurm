@@ -77,8 +77,9 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   value the same operation also reads through another operand. The flow
   analysis now records such conflicts so placement avoids them, but the
   allocator should be able to copy the value out rather than assert.
-- `alloca` and complex `gep` inputs do not compile; both are on the asm2mir
-  side of the comparison and missing from ours.
+- Dynamic/non-entry `alloca`, stack realignment above 16 bytes and complex
+  `gep` inputs do not compile yet. Fixed entry allocas use distinct frame slots;
+  lifetime markers currently do not enable slot reuse.
 
 ## Emit the global variables the parser now accepts
 

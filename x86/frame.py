@@ -12,8 +12,8 @@ from mir.mistack import StackObject
 from .encoding import AddressProperties, RelocationType
 
 # SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the
-# return address, so on entry rsp % 16 == 8 and the frame size has to keep it
-# that way.
+# return address, so on entry rsp % 16 == 8. A nonempty frame subtracts a size
+# congruent to 8 modulo 16, aligning rsp throughout the body.
 STACK_ALIGNMENT = 16
 _ENTRY_MISALIGNMENT = 8
 
@@ -67,8 +67,8 @@ def _has_calls(function: MIFunction) -> bool:
 def x86_layout_frame(function: MIFunction) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
-    Rewrites every stack address into a plain rsp + offset reference and returns
-    the number of bytes the prologue has to subtract from rsp.
+    Add each object's offset to its address references and record the number
+    of bytes the prologue has to subtract from rsp.
     """
     address_properties = _stack_addresses(function)
 
@@ -88,6 +88,12 @@ def x86_layout_frame(function: MIFunction) -> None:
     offsets: dict[int, int] = {}
     size = 0
     for stack_object in stack_objects:
+        if (
+            stack_object.alignment <= 0
+            or stack_object.alignment & (stack_object.alignment - 1)
+            or stack_object.alignment > STACK_ALIGNMENT
+        ):
+            raise ValueError("Stack object requires unsupported alignment")
         size = _align_up(size, stack_object.alignment)
         offsets[id(stack_object)] = size
         size += stack_object.size_bytes
@@ -95,10 +101,13 @@ def x86_layout_frame(function: MIFunction) -> None:
     if size == 0 and not _has_calls(function):
         frame_size = 0
     else:
-        # Keep rsp % 16 == 8 inside the body so it is 16-byte aligned at calls.
+        # Subtract 8 modulo 16 so rsp is 16-byte aligned inside the body.
         frame_size = (
             _align_up(size + _ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - _ENTRY_MISALIGNMENT
         )
+
+    if frame_size >= 1 << 31:
+        raise ValueError("Stack frame exceeds the supported signed 32-bit size")
 
     for properties in address_properties:
         address = properties.address

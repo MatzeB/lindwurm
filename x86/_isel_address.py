@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Add,
@@ -97,7 +98,7 @@ def _expand_multiple(
 
 
 def _expand(
-    value: Value, scale: int, bits: int, *, force: bool
+    value: Value, scale: int, bits: int, data_layout: DataLayout, *, force: bool
 ) -> tuple[list[tuple[Value, int]], int] | None:
     """Return replacement terms and a displacement, or keep this value intact."""
     value_type = value.type
@@ -144,8 +145,7 @@ def _expand(
         if len(value.operands) != 2:
             raise Exception("Complex GEPs not supported yet")
         base, index = value.operands
-        size = value.source_element_type.size_bytes()
-        assert size is not None
+        size = data_layout.alloc_size(value.source_element_type)
         if isinstance(index, ConstantInt):
             assert isinstance(index.type, IntegerType)
             # GEP sign-extends indices before multiplying by element size.
@@ -212,7 +212,7 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
 
 
 def match_address(
-    value: Value, *, bits: int = 64, fold_root: bool = False
+    value: Value, data_layout: DataLayout, *, bits: int = 64, fold_root: bool = False
 ) -> AddressMatch:
     """Cover a local expression with an address, retaining shared intermediates.
 
@@ -232,7 +232,9 @@ def match_address(
     assert result is not None
     for _ in range(32):
         for index, (term, scale) in enumerate(terms):
-            expanded = _expand(term, scale, bits, force=fold_root and term is value)
+            expanded = _expand(
+                term, scale, bits, data_layout, force=fold_root and term is value
+            )
             if expanded is None:
                 continue
             replacements, displacement = expanded

@@ -31,7 +31,6 @@ TEST_DIR = Path(__file__).parent
 UNSUPPORTED = frozenset(
     {
         "address_spaces",
-        "alloca",
         "calls",
         "exceptions",
         "fannkuch",

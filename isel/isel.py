@@ -14,6 +14,7 @@ from ir.ir import (
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import Load as LLVMLoad
@@ -106,6 +107,7 @@ class CalleeSaved:
 class ISelContext:
     function: MIFunction
     llvm_function: LLVMFunction
+    data_layout: DataLayout
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
     value_map: dict[LLVMValue, Value | Block]
@@ -125,6 +127,7 @@ class ISelContext:
 def isel_begin_function(
     calling_convention: CallingConvention,
     llvm_function: LLVMFunction,
+    data_layout: DataLayout,
 ) -> ISelContext:
     function = MIFunction(container=None)
 
@@ -176,6 +179,7 @@ def isel_begin_function(
     return ISelContext(
         function=function,
         llvm_function=llvm_function,
+        data_layout=data_layout,
         worklist=deque(),
         low_priority_worklist=deque(),
         value_map=value_map,

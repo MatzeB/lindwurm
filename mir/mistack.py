@@ -11,8 +11,10 @@ class StackAddressType(Type):
     pass
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class StackObject:
+    """A distinct storage object, even when another has the same size/alignment."""
+
     size_bytes: int
     alignment: int
     name: str | None = None

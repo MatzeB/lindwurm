@@ -31,6 +31,7 @@
   Files instruction_types_parse1.ll and instruction_types_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
+  Files isel_alloca_parse1.ll and isel_alloca_parse2.ll are identical
   Files isel_bitwise_parse1.ll and isel_bitwise_parse2.ll are identical
   Files isel_call_parse1.ll and isel_call_parse2.ll are identical
   Files isel_funnel_shift_parse1.ll and isel_funnel_shift_parse2.ll are identical

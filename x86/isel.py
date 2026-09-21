@@ -38,6 +38,7 @@ from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.constants import UndefValue as LLVMUndefValue
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import Add as LLVMAdd
@@ -94,6 +95,7 @@ from mir.mioperation import (
     add_mi_operand,
     operand_constraints,
 )
+from mir.mistack import StackObject
 from mir.mistate import type_state
 from target.registers import RegisterClass
 
@@ -106,6 +108,7 @@ from .encoding import (
     ConstantAddress,
     RelocationType,
 )
+from .frame import STACK_ALIGNMENT
 from .instructions import (
     I_CDQ,
     I_JCC_1,
@@ -591,6 +594,7 @@ def _has_multiple_uses(llvm_value: LLVMValue) -> bool:
 
 
 def _match_load_address_operand(
+    ctx: ISelContext,
     llvm_value: LLVMValue,
 ) -> tuple[LLVMInstruction, AddressMatch] | None:
     if _has_multiple_uses(llvm_value):
@@ -598,7 +602,7 @@ def _match_load_address_operand(
     if not isinstance(llvm_value, LLVMLoad):
         return None
     load_ptr = llvm_value.operands[LLVMLoad.OP_ptr]
-    address = match_address(load_ptr)
+    address = match_address(load_ptr, ctx.data_layout)
     return llvm_value, address
 
 
@@ -837,6 +841,29 @@ def _isel_builtin(
     target_name = llvm_target.name
     assert target_name is not None
 
+    if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
+        arguments = llvm_call.arguments
+        if llvm_call.type is not llvm_typ_void or len(arguments) not in (1, 2):
+            raise ValueError(f"Invalid lifetime intrinsic {target_name}")
+        pointer_type = arguments[-1].type
+        if not isinstance(pointer_type, LLVMPointerType):
+            raise ValueError(f"Invalid lifetime pointer in {target_name}")
+        names = ("llvm.lifetime.start", "llvm.lifetime.end")
+        if target_name not in names and target_name not in (
+            f"{name}.p{pointer_type.address_space_id}" for name in names
+        ):
+            raise ValueError(f"Invalid lifetime intrinsic {target_name}")
+        if len(arguments) == 2:
+            # Older LLVM versions include an immediate i64 byte count.
+            size = arguments[0]
+            if not isinstance(size, LLVMConstantInt) or size.type != LLVMIntegerType(
+                64
+            ):
+                raise ValueError(f"Invalid lifetime size in {target_name}")
+        # Slots live for the entire frame until we implement lifetime-based
+        # reuse. Do not materialize a pointer used only by these markers.
+        return _isel_builtin_state(ctx, llvm_call), None
+
     if target_name.startswith("llvm.abs."):
         llvm_value = llvm_operands[1]
 
@@ -928,7 +955,7 @@ def _isel_call(
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
     memory_target = (
-        _match_load_address_operand(llvm_target)
+        _match_load_address_operand(ctx, llvm_target)
         if not isinstance(llvm_target, LLVMGlobalValue)
         else None
     )
@@ -1238,7 +1265,7 @@ def _isel_bitwise(
         raise Exception("Bitwise operation width not supported")
 
     imm = _match_arithmetic_immediate(rhs)
-    match = _match_load_address_operand(rhs) if imm is None else None
+    match = _match_load_address_operand(ctx, rhs) if imm is None else None
     if imm is not None:
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
@@ -1343,7 +1370,7 @@ def _isel_mul(ctx: ISelContext, llvm_mul: LLVMMul) -> Value:
 
     imm = _match_arithmetic_immediate(rhs) if bits >= 32 else factor
     if imm is not None:
-        match = _match_load_address_operand(lhs) if fold_loads else None
+        match = _match_load_address_operand(ctx, lhs) if fold_loads else None
         if match is not None:
             llvm_load, address = match
             op = I_IMUL64rmi32 if wide else I_IMUL32rmi
@@ -1364,8 +1391,11 @@ def _isel_mul(ctx: ISelContext, llvm_mul: LLVMMul) -> Value:
     match = None
     if fold_loads:
         # Either factor may come from memory.
-        match = _match_load_address_operand(rhs)
-        if match is None and (match := _match_load_address_operand(lhs)) is not None:
+        match = _match_load_address_operand(ctx, rhs)
+        if (
+            match is None
+            and (match := _match_load_address_operand(ctx, lhs)) is not None
+        ):
             lhs, rhs = rhs, lhs
     if match is not None:
         llvm_load, address = match
@@ -1389,7 +1419,7 @@ def _isel_mul(ctx: ISelContext, llvm_mul: LLVMMul) -> Value:
 
 def _isel_arithmetic_lea(ctx: ISelContext, llvm_binop: LLVMBinOp) -> Value | None:
     bits = _gpr_bits(llvm_binop.type)
-    address = match_address(llvm_binop, bits=bits, fold_root=True)
+    address = match_address(llvm_binop, ctx.data_layout, bits=bits, fold_root=True)
     if address.llvm_base is llvm_binop or address.llvm_index is llvm_binop:
         return None
     op = I_LEA64r if bits == 64 else I_LEA64_32r
@@ -1418,7 +1448,7 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
         )
 
     imm = _match_arithmetic_immediate(rhs)
-    match = _match_load_address_operand(rhs) if imm is None else None
+    match = _match_load_address_operand(ctx, rhs) if imm is None else None
     if match is None:
         lea = _isel_arithmetic_lea(ctx, llvm_binop)
         if lea is not None:
@@ -1538,7 +1568,7 @@ def _isel_ext_impl(
     llvm_value = llvm_cast.operands[LLVMCastInst.OP_value]
     block = isel_parent(ctx, llvm_cast)
 
-    if (match := _match_load_address_operand(llvm_value)) is not None:
+    if (match := _match_load_address_operand(ctx, llvm_value)) is not None:
         llvm_load, address = match
         llvm_block = llvm_cast.parent
         llvm_state_pred = _state_pred(llvm_load)
@@ -1624,7 +1654,7 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
 
 
 def _isel_address(ctx: ISelContext, block: Block, llvm_value: LLVMValue) -> Value:
-    address = match_address(llvm_value, fold_root=True)
+    address = match_address(llvm_value, ctx.data_layout, fold_root=True)
     if address.llvm_base is llvm_value or address.llvm_index is llvm_value:
         raise Exception("Address expression cannot be represented by a supported LEA")
 
@@ -1637,6 +1667,42 @@ def _isel_address(ctx: ISelContext, block: Block, llvm_value: LLVMValue) -> Valu
 def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
     block = isel_parent(ctx, llvm_gep)
     return _isel_address(ctx, block, llvm_gep)
+
+
+def _isel_alloca(ctx: ISelContext, llvm_alloca: LLVMAlloca) -> Value:
+    if llvm_alloca.parent is not ctx.llvm_function.basic_blocks[0]:
+        raise ValueError("Non-entry alloca requires dynamic stack allocation")
+    if llvm_alloca.inalloca or llvm_alloca.swifterror:
+        raise ValueError("inalloca and swifterror allocations are not supported")
+    pointer_type = llvm_alloca.type
+    assert isinstance(pointer_type, LLVMPointerType)
+    if pointer_type.address_space_id != 0:
+        raise ValueError("Alloca in a nonzero address space is not supported")
+    count = llvm_alloca.operands[LLVMAlloca.OP_num_elements]
+    if not isinstance(count, LLVMConstantInt):
+        raise ValueError("Variable-size alloca requires dynamic stack allocation")
+    count_type = count.type
+    assert isinstance(count_type, LLVMIntegerType)
+    # ConstantInt is signed-normalized; alloca interprets its count as unsigned.
+    num_elements = count.value & ((1 << count_type.bits) - 1)
+    layout = ctx.data_layout
+    size = layout.alloc_size(llvm_alloca.allocated_type) * num_elements
+    alignment = llvm_alloca.align or layout.abi_alignment(llvm_alloca.allocated_type)
+    if alignment > STACK_ALIGNMENT:
+        raise ValueError("Alloca alignment above 16 bytes requires stack realignment")
+    if size >= 1 << 31:
+        raise ValueError("Alloca size exceeds the supported signed 32-bit frame size")
+    # Zero-size objects may have an address too. Reserve a byte so frame layout
+    # still establishes the required alignment, including in leaf functions.
+    stack_object = StackObject(max(1, size), alignment, name=llvm_alloca.name)
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.STACK_ADDRESS,
+        symbol_or_stackaddress=stack_object,
+    )
+    operation = new_mi_operation(I_LEA64r, ctx.entry)
+    add_address_op(operation, I_LEA64r.OP_src, address, base=None, index=None, scale=0)
+    return add_reg_res(operation, I_LEA64r.RES_dst)
 
 
 def _isel_got_address(
@@ -1752,7 +1818,7 @@ def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
 def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[LLVMLoad.OP_ptr]
     llvm_type = llvm_load.type
-    address = match_address(llvm_ptr)
+    address = match_address(llvm_ptr, ctx.data_layout)
 
     if isinstance(llvm_type, LLVMPointerType):
         bits = 64
@@ -1802,7 +1868,7 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
     llvm_type = llvm_store_value.type
-    address = match_address(llvm_ptr)
+    address = match_address(llvm_ptr, ctx.data_layout)
 
     bits = _gpr_bits(llvm_type)
     if (mi := _match_arithmetic_immediate(llvm_store_value)) is not None:
@@ -1903,6 +1969,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_constant(ctx, 0, _gpr_bits(llvm_value.type))
     if isinstance(llvm_value, LLVMGetElementPtr):
         return _isel_getelementptr(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMAlloca):
+        return _isel_alloca(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGlobalValue):
         return _isel_global_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAdd):
@@ -1951,9 +2019,23 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
 def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
+    # LLVM's empty-layout defaults are not the x86-64 SysV ABI defaults.
+    specification = ir_function.parent.data_layout or (
+        b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+    )
+    data_layout = DataLayout(specification)
+    if (
+        not data_layout.little_endian
+        or data_layout.pointer_size_bits() != 64
+        or data_layout.index_size_bits() != 64
+    ):
+        raise ValueError(
+            "X86 ISel requires little-endian data and 64-bit pointers/indices"
+        )
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,
+        data_layout=data_layout,
     )
     ctx.function.name = ir_function.name
     isel_function_arguments(ctx, ir_function)
