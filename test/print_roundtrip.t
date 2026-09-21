@@ -40,6 +40,7 @@
   Files isel_lea_parse1.ll and isel_lea_parse2.ll are identical
   Files isel_load_parse1.ll and isel_load_parse2.ll are identical
   Files isel_load_narrow_parse1.ll and isel_load_narrow_parse2.ll are identical
+  Files isel_memory_intrinsics_parse1.ll and isel_memory_intrinsics_parse2.ll are identical
   Files isel_mul_parse1.ll and isel_mul_parse2.ll are identical
   Files isel_poison_parse1.ll and isel_poison_parse2.ll are identical
   Files isel_sext_parse1.ll and isel_sext_parse2.ll are identical

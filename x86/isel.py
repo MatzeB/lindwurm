@@ -774,6 +774,61 @@ def _isel_builtin_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value | Forwar
     return state
 
 
+def _isel_libcall_builtin(
+    ctx: ISelContext,
+    llvm_call: LLVMCall,
+    library_function: str,
+    call_arguments: list[LLVMValue],
+) -> tuple[Value, Value | None]:
+    """Replace an intrinsic call with an ordinary direct libc call."""
+    calling_convention = decide_calling_conv(
+        llvm_call.function_type,
+        for_call=True,
+        argument_types=[argument.type for argument in call_arguments],
+    )
+    block = isel_parent(ctx, llvm_call)
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.PLT,
+        symbol_or_stackaddress=library_function,
+    )
+    operation = new_mi_operation(
+        I_CALL64pcrel32,
+        block,
+        I_CALL64pcrel32.properties_type(
+            dst=address,
+            clobbers=calling_convention.clobbers,
+        ),
+    )
+    llvm_block = llvm_call.parent
+    _isel_state_op(
+        ctx, operation, I_CALL64pcrel32.OP_state, llvm_block, _state_pred(llvm_call)
+    )
+    for argument, register in zip(
+        call_arguments, calling_convention.arguments, strict=True
+    ):
+        _isel_reg_op_direct(ctx, operation, FixedRegisterOperand(register), argument)
+    result_state = add_state_res(operation, I_CALL64pcrel32.RES_state)
+    isel_map_state(ctx, llvm_call, result_state)
+
+    result_value = None
+    for return_value_register in calling_convention.return_values:
+        if result_value is not None:
+            raise Exception("Multiple results not implemented")
+        result_constraint = FixedRegisterResult(return_value_register)
+        result_value = add_reg_res_direct(operation, result_constraint)
+        isel_map_value(ctx, llvm_call, result_value)
+
+    return result_state, result_value
+
+
+MEMORY_LIBCALLS = {
+    "llvm.memcpy.p0.p0.i64": "memcpy",
+    "llvm.memmove.p0.p0.i64": "memmove",
+    "llvm.memset.p0.i64": "memset",
+}
+
+
 def _isel_builtin(
     ctx: ISelContext, llvm_call: LLVMCall
 ) -> tuple[Value | Forward, Value | None]:
@@ -807,6 +862,16 @@ def _isel_builtin(
 
         state = _isel_builtin_state(ctx, llvm_call)
         return state, cmov_result_value
+
+    if (library_function := MEMORY_LIBCALLS.get(target_name)) is not None:
+        arguments = llvm_call.arguments
+        if len(arguments) != 4:
+            raise Exception(f"Invalid {library_function} intrinsic")
+        _destination, _value_or_source, _length, volatile = arguments
+        if not isinstance(volatile, LLVMConstantInt) or volatile.value != 0:
+            raise Exception(f"Volatile {library_function} intrinsic not supported")
+        # The final i1 operand is intrinsic metadata, not a libc argument.
+        return _isel_libcall_builtin(ctx, llvm_call, library_function, arguments[:3])
 
     if target_name.startswith(("llvm.fshl.", "llvm.fshr.")):
         if len(llvm_operands) != 4:
