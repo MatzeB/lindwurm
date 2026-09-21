@@ -7,7 +7,7 @@ from typing import TextIO, cast
 
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES
+from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, RISCV_VLS_LENGTHS
 from llvm_ir.calling_convention import C as CALLING_CONVENTION_C
 from llvm_ir.constants import (
     BINARY_OPCODES,
@@ -1168,6 +1168,8 @@ def print_calling_convention(out: PrintContext, calling_convention: int) -> None
     if calling_convention == CALLING_CONVENTION_C:
         return
     keyword = CALLING_CONVENTION_NAMES.get(calling_convention)
+    if (length := RISCV_VLS_LENGTHS.get(calling_convention)) is not None:
+        keyword = f"riscv_vls_cc({length})"
     out.write(f"{keyword} " if keyword else f"cc {calling_convention} ")
 
 

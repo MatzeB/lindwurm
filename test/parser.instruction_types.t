@@ -33,6 +33,12 @@
     br label %-3
   
   -3:
+    br label %-N-
+  
+  -N-:
+    br label %"1st"
+  
+  "1st":
     ret void
   }
   @scalable_element = global ptr getelementptr (<vscale x 2 x i32>, ptr @scalar, i64 1)

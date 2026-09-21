@@ -218,18 +218,38 @@ class Scanner:
         self._report(f"Expected number after '{sign}', got '{word}'")
         return error
 
+    def _maybe_scan_label_tail(self, start: str) -> Label | None:
+        """The label `start` begins, if the name characters that follow end in
+        a colon; nothing is consumed otherwise."""
+        rest = self._scan_while(_is_name_char)
+        if self._c == ":":
+            self._next()
+            return Label(start + rest)
+        self._push_back(rest)
+        return None
+
     def _scan_number(self) -> Token:
         sign = ""
         if self._c in "+-":
             sign = self._c
             self._next()
             if not self._c.isdigit():
+                if sign == "-" and (label := self._maybe_scan_label_tail(sign)):
+                    return label
                 return self._scan_special_float(sign)
 
         digits = self._scan_while(str.isdigit)
         if digits == "0" and self._c == "x":
             self._next()
             return self._scan_hex_literal(sign)
+        # Letters behind the digits: `1st:` and `-3x:` are labels.
+        if (
+            sign != "+"
+            and _is_name_char(self._c)
+            and self._c != "."
+            and (label := self._maybe_scan_label_tail(sign + digits))
+        ):
+            return label
 
         if self._c == ".":
             self._next()
@@ -294,7 +314,12 @@ class Scanner:
             name = self._scan_quoted_name()
             return ComdatName(name) if name is not None else None
         if _is_name_start(c):
-            return ComdatName(self._scan_while(_is_name_char))
+            name = self._scan_while(_is_name_char)
+            if self._c == ":":
+                # `$` may start a label as well.
+                self._next()
+                return Label("$" + name)
+            return ComdatName(name)
         self._report("No name after $")
         return None
 

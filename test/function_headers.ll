@@ -11,6 +11,7 @@ define fastcc i32 @conventions(i32 %a) {
 declare x86_stdcallcc void @stdcall(i32)
 declare cc 1023 void @numbered_convention()
 declare tailcc void @tail_convention()
+declare riscv_vls_cc(256) void @vector_length_convention()
 
 define void @placed() section ".text.cold" partition "part" comdat($group) align 32 {
   ret void

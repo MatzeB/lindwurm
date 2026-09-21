@@ -1,0 +1,21 @@
+# Files of LLVM's tests that scripts/parser_fidelity.py expects to differ, and
+# will keep expecting: `<end of the path> <reason>`. The reasons:
+#
+#   upgrade     Relies on LLVM rewriting the IR of older versions on the way in;
+#               see "Not to do: IR upgrade mechanisms" in TODO.md.
+#   intrinsics  Calls an intrinsic without declaring it, under a name that only
+#               a table of the intrinsics could complete correctly; see "For
+#               later: a table of the intrinsics" in TODO.md.
+#   version     Accepted by the LLVM release this was measured with (21.1.8) and
+#               rejected by newer ones, which this parser follows.
+#   attributes  Refers to an attribute group the file never defines; what LLVM
+#               makes of that is not worth reproducing.
+Assembler/autoupgrade-lifetime-intrinsics.ll upgrade
+Assembler/hex-float-overflow.ll version
+Transforms/InstCombine/get_active_lane_mask.ll intrinsics
+Transforms/InstCombine/get_vector_length.ll intrinsics
+Transforms/InstCombine/icmp_or_umul_overflow.ll intrinsics
+Transforms/InstCombine/known-range-frexp-exp.ll intrinsics
+CodeGen/X86/scmp.ll intrinsics
+CodeGen/X86/ucmp.ll intrinsics
+CodeGen/X86/code-model-elf-memset.ll attributes

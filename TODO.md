@@ -153,8 +153,11 @@ find what these did not exercise.
   21.1.8: all 423 modules clang makes of the llvm-test-suite SingleSource
   benchmarks (at -O3, -O0 and -O2 -g, C and C++) come back the same. Of 7,549
   files of LLVM's tests that this LLVM accepts (Assembler, Bitcode, Verifier,
-  InstCombine, SimplifyCFG, GlobalOpt, CodeGen/X86), 7,350 come back the same,
-  189 the same but for the place of intrinsic declarations, and 10 do not.
+  InstCombine, SimplifyCFG, GlobalOpt, CodeGen/X86), 7,495 come back the same,
+  45 the same but for the place of intrinsic declarations, and 9 do not. Those
+  9 are listed in `scripts/parser_fidelity_expected.txt`, each with a word
+  for why it stays that way; the script fails on any other difference and on
+  a listed file that no longer differs.
 - `scripts/parser_inventory.py` needs no LLVM: it only checks that our parser
   reads what our printer wrote, and groups the files that fail by their first
   error. It started at 3,374 failing files of 7,647 and is at 77, most of them
@@ -164,28 +167,33 @@ find what these did not exercise.
 rewrites it on the way in: intrinsics by their former names or signatures,
 typed pointers, constant expressions, linkages and calling conventions that
 are gone. This parser reads the IR of a current LLVM and does not follow. It
-is what 7 of the 10 files above are about
-(`Bitcode/autoupgrade-lifetime-intrinsics.ll` and its like), and most of what
-the inventory script still reports.
+is what `Assembler/autoupgrade-lifetime-intrinsics.ll` on that list is about,
+and most of what the inventory script still reports.
 
 **For later: a table of the intrinsics.** A function called `llvm.*` without
 a declaration is declared by the parser, as the assembler does. Without
 knowing the intrinsics, the parser guesses: called with one signature the name
 stays as written, called with several each gets the name and the type it is
 most likely overloaded on (`llvm.umax.i32`), and nothing checks a signature.
-LLVM corrects such names where its own rules differ. A list of the intrinsics
+LLVM corrects such names where its own rules differ, as far as it can: six
+files on the list above end up with names it rejects. A list of the intrinsics
 with their overloaded positions would give the exact names, tell an overloaded
 intrinsic from a plain one, and let the parser reject a wrong signature.
 Instruction selection could match its builtins against the same list.
 
+**Not to do, for now: use-list order.** `uselistorder` and `uselistorder_bb`
+say in which order the uses of a value are kept, which a pass walking a use
+list can observe. Nothing here depends on that order, so the parser reads the
+directives and drops them, and the printer writes none. Should a pass ever
+need reproducible use lists this can be revisited; it has low priority.
+
 What else is left:
 
-- The printer normalizes rather than preserves: use-list order directives and
-  the ThinLTO summary are read and dropped, numbered values and globals are
+- The printer normalizes rather than preserves: besides the use-list order,
+  the ThinLTO summary is read and dropped, numbered values and globals are
   renumbered, a declaration made for an undeclared intrinsic is printed.
-- `module asm(target_features: "...", target_cpu: "...")` and `riscv_vls_cc(N)`
-  with its argument, both recent additions, and a label such as `-N-:` that
-  starts like a negative number but is not one.
+- `module asm(target_features: "...", target_cpu: "...")`, a recent addition
+  this LLVM does not know either.
 - LLVM 21 reads a `0xH` literal of more than four digits, newer versions
   reject it and so does this parser.
 

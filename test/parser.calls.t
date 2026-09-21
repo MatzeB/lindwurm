@@ -58,9 +58,9 @@
     call void @llvm.lifetime.start.p0(ptr %p)
     ret i64 %large
   }
+  declare void @llvm.lifetime.start.p0(ptr)
   declare i32 @llvm.umax.i32(i32, i32)
   declare i64 @llvm.umax.i64(i64, i64)
-  declare void @llvm.lifetime.start.p0(ptr)
   attributes #0 = { nounwind }
   !0 = !{}
   !1 = !{!0}

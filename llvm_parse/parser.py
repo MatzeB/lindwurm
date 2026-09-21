@@ -8,7 +8,11 @@ from typing import TextIO, TypeVar, cast
 
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.calling_convention import CALLING_CONVENTION_KEYWORDS
+from llvm_ir.calling_convention import (
+    CALLING_CONVENTION_KEYWORDS,
+    RISCV_VLS_CALLING_CONVENTIONS,
+    RISCV_VLS_KEYWORD,
+)
 from llvm_ir.calling_convention import C as CALLING_CONVENTION_C
 from llvm_ir.constants import (
     BlockAddress,
@@ -1649,6 +1653,17 @@ class Parser:
             if word == "cc":
                 self._next()
                 return self._parse_unsigned("Calling convention") or 0
+            if word == RISCV_VLS_KEYWORD:
+                # `riscv_vls_cc(N)`: one convention per vector length.
+                self._next()
+                self._expect(lparen)
+                length = self._parse_unsigned("Vector length") or 0
+                self._expect(rparen)
+                number = RISCV_VLS_CALLING_CONVENTIONS.get(length)
+                if number is None:
+                    self._error("Invalid RISC-V VLS ABI vector length")
+                    return CALLING_CONVENTION_C
+                return number
             if word[:2] == "cc" and word[2:].isdecimal():
                 # Old IR writes the number right behind: `cc10`.
                 self._next()
@@ -4255,7 +4270,8 @@ class Parser:
         self._error_line = None
 
         unresolved_globals = self._unresolved_globals
-        for global_ in list(unresolved_globals.values()):
+        # In the order of their names, which is the order LLVM declares them in.
+        for global_ in sorted(unresolved_globals.values(), key=lambda g: g.name):
             name = global_.name
             if not name.startswith("llvm."):
                 continue

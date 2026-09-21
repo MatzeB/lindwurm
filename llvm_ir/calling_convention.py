@@ -59,3 +59,13 @@ CALLING_CONVENTION_KEYWORDS: dict[str, int] = {
 CALLING_CONVENTION_NAMES: dict[int, str] = {
     number: keyword for keyword, number in CALLING_CONVENTION_KEYWORDS.items()
 }
+
+# `riscv_vls_cc(N)` is one convention per vector length N, a power of two from
+# 32 to 65536.
+RISCV_VLS_KEYWORD = "riscv_vls_cc"
+RISCV_VLS_CALLING_CONVENTIONS: dict[int, int] = {
+    32 << index: 112 + index for index in range(12)
+}
+RISCV_VLS_LENGTHS: dict[int, int] = {
+    number: length for length, number in RISCV_VLS_CALLING_CONVENTIONS.items()
+}

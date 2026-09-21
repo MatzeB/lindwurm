@@ -103,6 +103,12 @@ def _scan(text: str) -> list[Token]:
         ("entry-1:", Label("entry-1")),
         ('"quoted label":', Label("quoted label")),
         ("12:", LabelID(12)),
+        # A label may start like a number without being one.
+        ("-3:", Label("-3")),
+        ("-N-:", Label("-N-")),
+        ("1st:", Label("1st")),
+        ("-3x.y:", Label("-3x.y")),
+        ("$dollar:", Label("$dollar")),
     ],
 )
 def test_single_token(text: str, token: Token) -> None:

@@ -31,6 +31,12 @@ define void @negative_label() {
   br label %-3
 
 -3:
+  br label %-N-
+
+-N-:
+  br label %"1st"
+
+1st:
   ret void
 }
 

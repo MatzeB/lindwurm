@@ -5,7 +5,7 @@ For every given `.ll` file that `llvm-as` accepts, this parses and prints it
 and gives the result to `llvm-as` as well. LLVM's own printing of both modules,
 through `llvm-dis`, has to come out the same:
 
-    python scripts/parser_fidelity.py --all '/tmp/clang-output/*.ll'
+    python scripts/parser_fidelity.py '/tmp/clang-output/*.ll'
     python scripts/parser_fidelity.py '~/dev/llvm-project/llvm/test/Assembler/*.ll'
 
 Parsing our own output again shows that parser and printer agree with each
@@ -15,6 +15,12 @@ which the round trip through our own parser could see.
 
 Needs `llvm-as` and `llvm-dis` on the PATH. A file LLVM rejects is skipped: it
 is a test that expects the failure, or written for another LLVM version.
+
+Files that are known to fail and will stay that way are listed in
+`parser_fidelity_expected.txt` next to this script, one per line with a word
+for the reason. They are counted apart. The script fails if a file not on the
+list differs, and also if one on the list no longer does, so that the list
+stays true.
 """
 
 from __future__ import annotations
@@ -31,6 +37,9 @@ import sys
 from collections import Counter
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+EXPECTED_FAILURES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "parser_fidelity_expected.txt"
+)
 LLVM_AS = shutil.which("llvm-as") or "llvm-as"
 LLVM_DIS = shutil.which("llvm-dis") or "llvm-dis"
 
@@ -103,6 +112,26 @@ def check_file(path: str) -> tuple[str, str, str]:
     return path, "DIFFERENT", f"{len(changed)} lines: " + " || ".join(changed[:2])
 
 
+def read_expected_failures(path: str) -> dict[str, str]:
+    """`<end of the path of a file> <reason>` per line; `#` starts a comment."""
+    expected: dict[str, str] = {}
+    if not os.path.exists(path):
+        return expected
+    with open(path, encoding="utf-8") as fp:
+        for line in fp:
+            words = line.split("#", 1)[0].split()
+            if len(words) == 2:
+                expected[words[0]] = words[1]
+    return expected
+
+
+def expected_reason(path: str, expected: dict[str, str]) -> str | None:
+    for suffix, reason in expected.items():
+        if path.endswith("/" + suffix) or path == suffix:
+            return reason
+    return None
+
+
 def normalize(message: str) -> str:
     message = re.sub(r"^line \d+: ", "", message)
     return re.sub(r"[%@!#][\w.$\"-]+|\d+", "N", message)[:110]
@@ -113,10 +142,14 @@ def main() -> None:
     arguments.add_argument("patterns", nargs="+", help="glob patterns of .ll files")
     arguments.add_argument("--top", type=int, default=40, help="buckets to show")
     arguments.add_argument(
-        "--all",
+        "--expected",
+        default=EXPECTED_FAILURES,
+        help="list of the files expected to fail (default: %(default)s)",
+    )
+    arguments.add_argument(
+        "--list",
         action="store_true",
-        help="accepted for symmetry with parser_inventory.py; every file LLVM "
-        "takes is checked anyway",
+        help="name every file that differs, not just one per kind of difference",
     )
     options = arguments.parse_args()
 
@@ -126,19 +159,36 @@ def main() -> None:
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
         results = list(executor.map(check_file, files))
 
-    print(dict(Counter(status for _path, status, _detail in results)))
+    expected = read_expected_failures(options.expected)
+    statuses: Counter[str] = Counter()
     buckets: Counter[str] = Counter()
     examples: dict[str, tuple[str, str]] = {}
+    unexpected = 0
     for path, status, detail in results:
-        if status in ("SAME", "SAME BUT FOR THE ORDER", "SKIPPED"):
+        reason = expected_reason(path, expected)
+        passed = status in ("SAME", "SAME BUT FOR THE ORDER", "SKIPPED")
+        if reason is not None and not passed:
+            statuses[f"EXPECTED ({reason})"] += 1
             continue
+        statuses[status] += 1
+        if passed and reason is None:
+            continue
+        if passed:
+            # On the list, but nothing is wrong with it any more.
+            status, detail = "NO LONGER FAILS", f"listed as: {reason}"
+        unexpected += 1
+        if options.list:
+            print(f"{path}: {status}: {detail[:160]}")
         key = f"{status}: {normalize(detail)}"
         buckets[key] += 1
         examples.setdefault(key, (path, detail))
+
+    print(dict(statuses))
     for key, count in buckets.most_common(options.top):
         path, detail = examples[key]
         name = os.path.basename(path)[:38]
-        print(f"{count:5d}  {name:38s} {key[:12]:12s} {detail[:180]}")
+        print(f"{count:5d}  {name:38s} {key[:16]:16s} {detail[:180]}")
+    sys.exit(1 if unexpected else 0)
 
 
 if __name__ == "__main__":
