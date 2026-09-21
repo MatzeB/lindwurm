@@ -9,6 +9,7 @@ class Type:
     contained_types: tuple[Type, ...] = field(init=False, default=())
 
     def size_bytes(self) -> int | None:
+        """Legacy size approximation; use DataLayout for ABI-sensitive layout."""
         return None
 
 
@@ -107,8 +108,8 @@ class VectorType(Type):
 class StructType(Type):
     """A literal struct: `{ i32, ptr }` or packed `<{ i8, i32 }>`.
 
-    Literal structs compare structurally. Layout needs the datalayout's
-    alignments, which are not modeled yet, so `size_bytes()` stays unknown.
+    Literal structs compare structurally. Use DataLayout.struct_layout() for
+    field placement; the legacy `size_bytes()` cannot know the target layout.
     """
 
     packed: bool

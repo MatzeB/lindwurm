@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .attributes import AttributeGroup
+from .data_layout import DataLayout
 from .function import Function
 from .globals import Comdat, GlobalValue
 from .metadata import MDNode, NamedMetadata
@@ -45,6 +46,15 @@ class Module:
     globals: list[GlobalValue] = field(init=False, default_factory=list)
     functions: list[Function] = field(init=False, default_factory=list)
     symbols: dict[str, GlobalValue] = field(init=False, default_factory=dict)
+
+    def get_data_layout(self) -> DataLayout:
+        """Parse a snapshot of the current layout string for type queries.
+
+        Keep `data_layout` as the original bytes for printing. Consumers can
+        retain this snapshot; a later assignment to the string requires a new
+        one. An empty string uses LLVM defaults, not the target triple.
+        """
+        return DataLayout(self.data_layout)
 
     def add_global(self, global_: GlobalValue) -> None:
         if isinstance(global_, Function):
