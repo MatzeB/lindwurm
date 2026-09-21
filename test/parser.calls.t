@@ -51,6 +51,16 @@
     %sum = call float @llvm.experimental.constrained.fadd.f32(float %f, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
     ret float %sum
   }
+  define i64 @undeclared_intrinsics(i32 %a, i64 %b, ptr %p) {
+  0:
+    %small = call i32 @llvm.umax.i32(i32 %a, i32 1)
+    %large = call i64 @llvm.umax.i64(i64 %b, i64 2)
+    call void @llvm.lifetime.start.p0(ptr %p)
+    ret i64 %large
+  }
+  declare i32 @llvm.umax.i32(i32, i32)
+  declare i64 @llvm.umax.i64(i64, i64)
+  declare void @llvm.lifetime.start.p0(ptr)
   attributes #0 = { nounwind }
   !0 = !{}
   !1 = !{!0}

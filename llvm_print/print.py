@@ -136,7 +136,7 @@ from llvm_ir.metadata import (
     Metadata,
     ValueAsMetadata,
 )
-from llvm_ir.module import Module
+from llvm_ir.module import DefaultAddressSpaces, Module, default_address_spaces
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.types import (
     ArrayType,
@@ -292,6 +292,11 @@ class PrintContext:
     # printed, by `id()`.
     global_numbers: dict[int, int] = field(init=False, default_factory=dict)
     type_numbers: dict[int, int] = field(init=False, default_factory=dict)
+    # From the datalayout of that module: the address spaces that need not be
+    # written out.
+    address_spaces: DefaultAddressSpaces = field(
+        init=False, default_factory=DefaultAddressSpaces
+    )
 
     def write(self, string: str) -> None:
         self.out.write(string)
@@ -645,7 +650,13 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write("swifterror ")
     print_type(out, instruction.allocated_type)
     size = instruction.operands[Alloca.OP_num_elements]
-    if not isinstance(size, ConstantInt) or size.value != 1:
+    # `i32 1` is what no count means; an `i64 1` is a count of its own.
+    is_default = (
+        isinstance(size, ConstantInt)
+        and size.value == 1
+        and size.type == IntegerType(32)
+    )
+    if not is_default:
         out.write(", ")
         print_type_and_value(out, size)
     align = instruction.align
@@ -653,7 +664,7 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write(f", align {align}")
     pointer_type = instruction.type
     assert isinstance(pointer_type, PointerType)
-    if pointer_type.address_space_id:
+    if pointer_type.address_space_id != out.address_spaces.alloca:
         out.write(f", addrspace({pointer_type.address_space_id})")
 
 
@@ -751,7 +762,10 @@ def print_call_site(out: PrintContext, instruction: CallBase) -> None:
         out.write(" ")
     target = instruction.operands[CallBase.OP_target]
     target_type = target.type
-    if isinstance(target_type, PointerType) and target_type.address_space_id:
+    if (
+        isinstance(target_type, PointerType)
+        and target_type.address_space_id != out.address_spaces.program
+    ):
         out.write(f"addrspace({target_type.address_space_id}) ")
     # The argument types follow from the arguments, except for a variadic
     # callee, which needs its whole type written out.
@@ -1214,7 +1228,7 @@ def print_function(out: PrintContext, function: Function) -> None:
 
     function_pointer_type = function.type
     assert isinstance(function_pointer_type, PointerType)
-    if function_pointer_type.address_space_id:
+    if function_pointer_type.address_space_id != out.address_spaces.program:
         out.write(f" addrspace({function_pointer_type.address_space_id})")
     if function.attributes:
         out.write(" ")
@@ -1372,7 +1386,7 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     print_unnamed_addr(out, variable)
     variable_type = variable.type
     assert isinstance(variable_type, PointerType)
-    if variable_type.address_space_id:
+    if variable_type.address_space_id != out.address_spaces.globals:
         out.write(f"addrspace({variable_type.address_space_id}) ")
     if variable.externally_initialized:
         out.write("externally_initialized ")
@@ -1446,6 +1460,7 @@ def print_attribute_group(out: PrintContext, group: AttributeGroup) -> None:
 
 
 def print_module(out: PrintContext, module: Module) -> None:
+    out.address_spaces = default_address_spaces(module.data_layout)
     out.global_numbers.clear()
     out.type_numbers.clear()
     for global_value in module.globals:

@@ -45,6 +45,7 @@ $"quoted comdat" = comdat nodeduplicate
 @f_x86_dec = global x86_fp80 1.0
 @f_fp128 = global fp128 0xL00000000000000004000000000000000
 @f_fp128_dec = global fp128 0.1
+@f_fp128_short = global fp128 0xL1
 @f_ppc = global ppc_fp128 0xM3FF00000000000000000000000000000
 @f_ppc_dec = global ppc_fp128 0.1
 @f_half_bits = global half 0xH3C00

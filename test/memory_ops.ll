@@ -2,6 +2,8 @@
 define void @allocas(i32 %n, i64 %m) {
   %plain = alloca i32
   %array = alloca i32, i32 4
+  %one_as_i64 = alloca i1, i64 1
+  %one_as_i32 = alloca i1, i32 1
   %variable = alloca i8, i64 %m, align 16
   %aligned = alloca { i32, ptr }, align 8
   %argument_memory = alloca inalloca <{ i32, i32 }>

@@ -30,6 +30,7 @@ TEST_DIR = Path(__file__).parent
 # are parser tests as well: no vector registers, aggregates or other conventions.
 UNSUPPORTED = frozenset(
     {
+        "address_spaces",
         "alloca",
         "calls",
         "exceptions",

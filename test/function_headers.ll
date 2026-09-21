@@ -51,6 +51,11 @@ define "on_return" void @odd_attributes(i32 "plain" %a, i32 "key"="value" %b, pt
   ret void
 }
 
+; `align` may stand between the attributes.
+define void @align_among_attributes() nounwind align 16 #0 {
+  ret void
+}
+
 define void @0() {
   ret void
 }

@@ -9,6 +9,24 @@ from .metadata import MDNode, NamedMetadata
 from .types import IdentifiedStructType
 
 
+@dataclass(slots=True, frozen=True)
+class DefaultAddressSpaces:
+    """Where functions, global variables and allocas are unless they say
+    otherwise: the `P`, `G` and `A` components of the datalayout."""
+
+    program: int = 0
+    globals: int = 0
+    alloca: int = 0
+
+
+def default_address_spaces(data_layout: bytes) -> DefaultAddressSpaces:
+    spaces = {"P": 0, "G": 0, "A": 0}
+    for component in data_layout.decode(errors="replace").split("-"):
+        if component[:1] in spaces and component[1:].isdecimal():
+            spaces[component[0]] = int(component[1:])
+    return DefaultAddressSpaces(spaces["P"], spaces["G"], spaces["A"])
+
+
 @dataclass(slots=True)
 class Module:
     module_id: str

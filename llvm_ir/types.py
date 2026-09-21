@@ -262,18 +262,28 @@ def is_valid_element_type(type: Type) -> bool:
     return type not in (typ_void, typ_label, typ_metadata, typ_token, typ_x86_amx)
 
 
-def is_sized_type(type: Type, _visiting: frozenset[Type] = frozenset()) -> bool:
-    """Whether a global or alloca of `type` has a size known at compile time."""
+def is_sized_type(
+    type: Type,
+    _visiting: frozenset[Type] = frozenset(),
+    *,
+    scalable_is_sized: bool = False,
+) -> bool:
+    """Whether `type` has a size. That of a scalable vector is only known when
+    the program runs, which is enough for an alloca or a getelementptr
+    (`scalable_is_sized`) but not for a global."""
     if not is_valid_element_type(type):
         return False
     if isinstance(type, (PointerType, TargetExtType)):
         return True
     if isinstance(type, VectorType):
-        return not type.scalable
+        return scalable_is_sized or not type.scalable
     if isinstance(type, StructType) and type.opaque:
         return False
     if type in _visiting:
         # A struct containing itself by value has no finite size.
         return False
     visiting = _visiting | {type}
-    return all(is_sized_type(member, visiting) for member in type.contained_types)
+    return all(
+        is_sized_type(member, visiting, scalable_is_sized=scalable_is_sized)
+        for member in type.contained_types
+    )

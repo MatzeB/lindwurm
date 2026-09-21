@@ -166,7 +166,7 @@ from llvm_ir.metadata import (
     NamedMetadata,
     ValueAsMetadata,
 )
-from llvm_ir.module import Module
+from llvm_ir.module import Module, default_address_spaces
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
@@ -200,7 +200,7 @@ from llvm_ir.types import (
     typ_x86_fp80,
 )
 from llvm_ir.unnamed_addr import UnnamedAddr
-from llvm_ir.values import Value
+from llvm_ir.values import Use, Value
 from llvm_ir.visibility import Visibility
 
 from .identifiers import (
@@ -614,6 +614,11 @@ CONSTANT_EXPR_VECTOR_OPS = {
     id_shufflevector: ConstantExprOpcode.SHUFFLEVECTOR,
 }
 
+# What follows the attributes of a function header, in this order.
+FUNCTION_HEADER_PROPERTIES = frozenset(
+    (id_section, id_partition, id_comdat, id_gc, id_prefix, id_prologue, id_personality)
+)
+
 # The constant expressions an alias may name without a type in front.
 UNTYPED_ALIASEE_STARTS = frozenset(
     (id_bitcast, id_getelementptr, id_addrspacecast, id_inttoptr)
@@ -908,6 +913,9 @@ PREDICATES = {
 class UnresolvedValueReference(Value):
     name_or_id: str | int
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class UnresolvedGlobal(GlobalValue):
     pass
@@ -919,8 +927,10 @@ class InvalidInstruction(Instruction):
 
 
 def _is_valid_vector_element_type(element_type: Type) -> bool:
+    # Whether a target extension type may be a vector element is up to the
+    # target; this parser does not know and lets it pass.
     return isinstance(
-        element_type, (IntegerType, ByteType, PointerType)
+        element_type, (IntegerType, ByteType, PointerType, TargetExtType)
     ) or is_floating_point_type(element_type)
 
 
@@ -1116,17 +1126,31 @@ def _is_keyword(token: Token) -> bool:
     return isinstance(token, SimpleToken) and token.value in IDENTIFIERS
 
 
-def _common_function_type(value: Value) -> FunctionType | None:
-    function_type: FunctionType | None = None
-    for use in value.uses:
-        user = use.user
-        if not isinstance(user, CallBase):
-            return None
-        user_function_type = user.function_type
-        if function_type is not None and user_function_type != function_type:
-            return None
-        function_type = user_function_type
-    return function_type
+def _overloaded_type(function_type: FunctionType) -> Type:
+    """The type an intrinsic is most likely overloaded on: what it returns, or
+    its first argument if it returns nothing."""
+    if function_type.return_type is not typ_void:
+        return function_type.return_type
+    parameter_types = tuple(function_type.parameter_types)
+    return parameter_types[0] if parameter_types else typ_void
+
+
+def _mangled_type(type: Type) -> str:
+    """`type` as intrinsic names spell it: `i32`, `f64`, `p0`, `v4i32`."""
+    if isinstance(type, IntegerType):
+        return f"i{type.bits}"
+    if isinstance(type, PointerType):
+        return f"p{type.address_space_id}"
+    if isinstance(type, VectorType):
+        prefix = "nxv" if type.scalable else "v"
+        return f"{prefix}{type.num_elements}{_mangled_type(type.element_type)}"
+    if isinstance(type, ArrayType):
+        return f"a{type.num_elements}{_mangled_type(type.element_type)}"
+    if is_floating_point_type(type):
+        mangled = {typ_half: "f16", typ_bfloat: "bf16", typ_float: "f32"}
+        mangled.update({typ_double: "f64", typ_x86_fp80: "f80", typ_fp128: "f128"})
+        return mangled.get(type, "ppcf128")
+    return "isVoid" if type is typ_void else "s"
 
 
 @dataclass(slots=True)
@@ -1147,6 +1171,11 @@ class Parser:
     _typ_pointer: Type
     # Whether `%name` may refer to a value, i.e. a function body is being read.
     _in_function: bool
+    # From the datalayout: where functions, global variables and allocas are
+    # unless they say otherwise.
+    _program_address_space: int
+    _globals_address_space: int
+    _alloca_address_space: int
     # An instruction with a list of its own at the end (the indices of an
     # `extractvalue`) has already eaten the comma of its first attachment.
     _attachment_comma_eaten: bool
@@ -1171,6 +1200,8 @@ class Parser:
     _pending_block_addresses: list[PendingBlockAddress]
     # `!N` used before its definition: where to put the node once it exists.
     _metadata_patches: list[tuple[int, int, Callable[[MDNode], None]]]
+    # Values mentioned inside metadata nodes of the function being read.
+    _function_metadata_values: list[ValueAsMetadata]
 
     def __init__(self, scanner: Scanner) -> None:
         self._errors = []
@@ -1179,6 +1210,9 @@ class Parser:
         self._t = error
         self._typ_pointer = PointerType(address_space_id=0)
         self._in_function = False
+        self._program_address_space = 0
+        self._globals_address_space = 0
+        self._alloca_address_space = 0
         self._attachment_comma_eaten = False
         self._error_line = None
         self._unresolved_globals = {}
@@ -1192,6 +1226,7 @@ class Parser:
         self._function_blocks = {}
         self._pending_block_addresses = []
         self._metadata_patches = []
+        self._function_metadata_values = []
 
     def begin(self) -> None:
         self._next()
@@ -1356,18 +1391,18 @@ class Parser:
             return None
         return cast(int, t.value)
 
-    def _maybe_parse_addrspace(self) -> int:
-        """`addrspace(N)`, or address space 0 if there is none."""
+    def _maybe_parse_addrspace(self, default: int = 0) -> int:
+        """`addrspace(N)`, or `default` if there is none."""
         if self._maybe_eat(id_addrspace) is None:
-            return 0
+            return default
         self._expect(lparen)
         address_space_id = self._parse_unsigned("Address space")
         self._expect(rparen)
         if address_space_id is None:
-            return 0
+            return default
         if address_space_id >= 1 << 24:
             self._error("Address space must fit 24 bits")
-            return 0
+            return default
         return address_space_id
 
     def _parse_array_vector_type(self, is_vector: bool) -> Type:
@@ -1503,7 +1538,9 @@ class Parser:
             elif t is star:
                 self._next()
                 ir_type = self._typ_pointer
-            elif t is id_addrspace and not isinstance(ir_type, PointerType):
+            elif t is id_addrspace:
+                # `T addrspace(N)*` of old IR. The `ptr addrspace(N)` of today
+                # has its address space taken above already.
                 ir_type = PointerType(self._maybe_parse_addrspace())
                 self._expect(star)
             else:
@@ -1682,7 +1719,7 @@ class Parser:
             return_type, accept_names=True
         )
         unnamed_addr = self._maybe_parse_unnamed_addr()
-        address_space_id = self._maybe_parse_addrspace()
+        address_space_id = self._maybe_parse_addrspace(self._program_address_space)
 
         module = self._module
         function = Function(
@@ -1702,18 +1739,27 @@ class Parser:
         function.metadata.extend(leading_metadata)
         for argument in arguments:
             argument._parent = function
-        function.attributes = self._parse_attributes(
-            function.attribute_groups, in_function_header=True
-        )
+        attributes: list[Attribute] = []
+        while True:
+            attributes.extend(
+                self._parse_attributes(
+                    function.attribute_groups, in_function_header=True
+                )
+            )
+            # `align N` may also stand between the attributes.
+            if self._maybe_eat(id_align) is None:
+                break
+            function.alignment = self._parse_alignment() or 0
+            if self._t in FUNCTION_HEADER_PROPERTIES:
+                break
+        function.attributes = tuple(attributes)
 
         function.section = self._maybe_parse_string_property(id_section)
         function.partition = self._maybe_parse_string_property(id_partition)
         if self._t is id_comdat:
             function.comdat = self._parse_comdat_reference(name)
         if self._maybe_eat(id_align) is not None:
-            alignment = self._parse_alignment()
-            if alignment is not None:
-                function.alignment = alignment
+            function.alignment = self._parse_alignment() or 0
         function.gc = self._maybe_parse_string_property(id_gc)
         if self._maybe_eat(id_prefix) is not None:
             function.set_prefix_data(self._parse_type_and_constant())
@@ -2111,7 +2157,7 @@ class Parser:
                 self._error("Getelementptr index must be an integer")
                 return invalid_value
         result_type = _getelementptr_result_type(operands)
-        if not is_sized_type(source_element_type):
+        if not is_sized_type(source_element_type, scalable_is_sized=True):
             self._error("Base element of getelementptr must be sized")
             return invalid_value
         if not _are_valid_gep_indices(source_element_type, indices):
@@ -2404,7 +2450,7 @@ class Parser:
 
         array_size: Value = ConstantInt(type=IntegerType(bits=32), value=1)
         align = 0
-        address_space_id = 0
+        address_space_id = self._alloca_address_space
         metadata: list[tuple[str, Metadata]] = []
         first = True
         while self._maybe_eat(comma) is not None:
@@ -2954,7 +3000,7 @@ class Parser:
         [addrspace(N)] <type> <callee>(<args>) [fn attrs] [operand bundles]`"""
         calling_convention = self._maybe_parse_calling_conv()
         return_attributes = self._maybe_parse_return_attrs()
-        address_space_id = self._maybe_parse_addrspace()
+        address_space_id = self._maybe_parse_addrspace(self._program_address_space)
         call_type = self._parse_type()
         if self._t is id_asm:
             target = self._parse_inline_asm()
@@ -3349,6 +3395,7 @@ class Parser:
 
         value_array = self._value_array
         unresolved_refs = self._unresolved_refs
+        resolved: dict[Value, Value] = {}
         for unresolved_ref in unresolved_refs:
             name_or_id = unresolved_ref.name_or_id
             if isinstance(name_or_id, str):
@@ -3365,6 +3412,14 @@ class Parser:
                 continue
             self._check_value_type(value, unresolved_ref.type, name_or_id)
             replace_all_uses_with(unresolved_ref, value)
+            resolved[unresolved_ref] = value
+
+        # A value inside a metadata node, `!DIArgList(i32 %x)`, is not an
+        # operand of anything, so the use lists above do not reach it.
+        for value_metadata in self._function_metadata_values:
+            if (value := resolved.get(value_metadata.value)) is not None:
+                value_metadata.value = value
+        self._function_metadata_values.clear()
 
         return basic_blocks
 
@@ -3678,7 +3733,7 @@ class Parser:
         thread_local_mode: ThreadLocalMode | None,
         unnamed_addr: UnnamedAddr,
     ) -> None:
-        address_space_id = self._maybe_parse_addrspace()
+        address_space_id = self._maybe_parse_addrspace(self._globals_address_space)
         externally_initialized = self._maybe_eat(id_externally_initialized) is not None
 
         if self._maybe_eat(id_constant):
@@ -3983,7 +4038,10 @@ class Parser:
             self._error(f"Expected metadata node after distinct, got '{self._t}'")
             return None
         else:
-            return ValueAsMetadata(self._parse_type_and_value())
+            value_metadata = ValueAsMetadata(self._parse_type_and_value())
+            if self._in_function:
+                self._function_metadata_values.append(value_metadata)
+            return value_metadata
         node.distinct = distinct
         return node
 
@@ -4062,8 +4120,13 @@ class Parser:
             return
         if t is id_triple:
             self._module.target_triple = string.value
-        else:
-            self._module.data_layout = string.value
+            return
+        self._module.data_layout = string.value
+        # The address spaces things are in when they do not say.
+        defaults = default_address_spaces(string.value)
+        self._program_address_space = defaults.program
+        self._globals_address_space = defaults.globals
+        self._alloca_address_space = defaults.alloca
 
     def _finish_module(self) -> None:
         """Report everything that was referenced but never defined."""
@@ -4091,6 +4154,46 @@ class Parser:
                 f"line {pending.line}: Expected function name in blockaddress",
                 at_token=False,
             )
+
+    def _declare_intrinsic(self, placeholder: UnresolvedGlobal) -> None:
+        """Declare an `llvm.` function that is called without a declaration.
+
+        The assembler does the same. Called with several signatures, one name
+        stands for several overloads; each gets a declaration of its own, named
+        after its first overloaded type the way `llvm.umax.i32` is. LLVM
+        corrects such a name where its own rules say otherwise.
+        """
+        call_sites: dict[FunctionType, list[Use]] = {}
+        for use in placeholder.uses:
+            user = use.user
+            if not isinstance(user, CallBase) or use.index != CallBase.OP_target:
+                return
+            call_sites.setdefault(user.function_type, []).append(use)
+        if not call_sites:
+            return
+
+        name = placeholder.name
+        del self._unresolved_globals[name]
+        for function_type, uses in call_sites.items():
+            overload_name = name
+            if len(call_sites) > 1:
+                overload_name = (
+                    f"{name}.{_mangled_type(_overloaded_type(function_type))}"
+                )
+            function = self._module.symbols.get(overload_name)
+            if function is None:
+                function = Function(
+                    type=PointerType(self._program_address_space),
+                    value_type=function_type,
+                    name=overload_name,
+                    linkage=Linkage.EXTERNAL,
+                    _parent=self._module,
+                )
+                self._register_global(function)
+            for use in uses:
+                use.user.operands[use.index] = function
+                function.uses.append(use)
+        placeholder.uses.clear()
 
     def parse(self) -> Module | None:
         module = self._module
@@ -4145,17 +4248,7 @@ class Parser:
             name = global_.name
             if not name.startswith("llvm."):
                 continue
-            function_type = _common_function_type(global_)
-            if function_type is None:
-                continue
-            function = Function(
-                type=self._typ_pointer,
-                value_type=function_type,
-                name=name,
-                linkage=Linkage.EXTERNAL,
-                _parent=module,
-            )
-            self._register_global(function)
+            self._declare_intrinsic(global_)
 
         if unresolved_globals:
             unresolved_names = [f"@{key}" for key in unresolved_globals]

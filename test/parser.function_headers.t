@@ -46,6 +46,10 @@
   0:
     ret void
   }
+  define void @align_among_attributes() nounwind #0 align 16 {
+  0:
+    ret void
+  }
   define void @0() {
   0:
     ret void

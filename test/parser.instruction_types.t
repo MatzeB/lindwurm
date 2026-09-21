@@ -28,6 +28,14 @@
     %res = or i1 %a, %unordered_less
     ret i1 %res
   }
+  define void @negative_label() {
+  0:
+    br label %-3
+  
+  -3:
+    ret void
+  }
+  @scalable_element = global ptr getelementptr (<vscale x 2 x i32>, ptr @scalar, i64 1)
   @scalar = global i128 bitcast (<2 x i64> <i64 1, i64 2> to i128)
   @vector = global <4 x i32> bitcast (i128 5 to <4 x i32>)
 

@@ -47,6 +47,7 @@ to itself, which print_roundtrip.t checks.
   @f_x86_dec = global x86_fp80 0xK3FFF8000000000000000
   @f_fp128 = global fp128 0xL00000000000000004000000000000000
   @f_fp128_dec = global fp128 0xL999999999999999A3FFB999999999999
+  @f_fp128_short = global fp128 0xL00000000000000000000000000000001
   @f_ppc = global ppc_fp128 0xM3FF00000000000000000000000000000
   @f_ppc_dec = global ppc_fp128 0xM3FB999999999999ABC5999999999999A
   @f_half_bits = global half 1.000000e+00

@@ -186,8 +186,12 @@ class Scanner:
             bits = (int(digits[:4], 16) << 64) | int(digits[4:20] or "0", 16)
             too_long = len(digits) > 20
         elif prefix in "LM":
-            # The low 64 bits first.
-            bits = int(digits[:16], 16) | (int(digits[16:32] or "0", 16) << 64)
+            # The low 64 bits first; fewer than sixteen digits are all of the
+            # high half, as LLVM reads them.
+            if len(digits) < 16:
+                bits = int(digits, 16) << 64
+            else:
+                bits = int(digits[:16], 16) | (int(digits[16:32] or "0", 16) << 64)
             too_long = len(digits) > 32
         else:
             bits = int(digits, 16)
@@ -240,9 +244,10 @@ class Scanner:
         if sign == "+":
             self._report("Integer literal cannot have a plus sign")
             return error
-        if sign == "" and self._c == ":":
+        if self._c == ":":
             self._next()
-            return LabelID(int(digits))
+            # `-3:` is a label called "-3", `3:` the block numbered 3.
+            return Label(sign + digits) if sign else LabelID(int(digits))
         return IntegerLiteral(int(sign + digits))
 
     def _scan_quoted_name(self) -> str | None:
@@ -330,7 +335,12 @@ class Scanner:
             if len(escape) == 2 and all(h in HEX_DIGITS for h in escape):
                 name.append(int(escape, 16))
             else:
-                self._report("Bad escape in metadata name")
+                # No escape after all: the backslash stands for itself.
+                name += b"\\"
+                if "\n" in escape:
+                    self._report("Metadata name ends in a backslash")
+                else:
+                    self._push_back(escape)
         return MetadataName(name.decode("utf-8", errors="surrogateescape"))
 
     def _scan_quote(self) -> StringLiteral | None:
