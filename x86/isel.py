@@ -73,6 +73,7 @@ from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.instructions import PtrAdd as LLVMPtrAdd
 from llvm_ir.instructions import PtrToInt as LLVMPtrToInt
 from llvm_ir.instructions import Return as LLVMReturn
+from llvm_ir.instructions import SDiv as LLVMSDiv
 from llvm_ir.instructions import Select as LLVMSelect
 from llvm_ir.instructions import SExt as LLVMSExt
 from llvm_ir.instructions import Shl as LLVMShl
@@ -81,6 +82,7 @@ from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
 from llvm_ir.instructions import Trunc as LLVMTrunc
+from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import UIToFP as LLVMUIToFP
 from llvm_ir.instructions import Unreachable as LLVMUnreachable
 from llvm_ir.instructions import URem as LLVMURem
@@ -129,6 +131,7 @@ from .encoding import (
 from .frame import STACK_ALIGNMENT
 from .instructions import (
     I_CDQ,
+    I_CQO,
     I_JCC_1,
     I_JMP_1,
     I_RET64,
@@ -177,6 +180,7 @@ from .instructions import (
     I_DIVSSrm,
     I_DIVSSrr,
     I_IDIV32r,
+    I_IDIV64r,
     I_IMUL32rm,
     I_IMUL32rmi,
     I_IMUL32rr,
@@ -2588,17 +2592,40 @@ def _isel_trunc(_ctx: ISelContext, llvm_trunc: LLVMTrunc) -> Forward:
     return Forward(llvm_op)
 
 
-def _isel_urem(ctx: ISelContext, instruction: LLVMURem) -> tuple[Value, Value]:
-    bits = _gpr_bits(instruction.type)
-    if not 1 <= bits <= 64:
-        raise ValueError("urem supports scalar integer widths from 1 to 64 bits")
+def _isel_divrem(
+    ctx: ISelContext, instruction: LLVMSDiv | LLVMUDiv | LLVMSRem | LLVMURem
+) -> tuple[Value, Value]:
+    typ = instruction.type
+    if not isinstance(typ, LLVMIntegerType) or not 1 <= typ.bits <= 64:
+        raise ValueError("Integer division/remainder supports scalar widths 1 to 64")
+    bits = typ.bits
+    signed = isinstance(instruction, (LLVMSDiv, LLVMSRem))
     block = isel_parent(ctx, instruction)
 
-    def unsigned_operand(value: LLVMValue) -> LLVMValue | Value:
+    def extend_operand(value: LLVMValue) -> LLVMValue | Value:
         # Narrow values may have arbitrary high bits (notably after trunc).
-        # DIV must see the unsigned value at the actual LLVM integer width.
+        # Normalize to the actual LLVM width before using a native divide.
         if bits in (32, 64):
             return value
+        if signed:
+            if bits in (8, 16):
+                op = I_MOVSX32rr8 if bits == 8 else I_MOVSX32rr16
+                return _register_move(ctx, block, op, value)
+            # Discard unused bits, then replicate the narrow sign bit.
+            shift = (32 if bits < 32 else 64) - bits
+            left = I_SHL32ri if bits < 32 else I_SHL64ri
+            right = I_SAR32ri if bits < 32 else I_SAR64ri
+            operation = new_mi_operation(left, block, left.properties_type(src2=shift))
+            _isel_reg_op(ctx, operation, left.OP_src1, value)
+            shifted = add_reg_res(operation, left.RES_dst)
+            add_reg_res(operation, left.RES_EFLAGS)
+            operation = new_mi_operation(
+                right, block, right.properties_type(src2=shift)
+            )
+            add_reg_op(operation, right.OP_src1, shifted)
+            result = add_reg_res(operation, right.RES_dst)
+            add_reg_res(operation, right.RES_EFLAGS)
+            return result
         if bits in (8, 16):
             op = I_MOVZX32rr8 if bits == 8 else I_MOVZX32rr16
             return _register_move(ctx, block, op, value)
@@ -2616,8 +2643,24 @@ def _isel_urem(ctx: ISelContext, instruction: LLVMURem) -> tuple[Value, Value]:
         add_reg_res(operation, op.RES_EFLAGS)
         return result
 
-    lhs, rhs = (unsigned_operand(value) for value in instruction.operands)
-    op = I_DIV32r if bits <= 32 else I_DIV64r
+    lhs, rhs = (extend_operand(value) for value in instruction.operands)
+    if signed:
+        extend = I_CDQ if bits <= 32 else I_CQO
+        operation = new_mi_operation(extend, block)
+        operand = extend.OP_EAX if bits <= 32 else extend.OP_RAX
+        if isinstance(lhs, LLVMValue):
+            _isel_reg_op(ctx, operation, operand, lhs)
+        else:
+            add_reg_op(operation, operand, lhs)
+        lhs = add_reg_res(operation, extend.RES_EAX if bits <= 32 else extend.RES_RAX)
+        high_value = add_reg_res(
+            operation, extend.RES_EDX if bits <= 32 else extend.RES_RDX
+        )
+        op = I_IDIV32r if bits <= 32 else I_IDIV64r
+    else:
+        # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
+        high_value = _isel_constant(ctx, 0, 32)
+        op = I_DIV32r if bits <= 32 else I_DIV64r
     low = op.OP_EAX if bits <= 32 else op.OP_RAX
     high = op.OP_EDX if bits <= 32 else op.OP_RDX
     quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
@@ -2630,62 +2673,25 @@ def _isel_urem(ctx: ISelContext, instruction: LLVMURem) -> tuple[Value, Value]:
         _isel_reg_op(ctx, operation, low, lhs)
     else:
         add_reg_op(operation, low, lhs)
-    # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
-    add_reg_op(operation, high, _isel_constant(ctx, 0, 32))
+    add_reg_op(operation, high, high_value)
     if isinstance(rhs, LLVMValue):
         _isel_reg_op(ctx, operation, op.OP_src1, rhs)
     else:
         add_reg_op(operation, op.OP_src1, rhs)
     state = add_state_res(operation, op.RES_state)
-    add_reg_res(operation, quotient)
-    result = add_reg_res(operation, remainder)
-    # DIV leaves flags undefined: model the clobber so a live comparison is
+    quotient_value = add_reg_res(operation, quotient)
+    remainder_value = add_reg_res(operation, remainder)
+    result = (
+        remainder_value
+        if isinstance(instruction, (LLVMSRem, LLVMURem))
+        else quotient_value
+    )
+    # DIV/IDIV leave flags undefined: model the clobber so a live comparison is
     # never scheduled across it.
     add_reg_res(operation, op.RES_EFLAGS)
     isel_map_state(ctx, instruction, state)
     isel_map_value(ctx, instruction, result)
     return state, result
-
-
-def _isel_srem(ctx: ISelContext, llvm_srem: LLVMSRem) -> tuple[Value, Value]:
-    state = ctx.state_map.get(llvm_srem)
-    if state is not None:
-        value = ctx.value_map.get(llvm_srem)
-        assert isinstance(state, Value)
-        assert isinstance(value, Value)
-        return state, value
-
-    ir_lhs, ir_rhs = llvm_srem.operands
-
-    block = isel_parent(ctx, llvm_srem)
-    operation_cdq = new_mi_operation(I_CDQ, block)
-    _isel_reg_op(ctx, operation_cdq, I_CDQ.OP_EAX, ir_lhs)
-    result_cdq_low = add_reg_res(operation_cdq, I_CDQ.RES_EAX)
-    result_cdq_high = add_reg_res(operation_cdq, I_CDQ.RES_EDX)
-
-    operation_div = new_mi_operation(I_IDIV32r, block)
-    llvm_block = llvm_srem.parent
-    llvm_state_pred = _state_pred(llvm_srem)
-    _isel_state_op(ctx, operation_div, I_IDIV32r.OP_state, llvm_block, llvm_state_pred)
-    add_reg_op(operation_div, I_IDIV32r.OP_EAX, result_cdq_low)
-    add_reg_op(operation_div, I_IDIV32r.OP_EDX, result_cdq_high)
-    _isel_reg_op(ctx, operation_div, I_IDIV32r.OP_src1, ir_rhs)
-    result_state = add_state_res(operation_div, I_IDIV32r.RES_state)
-    isel_map_state(ctx, llvm_srem, result_state)
-    _result_div = add_reg_res(operation_div, I_IDIV32r.RES_EAX)
-    result_mod = add_reg_res(operation_div, I_IDIV32r.RES_EDX)
-    isel_map_value(ctx, llvm_srem, result_mod)
-    return result_state, result_mod
-
-
-def _isel_srem_state(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
-    state, _value = _isel_srem(ctx, llvm_srem)
-    return state
-
-
-def _isel_srem_value(ctx: ISelContext, llvm_srem: LLVMSRem) -> Value:
-    _state, value = _isel_srem(ctx, llvm_srem)
-    return value
 
 
 def _isel_phi(ctx: ISelContext, llvm_phi: LLVMPhi) -> Value:
@@ -2850,8 +2856,8 @@ def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
 def _isel_state(
     ctx: ISelContext, llvm_instruction: LLVMInstruction
 ) -> Value | Forward | None:
-    if isinstance(llvm_instruction, LLVMURem):
-        state, _value = _isel_urem(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, (LLVMSDiv, LLVMUDiv, LLVMSRem, LLVMURem)):
+        state, _value = _isel_divrem(ctx, llvm_instruction)
         return state
     if isinstance(llvm_instruction, LLVMVAArg):
         state, _value = _isel_va_arg(ctx, llvm_instruction)
@@ -2868,16 +2874,14 @@ def _isel_state(
         return _isel_load_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMStore):
         return _isel_store(ctx, llvm_instruction)
-    if isinstance(llvm_instruction, LLVMSRem):
-        return _isel_srem_state(ctx, llvm_instruction)
     instruction_name = type(llvm_instruction).__name__
     stderr.write(f"No ISEL pattern for state at {instruction_name}\n")
     return None
 
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
-    if isinstance(llvm_value, LLVMURem):
-        _state, value = _isel_urem(ctx, llvm_value)
+    if isinstance(llvm_value, (LLVMSDiv, LLVMUDiv, LLVMSRem, LLVMURem)):
+        _state, value = _isel_divrem(ctx, llvm_value)
         return value
     if isinstance(llvm_value, LLVMConstantFP):
         return _fp_bits_constant(ctx, llvm_value.bits, llvm_value.type)
@@ -2926,8 +2930,6 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_or(ctx, llvm_value)
     if isinstance(llvm_value, LLVMXor):
         return _isel_xor(ctx, llvm_value)
-    if isinstance(llvm_value, LLVMSRem):
-        return _isel_srem_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMPhi):
         return _isel_phi(ctx, llvm_value)
     if isinstance(llvm_value, LLVMLoad):

@@ -16,9 +16,10 @@ What works now:
 
 - Common 32/64-bit integer arithmetic, bitwise operations, shifts and funnel
   shifts/rotates; integer/pointer loads and stores; branches and phi values.
-  Scalar `urem` supports widths 1 through 64, clearing unused high bits before
-  unsigned DIV and threading its state and flag clobber. Width coverage still
-  varies by instruction; wider integers and vector remainder are unsupported.
+  Scalar `sdiv`, `udiv`, `srem` and `urem` support widths 1 through 64, sign- or
+  zero-extending narrow operands before native IDIV/DIV and threading state and
+  flag clobbers. Width coverage still varies by instruction; wider integers and
+  vector division/remainder are unsupported.
 - Scalar `float`/`double` loads/stores, exact constants, `fadd`, `fsub`, `fmul`,
   `fdiv`, and bitwise `fneg` using baseline SSE2. All `fcmp` predicates handle
   unordered operands; FP branches, phi values and selects work. Also supported:
@@ -79,10 +80,9 @@ Next improvements, with priorities to be checked against real inputs:
    than 64 bits still need wide-integer selection. Preserve useful GEP nowrap
    guarantees once justified, and fold static alloca addresses directly into
    memory operands where possible.
-3. Complete integer division/remainder: i32 `srem` and scalar `urem` through
-   64 bits are selected. Add signed/unsigned quotient and wider signed
-   remainder, preserving state ordering and fixed-register constraints.
-   Optimize constant divisors and share quotient/remainder work where safe.
+3. Extend integer division/remainder beyond scalar widths 1 through 64 as
+   needed. Optimize constant divisors and share quotient/remainder work where
+   safe, preserving state ordering and fixed-register constraints.
    Close width gaps in other operations and lower `freeze`.
 4. Extend the calling convention to aggregate arguments/results and the
    associated `byval`/`sret` handling. Other calling conventions are parsed but
