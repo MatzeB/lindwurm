@@ -365,8 +365,9 @@ operation whose result lives in an unspillable register (EFLAGS) has to end
 up in the block of its user; `_localize_unspillable_definitions()` stays as the
 fallback that clones it.
 
-Needed first: `graph/dominance.py` computes the dominators but only prints
-them; it has to return the tree (immediate dominator and depth per block).
+`graph/dominance.py` has what this needs: `compute_dominator_tree()` gives the
+immediate dominators, depths, a preorder with every block after its
+dominators, and `nearest_common_dominator()` for the second step.
 
 Follow-ups:
 
