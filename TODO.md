@@ -142,38 +142,53 @@ code, selected where the zero is now.
   pressure, recreated per use. It only holds a register while live. The
   use-site rule is then an optimization on top.
 
-## LLVM IR parser and printer: what is still missing
+## LLVM IR parser and printer: state and what is left
 
-Measured with `scripts/parser_inventory.py` over 8,315 files of LLVM's tests
-(Assembler, Bitcode, Verifier, Transforms/InstCombine, SimplifyCFG, GlobalOpt
-and CodeGen/X86). On 2026-09-20 3,374 of the 7,647 files that are not skipped
-failed to parse, print and parse back; a day of work later 77 do (99.0% pass).
-The numbers are files by their *first* error. Rerun the script to see what
-moved, and on other directories to find what these did not exercise.
+Two scripts measure it; rerun them to see what moved, and on other inputs to
+find what these did not exercise.
 
-What is left, as far as it is real:
+- `scripts/parser_fidelity.py` compares against LLVM itself: a file `llvm-as`
+  accepts is parsed and printed, the result goes to `llvm-as` too, and LLVM's
+  own printing of both modules has to be the same. On 2026-09-21 with LLVM
+  21.1.8: all 423 modules clang makes of the llvm-test-suite SingleSource
+  benchmarks (at -O3, -O0 and -O2 -g, C and C++) come back the same. Of 7,549
+  files of LLVM's tests that this LLVM accepts (Assembler, Bitcode, Verifier,
+  InstCombine, SimplifyCFG, GlobalOpt, CodeGen/X86), 7,350 come back the same,
+  189 the same but for the place of intrinsic declarations, and 10 do not.
+- `scripts/parser_inventory.py` needs no LLVM: it only checks that our parser
+  reads what our printer wrote, and groups the files that fail by their first
+  error. It started at 3,374 failing files of 7,647 and is at 77, most of them
+  not valid for LLVM either.
 
-- **Intrinsics called without a declaration (7 files).** LLVM declares them
-  on the fly and mangles the overload into the name (`@llvm.umax` called with
-  `i32` becomes `@llvm.umax.i32`). The parser only declares one that is always
-  called with the same type.
-- `module asm(target_features: "...", target_cpu: "...")`, a recent addition
-  (1), `riscv_vls_cc(N)` with its argument (1), a label that is a negative
-  number (1).
-- Forward references from inside `!DIArgList(...)`: a value there is kept
-  directly, not as an operand, so one that is defined later stays a
-  placeholder. Values as direct metadata operands do resolve.
+**Not to do: IR upgrade mechanisms.** LLVM reads IR of older versions and
+rewrites it on the way in: intrinsics by their former names or signatures,
+typed pointers, constant expressions, linkages and calling conventions that
+are gone. This parser reads the IR of a current LLVM and does not follow. It
+is what 7 of the 10 files above are about
+(`Bitcode/autoupgrade-lifetime-intrinsics.ll` and its like), and most of what
+the inventory script still reports.
+
+**For later: a table of the intrinsics.** A function called `llvm.*` without
+a declaration is declared by the parser, as the assembler does. Without
+knowing the intrinsics, the parser guesses: called with one signature the name
+stays as written, called with several each gets the name and the type it is
+most likely overloaded on (`llvm.umax.i32`), and nothing checks a signature.
+LLVM corrects such names where its own rules differ. A list of the intrinsics
+with their overloaded positions would give the exact names, tell an overloaded
+intrinsic from a plain one, and let the parser reject a wrong signature.
+Instruction selection could match its builtins against the same list.
+
+What else is left:
+
 - The printer normalizes rather than preserves: use-list order directives and
-  the ThinLTO summary are dropped, numbered values are renumbered.
+  the ThinLTO summary are read and dropped, numbered values and globals are
+  renumbered, a declaration made for an undeclared intrinsic is printed.
+- `module asm(target_features: "...", target_cpu: "...")` and `riscv_vls_cc(N)`
+  with its argument, both recent additions, and a label such as `-N-:` that
+  starts like a negative number but is not one.
+- LLVM 21 reads a `0xH` literal of more than four digits, newer versions
+  reject it and so does this parser.
 
-The rest of the 77 is not valid input for LLVM's own assembler either: tests
-that run from a `.bc` file next to them and show typed pointers, removed
-calling conventions (`hhvmcc`), linkages (`linker_private`) and constant
-expressions (`select`, `icmp`, `or`), templates with placeholders (`iXLen`,
-`RETTYPE`), and tests of `-allow-incomplete-ir`.
-
-Beyond parsing: nearly everything the parser accepts now is more than
-instruction selection compiles. `freeze` has no pattern (see the ANY_REG plan
-above for why it must stay a real definition), nor have the aggregate, vector,
-atomic and exception handling instructions; calling conventions other than C
-are recorded but not honoured.
+Beyond parsing: nearly everything the parser accepts is more than instruction
+selection compiles; `scripts/backend_inventory.py` ranks what is missing
+there. Calling conventions other than C are recorded but not honoured.
