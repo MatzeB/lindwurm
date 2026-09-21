@@ -125,6 +125,7 @@ from .instructions import (
     I_AND64ri32,
     I_AND64rm,
     I_AND64rr,
+    I_CALL64m,
     I_CALL64pcrel32,
     I_CALL64r,
     I_CMOV32rr,
@@ -861,6 +862,14 @@ def _isel_call(
     )
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
+    memory_target = (
+        _match_load_address_operand(llvm_target)
+        if not isinstance(llvm_target, LLVMGlobalValue)
+        else None
+    )
+    if memory_target is not None:
+        llvm_load, _address = memory_target
+        llvm_state_pred = _state_pred(llvm_load)
 
     if isinstance(llvm_target, LLVMGlobalValue):
         address = _constant_call_address(llvm_target)
@@ -873,6 +882,9 @@ def _isel_call(
                 dst=address,
                 clobbers=calling_convention.clobbers,
             )
+    elif memory_target is not None:
+        op = I_CALL64m
+        properties = op.properties_type(clobbers=calling_convention.clobbers)
     else:
         # A virtual call's vtable lookup, like any other indirect target, has
         # to be materialized in a register before the x86 call instruction.
@@ -885,7 +897,10 @@ def _isel_call(
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
-    if not isinstance(llvm_target, LLVMGlobalValue):
+    if memory_target is not None:
+        llvm_load, address = memory_target
+        _isel_address_op(ctx, operation, op.OP_dst, address)
+    elif not isinstance(llvm_target, LLVMGlobalValue):
         _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
     for argument, register in zip(
         llvm_operands[1:], calling_convention.arguments, strict=True
@@ -901,6 +916,8 @@ def _isel_call(
         add_mi_operand(operation, FixedRegisterOperand(R_AL), vector_count)
 
     result_state = add_state_res(operation, op.RES_state)
+    if memory_target is not None:
+        isel_map_state(ctx, llvm_load, result_state)
     isel_map_state(ctx, llvm_call, result_state)
 
     result_value = None
