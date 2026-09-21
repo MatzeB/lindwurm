@@ -4,6 +4,67 @@ Cost comparison against the asm2mir baseline (`/tmp/asm2mir-costs.csv` vs.
 `cg_test.py --regalloc-cost`, 2026-09-11): equal on 67 functions, worse on 10,
 better on none. Two distinct causes, tracked below.
 
+## Backend coverage and next steps
+
+State after static alloca and lifetime lowering (2026-09-20): simple
+integer-and-pointer functions increasingly compile through the full pipeline,
+but general C/C++ program coverage has not been measured since these changes.
+Passing regression tests establish individual supported cases, not that most
+programs compile. Parser coverage is substantially broader than backend coverage.
+
+What works now:
+
+- Common 32/64-bit integer arithmetic, bitwise operations, shifts and funnel
+  shifts/rotates; integer/pointer loads and stores; branches and phi values.
+  Width coverage still varies by instruction.
+- Direct calls and indirect calls through registers or memory operands,
+  using the supported SysV integer/pointer register arguments. Conservative
+  direct tail calls are supported; functions containing allocas are excluded.
+- Non-volatile `memcpy`, `memmove` and `memset` intrinsics with address space 0
+  and i64 lengths lower to libc calls through a reusable libcall selector.
+- Fixed-size entry-block allocas in address space 0 use distinct frame slots
+  alongside spills, with explicit or ABI alignment up to 16 bytes. Addresses
+  are materialized with LEA and remain valid across calls and block boundaries.
+- `llvm.lifetime.start/end` accept the older size-plus-pointer and newer
+  pointer-only signatures. They emit no code and forward the incoming state;
+  they do not break memory ordering or cause stack-slot reuse. A slot used only
+  by lifetime markers need not be materialized.
+- `llvm_ir.data_layout.DataLayout` supplies store size, allocation size, ABI
+  alignment and struct offsets. Alloca sizes and simple GEP strides use it.
+  Fixed scalar, pointer, array, vector and struct layouts are supported; this
+  does not imply instruction selection supports operations on all those types.
+
+Next improvements, with priorities to be checked against real inputs:
+
+1. Rerun `scripts/backend_inventory.py` on representative C/C++ compilation
+   databases. Record failures by function and translation unit, including
+   which fixes would remove a file's only blocker. The script compiles function
+   bodies independently: also test whole-module emission, linking and execution
+   before claiming that a complete program works.
+2. Extend GEP lowering to multiple indices, nested arrays and struct fields,
+   using DataLayout's allocation strides and field offsets. Share the existing
+   address matcher across loads, stores, LEAs and indirect calls. Fold static
+   alloca addresses directly into memory operands where possible.
+3. Complete integer division/remainder: currently only i32 `srem` is selected.
+   Add signed and unsigned quotient/remainder at 32 and 64 bits, preserving
+   state ordering and fixed-register constraints. Close width gaps in other
+   operations, including the currently i32-only `select`, and lower `freeze`.
+4. Extend the calling convention to stack-passed arguments beyond the six
+   integer/pointer argument registers, aggregate arguments/results and the
+   associated `byval`/`sret` handling. Other calling conventions are parsed but
+   not implemented. Add `switch` lowering, initially as compare/branch sequences.
+5. Complete global initializer and relocation emission (see the section below).
+   Function-level selection alone does not establish support for C++ vtables
+   or other initialized global data.
+6. Add dynamic/non-entry allocas, stack realignment above 16 bytes and
+   `stacksave`/`stackrestore` with an explicit stack-pointer/state design.
+   `inalloca`, `swifterror`, nonzero alloca address spaces and oversized frames
+   currently fail explicitly. Lifetime-based slot reuse needs separate
+   control-flow and escape analysis; keep whole-frame storage until then.
+7. Floating-point/vector selection and ABI support remain deferred, including
+   floating-point libcalls. Atomics, exception handling, operand bundles and
+   additional intrinsics also remain gaps; prioritize them from the inventory.
+
 ## Two-address arithmetic costs a copy: prefer LEA, then undo it
 
 Seven of the losses are one instruction each, all the same shape: `add_two`
@@ -89,9 +150,9 @@ writes integers of 1/2/4/8 bytes, `c"..."` strings and zero fill, and raises for
 everything else. Open, roughly in the order real programs need it:
 
 - Symbol references (`ptr @x` -> `.quad x`), and `getelementptr`, `ptrtoint`,
-  `add`/`sub` constant expressions as `symbol + offset` relocations. GEP
-  offsets need struct layout, which needs the datalayout: `Module.data_layout`
-  is kept as the raw string and `StructType.size_bytes()` returns None.
+  `add`/`sub` constant expressions as `symbol + offset` relocations. Use the
+  new DataLayout API for GEP offsets and padded sizes; global emission still
+  uses the legacy `Type.size_bytes()` approximation.
 - Arrays, structs (with padding) and vectors, recursively; `ConstantFP` (the
   bits are ready to be written); `undef`/`poison` as zeros.
 - `section`, `comdat`, `thread_local` (`.tdata`/`.tbss`), `common` (`.comm`),
@@ -101,10 +162,9 @@ everything else. Open, roughly in the order real programs need it:
   assembly rather than an error. LLVM calls the unnamed ones `__unnamed_N`.
 - `blockaddress`, aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 
-Parser leftovers next to globals: functions take none of `#N` attribute
-groups, `section`, `comdat`, `align`, `gc`, `prefix`, `prologue`,
-`personality` or metadata attachments yet, and instructions take no metadata,
-which is what stands between the parser and unmodified clang output.
+The parser now carries function attributes, sections, comdats, GC names,
+prefix/prologue data, personality functions and metadata attachments. Parsing
+and round-tripping these annotations does not provide their backend lowering.
 
 ## `poison` and `undef` without an instruction or a register
 
@@ -131,7 +191,7 @@ code, selected where the zero is now.
 - The value is `undef`-like: each use may see different bits. That is legal
   for everything derived from poison, and no backend pass assumes otherwise.
   `freeze poison` is the exception, it promises one consistent value and has
-  to stay a real definition (zero); `freeze` is not parsed yet.
+  to stay a real definition (zero); `freeze` has no ISel pattern yet.
 - Touch points: the operation and its printing/parsing, the use-site rule,
   liveness and next-use (skip those operands), `reconcile_edge()` (skip those
   transfers), `mir/verify_registers.py` (the definition writes no register),
