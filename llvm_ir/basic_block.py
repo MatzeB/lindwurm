@@ -14,8 +14,10 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class Instruction(User):
-    _parent: BasicBlock | None
-    metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
+    _parent: BasicBlock | None = field(repr=False)
+    metadata: list[tuple[str, Metadata]] = field(
+        init=False, default_factory=list, repr=False
+    )
     # The FLAG_* bits of llvm_ir.instructions: `nsw`, `exact`, `fast`, ...
     flags: int = field(init=False, default=0)
 
@@ -45,7 +47,7 @@ class Instruction(User):
 @dataclass(slots=True)
 class BasicBlock(Value):
     type: Type = field(init=False, default=typ_label)
-    _parent: Function | None = field(init=False, default=None)
+    _parent: Function | None = field(init=False, default=None, repr=False)
     instructions: list[Instruction] = field(init=False, default_factory=list)
 
     @property

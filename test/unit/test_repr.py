@@ -1,0 +1,58 @@
+"""The repr of an IR object has to be short and quick.
+
+pytest takes the repr of the arguments and values of a failing test. Dataclasses
+generate one that prints every field, and ours link operands to their uses and
+back: following that the repr of a single operation visits the whole function
+over and over, and a failing test never reported its failure.
+"""
+
+from __future__ import annotations
+
+from ir.ir import IROperand
+from llvm_ir.function import Function
+from llvm_parse.parser import parse
+from x86.isel import x86_select_instructions
+
+LIMIT = 1000
+
+
+def _function() -> Function:
+    with open("test/nsieve.ll", encoding="utf-8") as fp:
+        module = parse(fp)
+    assert module is not None
+    return next(function for function in module.functions if function)
+
+
+def test_llvm_ir_reprs_do_not_walk_the_function() -> None:
+    function = _function()
+    for block in function.basic_blocks:
+        assert len(repr(block)) < LIMIT * len(block.instructions) + LIMIT
+        for instruction in block.instructions:
+            assert len(repr(instruction)) < LIMIT
+            for use in instruction.uses:
+                assert len(repr(use)) < LIMIT
+    for argument in function.arguments:
+        assert len(repr(argument)) < LIMIT
+
+
+def test_mir_reprs_are_short() -> None:
+    function = x86_select_instructions(_function())
+    assert (
+        repr(function)
+        == f"<MIFunction {function.name} of {len(function.blocks)} blocks>"
+    )
+    for block in function.blocks:
+        assert repr(block) == f"<Block {block.name}>"
+        values = [*block.arguments]
+        edges = [*block.ins, *block.outs]
+        operands: list[IROperand] = [
+            operand for edge in edges for operand in edge.operands
+        ]
+        for operation in block.operations:
+            assert (
+                repr(operation) == f"<Operation {operation.name.name} in {block.name}>"
+            )
+            values.extend(operation.results)
+            operands.extend(operation.operands)
+        for item in (*values, *edges, *operands):
+            assert len(repr(item)) < LIMIT

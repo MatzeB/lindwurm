@@ -13,7 +13,11 @@ if TYPE_CHECKING:
 class Value:
     type: Type
     name: str | None = field(init=False, default=None)
-    uses: list[Use] = field(init=False, default_factory=list)
+    # Left out of the repr, as every link that leads back or sideways is: the
+    # repr of one value would otherwise print the function around it, which
+    # with shared operands does not end in any useful time. A failing test
+    # makes pytest take the repr of whatever is in reach.
+    uses: list[Use] = field(init=False, default_factory=list, repr=False)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -21,13 +25,13 @@ class Value:
 
 @dataclass(slots=True)
 class Use:
-    user: User
+    user: User = field(repr=False)
     index: int
 
 
 @dataclass(slots=True)
 class User(Value):
-    operands: list[Value] = field(kw_only=True, default_factory=list)
+    operands: list[Value] = field(kw_only=True, default_factory=list, repr=False)
 
     def __init__(self, type: Type, operands: Iterable[Value]) -> None:
         Value.__init__(self, type=type)

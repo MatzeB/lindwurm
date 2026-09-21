@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class IROperand:
     _value: Value | None
     number: int
@@ -33,30 +33,42 @@ class IROperand:
         assert self._value is not None
         return self._value
 
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} {self.number}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class Value:
     uses: list[IROperand] = field(init=False, default_factory=list)
     type: Type
 
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class OpOperand(IROperand):
     owner: Operation
 
+    def __repr__(self) -> str:
+        return f"<OpOperand {self.number} of {self.owner.name.name}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class BlockEdgeOperand(IROperand):
     owner: BlockEdge
+
+    def __repr__(self) -> str:
+        return f"<BlockEdgeOperand {self.number} of {self.owner!r}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -66,7 +78,7 @@ class Type:
     __slots__ = ()
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class BlockArgument(Value):
     _owner: Block | None
     index: int
@@ -78,20 +90,26 @@ class BlockArgument(Value):
         assert owner is not None
         return owner
 
+    def __repr__(self) -> str:
+        return f"<BlockArgument {self.index} of {self._owner!r}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class OpResult(Value):
     owner: Operation
     number: int
 
+    def __repr__(self) -> str:
+        return f"<OpResult {self.number} of {self.owner.name.name}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class BlockEdge:
     """A CFG edge, linked in both source.outs and dest.ins. Edges also contain operands
     connecting values with the `dest` blocks `BlockArgument`s.
@@ -106,11 +124,14 @@ class BlockEdge:
         self.operands.append(operand)
         return operand
 
+    def __repr__(self) -> str:
+        return f"<BlockEdge {self.source.name} -> {self.dest.name}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class Block:
     ins: list[BlockEdge] = field(init=False, default_factory=list)
     outs: list[BlockEdge] = field(init=False, default_factory=list)
@@ -149,6 +170,9 @@ class Block:
         dest.ins.append(edge)
         return edge
 
+    def __repr__(self) -> str:
+        return f"<Block {self.name}>"
+
     __hash__ = object.__hash__
     __eq__ = object.__eq__
 
@@ -161,13 +185,16 @@ def predecessor_blocks(block: Block) -> list[Block]:
     return [edge.source for edge in block.ins]
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class Region:
     blocks: list[Block] = field(init=False, default_factory=list)
     container: Operation | None
 
     def __iter__(self) -> Iterator[Block]:
         return iter(self.blocks)
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} of {len(self.blocks)} blocks>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -197,7 +224,7 @@ TERMINATOR = Trait("TERMINATOR")
 KEEP = Trait("KEEP")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class Operation:
     name: OperationName
     _block: Block | None = None
@@ -255,6 +282,11 @@ class Operation:
 
     def has_trait(self, trait: Trait) -> bool:
         return self.name.has_trait(trait)
+
+    def __repr__(self) -> str:
+        block = self._block
+        where = "detached" if block is None else f"in {block.name}"
+        return f"<Operation {self.name.name} {where}>"
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

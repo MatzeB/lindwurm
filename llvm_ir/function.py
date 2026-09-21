@@ -20,7 +20,7 @@ class Argument(Value):
 
     number: int
     attributes: tuple[Attribute, ...] = ()
-    _parent: Function | None = field(init=False, default=None)
+    _parent: Function | None = field(init=False, default=None, repr=False)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
@@ -28,7 +28,7 @@ class Argument(Value):
 
 @dataclass(slots=True)
 class Function(GlobalObject):
-    _parent: Module | None = None
+    _parent: Module | None = field(default=None, repr=False)
     arguments: list[Argument] = field(default_factory=list)
     return_attributes: tuple[Attribute, ...] = ()
     attributes: tuple[Attribute, ...] = ()

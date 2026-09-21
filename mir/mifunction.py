@@ -25,7 +25,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
 )
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
     # TODO: hack? remove naming stuff later...
@@ -40,6 +40,9 @@ class MIFunction(Region):
     frame_layout: Operation | None = field(init=False, default=None)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
+
+    def __repr__(self) -> str:
+        return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"
 
     def entry(self) -> Block:
         return self.blocks[0]
