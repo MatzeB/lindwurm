@@ -126,6 +126,7 @@ from .instructions import (
     I_AND64rm,
     I_AND64rr,
     I_CALL64pcrel32,
+    I_CALL64r,
     I_CMOV32rr,
     I_CMP8ri,
     I_CMP8rr,
@@ -840,16 +841,15 @@ def _isel_call(
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
 
-    if not isinstance(llvm_target, LLVMGlobalValue):
-        raise Exception("TODO: Call with non-constant target")
     if llvm_call.bundles:
         # Their inputs are operands behind the arguments; taking them for
         # arguments would pass them to the callee.
         raise Exception("TODO: Call with operand bundles")
 
-    target_name = llvm_target.name
-    if target_name.startswith("llvm."):
-        return _isel_builtin(ctx, llvm_call)
+    if isinstance(llvm_target, LLVMGlobalValue):
+        target_name = llvm_target.name
+        if target_name.startswith("llvm."):
+            return _isel_builtin(ctx, llvm_call)
 
     llvm_function_type = llvm_call.function_type
     # A variadic function type does not describe the variadic arguments, so the
@@ -862,19 +862,31 @@ def _isel_call(
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(llvm_call)
 
-    address = _constant_call_address(llvm_target)
-    if tail:
-        op = I_TAILJMPd64
-        properties = op.properties_type(dst=address)
+    if isinstance(llvm_target, LLVMGlobalValue):
+        address = _constant_call_address(llvm_target)
+        if tail:
+            op = I_TAILJMPd64
+            properties = op.properties_type(dst=address)
+        else:
+            op = I_CALL64pcrel32
+            properties = op.properties_type(
+                dst=address,
+                clobbers=calling_convention.clobbers,
+            )
     else:
-        op = I_CALL64pcrel32
+        # A virtual call's vtable lookup, like any other indirect target, has
+        # to be materialized in a register before the x86 call instruction.
+        # `tail` is only an optimization hint here: there is no modeled
+        # register-indirect tail-jump opcode, so use an ordinary call and RET.
+        op = I_CALL64r
         properties = op.properties_type(
-            dst=address,
             clobbers=calling_convention.clobbers,
         )
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_call.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    if not isinstance(llvm_target, LLVMGlobalValue):
+        _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
     for argument, register in zip(
         llvm_operands[1:], calling_convention.arguments, strict=True
     ):
