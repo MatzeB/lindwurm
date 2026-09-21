@@ -1171,8 +1171,9 @@ class Parser:
     _typ_pointer: Type
     # Whether `%name` may refer to a value, i.e. a function body is being read.
     _in_function: bool
-    # From the datalayout: where functions, global variables and allocas are
-    # unless they say otherwise.
+    # From the datalayout. A function or call is in the program address space
+    # unless it says otherwise. Global variables and allocas are in address
+    # space 0 then; theirs only stand behind `addrspace("G")` and `("A")`.
     _program_address_space: int
     _globals_address_space: int
     _alloca_address_space: int
@@ -1396,7 +1397,18 @@ class Parser:
         if self._maybe_eat(id_addrspace) is None:
             return default
         self._expect(lparen)
-        address_space_id = self._parse_unsigned("Address space")
+        address_space_id: int | None
+        if (symbolic := self._maybe_eat_cls(StringLiteral)) is not None:
+            # `addrspace("A")`: one of the address spaces of the datalayout.
+            address_space_id = {
+                b"A": self._alloca_address_space,
+                b"G": self._globals_address_space,
+                b"P": self._program_address_space,
+            }.get(symbolic.value)
+            if address_space_id is None:
+                self._error(f"Invalid symbolic addrspace {symbolic}")
+        else:
+            address_space_id = self._parse_unsigned("Address space")
         self._expect(rparen)
         if address_space_id is None:
             return default
@@ -2450,7 +2462,7 @@ class Parser:
 
         array_size: Value = ConstantInt(type=IntegerType(bits=32), value=1)
         align = 0
-        address_space_id = self._alloca_address_space
+        address_space_id = 0
         metadata: list[tuple[str, Metadata]] = []
         first = True
         while self._maybe_eat(comma) is not None:
@@ -3602,12 +3614,10 @@ class Parser:
         if group_id is None:
             return
         group = self._attribute_group(group_id.value)
-        if group.defined:
-            self._error(f"Redefinition of attribute group #{group.number}")
-            return
         if not attributes:
             self._error("Attribute group has no attributes")
-        group.attributes = attributes
+        # A group may be defined more than once; the definitions add up.
+        group.attributes = (*group.attributes, *attributes)
         group.defined = True
 
     def _parse_comdat_definition(self) -> None:
@@ -3733,7 +3743,7 @@ class Parser:
         thread_local_mode: ThreadLocalMode | None,
         unnamed_addr: UnnamedAddr,
     ) -> None:
-        address_space_id = self._maybe_parse_addrspace(self._globals_address_space)
+        address_space_id = self._maybe_parse_addrspace()
         externally_initialized = self._maybe_eat(id_externally_initialized) is not None
 
         if self._maybe_eat(id_constant):
@@ -4189,6 +4199,7 @@ class Parser:
                     linkage=Linkage.EXTERNAL,
                     _parent=self._module,
                 )
+                function.declared_implicitly = True
                 self._register_global(function)
             for use in uses:
                 use.user.operands[use.index] = function

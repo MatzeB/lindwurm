@@ -292,8 +292,8 @@ class PrintContext:
     # printed, by `id()`.
     global_numbers: dict[int, int] = field(init=False, default_factory=dict)
     type_numbers: dict[int, int] = field(init=False, default_factory=dict)
-    # From the datalayout of that module: the address spaces that need not be
-    # written out.
+    # From the datalayout of that module. Its program address space is what a
+    # function or call need not say; everything else is in 0 if it says nothing.
     address_spaces: DefaultAddressSpaces = field(
         init=False, default_factory=DefaultAddressSpaces
     )
@@ -664,7 +664,7 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
         out.write(f", align {align}")
     pointer_type = instruction.type
     assert isinstance(pointer_type, PointerType)
-    if pointer_type.address_space_id != out.address_spaces.alloca:
+    if pointer_type.address_space_id:
         out.write(f", addrspace({pointer_type.address_space_id})")
 
 
@@ -1386,7 +1386,7 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
     print_unnamed_addr(out, variable)
     variable_type = variable.type
     assert isinstance(variable_type, PointerType)
-    if variable_type.address_space_id != out.address_spaces.globals:
+    if variable_type.address_space_id:
         out.write(f"addrspace({variable_type.address_space_id}) ")
     if variable.externally_initialized:
         out.write("externally_initialized ")

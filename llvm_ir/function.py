@@ -36,6 +36,9 @@ class Function(GlobalObject):
     basic_blocks: list[BasicBlock] = field(init=False, default_factory=list)
     # The number of the calling convention, see `llvm_ir.calling_convention`.
     calling_convention: int = field(init=False, default=0)
+    # An intrinsic the input called without declaring it, as the assembler
+    # allows. The printer writes the declaration out: its output is complete.
+    declared_implicitly: bool = field(init=False, default=False)
     # The name of the garbage collector strategy: `gc "name"`.
     gc: bytes | None = field(init=False, default=None)
     # Where among the operands the constants hung off a function are, if it
