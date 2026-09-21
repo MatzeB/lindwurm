@@ -12,16 +12,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from llvm_ir.basic_block import Instruction
-from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Add,
-    GetElementPtr,
     ICmp,
     IntToPtr,
     Load,
     Mul,
+    PtrAdd,
     PtrToInt,
     Shl,
     Sub,
@@ -120,6 +120,22 @@ def _expand(
             return [(source, scale)], 0
         return None
 
+    if isinstance(value, (PtrAdd, PtrAddConstantExpr)):
+        if isinstance(value, PtrAdd) and not (force or _single_local_use(value)):
+            return None
+        assert isinstance(value_type, PointerType)
+        base, offset = value.operands
+        if (
+            value_type.address_space_id != 0
+            or data_layout.index_size_bits(value_type.address_space_id) != 64
+            or not isinstance(offset.type, IntegerType)
+            or offset.type.bits != 64
+        ):
+            raise ValueError(
+                "X86 PtrAdd requires address space zero and 64-bit indices"
+            )
+        return [(base, scale), (offset, scale)], 0
+
     if not isinstance(value, Instruction) or not (force or _single_local_use(value)):
         return None
     if isinstance(value, (Add, Sub)):
@@ -141,23 +157,6 @@ def _expand(
             lhs, rhs = rhs, lhs
         if isinstance(rhs, ConstantInt) and not isinstance(lhs, ConstantInt):
             return _expand_multiple(lhs, rhs.value, scale)
-    elif isinstance(value, GetElementPtr):
-        if len(value.operands) != 2:
-            raise Exception("Complex GEPs not supported yet")
-        base, index = value.operands
-        size = data_layout.alloc_size(value.source_element_type)
-        if isinstance(index, ConstantInt):
-            assert isinstance(index.type, IntegerType)
-            # GEP sign-extends indices before multiplying by element size.
-            # A fresh constant also provides a register fallback for offsets
-            # outside the signed displacement range, without changing the IR.
-            offset = _signed(index.value, index.type.bits) * size
-            constant = ConstantInt(type=IntegerType(64), value=_signed(offset, 64))
-            return [(base, scale), (constant, scale)], 0
-        if not isinstance(index.type, IntegerType) or index.type.bits != 64:
-            raise Exception("non-integer or not sign-extended GEP index")
-        if size > 0 and size & (size - 1) == 0:
-            return [(base, scale), (index, scale + size.bit_length() - 1)], 0
     return None
 
 

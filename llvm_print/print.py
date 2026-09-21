@@ -31,6 +31,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     NoCFIValue,
     PoisonValue,
+    PtrAddConstantExpr,
     UndefValue,
 )
 from llvm_ir.dll_storage_class import DLLStorageClass
@@ -99,6 +100,7 @@ from llvm_ir.instructions import (
     Or,
     Phi,
     Predicate,
+    PtrAdd,
     PtrToAddr,
     PtrToInt,
     Resume,
@@ -384,7 +386,9 @@ def print_constant_operands(out: PrintContext, operands: list[Value]) -> None:
 def print_constant_expr(out: PrintContext, value: ConstantExpr) -> None:
     opcode = value.opcode
     out.write(opcode.value)
-    if isinstance(value, GetElementPtrConstantExpr):
+    if isinstance(value, PtrAddConstantExpr):
+        out.write(" (i8, ")
+    elif isinstance(value, GetElementPtrConstantExpr):
         if value.inbounds:
             out.write(" inbounds")
         elif value.nusw:
@@ -1090,6 +1094,10 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_call(out, instruction)
     elif isinstance(instruction, GetElementPtr):
         print_getelementptr(out, instruction)
+    elif isinstance(instruction, PtrAdd):
+        print_value_name(out, instruction)
+        out.write(" = getelementptr i8, ")
+        print_constant_operands(out, instruction.operands)
     elif isinstance(instruction, Load):
         print_load(out, instruction)
     elif isinstance(instruction, Select):

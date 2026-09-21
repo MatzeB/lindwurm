@@ -30,9 +30,14 @@ What works now:
   they do not break memory ordering or cause stack-slot reuse. A slot used only
   by lifetime markers need not be materialized.
 - `llvm_ir.data_layout.DataLayout` supplies store size, allocation size, ABI
-  alignment and struct offsets. Alloca sizes and simple GEP strides use it.
+  alignment and struct offsets. Alloca sizes and GEP decomposition use it.
   Fixed scalar, pointer, array, vector and struct layouts are supported; this
   does not imply instruction selection supports operations on all those types.
+- `isel_preparation` lowers scalar fixed-layout GEPs into `PtrAdd` chains and
+  explicit index conversion/scaling. Nested arrays/structs, negative indices,
+  constant offsets and GEP constant expressions with literal integer indices
+  work in both materialized pointers and folded memory/call operands. Narrow
+  index arithmetic wraps before extension; oversized constant indices truncate.
 
 Next improvements, with priorities to be checked against real inputs:
 
@@ -41,10 +46,12 @@ Next improvements, with priorities to be checked against real inputs:
    which fixes would remove a file's only blocker. The script compiles function
    bodies independently: also test whole-module emission, linking and execution
    before claiming that a complete program works.
-2. Extend GEP lowering to multiple indices, nested arrays and struct fields,
-   using DataLayout's allocation strides and field offsets. Share the existing
-   address matcher across loads, stores, LEAs and indirect calls. Fold static
-   alloca addresses directly into memory operands where possible.
+2. Extend address preparation beyond fixed scalar GEPs: vector-result/scalable
+   GEPs, symbolic constant-expression indices, and target support for nonzero
+   address spaces or non-64-bit pointer/index layouts. Runtime indices wider
+   than 64 bits still need wide-integer selection. Preserve useful GEP nowrap
+   guarantees once justified, and fold static alloca addresses directly into
+   memory operands where possible.
 3. Complete integer division/remainder: currently only i32 `srem` is selected.
    Add signed and unsigned quotient/remainder at 32 and 64 bits, preserving
    state ordering and fixed-register constraints. Close width gaps in other
@@ -64,6 +71,171 @@ Next improvements, with priorities to be checked against real inputs:
 7. Floating-point/vector selection and ABI support remain deferred, including
    floating-point libcalls. Atomics, exception handling, operand bundles and
    additional intrinsics also remain gaps; prioritize them from the inventory.
+
+## LLVM IR preparation before instruction selection
+
+Implemented API in `isel/preparation.py`:
+
+```python
+def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
+    """Normalize LLVM IR in place; return whether anything changed."""
+```
+
+The pass stays in our LLVM-level IR, introducing a `PtrAdd` instruction as a
+restricted representation of byte GEPs. It knows DataLayout but not x86
+addressing modes, machine registers or MIR state. Initially its only
+transformation is GEP normalization; further preparations should have their
+own explicit input/output contracts. The pass must be deterministic and
+idempotent, so selecting the same function again does not keep expanding it.
+
+Pipeline placement: choose the backend's effective DataLayout, run preparation,
+then build MIR with ISel. It runs at the public
+`x86_select_instructions()` entry point before constructing the ISel context,
+so direct callers and `cg_test.py` get the same behavior. This entry point now
+mutates its LLVM input. The preparation function is also callable independently
+for testing and printing the normalized LLVM IR. Selection and
+preparation must receive the same layout, including target defaults when the
+module has no explicit layout string.
+
+`PtrAdd` contract and GEP normal form:
+
+- Add `PtrAdd` in `llvm_ir/instructions.py`, with exactly two operands: a
+  pointer base and an integer byte offset of the address space's index width.
+  The result has the base's pointer type/address space. There is no element
+  type or implicit scale. It is pure, with the semantics of an unflagged
+  `getelementptr i8`, not integer addition on a pointer representation. In
+  particular, a narrower index width leaves higher pointer bits unaffected.
+- Keep parsing full LLVM GEPs. Preparation lowers each supported scalar,
+  fixed-layout GEP to a chain of `PtrAdd`s, one per variable offset term and
+  an optional final constant offset. Already normalized nodes are unchanged.
+  Do not convert pointers to integers to perform the calculation.
+- Print `PtrAdd` using LLVM's valid `getelementptr i8` syntax, not a new
+  textual opcode. Re-parsing produces GEPs; preparing again recovers the same
+  normal form. This is an internal node distinction, not a new LLVM language
+  feature or a partially lowered MIR operation.
+- Walk the original source type once. The first index steps by the source
+  type's allocation size. Subsequent array indices use element allocation
+  size; indices within vectors use tightly packed element store size, which
+  may differ under custom alignment. Reject non-byte-addressable vector
+  elements. Struct indices add the constant field offset and select the next
+  type. Use DataLayout for all strides and field offsets.
+- Sign-extend or truncate each sequential index to the pointer index width
+  *before* multiplying by its stride. Fold constants, omit zero-stride terms,
+  and build ordinary `mul` instructions for variable byte offsets (a `shl`
+  is equivalent for a nonzero power-of-two stride). Arithmetic wraps at the
+  index width, including the stride and accumulated constant. A zero offset
+  can use the base directly, including no-index GEPs and zero-size types.
+- Preserve a stable shape: variable products in original index order, each
+  consumed by a `PtrAdd`, followed by the combined constant offset. Keep
+  existing pointer chains and shared values rather than eagerly flattening
+  them into one integer sum. Do not reassociate or widen the arithmetic
+  producing an original index: an i32 add must still wrap at i32 before its
+  result is sign-extended for the GEP. Do not duplicate shared arithmetic or
+  introduce InstCombine's more involved add/sext splitting in the first pass.
+- Initially drop `inbounds`, `nusw` and `nuw` guarantees when rewriting; do not
+  attach them to the generated integer arithmetic or intermediate pointers.
+  This preserves results for defined inputs without introducing new poison.
+  Preserving useful guarantees can be a later, separately justified refinement.
+
+For example, `getelementptr [33 x i32], ptr %p, i32 %row, i32 %col`
+under the ordinary x86-64 layout becomes:
+
+```llvm
+%row64 = sext i32 %row to i64
+%col64 = sext i32 %col to i64
+%row_bytes = mul i64 %row64, 132
+%col_bytes = mul i64 %col64, 4
+%row_ptr = getelementptr i8, ptr %p, i64 %row_bytes
+%result = getelementptr i8, ptr %row_ptr, i64 %col_bytes
+```
+
+The last two instructions are `PtrAdd` nodes internally. The chain exposes
+common intermediate addresses for CSE and possible future loop optimizations,
+while the address matcher can still fold single-use chains into one address.
+
+Implementation boundaries and checks:
+
+- Put reusable GEP type traversal/offset decomposition in `llvm_ir/gep.py`.
+  The preparation pass owns instruction insertion and replacement. Add LLVM
+  mutation helpers for insertion and erasure alongside `replace_all_uses_with`:
+  maintain parent pointers, operand use lists, unique names and value references
+  in metadata. Insert arithmetic immediately before the old GEP to preserve
+  dominance; preserve debug locations where applicable without copying arbitrary
+  metadata onto instructions to which it does not apply.
+- Add a corresponding `PtrAddConstantExpr` for normalized GEP constant
+  expressions in function operands, printed as an i8 GEP constant expression.
+  Normalize recursively and keep them constants, including on phi edges,
+  rather than introducing instructions with dominance problems. Share the
+  two-operand decomposition with instruction address matching. Emitting global
+  initializers remains separate work.
+- Constant expressions are copied when normalized so shared constants in other
+  functions/global initializers are not modified. Currently their indices must
+  be literal integers; symbolic constant-expression index arithmetic is future
+  work. GEP flags (including constant `inrange`) are conservatively dropped.
+- Validate types and indices before rewriting. Diagnose vector-result GEPs,
+  scalable layouts and unsupported address spaces/index widths explicitly;
+  those need matching vector or pointer support in the backend. Avoid assuming
+  pointer representation width and index width are always equal.
+- The x86 matcher opens `PtrAdd` as base plus byte offset, then uses its
+  existing arithmetic matcher; it no longer traverses LLVM aggregate types.
+  When a product, several variable terms or a large offset cannot fit one
+  addressing mode, materialize intermediate pointers/offsets into registers
+  and form the final address with LEA. Standalone `PtrAdd` selection must
+  always have this fallback. Preserve shared computations according to the
+  existing use-count policy. Loads, stores, indirect calls and standalone
+  addresses must all use this matcher.
+- Cover nested and packed structs, multidimensional arrays, negative/narrow
+  indices, truncation and wrapping, zero-size types, large offsets and strides,
+  shared GEPs, constant expressions and idempotence. Check use-list integrity
+  and LLVM print/parse round trips. Exercise each address both folded into
+  loads/stores/indirect calls and materialized for returns, call arguments or
+  phi edges; compare executable results with LLVM where possible.
+
+### Lessons from LLVM trunk
+
+Reviewed upstream `main` at `316d12deb7725d55f90c01b72799df18a7d71d81`
+(2026-09-20 local date). This is a normalization convention, not a restriction
+on accepted LLVM IR: multi-index GEPs remain legal input.
+
+- [InstCombine #151333](https://github.com/llvm/llvm-project/pull/151333),
+  merged September 2025, splits GEPs with multiple non-zero offsets, exposing
+  shared intermediate bases for CSE/LICM. This supports using pointer chains
+  rather than the initially proposed single GEP with a summed integer offset.
+- [InstCombine #180745](https://github.com/llvm/llvm-project/pull/180745),
+  merged March 2026, canonicalizes source element types to byte arrays of the
+  same allocation size. Trunk still represents a scaled variable offset as
+  e.g. `getelementptr [4 x i8], ptr %p, i64 %i`. Constant offsets and selected
+  arithmetic cases become i8 GEPs. Our late preparation deliberately goes
+  further: always expose the scale as arithmetic and use a byte-only node.
+- LLVM's `IRBuilder::CreatePtrAdd` still constructs an i8 GEP. Our dedicated
+  class gives ISel a strict two-operand contract while retaining compatible
+  printing. See the [builder][llvm-ptradd-builder] and the full
+  [InstCombine handler][llvm-gep-combine], including its add-to-GEP-chain folds.
+- Use [`emitGEPOffset`][llvm-gep-offset] as the model for casts and scaling,
+  and [`GEPOperator::collectOffset`][llvm-gep-operator] for separating variable
+  terms from the constant. The former can suppress nowrap assumptions; LLVM's
+  flag propagation should not be copied without the same preconditions.
+- [`getSequentialElementStride`][llvm-gep-stride] distinguishes array/first
+  index allocation stride from tightly packed vector element stride. This
+  corrects the initial proposal to use allocation size for every sequence.
+- [`SeparateConstOffsetFromGEP`][llvm-gep-separate] also offers lowering into
+  chained single-index byte GEPs, with extra target/loop profitability logic.
+  Borrow the decomposition, not those heuristics. LLVM's SelectionDAG and
+  GlobalISel still handle general GEPs themselves; our explicit preparation
+  contract is a project choice, not something upstream input guarantees.
+
+[llvm-ptradd-builder]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/include/llvm/IR/IRBuilder.h
+[llvm-gep-combine]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp
+[llvm-gep-offset]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Analysis/Local.cpp
+[llvm-gep-operator]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/IR/Operator.cpp
+[llvm-gep-stride]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/include/llvm/IR/GetElementPtrTypeIterator.h
+[llvm-gep-separate]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Transforms/Scalar/SeparateConstOffsetFromGEP.cpp
+
+Future alternative: consider partially lowering LLVM IR into MIR before final
+instruction selection. That would require a separate design round for mixed
+IR, types, legality, state, verification and pass boundaries. For now the
+chosen direction is normalization within LLVM IR; do not introduce partial
+MIR lowering as part of this preparation pass.
 
 ## Two-address arithmetic costs a copy: prefer LEA, then undo it
 

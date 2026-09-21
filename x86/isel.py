@@ -33,10 +33,12 @@ from isel.isel import (
     make_result_constraint,
     new_mi_operation,
 )
+from isel.preparation import isel_preparation
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
+from llvm_ir.constants import PtrAddConstantExpr as LLVMPtrAddConstantExpr
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -49,7 +51,6 @@ from llvm_ir.instructions import BinOp as LLVMBinOp
 from llvm_ir.instructions import Br as LLVMBr
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import CastInst as LLVMCastInst
-from llvm_ir.instructions import GetElementPtr as LLVMGetElementPtr
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
 from llvm_ir.instructions import Load as LLVMLoad
@@ -58,6 +59,7 @@ from llvm_ir.instructions import Mul as LLVMMul
 from llvm_ir.instructions import Or as LLVMOr
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
+from llvm_ir.instructions import PtrAdd as LLVMPtrAdd
 from llvm_ir.instructions import PtrToInt as LLVMPtrToInt
 from llvm_ir.instructions import Return as LLVMReturn
 from llvm_ir.instructions import Select as LLVMSelect
@@ -1617,7 +1619,25 @@ def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
             op_r = I_MOVSX32rr8
             op_m = I_MOVSX32rm8
     if op_r is None:
-        raise Exception(f"No SEXT conversion from {from_type} to {to_type}")
+        # GEP indices need not have a native integer width (notably i1).
+        # Shift the sign bit to the top of a register, then shift it back
+        # arithmetically. Any unspecified high bits are discarded by SHL.
+        if not 0 < from_bits < to_bits <= 64:
+            raise ValueError(f"No SEXT conversion from i{from_bits} to i{to_bits}")
+        bits = 64 if to_bits > 32 else 32
+        left = I_SHL64ri if bits == 64 else I_SHL32ri
+        right = I_SAR64ri if bits == 64 else I_SAR32ri
+        block = isel_parent(ctx, llvm_sext)
+        shift = bits - from_bits
+        operation = new_mi_operation(left, block, left.properties_type(src2=shift))
+        _isel_reg_op(ctx, operation, left.OP_src1, llvm_value)
+        shifted = add_reg_res(operation, left.RES_dst)
+        add_reg_res(operation, left.RES_EFLAGS)
+        operation = new_mi_operation(right, block, right.properties_type(src2=shift))
+        add_reg_op(operation, right.OP_src1, shifted)
+        result = add_reg_res(operation, right.RES_dst)
+        add_reg_res(operation, right.RES_EFLAGS)
+        return result
     assert op_m is not None
 
     return _isel_ext_impl(ctx, llvm_sext, op_r, op_m)
@@ -1664,9 +1684,15 @@ def _isel_address(ctx: ISelContext, block: Block, llvm_value: LLVMValue) -> Valu
     return result
 
 
-def _isel_getelementptr(ctx: ISelContext, llvm_gep: LLVMGetElementPtr) -> Value:
-    block = isel_parent(ctx, llvm_gep)
-    return _isel_address(ctx, block, llvm_gep)
+def _isel_ptradd(
+    ctx: ISelContext, llvm_ptradd: LLVMPtrAdd | LLVMPtrAddConstantExpr
+) -> Value:
+    block = (
+        isel_parent(ctx, llvm_ptradd)
+        if isinstance(llvm_ptradd, LLVMPtrAdd)
+        else ctx.entry
+    )
+    return _isel_address(ctx, block, llvm_ptradd)
 
 
 def _isel_alloca(ctx: ISelContext, llvm_alloca: LLVMAlloca) -> Value:
@@ -1967,8 +1993,8 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         # costs an instruction and a register where none is needed; TODO.md has
         # the plan for a value that costs neither.
         return _isel_constant(ctx, 0, _gpr_bits(llvm_value.type))
-    if isinstance(llvm_value, LLVMGetElementPtr):
-        return _isel_getelementptr(ctx, llvm_value)
+    if isinstance(llvm_value, (LLVMPtrAdd, LLVMPtrAddConstantExpr)):
+        return _isel_ptradd(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAlloca):
         return _isel_alloca(ctx, llvm_value)
     if isinstance(llvm_value, LLVMGlobalValue):
@@ -2017,6 +2043,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
 
 
 def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
+    """Select a function, normalizing its LLVM IR in place first."""
     function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
     # LLVM's empty-layout defaults are not the x86-64 SysV ABI defaults.
@@ -2032,6 +2059,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         raise ValueError(
             "X86 ISel requires little-endian data and 64-bit pointers/indices"
         )
+    isel_preparation(ir_function, data_layout)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,

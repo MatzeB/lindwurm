@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import ClassVar
 
-from .types import Type
-from .values import User
+from .types import IntegerType, PointerType, Type
+from .values import User, Value
 
 
 class Constant(User):
@@ -189,6 +189,20 @@ class GetElementPtrConstantExpr(ConstantExpr):
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+class PtrAddConstantExpr(ConstantExpr):
+    """Prepared constant byte GEP, printed using LLVM's GEP syntax."""
+
+    def __init__(self, base: Value, offset: ConstantInt) -> None:
+        assert isinstance(base.type, PointerType)
+        assert isinstance(offset.type, IntegerType)
+        ConstantExpr.__init__(
+            self,
+            type=base.type,
+            operands=[base, offset],
+            opcode=ConstantExprOpcode.GETELEMENTPTR,
+        )
 
 
 class BlockAddress(Constant):

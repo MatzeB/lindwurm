@@ -23,7 +23,7 @@ from x86.print import print_context
 TEST_DIR = Path(__file__).parent
 
 # Inputs instruction selection cannot compile yet, so there is no dump to check.
-# They raise from x86/isel.py; see "Complex GEPs not supported yet" and friends.
+# They raise from instruction selection or LLVM IR preparation.
 # `globals` is a parser test whose functions use constant expression operands,
 # and `instruction_flags` one that divides: "No ISEL pattern for value UDiv".
 # `vector_ops`, `instruction_types`, `misc_instructions` and `function_headers`
@@ -34,7 +34,6 @@ UNSUPPORTED = frozenset(
         "calls",
         "exceptions",
         "fannkuch",
-        "gep",
         "globals",
         "function_headers",
         "heapsort",

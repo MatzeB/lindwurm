@@ -782,6 +782,22 @@ class GetElementPtr(Instruction):
     __hash__ = object.__hash__
 
 
+class PtrAdd(Instruction):
+    """Prepared, unflagged byte GEP: pointer base plus one byte offset.
+
+    The offset has the address space's DataLayout index width. Printing uses
+    `getelementptr i8`; there is no implicit scale or aggregate type traversal.
+    """
+
+    def __init__(self, parent: BasicBlock | None, base: Value, offset: Value) -> None:
+        assert isinstance(base.type, PointerType)
+        assert isinstance(offset.type, IntegerType)
+        Instruction.__init__(self, base.type, (base, offset), parent)
+
+    OP_base: ClassVar[int] = 0
+    OP_offset: ClassVar[int] = 1
+
+
 class ExtractElement(Instruction):
     """`extractelement <N x T> %vector, iM %index`: one element of a vector."""
 
