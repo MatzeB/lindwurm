@@ -60,6 +60,7 @@
   Files misc_instructions_parse1.ll and misc_instructions_parse2.ll are identical
   Files nsieve_parse1.ll and nsieve_parse2.ll are identical
   Files numbering_parse1.ll and numbering_parse2.ll are identical
+  Files placement_parse1.ll and placement_parse2.ll are identical
   Files q2_parse1.ll and q2_parse2.ll are identical
   Files queens_parse1.ll and queens_parse2.ll are identical
   Files rematerialize_parse1.ll and rematerialize_parse2.ll are identical

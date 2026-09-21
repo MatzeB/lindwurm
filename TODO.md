@@ -332,57 +332,35 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 
-## Code placement: a pass of its own between combine and scheduling
+## Code placement: what is left
 
-Today an operation stays in the block instruction selection made it in, and the
-scheduler only orders operations within a block. Constants, global addresses
-and stack addresses are all made in the entry block, which is what lets the
-block-local CSE unify them, and the allocator is left to repair the placement:
-it drops them at the first call or under pressure and rematerializes them in
-front of each use. A rematerialization is block-local, so a loop of several
-blocks rebuilds `leaq main.flags(%rip)` in each of them (Shootout/sieve).
+`ir_opt/placement.py` runs between `x86_combine` and `schedule_function`. It
+hoists every operation that is free to move to the deepest definition among
+its operands, runs the block-local CSE, which at that moment finds the common
+subexpressions of the whole function, and sinks each operation to the block of
+lowest frequency between there and the nearest common dominator of its uses.
+Whatever takes part in the state chain stays in its block, and so does what
+reads an unspillable register; the definition of one follows its users.
 
-The plan is global code motion in the way of Click, as a pass over MIR that
-runs after `x86_combine` and before `schedule_function`:
+Left to do:
 
-1. **Hoist**: place every operation that is not pinned in the deepest block,
-   in the dominator tree, among the blocks of its operands' definitions. The
-   definitions of the operands all dominate the operation, so they lie on one
-   path of the tree and the deepest is well defined.
-2. **Sink**: visit users before definitions. The latest legal block is the
-   lowest common ancestor of the blocks of all uses; a use by an edge operand
-   counts as one in the source block of the edge. Every block on the tree path
-   from the hoisted position down to that one is legal. Take the one with the
-   lowest block frequency (`analysis/`), the latest of them on a tie: plain
-   "as late as possible" would sink a loop-invariant address into the loop.
-   Nothing is duplicated.
-
-Pinned are terminators and whatever has a state operand or result: the state
-chain, with the state argument every block has, already confines such an
-operation to its block, and keeping it there outright avoids relying on that.
-Integer division threads state, so no trapping operation is speculated. An
-operation whose result lives in an unspillable register (EFLAGS) has to end
-up in the block of its user; `_localize_unspillable_definitions()` stays as the
-fallback that clones it.
-
-`graph/dominance.py` has what this needs: `compute_dominator_tree()` gives the
-immediate dominators, depths, a preorder with every block after its
-dominators, and `nearest_common_dominator()` for the second step.
-
-Follow-ups:
-
-- **CSE after hoisting.** Two operations with the same opcode, properties and
-  operands hoist to the same block, so running the block-local `cse_block()`
-  between the two steps finds every common subexpression among the operations
-  that may move, not only those that happened to be selected into one block.
-  Instruction selection then no longer has to put constants into the entry
-  block for the sake of CSE.
+- In the allocator, let a rematerialization be carried across block
+  boundaries like a reload. It is block-local today, so a constant that a call
+  in an outer loop evicts is rebuilt in every block of the inner loops that
+  uses it, and again on the back edge to match the header (Shootout/sieve:
+  `leaq main.flags(%rip)`). Placement puts it in front of the loop; the
+  allocator cannot keep it there yet.
 - Duplicate what is rematerializable instead of sinking it only to the common
-  ancestor of two branches, where it is dead on other paths.
+  dominator of two branches, where it is dead on other paths.
 - Run the pass after critical edges are split, or split before it, so that a
   value used by one edge only can sink into the block of that edge.
-- In the allocator, let a rematerialization be carried across block
-  boundaries like a reload, so that one made at a loop header serves the loop.
+- Instruction selection still makes constants and addresses in the entry
+  block. It no longer has to for the sake of CSE and could make them where
+  they are used.
+- An operation whose only tie to the state is `AnyState`, such as the load of
+  an address from the GOT, could move like a pure one.
+- A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
+  compare that feeds it.
 
 ## Smaller items
 

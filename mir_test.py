@@ -8,6 +8,7 @@ from typing import TextIO
 
 from ir.verify import context_str, print_verify_errors
 from ir_opt.cse import cse_region
+from ir_opt.placement import place_operations
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
 from mir.parse import ParseError
@@ -30,6 +31,7 @@ def _split_critical_edges(function: MIFunction) -> None:
 PASSES: dict[str, Callable[[MIFunction], None]] = {
     "cse": cse_region,
     "combine": x86_combine,
+    "placement": lambda function: place_operations(function, UNSPILLABLE_REGISTERS),
     "schedule": lambda function: schedule_function(function, UNSPILLABLE_REGISTERS),
     "critical-edges": _split_critical_edges,
     "regalloc": x86_allocate_registers,

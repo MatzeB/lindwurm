@@ -18,11 +18,11 @@ Tail jumps restore the frame too. Unconditional jumps still cost zero.
     static: 7.000
     weighted per entry: 7.000
   Register allocation cost for split_return (heuristic units):
-    static: 9.000 -> 10.000 (+1.000)
-    weighted per entry: 8.000 -> 8.500 (+0.500)
+    static: 9.000 -> 9.000 (+0.000)
+    weighted per entry: 7.000 -> 7.000 (+0.000)
   Emitted function cost for split_return (heuristic units):
-    static: 13.000
-    weighted per entry: 10.500
+    static: 12.000
+    weighted per entry: 9.000
   Register allocation cost for framed_tail (heuristic units):
     static: 3.000 -> 3.000 (+0.000)
     weighted per entry: 3.000 -> 3.000 (+0.000)

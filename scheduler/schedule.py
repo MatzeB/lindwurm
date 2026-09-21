@@ -25,6 +25,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
+from mir.traits import CONSTANT
 from target.registers import Register
 
 
@@ -423,6 +424,9 @@ def schedule_block(block: Block, unspillable_registers: frozenset[Register]) -> 
     if not operations:
         return
     schedule = block_rpo(roots=operations)
+    # What defines a value without being an instruction, such as `AnyState`,
+    # goes first: later passes add uses of it anywhere in the block.
+    schedule.sort(key=lambda operation: not operation.name.has_trait(CONSTANT))
     _fix_terminator(schedule)
     block.operations = schedule
     if unspillable_registers:

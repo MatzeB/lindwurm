@@ -21,6 +21,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from ir_opt.cse import cse_region
+from ir_opt.placement import place_operations
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
@@ -41,6 +42,7 @@ PASS_NAMES = {
     "isel": "instruction selection",
     "cse": "CSE",
     "combine": "combine",
+    "placement": "code placement",
     "schedule": "scheduling",
     "critical-edges": "critical edge splitting",
     "regalloc": "register allocation",
@@ -100,6 +102,11 @@ def cg_function(
     x86_combine(function)
 
     if after_pass(ctx, "combine", function):
+        return
+
+    place_operations(function, UNSPILLABLE_REGISTERS)
+
+    if after_pass(ctx, "placement", function):
         return
 
     schedule_function(function, UNSPILLABLE_REGISTERS)

@@ -34,6 +34,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
+from mir.traits import CONSTANT
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
@@ -134,8 +135,21 @@ class SpillPoint:
     def insertion_point(self) -> Operation:
         operations = self.block.operations
         if self.after is None:
-            return operations[0]
+            return _top_of(self.block)
         return operations[operations.index(self.after) + 1]
+
+
+def _top_of(block: Block) -> Operation:
+    """The operation to insert in front of to land at the top of `block`.
+
+    That is behind whatever defines a value without being an instruction, such
+    as the `AnyState` the allocator's own stores take their state from. It
+    emits nothing, but like any definition it has to come before its uses.
+    """
+    for operation in block.operations:
+        if not operation.name.has_trait(CONSTANT):
+            return operation
+    raise AssertionError(f"{block.name} holds no instruction")
 
 
 @dataclass(slots=True)
@@ -1727,7 +1741,7 @@ def _after_definition(value: Value) -> Operation:
     top; anything else is defined by an operation and goes right behind it.
     """
     if isinstance(value, BlockArgument):
-        return value.owner.operations[0]
+        return _top_of(value.owner)
     assert isinstance(value, OpResult)
     operation = value.owner
     operations = operation.block.operations

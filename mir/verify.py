@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from graph.dominance import compute_dominator_tree
 from ir.ir import (
     Block,
     BlockArgument,
@@ -11,6 +12,8 @@ from ir.ir import (
     OpResult,
     Type,
     Value,
+    predecessor_blocks,
+    successor_blocks,
 )
 from ir.verify import (
     VerifyContext,
@@ -27,6 +30,8 @@ from ir.verify import (
     context_operation,
     context_result,
     context_str,
+    describe_block,
+    describe_operation,
 )
 from target.registers import (
     Register,
@@ -35,7 +40,7 @@ from target.registers import (
     get_recursive_sub_register,
 )
 
-from .mifunction import REGISTERS_ASSIGNED, MIFunction
+from .mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from .mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -466,6 +471,59 @@ def _check_register_definitions(
                         ctx.error(message)
 
 
+def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """Every use has to be dominated by its definition.
+
+    Across blocks that is a matter of the dominator tree. Within a block it is
+    one of order, which means something only once the function is scheduled. A
+    use on an edge sits at the end of the edge's source. Blocks the entry does
+    not reach are left out: nothing dominates code that never runs.
+    """
+    tree = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+    scheduled = function.has_property(SCHEDULED)
+
+    def check(value: object, block: Block, position: int) -> None:
+        if isinstance(value, OpResult):
+            definition_block = value.owner.block
+        elif isinstance(value, BlockArgument):
+            definition_block = value.owner
+        else:
+            return
+        if not tree.is_reachable(definition_block):
+            ctx.error(
+                f"defined in unreachable block {describe_block(definition_block)}"
+            )
+        elif definition_block is not block:
+            if not tree.dominates(definition_block, block):
+                ctx.error(
+                    f"defined in block {describe_block(definition_block)}, which does "
+                    "not dominate the use"
+                )
+        elif (
+            scheduled
+            and isinstance(value, OpResult)
+            and positions[value.owner] >= position
+        ):
+            ctx.error(f"used before {describe_operation(value.owner)} defines it")
+
+    for block in function.blocks:
+        if not tree.is_reachable(block):
+            continue
+        positions = {op: index for index, op in enumerate(block.operations)}
+        with context_block(ctx, block):
+            for position, operation in enumerate(block.operations):
+                with context_operation(ctx, operation):
+                    for operand in operation.operands:
+                        with context_op_operand(ctx, operand):
+                            check(operand.value, block, position)
+            for edge in block.outs:
+                for edge_operand in edge.operands:
+                    with context_block_edge_operand(ctx, edge_operand):
+                        check(edge_operand.value, block, len(block.operations))
+
+
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
     if not function.blocks:
@@ -491,5 +549,8 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                     ctx.error("Successor is outside the function")
         if ctx.registers_assigned:
             _check_register_definitions(ctx, block, definitions)
+    if len(ctx.errors) == initial_errors:
+        # Only what is well formed has a dominator tree worth asking.
+        _check_dominance(ctx, function)
     if ctx.registers_assigned and len(ctx.errors) == initial_errors:
         check_register_lifetimes(ctx, function)
