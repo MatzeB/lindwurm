@@ -23,34 +23,34 @@ selection. The latter conventions are not yet fully lowered by this backend.
       v.14:state = TAILJMPd64 record@PLT | v:state, v.5:%RDI, v.4:%RSI, v.3:%RDX, v.2:%RCX, v.1:%R8, v.0:%R9
     exit: v.14, v.6, v.7, v.8, v.9, v.10, v.11, v.12
   mi_function tail_variadic {
-      v.11:state, v.12:%RAX = TAILJMPd64 variadic_sink@PLT | v:state, v.1:%RDI, v.0:%RSI, v.10:%AL
+      v.11:state, v.12:%RAX = TAILJMPd64 variadic_sink@PLT | v:state, v.1:%RDI, v.0:%RSI, v.10:%RAX@sub_8bit
     exit: v.11, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
   mi_function tail_after_call {
-      v.20:state = CALL64pcrel32 touch@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state
-      v.21:state, v.22:%RAX = TAILJMPd64 variadic_sink@PLT | v.20:state, v.15:%RDI, v.0:%RSI, v.14:%AL
+      v.20:state = CALL64pcrel32 touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state
+      v.21:state, v.22:%RAX = TAILJMPd64 variadic_sink@PLT | v.20:state, v.15:%RDI, v.0:%RSI, v.14:%RAX@sub_8bit
     exit: v.21, v.22, v.6, v.7, v.8, v.9, v.10, v.11, v.12
   mi_function ordinary_modified {
-      v.11:state, v.10:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
+      v.11:state, v.10:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
       RET64
     exit: v.11, v.9, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   mi_function ordinary_different {
-      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
+      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
       RET64
     exit: v.10, v.9, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   mi_function ordinary_store {
-      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
+      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
       RET64
     exit: v.12, v.11, v.2, v.3, v.4, v.5, v.6, v.7, v.8
   mi_function ordinary_load {
-      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
+      v.10:state, v.11:%RAX = CALL64pcrel32 integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
       RET64
     exit: v.12, v.11, v.2, v.3, v.4, v.5, v.6, v.7, v.8
   mi_function ordinary_alloca {
-      v.8:state = CALL64pcrel32 touch@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state
+      v.8:state = CALL64pcrel32 touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state
       RET64
     exit: v.8, v.0, v.1, v.2, v.3, v.4, v.5, v.6
   mi_function ordinary_byval {
-      v.9:state = CALL64pcrel32 byval_sink@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
+      v.9:state = CALL64pcrel32 byval_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI
       RET64
     exit: v.9, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   mi_function tail_count {

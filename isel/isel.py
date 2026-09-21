@@ -23,6 +23,7 @@ from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
+from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -117,11 +118,12 @@ class ISelContext:
     entry: Block
     exit: Block
 
-    entry_state: BlockArgument
+    entry_state: Value
     exit_state: BlockArgument
     arguments: list[BlockArgument]
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
+    target_context: object | None = None
 
 
 def isel_begin_function(
@@ -272,6 +274,7 @@ def llvm_instruction_needs_state(llvm_instruction: LLVMInstruction) -> bool:
             LLVMStore,
             LLVMUDiv,
             LLVMURem,
+            LLVMVAArg,
         ),
     )
 

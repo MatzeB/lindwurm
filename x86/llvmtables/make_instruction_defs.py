@@ -70,6 +70,15 @@ OPERAND_TYPES = {
     "i64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
+    "f128mem": OperandType(
+        "AddressOperand", "128", "AddressProperties", variable_operands=True
+    ),
+    "f32mem": OperandType(
+        "AddressOperand", "32", "AddressProperties", variable_operands=True
+    ),
+    "f64mem": OperandType(
+        "AddressOperand", "64", "AddressProperties", variable_operands=True
+    ),
     "lea64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
@@ -99,6 +108,9 @@ def adjust(data: dict[str, Instance]) -> None:
         "MOV16rm",
         "MOV32rm",
         "MOV64rm",
+        "MOVSSrm",
+        "MOVSDrm",
+        "MOVUPSrm",
         "MOV8rm",
         "MOVSX16rm8",
         "MOVSX32rm16",
@@ -118,6 +130,9 @@ def adjust(data: dict[str, Instance]) -> None:
     for i in (
         "SETCCm",
         "MOV64mr",
+        "MOVUPSmr",
+        "MOVSSmr",
+        "MOVSDmr",
         "MOV32mr",
         "MOV16mr",
         "MOV8mr",
@@ -128,6 +143,28 @@ def adjust(data: dict[str, Instance]) -> None:
     ):
         instance = data[i]
         instance["mayStore"] = 1
+
+    # Ordinary LLVM floating-point instructions assume the default FP
+    # environment. Constrained intrinsics / dynamic rounding are not selected.
+    # Do not introduce an unmodeled physical MXCSR operand for these opcodes.
+    scalar_fp = [
+        f"{stem}{precision}{form}"
+        for stem in ("ADD", "SUB", "MUL", "DIV", "UCOMI")
+        for precision in ("SS", "SD")
+        for form in ("rr", "rm")
+    ]
+    scalar_fp += ["SQRTSSr", "SQRTSDr", "CVTSS2SDrr", "CVTSD2SSrr"]
+    scalar_fp += [
+        f"CVT{source}2{dest}rr" for source in ("SI", "SI64") for dest in ("SS", "SD")
+    ]
+    scalar_fp += [
+        f"CVTT{source}2{dest}rr" for source in ("SS", "SD") for dest in ("SI", "SI64")
+    ]
+    for name in scalar_fp:
+        instance = data[name]
+        instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
+        if name.endswith("rm"):
+            instance["mayLoad"] = 1
 
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
         instance = data[i]

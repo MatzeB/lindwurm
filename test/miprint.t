@@ -8,7 +8,7 @@
       v.10:GR64@sub_32bit, v.11:%EFLAGS = SUB32rr v.12:GR64@sub_32bit, v.13:GR64@sub_32bit
       v.14:GR64@sub_32bit = CMOV32rr LESS | v.11:%EFLAGS, v.13:GR64@sub_32bit, v.12:GR64@sub_32bit
       v.12:GR64@sub_32bit = LEA64_32r 7(#0) | v.15:GR64
-      v.16:state, v.13:%RAX = CALL64pcrel32 bar@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v.17:state, v.18:%RDI
+      v.16:state, v.13:%RAX = CALL64pcrel32 bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v.17:state, v.18:%RDI
       v.17:state, v.15:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
       v.18:GR64@sub_32bit = MOV32ri 42
       RET64

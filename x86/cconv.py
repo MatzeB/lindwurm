@@ -8,11 +8,13 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
+from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from target.registers import Register, RegisterUnits
 
 from .registers import (
     CLS_GR64,
+    CLS_VR128,
     R_EFLAGS,
     R_R8,
     R_R9,
@@ -44,6 +46,7 @@ for register in GR_CALLEE_SAVED:
     GR_CALLEE_SAVED_UNITS |= register.register_units
 
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
+FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX)
 
 
@@ -52,7 +55,7 @@ def decide_calling_conv(
     for_call: bool,
     argument_types: Sequence[LLVMType] | None = None,
 ) -> CallingConvention:
-    """Registers used to pass arguments and return values.
+    """Register and stack locations used to pass arguments and return values.
 
     `argument_types` overrides the declared parameter types and has to be
     supplied at a call to a variadic function, whose function type does not
@@ -61,14 +64,17 @@ def decide_calling_conv(
     callee_saves: list[Register] = []
     if for_call:
         clobbers = (
-            CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS
-        ) | R_EFLAGS.register_units
+            (CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS)
+            | R_EFLAGS.register_units
+            | CLS_VR128.register_units
+        )
     else:
         callee_saves.extend(GR_CALLEE_SAVED)
         clobbers = 0
 
     num_gr_parameter_regs = len(GR_PARAMETER_REGS)
     gr_parameter_index = 0
+    fp_parameter_index = 0
     if argument_types is None:
         llvm_parameter_types: Sequence[LLVMType] = tuple(
             llvm_function_type.parameter_types
@@ -76,22 +82,35 @@ def decide_calling_conv(
     else:
         llvm_parameter_types = argument_types
     arguments: list[Register] = []
+    argument_locations: list[Register | int] = []
+    stack_offset = 0
     for llvm_parameter_type in llvm_parameter_types:
+        if llvm_parameter_type in (typ_float, typ_double):
+            if fp_parameter_index < len(FP_PARAMETER_REGS):
+                register = FP_PARAMETER_REGS[fp_parameter_index]
+                arguments.append(register)
+                argument_locations.append(register)
+                fp_parameter_index += 1
+            else:
+                argument_locations.append(stack_offset)
+                stack_offset += 8
+            continue
         if isinstance(llvm_parameter_type, LLVMIntegerType):
             if llvm_parameter_type.bits > 64:
                 # TODO: split long return types?
                 raise Exception("TODO: lower large int")
-            assert gr_parameter_index < num_gr_parameter_regs
-            register = GR_PARAMETER_REGS[gr_parameter_index]
-            gr_parameter_index += 1
-            arguments.append(register)
         elif isinstance(llvm_parameter_type, (LLVMPointerType, LLVMArrayType)):
-            assert gr_parameter_index < num_gr_parameter_regs
-            register = GR_PARAMETER_REGS[gr_parameter_index]
-            gr_parameter_index += 1
-            arguments.append(register)
+            pass
         else:
             raise Exception(f"TODO: arg type {llvm_parameter_type}")
+        if gr_parameter_index < num_gr_parameter_regs:
+            register = GR_PARAMETER_REGS[gr_parameter_index]
+            arguments.append(register)
+            argument_locations.append(register)
+        else:
+            argument_locations.append(stack_offset)
+            stack_offset += 8
+        gr_parameter_index += 1
 
     llvm_return_type = llvm_function_type.return_type
     return_values: list[Register] = []
@@ -104,6 +123,8 @@ def decide_calling_conv(
         return_values.append(GR_RETURN_REGS[0])
     elif isinstance(llvm_return_type, LLVMPointerType):
         return_values.append(GR_RETURN_REGS[0])
+    elif llvm_return_type in (typ_float, typ_double):
+        return_values.append(FP_PARAMETER_REGS[0])
     else:
         raise Exception("TODO: unhandle return type")
 
@@ -112,4 +133,5 @@ def decide_calling_conv(
         return_values=return_values,
         callee_saves=callee_saves,
         clobbers=clobbers,
+        argument_locations=argument_locations,
     )

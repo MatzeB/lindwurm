@@ -6,8 +6,8 @@ better on none. Two distinct causes, tracked below.
 
 ## Backend coverage and next steps
 
-State after static alloca and lifetime lowering (2026-09-20): simple
-integer-and-pointer functions increasingly compile through the full pipeline,
+State after static alloca, varargs and scalar FP lowering (2026-09-20): simple
+integer, pointer and float/double functions compile through the full pipeline,
 but general C/C++ program coverage has not been measured since these changes.
 Passing regression tests establish individual supported cases, not that most
 programs compile. Parser coverage is substantially broader than backend coverage.
@@ -17,9 +17,19 @@ What works now:
 - Common 32/64-bit integer arithmetic, bitwise operations, shifts and funnel
   shifts/rotates; integer/pointer loads and stores; branches and phi values.
   Width coverage still varies by instruction.
+- Scalar `float`/`double` loads/stores, exact constants, `fadd`, `fsub`, `fmul`,
+  `fdiv`, and bitwise `fneg` using baseline SSE2. All `fcmp` predicates handle
+  unordered operands; FP branches, phi values and selects work. Also supported:
+  `llvm.sqrt`/`llvm.fabs`, `fpext`/`fptrunc`, integer/FP bitcasts, signed i32/i64
+  conversions and unsigned i32 conversions. XMM copies and full-register spills
+  preserve live values across calls and control-flow edges. Ordinary LLVM FP
+  operations assume the default environment; constrained FP is not implemented.
 - Direct calls and indirect calls through registers or memory operands,
-  using the supported SysV integer/pointer register arguments. Conservative
-  direct tail calls are supported; functions containing allocas are excluded.
+  using SysV integer/pointer arguments in six GP registers, float/double in
+  eight independent XMM registers, and overflow in eight-byte stack slots.
+  Scalar FP results return in XMM0; calls clobber all sixteen baseline XMMs.
+  Conservative direct tail calls are supported;
+  variadic functions, stack-passed calls and functions with allocas are excluded.
 - Non-volatile `memcpy`, `memmove` and `memset` intrinsics with address space 0
   and i64 lengths lower to libc calls through a reusable libcall selector.
 - Fixed-size entry-block allocas in address space 0 use distinct frame slots
@@ -29,6 +39,17 @@ What works now:
   pointer-only signatures. They emit no code and forward the incoming state;
   they do not break memory ordering or cause stack-slot reuse. A slot used only
   by lifetime markers need not be materialized.
+- `llvm.va_end` (including pointer-address-space overloads) is a no-op in x86
+  ISel and forwards the state chain without materializing its pointer. This is
+  target-specific, not a preparation rewrite. SysV `va_start` and `va_copy`
+  initialize/copy the 24-byte cursor; `va_arg` retrieves integers up to 64 bits,
+  pointers, float and double from register-save or overflow areas, advancing state
+  even when its result is unused. Start/copy/arg require address space zero.
+  Incoming GP and XMM registers are saved before body side effects, allowing
+  forwarding a `va_list` to C consumers, including unnamed floating arguments.
+  Named floating parameters consume the corresponding FP save slots; variadic
+  callers set AL to the total number of XMM argument registers used. Aggregate
+  and vector variadic arguments are still unsupported.
 - `llvm_ir.data_layout.DataLayout` supplies store size, allocation size, ABI
   alignment and struct offsets. Alloca sizes and GEP decomposition use it.
   Fixed scalar, pointer, array, vector and struct layouts are supported; this
@@ -55,11 +76,14 @@ Next improvements, with priorities to be checked against real inputs:
 3. Complete integer division/remainder: currently only i32 `srem` is selected.
    Add signed and unsigned quotient/remainder at 32 and 64 bits, preserving
    state ordering and fixed-register constraints. Close width gaps in other
-   operations, including the currently i32-only `select`, and lower `freeze`.
-4. Extend the calling convention to stack-passed arguments beyond the six
-   integer/pointer argument registers, aggregate arguments/results and the
+   operations and lower `freeze`.
+4. Extend the calling convention to aggregate arguments/results and the
    associated `byval`/`sret` handling. Other calling conventions are parsed but
    not implemented. Add `switch` lowering, initially as compare/branch sequences.
+   Extend variadic ABI classification with vector and aggregate
+   support alongside their ordinary calling-convention support. Avoid saving
+   unused argument registers, and optionally guard XMM saves with incoming AL;
+   the current implementation unconditionally saves the full register area.
 5. Complete global initializer and relocation emission (see the section below).
    Function-level selection alone does not establish support for C++ vtables
    or other initialized global data.
@@ -68,9 +92,14 @@ Next improvements, with priorities to be checked against real inputs:
    `inalloca`, `swifterror`, nonzero alloca address spaces and oversized frames
    currently fail explicitly. Lifetime-based slot reuse needs separate
    control-flow and escape analysis; keep whole-frame storage until then.
-7. Floating-point/vector selection and ABI support remain deferred, including
-   floating-point libcalls. Atomics, exception handling, operand bundles and
-   additional intrinsics also remain gaps; prioritize them from the inventory.
+7. Extend FP support with remainder/libcalls, unsigned i64 and narrow integer
+   conversions, other FP formats, vector operations/ABI, and constrained FP with
+   an explicit rounding/exception-state design. Improve FP select lowering
+   (currently GPR bitcasts plus CMOV) and constant materialization (currently
+   integer immediates plus MOVD/MOVQ; consider a constant pool). Atomics,
+   exception handling, operand bundles and additional intrinsics also remain
+   gaps; prioritize them from the inventory. Relax conservative load folding
+   across intervening state only with alias and dependency-cycle analysis.
 
 ## LLVM IR preparation before instruction selection
 

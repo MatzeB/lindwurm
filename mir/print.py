@@ -105,8 +105,13 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         name = get_stack_object_name(function, stack_object)
         out.write(
             f"    {name}: size={stack_object.size_bytes}, "
-            f"align={stack_object.alignment}\n"
+            f"align={stack_object.alignment}"
         )
+        if stack_object.incoming_offset is not None:
+            out.write(f", incoming={stack_object.incoming_offset}")
+        if stack_object.outgoing_offset is not None:
+            out.write(f", outgoing={stack_object.outgoing_offset}")
+        out.write("\n")
     if frame_size != 0:
         out.write(f"    size={frame_size}\n")
     out.write("  }\n")

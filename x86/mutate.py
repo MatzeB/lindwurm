@@ -27,14 +27,21 @@ from .instructions import (
     I_JMP_1,
     CMOV32rmProperties,
     CMOV32rrProperties,
+    CMOV64rmProperties,
+    CMOV64rrProperties,
     I_ADD32rr,
     I_AND32rr,
     I_CMOV32rm,
     I_CMOV32rr,
+    I_CMOV64rm,
+    I_CMOV64rr,
     I_CMP32rr,
     I_MOV64mr,
     I_MOV64rm,
     I_MOV64rr,
+    I_MOVAPSrr,
+    I_MOVUPSmr,
+    I_MOVUPSrm,
     I_OR32rr,
     I_TEST32rr,
     I_XOR32rr,
@@ -48,7 +55,7 @@ from .isel import (
     add_state_res,
     new_mi_operation,
 )
-from .registers import CLS_GR64
+from .registers import CLS_GR64, CLS_VR128
 
 
 def invert_ccode(ccode: CCODE) -> CCODE:
@@ -81,6 +88,10 @@ def invert_ccode_uses(value: Value) -> None:
             properties = cast(CMOV32rrProperties, owner_properties)
         elif op is I_CMOV32rm:
             properties = cast(CMOV32rmProperties, owner_properties)
+        elif op is I_CMOV64rr:
+            properties = cast(CMOV64rrProperties, owner_properties)
+        elif op is I_CMOV64rm:
+            properties = cast(CMOV64rmProperties, owner_properties)
         else:
             raise Exception(f"invert_ccode_uses not implemented for {op}")
         properties.cond = invert_ccode(properties.cond)
@@ -160,18 +171,21 @@ def make_jump(block: Block) -> MIOperation:
     return new_mi_operation(I_JMP_1, block)
 
 
+def _is_xmm(value: Value) -> bool:
+    constraint = value.type
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register in CLS_VR128
+    assert isinstance(constraint, RegisterClassResult)
+    assert constraint.register_class in (CLS_GR64, CLS_VR128)
+    return constraint.register_class is CLS_VR128
+
+
 def make_copy(before: MIOperation, value: Value) -> Value:
-    type = value.type
-    if isinstance(type, FixedRegisterResult):
-        pass
-    elif isinstance(type, RegisterClassResult) and type.register_class is not CLS_GR64:
-        raise Exception("COPY only implemented for CLS_GR64")
+    op = I_MOVAPSrr if _is_xmm(value) else I_MOV64rr
     properties = MIOperationProperties()
-    operation: MIOperation = Operation(
-        name=I_MOV64rr, block=None, properties=properties
-    )
-    add_reg_op(operation, I_MOV64rr.OP_src, value)
-    result = add_reg_res(operation, I_MOV64rr.RES_dst)
+    operation: MIOperation = Operation(name=op, block=None, properties=properties)
+    add_reg_op(operation, op.OP_src, value)
+    result = add_reg_res(operation, op.RES_dst)
 
     insert_before(before, operation)
 
@@ -213,9 +227,9 @@ def make_spill_slot(value: Value) -> StackObject:
     allocator hands out the address as soon as something reloads from it, and
     places the store that fills it once it knows every point that needs it.
     """
-    del value
-    # We spill with MOV64mr, so the slot has to hold a full 64bit register.
-    return StackObject(size_bytes=8, alignment=8)
+    # Preserve the complete modeled register, including XMM upper lanes.
+    size = 16 if _is_xmm(value) else 8
+    return StackObject(size_bytes=size, alignment=size)
 
 
 def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
@@ -225,7 +239,7 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     assert isinstance(function, MIFunction)
     any_state = function.any_state()
 
-    op = I_MOV64mr
+    op = I_MOVUPSmr if _is_xmm(value) else I_MOV64mr
     properties = op.properties_type()
     operation: MIOperation = Operation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, any_state)
@@ -258,7 +272,8 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     function = block.parent
     assert isinstance(function, MIFunction)
 
-    op = I_MOV64rm
+    # Allocator spill slots are 8-byte GPRs or 16-byte XMMs, never user allocas.
+    op = I_MOVUPSrm if stack_address.size_bytes == 16 else I_MOV64rm
     properties = op.properties_type()
     operation: MIOperation = Operation(name=op, block=None, properties=properties)
     add_state_op(operation, op.OP_state, function.any_state())

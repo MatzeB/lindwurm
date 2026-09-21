@@ -264,6 +264,17 @@ class Parser:
                 self.expect(COMMA)
                 alignment = self._keyword_number("align")
                 stack_object = StackObject(size_bytes=size, alignment=alignment)
+                if self.token is COMMA:
+                    self.advance()
+                    kind = self.expect_name("'incoming' or 'outgoing'")
+                    self.expect(EQUAL)
+                    offset = self.expect_number("the ABI stack offset")
+                    if kind == "incoming":
+                        stack_object.incoming_offset = offset
+                    elif kind == "outgoing":
+                        stack_object.outgoing_offset = offset
+                    else:
+                        raise self.fail("expected incoming or outgoing stack offset")
                 if name in self.stack_objects:
                     raise self.fail(f"slot '{name}' is declared twice")
                 self.stack_objects[name] = stack_object

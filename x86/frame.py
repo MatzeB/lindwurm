@@ -86,7 +86,16 @@ def x86_layout_frame(function: MIFunction) -> None:
         stack_objects.append(stack_object)
 
     offsets: dict[int, int] = {}
-    size = 0
+    # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
+    # must never overlap it, even when their first reference precedes a call.
+    size = max(
+        (
+            obj.outgoing_offset + obj.size_bytes
+            for obj in stack_objects
+            if obj.outgoing_offset is not None
+        ),
+        default=0,
+    )
     for stack_object in stack_objects:
         if (
             stack_object.alignment <= 0
@@ -94,6 +103,18 @@ def x86_layout_frame(function: MIFunction) -> None:
             or stack_object.alignment > STACK_ALIGNMENT
         ):
             raise ValueError("Stack object requires unsupported alignment")
+        if stack_object.incoming_offset is not None:
+            if (
+                stack_object.outgoing_offset is not None
+                or stack_object.incoming_offset < 0
+            ):
+                raise ValueError("Invalid incoming stack object")
+            continue
+        if stack_object.outgoing_offset is not None:
+            if stack_object.outgoing_offset < 0:
+                raise ValueError("Invalid outgoing stack object")
+            offsets[id(stack_object)] = stack_object.outgoing_offset
+            continue
         size = _align_up(size, stack_object.alignment)
         offsets[id(stack_object)] = size
         size += stack_object.size_bytes
@@ -109,11 +130,22 @@ def x86_layout_frame(function: MIFunction) -> None:
     if frame_size >= 1 << 31:
         raise ValueError("Stack frame exceeds the supported signed 32-bit size")
 
+    relocated: set[int] = set()
     for properties in address_properties:
         address = properties.address
         assert address is not None
+        # Rematerialized instructions may share a ConstantAddress. Apply the
+        # frame displacement once, not once per instruction referencing it.
+        if id(address) in relocated:
+            continue
+        relocated.add(id(address))
         stack_object = address.symbol_or_stackaddress
         assert isinstance(stack_object, StackObject)
-        address.offset += offsets[id(stack_object)]
+        if stack_object.incoming_offset is not None:
+            address.offset += frame_size + stack_object.incoming_offset
+        else:
+            address.offset += offsets[id(stack_object)]
+        if not -(1 << 31) <= address.offset < 1 << 31:
+            raise ValueError("Stack address exceeds the signed 32-bit displacement")
 
     function.frame_size = frame_size

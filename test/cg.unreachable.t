@@ -64,7 +64,7 @@ keeps it behind the call.
 
   $ cg_test.py --stop-after=isel ${TESTDIR}/unreachable.ll | sed -n '/^mi_function never/,/^}/p; /^  dead(/,/^  }/p'
     dead(v.11:state) {
-      v.12:state = CALL64pcrel32 abort@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v.11:state
+      v.12:state = CALL64pcrel32 abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v.11:state
       v.13:state = TRAP v.12:state
     }
   mi_function never {
@@ -75,6 +75,6 @@ keeps it behind the call.
     }
   }
     dead(v.15:state) {
-      v.16:state = CALL64pcrel32 abort@PLT, 0x1e7ffff0c0000000200000000000000000000067ffffffffffffe001f80002f9000080003c0000c3 | v.15:state
+      v.16:state = CALL64pcrel32 abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v.15:state
       v.17:state = TRAP v.16:state
     }
