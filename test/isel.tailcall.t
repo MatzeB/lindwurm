@@ -55,9 +55,9 @@ selection. The latter conventions are not yet fully lowered by this backend.
     exit: v.9, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   mi_function tail_count {
       RET64
-    exit: v.12, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
-      v.16:state, v.17:%RAX = TAILJMPd64 tail_count@RIPREL | v.13:state, v.14:%RDI, v.15:%RSI
-    exit: v.16, v.17, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.11, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      v.15:state, v.16:%RAX = TAILJMPd64 tail_count@RIPREL | v.12:state, v.13:%RDI, v.14:%RSI
+    exit: v.15, v.16, v.2, v.3, v.4, v.5, v.6, v.7, v.8
 
 The argument permutation uses stack slots; frame teardown must precede the
 jump. A tail-only forwarding function needs neither a frame nor a return.

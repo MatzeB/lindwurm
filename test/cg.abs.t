@@ -8,7 +8,8 @@
   _my_abs:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
-  \tcmovlel\t%edi, %eax (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovnsl\t%edi, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\t_my_abs, .Lfunc_end0-_my_abs (esc)

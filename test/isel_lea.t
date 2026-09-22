@@ -17,7 +17,6 @@ examples retain SUB for sub_flags_shared so CSE can reuse its flags.
       v.14:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
   mi_function sub_flags_shared {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
-      v.11:GR64@sub_32bit, v.12:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
 
 64-bit arithmetic also uses LEA. Displacements are signed 32-bit values;
 a larger i64 add constant needs a register. Subtracting INT32_MIN stays SUB
@@ -59,19 +58,14 @@ not prevent LEA selection. Matching local comparisons retain SUB.
       v.10:state, v.11:GR64, v.12:%EFLAGS = SUB64rm (#2) | v:state, v.0:GR64, v.1:GR64
   mi_function add_with_comparison {
       v.9:GR64@sub_32bit = LEA64_32r 7(#0) | v.0:GR64
-      v.10:GR64@sub_32bit, v.11:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
   mi_function sub_with_unrelated_comparison {
       v.9:GR64@sub_32bit = LEA64_32r -7(#0) | v.0:GR64
-      v.10:GR64@sub_32bit, v.11:%EFLAGS = SUB32ri 8 | v.0:GR64@sub_32bit
   mi_function sub_with_distant_comparison {
       v.9:GR64@sub_32bit = LEA64_32r -7(#0) | v.0:GR64
-      v.14:GR64@sub_32bit, v.15:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
   mi_function sub_compare_first {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
-      v.11:GR64@sub_32bit, v.12:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
   mi_function sub64_flags_shared {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
-      v.11:GR64, v.12:%EFLAGS = SUB64ri32 7 | v.0:GR64
 
 CSE merges the arithmetic and comparison SUBs: both the value and the branch
 use the same operation. This works for either LLVM instruction order, and
@@ -82,20 +76,21 @@ for equality, unsigned and signed comparisons at both widths.
   mi_function sub_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
-      v.11:state = AnyState
-      JCC_1 EQUAL | v.10:%EFLAGS
+      v.11:%EFLAGS = CMP32ri 7 | v.0:GR64@sub_32bit
+      v.12:state = AnyState
+      JCC_1 EQUAL | v.11:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.12:state) {
+    yes(v.13:state) {
       RET64
-    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.13:state) {
+    no(v.14:state) {
       RET64
-    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
+    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
     }
   }
   $ cg_test.py --stop-after=cse -o shared64.mir ${TESTDIR}/isel_lea.ll
@@ -103,38 +98,40 @@ for equality, unsigned and signed comparisons at both widths.
   mi_function sub_compare_first {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
-      v.11:state = AnyState
-      JCC_1 BELOW | v.10:%EFLAGS
+      v.11:%EFLAGS = CMP32ri 7 | v.0:GR64@sub_32bit
+      v.12:state = AnyState
+      JCC_1 BELOW | v.11:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.12:state) {
+    yes(v.13:state) {
       RET64
-    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.13:state) {
+    no(v.14:state) {
       RET64
-    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
+    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
     }
   }
   mi_function sub64_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
-      v.11:state = AnyState
-      JCC_1 LESS | v.10:%EFLAGS
+      v.11:%EFLAGS = CMP64ri32 7 | v.0:GR64
+      v.12:state = AnyState
+      JCC_1 LESS | v.11:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.12:state) {
+    yes(v.13:state) {
       RET64
-    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.13:state) {
+    no(v.14:state) {
       RET64
-    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
+    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
     }
   }

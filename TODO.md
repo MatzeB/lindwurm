@@ -372,6 +372,46 @@ Left to do:
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
 
+## Comparisons: sharing flags with a subtraction, and what is left
+
+Instruction selection picks the final instruction for every `icmp`: `cmp`,
+`test`, and later `bt`, in the forms `_isel_icmp_flags()` documents. It used
+to begin every 32 and 64-bit comparison as a `sub` so that CSE would merge it
+with a real `sub` of the same operands, and let combine turn the ones nobody
+took the result of into `cmp`/`test`. That is gone; the sharing it gave has to
+come back another way:
+
+- **Pair `cmp` with `sub` in CSE.** `cmp a, b` sets the flags `sub a, b`
+  does, so let the CSE key of a `cmp` be that of the `sub`, and let a match
+  replace the `cmp`'s flags with the `sub`'s. Placement hoists both to the
+  deepest definition of `a` and `b` and runs CSE there, so this finds pairs
+  from different blocks too. Details: before scheduling the order within a
+  block means nothing, so a `sub` that turns up after its `cmp` has to absorb
+  it rather than the other way round; `cmp b, a` matches with the operands
+  normalized and the flag users' conditions commuted (`invert_ccode_uses()`,
+  which also has to learn SETCC); only equal widths match. Lost for now:
+  `test/cg.lea.t` and `isel_lea.t` show a `cmp $7` next to `sub $7`.
+- The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
+  its `neg` + `cmovl` (`test/cg.abs.t` now has a `test` more). That needs a
+  rule of its own.
+- libfirm does the pairing in isel instead (`find_parallel_sub()` in
+  `ia32_transform.c`), searching the users of the left operand for a `Sub` in
+  a dominating or dominated block.
+
+Still to do from the list of comparison patterns:
+
+- Reuse the flags of the instruction that computed the value instead of
+  `test r, r`, in combine: ZF for `==`/`!=`, SF for `<`/`>=` 0, and any
+  signed condition after `and`/`or`/`xor`; not the signed ones after
+  `add`/`sub`, whose OF is overflow. A `lea` has to turn back into
+  `add`/`sub`/`dec` for it. libfirm: `peephole_ia32_Test` in
+  `ia32_optimize.c`.
+- `bt` for `(x & (1 << n)) ==/!= 0`, `((x >> n) & 1) ==/!= 0` and a single
+  64-bit mask bit at 31 or above; drop the `and n, 31`/`63` in front of a
+  register `bt` or shift count.
+- Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
+  the byte the mask lies in.
+
 ## Smaller items
 
 - Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.

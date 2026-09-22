@@ -35,22 +35,17 @@ are, since those upper bits are garbage in general.
   \tmovzwl\t(%rsi), %esi (esc)
   \tmovw\t%si, (%rdi) (esc)
   _load8_compare:
-  \tmovzbl\t(%rdi), %edi (esc)
-  \ttestb\t%dil, %dil (esc)
+  \tcmpb\t$0, (%rdi) (esc)
   _load16_equal:
-  \tmovzwl\t(%rdi), %edi (esc)
-  \tcmpw\t%si, %di (esc)
+  \tcmpw\t%si, (%rdi) (esc)
   _load16_compare_imm:
-  \tmovzwl\t(%rdi), %edi (esc)
-  \tcmpw\t$40000, %di (esc)
+  \tcmpw\t$40000, (%rdi) (esc)
   _load8_compare_imm:
-  \tmovzbl\t(%rdi), %edi (esc)
-  \tcmpb\t$253, %dil (esc)
+  \tcmpb\t$253, (%rdi) (esc)
   _load8_mul:
   \tmovzbl\t(%rdi), %edi (esc)
   _strlen:
-  \tmovzbl\t(%rdi,%rcx), %ecx (esc)
-  \ttestb\t%cl, %cl (esc)
+  \tcmpb\t$0, (%rdi,%rdx) (esc)
 
 The results agree with the C compiler's, including for bytes with the high bit
 set and for the memory next to what is stored.

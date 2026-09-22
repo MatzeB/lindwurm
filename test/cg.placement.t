@@ -7,9 +7,9 @@ loops. What orders against the state stays where it is.
   $ cg_test.py --stop-after=placement ${TESTDIR}/placement.ll
   mi_function sink {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:state = AnyState
-      v.10:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
-      JCC_1 EQUAL | v.10:%EFLAGS
+      v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
+      v.10:state = AnyState
+      JCC_1 EQUAL | v.9:%EFLAGS
     then: v
     else: v
     }
@@ -53,11 +53,11 @@ loops. What orders against the state stays where it is.
   }
   mi_function loop {
     entry(v:state, v.0:%RDI, v.1:%RSP, v.2:%RBX, v.3:%RBP, v.4:%R12, v.5:%R13, v.6:%R14, v.7:%R15) {
-      v.8:state = AnyState
-      v.9:GR64@sub_32bit = MOV32ri 0
-      v.10:%EFLAGS = TEST32rr v.0:GR64@sub_32bit, v.0:GR64@sub_32bit
-      JCC_1 LESS_EQUAL | v.10:%EFLAGS
-    exit.0: v, v.9
+      v.8:%EFLAGS = TEST32rr v.0:GR64@sub_32bit, v.0:GR64@sub_32bit
+      v.9:state = AnyState
+      v.10:GR64@sub_32bit = MOV32ri 0
+      JCC_1 LESS_EQUAL | v.8:%EFLAGS
+    exit.0: v, v.10
     preheader: v
     }
     exit.0(v.11:state, v.12:GR64) {
@@ -67,26 +67,26 @@ loops. What orders against the state stays where it is.
     preheader(v.13:state) {
       v.14:GR64 = LEA64r table@RIPREL
       JMP_1
-    body: v.13, v.9, v.9
+    body: v.13, v.10, v.10
     }
     body(v.15:state, v.16:GR64, v.17:GR64) {
-      v.18:GR64@sub_32bit = LEA64_32r 1(#0) | v.16:GR64
-      v.19:state, v.20:GR64@sub_32bit, v.21:%EFLAGS = ADD32rm (#2,#3,4) | v.15:state, v.17:GR64@sub_32bit, v.14:GR64, v.22:GR64
-      v.22:GR64@sub_32bit = MOV32rr v.23:GR64@sub_32bit
-      v.23:GR64@sub_32bit, v.24:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
-      v.25:%EFLAGS = CMP32rr v.18:GR64@sub_32bit, v.0:GR64@sub_32bit
-      JCC_1 EQUAL | v.25:%EFLAGS
-    exit.0: v.19, v.20
-    body: v.19, v.18, v.20
+      v.18:%EFLAGS = CMP32rr v.19:GR64@sub_32bit, v.0:GR64@sub_32bit
+      v.19:GR64@sub_32bit = LEA64_32r 1(#0) | v.16:GR64
+      v.20:state, v.21:GR64@sub_32bit, v.22:%EFLAGS = ADD32rm (#2,#3,4) | v.15:state, v.17:GR64@sub_32bit, v.14:GR64, v.23:GR64
+      v.23:GR64@sub_32bit = MOV32rr v.24:GR64@sub_32bit
+      v.24:GR64@sub_32bit, v.25:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
+      JCC_1 EQUAL | v.18:%EFLAGS
+    exit.0: v.20, v.21
+    body: v.20, v.19, v.21
     }
     exit(v.26:state, v.27:%RAX, v.28:%RSP, v.29:%RBX, v.30:%RBP, v.31:%R12, v.32:%R13, v.33:%R14, v.34:%R15) {
     }
   }
   mi_function guarded {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:state = AnyState
-      v.10:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
-      JCC_1 EQUAL | v.10:%EFLAGS
+      v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
+      v.10:state = AnyState
+      JCC_1 EQUAL | v.9:%EFLAGS
     skip: v
     divide: v
     }

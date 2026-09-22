@@ -1,0 +1,102 @@
+; One function per form of `cmp` and `test`. Each returns 1 when the
+; comparison holds and 0 otherwise.
+
+define i32 @_cmp_rr(i32 %a, i32 %b) {
+  %c = icmp slt i32 %a, %b
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_cmp_ri64(i64 %a) {
+  %c = icmp ugt i64 %a, 1000
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; The load on the right: cmp reg, mem.
+define i32 @_cmp_rm(i32 %a, ptr %p) {
+  %v = load i32, ptr %p
+  %c = icmp slt i32 %a, %v
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; The load on the left: cmp mem, reg, no swap needed.
+define i32 @_cmp_mr(ptr %p, i64 %a) {
+  %v = load i64, ptr %p
+  %c = icmp ult i64 %v, %a
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; A load and an immediate in one instruction.
+define i32 @_cmp_mi(ptr %p) {
+  %v = load i32, ptr %p
+  %c = icmp sgt i32 %v, 7
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; Against zero from memory: test cannot take memory twice.
+define i32 @_cmp_m0(ptr %p) {
+  %v = load i64, ptr %p
+  %c = icmp eq i64 %v, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_test_rr(i32 %a) {
+  %c = icmp ne i32 %a, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_test_mask(i32 %a) {
+  %m = and i32 %a, 12
+  %c = icmp eq i32 %m, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_test_and_rr(i64 %a, i64 %b) {
+  %m = and i64 %a, %b
+  %c = icmp ne i64 %m, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_test_mask_mem(ptr %p) {
+  %v = load i32, ptr %p
+  %m = and i32 %v, 256
+  %c = icmp ne i32 %m, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; x > -1 is x >= 0, a sign test.
+define i32 @_sign_nonneg(i32 %a) {
+  %c = icmp sgt i32 %a, -1
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_sign_neg(i64 %a) {
+  %c = icmp slt i64 %a, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; The value is needed as well: the load stays, the compare reads the register.
+define i32 @_load_used_twice(ptr %p) {
+  %v = load i32, ptr %p
+  %c = icmp sgt i32 %v, 7
+  %r = select i1 %c, i32 %v, i32 0
+  ret i32 %r
+}
+
+; A constant on the left, not canonical but legal: the condition turns.
+define i32 @_const_left(i32 %a) {
+  %c = icmp slt i32 5, %a
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}

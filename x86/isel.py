@@ -123,6 +123,7 @@ from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
     CCODE,
+    CCODE_INVERTED,
     AddressOperand,
     AddressProperties,
     ConstantAddress,
@@ -159,10 +160,26 @@ from .instructions import (
     I_CALL64r,
     I_CMOV32rr,
     I_CMOV64rr,
+    I_CMP8mi,
+    I_CMP8mr,
     I_CMP8ri,
+    I_CMP8rm,
     I_CMP8rr,
+    I_CMP16mi,
+    I_CMP16mr,
     I_CMP16ri,
+    I_CMP16rm,
     I_CMP16rr,
+    I_CMP32mi,
+    I_CMP32mr,
+    I_CMP32ri,
+    I_CMP32rm,
+    I_CMP32rr,
+    I_CMP64mi32,
+    I_CMP64mr,
+    I_CMP64ri32,
+    I_CMP64rm,
+    I_CMP64rr,
     I_CVTSD2SSrr,
     I_CVTSI2SDrr,
     I_CVTSI2SSrr,
@@ -281,8 +298,21 @@ from .instructions import (
     I_SUBSSrm,
     I_SUBSSrr,
     I_TAILJMPd64,
+    I_TEST8mi,
+    I_TEST8mr,
+    I_TEST8ri,
     I_TEST8rr,
+    I_TEST16mi,
+    I_TEST16mr,
+    I_TEST16ri,
     I_TEST16rr,
+    I_TEST32mi,
+    I_TEST32mr,
+    I_TEST32ri,
+    I_TEST32rr,
+    I_TEST64mi32,
+    I_TEST64mr,
+    I_TEST64ri32,
     I_TEST64rr,
     I_UCOMISDrr,
     I_UCOMISSrr,
@@ -1169,11 +1199,10 @@ def _isel_va_arg(ctx: ISelContext, instruction: LLVMVAArg) -> tuple[Value, Value
     next_gp = address(gp, 16 if floating else 8)
     next_overflow = address(overflow, 8)
     compare = new_mi_operation(
-        I_SUB32ri, block, I_SUB32ri.properties_type(src2=176 if floating else 48)
+        I_CMP32ri, block, I_CMP32ri.properties_type(src2=176 if floating else 48)
     )
-    add_reg_op(compare, I_SUB32ri.OP_src1, gp)
-    add_reg_res(compare, I_SUB32ri.RES_dst)
-    flags = add_reg_res(compare, I_SUB32ri.RES_EFLAGS)
+    add_reg_op(compare, I_CMP32ri.OP_src1, gp)
+    flags = add_reg_res(compare, I_CMP32ri.RES_EFLAGS)
 
     def choose(op: MIOperationName, otherwise: Value, in_registers: Value) -> Value:
         operation = new_mi_operation(op, block, op.properties_type(cond=CCODE.BELOW))
@@ -1544,65 +1573,232 @@ def _isel_call_value(ctx: ISelContext, llvm_call: LLVMCall) -> Value:
     return result_value
 
 
-def _isel_narrow_compare(ctx: ISelContext, llvm_icmp: LLVMICmp, bits: int) -> Value:
-    """The flags of an 8 or 16 bit comparison.
+# The forms of `cmp` and `test`, by operand width. `rm` reads its second
+# operand from memory, `mr` and `mi` their first: unlike an arithmetic
+# instruction, whose memory-destination forms write back, a comparison only
+# reads, so memory can be on either side and go with an immediate. `test` is
+# commutative and has no `rm`; its `mr` serves either side.
+_CMP_FORMS: dict[int, dict[str, MIOperationName]] = {
+    8: {"rr": I_CMP8rr, "ri": I_CMP8ri, "rm": I_CMP8rm, "mr": I_CMP8mr, "mi": I_CMP8mi},
+    16: {
+        "rr": I_CMP16rr,
+        "ri": I_CMP16ri,
+        "rm": I_CMP16rm,
+        "mr": I_CMP16mr,
+        "mi": I_CMP16mi,
+    },
+    32: {
+        "rr": I_CMP32rr,
+        "ri": I_CMP32ri,
+        "rm": I_CMP32rm,
+        "mr": I_CMP32mr,
+        "mi": I_CMP32mi,
+    },
+    64: {
+        "rr": I_CMP64rr,
+        "ri": I_CMP64ri32,
+        "rm": I_CMP64rm,
+        "mr": I_CMP64mr,
+        "mi": I_CMP64mi32,
+    },
+}
+_TEST_FORMS: dict[int, dict[str, MIOperationName]] = {
+    8: {"rr": I_TEST8rr, "ri": I_TEST8ri, "mr": I_TEST8mr, "mi": I_TEST8mi},
+    16: {"rr": I_TEST16rr, "ri": I_TEST16ri, "mr": I_TEST16mr, "mi": I_TEST16mi},
+    32: {"rr": I_TEST32rr, "ri": I_TEST32ri, "mr": I_TEST32mr, "mi": I_TEST32mi},
+    64: {"rr": I_TEST64rr, "ri": I_TEST64ri32, "mr": I_TEST64mr, "mi": I_TEST64mi32},
+}
 
-    Whatever a narrow value has above its own bits is garbage, so the compare
-    has to be of that width too. There is no narrow subtraction it could share
-    its work with, which is why this is a `cmp` or `test` from the start rather
-    than the `sub` the wider comparisons begin as.
+
+@dataclass(slots=True)
+class _FlagOperands:
+    """How the two inputs of a `cmp` or `test` are encoded.
+
+    `form` names the operands in order, `r` a register, `m` memory, `i` an
+    immediate. Registers come from `first`/`second`, memory from `load` at
+    `address`, the immediate from `immediate`.
     """
-    lhs, rhs = llvm_icmp.operands
-    block = isel_parent(ctx, llvm_icmp)
-    imm = _match_immediate(rhs, bits)
-    if imm == 0:
-        op = I_TEST8rr if bits == 8 else I_TEST16rr
-        operation = new_mi_operation(op, block)
-        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-        _isel_reg_op(ctx, operation, op.OP_src2, lhs)
-    elif imm is not None:
-        op = I_CMP8ri if bits == 8 else I_CMP16ri
-        operation = new_mi_operation(op, block, op.properties_type(src2=imm))
-        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-    else:
-        op = I_CMP8rr if bits == 8 else I_CMP16rr
-        operation = new_mi_operation(op, block)
-        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+
+    form: str
+    first: LLVMValue | None = None
+    second: LLVMValue | None = None
+    immediate: int | None = None
+    load: LLVMInstruction | None = None
+    address: AddressMatch | None = None
+
+
+def _match_compare_immediate(llvm_value: LLVMValue, bits: int) -> int | None:
+    """An immediate a `cmp` or `test` of `bits` can encode: of its own width
+    for narrow operands, sign-extended from 32 bits for 64-bit ones."""
+    if bits == 64:
+        return _match_arithmetic_immediate(llvm_value)
+    return _match_immediate(llvm_value, bits)
+
+
+def _match_flag_operands(
+    ctx: ISelContext,
+    first: LLVMValue,
+    second: LLVMValue,
+    bits: int,
+    *,
+    fold_loads: bool,
+    commutative: bool,
+) -> _FlagOperands:
+    """Choose the form for comparing `first` with `second`, in this order:
+
+    1. An immediate second operand, with the first from memory if it can be
+       folded (`mi`), or in a register (`ri`).
+    2. A foldable load as the second operand (`rm`). For a commutative
+       instruction, which has no `rm`, the operands trade places (`mr`).
+    3. A foldable load as the first operand (`mr`).
+    4. Both in registers (`rr`).
+
+    LLVM puts constants on the right, so an immediate is only ever sought in
+    `second`, and memory on either side needs no swap for `cmp` either.
+    """
+
+    def load_of(value: LLVMValue) -> tuple[LLVMInstruction, AddressMatch] | None:
+        return _match_load_address_operand(ctx, value) if fold_loads else None
+
+    immediate = _match_compare_immediate(second, bits)
+    if immediate is not None:
+        if (match := load_of(first)) is not None:
+            return _FlagOperands(
+                "mi", immediate=immediate, load=match[0], address=match[1]
+            )
+        return _FlagOperands("ri", first=first, immediate=immediate)
+    if (match := load_of(second)) is not None:
+        if commutative:
+            return _FlagOperands("mr", second=first, load=match[0], address=match[1])
+        return _FlagOperands("rm", first=first, load=match[0], address=match[1])
+    if (match := load_of(first)) is not None:
+        return _FlagOperands("mr", second=second, load=match[0], address=match[1])
+    return _FlagOperands("rr", first=first, second=second)
+
+
+def _emit_flag_operation(
+    ctx: ISelContext,
+    block: Block,
+    forms: dict[int, dict[str, MIOperationName]],
+    bits: int,
+    operands: _FlagOperands,
+) -> Value:
+    """Create the `cmp` or `test` of `operands` and return its flags."""
+    op = forms[bits][operands.form]
+    properties = (
+        op.properties_type(src2=operands.immediate)
+        if operands.immediate is not None
+        else op.properties_type()
+    )
+    operation = new_mi_operation(op, block, properties)
+    load = operands.load
+    if load is not None:
+        _isel_state_op(ctx, operation, op.OP_state, load.parent, _state_pred(load))
+    # Register operands come first, in order, and the address after them.
+    form = operands.form
+    if operands.first is not None:
+        _isel_reg_op(ctx, operation, op.OP_src1, operands.first)
+    if operands.second is not None:
+        _isel_reg_op(ctx, operation, op.OP_src2, operands.second)
+    if operands.address is not None:
+        spec = op.OP_src2 if form == "rm" else op.OP_src1
+        _isel_address_op(ctx, operation, spec, operands.address)
+    if load is not None:
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
     return add_reg_res(operation, op.RES_EFLAGS)
+
+
+def _is_zero(llvm_value: LLVMValue) -> bool:
+    return _match_immediate_simple(llvm_value) == 0
+
+
+def _is_all_ones(llvm_value: LLVMValue, bits: int) -> bool:
+    value = _match_immediate_simple(llvm_value)
+    return value is not None and value & ((1 << bits) - 1) == (1 << bits) - 1
+
+
+def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Value]:
+    """The flags of an integer comparison and the condition to test them for.
+
+    The shape of the comparison decides the instruction, the first match
+    winning; `_match_flag_operands()` then decides its operands:
+
+    1. `(a & b) <pred> 0`, the `and` used nowhere else: `test a, b`.
+    2. `x <pred> 0`: `test x, x` for a register, `cmp $0, mem` for a load,
+       since `test` cannot take memory twice.
+    3. Anything else: `cmp`.
+
+    A load is folded only when the comparison has a single user in its own
+    block. Its flags then need not reach another block, where the scheduler
+    would have to repeat the comparison, which it cannot do for one that
+    reads memory.
+    """
+    pred = llvm_icmp.pred
+    lhs, rhs = llvm_icmp.operands
+    bits = _gpr_bits(lhs.type)
+    if bits not in (8, 16, 32, 64):
+        raise Exception("Comparison width not supported")
+    block = isel_parent(ctx, llvm_icmp)
+
+    # A constant on the left is not canonical LLVM, but legal: turn around.
+    if (
+        _match_immediate_simple(lhs) is not None
+        and _match_immediate_simple(rhs) is None
+    ):
+        lhs, rhs = rhs, lhs
+        ccode = CCODE_INVERTED[LLVM_PREDICATE_TO_CCODE[pred]]
+    else:
+        ccode = LLVM_PREDICATE_TO_CCODE[pred]
+    # `x > -1` is how LLVM spells `x >= 0`, which is a sign test.
+    if ccode is CCODE.GREATER and _is_all_ones(rhs, bits):
+        ccode = CCODE.GREATER_EQUAL
+        rhs = LLVMConstantInt(lhs.type, 0)
+
+    users = llvm_icmp.uses
+    fold_loads = (
+        len(users) == 1
+        and isinstance(users[0].user, LLVMInstruction)
+        and users[0].user.parent is llvm_icmp.parent
+    )
+
+    if _is_zero(rhs):
+        # Against zero, `test` and `cmp` leave the same flags, with OF clear:
+        # less and greater-or-equal are the sign flag alone.
+        if ccode is CCODE.LESS:
+            ccode = CCODE.SIGN
+        elif ccode is CCODE.GREATER_EQUAL:
+            ccode = CCODE.NOT_SIGN
+        if (
+            isinstance(lhs, LLVMAnd)
+            and len(lhs.uses) == 1
+            and lhs.parent is llvm_icmp.parent
+            and lhs not in ctx.value_map
+        ):
+            first, second = lhs.operands
+            if _match_immediate_simple(first) is not None:
+                first, second = second, first
+            operands = _match_flag_operands(
+                ctx, first, second, bits, fold_loads=fold_loads, commutative=True
+            )
+            return ccode, _emit_flag_operation(ctx, block, _TEST_FORMS, bits, operands)
+        match = _match_load_address_operand(ctx, lhs) if fold_loads else None
+        if match is not None:
+            operands = _FlagOperands("mi", immediate=0, load=match[0], address=match[1])
+            return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
+        operands = _FlagOperands("rr", first=lhs, second=lhs)
+        return ccode, _emit_flag_operation(ctx, block, _TEST_FORMS, bits, operands)
+
+    operands = _match_flag_operands(
+        ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
+    )
+    return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
 
 
 def _isel_condition(
     ctx: ISelContext, llvm_conv: LLVMValue, block: Block
 ) -> tuple[CCODE, Value]:
     if isinstance(llvm_conv, LLVMICmp):
-        pred = llvm_conv.pred
-        ccode = LLVM_PREDICATE_TO_CCODE[pred]
-        block = isel_parent(ctx, llvm_conv)
-
-        lhs, rhs = llvm_conv.operands
-        bits = _gpr_bits(lhs.type)
-        if bits in (8, 16):
-            return ccode, _isel_narrow_compare(ctx, llvm_conv, bits)
-        if bits not in (32, 64):
-            raise Exception("Comparison width not supported")
-        imm = _match_arithmetic_immediate(rhs)
-        if imm is None:
-            op = I_SUB64rr if bits == 64 else I_SUB32rr
-            operation = new_mi_operation(op, block)
-            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-            _isel_reg_op(ctx, operation, op.OP_src2, rhs)
-            _result_dst = add_reg_res(operation, op.RES_dst)
-            result_flags = add_reg_res(operation, op.RES_EFLAGS)
-        else:
-            op = I_SUB64ri32 if bits == 64 else I_SUB32ri
-            properties = op.properties_type(src2=imm)
-            operation = new_mi_operation(op, block, properties)
-            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-            _result_dst = add_reg_res(operation, op.RES_dst)
-            result_flags = add_reg_res(operation, op.RES_EFLAGS)
-
-        return ccode, result_flags
+        return _isel_icmp_flags(ctx, llvm_conv)
     if llvm_conv.type != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
     operation = new_mi_operation(I_TEST8rr, block)

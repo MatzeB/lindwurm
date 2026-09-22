@@ -1,0 +1,86 @@
+Every `icmp` becomes its final instruction: `cmp` in the form its operands
+allow, `test` against zero and for a masked value, and a sign test where the
+condition is one. Memory can be on either side of a `cmp` and go with an
+immediate; `test` takes memory only once, so zero in memory is `cmp $0`. A load
+is folded only when nothing else needs its value.
+
+  $ PATH=${TESTDIR}/..:$PATH
+
+  $ cg_test.py -o compare.s ${TESTDIR}/isel_compare.ll
+  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
+  _cmp_rr:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpl\t%esi, %edi (esc)
+  \tcmovgel\t%ecx, %eax (esc)
+  _cmp_ri64:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpq\t$1000, %rdi (esc)
+  \tcmovbel\t%ecx, %eax (esc)
+  _cmp_rm:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpl\t(%rsi), %edi (esc)
+  \tcmovgel\t%ecx, %eax (esc)
+  _cmp_mr:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpq\t%rsi, (%rdi) (esc)
+  \tcmovael\t%ecx, %eax (esc)
+  _cmp_mi:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpl\t$7, (%rdi) (esc)
+  \tcmovlel\t%ecx, %eax (esc)
+  _cmp_m0:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpq\t$0, (%rdi) (esc)
+  \tcmovnel\t%ecx, %eax (esc)
+  _test_rr:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovel\t%ecx, %eax (esc)
+  _test_mask:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestl\t$12, %edi (esc)
+  \tcmovnel\t%ecx, %eax (esc)
+  _test_and_rr:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestq\t%rsi, %rdi (esc)
+  \tcmovel\t%ecx, %eax (esc)
+  _test_mask_mem:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestl\t$256, (%rdi) (esc)
+  \tcmovel\t%ecx, %eax (esc)
+  _sign_nonneg:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovsl\t%ecx, %eax (esc)
+  _sign_neg:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tcmovnsl\t%ecx, %eax (esc)
+  _load_used_twice:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t(%rdi), %edi (esc)
+  \tcmpl\t$7, %edi (esc)
+  \tcmovgl\t%edi, %eax (esc)
+  _const_left:
+  \tmovl\t$1, %eax (esc)
+  \tmovl\t$0, %ecx (esc)
+  \tcmpl\t$5, %edi (esc)
+  \tcmovlel\t%ecx, %eax (esc)
+
+The results agree with the C compiler's.
+
+  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
+  >   cc -o compare compare.s ${TESTDIR}/compare.c && ./compare
+  > fi
