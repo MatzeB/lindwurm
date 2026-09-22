@@ -31,7 +31,7 @@ holding nothing but its jump does nothing. Run layout close to emission, when
 both are guaranteed.
 
 How the order is chosen — libfirm's greedy block scheduler, with loop
-rotation and one fall-through exit per loop — and why, is in
+rotation and a preference for fall-through loop exits — and why, is in
 doc/block_layout.md.
 """
 

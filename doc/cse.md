@@ -56,15 +56,23 @@ its own.
 ## Recomputing instead of repeating
 
 An unspillable register, such as a flags register, cannot cross a block
-boundary. When placement leaves a user of one in another block than its
-definition, the scheduler repeats the definition in front of the user
-(`_localize_unspillable_definitions()`). A copy of the whole definition may be
+boundary, and its lifetime cannot overlap another definition in the same
+block. A backward scheduler scan repairs both cases
+(`_repair_unspillable_registers()`), sharing one restored definition among
+compatible consumers. A copy of the whole definition may be
 more than needed — it may compute other results nobody wants there — so
 `schedule_function()` takes a `RecomputeUnspillable` hook through which the
 target can offer something cheaper, or cover a definition that cannot be
 repeated at all, such as one that reads memory. It is the natural inverse of a
 target's CSE merges: what a merge let one instruction provide for two, the
 hook takes apart again where the two end up in different blocks.
+
+If cheaper recomputation is unavailable, `PrepareRematerialization` can
+normalize the original producer into a repeatable computation while keeping
+its side effects ordered. The scheduler then moves or clones the pure
+producer and redirects only the affected consumer group. It checks operand
+availability and the final physical flag lifetimes. See
+[`scheduler/flag_repair_design.md`](../scheduler/flag_repair_design.md).
 
 ## History
 

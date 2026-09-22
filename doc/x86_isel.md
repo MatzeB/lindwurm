@@ -17,8 +17,10 @@ function names, which outlive line numbers.
 - **Consequences.** `trunc` is free (`Forward`). Narrow loads zero-extend
   (`movzbl`, `movzwl`) so that the whole register is written. Where the high
   bits matter, selection extends explicitly: `sext`/`zext`, narrow `inttoptr`,
-  `urem`. Operations whose low result bits depend only on the low operand
-  bits — `add`, `and`, `mul`, left shifts — run at 32 bits on narrow values.
+  division and remainder. Operations whose low result bits depend only on
+  the low operand bits can use wider instructions: the current `mul` and
+  left-shift patterns do this. Narrow `add`/`sub` and bitwise operations
+  currently raise instead.
   Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high
   bits are garbage.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
@@ -90,9 +92,12 @@ of narrow values take one of their own width.
   output share a register.
 - **`mul`** (`_isel_mul()`): by 2, 3, 5 or 9 a LEA, by another power of two a
   shift, by an encodable constant `imul r, r/m, imm`, else `imul r, r/m`.
-- **Division**: `urem` of any width up to 64 (operands zero-extended, `div`
-  with a zeroed high half) and `srem` (`cdq` + `idiv`). They take state, since
-  they may trap. `sdiv` and `udiv` have no pattern yet.
+- **Division** (`_isel_divrem()`): `sdiv`, `udiv`, `srem` and `urem` support
+  scalar widths 1 through 64. Narrow operands are sign- or zero-extended to
+  a native width. Signed division uses `cdq`/`cqo` and `idiv`; unsigned
+  division uses `div` with a zeroed high half. The selected result is the
+  quotient or remainder. All forms take state, since they may trap, and
+  model their EFLAGS clobber.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
@@ -106,8 +111,10 @@ of narrow values take one of their own width.
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
   include FMA. Conversions to and from unsigned 64-bit integers use the
   usual branch-free sequences.
-- **Casts**: `sext`/`zext` use `movsx`/`movzx` (odd widths by shifting);
-  `bitcast` between integer and float registers uses `movd`/`movq`.
+- **Casts**: `sext`/`zext` use `movsx`/`movzx` for supported native widths.
+  `sext` also handles odd widths by shifting; `zext` currently supports only
+  source widths 8, 16 and 32 with native wider destinations. `bitcast` between
+  integer and float registers uses `movd`/`movq`.
 
 ## Comparisons
 
@@ -133,9 +140,11 @@ the opcode (`_CMP_FORMS`, `_TEST_FORMS`).
 
 Further rules:
 
-- A load folds into a comparison only if the comparison has a single user in
-  its own block: the scheduler cannot repeat a memory-reading comparison in
-  another block for a flag user there.
+- Selection currently folds a load into a comparison only if the comparison
+  has a single user in its own block. The scheduler can now repair local and
+  cross-block conflicts by unfolding the comparison into one ordered load
+  and register comparisons (`x86/flags.py`); the selector's conservative
+  restriction has not yet been relaxed.
 - LLVM puts constants on the right, so the forms above never need to swap
   operands; a non-canonical constant on the left swaps them and commutes the
   condition (`CCODE_INVERTED`, which maps a condition to its form for swapped
@@ -161,12 +170,15 @@ result, so comparing that result against zero needs no `test`
   than as a LEA; one already selected as a LEA of two registers or a register
   and a displacement becomes the `add` it stands for.
 - The tie of the flag-setting form may cost a copy where a LEA would not have
-  needed one. That is no worse than the `test` it saves: `test` + `jcc` and
-  `add` + `jcc` both fuse into one micro-op, and a register move is eliminated
-  at rename. Whether it saves time as well as size is open (TODO.md).
+  needed one. Whether saving the `test` compensates for that copy depends on
+  the generated code and CPU; fusion and move elimination should not be
+  assumed to make the tradeoff free. Measure with and without flag reuse
+  (TODO.md).
 - `REUSE_FLAGS` switches it off; `cg_test.py --no-flag-reuse` does that.
-- If placement leaves the flag user in another block, the scheduler recomputes
-  the flags there with `test` of the result (`recompute_flags()`).
+- Across blocks or intervening clobbers, the scheduler can restore flags
+  using `x86.flags.recompute_flags()`: CMP of SUB's operands, or TEST of an
+  arithmetic result when every consumer permits it. Memory comparisons use
+  a separate unfolding hook; see `doc/x86_cse.md`.
 
 The design went through two other versions: comparisons used to start as
 `sub` so that the old block-local CSE could merge them with real
@@ -179,8 +191,9 @@ choice between LEA and `add` for other uses does.
 
 - **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,
   `rsi`, `rdx`, `rcx`, `r8`, `r9`, floating-point ones in `xmm0`–`xmm7`, the rest
-  on the stack; results in `rax` or `xmm0`. A call clobbers every register
-  but the callee-saved ones, the flags and all XMM registers.
+  on the stack; results in `rax` or `xmm0`. A call clobbers caller-saved
+  general-purpose registers, EFLAGS and all XMM registers; callee-saved
+  registers are preserved.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load, `call *reg` otherwise. Stack arguments are
   stored into the outgoing area before the call, on the state chain. A
@@ -205,7 +218,7 @@ Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 
 ## Not supported
 
-No pattern: `sdiv`, `udiv`, `switch`, `freeze`, an `icmp` used as a value
+No pattern: `switch`, `freeze`, an `icmp` used as a value
 (rather than by `br`/`select`). Raises: operand bundles, unhandled intrinsics,
 volatile memory intrinsics, `add`/`sub`/bitwise operations narrower than 32
 bits, `zext` from `i1`, `i1` stores, atomic floating-point loads and stores,
@@ -219,7 +232,5 @@ benchmarks run into.
 - `lshr`/`ashr` of `i8`/`i16` run as 32-bit shifts on a register whose upper
   bits are unspecified, so bits from above the value's width shift into it.
 - `llvm.abs.i64` is selected with 32-bit instructions.
-- `srem` does not look at the width: an `i64` `srem` becomes `cdq` +
-  `idivl`.
 
 These are listed in TODO.md as well.

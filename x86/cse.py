@@ -4,9 +4,10 @@ The x86 policy for common subexpression elimination.
 `cmp a, b` sets the flags `sub a, b` does, it only drops the difference. So a
 comparison next to a subtraction of the same operands and width need not be
 computed at all: its flag users can read the subtraction's flags. Instruction
-selection emits every comparison as a `cmp` and every subtraction as a `sub`;
-this policy lets `ir_opt/cse.py` find the pairs, wherever in the function
-they are, once code placement has hoisted them into the same block.
+selection chooses CMP/TEST forms or reuses existing flags. For comparisons
+selected as CMP, this policy lets `ir_opt/cse.py` find matching subtractions,
+wherever in the function they are, once placement hoists them into the same
+block.
 
 The key of a `cmp` or `sub` in register or immediate form names its width and
 operands, with the two registers of the register form taken as a set, so that
@@ -25,9 +26,10 @@ common:
 
 Every other operation is equal the structural way (`StructuralCSE`).
 
-`x86.flags.recompute_flags()` is the inverse, for the scheduler: where the flags of a
-`sub` are needed in a block the `sub` is not in, a `cmp` of the same operands
-recomputes them there, without the difference and the register it ties up.
+`x86.flags.recompute_flags()` is the inverse, for the scheduler: where the
+flags of a `sub` are needed across a clobber or in another block, a `cmp` of
+the same operands recomputes them there, without the difference and the
+register it ties up.
 More on both, and their history, in doc/x86_cse.md.
 """
 

@@ -1,15 +1,18 @@
 # x86 CSE policy
 
 `X86CSE` (`x86/cse.py`) is the CSE policy of the x86 backend, and
-`recompute_flags()` its hook for the scheduler. The generic algorithm is in
+`recompute_flags()` in `x86/flags.py` provides cheaper flag computations to
+the scheduler. The generic algorithm is in
 `doc/cse.md`; `cg_test.py` passes `X86CSE()` to code placement and
-`recompute_flags` to `schedule_function()`.
+both `recompute_flags` and `x86_prepare_flag_rematerialization` to
+`schedule_function()`.
 
 ## Comparisons share the flags of subtractions
 
 `cmp a, b` sets the flags `sub a, b` does and only drops the difference.
-Instruction selection emits every comparison as a `cmp` (`doc/x86_isel.md`);
-the policy lets it take the flags of a `sub` of the same operands instead:
+Instruction selection chooses final CMP/TEST forms or reuses existing flags
+(`doc/x86_isel.md`). A comparison selected as CMP can take the flags of a
+`sub` of the same operands instead:
 
 - `cmp` and `sub` in register or immediate form share a key of width and
   operands, with the two registers of the register form taken as a set, so
@@ -33,9 +36,9 @@ address computation, so that there is a `sub` to share with.
 
 ## Recomputing flags
 
-EFLAGS cannot cross a block boundary. Where sinking leaves a flag user in
-another block than the instruction that set its flags, `recompute_flags()`
-rebuilds them in front of the user:
+The scheduler repairs EFLAGS lifetimes across blocks and local clobbers.
+When movement cannot satisfy a consumer group, `recompute_flags()` can
+rebuild the required flags at the restoration point:
 
 - for a `sub`, a `cmp` of the same operands, without the difference and the
   register it would tie up;
@@ -44,6 +47,13 @@ rebuilds them in front of the user:
   the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
   which is all a reused flag is read for there. This also covers an `add`
   that reads memory, which cannot be repeated.
+
+If neither rule applies, `x86_prepare_flag_rematerialization()` can split a
+memory CMP/TEST into an exact-width load at its original state-chain position
+and a pure register comparison. The scheduler may move or copy that
+comparison without repeating the memory read. Flag consumers requiring carry
+or overflow from arithmetic cannot substitute TEST; the scheduler falls back
+to another valid repair or reports unsupported recovery.
 
 ## History
 
@@ -70,6 +80,8 @@ one block, and a CSE rule is enough.
 
 - `test/unit/test_x86_cse.py`: the `sub`/`cmp` rules, and flags recomputed
   with `cmp` and with `test` in the scheduler.
+- `test/unit/test_flag_rematerialization.py`: local conflicts, memory
+  unfolding, shared flag copies and arithmetic condition restrictions.
 - `test/isel_lea.t`, `test/isel.address_modes.t`, `test/cg.lea.t` and the
   swapped pair in `test/cg.isel_compare.t` show the sharing in MIR and
   assembly.

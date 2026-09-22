@@ -22,7 +22,10 @@ A branch to the block that comes next costs nothing:
 - A conditional branch falls through into its not-taken target. When the
   *taken* target is the next block instead, emission inverts the condition
   (`CCODE.NEGATED`) and branches to the other one, so either target can be
-  the fall-through.
+  the fall-through for `CONDITIONAL` terminators. `CONDITIONAL_FIXED`
+  terminators cannot be inverted: only their not-taken target can fall
+  through, and the instruction keeps its explicit taken target even when
+  both targets coincide.
 - A conditional branch whose targets are both elsewhere needs a `jmp` behind
   it.
 
@@ -46,7 +49,9 @@ one in the same file is not ported). It links blocks in pairs, `next` and
    edge carries no moves — every edge operand already sits in the register of
    the block argument it feeds — so such a block really does nothing.
 
-2. **Edge frequencies.** Every remaining edge gets the number of times it is
+2. **Edge frequencies.** Only edges that can fall through are candidates;
+   self-loops and edges to the entry or exit block are excluded. Every
+   candidate gets the number of times it is
    taken per function entry, from `analysis/block_frequency.py`, capped so
    that infinite loops stay comparable. An edge that leaves a loop also gets
    an *exit penalty*: how much hotter the loop is than the edge. Making such
@@ -60,10 +65,14 @@ one in the same file is not ported). It links blocks in pairs, `next` and
       the source ends in an unconditional jump. A jump that becomes a
       fall-through disappears entirely, which is the biggest saving there is,
       so these go first.
-   2. *Loop exits*, hottest loop first, at most one per loop. An exit that
-      falls through also counts for every loop it leaves on the way out.
+   2. *Loop exits*, prioritized by exit penalty. This run skips an exit if it
+      has already linked one for the source's loop, and counts each selected
+      exit for every loop it leaves on the way out. This is a preference,
+      not a guarantee that every loop gets a fall-through exit; the other
+      linking runs can also choose exits.
    3. *Everything else*, most frequent first. Here a conditional branch may
-      fall through into either target. On a tie the not-taken target wins, so
+      fall through into either target if it can be inverted. On a tie the
+      not-taken target wins, so
       a branch keeps the sense it was selected with unless the frequencies say
       otherwise — instruction selection tends to make the likely path the
       fall-through.
@@ -73,7 +82,8 @@ one in the same file is not ported). It links blocks in pairs, `next` and
    already leads to the latch closes the loop into a ring.
 
 4. **Placement.** A walk from the entry follows the links. Where a chain ends
-   it continues with the most frequent successor that nothing links to yet,
+   it continues with the most frequent successor that can be reached by
+   fall-through and that nothing links to yet,
    and failing that with the oldest chain some placed block branches to (a
    FIFO worklist). A ring is cut where the walk first reaches it: entering the
    loop `header -> body -> latch -> header` at the header cuts the link out of
@@ -139,8 +149,8 @@ The first version was plain Pettis–Hansen chaining in one run over all edges,
 which refused links that would close a cycle and placed the chains in reverse
 postorder. It rotated sieve's loops only because the chains happened to line
 up, and it had no notion of loop exits. The libfirm algorithm gets rotation
-from allowing rings and cutting them during placement, and guarantees each
-loop one fall-through exit.
+from allowing rings and cutting them during placement, and gives loop exits
+their own linking phase to encourage fall-through out of loops.
 
 ## Ideas
 
@@ -163,7 +173,7 @@ loop one fall-through exit.
 ## Tests
 
 - `test/unit/test_block_layout.py`: rotation, forwarding, rings of empty
-  blocks, one exit per loop, and 100 random CFGs checked for every block being
-  placed exactly once.
+  blocks, preferred loop exits, fixed conditional branches, and 100 random
+  CFGs checked for every block being placed exactly once.
 - `test/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
   emitted assembly.
