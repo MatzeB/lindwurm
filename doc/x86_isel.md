@@ -1,0 +1,225 @@
+# x86-64 instruction selection
+
+The x86 patterns of `x86/isel.py`, with address matching in
+`x86/_isel_address.py` and the calling convention in `x86/cconv.py`. The
+target-independent machinery — selection on demand, the worklists, the state
+chain, block arguments — is described in `doc/isel.md`. References are to
+function names, which outlive line numbers.
+
+## Values and registers
+
+- **Every integer lives in a 64-bit register**, whatever its LLVM width, and
+  every `float`/`double` in an XMM register. A narrow value is represented by
+  its low bits; what the register holds above them is unspecified.
+  `_adjust_regop_constraint()` and `add_reg_res_direct()` turn the GR32, GR16
+  and GR8 constraints of the instruction specs into GR64 with a subregister
+  index, and FR32/FR64 into VR128.
+- **Consequences.** `trunc` is free (`Forward`). Narrow loads zero-extend
+  (`movzbl`, `movzwl`) so that the whole register is written. Where the high
+  bits matter, selection extends explicitly: `sext`/`zext`, narrow `inttoptr`,
+  `urem`. Operations whose low result bits depend only on the low operand
+  bits — `add`, `and`, `mul`, left shifts — run at 32 bits on narrow values.
+  Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high
+  bits are garbage.
+- **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
+  plans an operation that costs neither an instruction nor a register.
+
+## Addresses
+
+`match_address()` turns an LLVM pointer or integer expression into
+`base + index << scale + displacement`, possibly with a symbol:
+
+- It opens `PtrAdd` (the byte offsets GEP preparation produces), `add`, `sub`
+  by a constant, `shl` and `mul` by suitable constants, and pointer/integer
+  casts between equal widths. It opens an instruction only if the address is
+  its single use in the same block, or if it is the root of an LEA
+  (`fold_root`), so shared arithmetic stays shared.
+- It sums constants into the displacement, keeps at most two registers and a
+  scale of up to 8, and puts a `dso_local` global without an index in as a
+  RIP-relative displacement.
+- It keeps an `add` whose right operand is a single-use load, so that the load
+  folds into the `add` instead, and a `sub` that a comparison of the same
+  operands sits next to (`sub_has_comparison()`), so that CSE can share their
+  flags (`doc/x86_cse.md`).
+- With `bits=32` it matches 32-bit arithmetic for `LEA64_32r`, wrapping
+  modulo 2^32; memory addresses always use 64 bits.
+
+Users: loads, stores, folded loads, arithmetic LEAs (`_isel_arithmetic_lea()`)
+and standalone addresses (`_isel_address()`). Allocas are not folded yet; each
+is a LEA of its stack slot.
+
+## Folding loads
+
+`_match_load_address_operand()` lets an instruction read an operand straight
+from memory. The load must
+
+- have a single use, by an instruction in the same block, with no stateful
+  instruction between them (`_state_pred(user) is load`): moving the read to
+  its user must not move it across a store or call, and must not create a
+  dependency cycle (`load; call; fadd(call result, load result)`);
+- be non-atomic;
+- not be selected yet.
+
+Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
+and the SSE arithmetic; either factor of `imul`; the source of `movsx`/`movzx`;
+either side of `cmp` and `test`; an indirect call target (`call *mem`).
+
+## Constants and global addresses
+
+- Integer constants are materialized in the entry block by `_isel_constant()`:
+  `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
+  for sign-extendable ones, `movabs` otherwise. Floating-point constants go
+  through an integer register (`movd`/`movq`); there is no constant pool yet.
+- A `dso_local` global is a RIP-relative LEA; any other global is loaded from
+  the GOT (`_isel_got_address()`), on `AnyState` since the GOT never changes.
+- Everything made in the entry block is sunk to its uses by code placement;
+  constants are not uniqued, and CSE merges the duplicates.
+
+Immediates: 32-bit operations take a 32-bit immediate, 64-bit ones a
+sign-extended 32-bit immediate (`_match_arithmetic_immediate()`); comparisons
+of narrow values take one of their own width.
+
+## Arithmetic
+
+- **`add`/`sub`** (`_isel_add_sub()`) prefer a LEA whenever the address
+  matcher covers them: three-address, no flags, no tie, so no copy when the
+  input lives on. A folded load or a flag user changes that: `add`/`sub` with
+  a memory operand, or the flag-setting form for flag reuse (below), where
+  adding or subtracting one is `inc`/`dec`. TODO.md's "prefer LEA, then undo
+  it" plans a post-allocation rewrite of a LEA back into `add` where input and
+  output share a register.
+- **`mul`** (`_isel_mul()`): by 2, 3, 5 or 9 a LEA, by another power of two a
+  shift, by an encodable constant `imul r, r/m, imm`, else `imul r, r/m`.
+- **Division**: `urem` of any width up to 64 (operands zero-extended, `div`
+  with a zeroed high half) and `srem` (`cdq` + `idiv`). They take state, since
+  they may trap. `sdiv` and `udiv` have no pattern yet.
+- **Shifts** take an immediate count modulo the width, or the count in `cl`.
+- **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
+  two shifts that together form a rotate or double shift becomes
+  `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
+  `llvm.fshl`/`fshr` intrinsics.
+- **`select`** is `cmov` on the flags of its condition (see below);
+  floating-point `select` goes through integer registers for now.
+- **Floating point** uses scalar SSE: `addss`/`addsd` and friends with a
+  folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
+  (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
+  `vfmadd213` for `llvm.fmuladd` only when the function's target features
+  include FMA. Conversions to and from unsigned 64-bit integers use the
+  usual branch-free sequences.
+- **Casts**: `sext`/`zext` use `movsx`/`movzx` (odd widths by shifting);
+  `bitcast` between integer and float registers uses `movd`/`movq`.
+
+## Comparisons
+
+An `icmp` has no value of its own in MIR yet: it is selected where a `br` or
+`select` needs its flags (`_isel_condition()`), and each use selects it anew,
+with CSE merging the copies. `_isel_icmp_flags()` picks the instruction by the
+shape of the comparison, the first match winning:
+
+1. `(a & b) <pred> 0` with the `and` used nowhere else: `test a, b`.
+2. `x <pred> 0` where the instruction computing `x` sets flags that say what a
+   `test` of it would: reuse them (flag reuse, below).
+3. `x <pred> 0`: `test x, x`, or `cmp $0, mem` for a folded load, since `test`
+   cannot take memory twice.
+4. Anything else: `cmp`.
+
+`_match_flag_operands()` then picks the operand form, in order: an immediate
+second operand, with the first from memory if it folds (`mi`) or a register
+(`ri`); a folded load as the second operand (`rm`, or `mr` for the commutative
+`test`); a folded load as the first (`mr`); two registers. Unlike arithmetic,
+whose memory-destination forms write back, `cmp` only reads, so memory can be
+on either side and go with an immediate. Tables map family, width and form to
+the opcode (`_CMP_FORMS`, `_TEST_FORMS`).
+
+Further rules:
+
+- A load folds into a comparison only if the comparison has a single user in
+  its own block: the scheduler cannot repeat a memory-reading comparison in
+  another block for a flag user there.
+- LLVM puts constants on the right, so the forms above never need to swap
+  operands; a non-canonical constant on the left swaps them and commutes the
+  condition (`CCODE_INVERTED`, which maps a condition to its form for swapped
+  operands — not to its negation).
+- Against zero, `test` and `cmp` leave OF clear, so `< 0` and `>= 0` are the
+  sign tests `js`/`jns`; `x > -1` is how LLVM writes `x >= 0`.
+- A comparison next to a `sub` of the same operands shares the `sub`'s flags
+  through CSE (`doc/x86_cse.md`); selection always emits the `cmp`.
+- `fcmp` produces a byte value with `ucomis` and `setcc` (two of them, combined,
+  for ordered-equal and unordered-not-equal); a branch on it tests that byte.
+
+### Flag reuse
+
+After `add`, `sub`, `and`, `or` or `xor` the flags already describe the
+result, so comparing that result against zero needs no `test`
+(`_reuse_flags()`):
+
+- After `and`, `or` and `xor` the flags are exactly those of `test`, OF and CF
+  cleared, so any condition works. After the arithmetic ones only ZF and SF
+  agree, so only `==`, `!=`, `< 0` and `>= 0` qualify (`ZERO_SIGN_CONDITIONS`);
+  greater than zero keeps its `test` unless `nsw` were taken into account.
+- An `add`/`sub` not selected yet is selected in its flag-setting form rather
+  than as a LEA; one already selected as a LEA of two registers or a register
+  and a displacement becomes the `add` it stands for.
+- The tie of the flag-setting form may cost a copy where a LEA would not have
+  needed one. That is no worse than the `test` it saves: `test` + `jcc` and
+  `add` + `jcc` both fuse into one micro-op, and a register move is eliminated
+  at rename. Whether it saves time as well as size is open (TODO.md).
+- `REUSE_FLAGS` switches it off; `cg_test.py --no-flag-reuse` does that.
+- If placement leaves the flag user in another block, the scheduler recomputes
+  the flags there with `test` of the result (`recompute_flags()`).
+
+The design went through two other versions: comparisons used to start as
+`sub` so that the old block-local CSE could merge them with real
+subtractions, and flag reuse was first planned as a post-allocation peephole
+like libfirm's `peephole_ia32_Test`. Selecting the final instruction directly
+works because neither decision depends on register allocation, while the
+choice between LEA and `add` for other uses does.
+
+## Calls
+
+- **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,
+  `rsi`, `rdx`, `rcx`, `r8`, `r9`, floating-point ones in `xmm0`–`xmm7`, the rest
+  on the stack; results in `rax` or `xmm0`. A call clobbers every register
+  but the callee-saved ones, the flags and all XMM registers.
+- **Call instructions**: `call sym` (through the PLT unless `dso_local`),
+  `call *mem` for a folded load, `call *reg` otherwise. Stack arguments are
+  stored into the outgoing area before the call, on the state chain. A
+  variadic call sets `al` to the number of vector registers used by all
+  arguments.
+- **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
+  with at most six arguments, no allocas in the function, no byval-like
+  attributes and a non-variadic caller becomes `jmp sym`. The LLVM `tail`
+  marker is not consulted.
+- **Library calls**: `llvm.memcpy`/`memmove`/`memset` call the C library.
+- **Variadic functions**: when a function calls `llvm.va_start`, its entry
+  block saves all argument registers into a register save area, and
+  `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the
+  offset check) implement the SysV `va_list`.
+
+## Stack
+
+Static allocas in the entry block become stack objects addressed by a LEA;
+their offsets are assigned by frame layout after register allocation.
+Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
+`ud2` (`TRAP`), a terminator without edges.
+
+## Not supported
+
+No pattern: `sdiv`, `udiv`, `switch`, `freeze`, an `icmp` used as a value
+(rather than by `br`/`select`). Raises: operand bundles, unhandled intrinsics,
+volatile memory intrinsics, `add`/`sub`/bitwise operations narrower than 32
+bits, `zext` from `i1`, `i1` stores, atomic floating-point loads and stores,
+integers wider than 64 bits in the calling convention, more than one return
+value, non-zero address spaces for `PtrAdd`, and data layouts other than
+64-bit little-endian. `scripts/backend_inventory.py` measures what the
+benchmarks run into.
+
+## Known wrong code
+
+- `lshr`/`ashr` of `i8`/`i16` run as 32-bit shifts on a register whose upper
+  bits are unspecified, so bits from above the value's width shift into it.
+- `llvm.abs.i64` is selected with 32-bit instructions.
+- `srem` does not look at the width: an `i64` `srem` becomes `cdq` +
+  `idivl`.
+
+These are listed in TODO.md as well.

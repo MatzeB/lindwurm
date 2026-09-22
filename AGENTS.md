@@ -32,6 +32,26 @@ the task complete.
 | `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (stack layout), emission |
 | `combine/` | `instcombine.py` — experiment that generates C++ matcher code, not part of the pipeline |
 
+## Documentation
+
+`doc/` explains the design of the backend passes — what they do, why they are
+shaped the way they are, and what is left:
+
+| Document | Covers |
+|---|---|
+| `doc/isel.md` | Instruction selection, generic part: driver, worklists, state chain, block arguments |
+| `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
+| `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
+| `doc/cse.md` | Function-wide CSE and target policies |
+| `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
+| `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
+
+A module's docstring states its interface and requirements; the document
+behind it holds the algorithm, the reasoning and the ideas. Generic documents
+stay target-neutral; what a target adds goes into `doc/<target>_<topic>.md`. Keep both in step
+with the code. Other notes: `mir/VERIFY.md`, `analysis/README.md`,
+`asm2mir/README.md`, `x86/llvmtables/README`, and `TODO.md` for open work.
+
 ## Compilation pipeline
 
 `parse` → `x86_select_instructions` → `x86_combine` →

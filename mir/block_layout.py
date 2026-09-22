@@ -30,61 +30,9 @@ to it any more, and once an edge implies no work of its own, so that a block
 holding nothing but its jump does nothing. Run layout close to emission, when
 both are guaranteed.
 
-## Algorithm
-
-This is the greedy algorithm of libfirm's `be/beblocksched.c`. It turns as
-many edges as possible into fall-throughs, weighted by how often they are
-taken. It links blocks in pairs, `next` and `prev`, one edge at a time, and
-places them afterwards:
-
-1. **Empty blocks.** Critical edge splitting gives every edge that needs one a
-   block of its own, for whatever instructions that edge turns out to need.
-   A block left holding nothing but its jump is dropped, and every edge into it
-   goes on to where the jump leads (`forwarding_blocks()`).
-
-2. **Edge frequencies.** Every remaining edge gets the number of times it is
-   taken per function entry, from `analysis/block_frequency.py`. An edge
-   leaving a loop also gets a penalty that says how much hotter the loop is
-   than the edge: making it a fall-through places the exit right behind the
-   loop, which pays off most for the hottest loops.
-
-3. **Linking**, in three runs. An edge links its source to its target only if
-   the source has no `next` and the target no `prev` yet:
-
-   - First the jumps: for every block its most frequent incoming edge, and
-     only if the source ends in a `JUMP`. A jump that becomes a fall-through
-     is gone entirely, so these go first.
-   - Then the loop exits, hottest loop first, at most one per loop. An exit
-     that falls through also stands for every loop it leaves on the way out.
-   - Then every other edge, most frequent first. Here a `CONDITIONAL` branch
-     may fall through into either of its targets. On a tie the target not
-     taken wins, so a branch keeps the sense it was selected with unless the
-     frequencies say otherwise.
-
-   Links may close a cycle. The most frequent edge of a loop is often the
-   back edge from the latch to the header, and linking it while the header
-   already leads to the latch closes the loop into a ring.
-
-4. **Placement.** A walk from the entry block follows the links. Where a
-   chain ends it continues with the most frequent successor that nothing
-   links to yet, and failing that with the oldest chain some placed block
-   branches to. A ring is cut where the walk first reaches it: entering the
-   loop `header -> body -> latch -> header` at the header cuts the link out
-   of the header, so the loop is laid out `body, latch, header`. The loop is
-   rotated: the latch falls through into the header, the header's exit
-   falls through out of the loop, and the one branch taken on every
-   iteration is the header's back to the body.
-
-Frequencies are those of the CFG as critical edge splitting left it. There
-every edge either enters a block with one predecessor or leaves a block with
-one successor, so its frequency is that of a block, which is how libfirm
-counts them; `edge_frequency()` gives the same numbers directly.
-
-libfirm drops an empty block only if it has a single predecessor, because a
-block there can carry just one label. Here a label is only a name, so any
-block that is empty but for its jump goes. libfirm also recognizes a loop exit
-only when the exit's target has a single predecessor; here every edge from a
-deeper to a shallower loop counts.
+How the order is chosen — libfirm's greedy block scheduler, with loop
+rotation and one fall-through exit per loop — and why, is in
+doc/block_layout.md.
 """
 
 from __future__ import annotations

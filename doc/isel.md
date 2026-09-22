@@ -1,0 +1,137 @@
+# Instruction selection
+
+Instruction selection turns an LLVM function into machine IR (MIR): SSA
+values, block arguments instead of phis, and target instructions whose
+operands carry register constraints. This document describes the
+target-independent machinery in `isel/` and the design decisions behind it.
+Target-specific details — register model, addressing modes, patterns and
+strategies — are described in `doc/<target>_isel.md`.
+
+## Before and after
+
+A target's selector first runs `isel_preparation()` (`isel/preparation.py`),
+the one transformation on the LLVM input: every `getelementptr` becomes a
+chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
+with. Selection itself never changes the LLVM
+function.
+
+After selection come the target's combine pass, code placement
+(`doc/placement.md`) with CSE inside it (`doc/cse.md`), scheduling, critical
+edge splitting, register allocation, frame layout and emission, which
+includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR verifier.
+
+## Selection on demand
+
+Selection starts from the end, not the beginning. The roots are the
+terminators of the blocks without successors — returns and `unreachable` —
+and everything else is selected because something already selected needs it.
+
+`ISelContext` (`isel/isel.py`) holds two maps and two worklists:
+
+- `value_map`, from an LLVM value to the MIR value it became, and
+  `state_map`, from an LLVM instruction to the state value it produced (see
+  below).
+- `worklist` for SSA values and terminators, and `low_priority_worklist` for
+  the state chain.
+
+A selection function creates its MIR operation first and adds the operands
+without values: `isel_set_or_enqueue()` fills an operand at once when its LLVM
+value is already in `value_map`, and otherwise queues a `WorklistSSAValue`
+that fills it once the value has been selected. The target's driver
+loop takes items off the worklists, selects what is not mapped yet, records
+the result and sets the operand.
+
+A selection function may return `Forward(other)` to say "the same MIR value
+as that LLVM value" — a `trunc`, a same-width `ptrtoint`, a same-type
+`bitcast`. The driver follows the chain and maps the final value.
+
+What this buys:
+
+- **Matchers can absorb instructions.** A pattern that covers a load or an
+  address computation simply reads the LLVM operands of the instruction it
+  absorbs; the absorbed instruction is never selected
+  on its own if nothing else asks for it. No dead-code elimination is needed
+  afterwards.
+- **Folding decisions see the whole picture.** Whether a load may fold into
+  its user depends on it not being selected yet. Values are demanded through
+  the high-priority worklist, the state chain through the low-priority one,
+  so a consumer usually gets to fold a load before the state chain reaches it
+  and selects it as a separate instruction.
+- **Unused pure instructions cost nothing.**
+
+The costs:
+
+- Order within a block means nothing until the scheduler runs:
+  `new_mi_operation()` appends terminators and puts everything else in front
+  of the last operation.
+- A block from which no return or `unreachable` can be reached backwards is
+  never selected.
+- An operand may still be waiting on the worklist when a pattern looks at the
+  operation it belongs to, so patterns that rewrite operations after the fact
+  have to check that its operands are resolved.
+- A few patterns select an operand synchronously instead of queueing it, when
+  they need to see what it became. That is safe because selection is memoized
+  in `value_map`.
+
+## The state chain
+
+MIR orders side effects with explicit state values rather than a fixed
+instruction order. `llvm_instruction_needs_state()` lists what takes part:
+calls (including intrinsics, whose pure ones just pass their state on), loads,
+stores, integer divisions and remainders (they may trap) and `va_arg`.
+
+- Every block has a leading block argument of `StateType`.
+- A stateful instruction takes the state of the nearest stateful instruction
+  before it in the same block (`isel_get_state_pred()`), or the block's state
+  argument if there is none, and produces a new state value.
+- An edge carries the state at the end of its source block into the
+  destination's state argument.
+- Reaching the start of a block on the chain queues the terminators of its
+  LLVM predecessors: that is how selection spreads backwards through the CFG.
+- A pattern that folds a load takes the load's state operand and maps its own
+  state result as the load's state, so the chain stays intact.
+- `AnyState`, a single operation at the top of the entry block, is the state
+  for reads that order against nothing: memory that is written before the
+  program runs and never changes.
+
+CSE, placement and the scheduler all rely on the chain: an operation with a
+state operand or result is pinned to its block and keeps its order relative to
+the other stateful ones, and a new side-effecting operation must thread state
+or it will be reordered.
+
+## Blocks, phis and the function boundary
+
+MIR has no phis. A block gets its state argument and one argument per LLVM
+phi, which the phi maps to; an edge's operands are the state at the end of the
+source block and each phi's incoming value for that edge. Edge operands take
+their register constraints from the destination's arguments.
+
+Every function has an `entry` and an `exit` block of its own:
+
+- `entry` has the state argument, one fixed-register argument per argument
+  register of the calling convention, and one per callee-saved register.
+- `exit` has the state, the return-value registers and the callee-saved
+  registers. It holds no instructions; every return is an edge into it.
+
+Callee-saved registers are therefore ordinary SSA values that flow from
+`entry` to every return. The allocator may spill them under pressure and
+reload them into their register at the return, with no prologue/epilogue code
+of its own.
+
+## Constraints
+
+Every MIR operand and result carries a constraint derived from the
+instruction's operand spec (`make_operand_constraint()`,
+`make_result_constraint()`): a register class, a fixed register, or state.
+Two-address instructions tie a result to an operand; the constraint records
+the tie on both sides and the allocator honors it. The target adjusts the
+constraints to its register model, for instance by keeping narrow values in
+wider registers and selecting their width through subregister indices.
+
+## What happens on failure
+
+A value or state without a pattern prints `No ISEL pattern for …` and leaves
+its operand unset, so the verifier after selection rejects the function.
+Patterns raise for inputs they recognize but do not support (widths, calling
+convention cases and the like). `scripts/backend_inventory.py` counts both
+across a compile database.

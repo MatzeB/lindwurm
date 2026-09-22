@@ -28,6 +28,7 @@ Every other operation is equal the structural way (`StructuralCSE`).
 `x86.flags.recompute_flags()` is the inverse, for the scheduler: where the flags of a
 `sub` are needed in a block the `sub` is not in, a `cmp` of the same operands
 recomputes them there, without the difference and the register it ties up.
+More on both, and their history, in doc/x86_cse.md.
 """
 
 from __future__ import annotations

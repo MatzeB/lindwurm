@@ -11,6 +11,7 @@ Numbering": hoist everything as far as it goes, then sink it to the best block
 that is still above all uses. Nothing is duplicated.
 
 `schedule_function()` orders the operations within their blocks afterwards.
+The reasons, what is pinned and what is left to do are in doc/placement.md.
 """
 
 from __future__ import annotations

@@ -332,12 +332,27 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 
+## Known wrong code in instruction selection
+
+Found while writing doc/x86_isel.md; none of the benchmarks hits them yet.
+
+- `lshr`/`ashr` of `i8`/`i16` use the 32-bit shift on a register whose bits
+  above the value are unspecified, without extending first: `trunc i32 %x to
+  i8` followed by `lshr i8 %t, 1` shifts bit 8 of `%x` into the result.
+  Zero- or sign-extend the operand first (or shift the narrow register).
+- `llvm.abs.i64` is selected with `SUB32rr`/`CMOV32rr` whatever the width.
+- `_isel_srem()` does not check the width: an `i64` `srem` becomes `cltd` +
+  `idivl`. Needs `cqto` + `idivq`, and the narrow widths an extension like
+  `urem` has.
+- `zext` from `i1` raises, with a message saying "No SEXT conversion".
+
 ## Code placement: what is left
 
 `ir_opt/placement.py` runs between `x86_combine` and `schedule_function`. It
 hoists every operation that is free to move to the deepest definition among
-its operands, runs the block-local CSE, which at that moment finds the common
-subexpressions of the whole function, and sinks each operation to the block of
+its operands, runs CSE over the whole function with the target's policy,
+which at that moment finds every common subexpression, and sinks each
+operation to the block of
 lowest frequency between there and the nearest common dominator of its uses.
 Whatever takes part in the state chain stays in its block, and so does what
 reads an unspillable register; the definition of one follows its users.

@@ -23,22 +23,11 @@ opcodes, operand values and properties make equal operations, and the one
 seen first survives. A target refines it where different instructions do the
 same work, such as x86, where `cmp a, b` sets the flags `sub a, b` does.
 
-## Algorithm
-
-The blocks are visited in preorder of the dominator tree and the operations of
-each block with every definition before its uses there, so that an operation
-is looked at only once its operands have been merged themselves. An
-operation matches an earlier one of the same key if that one's block
-dominates its own; anything else would leave a use without a dominating
-definition.
-
-That rule is what lets CSE run on a whole function. An operation that cannot
-move only merges with one that dominates it. Operations that can move are
-best merged after code placement hoisted them: each then sits in the block of
-the deepest definition among its operands, so operations with equal operands
-share a block wherever they came from, and every common subexpression of the
-function is found. This is why `ir_opt/placement.py` runs CSE between its two
-steps.
+Blocks are visited dominators first, and an operation only merges with an
+earlier one whose block dominates its own; placement runs CSE after hoisting,
+where operations with equal operands share a block. The algorithm and the
+reasons for its shape are in doc/cse.md, a target's rules in
+doc/<target>_cse.md.
 """
 
 from __future__ import annotations
