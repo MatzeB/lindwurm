@@ -149,6 +149,10 @@ of narrow values take one of their own width.
   negation; the remainder is `x - q * d`. Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
+  An `and` that only keeps a count below the width goes where the value has
+  the register's width, as for `bt` (`_strip_count_mask()`): the register
+  forms take the count modulo their width themselves, and a count the `and`
+  would have cut down leaves the LLVM result poison anyway.
 - **`llvm.smin`/`smax`/`umin`/`umax`** select scalar integers from `i1`
   through `i64` by calling the shared `expand_minmax()` helper on demand.
   It builds a temporary `icmp` and `select`, freezing nonconstant inputs so
@@ -200,12 +204,18 @@ copies. Used as a value it is `setcc` + `movzx`, 0 or 1 in the whole
 register, so a `zext` of it is free. `_isel_icmp_flags()` picks the
 instruction by the shape of the comparison, the first match winning:
 
-1. `(a & b) <pred> 0` with the `and` used nowhere else: `test a, b`.
-2. `x <pred> 0` where the instruction computing `x` sets flags that say what a
+1. `(a & b) ==/!= 0` with the `and` used nowhere else, where it isolates one
+   bit — `x & (1 << n)`, `(x >> n) & 1`, or a 64-bit mask bit at 31 or above
+   that `test`'s sign-extended immediate cannot hold: `bt`, which leaves the
+   bit in CF (`jae` for equal to zero, `jb` otherwise). Always on a register:
+   `bt` with a memory operand addresses a bit string and is slow, so a load
+   stays a load (`_match_bit_test()`).
+2. `(a & b) <pred> 0` otherwise, the `and` used nowhere else: `test a, b`.
+3. `x <pred> 0` where the instruction computing `x` sets flags that say what a
    `test` of it would: reuse them (flag reuse, below).
-3. `x <pred> 0`: `test x, x`, or `cmp $0, mem` for a folded load, since `test`
+4. `x <pred> 0`: `test x, x`, or `cmp $0, mem` for a folded load, since `test`
    cannot take memory twice.
-4. Anything else: `cmp`.
+5. Anything else: `cmp`.
 
 `_match_flag_operands()` then picks the operand form, in order: an immediate
 second operand, with the first from memory if it folds (`mi`) or a register

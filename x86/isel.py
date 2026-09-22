@@ -165,6 +165,10 @@ from .instructions import (
     I_AND64rm,
     I_AND64rr,
     I_ANDPSrr,
+    I_BT32ri8,
+    I_BT32rr,
+    I_BT64ri8,
+    I_BT64rr,
     I_CALL64m,
     I_CALL64pcrel32,
     I_CALL64r,
@@ -1889,6 +1893,68 @@ def _is_all_ones(llvm_value: LLVMValue, bits: int) -> bool:
     return value is not None and value & ((1 << bits) - 1) == (1 << bits) - 1
 
 
+def _strip_count_mask(count: LLVMValue, bits: int, register_bits: int) -> LLVMValue:
+    """The count of a shift or `bt` without an `and` that only keeps it below
+    the width: the register forms take the count modulo their width
+    themselves. Only for a value of the register's width, where a count the
+    `and` would have cut down makes the LLVM result poison anyway; a narrower
+    value's instruction would still see the bits the mask removes."""
+    if bits != register_bits or not isinstance(count, LLVMAnd):
+        return count
+    first, second = count.operands
+    for value, mask in ((first, second), (second, first)):
+        constant = _match_immediate_simple(mask)
+        if constant is not None and constant & (bits - 1) == bits - 1:
+            return value
+    return count
+
+
+def _match_bit_test(
+    llvm_and: LLVMAnd, bits: int
+) -> tuple[LLVMValue, LLVMValue | int] | None:
+    """`(value, bit)` if `llvm_and` isolates one bit of `value`: `x & (1 << n)`,
+    `(x >> n) & 1`, or, at 64 bits, `x & 2^k` with `k >= 31`, which `test`
+    cannot encode since its immediate is sign-extended from 32 bits."""
+    first, second = llvm_and.operands
+    for value, other in ((first, second), (second, first)):
+        if (
+            isinstance(other, LLVMShl)
+            and _match_immediate_simple(other.operands[0]) == 1
+        ):
+            return value, other.operands[1]
+        if isinstance(value, LLVMLShr) and _match_immediate_simple(other) == 1:
+            return value.operands[0], value.operands[1]
+    if bits == 64:
+        for value, other in ((first, second), (second, first)):
+            constant = _match_immediate_simple(other)
+            if constant is not None:
+                constant &= (1 << 64) - 1
+                if is_power_of_two(constant) and constant >= 1 << 31:
+                    return value, constant.bit_length() - 1
+    return None
+
+
+def _isel_bit_test(
+    ctx: ISelContext, block: Block, value: LLVMValue, bit: LLVMValue | int, bits: int
+) -> Value:
+    """`bt` of `bit` in `value`, which leaves the bit in CF. Always on a
+    register: `bt` with a memory operand treats memory as a bit string and is
+    slow, so a load stays a load."""
+    register_bits = 32 if bits <= 32 else 64
+    if isinstance(bit, int):
+        op = I_BT64ri8 if register_bits == 64 else I_BT32ri8
+        operation = new_mi_operation(op, block, op.properties_type(src2=bit))
+        _isel_reg_op(ctx, operation, op.OP_src1, value)
+    else:
+        op = I_BT64rr if register_bits == 64 else I_BT32rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, value)
+        _isel_reg_op(
+            ctx, operation, op.OP_src2, _strip_count_mask(bit, bits, register_bits)
+        )
+    return add_reg_res(operation, op.RES_EFLAGS)
+
+
 def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Value]:
     """The flags of an integer comparison and the condition to test them for.
 
@@ -1965,6 +2031,16 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
             and lhs.parent is llvm_icmp.parent
             and lhs not in ctx.value_map
         ):
+            bit_test = (
+                _match_bit_test(lhs, bits)
+                if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
+                else None
+            )
+            if bit_test is not None:
+                # The bit lands in CF: clear for equal to zero, set otherwise.
+                value, bit = bit_test
+                ccode = CCODE.ABOVE_EQUAL if ccode is CCODE.EQUAL else CCODE.BELOW
+                return ccode, _isel_bit_test(ctx, block, value, bit, bits)
             first, second = lhs.operands
             if _match_immediate_simple(first) is not None:
                 first, second = second, first
@@ -2808,7 +2884,9 @@ def _isel_shift(
         return result
 
     operation = new_mi_operation(op_r_cl, block)
-    _isel_reg_op(ctx, operation, op_r_cl.OP_CL, rhs)
+    _isel_reg_op(
+        ctx, operation, op_r_cl.OP_CL, _strip_count_mask(rhs, size, register_bits)
+    )
     source(operation, op_r_cl.OP_src1)
     result = add_reg_res(operation, op_r_cl.RES_dst)
     add_reg_res(operation, op_r_cl.RES_EFLAGS)

@@ -164,3 +164,47 @@ define i64 @_flags_add_memory(ptr %p, i64 %a) {
   %r = select i1 %c, i64 %s, i64 5
   ret i64 %r
 }
+
+; Testing a single bit is `bt`, which leaves it in CF. The `and 31` in front
+; of the index goes: `bt` takes it modulo 32 itself.
+define i32 @_bt_shl32(i32 %x, i32 %n) {
+  %m = and i32 %n, 31
+  %bit = shl nuw i32 1, %m
+  %t = and i32 %x, %bit
+  %c = icmp ne i32 %t, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+define i32 @_bt_lshr64(i64 %x, i64 %n) {
+  %s = lshr i64 %x, %n
+  %t = and i64 %s, 1
+  %c = icmp eq i64 %t, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; Bit 40 does not fit `test`'s sign-extended 32-bit immediate.
+define i32 @_bt_const64(i64 %x) {
+  %t = and i64 %x, 1099511627776
+  %c = icmp ne i64 %t, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; The word is loaded first: `bt` on memory addresses a bit string.
+define i32 @_bt_load(ptr %p, i32 %n) {
+  %w = load i32, ptr %p
+  %bit = shl nuw i32 1, %n
+  %t = and i32 %w, %bit
+  %c = icmp ne i32 %t, 0
+  %r = select i1 %c, i32 1, i32 0
+  ret i32 %r
+}
+
+; Shifts take their count modulo the register width too.
+define i32 @_shl_masked(i32 %x, i32 %n) {
+  %m = and i32 %n, 31
+  %r = shl i32 %x, %m
+  ret i32 %r
+}

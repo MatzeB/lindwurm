@@ -52,6 +52,11 @@ OPERAND_TYPES = {
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
     "i64imm": OperandType("ImmediateOperand", "64", "int"),
     "u8imm": OperandType("ImmediateOperand", "8", "int"),
+    # An unsigned 8-bit immediate of a 16/32/64-bit instruction: the bit index
+    # of `bt` and friends.
+    "i16u8imm": OperandType("ImmediateOperand", "8", "int"),
+    "i32u8imm": OperandType("ImmediateOperand", "8", "int"),
+    "i64u8imm": OperandType("ImmediateOperand", "8", "int"),
     "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "ConstantAddress"),
     "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
     "brtarget": OperandType("BranchTargetOperand", "-1", None),

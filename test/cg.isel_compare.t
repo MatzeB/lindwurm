@@ -10,10 +10,14 @@ rather than as a LEA; adding one or minus one is `inc`/`dec`. After the
 arithmetic ones only ZF and SF agree with a `test`, so greater than zero keeps
 its `test` there.
 
+A single bit is tested with `bt`, on a register, and the `and 31` or `and 63`
+in front of a `bt` or shift count goes where the value has the register's
+width, since the instruction takes the count modulo that width itself.
+
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o compare.s ${TESTDIR}/isel_compare.ll
-  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|sub[lq]|add[lq]|and[lq]|or[lq]|inc[lq]|dec[lq]|j\w+|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
+  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|bt[lq]|sh[lr][lq]|sub[lq]|add[lq]|and[lq]|or[lq]|inc[lq]|dec[lq]|j\w+|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
   _cmp_rr:
   \tmovl\t$0, %eax (esc)
   \tmovl\t$1, %ecx (esc)
@@ -114,6 +118,31 @@ its `test` there.
   \taddq\t(%rdi), %rsi (esc)
   \tmovl\t$5, %eax (esc)
   \tcmovneq\t%rsi, %rax (esc)
+  _bt_shl32:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tbtl\t%esi, %edi (esc)
+  \tcmovbl\t%ecx, %eax (esc)
+  _bt_lshr64:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tbtq\t%rsi, %rdi (esc)
+  \tcmovael\t%ecx, %eax (esc)
+  _bt_const64:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tbtq\t$40, %rdi (esc)
+  \tcmovbl\t%ecx, %eax (esc)
+  _bt_load:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tmovl\t(%rdi), %edi (esc)
+  \tbtl\t%esi, %edi (esc)
+  \tcmovbl\t%ecx, %eax (esc)
+  _shl_masked:
+  \tmovq\t%rsi, %rcx (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tshll\t%cl, %eax (esc)
 
 The results agree with the C compiler's.
 

@@ -472,9 +472,6 @@ Still to do from the list of comparison patterns:
   set ZF and SF too; `add nsw`, after which greater and less-or-equal than
   zero would be sound as well; and a LEA selected before the comparison
   whose operands were still pending, which keeps its `test`.
-- `bt` for `(x & (1 << n)) ==/!= 0`, `((x >> n) & 1) ==/!= 0` and a single
-  64-bit mask bit at 31 or above; drop the `and n, 31`/`63` in front of a
-  register `bt` or shift count.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
   the byte the mask lies in.
 
