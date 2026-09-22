@@ -396,20 +396,24 @@ Still to do from the list of comparison patterns:
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
   the byte the mask lies in.
 
-## Code alignment makes timings unreliable
+## Code placement makes timings unreliable
 
-Shootout/sieve runs 2.27s or 2.70s depending on three bytes in front of its
+Shootout/sieve takes 2.25s or 2.76s depending on three bytes in front of its
 loops: flag reuse replaced `leal -1(%r15), %r15d; testl` with `decl` in a
-block laid out before them, and moving the loops back with a three-byte `nop`
-restored 2.25s. Aligning the two loop headers to 16 bytes gave 2.35s with the
-change and 2.54s without. We align nothing but functions, so any change in
-front of a hot loop can move a benchmark by 20%, either way.
+block laid out before them. `perf stat` shows the same 25.0G instructions
+either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
+8.5G; moving the loops back with a three-byte `nop` gives 75M misses and
+8.9G cycles. Where the branches of a hot loop land matters to the predictor,
+and we align nothing but functions.
 
 - Align loop headers, as llc does (`.p2align 4` before a block that a back
   edge enters), probably only for loops whose frequency makes it pay; the
-  block layout knows the loops already.
-- Until then, judge code changes by instruction counts and by timings of
-  more than one benchmark, not by one benchmark's time.
+  block layout knows the loops already. Aligning sieve's two loop headers
+  by hand gave 2.35s with flag reuse and 2.54s without.
+- Measure with `perf stat -r 5 -e cycles,instructions,branch-misses`,
+  pinned to a performance core (`taskset`), rather than by wall time: other
+  work on the machine and the efficiency cores skew the latter. Judge a code
+  change by instructions first and by more than one benchmark's cycles.
 
 ## Smaller items
 
