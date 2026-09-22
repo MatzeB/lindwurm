@@ -122,6 +122,13 @@ of narrow values take one of their own width.
   negation; the remainder is `x - q * d`. Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
+- **`llvm.smin`/`smax`/`umin`/`umax`** select scalar integers from `i1`
+  through `i64` with `cmp` and a signed or unsigned `cmov`. Native 8/16-bit
+  comparisons ignore the unspecified upper bits; other non-native widths
+  are sign- or zero-extended before comparison. A 32- or 64-bit conditional
+  move carries the selected low bits. Loads stay separate, shared by the
+  comparison and move, and the intrinsic forwards its incoming state.
+  Vector overloads and integers wider than 64 bits are not supported.
 - **`llvm.abs`** sign-extends narrow operands to their containing 32- or
   64-bit register, then uses NEG and CMOV at that register width. Widths
   between 32 and 64 therefore require the 64-bit forms as well.

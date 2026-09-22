@@ -1296,6 +1296,68 @@ def _isel_fmuladd(ctx: ISelContext, call: LLVMCall) -> Value:
     return add_reg_res(operation, add.RES_dst)
 
 
+def _isel_minmax(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+    """Select scalar integer min/max with a comparison and conditional move.
+
+    Native narrow comparisons ignore unspecified high bits. Other widths need
+    extension before comparing; only the low result bits belong to LLVM's type.
+    Both operands stay in registers because the comparison and move share them.
+    """
+    llvm_type = llvm_call.type
+    arguments = llvm_call.arguments
+    stem = name.rsplit(".", 1)[0]
+    if (
+        not isinstance(llvm_type, LLVMIntegerType)
+        or name != f"{stem}.i{llvm_type.bits}"
+        or len(arguments) != 2
+        or any(argument.type != llvm_type for argument in arguments)
+        or llvm_call.function_type.variable_arguments
+    ):
+        raise ValueError(f"Invalid integer min/max intrinsic {name}")
+    bits = llvm_type.bits
+    if not 1 <= bits <= 64:
+        raise ValueError(f"Unsupported integer min/max width: {bits}")
+    conditions = {
+        "llvm.smin": CCODE.LESS,
+        "llvm.smax": CCODE.GREATER,
+        "llvm.umin": CCODE.BELOW,
+        "llvm.umax": CCODE.ABOVE,
+    }
+    if stem not in conditions:
+        raise ValueError(f"Invalid integer min/max intrinsic {name}")
+    block = isel_parent(ctx, llvm_call)
+    register_bits = 32 if bits <= 32 else 64
+    comparison_bits = bits if bits in _CMP_FORMS else register_bits
+    values: list[Value] = []
+    for argument in arguments:
+        if bits != comparison_bits:
+            value = _isel_extended(
+                ctx,
+                block,
+                argument,
+                bits,
+                comparison_bits,
+                signed=stem.startswith("llvm.s"),
+            )
+        else:
+            value = _isel_value_now(ctx, argument)
+            if value is None:
+                raise ValueError(f"Cannot select operand of {name}")
+        values.append(value)
+    lhs, rhs = values
+    cmp_op = _CMP_FORMS[comparison_bits]["rr"]
+    comparison = new_mi_operation(cmp_op, block)
+    add_reg_op(comparison, cmp_op.OP_src1, lhs)
+    add_reg_op(comparison, cmp_op.OP_src2, rhs)
+    flags = add_reg_res(comparison, cmp_op.RES_EFLAGS)
+    op = I_CMOV32rr if register_bits == 32 else I_CMOV64rr
+    operation = new_mi_operation(op, block, op.properties_type(cond=conditions[stem]))
+    add_reg_op(operation, op.OP_EFLAGS, flags)
+    add_reg_op(operation, op.OP_src1, rhs)
+    add_reg_op(operation, op.OP_src2, lhs)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _isel_builtin(
     ctx: ISelContext, llvm_call: LLVMCall
 ) -> tuple[Value | Forward, Value | None]:
@@ -1340,6 +1402,11 @@ def _isel_builtin(
         isel_map_value(ctx, llvm_call, result)
         return _isel_builtin_state(ctx, llvm_call), result
     assert target_name is not None
+
+    if target_name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
+        result = _isel_minmax(ctx, llvm_call, target_name)
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
 
     if target_name in ("llvm.va_start", "llvm.va_copy") or target_name.startswith(
         ("llvm.va_start.", "llvm.va_copy.")
