@@ -344,10 +344,10 @@ constant (see doc/x86_isel.md). Not done yet:
   Not practical at 64 bits, where it needs 128-bit fractions.
 - **Divisibility tests**: `x % d == 0` is `x * inverse(d) <= limit` for odd
   `d` (with a rotate for even ones), or Lemire's `(c * x mod 2^N) < c`; both
-  replace the remainder altogether. A comparison pattern, in
-  `_isel_icmp_flags()`.
-- The 64-bit sequences use `rax`/`rdx` for `mul`/`imul`; the allocator spills
-  around them in random.cpp, which llc avoids.
+  replace the remainder altogether. LLVM does this in its backend too
+  (`TargetLowering::buildUREMEqFold`/`buildSREMEqFold`, from `SimplifySetCC`),
+  not in the IR passes, so the input keeps the `urem`/`srem` and `icmp`. A
+  comparison pattern, in `_isel_icmp_flags()`.
 
 ## Code placement: what is left
 
