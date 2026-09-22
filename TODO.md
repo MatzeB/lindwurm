@@ -344,12 +344,19 @@ reads an unspillable register; the definition of one follows its users.
 
 Left to do:
 
-- In the allocator, let a rematerialization be carried across block
-  boundaries like a reload. It is block-local today, so a constant that a call
-  in an outer loop evicts is rebuilt in every block of the inner loops that
-  uses it, and again on the back edge to match the header (Shootout/sieve:
-  `leaq main.flags(%rip)`). Placement puts it in front of the loop; the
-  allocator cannot keep it there yet.
+- In the allocator, restore a value once in front of a loop rather than at
+  every use inside it. Reloads and rematerializations are both block-local: a
+  value crosses an edge only in its original register, and a loop header's
+  live-ins get what the preheader had at its end. A value that left its
+  register before the loop, at a call or under pressure, is therefore restored
+  in every block of the loop that uses it: a constant that a call in an outer
+  loop evicts is rebuilt in each inner loop (Shootout/sieve:
+  `leaq main.flags(%rip)`), and a spilled pointer is reloaded in the innermost
+  loop (nsieve-bits). Placement puts the constant in front of the loop; the
+  allocator cannot keep it there yet. The restored copy would have to enter
+  the loop as a new definition through a block argument, the way
+  `_materialize_edge_restores()` threads restores made on edges, and the
+  decision needs block frequencies and the pressure inside the loop.
 - Duplicate what is rematerializable instead of sinking it only to the common
   dominator of two branches, where it is dead on other paths.
 - Run the pass after critical edges are split, or split before it, so that a
