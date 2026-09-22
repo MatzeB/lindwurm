@@ -385,17 +385,31 @@ policy (`x86/cse.py`), which placement runs over the whole function.
 
 Still to do from the list of comparison patterns:
 
-- Reuse the flags of the instruction that computed the value instead of
-  `test r, r`, in combine: ZF for `==`/`!=`, SF for `<`/`>=` 0, and any
-  signed condition after `and`/`or`/`xor`; not the signed ones after
-  `add`/`sub`, whose OF is overflow. A `lea` has to turn back into
-  `add`/`sub`/`dec` for it. libfirm: `peephole_ia32_Test` in
-  `ia32_optimize.c`.
+- Flag reuse covers `add`, `sub`, `and`, `or` and `xor` compared against zero
+  (`_reuse_flags()`). Not yet: shifts by a nonzero constant and `neg`, which
+  set ZF and SF too; `add nsw`, after which greater and less-or-equal than
+  zero would be sound as well; and a LEA selected before the comparison
+  whose operands were still pending, which keeps its `test`.
 - `bt` for `(x & (1 << n)) ==/!= 0`, `((x >> n) & 1) ==/!= 0` and a single
   64-bit mask bit at 31 or above; drop the `and n, 31`/`63` in front of a
   register `bt` or shift count.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
   the byte the mask lies in.
+
+## Code alignment makes timings unreliable
+
+Shootout/sieve runs 2.27s or 2.70s depending on three bytes in front of its
+loops: flag reuse replaced `leal -1(%r15), %r15d; testl` with `decl` in a
+block laid out before them, and moving the loops back with a three-byte `nop`
+restored 2.25s. Aligning the two loop headers to 16 bytes gave 2.35s with the
+change and 2.54s without. We align nothing but functions, so any change in
+front of a hot loop can move a benchmark by 20%, either way.
+
+- Align loop headers, as llc does (`.p2align 4` before a block that a back
+  edge enters), probably only for loops whose frequency makes it pay; the
+  block layout knows the loops already.
+- Until then, judge code changes by instruction counts and by timings of
+  more than one benchmark, not by one benchmark's time.
 
 ## Smaller items
 

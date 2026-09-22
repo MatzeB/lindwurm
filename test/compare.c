@@ -15,6 +15,12 @@ int32_t _sign_neg(int64_t a);
 int32_t _load_used_twice(const int32_t *p);
 int32_t _const_left(int32_t a);
 int32_t _sub_swapped(int32_t a, int32_t b);
+int32_t _flags_dec(int32_t n);
+int32_t _flags_and_signed(int32_t a, int32_t b);
+int32_t _flags_and_greater(int32_t a, int32_t b);
+int32_t _flags_add_greater(int32_t a, int32_t b);
+int32_t _flags_sub_equal(int32_t a, int32_t b);
+int64_t _flags_add_memory(const int64_t *p, int64_t a);
 
 #define CHECK(expression) \
     do { \
@@ -47,6 +53,28 @@ int main(void) {
             if ((a >= 0) == (ints[j] >= 0) || a == ints[j]) {
                 CHECK(_sub_swapped(a, ints[j]) == (ints[j] < a ? a - ints[j] : 0));
             }
+        }
+    }
+    for (int32_t k = 1; k <= 20; ++k)
+        CHECK(_flags_dec(k) == 3 * k);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            int32_t a = ints[i], b = ints[j];
+            CHECK(_flags_and_signed(a, b) == ((a & b) < 0 ? (a & b) : 7));
+            CHECK(_flags_and_greater(a, b) == ((a | b) > 0 ? (a | b) : 7));
+            /* Only where the sum and difference do not overflow. */
+            int64_t sum = (int64_t)a + b, difference = (int64_t)a - b;
+            if (sum == (int32_t)sum)
+                CHECK(_flags_add_greater(a, b) == (sum > 0 ? (int32_t)sum : 0));
+            if (difference == (int32_t)difference)
+                CHECK(_flags_sub_equal(a, b) == (a == b ? 100 : (int32_t)difference));
+        }
+    }
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < m; ++j) {
+            int64_t value = (int64_t)longs[j], a = (int64_t)longs[i];
+            int64_t sum = (int64_t)((uint64_t)a + (uint64_t)value);
+            CHECK(_flags_add_memory(&value, a) == (sum != 0 ? sum : 5));
         }
     }
     for (int i = 0; i < m; ++i) {

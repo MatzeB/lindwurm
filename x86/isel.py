@@ -8,10 +8,12 @@ from ir.ir import (
     Block,
     BlockEdge,
     IROperand,
+    Operation,
     OpOperand,
     OpResult,
     Value,
 )
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel.isel import (
     Forward,
     ISelContext,
@@ -119,6 +121,7 @@ from mir.mistack import StackObject
 from mir.mistate import type_state
 from target.registers import RegisterClass
 
+from . import instructions as x86_instructions
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -190,6 +193,8 @@ from .instructions import (
     I_CVTTSD2SIrr,
     I_CVTTSS2SI64rr,
     I_CVTTSS2SIrr,
+    I_DEC32r,
+    I_DEC64r,
     I_DIV32r,
     I_DIV64r,
     I_DIVSDrm,
@@ -206,6 +211,8 @@ from .instructions import (
     I_IMUL64rmi32,
     I_IMUL64rr,
     I_IMUL64rri32,
+    I_INC32r,
+    I_INC64r,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
@@ -1708,6 +1715,143 @@ def _emit_flag_operation(
     return add_reg_res(operation, op.RES_EFLAGS)
 
 
+# Instructions whose flags describe their result the way `test r, r` would,
+# by width. After `and`, `or` and `xor` they are the same flags, OF and CF
+# cleared; after the arithmetic ones only ZF and SF are, OF and CF being
+# overflow and carry.
+FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {}
+for _family, _logic in (
+    ("ADD", False),
+    ("SUB", False),
+    ("AND", True),
+    ("OR", True),
+    ("XOR", True),
+):
+    for _width, _immediate in ((32, "ri"), (64, "ri32")):
+        for _form in ("rr", "rm", _immediate):
+            FLAG_PRODUCERS[getattr(x86_instructions, f"I_{_family}{_width}{_form}")] = (
+                _logic,
+                _width,
+            )
+for _family in ("NEG", "INC", "DEC"):
+    for _width in (32, 64):
+        FLAG_PRODUCERS[getattr(x86_instructions, f"I_{_family}{_width}r")] = (
+            False,
+            _width,
+        )
+
+
+def flag_producer_result(operation: Operation) -> OpResult:
+    """The result of a `FLAG_PRODUCERS` instruction its flags describe; a
+    memory form has its state result in front of it."""
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    spec = name.RES_dst
+    assert isinstance(spec, WriteRegister)
+    return operation.results[spec.result_index]
+
+
+# The conditions that read nothing but ZF and SF.
+ZERO_SIGN_CONDITIONS = frozenset(
+    (CCODE.EQUAL, CCODE.NOT_EQUAL, CCODE.SIGN, CCODE.NOT_SIGN)
+)
+
+
+def _isel_value_now(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
+    """The value `llvm_value` selects to, selecting it right away rather than
+    through the worklist, the way the driver loop would."""
+    while True:
+        value = ctx.value_map.get(llvm_value)
+        if value is None:
+            value = _isel_value(ctx, llvm_value)
+        if isinstance(value, Forward):
+            llvm_value = value.llvm_value
+            continue
+        if value is None:
+            return None
+        assert isinstance(value, Value)
+        isel_map_value(ctx, llvm_value, value)
+        return value
+
+
+def _lea_to_add(lea: Operation, bits: int) -> Operation | None:
+    """An `add` for a LEA that adds two registers or a register and a
+    displacement, so that its flags can be had. It takes the LEA's place;
+    None where the LEA does more, scaling or adding three things."""
+    op_width = 64 if lea.name is I_LEA64r else 32
+    properties = lea.properties.src
+    address = properties.address
+    if (
+        # An operand still waiting on the worklist would be filled in on the
+        # LEA after it is gone.
+        any(operand._value is None for operand in lea.operands)
+        or op_width != bits
+        or properties.base < 0
+        or address is None
+        or address.relocation is not RelocationType.ABSOLUTE
+        or address.symbol_or_stackaddress is not None
+    ):
+        return None
+    base = lea.operands[properties.base].value
+    if properties.index < 0:
+        if address.offset == 0:
+            return None
+        op = I_ADD64ri32 if bits == 64 else I_ADD32ri
+        add = new_mi_operation(op, lea.block, op.properties_type(src2=address.offset))
+        add_reg_op(add, op.OP_src1, base)
+    else:
+        if properties.scale != 0 or address.offset != 0:
+            return None
+        op = I_ADD64rr if bits == 64 else I_ADD32rr
+        add = new_mi_operation(op, lea.block)
+        add_reg_op(add, op.OP_src1, base)
+        add_reg_op(add, op.OP_src2, lea.operands[properties.index].value)
+    result = add_reg_res(add, op.RES_dst)
+    add_reg_res(add, op.RES_EFLAGS)
+    replace_uses_with(lea.results[0], result)
+    invalidate_operation(lea)
+    return add
+
+
+def _reuse_flags(
+    ctx: ISelContext, llvm_value: LLVMValue, bits: int, ccode: CCODE
+) -> Value | None:
+    """The flags of the instruction computing `llvm_value`, if they can stand
+    in for a `test` of it on `ccode`.
+
+    The instruction is whatever `llvm_value` selects to; an `add` or `sub`
+    not selected yet is selected as the instruction, not as a LEA, and a LEA
+    selected before becomes the `add` it stands for where it can. The tie may
+    cost a copy, which is no worse than the `test` it saves, since that fuses
+    with the branch as the `add` does.
+    """
+    value = ctx.value_map.get(llvm_value)
+    if value is None and isinstance(llvm_value, (LLVMAdd, LLVMSub)):
+        # Not selected yet: select the form that sets flags right away.
+        value = _isel_add_sub(
+            ctx, llvm_value, subtract=isinstance(llvm_value, LLVMSub), lea=False
+        )
+        isel_map_value(ctx, llvm_value, value)
+    else:
+        value = _isel_value_now(ctx, llvm_value)
+    if not isinstance(value, OpResult):
+        return None
+    producer = value.owner
+    if producer.name in (I_LEA64r, I_LEA64_32r):
+        converted = _lea_to_add(producer, bits)
+        if converted is None:
+            return None
+        producer = converted
+        value = producer.results[0]
+    kind = FLAG_PRODUCERS.get(producer.name)
+    if kind is None or value is not flag_producer_result(producer):
+        return None
+    logic, width = kind
+    if width != bits or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
+        return None
+    return producer.results[-1]
+
+
 def _is_zero(llvm_value: LLVMValue) -> bool:
     return _match_immediate_simple(llvm_value) == 0
 
@@ -1724,9 +1868,11 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
     winning; `_match_flag_operands()` then decides its operands:
 
     1. `(a & b) <pred> 0`, the `and` used nowhere else: `test a, b`.
-    2. `x <pred> 0`: `test x, x` for a register, `cmp $0, mem` for a load,
+    2. `x <pred> 0` where the instruction computing `x` sets flags that say
+       what a `test` of it would: nothing more, reuse them (`_reuse_flags()`).
+    3. `x <pred> 0`: `test x, x` for a register, `cmp $0, mem` for a load,
        since `test` cannot take memory twice.
-    3. Anything else: `cmp`.
+    4. Anything else: `cmp`.
 
     A load is folded only when the comparison has a single user in its own
     block. Its flags then need not reach another block, where the scheduler
@@ -1781,6 +1927,12 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
                 ctx, first, second, bits, fold_loads=fold_loads, commutative=True
             )
             return ccode, _emit_flag_operation(ctx, block, _TEST_FORMS, bits, operands)
+        if bits in (32, 64) and isinstance(
+            lhs, (LLVMAdd, LLVMSub, LLVMAnd, LLVMOr, LLVMXor)
+        ):
+            flags = _reuse_flags(ctx, lhs, bits, ccode)
+            if flags is not None:
+                return ccode, flags
         match = _match_load_address_operand(ctx, lhs) if fold_loads else None
         if match is not None:
             operands = _FlagOperands("mi", immediate=0, load=match[0], address=match[1])
@@ -2427,7 +2579,11 @@ def _isel_arithmetic_lea(ctx: ISelContext, llvm_binop: LLVMBinOp) -> Value | Non
     return add_reg_res(operation, op.RES_dst)
 
 
-def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) -> Value:
+def _isel_add_sub(
+    ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool, lea: bool = True
+) -> Value:
+    """`add`/`sub`, or a LEA where the address arithmetic covers it and
+    `lea` allows: three-address, no flags, no tie."""
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
     bits = _gpr_bits(llvm_binop.type)
@@ -2448,12 +2604,28 @@ def _isel_add_sub(ctx: ISelContext, llvm_binop: LLVMBinOp, *, subtract: bool) ->
 
     imm = _match_arithmetic_immediate(rhs)
     match = _match_load_address_operand(ctx, rhs) if imm is None else None
-    if match is None:
-        lea = _isel_arithmetic_lea(ctx, llvm_binop)
-        if lea is not None:
-            return lea
+    if match is None and lea:
+        address = _isel_arithmetic_lea(ctx, llvm_binop)
+        if address is not None:
+            return address
 
     if imm is not None:
+        # Adding or subtracting one: `inc`/`dec`, which set ZF and SF the way
+        # `add` does. They leave CF alone, which a flag user of theirs does
+        # not read (`ZERO_SIGN_CONDITIONS`).
+        step = (-imm if subtract else imm) & ((1 << bits) - 1)
+        if step in (1, (1 << bits) - 1):
+            increment = step == 1
+            op = (
+                (I_INC64r if increment else I_DEC64r)
+                if bits == 64
+                else (I_INC32r if increment else I_DEC32r)
+            )
+            operation = new_mi_operation(op, block)
+            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+            result = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+            return result
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)

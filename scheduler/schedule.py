@@ -372,7 +372,8 @@ def _localize_unspillable_definitions(
     The original is left alone. It stays if it still has uses at home, and is
     dead code otherwise. `recompute`, if given, may offer something cheaper
     than a copy of the whole definition: a comparison for a subtraction whose
-    difference is not wanted there.
+    difference is not wanted there. It may also cover a definition that cannot
+    be repeated, such as an addition that reads memory, from its result.
     """
     for block in function.blocks:
         for operation in list(block.operations):
@@ -384,7 +385,10 @@ def _localize_unspillable_definitions(
                     for use in op_result.uses
                     if _use_operation(use).block is not block
                 ]
-                if not remote or not _is_clonable_definition(operation):
+                if not remote:
+                    continue
+                clonable = _is_clonable_definition(operation)
+                if not clonable and recompute is None:
                     continue
                 unspillable = [
                     result
@@ -399,6 +403,10 @@ def _localize_unspillable_definitions(
                         cheaper = recompute(operation, user) if recompute else None
                         if cheaper is not None:
                             clone = (cheaper, cheaper.results[: len(unspillable)])
+                        elif not clonable:
+                            # Left for _check_cross_block_unspillable_register_use
+                            # to report.
+                            break
                         else:
                             whole = _clone_before(operation, user)
                             clone = (

@@ -4,10 +4,16 @@ condition is one. Memory can be on either side of a `cmp` and go with an
 immediate; `test` takes memory only once, so zero in memory is `cmp $0`. A load
 is folded only when nothing else needs its value.
 
+A comparison against zero of what an `add`, `sub`, `and`, `or` or `xor` just
+computed reuses that instruction's flags, selecting it as the instruction
+rather than as a LEA; adding one or minus one is `inc`/`dec`. After the
+arithmetic ones only ZF and SF agree with a `test`, so greater than zero keeps
+its `test` there.
+
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o compare.s ${TESTDIR}/isel_compare.ll
-  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|sub[lq]|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
+  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|sub[lq]|add[lq]|and[lq]|or[lq]|inc[lq]|dec[lq]|j\w+|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
   _cmp_rr:
   \tmovl\t$1, %eax (esc)
   \tmovl\t$0, %ecx (esc)
@@ -82,6 +88,31 @@ is folded only when nothing else needs its value.
   \tsubl\t%esi, %edi (esc)
   \tmovl\t$0, %eax (esc)
   \tcmovgl\t%edi, %eax (esc)
+  _flags_dec:
+  \tmovl\t$0, %eax (esc)
+  \tdecl\t%edi (esc)
+  \tjne\t.LBB15_1 (esc)
+  _flags_and_signed:
+  \tmovl\t$7, %eax (esc)
+  \tandl\t%esi, %edi (esc)
+  \tcmovsl\t%edi, %eax (esc)
+  _flags_and_greater:
+  \tmovl\t$7, %eax (esc)
+  \torl\t%esi, %edi (esc)
+  \tcmovgl\t%edi, %eax (esc)
+  _flags_add_greater:
+  \tmovl\t$0, %eax (esc)
+  \taddl\t%esi, %edi (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovgl\t%edi, %eax (esc)
+  _flags_sub_equal:
+  \tmovl\t$100, %eax (esc)
+  \tsubl\t%esi, %edi (esc)
+  \tcmovnel\t%edi, %eax (esc)
+  _flags_add_memory:
+  \tmovl\t$5, %eax (esc)
+  \taddq\t(%rdi), %rsi (esc)
+  \tcmovneq\t%rsi, %rax (esc)
 
 The results agree with the C compiler's.
 

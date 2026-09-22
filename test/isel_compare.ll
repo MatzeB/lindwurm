@@ -109,3 +109,58 @@ define i32 @_sub_swapped(i32 %a, i32 %b) {
   %r = select i1 %c, i32 %d, i32 0
   ret i32 %r
 }
+
+; Comparing against zero what an instruction just computed: its flags say it
+; already. A counter that runs down ends the loop with `dec` and a branch.
+define i32 @_flags_dec(i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ %n, %entry ], [ %next, %loop ]
+  %count = phi i32 [ 0, %entry ], [ %count.next, %loop ]
+  %count.next = add i32 %count, 3
+  %next = add i32 %i, -1
+  %done = icmp eq i32 %next, 0
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i32 %count.next
+}
+
+; After `and` the flags are those `test` would set: any condition will do.
+define i32 @_flags_and_signed(i32 %a, i32 %b) {
+  %m = and i32 %a, %b
+  %c = icmp slt i32 %m, 0
+  %r = select i1 %c, i32 %m, i32 7
+  ret i32 %r
+}
+
+define i32 @_flags_and_greater(i32 %a, i32 %b) {
+  %m = or i32 %a, %b
+  %c = icmp sgt i32 %m, 0
+  %r = select i1 %c, i32 %m, i32 7
+  ret i32 %r
+}
+
+; After `add`, OF says overflow: greater than zero still needs the test.
+define i32 @_flags_add_greater(i32 %a, i32 %b) {
+  %s = add i32 %a, %b
+  %c = icmp sgt i32 %s, 0
+  %r = select i1 %c, i32 %s, i32 0
+  ret i32 %r
+}
+
+define i32 @_flags_sub_equal(i32 %a, i32 %b) {
+  %d = sub i32 %a, %b
+  %c = icmp eq i32 %d, 0
+  %r = select i1 %c, i32 100, i32 %d
+  ret i32 %r
+}
+
+; The addition reads memory; its flags serve all the same.
+define i64 @_flags_add_memory(ptr %p, i64 %a) {
+  %v = load i64, ptr %p
+  %s = add i64 %a, %v
+  %c = icmp ne i64 %s, 0
+  %r = select i1 %c, i64 %s, i64 5
+  ret i64 %r
+}

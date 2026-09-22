@@ -144,3 +144,39 @@ def test_scheduler_recomputes_flags_with_a_comparison() -> None:
     assert branch.operands[0].value is comparison.results[0]
     entry = function.entry()
     assert not entry.operations[0].results[1].uses
+
+
+def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
+    function = _function(
+        """
+        mi_function f {
+          entry(s:state, a:%RDI, b:%RSI) {
+            x:GR64@sub_32bit, xf:%EFLAGS = ADD32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+            JMP_1
+          mid: s
+          }
+          mid(s0:state) {
+            JCC_1 NOT_EQUAL | xf:%EFLAGS
+          yes: s0
+          no: s0
+          }
+          yes(s1:state) {
+            RET64
+          exit: s1, x
+          }
+          no(s2:state) {
+            RET64
+          exit: s2, a
+          }
+          exit(end:state, result:%RAX) {
+          }
+        }
+        """
+    )
+    schedule_function(function, UNSPILLABLE_REGISTERS, recompute_flags)
+    mid = function.blocks[1]
+    test, branch = mid.operations
+    assert test.name.name == "TEST32rr"
+    total = function.entry().operations[0].results[0]
+    assert [operand.value for operand in test.operands] == [total, total]
+    assert branch.operands[0].value is test.results[0]
