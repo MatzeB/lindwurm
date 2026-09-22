@@ -372,6 +372,7 @@ def _check_operation(
 EDGE_COUNTS = {
     ControlFlowShape.JUMP: 1,
     ControlFlowShape.CONDITIONAL: 2,
+    ControlFlowShape.CONDITIONAL_FIXED: 2,
     ControlFlowShape.EXIT: 1,
     ControlFlowShape.NORETURN: 0,
 }

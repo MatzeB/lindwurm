@@ -289,7 +289,11 @@ def _branch_target_op(
 ) -> str:
     name = operation.name
     assert isinstance(name, MIOperationName)
-    assert name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
+    assert name.control_flow in (
+        ControlFlowShape.JUMP,
+        ControlFlowShape.CONDITIONAL,
+        ControlFlowShape.CONDITIONAL_FIXED,
+    )
     return _block_label(ctx, operation.block.outs[0].dest)
 
 
@@ -397,6 +401,7 @@ def _block_targets(operation: Operation) -> list[Block]:
     if not isinstance(name, MIOperationName) or name.control_flow not in (
         ControlFlowShape.JUMP,
         ControlFlowShape.CONDITIONAL,
+        ControlFlowShape.CONDITIONAL_FIXED,
     ):
         return []
     return [edge.dest for edge in operation.block.outs]
@@ -431,10 +436,10 @@ def _emit_operation(
         return cost
     if shape is ControlFlowShape.CONDITIONAL:
         condition = getattr(operation.properties, "cond", None)
-        if isinstance(condition, CCODE):
-            return cost + _emit_conditional(
-                ctx, operation, condition, targets[0], targets[1], next_block
-            )
+        assert isinstance(condition, CCODE)
+        return cost + _emit_conditional(
+            ctx, operation, condition, targets[0], targets[1], next_block
+        )
 
     out.write("\t")
     asmstring = _att_asmstring(operation_name.asmstring)
@@ -467,7 +472,7 @@ def _emit_operation(
         cost += cost_model(operation)
 
     # Conditional branches encode the taken target; the other edge falls through.
-    if shape is ControlFlowShape.CONDITIONAL:
+    if shape is ControlFlowShape.CONDITIONAL_FIXED:
         false_target = targets[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
@@ -539,9 +544,13 @@ def _referenced_blocks(
             if targets[0] is not next_block:
                 referenced.add(targets[0])
             continue
-        # A conditional branch names every target that does not fall through;
-        # both when neither does. When both are the same block it becomes a
-        # plain jump, see _emit_conditional().
+        if name.control_flow is ControlFlowShape.CONDITIONAL_FIXED:
+            # Branches such as JRCXZ retain their explicit taken target even
+            # when it comes next: _emit_operation() cannot invert them.
+            referenced.add(targets[0])
+        # Every target that does not fall through also needs a label. Ordinary
+        # conditionals become a plain jump when both targets coincide, see
+        # _emit_conditional(); fixed conditionals retain the instruction above.
         referenced.update(target for target in targets if target is not next_block)
     return referenced
 

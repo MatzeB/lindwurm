@@ -68,6 +68,15 @@ def test_generated_branch_definitions(width: int, size: int) -> None:
         assert not hasattr(opcode.OP_dst, "operand_index")
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["JCXZ", "JECXZ", "JRCXZ", "LOOP", "LOOPE", "LOOPNE", "XBEGIN_2", "XBEGIN_4"],
+)
+def test_noninvertible_branches_have_fixed_shape(name: str) -> None:
+    opcode = getattr(instructions, f"I_{name}")
+    assert opcode.control_flow is ControlFlowShape.CONDITIONAL_FIXED
+
+
 @pytest.mark.parametrize("name", ["RET16", "RET32", "RET64", "TAILJMPd64"])
 def test_returns_and_tailcalls_have_exit_shape(name: str) -> None:
     opcode = getattr(instructions, f"I_{name}")

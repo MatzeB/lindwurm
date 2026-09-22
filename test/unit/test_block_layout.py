@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+from itertools import pairwise
 
 import pytest
 
@@ -17,6 +18,7 @@ SHAPES = {
     for shape in (
         ControlFlowShape.JUMP,
         ControlFlowShape.CONDITIONAL,
+        ControlFlowShape.CONDITIONAL_FIXED,
         ControlFlowShape.EXIT,
     )
 }
@@ -74,6 +76,63 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
     assert _order(function) == ["entry", "latch", "header", "done"]
 
 
+def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:
+    function = _function(
+        {
+            "entry": ("header",),
+            "header": ("done", "body"),
+            "body": ("done", "header"),
+            "done": (),
+        }
+    )
+    assert _order(function) == ["entry", "body", "header", "done"]
+    function.blocks[1].terminator().name = SHAPES[ControlFlowShape.CONDITIONAL_FIXED]
+    # The header's exit cannot fall through, so select the body's exit instead.
+    assert _order(function) == ["entry", "header", "body", "done"]
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("ring", [False, True])
+def test_long_chains(empty: bool, ring: bool) -> None:
+    names = [f"b{index}" for index in range(2000)]
+    graph: dict[str, tuple[str, ...]] = {"entry": (names[0],)}
+    graph.update((name, (successor,)) for name, successor in pairwise(names))
+    graph[names[-1]] = (names[0],) if ring else ()
+    function = _function(graph, tuple(names) if empty else ())
+    layout = layout_blocks(function)
+    if empty and not ring:
+        assert layout.order == [function.entry(), function.blocks[-2]]
+        assert set(layout.forward) == set(function.blocks[1:-2])
+        assert all(target is function.blocks[-2] for target in layout.forward.values())
+    else:
+        assert set(layout.order) == set(function.blocks[:-1])
+        assert len(layout.order) == len(names) + 1
+        assert not layout.forward
+
+
+@pytest.mark.parametrize("ring", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_forwarding_shared_tails(ring: bool, reverse: bool) -> None:
+    graph = {
+        "left": ("tail",),
+        "right": ("tail",),
+        "tail": ("end",),
+        "end": ("tail",) if ring else (),
+    }
+    if reverse:
+        graph = dict(reversed(graph.items()))
+    function = _function({"entry": ("left", "right"), **graph}, tuple(graph))
+    forward = forwarding_blocks(function)
+    if ring:
+        # Both the ring and paths entering it must stay, whichever is seen first.
+        assert not forward
+    else:
+        blocks = {block.name: block for block in function.blocks}
+        assert forward == {
+            blocks[name]: blocks["end"] for name in ("left", "right", "tail")
+        }
+
+
 def test_empty_blocks_are_forwarded() -> None:
     function = _function(
         {
@@ -121,7 +180,13 @@ def test_one_exit_per_loop_falls_through() -> None:
 
 
 @pytest.mark.parametrize("seed", range(100))
-def test_every_block_is_placed_once(seed: int) -> None:
+@pytest.mark.parametrize(
+    "conditional_shape",
+    [ControlFlowShape.CONDITIONAL, ControlFlowShape.CONDITIONAL_FIXED],
+)
+def test_every_block_is_placed_once(
+    seed: int, conditional_shape: ControlFlowShape
+) -> None:
     rng = random.Random(seed)  # noqa: S311
     count = rng.randint(1, 12)
     names = ["entry", *(f"b{index}" for index in range(1, count))]
@@ -133,6 +198,9 @@ def test_every_block_is_placed_once(seed: int) -> None:
         name for name in names[1:] if len(graph[name]) == 1 and rng.random() < 0.3
     )
     function = _function(graph, empty)
+    for block in function.blocks[:-1]:
+        if len(block.outs) == 2:
+            block.terminator().name = SHAPES[conditional_shape]
     layout = layout_blocks(function)
     order = layout.order
     assert order[0] is function.entry()

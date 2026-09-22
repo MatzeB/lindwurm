@@ -53,6 +53,7 @@ def _errors(function: MIFunction) -> list[str]:
     [
         (ControlFlowShape.JUMP, 1),
         (ControlFlowShape.CONDITIONAL, 2),
+        (ControlFlowShape.CONDITIONAL_FIXED, 2),
         (ControlFlowShape.EXIT, 1),
         (ControlFlowShape.NORETURN, 0),
     ],
@@ -81,7 +82,11 @@ def test_exit_edge_must_target_function_exit() -> None:
 
 @pytest.mark.parametrize(
     "shape, edge_count",
-    [(ControlFlowShape.JUMP, 1), (ControlFlowShape.CONDITIONAL, 2)],
+    [
+        (ControlFlowShape.JUMP, 1),
+        (ControlFlowShape.CONDITIONAL, 2),
+        (ControlFlowShape.CONDITIONAL_FIXED, 2),
+    ],
 )
 def test_branch_edge_must_not_target_function_exit(
     shape: ControlFlowShape, edge_count: int

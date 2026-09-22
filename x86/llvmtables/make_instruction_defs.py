@@ -427,7 +427,11 @@ def control_flow_shape(instance: Instance) -> str | None:
             for arg, _ in instance["InOperandList"]["args"]
         )
         if targets == 1:
-            return "JUMP" if instance.get("isBarrier") else "CONDITIONAL"
+            if instance.get("isBarrier"):
+                return "JUMP"
+            # JCC has an invertible condition. Counted branches and transaction
+            # instructions must retain their opcode and explicit taken target.
+            return "CONDITIONAL" if name.startswith("JCC_") else "CONDITIONAL_FIXED"
     return None
 
 

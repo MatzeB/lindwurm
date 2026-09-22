@@ -14,6 +14,9 @@ costs nothing, going by the `ControlFlowShape` of the block's terminator:
   branch goes to `outs[1]` on the opposite condition instead. When neither is,
   the branch needs a jump to `outs[1]` behind it. When both edges lead to the
   same block, the branch is a jump.
+- `CONDITIONAL_FIXED`: only `outs[1]` can fall through. The instruction and
+  its explicit target `outs[0]` stay even when the two targets coincide.
+  When `outs[1]` does not come next, emission adds a jump to it.
 - `EXIT` and `NORETURN` leave the function or do not continue, so nothing
   falls through from them, and the order does not matter to them.
 
@@ -153,16 +156,21 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
         ):
             jumps[block] = block.outs[0].dest
 
-    forward: dict[Block, Block] = {}
+    # Resolve each jump once, including paths into rings. None means that the
+    # path never reaches a non-jump block, so every block on it stays.
+    resolved: dict[Block, Block | None] = {}
     for block in jumps:
-        seen = {block}
-        target = jumps[block]
-        while target in jumps and target not in seen:
+        if block in resolved:
+            continue
+        seen: set[Block] = set()
+        target = block
+        while target in jumps and target not in resolved and target not in seen:
             seen.add(target)
             target = jumps[target]
-        if target not in seen:
-            forward[block] = target
-    return forward
+        destination = None if target in seen else resolved.get(target, target)
+        for member in seen:
+            resolved[member] = destination
+    return {block: target for block in jumps if (target := resolved[block]) is not None}
 
 
 def _ancestors(loop: Loop[Block] | None) -> list[Loop[Block]]:
@@ -172,6 +180,15 @@ def _ancestors(loop: Loop[Block] | None) -> list[Loop[Block]]:
         result.append(loop)
         loop = loop.parent
     return result
+
+
+def _can_fall_through(block: Block, index: int) -> bool:
+    name = block.terminator().name
+    assert isinstance(name, MIOperationName)
+    return name.control_flow in (
+        ControlFlowShape.JUMP,
+        ControlFlowShape.CONDITIONAL,
+    ) or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
 
 
 def layout_blocks(function: MIFunction) -> BlockLayout:
@@ -191,9 +208,11 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
         block for block in order if block is not exit_block and block not in forward
     ]
 
-    def successors(block: Block) -> list[Block]:
+    def successors(block: Block, *, fallthrough_only: bool = False) -> list[Block]:
         result: list[Block] = []
-        for edge in block.outs:
+        for index, edge in enumerate(block.outs):
+            if fallthrough_only and not _can_fall_through(block, index):
+                continue
             target = forward.get(edge.dest, edge.dest)
             if target is not exit_block:
                 result.append(target)
@@ -203,6 +222,8 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
     edges: list[_Edge] = []
     for block in blocks:
         for index, edge in enumerate(block.outs):
+            if not _can_fall_through(block, index):
+                continue
             target = forward.get(edge.dest, edge.dest)
             # A self loop can never fall through; the entry has no
             # predecessors, but a forwarded edge must not make one either.
@@ -278,6 +299,7 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
     placed: list[Block] = []
     visited: set[Block] = set()
     worklist: deque[Block] = deque()
+    chain_heads: dict[Block, Block] = {}
     block: Block | None = entry
     while block is not None:
         assert block not in visited
@@ -289,7 +311,11 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
             if successor in visited:
                 continue
             head = successor
-            while head in prev_block:
+            path: list[Block] = []
+            while (
+                head in prev_block and head not in visited and head not in chain_heads
+            ):
+                path.append(head)
                 before = prev_block[head]
                 if before is successor:
                     # A ring: cut it in front of where the walk entered it.
@@ -297,6 +323,13 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
                     del prev_block[head]
                     break
                 head = before
+            head = chain_heads.get(head, head)
+            # Once a ring is cut its head stays fixed. The only later links
+            # attach a head to a placed block and immediately visit that head,
+            # so a cached head then simply tells us the chain is being placed.
+            for member in path:
+                chain_heads[member] = head
+            chain_heads[successor] = head
             if head not in visited:
                 worklist.append(head)
 
@@ -308,7 +341,7 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
         # End of a chain: the most frequent successor that starts one.
         best: Block | None = None
         best_frequency = -1.0
-        for successor in successors(block):
+        for successor in successors(block, fallthrough_only=True):
             if successor in visited or successor in prev_block:
                 continue
             frequency = frequencies.bounded_weight(successor)

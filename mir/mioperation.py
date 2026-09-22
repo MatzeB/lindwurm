@@ -103,7 +103,13 @@ class ControlFlowShape(Enum):
     JUMP = auto()
     """One edge: `outs[0]` is the jump destination."""
     CONDITIONAL = auto()
-    """Two edges: `outs[0]` is taken, `outs[1]` is not taken."""
+    """Two edges: `outs[0]` is taken, `outs[1]` is not taken. Emission can
+    invert the condition to make either edge fall through, or replace the
+    branch with a jump when both targets coincide."""
+    CONDITIONAL_FIXED = auto()
+    """Two edges with the same ordering as CONDITIONAL, but emission must
+    preserve the instruction and its taken target. Only `outs[1]` can fall
+    through; the instruction may have effects beyond choosing an edge."""
     EXIT = auto()
     """One edge: `outs[0]` carries values to the function's ABI exit."""
     NORETURN = auto()
