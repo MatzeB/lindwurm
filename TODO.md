@@ -512,6 +512,37 @@ the manager can reuse valid results and invalidate affected analyses, including
 their dependents, after each pass. This should also supersede the
 `before_regalloc` / `after_regalloc` callbacks in `cg_test.py`.
 
+## Moves on control-flow edges cost a jump each
+
+Across the 14 benchmarks that compile completely, 32 of our 48 `jmp` end a
+block holding nothing but moves — 21 only register copies, the rest
+rematerialized constants and reloads, 53 moves in all — against 3 of llc's
+23. Blocks ending real computation are level (15 against 18). Critical edge
+splitting gives an edge its own block for the moves it needs; an empty one is
+forwarded away by block layout, but one with a move has to jump to its
+target, since only one predecessor of a join block can fall through into it,
+and layout already lets the more frequent one. Example, `ack` in
+BenchmarkGame/recursive.c:
+
+    .LBB0_8:
+        movq    %rax, %rcx      # edge copy into the block argument in %rcx
+        jmp     .LBB0_6
+
+- **Fewer moves on edges (register allocation).** Most of these are block
+  arguments given another register than a value arriving on some edge, or a
+  value in a different place on each side of it. Bias the allocator towards
+  giving a block argument the register its incoming values have — llc's
+  allocator mostly does, which is why its edge blocks stay empty — weighted
+  by edge frequency, so that the back edge of a loop and other hot edges are
+  the last to carry a move. Every edge made free removes a move and, usually,
+  a `jmp`.
+- **Tail duplication (block layout / emission).** Where the target of such a
+  block is short and ends in a branch, copy it into the block: the block then
+  ends with the target's own branch instead of a `jmp`, as in
+  `movq %rax, %rcx; decl %r15d; jne .LBB0_3` for the example. Trades code
+  size for the jump; only for a few instructions, and only where the edge is
+  frequent enough to matter.
+
 ## Smaller items
 
 - Let targets register their MIR printers and have `mir/print.py` select one
