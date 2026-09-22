@@ -357,6 +357,9 @@ Left to do:
   the loop as a new definition through a block argument, the way
   `_materialize_edge_restores()` threads restores made on edges, and the
   decision needs block frequencies and the pressure inside the loop.
+  Deferred on purpose: which values to carry into a loop, and at which loop
+  of a nest, is a heuristic with room for tuning, so it wants its own round
+  with the benchmarks at hand rather than a first guess.
 - Duplicate what is rematerializable instead of sinking it only to the common
   dominator of two branches, where it is dead on other paths.
 - Run the pass after critical edges are split, or split before it, so that a
