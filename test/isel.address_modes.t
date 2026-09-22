@@ -79,8 +79,7 @@ and offsets too large for a displacement.
       v.10:GR64, v.13:%EFLAGS = SUB64ri32 7 | v.0:GR64
   mi_function narrow_address {
       v.10:state, v.11:GR64@sub_32bit = MOV32rm (#1,#2) | v:state, v.0:GR64, v.12:GR64
-      v.12:GR64@sub_32bit = MOV32rr v.13:GR64@sub_32bit
-      v.13:GR64@sub_32bit = LEA64_32r 7(#0) | v.1:GR64
+      v.12:GR64@sub_32bit = LEA64_32r 7(#0) | v.1:GR64
   mi_function narrow_pointer {
       v.9:GR64@sub_32bit = MOV32rr v.0:GR64@sub_32bit
 

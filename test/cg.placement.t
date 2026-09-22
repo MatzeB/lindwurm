@@ -73,13 +73,12 @@ loops. What orders against the state stays where it is.
       v.18:%EFLAGS = CMP32rr v.19:GR64@sub_32bit, v.0:GR64@sub_32bit
       v.19:GR64@sub_32bit = LEA64_32r 1(#0) | v.16:GR64
       v.20:state, v.21:GR64@sub_32bit, v.22:%EFLAGS = ADD32rm (#2,#3,4) | v.15:state, v.17:GR64@sub_32bit, v.14:GR64, v.23:GR64
-      v.23:GR64@sub_32bit = MOV32rr v.24:GR64@sub_32bit
-      v.24:GR64@sub_32bit, v.25:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
+      v.23:GR64@sub_32bit, v.24:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
       JCC_1 EQUAL | v.18:%EFLAGS
     exit.0: v.20, v.21
     body: v.20, v.19, v.21
     }
-    exit(v.26:state, v.27:%RAX, v.28:%RSP, v.29:%RBX, v.30:%RBP, v.31:%R12, v.32:%R13, v.33:%R14, v.34:%R15) {
+    exit(v.25:state, v.26:%RAX, v.27:%RSP, v.28:%RBX, v.29:%RBP, v.30:%R12, v.31:%R13, v.32:%R14, v.33:%R15) {
     }
   }
   mi_function guarded {

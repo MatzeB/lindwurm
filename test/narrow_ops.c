@@ -14,6 +14,10 @@ int32_t _zext_compare(int32_t a, int32_t b);
 int64_t _zext_compare64(uint64_t a, uint64_t b);
 int32_t _zext_i1(uint32_t x);
 int32_t _zext_i12(uint32_t x);
+uint8_t _lshr_load8(const uint8_t *p);
+uint64_t _zext_add32(uint32_t a, uint32_t b);
+uint64_t _zext_loop(uint32_t n, const void *p);
+uint64_t _zext_argument(uint32_t a);
 
 #define CHECK(expression) \
     do { \
@@ -60,6 +64,15 @@ int main(void) {
             CHECK(_zext_compare((int32_t)x, (int32_t)words[j]) ==
                   ((int32_t)x < (int32_t)words[j]));
     }
+    for (int i = 0; i < n; ++i) {
+        uint8_t byte = (uint8_t)words[i];
+        CHECK(_lshr_load8(&byte) == (uint8_t)(byte >> 2));
+        for (int j = 0; j < n; ++j)
+            CHECK(_zext_add32(words[i], words[j]) == (uint64_t)(uint32_t)(words[i] + words[j]));
+        CHECK(_zext_argument(words[i]) == (uint64_t)words[i]);
+    }
+    for (uint32_t k = 1; k < 50; ++k)
+        CHECK(_zext_loop(k, 0) == (uint64_t)k * (k - 1) / 2);
     for (int i = 0; i < m; ++i) {
         uint64_t x = longs[i];
         CHECK(_lshr48(x) == ((x & 0xffffffffffffULL) >> 5));

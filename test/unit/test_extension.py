@@ -1,0 +1,86 @@
+"""The generic facts about what a register holds above a value."""
+
+from __future__ import annotations
+
+from ir.ir import Block, Operation, OperationName, OpResult
+from mir.extension import (
+    Extension,
+    ExtensionKind,
+    Extensions,
+    KnownExtensions,
+    implies_all,
+    meet,
+)
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+
+ZERO = ExtensionKind.ZERO
+SIGN = ExtensionKind.SIGN
+
+
+def test_implication() -> None:
+    zero8 = Extension(8, ZERO)
+    assert zero8.implies(8, ZERO, 64)
+    assert zero8.implies(16, ZERO, 32)
+    assert not zero8.implies(4, ZERO, 64)
+    # Zero from 8 bits is sign from 9 on, not from 8.
+    assert zero8.implies(9, SIGN, 64)
+    assert not zero8.implies(8, SIGN, 64)
+    sign8 = Extension(8, SIGN, 32)
+    assert sign8.implies(16, SIGN, 32)
+    assert not sign8.implies(8, SIGN, 64)
+    assert not sign8.implies(8, ZERO, 32)
+
+
+def test_meet() -> None:
+    assert meet((Extension(8, ZERO),), (Extension(16, ZERO),)) == (Extension(16, ZERO),)
+    # Zero from 8 and sign from 4 are both sign from 9.
+    assert meet((Extension(8, ZERO),), (Extension(4, SIGN),)) == (Extension(9, SIGN),)
+    assert meet((Extension(8, ZERO),), ()) == ()
+    assert meet((Extension(8, ZERO, 32),), (Extension(8, ZERO),)) == (
+        Extension(8, ZERO, 32),
+    )
+
+
+def test_implies_all() -> None:
+    facts = (Extension(8, SIGN, 32), Extension(32, ZERO))
+    assert implies_all(facts, (Extension(16, SIGN, 32), Extension(32, ZERO)))
+    assert not implies_all(facts, (Extension(8, SIGN),))
+
+
+DEFINE = OperationName("define")
+
+
+def _rule(result: OpResult, _known: KnownExtensions) -> Extensions:
+    return result.owner.properties
+
+
+def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
+    function = MIFunction(container=None)
+    entry, loop, exit_block = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((entry, loop, exit_block))
+    narrow = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    entry.operations.append(narrow)
+    narrow_value = narrow.add_result(type_state)
+    wide = Operation(DEFINE, loop, (Extension(16, ZERO),))
+    loop.operations.append(wide)
+    wide_value = wide.add_result(type_state)
+    argument = loop.add_argument(type_state)
+    entry.add_successor(loop, [narrow_value])
+    loop.add_successor(loop, [wide_value])
+    known = KnownExtensions(_rule)
+    assert known.facts(argument) == (Extension(16, ZERO),)
+    assert known.is_extended(argument, 16, ZERO, 64)
+    assert not known.is_extended(argument, 8, ZERO, 64)
+
+    # A cycle of block arguments assumes nothing.
+    function = MIFunction(container=None)
+    entry, loop = Block(parent=function), Block(parent=function)
+    function.blocks.extend((entry, loop))
+    start = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    entry.operations.append(start)
+    start_value = start.add_result(type_state)
+    carried = loop.add_argument(type_state)
+    entry.add_successor(loop, [start_value])
+    loop.add_successor(loop, [carried])
+    assert KnownExtensions(_rule).facts(carried) == ()

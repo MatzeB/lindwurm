@@ -91,3 +91,40 @@ define i32 @_zext_i12(i32 %x) {
   %r = zext i12 %t to i32
   ret i32 %r
 }
+
+; What is extended already needs no extension: a narrow load zero-extends, a
+; 32-bit instruction clears the upper half.
+define i8 @_lshr_load8(ptr %p) {
+  %v = load i8, ptr %p
+  %r = lshr i8 %v, 2
+  ret i8 %r
+}
+
+define i64 @_zext_add32(i32 %a, i32 %b) {
+  %s = add i32 %a, %b
+  %z = zext i32 %s to i64
+  ret i64 %z
+}
+
+; A loop variable is known through its block argument: zero on entry and a
+; 32-bit add after.
+define i64 @_zext_loop(i32 %n, ptr %p) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %loop ]
+  %sum = phi i64 [ 0, %entry ], [ %sum.next, %loop ]
+  %wide = zext i32 %i to i64
+  %sum.next = add i64 %sum, %wide
+  %next = add i32 %i, 1
+  %done = icmp eq i32 %next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i64 %sum.next
+}
+
+; An argument's upper half is not known: it keeps its `movl`.
+define i64 @_zext_argument(i32 %a) {
+  %z = zext i32 %a to i64
+  ret i64 %z
+}

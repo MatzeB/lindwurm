@@ -1,7 +1,8 @@
 Loads of i8, i16 and i1 are zero-extending moves into the whole register: what
 a narrow value holds above its own bits does not matter, and writing all of the
 register keeps it independent of what was there before. A single extension
-still takes the load over. Comparisons of narrow values are as narrow as they
+still takes the load over; where a load is extended both ways, its own zero
+extension serves the `zext`. Comparisons of narrow values are as narrow as they
 are, since those upper bits are garbage in general.
 
   $ PATH=${TESTDIR}/..:$PATH
@@ -17,11 +18,9 @@ are, since those upper bits are garbage in general.
   _load8_both:
   \tmovzbl\t(%rdi), %edi (esc)
   \tmovsbl\t%dil, %eax (esc)
-  \tmovzbl\t%dil, %edi (esc)
   _load16_both:
   \tmovzwl\t(%rdi), %edi (esc)
   \tmovswl\t%di, %eax (esc)
-  \tmovzwl\t%di, %edi (esc)
   _load8_sext64:
   \tmovsbq\t(%rdi), %rax (esc)
   _load8_index:
@@ -45,7 +44,7 @@ are, since those upper bits are garbage in general.
   _load8_mul:
   \tmovzbl\t(%rdi), %edi (esc)
   _strlen:
-  \tcmpb\t$0, (%rdi,%rdx) (esc)
+  \tcmpb\t$0, (%rdi,%rax) (esc)
 
 The results agree with the C compiler's, including for bytes with the high bit
 set and for the memory next to what is stored.

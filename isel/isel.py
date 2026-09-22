@@ -25,6 +25,7 @@ from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.values import Value as LLVMValue
+from mir.extension import KnownExtensions
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -124,6 +125,9 @@ class ISelContext:
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
     target_context: object | None = None
+    # What selected values hold above their bits, if the target says
+    # (mir/extension.py).
+    extensions: KnownExtensions | None = None
 
 
 def isel_begin_function(

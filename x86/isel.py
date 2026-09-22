@@ -98,6 +98,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
+from mir.extension import ExtensionKind, KnownExtensions
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
@@ -132,6 +133,7 @@ from .encoding import (
     ConstantAddress,
     RelocationType,
 )
+from .extension import x86_extension_rule
 from .frame import STACK_ALIGNMENT
 from .instructions import (
     I_CDQ,
@@ -2691,6 +2693,14 @@ def _isel_extended(
     them made definite first.
     """
     assert from_bits < to_bits and to_bits in (32, 64)
+    kind = ExtensionKind.SIGN if signed else ExtensionKind.ZERO
+    value = _isel_value_now(ctx, llvm_value)
+    if value is None:
+        raise Exception(f"Cannot select {llvm_value} to extend it")
+    if ctx.extensions is not None and ctx.extensions.is_extended(
+        value, from_bits, kind, to_bits
+    ):
+        return value
     extensions = {
         (8, 32, False): I_MOVZX32rr8,
         (8, 64, False): I_MOVZX32rr8,
@@ -2706,7 +2716,7 @@ def _isel_extended(
     op = extensions.get((from_bits, to_bits, signed))
     if op is not None:
         operation = new_mi_operation(op, block)
-        _isel_reg_op(ctx, operation, op.OP_src, llvm_value)
+        add_reg_op(operation, op.OP_src, value)
         return add_reg_res(operation, op.RES_dst)
     if signed:
         # Shift the sign bit to the top of the register and back
@@ -2715,7 +2725,7 @@ def _isel_extended(
         right = I_SAR64ri if to_bits == 64 else I_SAR32ri
         shift = to_bits - from_bits
         operation = new_mi_operation(left, block, left.properties_type(src2=shift))
-        _isel_reg_op(ctx, operation, left.OP_src1, llvm_value)
+        add_reg_op(operation, left.OP_src1, value)
         shifted = add_reg_res(operation, left.RES_dst)
         add_reg_res(operation, left.RES_EFLAGS)
         operation = new_mi_operation(right, block, right.properties_type(src2=shift))
@@ -2729,12 +2739,12 @@ def _isel_extended(
         operation = new_mi_operation(
             I_AND32ri, block, I_AND32ri.properties_type(src2=mask)
         )
-        _isel_reg_op(ctx, operation, I_AND32ri.OP_src1, llvm_value)
+        add_reg_op(operation, I_AND32ri.OP_src1, value)
         result = add_reg_res(operation, I_AND32ri.RES_dst)
         add_reg_res(operation, I_AND32ri.RES_EFLAGS)
         return result
     operation = new_mi_operation(I_AND64rr, block)
-    _isel_reg_op(ctx, operation, I_AND64rr.OP_src1, llvm_value)
+    add_reg_op(operation, I_AND64rr.OP_src1, value)
     add_reg_op(operation, I_AND64rr.OP_src2, _isel_constant(ctx, mask, 64))
     result = add_reg_res(operation, I_AND64rr.RES_dst)
     add_reg_res(operation, I_AND64rr.RES_EFLAGS)
@@ -2869,7 +2879,26 @@ def _isel_ext_impl(
     return result
 
 
-def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
+def _already_extended(
+    ctx: ISelContext,
+    llvm_value: LLVMValue,
+    from_bits: int,
+    to_bits: int,
+    kind: ExtensionKind,
+) -> bool:
+    """Whether `llvm_value` selects to a value whose register is extended from
+    `from_bits` up to `to_bits` already, so that extending it is free. A load
+    that the extension could read from memory is left to do so."""
+    if ctx.extensions is None or _match_load_address_operand(ctx, llvm_value):
+        return False
+    value = _isel_value_now(ctx, llvm_value)
+    width = 64 if to_bits > 32 else 32
+    return value is not None and ctx.extensions.is_extended(
+        value, from_bits, kind, width
+    )
+
+
+def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value | Forward:
     llvm_value = llvm_sext.operands[LLVMSExt.OP_value]
     from_type = llvm_value.type
     to_type = llvm_sext.type
@@ -2878,6 +2907,8 @@ def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
     from_bits = from_type.bits
     to_bits = to_type.bits
     assert from_bits < to_bits
+    if _already_extended(ctx, llvm_value, from_bits, to_bits, ExtensionKind.SIGN):
+        return Forward(llvm_value)
 
     op_r: MIOperationName | None = None
     op_m: MIOperationName | None = None
@@ -2933,6 +2964,8 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value | Forward:
     from_bits = from_type.bits
     to_bits = to_type.bits
     assert from_bits < to_bits
+    if _already_extended(ctx, llvm_value, from_bits, to_bits, ExtensionKind.ZERO):
+        return Forward(llvm_value)
 
     op_r: MIOperationName | None = None
     op_m: MIOperationName | None = None
@@ -2950,9 +2983,6 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value | Forward:
     if op_r is None:
         if not 0 < from_bits < to_bits <= 64:
             raise ValueError(f"No ZEXT conversion from i{from_bits} to i{to_bits}")
-        if isinstance(llvm_value, (LLVMICmp, LLVMFCmp)):
-            # A comparison selects to 0 or 1 in the whole register already.
-            return Forward(llvm_value)
         register_bits = 32 if to_bits <= 32 else 64
         return _isel_extended(
             ctx,
@@ -3480,6 +3510,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         data_layout=data_layout,
     )
     ctx.function.name = ir_function.name
+    ctx.extensions = KnownExtensions(x86_extension_rule)
     _setup_function_arguments(ctx)
 
     for llvm_block in ir_function:

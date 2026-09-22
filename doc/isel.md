@@ -128,6 +128,29 @@ the tie on both sides and the allocator honors it. The target adjusts the
 constraints to its register model, for instance by keeping narrow values in
 wider registers and selecting their width through subregister indices.
 
+## What a register holds above a value
+
+A value narrower than its register is defined only in its low bits. Whatever
+reads the bits above — a right shift, an extension, a comparison of the whole
+register — has to make them definite first, unless the instruction that
+produced the value left them zero or copies of its sign already.
+`mir/extension.py` keeps track of that:
+
+- An `Extension(bits, kind, width)` says that bits `bits` to `width - 1` are
+  zero or sign copies. The facts describe the register, not an LLVM type, and
+  they are attached to MIR values, not to the value map: several LLVM values
+  may select to one MIR value (`Forward`), and a value zero-extended from 8
+  bits is zero-extended from 16 as well.
+- `KnownExtensions` computes the facts of a value on demand through a rule the
+  target supplies for operation results, since which instruction leaves which
+  bits defined is target knowledge. A block argument has the facts all its
+  incoming values share, and none on a cycle.
+- Selection asks before it extends and skips what is already true. Because
+  selection is lazy, it cannot see everything yet — least of all the incoming
+  values of a block argument — so the target's combine pass asks again once
+  the whole function is selected and removes the extensions that turned out
+  redundant.
+
 ## What happens on failure
 
 A value or state without a pattern prints `No ISEL pattern for …` and leaves
