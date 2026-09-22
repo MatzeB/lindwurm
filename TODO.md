@@ -332,22 +332,6 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 
-## Known wrong code in instruction selection
-
-Found while writing doc/x86_isel.md; none of the benchmarks hits them yet.
-
-- `lshr`/`ashr` of `i8`/`i16` use the 32-bit shift on a register whose bits
-  above the value are unspecified, without extending first: `trunc i32 %x to
-  i8` followed by `lshr i8 %t, 1` shifts bit 8 of `%x` into the result.
-  Zero- or sign-extend the operand first (or shift the narrow register).
-- `llvm.abs.i64` is selected with `SUB32rr`/`CMOV32rr` whatever the width.
-
-`sdiv`, `udiv`, `srem` and `urem` for scalar widths 1 through 64 are handled
-by `_isel_divrem()`, including narrow operand extension and 64-bit division.
-The old `i64 srem` truncation is fixed. Separately, `zext` from `i1` is still
-unsupported: it raises, with a message saying "No SEXT conversion", rather
-than silently producing wrong code.
-
 ## Code placement: what is left
 
 `ir_opt/placement.py` runs between `x86_combine` and `schedule_function`. It

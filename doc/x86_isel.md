@@ -16,8 +16,10 @@ function names, which outlive line numbers.
   index, and FR32/FR64 into VR128.
 - **Consequences.** `trunc` is free (`Forward`). Narrow loads zero-extend
   (`movzbl`, `movzwl`) so that the whole register is written. Where the high
-  bits matter, selection extends explicitly: `sext`/`zext`, narrow `inttoptr`,
-  division and remainder. Operations whose low result bits depend only on
+  bits matter, selection extends explicitly (`_isel_extended()`):
+  `sext`/`zext`, narrow `inttoptr`, division and remainder, right shifts
+  (zero-extending for `lshr`, sign-extending for `ashr`) and `llvm.abs` —
+  whether or not the producer happened to leave the bits defined already. Operations whose low result bits depend only on
   the low operand bits can use wider instructions: the current `mul` and
   left-shift patterns do this. Narrow `add`/`sub` and bitwise operations
   currently raise instead.
@@ -118,10 +120,11 @@ of narrow values take one of their own width.
 
 ## Comparisons
 
-An `icmp` has no value of its own in MIR yet: it is selected where a `br` or
-`select` needs its flags (`_isel_condition()`), and each use selects it anew,
-with CSE merging the copies. `_isel_icmp_flags()` picks the instruction by the
-shape of the comparison, the first match winning:
+An `icmp` used by a `br` or `select` is selected where they need its flags
+(`_isel_condition()`), and each use selects it anew, with CSE merging the
+copies. Used as a value it is `setcc` + `movzx`, 0 or 1 in the whole
+register, so a `zext` of it is free. `_isel_icmp_flags()` picks the
+instruction by the shape of the comparison, the first match winning:
 
 1. `(a & b) <pred> 0` with the `and` used nowhere else: `test a, b`.
 2. `x <pred> 0` where the instruction computing `x` sets flags that say what a
@@ -218,19 +221,10 @@ Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 
 ## Not supported
 
-No pattern: `switch`, `freeze`, an `icmp` used as a value
-(rather than by `br`/`select`). Raises: operand bundles, unhandled intrinsics,
-volatile memory intrinsics, `add`/`sub`/bitwise operations narrower than 32
-bits, `zext` from `i1`, `i1` stores, atomic floating-point loads and stores,
+No pattern: `switch`, `freeze`. Raises: operand bundles, unhandled
+intrinsics, volatile memory intrinsics, `add`/`sub`/bitwise operations
+narrower than 32 bits, `i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
 value, non-zero address spaces for `PtrAdd`, and data layouts other than
 64-bit little-endian. `scripts/backend_inventory.py` measures what the
 benchmarks run into.
-
-## Known wrong code
-
-- `lshr`/`ashr` of `i8`/`i16` run as 32-bit shifts on a register whose upper
-  bits are unspecified, so bits from above the value's width shift into it.
-- `llvm.abs.i64` is selected with 32-bit instructions.
-
-These are listed in TODO.md as well.

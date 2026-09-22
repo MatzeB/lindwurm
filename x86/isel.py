@@ -140,7 +140,6 @@ from .instructions import (
     I_JMP_1,
     I_RET64,
     I_TRAP,
-    CMOV32rrProperties,
     I_ADD32ri,
     I_ADD32rm,
     I_ADD32rr,
@@ -257,6 +256,8 @@ from .instructions import (
     I_MULSDrr,
     I_MULSSrm,
     I_MULSSrr,
+    I_NEG32r,
+    I_NEG64r,
     I_OR32ri,
     I_OR32rm,
     I_OR32rr,
@@ -332,7 +333,6 @@ from .instructions import (
     I_XOR64rm,
     I_XOR64rr,
     I_XORPSrr,
-    MOV32riProperties,
 )
 from .registers import (
     CLS_FR32,
@@ -1381,30 +1381,45 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if target_name.startswith("llvm.abs."):
+        # neg x, then keep x where -x came out negative. At INT_MIN, -x is
+        # INT_MIN again with OF set, so the less-than test keeps it: the
+        # wrapped result `abs` has without its poison flag.
         llvm_value = llvm_operands[1]
-
-        entry = ctx.entry
-        properties = MOV32riProperties(0)
-        mov_operation = new_mi_operation(I_MOV32ri, entry, properties)
-        zero = add_reg_res(mov_operation, I_MOV32ri.RES_dst)
-
+        bits = _gpr_bits(llvm_value.type)
+        if bits > 64:
+            raise Exception("abs width not supported")
         block = isel_parent(ctx, llvm_call)
-        sub_operation = new_mi_operation(I_SUB32rr, block)
-        add_reg_op(sub_operation, I_SUB32rr.OP_src1, zero)
-        _isel_reg_op(ctx, sub_operation, I_SUB32rr.OP_src2, llvm_value)
-        sub_result_value = add_reg_res(sub_operation, I_SUB32rr.RES_dst)
-        sub_result_flags = add_reg_res(sub_operation, I_SUB32rr.RES_EFLAGS)
+        neg_op = I_NEG64r if bits == 64 else I_NEG32r
+        cmov_op = I_CMOV64rr if bits == 64 else I_CMOV32rr
+        # A narrow value's sign is not the register's: extend it first.
+        source: Value | None = None
+        if bits not in (32, 64):
+            register_bits = 32 if bits < 32 else 64
+            source = _isel_extended(
+                ctx, block, llvm_value, bits, register_bits, signed=True
+            )
 
-        cmov_properties = CMOV32rrProperties(CCODE.LESS)
-        cmov_operation = new_mi_operation(I_CMOV32rr, block, cmov_properties)
-        add_reg_op(cmov_operation, I_CMOV32rr.OP_EFLAGS, sub_result_flags)
-        add_reg_op(cmov_operation, I_CMOV32rr.OP_src1, sub_result_value)
-        _isel_reg_op(ctx, cmov_operation, I_CMOV32rr.OP_src2, llvm_value)
-        cmov_result_value = add_reg_res(cmov_operation, I_CMOV32rr.RES_dst)
-        isel_map_value(ctx, llvm_call, cmov_result_value)
+        def operand(operation: MIOperation, spec: MIOperandSpec) -> None:
+            if source is None:
+                _isel_reg_op(ctx, operation, spec, llvm_value)
+            else:
+                add_reg_op(operation, spec, source)
+
+        neg = new_mi_operation(neg_op, block)
+        operand(neg, neg_op.OP_src1)
+        negated = add_reg_res(neg, neg_op.RES_dst)
+        flags = add_reg_res(neg, neg_op.RES_EFLAGS)
+        cmov = new_mi_operation(
+            cmov_op, block, cmov_op.properties_type(cond=CCODE.LESS)
+        )
+        add_reg_op(cmov, cmov_op.OP_EFLAGS, flags)
+        add_reg_op(cmov, cmov_op.OP_src1, negated)
+        operand(cmov, cmov_op.OP_src2)
+        result = add_reg_res(cmov, cmov_op.RES_dst)
+        isel_map_value(ctx, llvm_call, result)
 
         state = _isel_builtin_state(ctx, llvm_call)
-        return state, cmov_result_value
+        return state, result
 
     if (library_function := MEMORY_LIBCALLS.get(target_name)) is not None:
         arguments = llvm_call.arguments
@@ -2658,6 +2673,74 @@ def _isel_add_sub(
     return result
 
 
+def _isel_extended(
+    ctx: ISelContext,
+    block: Block,
+    llvm_value: LLVMValue,
+    from_bits: int,
+    to_bits: int,
+    *,
+    signed: bool,
+) -> Value:
+    """`llvm_value`, of `from_bits`, with the bits above it up to `to_bits`
+    (32 or 64) made copies of its sign bit or zero.
+
+    A narrow value is only defined in its own bits; whatever the register
+    holds above them is unspecified. Anything that reads those bits -- a
+    right shift, a comparison of the whole register, a sign test -- needs
+    them made definite first.
+    """
+    assert from_bits < to_bits and to_bits in (32, 64)
+    extensions = {
+        (8, 32, False): I_MOVZX32rr8,
+        (8, 64, False): I_MOVZX32rr8,
+        (16, 32, False): I_MOVZX32rr16,
+        (16, 64, False): I_MOVZX32rr16,
+        (32, 64, False): I_MOV32rr,
+        (8, 32, True): I_MOVSX32rr8,
+        (16, 32, True): I_MOVSX32rr16,
+        (8, 64, True): I_MOVSX64rr8,
+        (16, 64, True): I_MOVSX64rr16,
+        (32, 64, True): I_MOVSX64rr32,
+    }
+    op = extensions.get((from_bits, to_bits, signed))
+    if op is not None:
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src, llvm_value)
+        return add_reg_res(operation, op.RES_dst)
+    if signed:
+        # Shift the sign bit to the top of the register and back
+        # arithmetically; SHL discards the unspecified high bits.
+        left = I_SHL64ri if to_bits == 64 else I_SHL32ri
+        right = I_SAR64ri if to_bits == 64 else I_SAR32ri
+        shift = to_bits - from_bits
+        operation = new_mi_operation(left, block, left.properties_type(src2=shift))
+        _isel_reg_op(ctx, operation, left.OP_src1, llvm_value)
+        shifted = add_reg_res(operation, left.RES_dst)
+        add_reg_res(operation, left.RES_EFLAGS)
+        operation = new_mi_operation(right, block, right.properties_type(src2=shift))
+        add_reg_op(operation, right.OP_src1, shifted)
+        result = add_reg_res(operation, right.RES_dst)
+        add_reg_res(operation, right.RES_EFLAGS)
+        return result
+    mask = (1 << from_bits) - 1
+    if from_bits < 32:
+        # A 32-bit write clears the upper half as well.
+        operation = new_mi_operation(
+            I_AND32ri, block, I_AND32ri.properties_type(src2=mask)
+        )
+        _isel_reg_op(ctx, operation, I_AND32ri.OP_src1, llvm_value)
+        result = add_reg_res(operation, I_AND32ri.RES_dst)
+        add_reg_res(operation, I_AND32ri.RES_EFLAGS)
+        return result
+    operation = new_mi_operation(I_AND64rr, block)
+    _isel_reg_op(ctx, operation, I_AND64rr.OP_src1, llvm_value)
+    add_reg_op(operation, I_AND64rr.OP_src2, _isel_constant(ctx, mask, 64))
+    result = add_reg_res(operation, I_AND64rr.RES_dst)
+    add_reg_res(operation, I_AND64rr.RES_EFLAGS)
+    return result
+
+
 def _isel_shift(
     ctx: ISelContext,
     llvm_binop: LLVMBinOp,
@@ -2665,33 +2748,52 @@ def _isel_shift(
     op32_r_cl: MIOperationName,
     op64_r_i: MIOperationName,
     op64_r_cl: MIOperationName,
+    *,
+    extend: bool | None = None,
 ) -> Value:
+    """A shift, done in a 32 or 64-bit register. `extend` says how a right
+    shift fills what it moves into the value from above: False for zeros,
+    True for the sign. The operand of such a shift narrower than the register
+    is extended accordingly first, since the register's bits above it are
+    unspecified. A left shift moves them out of the value and needs nothing.
+    """
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
     type = llvm_binop.type
 
     assert isinstance(type, LLVMIntegerType)
     size = type.bits
-    if size <= 32:
+    if size > 64:
+        raise Exception("Shift width not supported")
+    register_bits = 32 if size <= 32 else 64
+    if register_bits == 32:
         op_r_i = op32_r_i
         op_r_cl = op32_r_cl
     else:
-        assert size == 64
         op_r_i = op64_r_i
         op_r_cl = op64_r_cl
+    extended: Value | None = None
+    if extend is not None and size < register_bits:
+        extended = _isel_extended(ctx, block, lhs, size, register_bits, signed=extend)
+
+    def source(operation: MIOperation, spec: MIOperandSpec) -> None:
+        if extended is None:
+            _isel_reg_op(ctx, operation, spec, lhs)
+        else:
+            add_reg_op(operation, spec, extended)
 
     if (imm := _match_immediate_simple(rhs)) is not None:
         imm = imm % size
         properties = op_r_i.properties_type(src2=imm)
         operation = new_mi_operation(op_r_i, block, properties)
-        _isel_reg_op(ctx, operation, op_r_i.OP_src1, lhs)
+        source(operation, op_r_i.OP_src1)
         result = add_reg_res(operation, op_r_i.RES_dst)
         add_reg_res(operation, op_r_i.RES_EFLAGS)
         return result
 
     operation = new_mi_operation(op_r_cl, block)
     _isel_reg_op(ctx, operation, op_r_cl.OP_CL, rhs)
-    _isel_reg_op(ctx, operation, op_r_cl.OP_src1, lhs)
+    source(operation, op_r_cl.OP_src1)
     result = add_reg_res(operation, op_r_cl.RES_dst)
     add_reg_res(operation, op_r_cl.RES_EFLAGS)
 
@@ -2724,6 +2826,7 @@ def _isel_lshr(ctx: ISelContext, llvm_lshr: LLVMLShr) -> Value:
         I_SHR32rCL,
         I_SHR64ri,
         I_SHR64rCL,
+        extend=False,
     )
 
 
@@ -2735,6 +2838,7 @@ def _isel_ashr(ctx: ISelContext, llvm_ashr: LLVMAShr) -> Value:
         I_SAR32rCL,
         I_SAR64ri,
         I_SAR64rCL,
+        extend=True,
     )
 
 
@@ -2820,7 +2924,7 @@ def _isel_sext(ctx: ISelContext, llvm_sext: LLVMSExt) -> Value:
     return _isel_ext_impl(ctx, llvm_sext, op_r, op_m)
 
 
-def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
+def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value | Forward:
     llvm_value = llvm_zext.operands[LLVMSExt.OP_value]
     from_type = llvm_value.type
     to_type = llvm_zext.type
@@ -2844,7 +2948,20 @@ def _isel_zext(ctx: ISelContext, llvm_zext: LLVMZExt) -> Value:
         op_r = I_MOVZX32rr8
         op_m = I_MOVZX32rm8
     if op_r is None:
-        raise Exception(f"No SEXT conversion from {from_type} to {to_type}")
+        if not 0 < from_bits < to_bits <= 64:
+            raise ValueError(f"No ZEXT conversion from i{from_bits} to i{to_bits}")
+        if isinstance(llvm_value, (LLVMICmp, LLVMFCmp)):
+            # A comparison selects to 0 or 1 in the whole register already.
+            return Forward(llvm_value)
+        register_bits = 32 if to_bits <= 32 else 64
+        return _isel_extended(
+            ctx,
+            isel_parent(ctx, llvm_zext),
+            llvm_value,
+            from_bits,
+            register_bits,
+            signed=False,
+        )
     assert op_m is not None
 
     return _isel_ext_impl(ctx, llvm_zext, op_r, op_m)
@@ -3265,6 +3382,10 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_fp_binary(ctx, llvm_value)
     if isinstance(llvm_value, LLVMFNeg):
         return _isel_fp_sign(ctx, isel_parent(ctx, llvm_value), llvm_value.operands[0])
+    if isinstance(llvm_value, LLVMICmp):
+        # As a value, 0 or 1 zero-extended to the whole register, like fcmp.
+        ccode, flags = _isel_icmp_flags(ctx, llvm_value)
+        return _setcc(ctx, isel_parent(ctx, llvm_value), flags, ccode)
     if isinstance(llvm_value, LLVMFCmp):
         return _isel_fcmp(ctx, llvm_value)
     if isinstance(llvm_value, LLVMBitCast):
