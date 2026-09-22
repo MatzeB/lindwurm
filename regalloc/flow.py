@@ -1,0 +1,405 @@
+"""Immutable lookahead for allocation of a scheduled function.
+
+Build after critical-edge splitting and before allocation mutates operands.
+Instruction reads precede writes and results; edge transfers follow the
+terminator's results. Block arguments are translated on each incoming edge.
+Transfer obligations and subsequent instruction uses have separate distances.
+
+The CFG worklist computes entry summaries. A reverse instruction walk also
+computes every local suffix, including tied-result preferences, without
+recursion. Cursors use the original operation identities and binary searches
+in immutable event lists; inserted copies do not change their positions.
+
+Clobbers reachable on any path are preferences, never correctness proofs.
+Only clobbers in the current block before its next use are reported as local
+unavoidable hazards. The allocator's liveness and constraint checks remain
+responsible for correctness. See doc/regalloc.md for the design.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left
+from collections import deque
+from dataclasses import dataclass, field, replace
+from enum import Enum, auto
+
+from analysis.block_frequency import BlockFrequencyInfo
+from graph.loops import LoopInfo
+from ir.ir import Block, Operation, OpResult, Value, predecessor_blocks
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    RegisterClassOperand,
+    RegisterClassResult,
+    clobbered_register_units,
+    operand_constraints,
+)
+from target.registers import Register, RegisterUnits
+
+from .liveness import LivenessInfo
+from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
+
+# Four positions per instruction: fixed-input conflicts, reads, writes, defs.
+_NEVER = 4 * NO_NEXT_USE
+
+
+@dataclass(slots=True, frozen=True)
+class Hint:
+    register: Register
+    distance: int
+    weight: float
+
+
+def _hints(*groups: tuple[Hint, ...]) -> tuple[Hint, ...]:
+    choices: dict[Register, Hint] = {}
+    for group in groups:
+        for hint in group:
+            old = choices.get(hint.register)
+            if old is None or (-hint.weight, hint.distance) < (
+                -old.weight,
+                old.distance,
+            ):
+                choices[hint.register] = hint
+    return tuple(sorted(choices.values(), key=lambda hint: hint.register.name))
+
+
+@dataclass(slots=True, frozen=True)
+class Summary:
+    # Distances are in quarter-instruction positions internally.
+    next_use: int = _NEVER
+    transfer: int = _NEVER
+    use_weight: float = 0.0
+    may_clobber: RegisterUnits = 0
+    local_before_use: RegisterUnits = 0
+    hints: tuple[Hint, ...] = ()
+
+    @property
+    def distance(self) -> int:
+        return self.next_use // 4
+
+    @property
+    def desired_register(self) -> Register | None:
+        hint = min(
+            self.hints,
+            key=lambda hint: (-hint.weight, hint.distance, hint.register.name),
+            default=None,
+        )
+        return None if hint is None else hint.register
+
+
+EMPTY = Summary()
+
+
+def _shift(summary: Summary, distance: int) -> Summary:
+    if distance == 0 or summary is EMPTY:
+        return summary
+    return Summary(
+        min(summary.next_use + distance, _NEVER),
+        min(summary.transfer + distance, _NEVER),
+        summary.use_weight,
+        summary.may_clobber,
+        summary.local_before_use,
+        tuple(
+            Hint(h.register, min(h.distance + distance, _NEVER), h.weight)
+            for h in summary.hints
+        ),
+    )
+
+
+def _merge(first: Summary, second: Summary) -> Summary:
+    nearest = min((first, second), key=lambda s: (s.next_use, -s.use_weight))
+    return Summary(
+        next_use=nearest.next_use,
+        transfer=min(first.transfer, second.transfer),
+        use_weight=nearest.use_weight,
+        may_clobber=first.may_clobber | second.may_clobber,
+        # A union across successors is not an unavoidable clobber.
+        hints=_hints(first.hints, second.hints),
+    )
+
+
+class _Kind(Enum):
+    DEFINE = auto()
+    USE = auto()
+    CLOBBER = auto()
+
+
+@dataclass(slots=True, frozen=True)
+class _Event:
+    value: Value = field(repr=False)
+    position: int
+    kind: _Kind
+    units: RegisterUnits = 0
+    fixed: Register | None = None
+    tied: OpResult | None = field(default=None, repr=False)
+
+
+def _units(value: Value) -> RegisterUnits:
+    constraint = value.type
+    if isinstance(constraint, RegisterClassResult):
+        return constraint.register_class.register_units
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register.register_units
+    return 0
+
+
+@dataclass(slots=True)
+class _BlockFlow:
+    block: Block = field(repr=False)
+    positions: dict[Operation, int] = field(repr=False)
+    events: list[_Event]
+    end: int
+    # Edges and constraints are captured before argument demotion renumbers them.
+    outgoing: list[tuple[Block, tuple[tuple[Value, Value], ...]]] = field(repr=False)
+    live_in: frozenset[Value] = field(repr=False)
+    arguments: tuple[Value, ...] = field(repr=False)
+    suffixes: dict[Value, tuple[list[int], list[Summary]]] = field(
+        default_factory=dict, repr=False
+    )
+    at_exit: dict[Value, Summary] = field(default_factory=dict, repr=False)
+
+
+def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
+    events: list[_Event] = []
+    # Group live values by possible units to avoid walking GPRs for EFLAGS writes.
+    live: dict[RegisterUnits, set[Value]] = {}
+
+    def add(value: Value) -> None:
+        units = _units(value)
+        if units:
+            live.setdefault(units, set()).add(value)
+
+    def clobber(
+        position: int, units: RegisterUnits, reader: Value | None = None
+    ) -> None:
+        for mask, values in live.items():
+            affected = units & mask
+            if affected:
+                for value in values:
+                    if value is not reader:
+                        events.append(_Event(value, position, _Kind.CLOBBER, affected))
+
+    for value in liveness[block].live_out:
+        add(value)
+    positions = {operation: 4 * i for i, operation in enumerate(block.operations)}
+    for operation in reversed(block.operations):
+        position = positions[operation]
+        for result in operation.results:
+            units = _units(result)
+            if units:
+                live.get(units, set()).discard(result)
+                events.append(_Event(result, position + 3, _Kind.DEFINE))
+        clobber(position + 2, clobbered_register_units(operation))
+        fixed_reads: list[tuple[Value, Register]] = []
+        for operand, constraint in zip(
+            operation.operands, operand_constraints(operation), strict=True
+        ):
+            value = operand.value
+            if not _units(value):
+                continue
+            add(value)
+            fixed = None
+            tied = None
+            if isinstance(constraint, FixedRegisterOperand):
+                fixed = constraint.expected_register
+                fixed_reads.append((value, fixed))
+            elif (
+                isinstance(constraint, RegisterClassOperand)
+                and constraint.tied_to is not None
+            ):
+                tied = operation.results[constraint.tied_to]
+            events.append(
+                _Event(value, position + 1, _Kind.USE, fixed=fixed, tied=tied)
+            )
+        for reader, register in fixed_reads:
+            clobber(position, register.register_units, reader)
+    # Stable order at equal positions; folds are commutative for repeated reads
+    # and clobbers. No operand/constraint is read again after this snapshot.
+    events.sort(key=lambda event: event.position, reverse=True)
+    outgoing: list[tuple[Block, tuple[tuple[Value, Value], ...]]] = [
+        (
+            edge.dest,
+            tuple(
+                (operand.value, argument)
+                for operand, argument in zip(
+                    edge.operands, edge.dest.arguments, strict=True
+                )
+                if _units(argument)
+            ),
+        )
+        for edge in block.outs
+    ]
+    return _BlockFlow(
+        block,
+        positions,
+        events,
+        4 * len(block.operations),
+        outgoing,
+        frozenset(value for value in liveness[block].live_in if _units(value)),
+        tuple(argument for argument in block.arguments if _units(argument)),
+    )
+
+
+@dataclass(slots=True)
+class FlowInfo:
+    blocks: dict[Block, _BlockFlow] = field(repr=False)
+    entries: dict[Block, dict[Value, Summary]] = field(repr=False)
+    loops: LoopInfo[Block] = field(repr=False)
+    frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
+
+    def weight(self, block: Block) -> float:
+        return (
+            1.0 if self.frequencies is None else self.frequencies.bounded_weight(block)
+        )
+
+    def _penalty(self, source: Block, target: Block) -> int:
+        loop = self.loops.node2loop.get(source, self.loops.root)
+        other = self.loops.node2loop.get(target, self.loops.root)
+        while other.depth > loop.depth:
+            assert other.parent is not None
+            other = other.parent
+        return 0 if other is loop else 4 * LOOP_EXIT_PENALTY
+
+    def _exit(self, block: _BlockFlow) -> dict[Value, Summary]:
+        result: dict[Value, Summary] = {}
+        for target, transfers in block.outgoing:
+            penalty = self._penalty(block.block, target)
+            incoming = self.entries[target]
+            pairs = [(value, value, False) for value in self.blocks[target].live_in]
+            pairs.extend(
+                (source, destination, True) for source, destination in transfers
+            )
+            for source, destination, is_transfer in pairs:
+                summary = _shift(incoming.get(destination, EMPTY), penalty)
+                summary = replace(summary, local_before_use=0)
+                if is_transfer:
+                    # Reconciliation may change the register at a phi. A
+                    # clobber of the destination's later lifetime therefore
+                    # does not constrain the source's current register.
+                    summary = replace(summary, transfer=0, may_clobber=0)
+                constraint = destination.type
+                if is_transfer and isinstance(constraint, FixedRegisterResult):
+                    summary = replace(
+                        summary,
+                        next_use=0,
+                        use_weight=self.weight(block.block),
+                        hints=_hints(
+                            summary.hints,
+                            (Hint(constraint.register, 0, self.weight(block.block)),),
+                        ),
+                    )
+                result[source] = _merge(result.get(source, EMPTY), summary)
+        return result
+
+    def _summarize(self, block: _BlockFlow) -> dict[Value, Summary]:
+        at_exit = self._exit(block)
+        current = {value: (summary, block.end) for value, summary in at_exit.items()}
+        definitions: dict[OpResult, Summary] = {}
+        suffixes: dict[Value, tuple[list[int], list[Summary]]] = {}
+        for event in block.events:
+            value, position = event.value, event.position
+            later, anchor = current.get(value, (EMPTY, block.end))
+            summary = _shift(later, anchor - position)
+            if event.kind is _Kind.CLOBBER:
+                summary = replace(
+                    summary,
+                    may_clobber=summary.may_clobber | event.units,
+                    local_before_use=summary.local_before_use | event.units,
+                    hints=tuple(
+                        h
+                        for h in summary.hints
+                        if not h.register.register_units & event.units
+                    ),
+                )
+            elif event.kind is _Kind.USE:
+                hints = summary.hints
+                if event.fixed is not None:
+                    hints = _hints(
+                        hints, (Hint(event.fixed, 0, self.weight(block.block)),)
+                    )
+                if event.tied is not None:
+                    # Its DEFINE was visited earlier in this reverse walk.
+                    inherited = _shift(definitions[event.tied], 2)
+                    hints = _hints(hints, inherited.hints)
+                summary = replace(
+                    summary,
+                    next_use=0,
+                    use_weight=self.weight(block.block),
+                    local_before_use=0,
+                    hints=hints,
+                )
+            else:
+                assert isinstance(value, OpResult)
+                definitions[value] = summary
+            current[value] = summary, position
+            positions, summaries = suffixes.setdefault(value, ([], []))
+            # Merge repeated operands at one phase into one cursor answer.
+            if positions and positions[-1] == position:
+                summaries[-1] = summary
+            else:
+                positions.append(position)
+                summaries.append(summary)
+        for positions, summaries in suffixes.values():
+            positions.reverse()
+            summaries.reverse()
+        block.suffixes, block.at_exit = suffixes, at_exit
+        entry = {}
+        for value in (*block.live_in, *block.arguments):
+            summary, anchor = current.get(value, (EMPTY, block.end))
+            entry[value] = _shift(summary, anchor)
+        return entry
+
+    def cursor(self, block: Block) -> FlowCursor:
+        return FlowCursor(self.blocks[block])
+
+
+@dataclass(slots=True)
+class FlowCursor:
+    block: _BlockFlow = field(repr=False)
+    position: int = 0
+
+    def move(self, operation: Operation) -> None:
+        position = self.block.positions.get(operation)
+        if position is not None:
+            assert position >= self.position
+            self.position = position
+
+    def lookahead(self, value: Value) -> Summary:
+        suffix = self.block.suffixes.get(value)
+        if suffix is not None:
+            positions, summaries = suffix
+            index = bisect_left(positions, self.position)
+            if index < len(positions):
+                return _shift(summaries[index], positions[index] - self.position)
+        return _shift(
+            self.block.at_exit.get(value, EMPTY), self.block.end - self.position
+        )
+
+
+def compute_flow(
+    function: MIFunction,
+    liveness: LivenessInfo,
+    loops: LoopInfo[Block],
+    frequencies: BlockFrequencyInfo[Block] | None = None,
+) -> FlowInfo:
+    flow = FlowInfo(
+        {block: _events(block, liveness) for block in function.blocks},
+        {block: {} for block in function.blocks},
+        loops,
+        frequencies,
+    )
+    worklist = deque(reversed(function.blocks))
+    pending = set(function.blocks)
+    while worklist:
+        block = worklist.popleft()
+        pending.remove(block)
+        entry = flow._summarize(flow.blocks[block])
+        if entry == flow.entries[block]:
+            continue
+        flow.entries[block] = entry
+        for predecessor in predecessor_blocks(block):
+            if predecessor not in pending:
+                pending.add(predecessor)
+                worklist.append(predecessor)
+    return flow

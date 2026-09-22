@@ -38,21 +38,24 @@ value across the call in front of it and does not tear down the frame.
   \tmovq\t%rsi, 8(%rsp) (esc)
   \tcallq\tnext@PLT (esc)
   \ttestl\t%eax, %eax (esc)
-  \tje\t.LBB2_3 (esc)
-  .LBB2_1:
+  \tje\t.LBB2_2 (esc)
   \tmovq\t%rax, %rdi (esc)
+  \tjmp\t.LBB2_4 (esc)
+  .LBB2_2:
+  \tcallq\tabort@PLT (esc)
+  \tud2 (esc)
+  .LBB2_3:
+  \tmovq\t%rax, %rdi (esc)
+  .LBB2_4:
   \tcallq\tnext@PLT (esc)
   \tmovq\t8(%rsp), %rcx (esc)
   \tleal\t(%rax,%rcx), %edx (esc)
   \tmovq\t(%rsp), %rsi (esc)
   \tcmpl\t%esi, %edx (esc)
-  \tjne\t.LBB2_1 (esc)
+  \tjne\t.LBB2_3 (esc)
   \tmovq\t%rdx, %rax (esc)
   \taddq\t$24, %rsp (esc)
   \tretq (esc)
-  .LBB2_3:
-  \tcallq\tabort@PLT (esc)
-  \tud2 (esc)
   .Lfunc_end2:
   .size\tpressure, .Lfunc_end2-pressure (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

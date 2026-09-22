@@ -1,12 +1,23 @@
+"""Allocate scheduled MIR using immutable lookahead and local spill decisions.
+
+Requires split critical edges and repaired unspillable register lifetimes.
+Target hooks create copies and stack operations; final edge-restore repair
+makes every register transfer explicit in SSA. See doc/regalloc.md.
+"""
+
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
 
+from analysis.block_frequency import (
+    BlockFrequencyInfo,
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
 from graph.dfs import postorder
-from graph.loops import compute_loopinfo
+from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
     Block,
     BlockArgument,
@@ -38,10 +49,8 @@ from mir.traits import CONSTANT
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
+from .flow import FlowCursor, FlowInfo, compute_flow
 from .liveness import LivenessInfo, ValueSet, print_liveness
-from .nextuse import NO_NEXT_USE as _NO_NEXT_USE
-from .nextuse import NextUseDistances, compute_next_uses, print_next_uses
-from .nextuse import distances_at_exit as _distances_at_exit
 
 DEBUG = False
 
@@ -52,16 +61,6 @@ def _cfg_rpo(entry: Block) -> list[Block]:
     result = postorder((entry,), successors=successor_blocks)
     result.reverse()
     return result
-
-
-@dataclass(slots=True)
-class NextUseInfo:
-    constraint: OperandConstraintType | None = None
-    next_use_distance: int = -1
-    # TODO: next use block frequency?
-
-
-NextUseInfos = defaultdict[Value, NextUseInfo]
 
 
 @dataclass(slots=True)
@@ -109,7 +108,7 @@ class RegAllocState:
     ctx: RegAllocContext
     block: Block
     assigned_units: RegisterUnits
-    next_uses: NextUseInfos
+    next_uses: FlowCursor
     regunit2value: dict[int, Value | None] = field(default_factory=dict)
     register: dict[Value, Register] = field(default_factory=dict)
     current: dict[Value, Value] = field(default_factory=dict)
@@ -186,6 +185,9 @@ class RegAllocContext:
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
     spill_infos: dict[Value, StackObject] = field(default_factory=dict)
+    # Noninterfering phi-connected values may share a slot. Computed on the
+    # original MIR; never infer aliasing merely from similar edge positions.
+    spill_leader: dict[Value, Value] = field(default_factory=dict, repr=False)
     # Where each value was evicted from the live set, in allocation order. The
     # store that fills its slot has to reach all of them, but need not sit at
     # any: _emit_deferred_spills() picks the placement once they are all known.
@@ -206,10 +208,8 @@ class RegAllocContext:
     # definition, which dominates every edge, so no edge has to emit one -- and
     # an edge is a bad place for it, being inside whatever loop it closes.
     displaced: ValueSet = field(default_factory=set)
-    # Values live across a call and the units any call may trash. Filled in by
-    # allocate_registers().
-    call_crossing: ValueSet = field(default_factory=set)
-    clobber_units: RegisterUnits = 0
+    flow: FlowInfo | None = field(default=None, repr=False)
+    frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
     # Position of each value in the function, to break ties by. Values are
     # compared by identity and hash by address, so anything ordered out of a set
     # of them would come out differently from one run to the next.
@@ -322,17 +322,45 @@ def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[OpOperand]:
     return last_uses
 
 
-def _desired_register(next_uses: NextUseInfos, result: OpResult) -> Register | None:
-    result_type = result.type
-    if isinstance(result_type, RegisterClassResult):
-        next_use = next_uses.get(result)
-        if next_use is not None:
-            next_use_constraint = next_use.constraint
-            if isinstance(next_use_constraint, FixedRegisterOperand):
-                return next_use_constraint.expected_register
-
-    if isinstance(result_type, FixedRegisterResult):
-        return result_type.register
+def _desired_register(state: RegAllocState, result: Value) -> Register | None:
+    constraint = result.type
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register
+    if isinstance(constraint, RegisterClassResult):
+        ahead = state.next_uses.lookahead(result)
+        votes = {
+            hint.register: hint.weight
+            for hint in ahead.hints
+            if hint.register in constraint.register_class
+        }
+        distances = {hint.register: hint.distance for hint in ahead.hints}
+        for use in result.uses:
+            if not isinstance(use, BlockEdgeOperand):
+                continue
+            edge = use.owner
+            boundary = state.ctx.entry_states.get(edge.dest)
+            if boundary is None:
+                continue
+            target = edge.dest.arguments[use.number]
+            target_register = boundary.register.get(target)
+            if (
+                target_register is not None
+                and target_register in constraint.register_class
+            ):
+                votes[target_register] = votes.get(target_register, 0.0) + _weight(
+                    state.ctx, edge.source
+                )
+        register = min(
+            votes,
+            key=lambda register: (
+                -votes[register],
+                distances.get(register, 0),
+                register.name,
+            ),
+            default=None,
+        )
+        if register is not None and register in constraint.register_class:
+            return register
     return None
 
 
@@ -368,10 +396,10 @@ def _tie_coalesces(
 
 
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
-    ctx = state.ctx
-    if value in ctx.call_crossing and not _is_rematerializable(value):
-        return ctx.clobber_units
-    return 0
+    original = _origin(state.ctx, value)
+    if _is_rematerializable(original):
+        return 0
+    return state.next_uses.lookahead(original).may_clobber
 
 
 def _clobbered(clobbered_units: RegisterUnits, register: Register) -> bool:
@@ -400,31 +428,6 @@ def _available_from_class(
         if fallback is None:
             fallback = register
     return fallback
-
-
-def _compute_call_crossing(
-    liveness: LivenessInfo, function: MIFunction
-) -> tuple[ValueSet, RegisterUnits]:
-    """Values live across a clobbering operation, plus the units clobbered.
-
-    Such a value must not end up in a register the callee may trash, otherwise
-    it would have to be spilled around every call.
-    """
-    crossing: ValueSet = set()
-    all_clobbered: RegisterUnits = 0
-    for block in function.blocks:
-        live: ValueSet = set(liveness[block].live_out)
-        for operation in reversed(block.operations):
-            for result in operation.results:
-                live.discard(result)
-            if operation.name.has_trait(MI_CLOBBERS):
-                all_clobbered |= clobbered_register_units(operation)
-                crossing.update(live)
-            for operand in operation.operands:
-                value = operand.value
-                if isinstance(value, Value):
-                    live.add(value)
-    return crossing, all_clobbered
 
 
 def _current_value(state: RegAllocState, value: Value) -> Value | None:
@@ -460,7 +463,11 @@ def _stack_object(ctx: RegAllocContext, value: Value) -> StackObject:
     """
     stack_object = ctx.spill_infos.get(value)
     if stack_object is None:
-        stack_object = ctx.make_spill_slot(value)
+        leader = ctx.spill_leader.get(value, value)
+        stack_object = ctx.spill_infos.get(leader)
+        if stack_object is None:
+            stack_object = ctx.make_spill_slot(value)
+            ctx.spill_infos[leader] = stack_object
         ctx.spill_infos[value] = stack_object
     return stack_object
 
@@ -555,12 +562,47 @@ def _register_occupants(state: RegAllocState, register: Register) -> ValueSet:
     }
 
 
-def _next_use_distance(next_uses: NextUseInfos, value: Value) -> int:
-    """How far away `value`'s next use in this block is; huge if it has none."""
-    next_use = next_uses.get(value)
-    if next_use is None or next_use.next_use_distance < 0:
-        return _NO_NEXT_USE
-    return next_use.next_use_distance
+def _next_use_distance(next_uses: FlowCursor, value: Value) -> int:
+    return next_uses.lookahead(value).distance
+
+
+def _doomed(state: RegAllocState, value: Value) -> bool:
+    """A straight-line clobber will evict this register before its next use."""
+    ahead = state.next_uses.lookahead(value)
+    return _clobbered(ahead.local_before_use, state.register[value])
+
+
+def _weight(ctx: RegAllocContext, block: Block) -> float:
+    return 1.0 if ctx.frequencies is None else ctx.frequencies.bounded_weight(block)
+
+
+def _definition_block(value: Value) -> Block:
+    assert isinstance(value, (BlockArgument, OpResult))
+    return value.owner if isinstance(value, BlockArgument) else value.owner.block
+
+
+def _eviction_cost(state: RegAllocState, value: Value) -> float:
+    """Additional work until the next restore, in weighted instruction units.
+
+    A stack copy removes the store; a constant needs only rematerialization.
+    Callee-save entry values participate in this calculation like any other
+    value. A local unavoidable clobber makes this an earlier payment of work
+    already required, rather than another store/reload pair.
+    """
+    if _doomed(state, value):
+        return 0.0
+    ahead = state.next_uses.lookahead(value)
+    if _is_rematerializable(value):
+        return ahead.use_weight
+    store = (
+        0.0
+        if value in state.in_memory
+        else min(
+            _weight(state.ctx, _definition_block(value)),
+            _weight(state.ctx, state.block),
+        )
+    )
+    return 2.0 * (store + ahead.use_weight)
 
 
 def _evict_register(
@@ -573,15 +615,15 @@ def _evict_register(
 ) -> Register | None:
     """Free a register in `register_class` by spilling whoever holds it.
 
-    The victim is the one used again furthest away, which is the standard
-    choice: it is the value we are least likely to need back before the others.
+    Prefer the fragment with the lowest additional store/restore cost, then
+    the furthest next use.
     `farther_than` narrows that to values used further away than the one asking,
     for callers that would rather not evict at all than evict something needed
     sooner than what they are placing.
     """
     victim: Value | None = None
     victim_register: Register | None = None
-    victim_distance = -1
+    victim_key: tuple[float, int] | None = None
     for register in register_class:
         if _clobbered(avoid_units, register):
             continue
@@ -589,12 +631,14 @@ def _evict_register(
         if occupant is None or occupant in keep:
             continue
         distance = _next_use_distance(state.next_uses, occupant)
-        if distance <= farther_than:
+        doomed = _doomed(state, occupant)
+        if not doomed and distance <= farther_than:
             continue
-        if distance > victim_distance:
+        key = (-_eviction_cost(state, occupant), distance)
+        if victim_key is None or key > victim_key:
             victim = occupant
             victim_register = register
-            victim_distance = distance
+            victim_key = key
     if victim is None:
         return None
     assert victim_register is not None
@@ -819,7 +863,7 @@ def _pin_fixed_and_tied(
             # The tied result inherits this operand's register, so a result
             # living across a call constrains where the operand may sit too.
             tied_avoid_units = _avoid_units(state, tied_result)
-            desired_register = _desired_register(next_uses, tied_result)
+            desired_register = _desired_register(state, tied_result)
             if desired_register is not None and _clobbered(
                 tied_avoid_units, desired_register
             ):
@@ -1021,7 +1065,7 @@ def _assign_results(
             # callee-saved register, so ignore a desired register the callee
             # would trash.
             avoid_units = _avoid_units(state, result)
-            desired_register = _desired_register(next_uses, result)
+            desired_register = _desired_register(state, result)
             can_use_desired = desired_register is not None and not _clobbered(
                 avoid_units, desired_register
             )
@@ -1029,7 +1073,10 @@ def _assign_results(
                 state.assigned_units, desired_register
             ):
                 occupants = _register_occupants(state, desired_register)
-                if occupants.isdisjoint(pinned):
+                if occupants.isdisjoint(pinned) and all(
+                    value in state.in_memory or _doomed(state, value)
+                    for value in occupants
+                ):
                     _displace_register(state, desired_register, operation, pinned)
             reuse = next(
                 (
@@ -1198,6 +1245,13 @@ def reconcile_edge(
             assert source_register is target_register and target_register is not None
             continue
         if target_register is None:
+            if transfer.source in source.in_memory and ctx.spill_leader.get(
+                transfer.source, transfer.source
+            ) is ctx.spill_leader.get(transfer.target, transfer.target):
+                # Record the target alias for later reloads without allocating
+                # slots for unrelated transfers while merely inspecting them.
+                _stack_object(ctx, transfer.target)
+                continue
             if transfer.source is transfer.target and (
                 transfer.source in source.in_memory
                 or transfer.source in ctx.displaced
@@ -1417,7 +1471,7 @@ def _demote_argument(
 
 
 def _entry_state(
-    ctx: RegAllocContext, block: Block, next_uses: NextUseInfos
+    ctx: RegAllocContext, block: Block, next_uses: FlowCursor
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
@@ -1428,11 +1482,10 @@ def _entry_state(
     needed later than it is. Whatever misses out goes to memory, which always
     fits.
 
-    Displacing only under that comparison is what keeps the blocks agreeing with
-    each other. Next-use distances are global, so every block ranks the same two
-    values the same way and reaches the same verdict; a rule that read only the
-    block in front of it would evict a value in one block, leave it in a register
-    in the next, and pay for the difference on every edge between them.
+    Distances include successor uses and loop-exit penalties. Registers may
+    still differ across boundaries; reconciliation supplies the required moves
+    and restores. A hot loop can deliberately restore a spilled invariant at
+    its entry when the original register is free.
 
     Predecessors can disagree about register versus memory but never about which
     register: _snapshot() keeps block-local reloads and rematerializations off
@@ -1498,7 +1551,7 @@ def _entry_state(
         register = _argument_register(
             ctx, block, argument, argument_type, assigned_units, allocated
         )
-        avoid_units = ctx.clobber_units if argument in ctx.call_crossing else 0
+        avoid_units = next_uses.lookahead(argument).may_clobber
         if register is None or _clobbered(avoid_units, register):
             displaced = _displaced_live_in(
                 ctx,
@@ -1525,13 +1578,75 @@ def _entry_state(
             continue
         state.register[argument] = register
         assigned_units |= register.register_units
+    _restore_loop_live_ins(ctx, block, state, next_uses)
     return state
+
+
+def _restore_loop_live_ins(
+    ctx: RegAllocContext, block: Block, state: AllocState, next_uses: FlowCursor
+) -> None:
+    """Plan one entry restore for a hot, single-entry loop with a free register.
+
+    Keep the value's original register so existing boundary and SSA repair
+    remain applicable. Reconciliation supplies the entry restore, and loop
+    successors inherit the header's register assignment. Hard constraints can
+    still evict it; this is a placement preference, not register reservation.
+    """
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[block]
+    if loop.depth == 0 or loop.members[0] is not block:
+        return
+    members: set[Block] = set()
+    pending = [loop]
+    while pending:
+        for member in pending.pop().members:
+            if isinstance(member, Loop):
+                pending.append(member)
+            else:
+                members.add(member)
+    entries = [
+        edge for member in members for edge in member.ins if edge.source not in members
+    ]
+    if len(entries) != 1 or entries[0].dest is not block:
+        return
+    entry = entries[0]
+    if entry.source not in ctx.allocated_blocks:
+        return
+    entry_weight = _weight(ctx, entry.source)
+    if _weight(ctx, block) <= entry_weight:
+        return
+    assigned = state.assigned_units() | ctx.unallocatable_units
+    candidates = sorted(
+        ctx.liveness[block].live_in,
+        key=lambda value: (next_uses.lookahead(value).distance, ctx.value_order[value]),
+    )
+    for value in candidates:
+        if (
+            not _tracked(ctx, value)
+            or value in state.register
+            or value in ctx.demoted_arguments
+        ):
+            continue
+        if value not in state.in_memory and not _is_rematerializable(value):
+            continue
+        if _definition_block(value) in members:
+            continue
+        ahead = next_uses.lookahead(value)
+        register = get_register(value)
+        if (
+            ahead.use_weight <= entry_weight
+            or _clobbered(ahead.may_clobber, register)
+            or not _available(assigned, register)
+        ):
+            continue
+        state.register[value] = register
+        assigned |= register.register_units
 
 
 def _displaced_live_in(
     ctx: RegAllocContext,
     state: AllocState,
-    next_uses: NextUseInfos,
+    next_uses: FlowCursor,
     register_class: RegisterClass,
     assigned_units: RegisterUnits,
     avoid_units: RegisterUnits,
@@ -1597,7 +1712,10 @@ def _argument_register(
     then needs nothing at all. A value that stays live across a call cannot use
     a caller-saved register and is worth a copy in the predecessors instead.
     """
-    avoid_units = ctx.clobber_units if argument in ctx.call_crossing else 0
+    assert ctx.flow is not None
+    ahead = ctx.flow.cursor(block).lookahead(argument)
+    avoid_units = ahead.may_clobber
+    votes: dict[Register, float] = {}
     for edge in block.ins:
         predecessor = edge.source
         if predecessor not in allocated:
@@ -1608,10 +1726,21 @@ def _argument_register(
         register = ctx.exit_states[predecessor].register.get(operand_value)
         if register is None:
             continue
-        if _available(assigned_units, register) and not _clobbered(
-            avoid_units, register
-        ):
-            return register
+        weight = _weight(ctx, predecessor)
+        if ctx.frequencies is not None:
+            slot = predecessor.outs.index(edge)
+            weight *= ctx.frequencies.branches.probabilities[predecessor][slot]
+        votes[register] = votes.get(register, 0.0) + weight
+    for hint in ahead.hints:
+        votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
+    candidates = [
+        register
+        for register in argument_type.register_class
+        if _available(assigned_units, register)
+        and not _clobbered(avoid_units, register)
+    ]
+    if candidates:
+        return max(candidates, key=lambda register: votes.get(register, 0.0))
     available = _available_from_class(
         assigned_units, argument_type.register_class, avoid_units
     )
@@ -1649,6 +1778,7 @@ def _allocate_block(
     index = 0
     while index < num_operations:
         operation: MIOperation = operations[index]
+        state.next_uses.move(operation)
         _allocate_operation(state, last_uses, operation)
         if state.instructions_inserted:
             index = operations.index(operation)
@@ -1659,67 +1789,8 @@ def _allocate_block(
     ctx.allocated_blocks.add(block)
 
 
-def _compute_next_use_infos(
-    next_uses: NextUseInfos, block: Block, at_exit: NextUseDistances
-) -> None:
-    """Distances from the top of `block` to each value's next use.
-
-    Seeded from `at_exit`, the distances the global analysis carried back to the
-    end of this block, so a value this block does not touch is not mistaken for
-    one that is finished. Uses inside the block then overwrite those, since they
-    are nearer by construction.
-    """
-    block_length = len(block.operations)
-    for value, distance in at_exit.items():
-        next_uses[value].next_use_distance = min(distance + block_length, _NO_NEXT_USE)
-
-    for edge in block.outs:
-        for argument, operand in zip(edge.dest.arguments, edge.operands, strict=True):
-            constraint = argument.type
-            if isinstance(constraint, FixedRegisterResult):
-                next_uses[operand.value].constraint = FixedRegisterOperand(
-                    constraint.register, constraint.subregister_index
-                )
-
-    new_uses: list[NextUseInfo] = []
-    dist = 0
-    for operation in reversed(block.operations):
-        # TODO: update constraints on interfering values if necessary
-
-        operands = operation.operands
-        constraints = operand_constraints(operation)
-        num_constraints = len(constraints)
-        assert num_constraints <= len(operands)
-        for index in range(num_constraints):
-            operand = operands[index]
-            constraint = constraints[index]
-            if constraint is None:
-                continue
-            operand_value = operand.value
-            if operand_value is None:
-                continue
-
-            assert isinstance(operand_value, Value)
-            next_use = next_uses[operand_value]
-            next_use.constraint = constraint
-            next_use.next_use_distance = -1 - dist
-            new_uses.append(next_use)
-
-        dist += 1
-
-    # We stored distance to end of block into newly created next_use. Convert
-    # to distance from beginning of block (now that we know the amount of
-    # operations in the block).
-    block_dist = dist
-    for next_use in new_uses:
-        next_use_distance = next_use.next_use_distance
-        if next_use_distance < 0:
-            next_use_distance += 1 + block_dist
-            next_use.next_use_distance = next_use_distance
-
-
 def _seed_state(
-    ctx: RegAllocContext, block: Block, entry: AllocState, next_uses: NextUseInfos
+    ctx: RegAllocContext, block: Block, entry: AllocState, next_uses: FlowCursor
 ) -> RegAllocState:
     """Start a block's allocation from the state its edges agreed on."""
     state = RegAllocState(
@@ -1756,9 +1827,9 @@ def _after_definition(value: Value) -> Operation:
 def _emit_deferred_spills(ctx: RegAllocContext) -> None:
     """Fill the slot of every value that was evicted, now that all points known.
 
-    A store anywhere between the definition and an eviction does, since a value
-    is defined once and its bits never change afterwards. Two placements are on
-    offer without knowing how often anything runs:
+    The definition and recorded eviction point both still hold the original
+    physical value. Arbitrary intervening positions need a separate proof of
+    register availability, even though the SSA definition dominates them.
 
     - The one eviction point, when that is all there is. Nothing else reaches
       the slot, so the store belongs where the need arose -- often a path that
@@ -1766,16 +1837,16 @@ def _emit_deferred_spills(ctx: RegAllocContext) -> None:
     - The definition otherwise, which dominates every eviction point and so
       serves all of them with one store rather than one store each.
 
-    TODO: neither is right in general -- an eviction inside a loop runs more
-    often than a definition outside it, so the single-point case can lose badly,
-    and the definition can pay on paths that never spill. What the choice really
-    wants is the cheapest block that dominates the recorded points, which needs
-    loop-nesting depth or block frequencies. Nothing computes either yet.
+    For a single eviction choose the less frequent of these two safe points,
+    preferring the later store on ties. Multiple evictions or boundary
+    displacement still require the dominating definition.
     """
     for value, points in ctx.spill_points.items():
         at = (
             points[0].insertion_point()
-            if len(points) == 1 and value not in ctx.displaced
+            if len(points) == 1
+            and value not in ctx.displaced
+            and _weight(ctx, points[0].block) <= _weight(ctx, _definition_block(value))
             else _after_definition(value)
         )
         ctx.spill(at, value, ctx.spill_infos[value])
@@ -1803,6 +1874,65 @@ def _snapshot(state: RegAllocState) -> AllocState:
         if state.current[value] is value
     }
     return AllocState(register=register, in_memory=set(state.in_memory))
+
+
+def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
+    """Share slots across phi transfers only for noninterfering live ranges.
+
+    Include definitions as well as reads: even a result unused locally can
+    overwrite a slot when its deferred store is placed at the definition.
+    Check every member when merging groups, not only the endpoints of an edge.
+    This does not coalesce registers or change which values are spilled.
+    """
+    pairs: list[tuple[Value, Value]] = []
+    for block in function.blocks:
+        for edge in block.outs:
+            for operand, argument in zip(
+                edge.operands, edge.dest.arguments, strict=True
+            ):
+                source = operand.value
+                if (
+                    source is not argument
+                    and isinstance(source.type, RegisterClassResult)
+                    and isinstance(argument.type, RegisterClassResult)
+                    and source.type.register_class is argument.type.register_class
+                    and not _is_rematerializable(source)
+                ):
+                    pairs.append((source, argument))
+    candidates = {value for pair in pairs for value in pair}
+    conflicts: dict[Value, ValueSet] = {value: set() for value in candidates}
+
+    def interfere(live: ValueSet) -> None:
+        for value in live:
+            conflicts[value].update(live - {value})
+
+    for block in function.blocks:
+        live = ctx.liveness[block].live_out & candidates
+        interfere(live)
+        for operation in reversed(block.operations):
+            definitions = candidates.intersection(operation.results)
+            interfere(live | definitions)
+            live.difference_update(definitions)
+            live.update(
+                operand.value
+                for operand in operation.operands
+                if operand.value in candidates
+            )
+            interfere(live)
+        interfere(live | candidates.intersection(block.arguments))
+
+    groups = {value: {value} for value in candidates}
+    leaders = {value: value for value in candidates}
+    for first, second in pairs:
+        left, right = leaders[first], leaders[second]
+        if left is right or any(
+            conflicts[value] & groups[right] for value in groups[left]
+        ):
+            continue
+        for value in groups[right]:
+            leaders[value] = left
+        groups[left].update(groups.pop(right))
+    ctx.spill_leader = leaders
 
 
 def _value_order(function: MIFunction) -> dict[Value, int]:
@@ -1901,21 +2031,17 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     if DEBUG:
         print_liveness(function, ctx.liveness)
 
-    ctx.call_crossing, ctx.clobber_units = _compute_call_crossing(
-        ctx.liveness, function
-    )
     loop_info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    global_next_uses = compute_next_uses(function, loop_info)
+    ctx.frequencies = compute_block_frequencies(
+        loop_info, compute_branch_probabilities(loop_info, successor_blocks)
+    )
+    ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
-    if DEBUG:
-        print_next_uses(function, global_next_uses)
+    _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()
     for block in _cfg_rpo(entry):
-        next_uses: NextUseInfos = defaultdict(NextUseInfo)
-        _compute_next_use_infos(
-            next_uses, block, _distances_at_exit(global_next_uses, block)
-        )
+        next_uses = ctx.flow.cursor(block)
 
         entry_state = _entry_state(ctx, block, next_uses)
         ctx.entry_states[block] = entry_state

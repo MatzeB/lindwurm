@@ -1,0 +1,350 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+import pytest
+
+from graph.loops import compute_loopinfo
+from ir.ir import (
+    TERMINATOR,
+    Block,
+    BlockArgument,
+    Operation,
+    OpResult,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    MI_CLOBBERS,
+    ControlFlowShape,
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationProperties,
+    RegisterClassOperand,
+    RegisterClassResult,
+    add_mi_operand,
+    mioperation_name,
+)
+from regalloc.flow import FlowInfo, compute_flow
+from regalloc.liveness import compute_liveness
+from target.registers import Register, RegisterClass, RegisterUnits
+
+
+def _register(name: str, unit: int) -> Register:
+    return Register(name=name, register_units=1 << unit, asmname=name, sub_registers={})
+
+
+R0 = _register("r0", 0)
+R1 = _register("r1", 1)
+R2 = _register("r2", 2)
+R3 = _register("r3", 3)
+R4 = _register("r4", 4)
+
+
+def _register_class(name: str, *members: Register) -> RegisterClass:
+    return RegisterClass(
+        name=name,
+        register_units=sum(register.register_units for register in members),
+        allocatable=True,
+        alignment=8,
+        size_bits=64,
+        members=members,
+    )
+
+
+CLS = _register_class("cls", R0, R1, R2, R3)
+OTHER = _register_class("other", R4)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class _ClobberProperties(MIOperationProperties):
+    clobbers: RegisterUnits = 0
+
+
+USE = mioperation_name("use", "use", MIOperationProperties, ())
+DEFINE = mioperation_name("define", "define", MIOperationProperties, ())
+CALL = mioperation_name("call", "call", _ClobberProperties, (MI_CLOBBERS,))
+BRANCH = mioperation_name(
+    "branch",
+    "branch",
+    MIOperationProperties,
+    (TERMINATOR,),
+    control_flow=ControlFlowShape.JUMP,
+)
+
+
+def _function(
+    graph: Mapping[str, tuple[str, ...]],
+) -> tuple[MIFunction, dict[str, Block]]:
+    """A function with one terminator per block, branching as `graph` says."""
+    function = MIFunction(container=None)
+    blocks = {name: Block(parent=function) for name in graph}
+    function.blocks.extend(blocks.values())
+    for name, successors in graph.items():
+        block = blocks[name]
+        block.name = name
+        terminator = Operation(BRANCH, block, MIOperationProperties())
+        block.operations.append(terminator)
+        for successor in successors:
+            block.add_successor(blocks[successor])
+    return function, blocks
+
+
+def _use(block: Block, *values: Value, fixed: Register | None = None) -> Operation:
+    """Read `values` in front of the terminator; the last one in `fixed`."""
+    operation = Operation(USE, block, MIOperationProperties())
+    for index, value in enumerate(values):
+        if fixed is not None and index == len(values) - 1:
+            add_mi_operand(operation, FixedRegisterOperand(fixed), value)
+        else:
+            add_mi_operand(operation, RegisterClassOperand(CLS), value)
+    block.operations.insert(len(block.operations) - 1, operation)
+    return operation
+
+
+def _define(block: Block, register_class: RegisterClass = CLS) -> OpResult:
+    operation = Operation(DEFINE, block, MIOperationProperties())
+    block.operations.insert(len(block.operations) - 1, operation)
+    return operation.add_result(RegisterClassResult(register_class))
+
+
+def _call(block: Block, *registers: Register) -> Operation:
+    clobbers = 0
+    for register in registers:
+        clobbers |= register.register_units
+    operation = Operation(CALL, block, _ClobberProperties(clobbers=clobbers))
+    block.operations.insert(len(block.operations) - 1, operation)
+    return operation
+
+
+def _argument(block: Block, register_class: RegisterClass = CLS) -> BlockArgument:
+    return block.add_argument(RegisterClassResult(register_class))
+
+
+def _flow(function: MIFunction) -> FlowInfo:
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    return compute_flow(function, compute_liveness(set(), function), loops)
+
+
+def test_cursor_passes_old_uses_and_ignores_inserted_operations() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = _argument(block)
+    first = _use(block, value, value)
+    _define(block)
+    middle = _define(block).owner
+    _define(block)
+    _use(block, value, fixed=R2)
+    cursor = _flow(fn).cursor(block)
+    cursor.move(first)
+    assert cursor.lookahead(value).distance == 0
+    cursor.move(middle)
+    assert cursor.lookahead(value).distance == 2
+    inserted = _use(block, value, fixed=R0)
+    cursor.move(inserted)
+    assert cursor.lookahead(value).distance == 2
+    assert cursor.lookahead(value).desired_register is R2
+
+
+def test_phi_transfer_is_separate_from_instruction_use_and_is_snapshotted() -> None:
+    fn, blocks = _function({"entry": ("exit",), "exit": ()})
+    source = _argument(blocks["entry"])
+    target = _argument(blocks["exit"])
+    edge = blocks["entry"].outs[0]
+    edge.add_operand(source)
+    _define(blocks["exit"])
+    _use(blocks["exit"], target, fixed=R1)
+    cursor = _flow(fn).cursor(blocks["entry"])
+    from ir.mutate import remove_block_argument
+
+    remove_block_argument(target)
+    ahead = cursor.lookahead(source)
+    assert ahead.transfer == 4
+    assert ahead.distance == 2
+    assert ahead.desired_register is R1
+
+
+def test_successor_clobber_union_is_not_an_inevitable_eviction() -> None:
+    fn, blocks = _function({"entry": ("hot", "cold"), "hot": (), "cold": ()})
+    value = _argument(blocks["entry"])
+    _use(blocks["hot"], value)
+    call = _call(blocks["cold"], R0)
+    use = _use(blocks["cold"], value)
+    flow = _flow(fn)
+    ahead = flow.cursor(blocks["entry"]).lookahead(value)
+    assert ahead.may_clobber == R0.register_units
+    assert ahead.local_before_use == 0
+    cold = flow.cursor(blocks["cold"])
+    cold.move(call)
+    assert cold.lookahead(value).local_before_use == R0.register_units
+    cold.move(use)
+    assert cold.lookahead(value).may_clobber == 0
+
+
+def test_fixed_read_conflicts_exclude_the_reader_and_other_register_classes() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    first, second, other = _argument(block), _argument(block), _argument(block, OTHER)
+    _use(block, first, fixed=R1)
+    _use(block, second, other)
+    flow = _flow(fn).cursor(block)
+    assert flow.lookahead(first).may_clobber == 0
+    assert flow.lookahead(first).desired_register is R1
+    assert flow.lookahead(second).local_before_use == R1.register_units
+    assert flow.lookahead(other).may_clobber == 0
+
+
+def test_terminator_result_is_defined_after_its_clobbers_and_before_edge_read() -> None:
+    fn, blocks = _function({"entry": ("exit",), "exit": ()})
+    block = blocks["entry"]
+    term = block.terminator()
+    term.name = CALL
+    term.properties = _ClobberProperties(clobbers=R0.register_units)
+    result = term.add_result(RegisterClassResult(CLS))
+    blocks["exit"].add_argument(FixedRegisterResult(R0))
+    block.outs[0].add_operand(result)
+    flow = _flow(fn)
+    ahead = flow.cursor(block).lookahead(result)
+    assert ahead.may_clobber == 0
+    assert ahead.desired_register is R0
+    assert ahead.next_use == 4
+    assert result not in flow.entries[block]
+
+
+def test_long_tied_chain_is_iterative() -> None:
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = original = _argument(block)
+    for _ in range(1500):
+        operation = _use(block, value)
+        operation.properties.operand_constraints[0] = RegisterClassOperand(
+            CLS, tied_to=0
+        )
+        value = operation.add_result(RegisterClassResult(CLS, tied_to=0))
+    _use(block, value, fixed=R3)
+    cursor = _flow(fn).cursor(block)
+    assert cursor.lookahead(original).desired_register is R3
+    for operation in block.operations:
+        cursor.move(operation)
+        for result in operation.results:
+            assert cursor.lookahead(result).desired_register is R3
+
+
+def test_closed_cycle_converges_and_liveness_reaches_its_predecessor() -> None:
+    fn, blocks = _function({"entry": ("loop",), "loop": ("loop",)})
+    value = _argument(blocks["entry"])
+    _use(blocks["loop"], value, fixed=R2)
+    live = compute_liveness(set(), fn)
+    assert value in live[blocks["entry"]].live_out
+    flow = _flow(fn)
+    assert flow.cursor(blocks["entry"]).lookahead(value).desired_register is R2
+
+
+def test_phi_clobbers_do_not_extend_the_source_register_lifetime() -> None:
+    fn, blocks = _function({"entry": ("exit",), "exit": ()})
+    value = _argument(blocks["entry"])
+    target = _argument(blocks["exit"])
+    blocks["entry"].outs[0].add_operand(value)
+    _call(blocks["exit"], R0)
+    _use(blocks["exit"], target)
+    flow = _flow(fn)
+    assert flow.cursor(blocks["entry"]).lookahead(value).may_clobber == 0
+    assert (
+        flow.cursor(blocks["exit"]).lookahead(target).may_clobber == R0.register_units
+    )
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_phi_slot_coalescing_checks_the_whole_live_range(overlap: bool) -> None:
+    from regalloc.regalloc import _coalesce_spill_slots
+    from regalloc_test import Trace, _context
+
+    fn, blocks = _function({"entry": ("loop",), "loop": ("loop", "exit"), "exit": ()})
+    initial = _argument(blocks["entry"])
+    argument = _argument(blocks["loop"])
+    blocks["entry"].outs[0].add_operand(initial)
+    operation = _use(blocks["loop"], argument)
+    result = operation.add_result(RegisterClassResult(CLS))
+    if overlap:
+        _use(blocks["loop"], argument)
+    blocks["loop"].outs[0].add_operand(result)
+    _use(blocks["exit"], result)
+    ctx = _context(Trace())
+    ctx.liveness = compute_liveness(set(), fn)
+    _coalesce_spill_slots(ctx, fn)
+    assert (ctx.spill_leader[argument] is ctx.spill_leader[result]) == (not overlap)
+
+
+def test_slot_group_merge_checks_more_than_its_edge_endpoints() -> None:
+    from regalloc.regalloc import _coalesce_spill_slots
+    from regalloc_test import Trace, _context
+
+    fn, blocks = _function({"entry": ("exit",), "exit": ()})
+    source = _argument(blocks["entry"])
+    first, second = _argument(blocks["exit"]), _argument(blocks["exit"])
+    edge = blocks["entry"].outs[0]
+    edge.add_operand(source)
+    edge.add_operand(source)
+    _use(blocks["exit"], first, second)
+    ctx = _context(Trace())
+    ctx.liveness = compute_liveness(set(), fn)
+    _coalesce_spill_slots(ctx, fn)
+    assert ctx.spill_leader[first] is ctx.spill_leader[source]
+    assert ctx.spill_leader[first] is not ctx.spill_leader[second]
+
+
+def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
+    from regalloc.regalloc import AllocState, Transfer, _stack_object, reconcile_edge
+    from regalloc_test import Trace, _context
+
+    trace = Trace()
+    ctx = _context(trace)
+    source, target = trace.value("source"), trace.value("target")
+    ctx.spill_leader[target] = source
+    _stack_object(ctx, source)
+    _, blocks = _function({"entry": ()})
+    reconcile_edge(
+        ctx,
+        AllocState(in_memory={source}),
+        AllocState(in_memory={target}),
+        [Transfer(source, target)],
+        blocks["entry"].terminator(),
+    )
+    assert not trace.emitted
+
+
+def test_eviction_prices_existing_stack_copy_before_next_use_distance() -> None:
+    from regalloc.regalloc import AllocState, _evict_register, _seed_state
+    from regalloc_test import Trace, _context
+
+    fn, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    near, far = _argument(block), _argument(block)
+    use = _use(block, near)
+    _define(block)
+    _use(block, far)
+    ctx = _context(Trace())
+    flow = _flow(fn)
+    state = _seed_state(
+        ctx,
+        block,
+        AllocState(register={near: R0, far: R1}, in_memory={near}),
+        flow.cursor(block),
+    )
+    register = _evict_register(state, CLS, use, set())
+    assert register is R0
+    assert far in state.register
+
+
+def test_self_phi_still_records_an_edge_transfer() -> None:
+    fn, blocks = _function({"entry": ("loop",), "loop": ("loop",)})
+    source = _argument(blocks["entry"])
+    argument = _argument(blocks["loop"])
+    blocks["entry"].outs[0].add_operand(source)
+    blocks["loop"].outs[0].add_operand(argument)
+    _use(blocks["loop"], argument)
+    ahead = _flow(fn).cursor(blocks["loop"]).lookahead(argument)
+    assert ahead.transfer == 8

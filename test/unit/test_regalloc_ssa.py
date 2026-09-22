@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from pathlib import Path
 
 from ir.ir import BlockArgument, OpOperand, OpResult
 from ir_opt.placement import place_operations
@@ -25,8 +26,7 @@ from x86.registers import R_RDI
 
 
 def _allocated_diamond() -> MIFunction:
-    module = parse(
-        StringIO("""
+    return _allocate("""
         declare void @callee()
         define i32 @restore(i32 %a, i32 %condition) {
         entry:
@@ -42,11 +42,12 @@ def _allocated_diamond() -> MIFunction:
           ret i32 %result
         }
     """)
-    )
+
+
+def _allocate(source: str) -> MIFunction:
+    module = parse(StringIO(source))
     assert module is not None
-    function = x86_select_instructions(
-        next(f for f in module.functions if f.name == "restore")
-    )
+    function = x86_select_instructions(next(f for f in module.functions if f))
     x86_combine(function)
     place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
     schedule_function(function, UNSPILLABLE_REGISTERS)
@@ -100,3 +101,86 @@ def test_old_unrewritten_use_is_rejected_even_with_the_correct_register() -> Non
     )
     operand.set(original)
     assert "Clobber overwrites live value" in _errors(function)
+
+
+_LOOP_RESTORE = """
+declare void @clobber()
+define void @restore_loop(double %x, ptr %p, i64 %n) {
+entry:
+  call void @clobber()
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %address = getelementptr double, ptr %p, i64 %i
+  store double %x, ptr %address
+  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, %n
+  br i1 %again, label %loop, label %exit
+exit:
+  ret void
+}
+"""
+
+
+def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
+    from x86.instructions import I_MOVUPSrm
+
+    function = _allocate(_LOOP_RESTORE)
+    assert not _errors(function)
+    restores = [
+        operation
+        for block in function.blocks
+        for operation in block.operations
+        if operation.name in (I_MOV64rm, I_MOVUPSrm)
+    ]
+    assert len(restores) == 3
+    assert all(operation.block is function.entry() for operation in restores)
+    out = StringIO()
+    print_function(print_context(out), function)
+    parsed = list(parse_mir(StringIO(out.getvalue())))
+    assert not _errors(parsed[0])
+
+
+def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
+    tmp_path: Path,
+) -> None:
+    import ctypes
+    import platform
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from cg_test import CGContext, cg_function
+
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C toolchain")
+    module = parse(StringIO(_LOOP_RESTORE))
+    assert module is not None
+    out = StringIO()
+    function = next(f for f in module.functions if f)
+    cg_function(CGContext(out, None, {}), function, 0)
+    # The caller must really lose all three incoming values.
+    out.write(
+        "\n.text\n.globl clobber\nclobber:\n"
+        "pxor %xmm0, %xmm0\nxor %edi, %edi\nxor %esi, %esi\nret\n"
+    )
+    assembly, library = tmp_path / "restore.s", tmp_path / "restore.so"
+    assembly.write_text(out.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    compiled = ctypes.CDLL(str(library)).restore_loop
+    compiled.argtypes = [
+        ctypes.c_double,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_uint64,
+    ]
+    compiled.restype = None
+    for size in (1, 2, 37):
+        array = (ctypes.c_double * size)()
+        compiled(3.25, array, size)
+        assert list(array) == [3.25] * size

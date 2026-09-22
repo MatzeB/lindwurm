@@ -16,11 +16,11 @@ are, since those upper bits are garbage in general.
   _load1:
   \tmovzbl\t(%rdi), %eax (esc)
   _load8_both:
-  \tmovzbl\t(%rdi), %edi (esc)
-  \tmovsbl\t%dil, %eax (esc)
+  \tmovzbl\t(%rdi), %eax (esc)
+  \tmovsbl\t%al, %ecx (esc)
   _load16_both:
-  \tmovzwl\t(%rdi), %edi (esc)
-  \tmovswl\t%di, %eax (esc)
+  \tmovzwl\t(%rdi), %eax (esc)
+  \tmovswl\t%ax, %ecx (esc)
   _load8_sext64:
   \tmovsbq\t(%rdi), %rax (esc)
   _load8_index:
@@ -42,7 +42,7 @@ are, since those upper bits are garbage in general.
   _load8_compare_imm:
   \tcmpb\t$253, (%rdi) (esc)
   _load8_mul:
-  \tmovzbl\t(%rdi), %edi (esc)
+  \tmovzbl\t(%rdi), %eax (esc)
   _strlen:
   \tcmpb\t$0, (%rdi,%rax) (esc)
 

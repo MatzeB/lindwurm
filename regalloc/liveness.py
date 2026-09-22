@@ -79,12 +79,11 @@ def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessIn
     worklist: deque[Block] = deque()
     in_worklist: set[Block] = set()
 
-    # Backwards from every block without successors: the exit, and the ones
-    # that end in a trap and never get there.
-    for block in function.blocks:
-        if not block.outs:
-            worklist.append(block)
-            in_worklist.add(block)
+    # Seed every block, including closed cycles that cannot reach an exit or
+    # trap. Reverse order usually brings successor facts to predecessors first.
+    for block in reversed(function.blocks):
+        worklist.append(block)
+        in_worklist.add(block)
 
     while worklist:
         block = worklist.popleft()
