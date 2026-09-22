@@ -6,9 +6,11 @@ from io import StringIO
 
 from ir_opt.cse import cse_function
 from mir.mifunction import MIFunction
-from x86.cse import X86CSE
+from scheduler.schedule import schedule_function
+from x86.cse import X86CSE, recompute_flags
 from x86.instructions import I_CMP32rr, I_SUB32rr
 from x86.parse import parse_mir
+from x86.regalloc import UNSPILLABLE_REGISTERS
 
 
 def _function(body: str) -> MIFunction:
@@ -106,3 +108,39 @@ def test_subtraction_does_not_absorb_a_comparison_of_another_block() -> None:
     cse_function(function, X86CSE())
     names = _opcodes(function)
     assert I_CMP32rr.name in names and I_SUB32rr.name in names
+
+
+def test_scheduler_recomputes_flags_with_a_comparison() -> None:
+    function = _function(
+        """
+        mi_function f {
+          entry(s:state, a:%RDI, b:%RSI) {
+            x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+            JMP_1
+          mid: s
+          }
+          mid(s0:state) {
+            JCC_1 LESS | xf:%EFLAGS
+          yes: s0
+          no: s0
+          }
+          yes(s1:state) {
+            RET64
+          exit: s1, x
+          }
+          no(s2:state) {
+            RET64
+          exit: s2, a
+          }
+          exit(end:state, result:%RAX) {
+          }
+        }
+        """
+    )
+    schedule_function(function, UNSPILLABLE_REGISTERS, recompute_flags)
+    mid = function.blocks[1]
+    comparison, branch = mid.operations
+    assert comparison.name is I_CMP32rr
+    assert branch.operands[0].value is comparison.results[0]
+    entry = function.entry()
+    assert not entry.operations[0].results[1].uses

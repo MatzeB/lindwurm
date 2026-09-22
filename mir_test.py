@@ -15,7 +15,7 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
-from x86.cse import X86CSE
+from x86.cse import X86CSE, recompute_flags
 from x86.frame import x86_layout_frame
 from x86.mutate import make_jump
 from x86.parse import parse_mir
@@ -33,7 +33,9 @@ PASSES: dict[str, Callable[[MIFunction], None]] = {
     "placement": lambda function: place_operations(
         function, UNSPILLABLE_REGISTERS, X86CSE()
     ),
-    "schedule": lambda function: schedule_function(function, UNSPILLABLE_REGISTERS),
+    "schedule": lambda function: schedule_function(
+        function, UNSPILLABLE_REGISTERS, recompute_flags
+    ),
     "critical-edges": _split_critical_edges,
     "regalloc": x86_allocate_registers,
     "frame": x86_layout_frame,

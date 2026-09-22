@@ -24,6 +24,10 @@ common:
   `a < b` becomes `b > a`.
 
 Every other operation is equal the structural way (`StructuralCSE`).
+
+`recompute_flags()` is the inverse, for the scheduler: where the flags of a
+`sub` are needed in a block the `sub` is not in, a `cmp` of the same operands
+recomputes them there, without the difference and the register it ties up.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ from ir.ir import Operation, OpResult
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName
+from x86.isel import add_reg_op, add_reg_res
 
 from .instructions import (
     I_CMP32ri,
@@ -46,7 +51,7 @@ from .instructions import (
     I_SUB64ri32,
     I_SUB64rr,
 )
-from .mutate import can_invert_ccode_uses, invert_ccode_uses
+from .mutate import can_invert_ccode_uses, insert_before, invert_ccode_uses
 
 # Opcode -> (width, form, whether it is the subtraction).
 _SUBTRACTIONS: dict[MIOperationName, tuple[int, str, bool]] = {
@@ -118,3 +123,34 @@ class X86CSE:
         replace_uses_with(flags, _flags(survivor))
         invalidate_operation(dropped)
         return survivor
+
+
+_FLAGS_ONLY: dict[MIOperationName, MIOperationName] = {
+    I_SUB32rr: I_CMP32rr,
+    I_SUB32ri: I_CMP32ri,
+    I_SUB64rr: I_CMP64rr,
+    I_SUB64ri32: I_CMP64ri32,
+}
+
+
+def recompute_flags(operation: Operation, before: Operation) -> Operation | None:
+    """A `cmp` in front of `before` that sets the flags `operation`, a `sub`,
+    sets; None for anything else. The scheduler's hook for bringing flags to
+    a user in another block (`RecomputeUnspillable`)."""
+    op = _FLAGS_ONLY.get(operation.name)
+    if op is None:
+        return None
+    immediate = getattr(operation.properties, "src2", None)
+    properties = (
+        op.properties_type(src2=immediate)
+        if immediate is not None
+        else op.properties_type()
+    )
+    comparison = Operation(name=op, block=None, properties=properties)
+    values = [operand.value for operand in operation.operands]
+    add_reg_op(comparison, op.OP_src1, values[0])
+    if len(values) > 1:
+        add_reg_op(comparison, op.OP_src2, values[1])
+    add_reg_res(comparison, op.RES_EFLAGS)
+    insert_before(before, comparison)
+    return comparison

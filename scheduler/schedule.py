@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import copy
 
 from graph.dfs import postorder
@@ -349,8 +349,16 @@ def _clone_before(operation: Operation, before: Operation) -> Operation:
     return clone
 
 
+# Recomputes just the unspillable results of a definition in front of an
+# operation: returns the new operation, whose results stand for those results
+# in order, or None if there is no cheaper way than a copy of the whole thing.
+type RecomputeUnspillable = Callable[[Operation, Operation], Operation | None]
+
+
 def _localize_unspillable_definitions(
-    function: MIFunction, registers: frozenset[Register]
+    function: MIFunction,
+    registers: frozenset[Register],
+    recompute: RecomputeUnspillable | None,
 ) -> None:
     """Give every unspillable-register use a definition in its own block.
 
@@ -362,7 +370,9 @@ def _localize_unspillable_definitions(
     therefore costs one instruction and ends the cross-block lifetime.
 
     The original is left alone. It stays if it still has uses at home, and is
-    dead code otherwise.
+    dead code otherwise. `recompute`, if given, may offer something cheaper
+    than a copy of the whole definition: a comparison for a subtraction whose
+    difference is not wanted there.
     """
     for block in function.blocks:
         for operation in list(block.operations):
@@ -376,15 +386,27 @@ def _localize_unspillable_definitions(
                 ]
                 if not remote or not _is_clonable_definition(operation):
                     continue
-                clones: dict[int, Operation] = {}
+                unspillable = [
+                    result
+                    for result in operation.results
+                    if _is_unspillable_result(result.type, registers)
+                ]
+                clones: dict[int, tuple[Operation, list[OpResult]]] = {}
                 for use in remote:
                     user = _use_operation(use)
                     clone = clones.get(id(user))
                     if clone is None:
-                        clone = _clone_before(operation, user)
+                        cheaper = recompute(operation, user) if recompute else None
+                        if cheaper is not None:
+                            clone = (cheaper, cheaper.results[: len(unspillable)])
+                        else:
+                            whole = _clone_before(operation, user)
+                            clone = (
+                                whole,
+                                [whole.results[r.number] for r in unspillable],
+                            )
                         clones[id(user)] = clone
-                    index = operation.results.index(op_result)
-                    use.set(clone.results[index])
+                    use.set(clone[1][unspillable.index(op_result)])
 
 
 def _check_cross_block_unspillable_register_use(
@@ -434,12 +456,16 @@ def schedule_block(block: Block, unspillable_registers: frozenset[Register]) -> 
 
 
 def schedule_function(
-    function: MIFunction, unspillable_registers: frozenset[Register] = frozenset()
+    function: MIFunction,
+    unspillable_registers: frozenset[Register] = frozenset(),
+    recompute_unspillable: RecomputeUnspillable | None = None,
 ) -> None:
     if unspillable_registers:
         # Before scheduling, so that each block is left holding a flag lifetime
         # it can actually order.
-        _localize_unspillable_definitions(function, unspillable_registers)
+        _localize_unspillable_definitions(
+            function, unspillable_registers, recompute_unspillable
+        )
     for block in function.blocks:
         schedule_block(block, unspillable_registers)
 

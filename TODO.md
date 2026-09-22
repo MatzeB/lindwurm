@@ -379,11 +379,6 @@ Instruction selection picks the final instruction for every `icmp`: `cmp`,
 next to a `sub` of the same operands shares its flags through the x86 CSE
 policy (`x86/cse.py`), which placement runs over the whole function.
 
-- When sinking leaves a flag user in another block than the `sub` whose
-  flags it reads, the scheduler clones the whole `sub` into that block
-  (`_localize_unspillable_definitions()`), result and tie included. It should
-  clone the flags-only form instead, a `cmp`: a target hook giving the
-  flags-only equivalent of an operation, the inverse of the CSE merge.
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
   its `neg` + `cmovl` (`test/cg.abs.t` has a `test` more since). That needs a
   rule of its own, in the CSE policy or in combine.
