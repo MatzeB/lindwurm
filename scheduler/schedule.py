@@ -88,12 +88,12 @@ def _fix_terminator(operations: list[Operation]) -> None:
     assert operations
     if operations[-1].has_trait(TERMINATOR):
         return
-    # Search for terminator at wrong position and swap
-    for index in range(len(operations)):
-        operation = operations[index]
+    # Live-through values may have no local dependency on the terminator.
+    # Move it last without disturbing the topological order of other operations:
+    # swapping would move the last instruction ahead of its inputs.
+    for index, operation in enumerate(operations):
         if operation.has_trait(TERMINATOR):
-            operations[index] = operations[-1]
-            operations[-1] = operation
+            operations.append(operations.pop(index))
             break
 
 

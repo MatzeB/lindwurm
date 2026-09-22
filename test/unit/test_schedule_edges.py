@@ -1,4 +1,4 @@
-"""Edge uses belong to the source terminator, wherever isel left it."""
+"""Scheduling preserves dependencies for edge operands and live-through values."""
 
 from __future__ import annotations
 
@@ -63,3 +63,31 @@ def test_edge_use_without_a_terminator_is_reported() -> None:
 
     with pytest.raises(Exception, match="source: block with edges has no terminator"):
         schedule_function(function)
+
+
+def test_terminator_placement_preserves_live_through_dependency_order() -> None:
+    function, source, exit_block = _function()
+    body = Block(parent=function)
+    body.name = "body"
+    function.blocks.insert(1, body)
+    definition = _op(source, "define", ControlFlowShape.NONE)
+    value = definition.add_result(RegisterClassResult(CLS))
+    user = _op(source, "user", ControlFlowShape.NONE)
+    add_mi_operand(user, RegisterClassOperand(CLS), value)
+    result = user.add_result(RegisterClassResult(CLS))
+    jump = _op(source, "jump", ControlFlowShape.JUMP)
+    source.add_successor(body)
+
+    # A direct use in a successor, rather than an edge operand, leaves the jump
+    # independent of both local instructions. RPO can put it before the chain;
+    # swapping it with the last instruction would put `user` before `define`.
+    consumer = _op(body, "consume", ControlFlowShape.NONE)
+    add_mi_operand(consumer, RegisterClassOperand(CLS), result)
+    returned = consumer.add_result(RegisterClassResult(CLS))
+    terminator = _op(body, "exit", ControlFlowShape.EXIT)
+    body.add_successor(exit_block, (returned,))
+
+    schedule_function(function)
+
+    assert source.operations == [definition, user, jump]
+    assert body.operations == [consumer, terminator]
