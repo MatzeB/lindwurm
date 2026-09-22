@@ -119,3 +119,22 @@ The results agree with the C compiler's.
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -o compare compare.s ${TESTDIR}/compare.c && ./compare
   > fi
+
+With --no-flag-reuse the comparisons keep their `test`, and the counter its
+LEA.
+
+  $ cg_test.py --no-flag-reuse -o no_reuse.s ${TESTDIR}/isel_compare.ll
+  $ rg -A5 '^_flags_(dec|sub_equal):' no_reuse.s
+  _flags_dec:
+  \tmovl\t$0, %eax (esc)
+  .LBB15_1:
+  \tleal\t-1(%rdi), %edi (esc)
+  \tleal\t3(%rax), %eax (esc)
+  \ttestl\t%edi, %edi (esc)
+  --
+  _flags_sub_equal:
+  \tmovl\t$100, %eax (esc)
+  \tsubl\t%esi, %edi (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovnel\t%edi, %eax (esc)
+  \tretq (esc)

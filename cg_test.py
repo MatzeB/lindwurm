@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from sys import stderr
 from typing import TextIO
 
+import x86.isel as x86_isel
 from analysis.block_frequency import (
     compute_block_frequencies,
     compute_branch_probabilities,
@@ -185,11 +186,19 @@ def _main() -> None:
         help="report estimated instruction costs before/after regalloc to stderr",
     )
     parser.add_argument(
+        "--no-flag-reuse",
+        action="store_true",
+        help="compare against zero with `test` even where the instruction "
+        "computing the value set the flags already",
+    )
+    parser.add_argument(
         "--emit-cost",
         action="store_true",
         help="report emitted instruction costs, including stack adjustments, to stderr",
     )
     args = parser.parse_args()
+    if args.no_flag_reuse:
+        x86_isel.REUSE_FLAGS = False
 
     for d in args.debug:
         try:

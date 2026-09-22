@@ -1757,6 +1757,12 @@ ZERO_SIGN_CONDITIONS = frozenset(
 )
 
 
+# Whether a comparison against zero may use the flags of the instruction that
+# computed its operand (`_reuse_flags()`). It saves the `test` and so code
+# size; whether it also saves time is not settled (TODO.md).
+REUSE_FLAGS: bool = True
+
+
 def _isel_value_now(ctx: ISelContext, llvm_value: LLVMValue) -> Value | None:
     """The value `llvm_value` selects to, selecting it right away rather than
     through the worklist, the way the driver loop would."""
@@ -1927,8 +1933,10 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
                 ctx, first, second, bits, fold_loads=fold_loads, commutative=True
             )
             return ccode, _emit_flag_operation(ctx, block, _TEST_FORMS, bits, operands)
-        if bits in (32, 64) and isinstance(
-            lhs, (LLVMAdd, LLVMSub, LLVMAnd, LLVMOr, LLVMXor)
+        if (
+            REUSE_FLAGS
+            and bits in (32, 64)
+            and isinstance(lhs, (LLVMAdd, LLVMSub, LLVMAnd, LLVMOr, LLVMXor))
         ):
             flags = _reuse_flags(ctx, lhs, bits, ccode)
             if flags is not None:

@@ -385,6 +385,14 @@ policy (`x86/cse.py`), which placement runs over the whole function.
 
 Still to do from the list of comparison patterns:
 
+- Research whether flag reuse pays in time, not just in size. It is on by
+  default (`REUSE_FLAGS` in `x86/isel.py`, `cg_test.py --no-flag-reuse` turns
+  it off) because it saves the `test`. Open: how `lea` + `test` + `jcc` and
+  `mov` + `add` + `jcc` or `dec` + `jcc` count in micro-ops on current cores
+  (macro fusion, move elimination, the flag merge `inc`/`dec` need), and
+  whether the different code shape affects branch prediction beyond the
+  placement effect seen on sieve (see "Code placement makes timings
+  unreliable").
 - Flag reuse covers `add`, `sub`, `and`, `or` and `xor` compared against zero
   (`_reuse_flags()`). Not yet: shifts by a nonzero constant and `neg`, which
   set ZF and SF too; `add nsw`, after which greater and less-or-equal than
