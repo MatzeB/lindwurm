@@ -24,7 +24,7 @@ from scheduler.schedule import schedule_function
 from x86 import instructions as ins
 from x86.emit import x86_emit_function
 from x86.encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
-from x86.flags import x86_prepare_flag_rematerialization
+from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.isel import (
     add_address_op,
@@ -35,7 +35,7 @@ from x86.isel import (
 )
 from x86.parse import parse_mir
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
-from x86.registers import R_RDI, R_RSI
+from x86.registers import R_EFLAGS, R_RDI, R_RSI
 
 
 def _new(block: Block, opcode: MIOperationName, **properties: object) -> Operation:
@@ -294,6 +294,57 @@ def test_multiple_clobbers_get_distinct_flag_lifetimes() -> None:
     copies = [op for op in function.entry().operations if op.name is ins.I_SUB32rr]
     assert len(copies) == 4
     assert all(len(op.results[1].uses) == 1 for op in copies)
+
+
+@pytest.mark.parametrize(
+    "opcode,condition,restoration",
+    [
+        ("ADD32rr", "EQUAL", "TEST32rr"),
+        ("ADD32rm", "EQUAL", "TEST32rr"),
+        ("SUB32rr", "LESS", "CMP32rr"),
+        # TEST cannot reproduce the overflow bit of ADD for signed less-than.
+        ("ADD32rr", "LESS", "ADD32rr"),
+    ],
+)
+def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
+    opcode: str, condition: str, restoration: str
+) -> None:
+    memory = opcode.endswith("rm")
+    producer = (
+        f"sm:state, sum:g, f:%EFLAGS = {opcode} (#2) | s:state, q:g, p:GR64"
+        if memory
+        else f"sum:g, f:%EFLAGS = {opcode} p:g, q:g"
+    )
+    state = "sm" if memory else "s"
+    clobbers = R_EFLAGS.register_units
+    call = (
+        f"sc:state, c:%RAX = CALL64pcrel32 other@PLT, {clobbers:#x}"
+        f" | {state}:state, sum:%RDI"
+    )
+    function = _parse(
+        f"""
+        {producer}
+        {call}
+        r:g = CMOV32rr {condition} | f:%EFLAGS, sum:g, c:g
+    """,
+        "sc",
+        "r",
+    )
+    schedule_function(
+        function,
+        UNSPILLABLE_REGISTERS,
+        recompute_flags,
+        prepare_rematerialization=x86_prepare_flag_rematerialization,
+    )
+    _verify(function)
+    operations = function.entry().operations
+    call_operation = next(op for op in operations if op.name is ins.I_CALL64pcrel32)
+    restored = operations[operations.index(call_operation) + 1]
+    assert restored.name.name == restoration
+    assert sum(op.name.name == opcode for op in operations) == (
+        2 if restoration == opcode else 1
+    )
+    assert not any(op.name is ins.I_MOV32rm for op in operations)
 
 
 def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:

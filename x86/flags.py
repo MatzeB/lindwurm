@@ -1,16 +1,25 @@
-"""Expose the repeatable part of a folded memory comparison for scheduling."""
+"""Recompute flags cheaply and expose folded comparisons for scheduling."""
 
 from __future__ import annotations
 
 from copy import copy
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, OpOperand, OpResult, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
 from . import instructions as ins
 from .encoding import AddressProperties, ImmediateOperand
-from .isel import add_address_op, add_reg_op, add_reg_res, add_state_op, add_state_res
+from .isel import (
+    FLAG_PRODUCERS,
+    ZERO_SIGN_CONDITIONS,
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+    flag_producer_result,
+)
 from .mutate import insert_before
 
 # Memory opcode -> (exact-width load, register opcode, memory is left operand).
@@ -104,3 +113,64 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     replace_uses_with(flags, new_flags)
     invalidate_operation(operation)
     return new_flags
+
+
+_FLAGS_ONLY: dict[MIOperationName, MIOperationName] = {
+    ins.I_SUB32rr: ins.I_CMP32rr,
+    ins.I_SUB32ri: ins.I_CMP32ri,
+    ins.I_SUB64rr: ins.I_CMP64rr,
+    ins.I_SUB64ri32: ins.I_CMP64ri32,
+}
+
+
+def recompute_flags(operation: Operation, before: Operation) -> Operation | None:
+    """An instruction in front of `before` that sets the flags `operation`
+    sets, as far as their users look at them; None if there is none. The
+    scheduler's hook for restoring flags after a clobber or in another block
+    (`RecomputeUnspillable`).
+
+    For a `sub` that is the `cmp` of the same operands. For the other
+    instructions whose flags describe their result, it is `test` of that
+    result: all the same flags after `and`, `or` and `xor`, just ZF and SF
+    after arithmetic, which is all a compare against zero reads there.
+    """
+    op = _FLAGS_ONLY.get(operation.name)
+    if op is None:
+        return _test_result(operation, before)
+    immediate = getattr(operation.properties, "src2", None)
+    properties = (
+        op.properties_type(src2=immediate)
+        if immediate is not None
+        else op.properties_type()
+    )
+    comparison = Operation(name=op, block=None, properties=properties)
+    values = [operand.value for operand in operation.operands]
+    add_reg_op(comparison, op.OP_src1, values[0])
+    if len(values) > 1:
+        add_reg_op(comparison, op.OP_src2, values[1])
+    add_reg_res(comparison, op.RES_EFLAGS)
+    insert_before(before, comparison)
+    return comparison
+
+
+def _test_result(operation: Operation, before: Operation) -> Operation | None:
+    kind = FLAG_PRODUCERS.get(operation.name)
+    if kind is None:
+        return None
+    logic, width = kind
+    flags = operation.results[-1]
+    if not logic:
+        for use in flags.uses:
+            if not isinstance(use, OpOperand):
+                return None
+            cond = getattr(use.owner.properties, "cond", None)
+            if cond not in ZERO_SIGN_CONDITIONS:
+                return None
+    op = ins.I_TEST64rr if width == 64 else ins.I_TEST32rr
+    test = Operation(name=op, block=None, properties=op.properties_type())
+    result = flag_producer_result(operation)
+    add_reg_op(test, op.OP_src1, result)
+    add_reg_op(test, op.OP_src2, result)
+    add_reg_res(test, op.RES_EFLAGS)
+    insert_before(before, test)
+    return test

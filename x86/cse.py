@@ -25,7 +25,7 @@ common:
 
 Every other operation is equal the structural way (`StructuralCSE`).
 
-`recompute_flags()` is the inverse, for the scheduler: where the flags of a
+`x86.flags.recompute_flags()` is the inverse, for the scheduler: where the flags of a
 `sub` are needed in a block the `sub` is not in, a `cmp` of the same operands
 recomputes them there, without the difference and the register it ties up.
 """
@@ -35,17 +35,10 @@ from __future__ import annotations
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OpOperand, OpResult
+from ir.ir import Operation, OpResult
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName
-from x86.isel import (
-    FLAG_PRODUCERS,
-    ZERO_SIGN_CONDITIONS,
-    add_reg_op,
-    add_reg_res,
-    flag_producer_result,
-)
 
 from .instructions import (
     I_CMP32ri,
@@ -56,10 +49,8 @@ from .instructions import (
     I_SUB32rr,
     I_SUB64ri32,
     I_SUB64rr,
-    I_TEST32rr,
-    I_TEST64rr,
 )
-from .mutate import can_invert_ccode_uses, insert_before, invert_ccode_uses
+from .mutate import can_invert_ccode_uses, invert_ccode_uses
 
 # Opcode -> (width, form, whether it is the subtraction).
 _SUBTRACTIONS: dict[MIOperationName, tuple[int, str, bool]] = {
@@ -131,64 +122,3 @@ class X86CSE:
         replace_uses_with(flags, _flags(survivor))
         invalidate_operation(dropped)
         return survivor
-
-
-_FLAGS_ONLY: dict[MIOperationName, MIOperationName] = {
-    I_SUB32rr: I_CMP32rr,
-    I_SUB32ri: I_CMP32ri,
-    I_SUB64rr: I_CMP64rr,
-    I_SUB64ri32: I_CMP64ri32,
-}
-
-
-def recompute_flags(operation: Operation, before: Operation) -> Operation | None:
-    """An instruction in front of `before` that sets the flags `operation`
-    sets, as far as their users look at them; None if there is none. The
-    scheduler's hook for bringing flags to a user in another block
-    (`RecomputeUnspillable`).
-
-    For a `sub` that is the `cmp` of the same operands. For the other
-    instructions whose flags describe their result, it is `test` of that
-    result: all the same flags after `and`, `or` and `xor`, just ZF and SF
-    after arithmetic, which is all a compare against zero reads there.
-    """
-    op = _FLAGS_ONLY.get(operation.name)
-    if op is None:
-        return _test_result(operation, before)
-    immediate = getattr(operation.properties, "src2", None)
-    properties = (
-        op.properties_type(src2=immediate)
-        if immediate is not None
-        else op.properties_type()
-    )
-    comparison = Operation(name=op, block=None, properties=properties)
-    values = [operand.value for operand in operation.operands]
-    add_reg_op(comparison, op.OP_src1, values[0])
-    if len(values) > 1:
-        add_reg_op(comparison, op.OP_src2, values[1])
-    add_reg_res(comparison, op.RES_EFLAGS)
-    insert_before(before, comparison)
-    return comparison
-
-
-def _test_result(operation: Operation, before: Operation) -> Operation | None:
-    kind = FLAG_PRODUCERS.get(operation.name)
-    if kind is None:
-        return None
-    logic, width = kind
-    flags = operation.results[-1]
-    if not logic:
-        for use in flags.uses:
-            if not isinstance(use, OpOperand):
-                return None
-            cond = getattr(use.owner.properties, "cond", None)
-            if cond not in ZERO_SIGN_CONDITIONS:
-                return None
-    op = I_TEST64rr if width == 64 else I_TEST32rr
-    test = Operation(name=op, block=None, properties=op.properties_type())
-    result = flag_producer_result(operation)
-    add_reg_op(test, op.OP_src1, result)
-    add_reg_op(test, op.OP_src2, result)
-    add_reg_res(test, op.RES_EFLAGS)
-    insert_before(before, test)
-    return test

@@ -27,6 +27,7 @@ type PrepareRematerialization = Callable[[OpResult], OpResult | None]
 def schedule_function(
     function: MIFunction,
     unspillable_registers: frozenset[Register] = frozenset(),
+    recompute_unspillable: RecomputeUnspillable | None = None,
     *,
     prepare_rematerialization: PrepareRematerialization | None = None,
 ) -> None: ...
@@ -54,6 +55,14 @@ The hook's contract is:
 
 The scheduler owns consumer groups and selective use replacement. The hook
 does not choose which flag consumers should use a rematerialized copy.
+
+The optional `recompute_unspillable` hook from the flag-reuse work offers a
+cheaper computation before normalization or cloning. `x86.flags.recompute_flags`
+uses CMP for register/immediate SUB, and TEST of an existing arithmetic result
+when the flag consumers permit it. In particular, TEST of ADD's result is valid
+for ZF/SF users, but cannot reproduce carry or overflow. Both hooks apply to
+local clobbers and cross-block consumers, and inserted inputs are checked using
+the shared dominator-tree API.
 
 `x86_prepare_flag_rematerialization()` lives in `x86/flags.py`.
 The pipelines in `cg_test.py` and `mir_test.py` pass it to the scheduler. The
@@ -105,7 +114,9 @@ At each restoration boundary:
 1. Try moving the existing producer to the boundary within the same block.
    Check every result use, including state, ordinary values, flag uses outside
    the pending group, and edge uses. Never move after a terminator.
-2. If movement fails, obtain a repeatable producer: use it directly when
+2. If movement fails, first ask the recomputation hook for a cheaper equivalent
+   definition. Accept it only when its ordinary inputs are available. Otherwise
+   obtain a repeatable producer: use it directly when
    eligible, otherwise invoke the target hook. Reject unsupported recovery
    with the producer, consumer, clobber, and reason in the diagnostic.
 3. Retry movement after normalization. Extracting the load may have removed

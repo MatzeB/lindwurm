@@ -7,7 +7,8 @@ from io import StringIO
 from ir_opt.cse import cse_function
 from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
-from x86.cse import X86CSE, recompute_flags
+from x86.cse import X86CSE
+from x86.flags import recompute_flags
 from x86.instructions import I_CMP32rr, I_SUB32rr
 from x86.parse import parse_mir
 from x86.regalloc import UNSPILLABLE_REGISTERS

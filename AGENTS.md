@@ -175,9 +175,11 @@ does not come to an end. A new field that links back or sideways needs
 - **Flag-register lifetimes must not overlap**: a flag register such as EFLAGS
   has a single physical instance and cannot reasonably be copied or spilled by
   the allocator. The scheduler moves a flag-defining operation closer to its
-  consumer when another definition would overlap its live range, and raises if
-  an overlap remains. To simplify the current implementation, the scheduler
-  rejects uses in a different block.
+  consumer when another definition would overlap its live range. If movement
+  cannot solve a conflict, it rematerializes flags locally or across blocks.
+  Target hooks in `x86/flags.py` offer cheaper CMP/TEST computations and unfold
+  memory comparisons while keeping each load in its original state chain.
+  Unsupported recovery and unspillable block arguments are rejected.
   `UNSPILLABLE_REGISTERS` in `x86/regalloc.py` lists the registers this applies
   to.
 - **State values order side effects**: every block also carries a leading

@@ -64,14 +64,6 @@ class MIFunction(Region):
             entry.operations.insert(0, any_state)
             any_state_value = any_state.add_result(type_state)
             self.any_state_value = any_state_value
-        elif self.has_property(SCHEDULED):
-            # Scheduling may have sunk an unused AnyState. New spill/reload
-            # uses can appear anywhere, so restore its dominating position.
-            operation = any_state_value.owner
-            operations = self.entry().operations
-            if operations[0] is not operation:
-                operations.remove(operation)
-                operations.insert(0, operation)
         return any_state_value
 
 

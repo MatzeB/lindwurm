@@ -92,15 +92,15 @@ loops. What orders against the state stays where it is.
     }
     divide(v.11:state) {
       v.12:%RAX@sub_32bit, v.13:%RDX@sub_32bit = CDQ v.0:%RAX@sub_32bit
-      v.14:state, v.15:%RAX@sub_32bit, v.16:%RDX@sub_32bit = IDIV32r v.11:state, v.12:%RAX@sub_32bit, v.13:%RDX@sub_32bit, v.1:GR64@sub_32bit
+      v.14:state, v.15:%RAX@sub_32bit, v.16:%RDX@sub_32bit, v.17:%EFLAGS = IDIV32r v.11:state, v.12:%RAX@sub_32bit, v.13:%RDX@sub_32bit, v.1:GR64@sub_32bit
       RET64
     exit: v.14, v.16, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    skip(v.17:state) {
-      v.18:GR64@sub_32bit = MOV32ri 0
+    skip(v.18:state) {
+      v.19:GR64@sub_32bit = MOV32ri 0
       RET64
-    exit: v.17, v.18, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.18, v.19, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.19:state, v.20:%RAX, v.21:%RSP, v.22:%RBX, v.23:%RBP, v.24:%R12, v.25:%R13, v.26:%R14, v.27:%R15) {
+    exit(v.20:state, v.21:%RAX, v.22:%RSP, v.23:%RBX, v.24:%RBP, v.25:%R12, v.26:%R13, v.27:%R14, v.28:%R15) {
     }
   }
