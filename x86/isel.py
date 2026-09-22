@@ -34,6 +34,7 @@ from isel.isel import (
     make_result_constraint,
     new_mi_operation,
 )
+from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.preparation import isel_preparation
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
@@ -208,6 +209,7 @@ from .instructions import (
     I_IMUL32rmi,
     I_IMUL32rr,
     I_IMUL32rri,
+    I_IMUL64r,
     I_IMUL64rm,
     I_IMUL64rmi32,
     I_IMUL64rr,
@@ -254,6 +256,7 @@ from .instructions import (
     I_MOVZX32rm16,
     I_MOVZX32rr8,
     I_MOVZX32rr16,
+    I_MUL64r,
     I_MULSDrm,
     I_MULSDrr,
     I_MULSSrm,
@@ -278,6 +281,7 @@ from .instructions import (
     I_SAR32ri,
     I_SAR64rCL,
     I_SAR64ri,
+    I_SBB64ri32,
     I_SETCCr,
     I_SHL32rCL,
     I_SHL32ri,
@@ -907,7 +911,11 @@ def _match_or_funnel_shift(
     return None
 
 
-def _isel_builtin_state(ctx: ISelContext, llvm_call: LLVMCall) -> Value | Forward:
+def _isel_builtin_state(
+    ctx: ISelContext, llvm_call: LLVMInstruction
+) -> Value | Forward:
+    """Pass the state before `llvm_call` on: for an instruction in the state
+    chain that turned out to need no ordering."""
     llvm_state_pred = _state_pred(llvm_call)
     if llvm_state_pred is not None:
         state: Forward | Value = Forward(llvm_state_pred)
@@ -3115,9 +3123,179 @@ def _isel_trunc(_ctx: ISelContext, llvm_trunc: LLVMTrunc) -> Forward:
     return Forward(llvm_op)
 
 
+def _divide_by_constant(
+    ctx: ISelContext,
+    block: Block,
+    x: Value,
+    bits: int,
+    divisor: int,
+    *,
+    signed: bool,
+    remainder: bool,
+) -> Value:
+    """`x / divisor` or `x % divisor` for a non-zero constant, without a
+    division (`isel/magic_division.py`, `doc/x86_isel.md`).
+
+    `x` is extended to its register: 32 bits for `bits <= 32`, 64 above,
+    zero or sign-extended as `signed` says, so that the quotient of the
+    register is that of the value. Up to 32 bits a 64-bit `imul` gives the
+    high half; at 64 bits `mul`/`imul` do, in `rdx`.
+    """
+    width = 32 if bits <= 32 else 64
+    wide = width == 64
+
+    def binary(
+        op: MIOperationName, a: Value, b: Value | None = None, imm: int | None = None
+    ) -> tuple[Value, Value]:
+        properties = (
+            op.properties_type(src2=imm) if imm is not None else op.properties_type()
+        )
+        operation = new_mi_operation(op, block, properties)
+        add_reg_op(operation, op.OP_src1, a)
+        if b is not None:
+            add_reg_op(operation, op.OP_src2, b)
+        return add_reg_res(operation, op.RES_dst), add_reg_res(operation, op.RES_EFLAGS)
+
+    def shift_right(value: Value, count: int, *, arithmetic: bool, at: int) -> Value:
+        if count == 0:
+            return value
+        op = (
+            (I_SAR64ri if at == 64 else I_SAR32ri)
+            if arithmetic
+            else (I_SHR64ri if at == 64 else I_SHR32ri)
+        )
+        return binary(op, value, imm=count)[0]
+
+    def add(a: Value, b: Value) -> Value:
+        return binary(I_ADD64rr if wide else I_ADD32rr, a, b)[0]
+
+    def sub(a: Value, b: Value) -> Value:
+        return binary(I_SUB64rr if wide else I_SUB32rr, a, b)[0]
+
+    def negate(value: Value) -> Value:
+        return binary(I_NEG64r if wide else I_NEG32r, value)[0]
+
+    def multiply_constant(value: Value, factor: int) -> Value:
+        if not wide:
+            return binary(I_IMUL32rri, value, imm=factor & 0xFFFFFFFF)[0]
+        signed_factor = factor - (1 << 64) if factor >= 1 << 63 else factor
+        if -(1 << 31) <= signed_factor < 1 << 31:
+            return binary(I_IMUL64rri32, value, imm=signed_factor)[0]
+        return binary(I_IMUL64rr, value, _isel_constant(ctx, factor, 64))[0]
+
+    def and_constant(value: Value, mask: int) -> Value:
+        mask &= (1 << width) - 1
+        if not wide:
+            return binary(I_AND32ri, value, imm=mask)[0]
+        signed_mask = mask - (1 << 64) if mask >= 1 << 63 else mask
+        if -(1 << 31) <= signed_mask < 1 << 31:
+            return binary(I_AND64ri32, value, imm=signed_mask)[0]
+        return binary(I_AND64rr, value, _isel_constant(ctx, mask, 64))[0]
+
+    def high_multiply(value: Value, magic: int, *, signed_multiply: bool) -> Value:
+        """The high 64 bits of the 128-bit product, in RDX."""
+        op = I_IMUL64r if signed_multiply else I_MUL64r
+        operation = new_mi_operation(op, block)
+        add_reg_op(operation, op.OP_RAX, value)
+        add_reg_op(operation, op.OP_src1, _isel_constant(ctx, magic, 64))
+        add_reg_res(operation, op.RES_RAX)
+        high = add_reg_res(operation, op.RES_RDX)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return high
+
+    def extend_to_64(value: Value) -> Value:
+        """A 32-bit register made a 64-bit one, for a 64-bit product."""
+        kind = ExtensionKind.SIGN if signed else ExtensionKind.ZERO
+        if ctx.extensions is not None and ctx.extensions.is_extended(
+            value, 32, kind, 64
+        ):
+            return value
+        return _register_move(ctx, block, I_MOVSX64rr32 if signed else I_MOV32rr, value)
+
+    def finish(quotient: Value) -> Value:
+        if not remainder:
+            return quotient
+        return sub(x, multiply_constant(quotient, divisor))
+
+    if signed:
+        if divisor == 1:
+            return finish(x)
+        if divisor == -1:
+            return finish(negate(x))
+        magnitude = abs(divisor)
+        if is_power_of_two(magnitude):
+            k = magnitude.bit_length() - 1
+            # Add 2^k - 1 to a negative dividend so the shift rounds towards
+            # zero: the sign bits, shifted down to k low ones.
+            if k == 1:
+                bias = shift_right(x, width - 1, arithmetic=False, at=width)
+            else:
+                sign = shift_right(x, width - 1, arithmetic=True, at=width)
+                bias = shift_right(sign, width - k, arithmetic=False, at=width)
+            biased = add(x, bias)
+            if remainder:
+                return sub(x, and_constant(biased, -magnitude))
+            quotient = shift_right(biased, k, arithmetic=True, at=width)
+            return negate(quotient) if divisor < 0 else quotient
+        plan = signed_division(divisor, width)
+        fix_up = (divisor > 0 and plan.magic < 0) or (divisor < 0 and plan.magic > 0)
+        if wide:
+            t = high_multiply(x, plan.magic, signed_multiply=True)
+            if fix_up:
+                t = add(t, x) if divisor > 0 else sub(t, x)
+            t = shift_right(t, plan.shift, arithmetic=True, at=64)
+        else:
+            product = binary(I_IMUL64rri32, extend_to_64(x), imm=plan.magic)[0]
+            if fix_up:
+                t = shift_right(product, 32, arithmetic=True, at=64)
+                t = add(t, x) if divisor > 0 else sub(t, x)
+                t = shift_right(t, plan.shift, arithmetic=True, at=32)
+            else:
+                t = shift_right(product, 32 + plan.shift, arithmetic=True, at=64)
+        sign = shift_right(t, width - 1, arithmetic=False, at=width)
+        return finish(add(t, sign))
+
+    if divisor == 1:
+        return finish(x)
+    if is_power_of_two(divisor):
+        k = divisor.bit_length() - 1
+        if remainder:
+            return and_constant(x, divisor - 1)
+        return shift_right(x, k, arithmetic=False, at=width)
+    plan = unsigned_division(divisor, width)
+    if wide:
+        operand = x
+        if plan.increment:
+            # x + 1, saturating at the top: the carry of the add taken back
+            # by the sbb. The largest dividend keeps its quotient either way.
+            incremented, carry = binary(I_ADD64ri32, x, imm=1)
+            operation = new_mi_operation(
+                I_SBB64ri32, block, I_SBB64ri32.properties_type(src2=0)
+            )
+            add_reg_op(operation, I_SBB64ri32.OP_EFLAGS, carry)
+            add_reg_op(operation, I_SBB64ri32.OP_src1, incremented)
+            operand = add_reg_res(operation, I_SBB64ri32.RES_dst)
+            add_reg_res(operation, I_SBB64ri32.RES_EFLAGS)
+        high = high_multiply(operand, plan.magic, signed_multiply=False)
+        return finish(shift_right(high, plan.shift, arithmetic=False, at=64))
+    operand = extend_to_64(x)
+    if plan.increment:
+        # No overflow: a 32-bit dividend plus one still fits 64 bits.
+        increment = new_mi_operation(I_LEA64r, block)
+        add_address_op(
+            increment, I_LEA64r.OP_src, ConstantAddress(offset=1), operand, None, 0
+        )
+        operand = add_reg_res(increment, I_LEA64r.RES_dst)
+    if plan.magic < 1 << 31:
+        product = binary(I_IMUL64rri32, operand, imm=plan.magic)[0]
+    else:
+        product = binary(I_IMUL64rr, operand, _isel_constant(ctx, plan.magic, 64))[0]
+    return finish(shift_right(product, 32 + plan.shift, arithmetic=False, at=64))
+
+
 def _isel_divrem(
     ctx: ISelContext, instruction: LLVMSDiv | LLVMUDiv | LLVMSRem | LLVMURem
-) -> tuple[Value, Value]:
+) -> tuple[Value | Forward, Value]:
     typ = instruction.type
     if not isinstance(typ, LLVMIntegerType) or not 1 <= typ.bits <= 64:
         raise ValueError("Integer division/remainder supports scalar widths 1 to 64")
@@ -3165,6 +3343,32 @@ def _isel_divrem(
         result = add_reg_res(operation, op.RES_dst)
         add_reg_res(operation, op.RES_EFLAGS)
         return result
+
+    constant = _match_immediate_simple(instruction.operands[1])
+    if constant is not None and constant & ((1 << bits) - 1):
+        mask = (1 << bits) - 1
+        divisor = constant & mask
+        if signed and divisor >> (bits - 1):
+            divisor -= 1 << bits
+        dividend = extend_operand(instruction.operands[0])
+        if isinstance(dividend, LLVMValue):
+            selected = _isel_value_now(ctx, dividend)
+            if selected is None:
+                raise Exception(f"Cannot select the dividend of {instruction}")
+            dividend = selected
+        value = _divide_by_constant(
+            ctx,
+            block,
+            dividend,
+            bits,
+            divisor,
+            signed=signed,
+            remainder=isinstance(instruction, (LLVMSRem, LLVMURem)),
+        )
+        # Nothing traps any more: the division leaves the state as it was.
+        constant_state = _isel_builtin_state(ctx, instruction)
+        isel_map_value(ctx, instruction, value)
+        return constant_state, value
 
     lhs, rhs = (extend_operand(value) for value in instruction.operands)
     if signed:

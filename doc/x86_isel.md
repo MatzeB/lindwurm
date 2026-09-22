@@ -109,6 +109,18 @@ of narrow values take one of their own width.
   division uses `div` with a zeroed high half. The selected result is the
   quotient or remainder. All forms take state, since they may trap, and
   model their EFLAGS clobber.
+- **Division by a constant** (`_divide_by_constant()`) needs no `div`, which
+  takes tens of cycles. The constants come from `isel/magic_division.py`:
+  the classic round-up magic number where one fits the register, Robison's
+  round-down variant (`(x + 1) * magic`) where rounding up would need one bit
+  more, both chosen with the tight bounds of Lemire, Bartlett and Kaser
+  (2021), and Hacker's Delight's construction for signed division. Up to 32
+  bits the dividend is extended to 64 and one 64-bit `imul` gives the high
+  half, the increment then needing no care; at 64 bits `mul`/`imul` leave it
+  in `rdx`, and the increment saturates (`add $1; sbb $0`). Powers of two are
+  shifts, with a rounding bias for signed division; ±1 is the dividend or its
+  negation; the remainder is `x - q * d`. Nothing traps any more, so the
+  operation passes its state on. A divisor of zero keeps the `div`.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
 - **`llvm.abs`** sign-extends narrow operands to their containing 32- or
   64-bit register, then uses NEG and CMOV at that register width. Widths

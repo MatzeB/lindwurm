@@ -332,6 +332,23 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 
+## Division by constants: what is left
+
+`_divide_by_constant()` replaces every division and remainder by a non-zero
+constant (see doc/x86_isel.md). Not done yet:
+
+- **Remainder directly** (Lemire, Kaser, Kurz, "Faster Remainder by Direct
+  Computation", 2019): for a 32-bit `urem` without a use of the quotient,
+  `r = mulhi64(lowbits64(c * x), d)` with `c = ceil(2^64 / d)`, two multiplies
+  and no subtraction; measured up to 25-30% faster than the quotient route.
+  Not practical at 64 bits, where it needs 128-bit fractions.
+- **Divisibility tests**: `x % d == 0` is `x * inverse(d) <= limit` for odd
+  `d` (with a rotate for even ones), or Lemire's `(c * x mod 2^N) < c`; both
+  replace the remainder altogether. A comparison pattern, in
+  `_isel_icmp_flags()`.
+- The 64-bit sequences use `rax`/`rdx` for `mul`/`imul`; the allocator spills
+  around them in random.cpp, which llc avoids.
+
 ## Code placement: what is left
 
 `ir_opt/placement.py` runs between `x86_combine` and `schedule_function`. It
