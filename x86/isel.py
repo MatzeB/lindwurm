@@ -1391,12 +1391,12 @@ def _isel_builtin(
         if bits > 64:
             raise Exception("abs width not supported")
         block = isel_parent(ctx, llvm_call)
-        neg_op = I_NEG64r if bits == 64 else I_NEG32r
-        cmov_op = I_CMOV64rr if bits == 64 else I_CMOV32rr
+        register_bits = 32 if bits <= 32 else 64
+        neg_op = I_NEG64r if register_bits == 64 else I_NEG32r
+        cmov_op = I_CMOV64rr if register_bits == 64 else I_CMOV32rr
         # A narrow value's sign is not the register's: extend it first.
         source: Value | None = None
         if bits not in (32, 64):
-            register_bits = 32 if bits < 32 else 64
             source = _isel_extended(
                 ctx, block, llvm_value, bits, register_bits, signed=True
             )
@@ -3510,7 +3510,10 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         data_layout=data_layout,
     )
     ctx.function.name = ir_function.name
-    ctx.extensions = KnownExtensions(x86_extension_rule)
+    # Selection builds edges lazily. A phi's current inputs may look extended
+    # before an unextended backedge arrives; combine can infer these facts
+    # once the whole CFG exists.
+    ctx.extensions = KnownExtensions(x86_extension_rule, infer_block_arguments=False)
     _setup_function_arguments(ctx)
 
     for llvm_block in ir_function:

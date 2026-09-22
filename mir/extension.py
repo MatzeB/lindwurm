@@ -21,13 +21,17 @@ Which instruction leaves which facts is target knowledge, supplied as an
 `KnownExtensions` about the operands. A block argument has the facts all its
 incoming values share; on a cycle of block arguments nothing is assumed.
 `is_extended()` asks whether a value's facts imply a wanted extension.
+While constructing a CFG, use `infer_block_arguments=False`: even resolved
+incoming values cannot establish a fact until every incoming edge exists.
 
 The facts describe the register, not an LLVM type: a value zero-extended from
 8 bits is also zero-extended from 16, and sign-extended from 9. So one value
 answers for every narrower or wider view of it.
 
-A cache is only valid while the operations it looked at stay the same; create
-a new `KnownExtensions` for each pass that asks.
+A cache is only valid while the operations and CFG it looked at stay the
+same; create a new `KnownExtensions` for each pass that asks. Missing operand
+values yield conservative facts, but adding predecessors can invalidate facts
+already inferred from block arguments.
 """
 
 from __future__ import annotations
@@ -105,6 +109,7 @@ def implies_all(facts: Sequence[Extension], wanted: Sequence[Extension]) -> bool
 @dataclass(slots=True)
 class KnownExtensions:
     rule: ExtensionRule
+    infer_block_arguments: bool = field(default=True, kw_only=True)
     _cache: dict[Value, Extensions] = field(default_factory=dict)
     _pending: set[Value] = field(default_factory=set)
 
@@ -129,6 +134,8 @@ class KnownExtensions:
         return result
 
     def _block_argument(self, argument: BlockArgument) -> Extensions:
+        if not self.infer_block_arguments:
+            return ()
         edges = argument.owner.ins
         if not edges:
             return ()

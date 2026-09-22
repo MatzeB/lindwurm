@@ -145,11 +145,13 @@ produced the value left them zero or copies of its sign already.
   target supplies for operation results, since which instruction leaves which
   bits defined is target knowledge. A block argument has the facts all its
   incoming values share, and none on a cycle.
-- Selection asks before it extends and skips what is already true. Because
-  selection is lazy, it cannot see everything yet — least of all the incoming
-  values of a block argument — so the target's combine pass asks again once
-  the whole function is selected and removes the extensions that turned out
-  redundant.
+- Selection asks before it extends and skips what is already true. It sets
+  `infer_block_arguments=False`: incoming edges are built lazily, so even if
+  every current input is extended, a later edge can invalidate that fact.
+  This restriction also applies when looking through another operation's
+  operands. The target's combine pass uses a fresh analysis with inference
+  enabled once the whole function is selected, removing extensions that
+  turned out redundant.
 
 ## What happens on failure
 

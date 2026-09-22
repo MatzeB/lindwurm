@@ -84,3 +84,24 @@ def test_block_arguments_meet_their_edges_and_stop_at_cycles() -> None:
     entry.add_successor(loop, [start_value])
     loop.add_successor(loop, [carried])
     assert KnownExtensions(_rule).facts(carried) == ()
+
+
+def test_block_argument_inference_can_wait_for_complete_cfg() -> None:
+    function = MIFunction(container=None)
+    entry, loop = Block(parent=function), Block(parent=function)
+    function.blocks.extend((entry, loop))
+    start = Operation(DEFINE, entry, (Extension(8, ZERO),))
+    entry.operations.append(start)
+    argument = loop.add_argument(type_state)
+    entry.add_successor(loop, [start.add_result(type_state)])
+
+    selection = KnownExtensions(_rule, infer_block_arguments=False)
+    assert selection.facts(argument) == ()
+
+    # The backedge is not there yet, rather than an edge with unset operands.
+    update = Operation(DEFINE, loop, (Extension(16, ZERO),))
+    loop.operations.append(update)
+    loop.add_successor(loop, [update.add_result(type_state)])
+    assert selection.facts(argument) == ()
+    # A new analysis after CFG construction can safely meet both inputs.
+    assert KnownExtensions(_rule).facts(argument) == (Extension(16, ZERO),)

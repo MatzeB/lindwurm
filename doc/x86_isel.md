@@ -110,6 +110,9 @@ of narrow values take one of their own width.
   quotient or remainder. All forms take state, since they may trap, and
   model their EFLAGS clobber.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
+- **`llvm.abs`** sign-extends narrow operands to their containing 32- or
+  64-bit register, then uses NEG and CMOV at that register width. Widths
+  between 32 and 64 therefore require the 64-bit forms as well.
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
@@ -123,8 +126,8 @@ of narrow values take one of their own width.
   include FMA. Conversions to and from unsigned 64-bit integers use the
   usual branch-free sequences.
 - **Casts**: `sext`/`zext` use `movsx`/`movzx` for supported native widths.
-  `sext` also handles odd widths by shifting; `zext` currently supports only
-  source widths 8, 16 and 32 with native wider destinations. `bitcast` between
+  `sext` also handles odd widths by shifting; `zext` masks them. Both support
+  scalar extensions up to 64 bits. `bitcast` between
   integer and float registers uses `movd`/`movq`.
 
 ## Comparisons
