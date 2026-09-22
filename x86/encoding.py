@@ -81,11 +81,13 @@ CCODE_ASMNAME: dict[CCODE, str] = {
 }
 
 
+# The condition that holds for swapped operands: `a < b` is `b > a`. This is
+# not the negation, which is `CCODE.NEGATED` toggled.
 CCODE_INVERTED: dict[CCODE, CCODE] = {
     CCODE.BELOW: CCODE.ABOVE,
     CCODE.EQUAL: CCODE.EQUAL,
     CCODE.BELOW_EQUAL: CCODE.ABOVE_EQUAL,
-    CCODE.LESS: CCODE.GREATER_EQUAL,
+    CCODE.LESS: CCODE.GREATER,
     CCODE.LESS_EQUAL: CCODE.GREATER_EQUAL,
     CCODE.ABOVE_EQUAL: CCODE.BELOW_EQUAL,
     CCODE.NOT_EQUAL: CCODE.NOT_EQUAL,
