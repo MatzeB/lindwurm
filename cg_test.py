@@ -31,8 +31,9 @@ from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.cost import X86CostModel
-from x86.cse import X86CSE, recompute_flags
+from x86.cse import X86CSE
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
+from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
@@ -104,7 +105,12 @@ def cg_function(
     if after_pass(ctx, "placement", function):
         return
 
-    schedule_function(function, UNSPILLABLE_REGISTERS, recompute_flags)
+    schedule_function(
+        function,
+        UNSPILLABLE_REGISTERS,
+        recompute_flags,
+        prepare_rematerialization=x86_prepare_flag_rematerialization,
+    )
 
     if after_pass(ctx, "schedule", function):
         return

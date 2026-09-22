@@ -2,18 +2,26 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from copy import copy
+from dataclasses import fields
+from enum import Enum
+from typing import Never
 
 from graph.dfs import postorder
+from graph.dominance import compute_dominator_tree
 from ir.ir import (
     TERMINATOR,
     Block,
+    BlockArgument,
     BlockEdgeOperand,
     IROperand,
     Operation,
     OpOperand,
     OpResult,
     Value,
+    predecessor_blocks,
+    successor_blocks,
 )
+from ir.mutate import invalidate_operation
 from ir.verify import describe_block, describe_operation
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -25,8 +33,22 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
-from mir.traits import CONSTANT
+from mir.traits import CONSTANT, KEEP
 from target.registers import Register
+
+type PrepareRematerialization = Callable[[OpResult], OpResult | None]
+"""Normalize a flag producer in place and return its equivalent, repeatable
+result. Redirect all old results' uses. Returning None must leave IR unchanged.
+The replacement must preserve state ordering and have no unspillable inputs.
+"""
+
+type Dominates = Callable[[Block, Block], bool]
+
+type RecomputeUnspillable = Callable[[Operation, Operation], Operation | None]
+"""Insert a cheaper, repeatable flag computation before the second operation.
+Its results correspond to the original's unspillable results in order. Return
+None without mutation if unsupported. Ordinary inputs must remain available.
+"""
 
 
 def _terminator(block: Block) -> Operation:
@@ -275,8 +297,6 @@ def _fix_unspillable_register_ranges(
         if not moved:
             break
 
-    _check_unspillable_register_ranges(block, registers)
-
 
 def _check_unspillable_register_ranges(
     block: Block, registers: frozenset[Register]
@@ -305,21 +325,41 @@ def _check_unspillable_register_ranges(
                     )
 
 
-def _is_clonable_definition(operation: Operation) -> bool:
-    """Whether `operation` can simply be run again wherever it is wanted.
+def _is_clonable_definition(result: OpResult, registers: frozenset[Register]) -> bool:
+    """Conservatively recognize computations that can be repeated for flags.
 
-    The operations that define a flag register are compares and tests: they
-    read registers, write nothing but the flags, and order against nothing. One
-    that touches state, or whose other results are live, is not this and has to
-    stay where it is.
+    Ordinary outputs may still be live on the original. Flag inputs would
+    require recursively repairing the copy, which this pass does not support.
+    Only scalar properties are supported: copying richer target properties
+    needs an explicit policy, not a shallow copy of nested mutable objects.
     """
-    if operation.has_trait(TERMINATOR) or operation.name.has_trait(MI_CLOBBERS):
+    operation = result.owner
+    if any(operation.has_trait(trait) for trait in (TERMINATOR, KEEP, MI_CLOBBERS)):
+        return False
+    properties = operation.properties
+    if not isinstance(properties, MIOperationProperties):
+        return False
+    if any(
+        field.name != "operand_constraints"
+        and not isinstance(
+            getattr(properties, field.name), (int, str, bool, Enum, type(None))
+        )
+        for field in fields(properties)
+    ):
         return False
     for operand in operation.operands:
         value = operand.value
-        if not isinstance(value, Value) or value.type is type_state:
+        if (
+            not isinstance(value, Value)
+            or value.type is type_state
+            or _is_unspillable_result(value.type, registers)
+        ):
             return False
-    return all(result.type is not type_state for result in operation.results)
+    return all(
+        output.type is not type_state
+        and (output is result or not _is_unspillable_result(output.type, registers))
+        for output in operation.results
+    )
 
 
 def _insert_before(before: Operation, insert: Operation) -> None:
@@ -342,79 +382,248 @@ def _clone_before(operation: Operation, before: Operation) -> Operation:
         assert constraint is not None
         value = operand.value
         assert isinstance(value, Value)  # _is_clonable_definition() checked
-        add_mi_operand(clone, constraint, value)
+        add_mi_operand(clone, copy(constraint), value)
     for result in operation.results:
         clone.add_result(copy(result.type))
     _insert_before(before, clone)
     return clone
 
 
-# Recomputes just the unspillable results of a definition in front of an
-# operation: returns the new operation, whose results stand for those results
-# in order, or None if there is no cheaper way than a copy of the whole thing.
-type RecomputeUnspillable = Callable[[Operation, Operation], Operation | None]
+def _dominance_query(function: MIFunction) -> Dominates:
+    tree = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+
+    def dominates(definition: Block, destination: Block) -> bool:
+        if definition is destination:
+            return True
+        return (
+            tree.is_reachable(definition)
+            and tree.is_reachable(destination)
+            and tree.dominates(definition, destination)
+        )
+
+    return dominates
 
 
-def _localize_unspillable_definitions(
-    function: MIFunction,
+def _inputs_available(
+    operation: Operation, block: Block, index: int, dominates: Dominates
+) -> bool:
+    for operand in operation.operands:
+        value = operand.value
+        if isinstance(value, OpResult):
+            definition = value.owner
+            if definition.block is block:
+                if block.operations.index(definition) >= index:
+                    return False
+                continue
+            definition_block = definition.block
+        elif isinstance(value, BlockArgument):
+            definition_block = value.owner
+        else:
+            return False
+        if not dominates(definition_block, block):
+            return False
+    return True
+
+
+def _restore_flags(
+    uses: list[OpOperand],
+    block: Block,
+    after: Operation | None,
     registers: frozenset[Register],
+    prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
+    dominates: Dominates,
+    cleanup: dict[int, OpResult],
 ) -> None:
-    """Give every unspillable-register use a definition in its own block.
+    result = uses[0].value
+    assert isinstance(result, OpResult)
+    boundary = describe_operation(after) if after is not None else "block entry"
 
-    A flag register has one physical instance, so unlike an ordinary value it
-    cannot be copied into another register or spilled to reach another block.
-    What defines one is cheap and pure, though, and its operands are available
-    wherever it is: the definition dominates its uses, so whatever the
-    definition reads dominates them too. Running it again in front of the use
-    therefore costs one instruction and ends the cross-block lifetime.
+    def fail(reason: str) -> Never:
+        raise Exception(
+            f"{describe_block(block)}: cannot restore "
+            f"{describe_operation(result.owner)} for "
+            f"{describe_operation(uses[0].owner)} after {boundary}: {reason}"
+        )
 
-    The original is left alone. It stays if it still has uses at home, and is
-    dead code otherwise. `recompute`, if given, may offer something cheaper
-    than a copy of the whole definition: a comparison for a subtraction whose
-    difference is not wanted there. It may also cover a definition that cannot
-    be repeated, such as an addition that reads memory, from its result.
+    if after is not None and after.has_trait(TERMINATOR):
+        fail("clobber at terminator")
+
+    def try_move() -> bool:
+        operation = result.owner
+        if operation.block is not block or after is None:
+            return False
+        # Moving a carry-consuming producer across a flag write is unsafe.
+        if operation.has_trait(TERMINATOR) or any(
+            isinstance(operand.value, Value)
+            and _is_unspillable_result(operand.value.type, registers)
+            for operand in operation.operands
+        ):
+            return False
+        positions = {id(op): index for index, op in enumerate(block.operations)}
+        index, after_index = positions[id(operation)], positions[id(after)]
+        if index >= after_index:
+            return False
+        return _move_after(
+            block, block.operations, index, after_index, positions, registers
+        )
+
+    if try_move():
+        return
+    if recompute is not None:
+        index = 0 if after is None else block.operations.index(after) + 1
+        original = result.owner
+        unspillable = [
+            output
+            for output in original.results
+            if _is_unspillable_result(output.type, registers)
+        ]
+        # Repairing multiple physical flag families together needs a different
+        # contract. For now a replacement may only define the requested one.
+        if len(unspillable) == 1:
+            cheaper = recompute(original, block.operations[index])
+            if cheaper is not None:
+                required_type = result.type
+                assert isinstance(required_type, FixedRegisterResult)
+                replacement = cheaper.results[0]
+                replacement_type = replacement.type
+                if (
+                    isinstance(replacement_type, FixedRegisterResult)
+                    and replacement_type.register.register_units
+                    & required_type.register.register_units
+                    and _is_clonable_definition(replacement, registers)
+                    and _inputs_available(cheaper, block, index, dominates)
+                ):
+                    for use in uses:
+                        use.set(replacement)
+                    cleanup[id(original)] = result
+                    cleanup[id(cheaper)] = replacement
+                    return
+                # A result-based TEST may be unavailable where repeating the
+                # original operands would work. Discard the proposal and try
+                # the normal preparation/cloning path.
+                invalidate_operation(cheaper)
+    if not _is_clonable_definition(result, registers):
+        required_type = result.type
+        assert isinstance(required_type, FixedRegisterResult)
+        replacement = prepare(result) if prepare is not None else None
+        if replacement is None:
+            fail("clobber requires an unsupported rematerialization")
+        result = replacement
+        if not isinstance(result.type, FixedRegisterResult) or not (
+            result.type.register.register_units & required_type.register.register_units
+        ):
+            fail("rematerialization hook returned the wrong register family")
+        if any(use.value is not result for use in uses):
+            fail("rematerialization hook did not redirect existing uses")
+        if not _is_clonable_definition(result, registers):
+            fail("rematerialization hook returned a nonrepeatable producer")
+        if try_move():
+            return
+
+    index = 0 if after is None else block.operations.index(after) + 1
+    if not _inputs_available(result.owner, block, index, dominates):
+        fail("producer operands do not dominate the restoration point")
+    clone = _clone_before(result.owner, block.operations[index])
+    clone_result = clone.results[result.number]
+    cleanup[id(result.owner)] = result
+    cleanup[id(clone)] = clone_result
+    for use in uses:
+        use.set(clone_result)
+
+
+def _repair_unspillable_registers(
+    block: Block,
+    registers: frozenset[Register],
+    prepare: PrepareRematerialization | None,
+    recompute: RecomputeUnspillable | None,
+    dominates: Dominates,
+    cleanup: dict[int, OpResult],
+) -> None:
+    """Repair a suffix once, restoring flags at each conflicting boundary.
+
+    Insertions happen behind the reverse cursor and have no flag inputs. A
+    target normalization may replace an earlier producer, so recover the
+    predecessor from the current operation's identity after every mutation.
     """
-    for block in function.blocks:
-        for operation in list(block.operations):
-            for op_result in operation.results:
-                if not _is_unspillable_result(op_result.type, registers):
-                    continue
-                remote = [
-                    use
-                    for use in op_result.uses
-                    if _use_operation(use).block is not block
-                ]
-                if not remote:
-                    continue
-                clonable = _is_clonable_definition(operation)
-                if not clonable and recompute is None:
-                    continue
-                unspillable = [
-                    result
-                    for result in operation.results
-                    if _is_unspillable_result(result.type, registers)
-                ]
-                clones: dict[int, tuple[Operation, list[OpResult]]] = {}
-                for use in remote:
-                    user = _use_operation(use)
-                    clone = clones.get(id(user))
-                    if clone is None:
-                        cheaper = recompute(operation, user) if recompute else None
-                        if cheaper is not None:
-                            clone = (cheaper, cheaper.results[: len(unspillable)])
-                        elif not clonable:
-                            # Left for _check_cross_block_unspillable_register_use
-                            # to report.
-                            break
-                        else:
-                            whole = _clone_before(operation, user)
-                            clone = (
-                                whole,
-                                [whole.results[r.number] for r in unspillable],
-                            )
-                        clones[id(user)] = clone
-                    use.set(clone[1][unspillable.index(op_result)])
+    for register in registers:
+        pending: list[OpOperand] = []
+        index = len(block.operations) - 1
+        while index >= 0:
+            operation = block.operations[index]
+            if pending:
+                value = pending[0].value
+                assert isinstance(value, OpResult)
+                if value.owner is operation:
+                    pending = []
+                elif clobbered_register_units(operation) & register.register_units:
+                    _restore_flags(
+                        pending,
+                        block,
+                        operation,
+                        registers,
+                        prepare,
+                        recompute,
+                        dominates,
+                        cleanup,
+                    )
+                    pending = []
+
+            inputs = [
+                operand
+                for operand in operation.operands
+                if isinstance(operand.value, Value)
+                and isinstance(operand.value.type, FixedRegisterResult)
+                and operand.value.type.register.register_units & register.register_units
+            ]
+            if inputs:
+                value = inputs[0].value
+                if not isinstance(value, OpResult):
+                    raise Exception(
+                        f"{describe_block(block)}: block argument uses "
+                        "an unspillable register"
+                    )
+                if any(operand.value is not value for operand in inputs):
+                    raise Exception(
+                        f"{describe_operation(operation)}: requires different "
+                        f"values of {register.name}"
+                    )
+                if pending and pending[0].value is not value:
+                    _restore_flags(
+                        pending,
+                        block,
+                        operation,
+                        registers,
+                        prepare,
+                        recompute,
+                        dominates,
+                        cleanup,
+                    )
+                    pending = []
+                pending.extend(inputs)
+            index = block.operations.index(operation) - 1
+        if pending:
+            _restore_flags(
+                pending, block, None, registers, prepare, recompute, dominates, cleanup
+            )
+
+
+def _cleanup_rematerializations(
+    cleanup: dict[int, OpResult], registers: frozenset[Register]
+) -> None:
+    changed = True
+    while changed:
+        changed = False
+        for result in list(cleanup.values()):
+            operation = result.owner
+            if not any(
+                output.uses for output in operation.results
+            ) and _is_clonable_definition(result, registers):
+                del cleanup[id(operation)]
+                invalidate_operation(operation)
+                changed = True
 
 
 def _check_cross_block_unspillable_register_use(
@@ -447,34 +656,78 @@ def _check_cross_block_unspillable_register_use(
                     )
 
 
-def schedule_block(block: Block, unspillable_registers: frozenset[Register]) -> None:
-    operations = block.operations
+def _schedule_dependencies(block: Block) -> None:
+    if block.operations:
+        schedule = block_rpo(roots=block.operations)
+        # Non-instruction definitions must precede uses added by later passes.
+        schedule.sort(key=lambda operation: not operation.name.has_trait(CONSTANT))
+        _fix_terminator(schedule)
+        block.operations = schedule
+
+
+def schedule_block(
+    block: Block,
+    unspillable_registers: frozenset[Register],
+    recompute_unspillable: RecomputeUnspillable | None = None,
+    *,
+    prepare_rematerialization: PrepareRematerialization | None = None,
+) -> None:
     if unspillable_registers:
         _check_cross_block_unspillable_register_use(block, unspillable_registers)
-    if not operations:
-        return
-    schedule = block_rpo(roots=operations)
-    # What defines a value without being an instruction, such as `AnyState`,
-    # goes first: later passes add uses of it anywhere in the block.
-    schedule.sort(key=lambda operation: not operation.name.has_trait(CONSTANT))
-    _fix_terminator(schedule)
-    block.operations = schedule
+        for operation in block.operations:
+            for operand in operation.operands:
+                value = operand.value
+                if (
+                    isinstance(value, OpResult)
+                    and _is_unspillable_result(value.type, unspillable_registers)
+                    and value.owner.block is not block
+                ):
+                    _check_cross_block_unspillable_register_use(
+                        value.owner.block, unspillable_registers
+                    )
+    _schedule_dependencies(block)
     if unspillable_registers:
         _fix_unspillable_register_ranges(block, unspillable_registers)
+        cleanup: dict[int, OpResult] = {}
+        _repair_unspillable_registers(
+            block,
+            unspillable_registers,
+            prepare_rematerialization,
+            recompute_unspillable,
+            _dominance_query(block.parent)
+            if isinstance(block.parent, MIFunction)
+            else lambda definition, destination: definition is destination,
+            cleanup,
+        )
+        _cleanup_rematerializations(cleanup, unspillable_registers)
+        _check_unspillable_register_ranges(block, unspillable_registers)
 
 
 def schedule_function(
     function: MIFunction,
     unspillable_registers: frozenset[Register] = frozenset(),
     recompute_unspillable: RecomputeUnspillable | None = None,
+    *,
+    prepare_rematerialization: PrepareRematerialization | None = None,
 ) -> None:
-    if unspillable_registers:
-        # Before scheduling, so that each block is left holding a flag lifetime
-        # it can actually order.
-        _localize_unspillable_definitions(
-            function, unspillable_registers, recompute_unspillable
-        )
     for block in function.blocks:
-        schedule_block(block, unspillable_registers)
+        _schedule_dependencies(block)
+        _fix_unspillable_register_ranges(block, unspillable_registers)
+    if unspillable_registers and function.blocks:
+        dominates = _dominance_query(function)
+        cleanup: dict[int, OpResult] = {}
+        for block in function.blocks:
+            _repair_unspillable_registers(
+                block,
+                unspillable_registers,
+                prepare_rematerialization,
+                recompute_unspillable,
+                dominates,
+                cleanup,
+            )
+        _cleanup_rematerializations(cleanup, unspillable_registers)
+        for block in function.blocks:
+            _check_cross_block_unspillable_register_use(block, unspillable_registers)
+            _check_unspillable_register_ranges(block, unspillable_registers)
 
     function.add_property(SCHEDULED)

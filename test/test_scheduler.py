@@ -216,6 +216,8 @@ def test_cross_block_flag_use_is_rejected() -> None:
 
     with pytest.raises(Exception, match="used by use"):
         schedule_block(definition_block, UNSPILLABLE)
+    with pytest.raises(Exception, match="used by use"):
+        schedule_block(use_block, UNSPILLABLE)
 
 
 def test_calls_clobber_eflags() -> None:

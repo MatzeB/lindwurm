@@ -1,0 +1,420 @@
+"""Flag repair must repeat computations without repeating their memory reads."""
+
+from __future__ import annotations
+
+import ctypes
+import platform
+import shutil
+import subprocess
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from ir.ir import Block, Operation, OpResult, Value
+from mir.mifunction import SCHEDULED, MIFunction
+from mir.mioperation import (
+    FixedRegisterResult,
+    MIOperationName,
+    operand_constraints,
+)
+from mir.mistate import type_state
+from mir.verify import MIVerifyContext, check_function
+from scheduler.schedule import schedule_function
+from x86 import instructions as ins
+from x86.emit import x86_emit_function
+from x86.encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
+from x86.flags import x86_prepare_flag_rematerialization
+from x86.frame import x86_layout_frame
+from x86.isel import (
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
+from x86.parse import parse_mir
+from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
+from x86.registers import R_RDI, R_RSI
+
+
+def _new(block: Block, opcode: MIOperationName, **properties: object) -> Operation:
+    operation = Operation(opcode, block, opcode.properties_type(**properties))
+    block.operations.append(operation)
+    return operation
+
+
+def _base() -> tuple[MIFunction, Block, Value, Value, Value]:
+    function = MIFunction(None)
+    block = Block(parent=function)
+    function.blocks.extend((block, Block(parent=function)))
+    state = block.add_argument(type_state)
+    pointer = block.add_argument(FixedRegisterResult(R_RDI))
+    other = block.add_argument(FixedRegisterResult(R_RSI))
+    return function, block, state, pointer, other
+
+
+def _memory_compare(
+    block: Block, state: Value, pointer: Value, other: Value, bits: int, form: str
+) -> Operation:
+    stem, kind = form.split("_")
+    suffix = "32" if bits == 64 and kind == "mi" else ""
+    opcode = getattr(ins, f"I_{stem}{bits}{kind}{suffix}")
+    assert isinstance(opcode, MIOperationName)
+    immediate = -(1 << (min(bits, 32) - 1))
+    operation = _new(block, opcode, **({"src2": immediate} if kind == "mi" else {}))
+    add_state_op(operation, opcode.OP_state, state)
+    if kind != "mi":
+        add_reg_op(operation, opcode.OP_src1 if kind == "rm" else opcode.OP_src2, other)
+    add_address_op(
+        operation,
+        opcode.OP_src2 if kind == "rm" else opcode.OP_src1,
+        ConstantAddress(13, RelocationType.ABSOLUTE),
+        pointer,
+        other,
+        2,
+    )
+    add_state_res(operation, opcode.RES_state)
+    add_reg_res(operation, opcode.RES_EFLAGS)
+    return operation
+
+
+def _setcc(block: Block, flags: Value) -> Operation:
+    operation = _new(block, ins.I_SETCCr, cond=CCODE.EQUAL)
+    add_reg_op(operation, ins.I_SETCCr.OP_EFLAGS, flags)
+    add_reg_res(operation, ins.I_SETCCr.RES_dst)
+    return operation
+
+
+def _verify(function: MIFunction) -> None:
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors, "\n".join(ctx.errors)
+    # Also check same-block SSA ordering on branches predating that verifier.
+    for block in function.blocks:
+        positions = {id(operation): i for i, operation in enumerate(block.operations)}
+        for i, operation in enumerate(block.operations):
+            for operand in operation.operands:
+                value = operand.value
+                if isinstance(value, OpResult) and value.owner.block is block:
+                    assert positions[id(value.owner)] < i
+
+
+def _schedule(function: MIFunction) -> None:
+    schedule_function(
+        function,
+        UNSPILLABLE_REGISTERS,
+        prepare_rematerialization=x86_prepare_flag_rematerialization,
+    )
+    _verify(function)
+
+
+@pytest.mark.parametrize("bits", [8, 16, 32, 64])
+@pytest.mark.parametrize("form", ["CMP_mi", "CMP_mr", "CMP_rm", "TEST_mi", "TEST_mr"])
+def test_unfold_preserves_width_address_operands_and_state(
+    bits: int, form: str
+) -> None:
+    function, block, state, pointer, other = _base()
+    original = _memory_compare(block, state, pointer, other, bits, form)
+    use = _setcc(block, original.results[1])
+    # A later load makes the old memory result observably live.
+    later = _memory_compare(block, original.results[0], pointer, other, 32, "CMP_mi")
+    assert x86_prepare_flag_rematerialization(original.results[0]) is None
+    assert block.operations == [original, use, later]
+    flags = x86_prepare_flag_rematerialization(original.results[1])
+    assert flags is not None
+    load, compare = block.operations[:2]
+    assert original._block is None
+    assert (
+        load.name.name
+        == {8: "MOVZX32rm8", 16: "MOVZX32rm16", 32: "MOV32rm", 64: "MOV64rm"}[bits]
+    )
+    address = load.properties.src
+    assert isinstance(address, AddressProperties)
+    assert address.address == ConstantAddress(13)
+    assert address.scale == 2
+    assert load.operands[address.base].value is pointer
+    assert load.operands[address.index].value is other
+    assert load.operands[0].value is state
+    assert later.operands[0].value is load.results[0]
+    assert use.operands[0].value is flags
+    assert flags.owner is compare
+    stem, kind = form.split("_")
+    suffix = ("ri32" if bits == 64 else "ri") if kind == "mi" else "rr"
+    assert compare.name.name == f"{stem}{bits}{suffix}"
+    loaded = load.results[1]
+    assert [operand.value for operand in compare.operands] == (
+        [loaded]
+        if kind == "mi"
+        else [other, loaded]
+        if kind == "rm"
+        else [loaded, other]
+    )
+    if kind == "mi":
+        assert compare.properties.src2 == -(1 << (min(bits, 32) - 1))
+    assert x86_prepare_flag_rematerialization(flags) is None
+    _new(block, ins.I_TRAP)
+    _verify(function)
+
+
+def test_unsupported_producer_is_unchanged() -> None:
+    _, block, _, pointer, other = _base()
+    operation = _new(block, ins.I_SUB32rr)
+    add_reg_op(operation, ins.I_SUB32rr.OP_src1, pointer)
+    add_reg_op(operation, ins.I_SUB32rr.OP_src2, other)
+    add_reg_res(operation, ins.I_SUB32rr.RES_dst)
+    flags = add_reg_res(operation, ins.I_SUB32rr.RES_EFLAGS)
+    use = _setcc(block, flags)
+    assert x86_prepare_flag_rematerialization(flags) is None
+    assert block.operations == [operation, use]
+    assert use.operands[0].value is flags
+
+
+def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
+    saves = "sp:%RSP, bx:%RBX, bp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15"
+    restored = (
+        "sp1:%RSP, bx1:%RBX, bp1:%RBP, r121:%R12, r131:%R13, r141:%R14, r151:%R15"
+    )
+    return parse_mir(
+        StringIO(
+            f"""
+    mi_function repaired {{
+      entry(s:state, p:%RDI, q:%RSI, {saves}) {{
+        zero:g = MOV32ri 0
+        {body}
+        RET64
+      exit: {state}, {result}, sp, bx, bp, r12, r13, r14, r15
+      }}
+      exit(end:state, result:%RAX, {restored}) {{}}
+    }}
+    """.replace(":g", ":GR64@sub_32bit")
+        )
+    )[0]
+
+
+def test_nested_memory_compares_unfold_only_the_blocked_load() -> None:
+    function = _parse(
+        """
+        sa:state, fa:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
+        sb:state, fb:%EFLAGS = CMP32mi (#1), 0 | sa:state, q:GR64
+        one:g = MOV32ri 1
+        b:g = CMOV32rr EQUAL | fb:%EFLAGS, zero:g, one:g
+        a:g = CMOV32rr EQUAL | fa:%EFLAGS, zero:g, b:g
+    """,
+        "sb",
+        "a",
+    )
+    _schedule(function)
+    names = [operation.name.name for operation in function.entry().operations]
+    assert names.count("MOV32rm") == 1
+    assert names.count("CMP32mi") == 1
+    assert names.count("CMP32ri") == 1
+    assert names.index("MOV32rm") < names.index("CMP32mi") < names.index("CMP32ri")
+
+
+def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
+    function = _parse(
+        """
+        sum:g, flags:%EFLAGS = SUB32rr p:g, q:g
+        early:g = CMOV32rr EQUAL | flags:%EFLAGS, sum:g, zero:g
+        clobber:g, unused:%EFLAGS = ADD32ri 1 | early:g
+        late:g = CMOV32rr EQUAL | flags:%EFLAGS, clobber:g, sum:g
+        last:g = CMOV32rr EQUAL | flags:%EFLAGS, late:g, sum:g
+    """,
+        result="last",
+    )
+    _schedule(function)
+    copies = [op for op in function.entry().operations if op.name is ins.I_SUB32rr]
+    assert len(copies) == 2
+    original, clone = copies
+    assert original.results[0].uses
+    assert not clone.results[0].uses
+    assert len(original.results[1].uses) == 1
+    assert len(clone.results[1].uses) == 2
+    for a, b in zip(
+        operand_constraints(original), operand_constraints(clone), strict=True
+    ):
+        assert a == b
+        assert a is not b
+    for a, b in zip(original.results, clone.results, strict=True):
+        assert a.type == b.type
+        assert a.type is not b.type
+
+
+def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None:
+    function = parse_mir(
+        StringIO("""
+    mi_function remote {
+      entry(s:state, p:%RDI) {
+        sm:state, f:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
+        JMP_1
+      loop: sm
+      }
+      loop(sl:state) {
+        a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        b:GR64@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        JCC_1 EQUAL | f:%EFLAGS
+      loop: sl
+      done: sl
+      }
+      done(sd:state) {
+        c:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        RET64
+      exit: sd, c
+      }
+      exit(se:state, result:%RAX) {}
+    }
+    """)
+    )[0]
+    _schedule(function)
+    assert [op.name.name for op in function.entry().operations] == ["MOV32rm", "JMP_1"]
+    for block in function.blocks[1:3]:
+        assert block.operations[0].name is ins.I_CMP32ri
+        for op in block.operations[1:]:
+            for operand in op.operands:
+                if (
+                    isinstance(operand.value.type, FixedRegisterResult)
+                    and operand.value.type.register in UNSPILLABLE_REGISTERS
+                ):
+                    assert operand.value is block.operations[0].results[0]
+
+
+def test_multiple_clobbers_get_distinct_flag_lifetimes() -> None:
+    body = """
+        sum:g, f:%EFLAGS = SUB32rr p:g, q:g
+        u0:g = CMOV32rr EQUAL | f:%EFLAGS, sum:g, zero:g
+    """
+    for number in range(1, 4):
+        body += f"""
+        c{number}:g, dead{number}:%EFLAGS = ADD32ri 1 | u{number - 1}:g
+        u{number}:g = CMOV32rr EQUAL | f:%EFLAGS, c{number}:g, sum:g
+        """
+    function = _parse(body, result="u3")
+    _schedule(function)
+    copies = [op for op in function.entry().operations if op.name is ins.I_SUB32rr]
+    assert len(copies) == 4
+    assert all(len(op.results[1].uses) == 1 for op in copies)
+
+
+def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
+    function = _parse(
+        """
+        carry:%EFLAGS = TEST32rr p:g, p:g
+        sum:g, f:%EFLAGS = ADC32rr carry:%EFLAGS, p:g, q:g
+        c:g, dead:%EFLAGS = ADD32ri 1 | sum:g
+        r:g = CMOV32rr EQUAL | f:%EFLAGS, c:g, sum:g
+    """,
+        result="r",
+    )
+    with pytest.raises(Exception, match=r"ADC32rr.*CMOV32rr.*ADD32ri.*unsupported"):
+        _schedule(function)
+    assert not function.has_property(SCHEDULED)
+    assert sum(op.name is ins.I_ADC32rr for op in function.entry().operations) == 1
+
+
+def test_remote_restoration_rejects_unavailable_operands() -> None:
+    function = parse_mir(
+        StringIO("""
+    mi_function invalid {
+      entry(s:state, p:%RDI) {
+        test:%EFLAGS = TEST64rr p:GR64, p:GR64
+        JCC_1 EQUAL | test:%EFLAGS
+      left: s
+      right: s
+      }
+      left(sl:state) {
+        loaded:state, value:GR64 = MOV64rm (#1) | sl:state, p:GR64
+        f:%EFLAGS = TEST64rr value:GR64, value:GR64
+        RET64
+      exit: loaded
+      }
+      right(sr:state) {
+        use:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        RET64
+      exit: sr
+      }
+      exit(se:state) {}
+    }
+    """)
+    )[0]
+    with pytest.raises(Exception, match="operands do not dominate"):
+        _schedule(function)
+    assert not function.has_property(SCHEDULED)
+
+
+@pytest.mark.parametrize("form", ["CMPmi", "CMPmr", "CMPrm", "TESTmi", "TESTmr"])
+def test_call_repair_executes_with_original_memory_value(
+    tmp_path: Path, form: str
+) -> None:
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64")
+    cc = shutil.which("cc")
+    if cc is None:
+        pytest.skip("requires a C compiler")
+    # Include an actual call-clobber mask and a pointer argument to let the
+    # callee change the memory whose old contents the comparison must use.
+    from llvm_ir.types import FunctionType, typ_void
+    from x86.cconv import decide_calling_conv
+
+    clobbers = decide_calling_conv(
+        FunctionType(typ_void, (), False), for_call=True
+    ).clobbers
+    instruction = {
+        "CMPmi": "CMP32mi (#1), 0 | s:state, p:GR64",
+        "CMPmr": "CMP32mr (#2) | s:state, q:g, p:GR64",
+        "CMPrm": "CMP32rm (#2) | s:state, q:g, p:GR64",
+        "TESTmi": "TEST32mi (#1), 1 | s:state, p:GR64",
+        "TESTmr": "TEST32mr (#2) | s:state, q:g, p:GR64",
+    }[form]
+    condition = "LESS" if form.startswith("CMP") else "EQUAL"
+    function = _parse(
+        f"""
+        sm:state, f:%EFLAGS = {instruction}
+        sc:state, c:%RAX = CALL64pcrel32 change@PLT, {clobbers:#x} | sm:state, p:%RDI
+        r:g = CMOV32rr {condition} | f:%EFLAGS, zero:g, c:g
+    """,
+        "sc",
+        "r",
+    )
+    # Exercise reuse of a sentinel that scheduling sinks while it is unused.
+    function.any_state()
+    _schedule(function)
+    operations = function.entry().operations
+    load = next(op for op in operations if op.name is ins.I_MOV32rm)
+    call = next(op for op in operations if op.name is ins.I_CALL64pcrel32)
+    compare = next(
+        op
+        for op in operations
+        if op.name in (ins.I_CMP32ri, ins.I_CMP32rr, ins.I_TEST32ri, ins.I_TEST32rr)
+    )
+    assert operations.index(load) < operations.index(call) < operations.index(compare)
+    x86_allocate_registers(function)
+    _verify(function)
+    x86_layout_frame(function)
+    _verify(function)
+    out = StringIO()
+    x86_emit_function(out, "repaired", function)
+    assembly = tmp_path / "repair.s"
+    assembly.write_text(out.getvalue(), encoding="utf-8")
+    helper = tmp_path / "change.c"
+    helper.write_text("int change(int *p) { *p = !*p; return 17; }\n", encoding="utf-8")
+    library = tmp_path / "repair.so"
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), str(helper), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    lib = ctypes.CDLL(str(library))
+    lib.repaired.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+    lib.repaired.restype = ctypes.c_int
+    for initial in (0, 1, -1, 123):
+        value = ctypes.c_int(initial)
+        expected = {
+            "CMPmi": initial < 0,
+            "CMPmr": initial < 1,
+            "CMPrm": initial > 1,
+            "TESTmi": initial & 1 == 0,
+            "TESTmr": initial & 1 == 0,
+        }[form]
+        assert lib.repaired(ctypes.byref(value), 1) == (17 if expected else 0)
+        assert value.value == (1 if initial == 0 else 0)
