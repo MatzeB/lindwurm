@@ -37,7 +37,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation
-from ir_opt.cse import cse_region
+from ir_opt.cse import CSEPolicy, cse_function
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterResult, is_mi_operation
 from mir.mistate import AntiDependencyType, StateType
@@ -281,20 +281,22 @@ def _restore_order(block: Block, original: list[Operation]) -> None:
 
 
 def place_operations(
-    function: MIFunction, unspillable_registers: frozenset[Register] = frozenset()
+    function: MIFunction,
+    unspillable_registers: frozenset[Register] = frozenset(),
+    cse_policy: CSEPolicy | None = None,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
     Between the two steps is the moment for common subexpressions: operations
     of the same opcode, properties and operands have been hoisted into the same
-    block, wherever they came from, so looking within each block finds them
-    all.
+    block, wherever they came from, so CSE finds them all. This is the only
+    place CSE runs; `cse_policy` decides what is equal, see `ir_opt/cse.py`.
     """
     entry = function.entry()
     original = {block: list(block.operations) for block in function.blocks}
     tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     _hoist(function, tree, unspillable_registers)
-    cse_region(function)
+    cse_function(function, cse_policy, tree)
 
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = compute_branch_probabilities(loops, successor_blocks)

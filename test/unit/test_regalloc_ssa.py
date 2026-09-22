@@ -5,7 +5,7 @@ from __future__ import annotations
 from io import StringIO
 
 from ir.ir import BlockArgument, OpOperand, OpResult
-from ir_opt.cse import cse_region
+from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
@@ -46,8 +46,8 @@ def _allocated_diamond() -> MIFunction:
     function = x86_select_instructions(
         next(f for f in module.functions if f.name == "restore")
     )
-    cse_region(function)
     x86_combine(function)
+    place_operations(function, UNSPILLABLE_REGISTERS)
     schedule_function(function, UNSPILLABLE_REGISTERS)
     for block in split_critical_edges(function):
         make_jump(block)

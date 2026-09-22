@@ -2,14 +2,14 @@ Each endpoint writes verified MIR to the requested output, without emitting
 assembly or globals. The MIR reader verifies it again after a roundtrip.
 
   $ PATH=${TESTDIR}/..:$PATH
-  $ for pass in isel cse combine schedule critical-edges regalloc frame; do
+  $ for pass in isel combine placement schedule critical-edges regalloc frame; do
   >   cg_test.py --stop-after=$pass -o stopped.mir ${TESTDIR}/isel_globals.ll || exit
   >   mir_test.py -o /dev/null stopped.mir || exit
   >   echo "$pass: verified"
   > done
   isel: verified
-  cse: verified
   combine: verified
+  placement: verified
   schedule: verified
   critical-edges: verified
   regalloc: verified

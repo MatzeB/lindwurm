@@ -21,7 +21,7 @@ the task complete.
 | Package | Purpose |
 |---|---|
 | `ir/` | Generic MLIR-inspired IR: `Value`, `Operation`, `Block`, `Region`, `OperationName`, `Trait`, plus `mutate.py`, `critical_edges.py`, `verify.py` and `print.py` |
-| `ir_opt/` | Passes over that IR: CSE, code placement |
+| `ir_opt/` | Passes over that IR: code placement, with function-wide CSE and target policies (`cse.py`) |
 | `graph/` | CFG utilities (postorder traversal, dominator tree, loops) |
 | `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
@@ -34,7 +34,7 @@ the task complete.
 
 ## Compilation pipeline
 
-`parse` → `x86_select_instructions` → `cse_region` → `x86_combine` →
+`parse` → `x86_select_instructions` → `x86_combine` →
 `place_operations` → `schedule_function` → `split_critical_edges` →
 `x86_allocate_registers` →
 `x86_layout_frame` → `x86_emit_function`
@@ -46,9 +46,11 @@ fails immediately rather than later.
 The surrounding passes and callee-save value model make allocation tractable:
 
 - **Code placement** decides the block of every operation that is free to
-  move: up to the deepest definition among its operands, block-local CSE, then
-  down to the cheapest block above all uses. Instruction selection therefore
-  need not care where it puts a constant. Whatever threads state is pinned.
+  move: up to the deepest definition among its operands, CSE over the whole
+  function, then down to the cheapest block above all uses. Instruction
+  selection therefore need not care where it puts a constant. Whatever
+  threads state is pinned. CSE runs nowhere else; a target can pass a
+  `CSEPolicy` that says which different instructions compute the same.
 - **Critical edge splitting** gives each edge its own block. A terminator with
   two targets otherwise has to set up both targets' block arguments before
   branching, and those copies collide. The algorithm is in

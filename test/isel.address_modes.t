@@ -85,23 +85,23 @@ and offsets too large for a displacement.
       v.9:GR64@sub_32bit = MOV32rr v.0:GR64@sub_32bit
 
 The matcher must leave shared arithmetic and flag-producing subtractions
-intact. CSE can still share the latter with a comparison.
+intact, so that CSE can pair the latter with a comparison (TODO.md).
 
-  $ cg_test.py --stop-after=cse -o shared.mir ${TESTDIR}/address_modes.ll
+  $ cg_test.py --stop-after=placement -o shared.mir ${TESTDIR}/address_modes.ll
   $ sed -n '/^mi_function shared_flags/,/^mi_function narrow_address/p' shared.mir
   mi_function shared_flags {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:GR64 = LEA64r (#0,#1) | v.10:GR64, v.1:GR64
-      v.11:%EFLAGS = CMP64ri32 7 | v.0:GR64
-      v.12:state = AnyState
-      v.10:GR64, v.13:%EFLAGS = SUB64ri32 7 | v.0:GR64
-      JCC_1 EQUAL | v.11:%EFLAGS
+      v.9:%EFLAGS = CMP64ri32 7 | v.0:GR64
+      v.10:state = AnyState
+      JCC_1 EQUAL | v.9:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.14:state) {
+    yes(v.11:state) {
+      v.12:GR64 = LEA64r (#0,#1) | v.13:GR64, v.1:GR64
+      v.13:GR64, v.14:%EFLAGS = SUB64ri32 7 | v.0:GR64
       RET64
-    exit: v.14, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.11, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     no(v.15:state) {
       RET64

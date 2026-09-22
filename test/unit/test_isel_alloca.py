@@ -5,7 +5,7 @@ from io import StringIO
 import pytest
 
 from ir.ir import OpResult
-from ir_opt.cse import cse_region
+from ir_opt.cse import cse_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
@@ -111,7 +111,7 @@ def test_equal_sized_allocas_are_not_cse_candidates() -> None:
     first, second = _slots(function)
     first.name = second.name = None
     assert first is not second and first != second
-    cse_region(function)
+    cse_function(function)
     assert len(_slots(function)) == 2
     x86_layout_frame(function)
     assert function.frame_size >= 16

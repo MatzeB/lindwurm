@@ -20,7 +20,6 @@ from analysis.function_cost import (
 from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
-from ir_opt.cse import cse_region
 from ir_opt.placement import place_operations
 from llvm_ir.function import Function as IRFunction
 from llvm_parse.parser import parse
@@ -40,7 +39,6 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 PASS_NAMES = {
     "isel": "instruction selection",
-    "cse": "CSE",
     "combine": "combine",
     "placement": "code placement",
     "schedule": "scheduling",
@@ -92,11 +90,6 @@ def cg_function(
     function = x86_select_instructions(llvm_function)
 
     if after_pass(ctx, "isel", function):
-        return
-
-    cse_region(function)
-
-    if after_pass(ctx, "cse", function):
         return
 
     x86_combine(function)
