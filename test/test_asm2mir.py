@@ -87,7 +87,10 @@ def test_asm_dialects_and_conditions() -> None:
 
 @pytest.mark.parametrize("suffix", CONDITIONS)
 def test_condition_emission(suffix: str) -> None:
-    function = _parse(f"testl %edi, %edi\nj{suffix} .Lexit\n.Lexit:\nretq")
+    # Two different targets: a branch whose edges meet at once is a jump.
+    function = _parse(
+        f"testl %edi, %edi\nj{suffix} .Lexit\nmovl $1, %eax\n.Lexit:\nretq"
+    )
     out = StringIO()
     x86_emit_function(out, function.name, function)
     reparsed = parse_assembly(StringIO(out.getvalue()))[0]

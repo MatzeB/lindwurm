@@ -11,7 +11,6 @@ from analysis.block_frequency import (
     compute_branch_probabilities,
 )
 from analysis.function_cost import BlockCost, FunctionCost
-from graph.dfs import postorder
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
@@ -27,6 +26,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
+from mir.block_layout import layout_blocks
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     ControlFlowShape,
@@ -89,6 +89,8 @@ class _EmitContext:
     out: TextIO
     symbol_names: Mapping[str, str]
     block_labels: Mapping[Block, str]
+    # Blocks that emit nothing but a jump, each to where the jump ends up.
+    forward: Mapping[Block, Block]
     cost_model: X86CostModel | None = None
 
 
@@ -97,7 +99,7 @@ def _symbol_name(ctx: _EmitContext, name: str) -> str:
 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
-    return ctx.block_labels[block]
+    return ctx.block_labels[ctx.forward.get(block, block)]
 
 
 def _begin_function(out: TextIO, name: str, linkage: Linkage) -> None:
@@ -423,9 +425,16 @@ def _emit_operation(
         if cost_model is not None:
             cost += cost_model.opcode_cost(I_ADD64ri32)
 
+    targets = [ctx.forward.get(target, target) for target in _block_targets(operation)]
     # An unconditional jump to the block we are about to emit is a no-op.
-    if shape is ControlFlowShape.JUMP and _block_targets(operation)[0] is next_block:
+    if shape is ControlFlowShape.JUMP and targets[0] is next_block:
         return cost
+    if shape is ControlFlowShape.CONDITIONAL:
+        condition = getattr(operation.properties, "cond", None)
+        if isinstance(condition, CCODE):
+            return cost + _emit_conditional(
+                ctx, operation, condition, targets[0], targets[1], next_block
+            )
 
     out.write("\t")
     asmstring = _att_asmstring(operation_name.asmstring)
@@ -459,11 +468,45 @@ def _emit_operation(
 
     # Conditional branches encode the taken target; the other edge falls through.
     if shape is ControlFlowShape.CONDITIONAL:
-        false_target = _block_targets(operation)[1]
+        false_target = targets[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
             if cost_model is not None:
                 cost += cost_model.opcode_cost(I_JMP_1)
+    return cost
+
+
+def _emit_conditional(
+    ctx: _EmitContext,
+    operation: Operation,
+    condition: CCODE,
+    taken: Block,
+    not_taken: Block,
+    next_block: Block | None,
+) -> float:
+    """A branch on `condition`, using whichever target comes next as the fall
+    through: when that is the taken one, branch on the opposite condition to
+    the other target instead."""
+    out = ctx.out
+    cost_model = ctx.cost_model
+    cost = 0.0
+    if taken is not_taken:
+        # Both edges lead to the same place, for instance after forwarding.
+        if taken is not next_block:
+            out.write(f"\tjmp\t{_block_label(ctx, taken)}\n")
+            if cost_model is not None:
+                cost += cost_model.opcode_cost(I_JMP_1)
+        return cost
+    if taken is next_block:
+        condition = CCODE(condition.value ^ CCODE.NEGATED.value)
+        taken, not_taken = not_taken, taken
+    out.write(f"\tj{CCODE_ASMNAME[condition]}\t{_block_label(ctx, taken)}\n")
+    if cost_model is not None:
+        cost += cost_model(operation)
+    if not_taken is not next_block:
+        out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
+        if cost_model is not None:
+            cost += cost_model.opcode_cost(I_JMP_1)
     return cost
 
 
@@ -479,57 +522,27 @@ def _emit_block(
     )
 
 
-def _fallthrough_successor(block: Block, exit_block: Block) -> Block | None:
-    """The successor that would like to sit right behind `block`."""
-    terminator = block.terminator()
-    targets = _block_targets(terminator)
-    if not targets:
-        return None
-    # For a conditional branch that is the not-taken target, since only the
-    # taken one gets encoded.
-    name = terminator.name
-    assert isinstance(name, MIOperationName)
-    successor = (
-        targets[1] if name.control_flow is ControlFlowShape.CONDITIONAL else targets[0]
-    )
-    return None if successor is exit_block else successor
-
-
-def _layout_blocks(function: MIFunction) -> list[Block]:
-    """Order blocks into fall-through chains, entry first."""
-    exit_block = function.exit()
-    order = postorder((function.entry(),), successors=successor_blocks)
-    order.reverse()
-
-    placed: list[Block] = []
-    seen: set[int] = {id(exit_block)}
-    for start in order:
-        block: Block | None = start
-        while block is not None and id(block) not in seen:
-            seen.add(id(block))
-            placed.append(block)
-            block = _fallthrough_successor(block, exit_block)
-    return placed
-
-
-def _referenced_blocks(layout: list[Block]) -> set[Block]:
+def _referenced_blocks(
+    layout: list[Block], forward: Mapping[Block, Block]
+) -> set[Block]:
+    """The blocks some branch names, which are the ones that need a label."""
     referenced: set[Block] = set()
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         terminator = block.terminator()
-        targets = _block_targets(terminator)
+        targets = [forward.get(t, t) for t in _block_targets(terminator)]
         if not targets:
             continue
         name = terminator.name
         assert isinstance(name, MIOperationName)
-        if name.control_flow is ControlFlowShape.JUMP and targets[0] is next_block:
+        if name.control_flow is ControlFlowShape.JUMP:
+            if targets[0] is not next_block:
+                referenced.add(targets[0])
             continue
-        referenced.add(targets[0])
-        if (
-            name.control_flow is ControlFlowShape.CONDITIONAL
-            and targets[1] is not next_block
-        ):
-            referenced.add(targets[1])
+        # A conditional branch names every target that does not fall through;
+        # both when neither does. When both are the same block it becomes a
+        # plain jump, see _emit_conditional().
+        referenced.update(target for target in targets if target is not next_block)
     return referenced
 
 
@@ -566,14 +579,16 @@ def x86_emit_function(
         if cost_model is not None:
             prologue_cost = cost_model.opcode_cost(I_SUB64ri32)
 
-    layout = _layout_blocks(function)
-    referenced_blocks = _referenced_blocks(layout)
+    block_layout = layout_blocks(function)
+    layout = block_layout.order
+    forward = block_layout.forward
+    referenced_blocks = _referenced_blocks(layout, forward)
     block_labels = {
         block: f".LBB{function_number}_{index}"
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels, cost_model)
+    ctx = _EmitContext(out, symbol_names, block_labels, forward, cost_model)
     static_costs: dict[Block, float] = {}
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None

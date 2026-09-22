@@ -1,0 +1,331 @@
+"""
+Block layout: the order in which the blocks of a function are emitted.
+
+## Interface
+
+`layout_blocks()` computes a desired order of the blocks of a function and
+returns it as a `BlockLayout`. Emission is expected to turn a
+branch to the block that comes next into a fall-through, so that such an edge
+costs nothing, going by the `ControlFlowShape` of the block's terminator:
+
+- `JUMP`: when `outs[0]` leads to the next block, the jump is left out.
+- `CONDITIONAL`: when `outs[1]`, the target not taken, is the next block, only
+  the branch to `outs[0]` is emitted. When `outs[0]` is the next block, the
+  branch goes to `outs[1]` on the opposite condition instead. When neither is,
+  the branch needs a jump to `outs[1]` behind it. When both edges lead to the
+  same block, the branch is a jump.
+- `EXIT` and `NORETURN` leave the function or do not continue, so nothing
+  falls through from them, and the order does not matter to them.
+
+`BlockLayout.forward` names the blocks left out of the order: blocks holding
+nothing but a `JUMP`. A branch to one of them goes to `BlockLayout.target()`
+of it instead, where following such jumps ends up. The function's exit block
+holds no instructions and is not in the order either.
+
+Leaving out an empty block is only sound once nothing will add instructions
+to it any more, and once an edge implies no work of its own, so that a block
+holding nothing but its jump does nothing. Run layout close to emission, when
+both are guaranteed.
+
+## Algorithm
+
+This is the greedy algorithm of libfirm's `be/beblocksched.c`. It turns as
+many edges as possible into fall-throughs, weighted by how often they are
+taken. It links blocks in pairs, `next` and `prev`, one edge at a time, and
+places them afterwards:
+
+1. **Empty blocks.** Critical edge splitting gives every edge that needs one a
+   block of its own, for whatever instructions that edge turns out to need.
+   A block left holding nothing but its jump is dropped, and every edge into it
+   goes on to where the jump leads (`forwarding_blocks()`).
+
+2. **Edge frequencies.** Every remaining edge gets the number of times it is
+   taken per function entry, from `analysis/block_frequency.py`. An edge
+   leaving a loop also gets a penalty that says how much hotter the loop is
+   than the edge: making it a fall-through places the exit right behind the
+   loop, which pays off most for the hottest loops.
+
+3. **Linking**, in three runs. An edge links its source to its target only if
+   the source has no `next` and the target no `prev` yet:
+
+   - First the jumps: for every block its most frequent incoming edge, and
+     only if the source ends in a `JUMP`. A jump that becomes a fall-through
+     is gone entirely, so these go first.
+   - Then the loop exits, hottest loop first, at most one per loop. An exit
+     that falls through also stands for every loop it leaves on the way out.
+   - Then every other edge, most frequent first. Here a `CONDITIONAL` branch
+     may fall through into either of its targets. On a tie the target not
+     taken wins, so a branch keeps the sense it was selected with unless the
+     frequencies say otherwise.
+
+   Links may close a cycle. The most frequent edge of a loop is often the
+   back edge from the latch to the header, and linking it while the header
+   already leads to the latch closes the loop into a ring.
+
+4. **Placement.** A walk from the entry block follows the links. Where a
+   chain ends it continues with the most frequent successor that nothing
+   links to yet, and failing that with the oldest chain some placed block
+   branches to. A ring is cut where the walk first reaches it: entering the
+   loop `header -> body -> latch -> header` at the header cuts the link out
+   of the header, so the loop is laid out `body, latch, header`. The loop is
+   rotated: the latch falls through into the header, the header's exit
+   falls through out of the loop, and the one branch taken on every
+   iteration is the header's back to the body.
+
+Frequencies are those of the CFG as critical edge splitting left it. There
+every edge either enters a block with one predecessor or leaves a block with
+one successor, so its frequency is that of a block, which is how libfirm
+counts them; `edge_frequency()` gives the same numbers directly.
+
+libfirm drops an empty block only if it has a single predecessor, because a
+block there can carry just one label. Here a label is only a name, so any
+block that is empty but for its jump goes. libfirm also recognizes a loop exit
+only when the exit's target has a single predecessor; here every edge from a
+deeper to a shallower loop counts.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+
+from analysis.block_frequency import (
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from graph.dfs import postorder
+from graph.loops import Loop, compute_loopinfo
+from ir.ir import Block, predecessor_blocks, successor_blocks
+
+from .mifunction import MIFunction
+from .mioperation import ControlFlowShape, MIOperationName, is_mi_operation
+
+
+@dataclass(slots=True)
+class BlockLayout:
+    # The blocks to emit, in order. The function's exit block, which holds no
+    # instructions, and the forwarded blocks are not in it.
+    order: list[Block]
+    # Every block that is dropped, mapped to the block a branch to it has to
+    # go to instead.
+    forward: dict[Block, Block] = field(default_factory=dict)
+
+    def target(self, block: Block) -> Block:
+        """Where a branch to `block` goes."""
+        return self.forward.get(block, block)
+
+
+@dataclass(slots=True)
+class _Edge:
+    source: Block
+    target: Block
+    # Index among the outgoing edges of `source`.
+    index: int
+    frequency: float
+    # Negative for an edge that leaves a loop, the more so the hotter the
+    # loop; 0 for every other edge.
+    exit_penalty: float = 0.0
+    # Whether this is the most frequent edge into `target`.
+    hottest_in: bool = False
+
+
+def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
+    """Blocks that hold nothing but a jump, each mapped to where following
+    such jumps ends up.
+
+    The entry block stays, as what the function begins with, and so does a
+    ring of such blocks, which has nowhere else to go.
+    """
+    entry = function.entry()
+    jumps: dict[Block, Block] = {}
+    for block in function.blocks:
+        if block is entry or len(block.outs) != 1 or not block.operations:
+            continue
+        terminator = block.terminator()
+        name = terminator.name
+        if not isinstance(name, MIOperationName):
+            continue
+        if name.control_flow is not ControlFlowShape.JUMP:
+            continue
+        if all(
+            operation is terminator or not is_mi_operation(operation)
+            for operation in block.operations
+        ):
+            jumps[block] = block.outs[0].dest
+
+    forward: dict[Block, Block] = {}
+    for block in jumps:
+        seen = {block}
+        target = jumps[block]
+        while target in jumps and target not in seen:
+            seen.add(target)
+            target = jumps[target]
+        if target not in seen:
+            forward[block] = target
+    return forward
+
+
+def _ancestors(loop: Loop[Block] | None) -> list[Loop[Block]]:
+    """`loop` and every loop around it."""
+    result: list[Loop[Block]] = []
+    while loop is not None:
+        result.append(loop)
+        loop = loop.parent
+    return result
+
+
+def layout_blocks(function: MIFunction) -> BlockLayout:
+    """Decide the order of the blocks; see the module documentation."""
+    entry = function.entry()
+    exit_block = function.exit()
+    forward = forwarding_blocks(function)
+
+    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    frequencies = compute_block_frequencies(loops, probabilities)
+
+    order = postorder((entry,), successors=successor_blocks)
+    order.reverse()
+    position = {block: index for index, block in enumerate(order)}
+    blocks = [
+        block for block in order if block is not exit_block and block not in forward
+    ]
+
+    def successors(block: Block) -> list[Block]:
+        result: list[Block] = []
+        for edge in block.outs:
+            target = forward.get(edge.dest, edge.dest)
+            if target is not exit_block:
+                result.append(target)
+        return result
+
+    # Step 2: the edges between placed blocks, with frequencies and penalties.
+    edges: list[_Edge] = []
+    for block in blocks:
+        for index, edge in enumerate(block.outs):
+            target = forward.get(edge.dest, edge.dest)
+            # A self loop can never fall through; the entry has no
+            # predecessors, but a forwarded edge must not make one either.
+            if target is exit_block or target is block or target is entry:
+                continue
+            frequency = min(
+                frequencies.edge_frequency(block, index),
+                frequencies.bounded_weight(block),
+            )
+            exit_penalty = 0.0
+            source_loop = loops.node2loop[block]
+            target_loop = loops.node2loop[target]
+            if source_loop.depth > target_loop.depth:
+                exit_penalty = -(frequencies.bounded_weight(block) - frequency)
+            edges.append(_Edge(block, target, index, frequency, exit_penalty))
+
+    hottest: dict[Block, _Edge] = {}
+    for edge in edges:
+        best = hottest.get(edge.target)
+        if best is None or edge.frequency > best.frequency:
+            hottest[edge.target] = edge
+    for edge in hottest.values():
+        edge.hottest_in = True
+
+    # Most frequent first. On a tie, the edge from the earlier block, and of a
+    # conditional branch the later edge, which is the one not taken: a branch
+    # keeps the sense it was selected with unless frequencies say otherwise.
+    def by_frequency(edge: _Edge) -> tuple[float, int, int]:
+        return (-edge.frequency, position[edge.source], -edge.index)
+
+    edges.sort(key=by_frequency)
+
+    # Step 3: link.
+    next_block: dict[Block, Block] = {}
+    prev_block: dict[Block, Block] = {}
+
+    def is_free(edge: _Edge) -> bool:
+        return edge.source not in next_block and edge.target not in prev_block
+
+    def link(edge: _Edge) -> None:
+        next_block[edge.source] = edge.target
+        prev_block[edge.target] = edge.source
+
+    # Run 1: jumps, each block's most frequent incoming edge.
+    for edge in edges:
+        if edge.hottest_in and len(edge.source.outs) == 1 and is_free(edge):
+            link(edge)
+
+    # Run 2: loop exits, hottest loop first, one per loop.
+    has_exit: set[Loop[Block]] = set()
+    exits = [edge for edge in edges if edge.exit_penalty < 0]
+    exits.sort(key=lambda edge: (edge.exit_penalty, *by_frequency(edge)))
+    for edge in exits:
+        if not is_free(edge):
+            continue
+        source_loop = loops.node2loop[edge.source]
+        if source_loop in has_exit:
+            continue
+        link(edge)
+        # Every loop the edge leaves has its exit now.
+        staying = set(_ancestors(loops.node2loop[edge.target]))
+        for loop in _ancestors(source_loop):
+            if loop in staying:
+                break
+            has_exit.add(loop)
+
+    # Run 3: everything else.
+    for edge in edges:
+        if is_free(edge):
+            link(edge)
+
+    # Step 4: place, following the links from the entry.
+    placed: list[Block] = []
+    visited: set[Block] = set()
+    worklist: deque[Block] = deque()
+    block: Block | None = entry
+    while block is not None:
+        assert block not in visited
+        visited.add(block)
+        placed.append(block)
+
+        # Remember the chain every successor belongs to, by its first block.
+        for successor in successors(block):
+            if successor in visited:
+                continue
+            head = successor
+            while head in prev_block:
+                before = prev_block[head]
+                if before is successor:
+                    # A ring: cut it in front of where the walk entered it.
+                    del next_block[before]
+                    del prev_block[head]
+                    break
+                head = before
+            if head not in visited:
+                worklist.append(head)
+
+        following = next_block.get(block)
+        if following is not None:
+            block = following
+            continue
+
+        # End of a chain: the most frequent successor that starts one.
+        best: Block | None = None
+        best_frequency = -1.0
+        for successor in successors(block):
+            if successor in visited or successor in prev_block:
+                continue
+            frequency = frequencies.bounded_weight(successor)
+            if frequency > best_frequency:
+                best, best_frequency = successor, frequency
+        if best is not None:
+            next_block[block] = best
+            prev_block[best] = block
+            block = best
+            continue
+
+        block = None
+        while worklist:
+            candidate = worklist.popleft()
+            if candidate not in visited:
+                block = candidate
+                break
+
+    assert len(placed) == len(blocks), "placement missed a block"
+    return BlockLayout(order=placed, forward=forward)

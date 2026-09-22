@@ -38,21 +38,19 @@ value across the call in front of it and does not tear down the frame.
   \tmovq\t%rsi, 8(%rsp) (esc)
   \tcallq\tnext@PLT (esc)
   \ttestl\t%eax, %eax (esc)
-  \tje\t.LBB2_5 (esc)
-  .LBB2_2:
+  \tje\t.LBB2_3 (esc)
+  .LBB2_1:
   \tmovq\t%rax, %rdi (esc)
   \tcallq\tnext@PLT (esc)
   \tmovq\t8(%rsp), %rcx (esc)
   \tleal\t(%rax,%rcx), %edx (esc)
   \tmovq\t(%rsp), %rsi (esc)
   \tcmpl\t%esi, %edx (esc)
-  \tje\t.LBB2_4 (esc)
-  \tjmp\t.LBB2_2 (esc)
-  .LBB2_4:
+  \tjne\t.LBB2_1 (esc)
   \tmovq\t%rdx, %rax (esc)
   \taddq\t$24, %rsp (esc)
   \tretq (esc)
-  .LBB2_5:
+  .LBB2_3:
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end2:
