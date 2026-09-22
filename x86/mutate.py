@@ -23,18 +23,10 @@ from .encoding import (
     RelocationType,
 )
 from .instructions import (
-    I_JCC_1,
     I_JMP_1,
-    CMOV32rmProperties,
-    CMOV32rrProperties,
-    CMOV64rmProperties,
-    CMOV64rrProperties,
     I_ADD32rr,
     I_AND32rr,
-    I_CMOV32rm,
     I_CMOV32rr,
-    I_CMOV64rm,
-    I_CMOV64rr,
     I_CMP32rr,
     I_MOV64mr,
     I_MOV64rm,
@@ -45,7 +37,6 @@ from .instructions import (
     I_OR32rr,
     I_TEST32rr,
     I_XOR32rr,
-    JCC_1Properties,
 )
 from .isel import (
     add_address_op,
@@ -72,29 +63,37 @@ class CondProperties(Protocol):
     cond: CCODE
 
 
+def _condition_users(value: Value) -> list[Operation] | None:
+    """The users of the flags `value`, if every one of them tests a condition
+    it names in a `cond` property: a branch, a conditional move or a SETcc."""
+    users: list[Operation] = []
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return None
+        if not isinstance(getattr(use.owner.properties, "cond", None), CCODE):
+            return None
+        users.append(use.owner)
+    return users
+
+
+def can_invert_ccode_uses(value: Value) -> bool:
+    """Whether `invert_ccode_uses()` can adapt every user of `value`: each has
+    to test a condition that has a counterpart for swapped operands. The sign
+    flag alone, for one, has none."""
+    users = _condition_users(value)
+    return users is not None and all(
+        user.properties.cond in CCODE_INVERTED for user in users
+    )
+
+
 def invert_ccode_uses(value: Value) -> None:
     """Invert ccode: Make it so that inverting ccode + swapping left/right
     inputs of cmp instruction return the same result."""
-    for use in value.uses:
-        if not isinstance(use, OpOperand):
-            raise Exception(f"invert_ccode_uses failed: {value} has unsupported uses")
-        owner = use.owner
-        op = owner.name
-        owner_properties = owner.properties
-        properties: CondProperties
-        if op is I_JCC_1:
-            properties = cast(JCC_1Properties, owner_properties)
-        elif op is I_CMOV32rr:
-            properties = cast(CMOV32rrProperties, owner_properties)
-        elif op is I_CMOV32rm:
-            properties = cast(CMOV32rmProperties, owner_properties)
-        elif op is I_CMOV64rr:
-            properties = cast(CMOV64rrProperties, owner_properties)
-        elif op is I_CMOV64rm:
-            properties = cast(CMOV64rmProperties, owner_properties)
-        else:
-            raise Exception(f"invert_ccode_uses not implemented for {op}")
-        properties.cond = invert_ccode(properties.cond)
+    users = _condition_users(value)
+    if users is None:
+        raise Exception(f"invert_ccode_uses failed: {value} has unsupported uses")
+    for user in users:
+        user.properties.cond = invert_ccode(user.properties.cond)
 
 
 _NATURAL_COMMUTATION = CommutationInfo(

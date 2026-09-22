@@ -7,7 +7,7 @@ is folded only when nothing else needs its value.
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o compare.s ${TESTDIR}/isel_compare.ll
-  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
+  $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|sub[lq]|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
   _cmp_rr:
   \tmovl\t$1, %eax (esc)
   \tmovl\t$0, %ecx (esc)
@@ -78,6 +78,10 @@ is folded only when nothing else needs its value.
   \tmovl\t$0, %ecx (esc)
   \tcmpl\t$5, %edi (esc)
   \tcmovlel\t%ecx, %eax (esc)
+  _sub_swapped:
+  \tsubl\t%esi, %edi (esc)
+  \tmovl\t$0, %eax (esc)
+  \tcmovgl\t%edi, %eax (esc)
 
 The results agree with the C compiler's.
 

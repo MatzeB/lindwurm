@@ -14,6 +14,7 @@ int32_t _sign_nonneg(int32_t a);
 int32_t _sign_neg(int64_t a);
 int32_t _load_used_twice(const int32_t *p);
 int32_t _const_left(int32_t a);
+int32_t _sub_swapped(int32_t a, int32_t b);
 
 #define CHECK(expression) \
     do { \
@@ -42,6 +43,10 @@ int main(void) {
         for (int j = 0; j < n; ++j) {
             CHECK(_cmp_rr(a, ints[j]) == (a < ints[j]));
             CHECK(_cmp_rm(a, &ints[j]) == (a < ints[j]));
+            /* Stay clear of overflow, which the IR leaves undefined. */
+            if ((a >= 0) == (ints[j] >= 0) || a == ints[j]) {
+                CHECK(_sub_swapped(a, ints[j]) == (ints[j] < a ? a - ints[j] : 0));
+            }
         }
     }
     for (int i = 0; i < m; ++i) {

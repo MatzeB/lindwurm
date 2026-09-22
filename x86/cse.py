@@ -1,0 +1,120 @@
+"""
+The x86 policy for common subexpression elimination.
+
+`cmp a, b` sets the flags `sub a, b` does, it only drops the difference. So a
+comparison next to a subtraction of the same operands and width need not be
+computed at all: its flag users can read the subtraction's flags. Instruction
+selection emits every comparison as a `cmp` and every subtraction as a `sub`;
+this policy lets `ir_opt/cse.py` find the pairs, wherever in the function
+they are, once code placement has hoisted them into the same block.
+
+The key of a `cmp` or `sub` in register or immediate form names its width and
+operands, with the two registers of the register form taken as a set, so that
+`cmp b, a` finds `sub a, b` too. `merge()` then sorts out what the two have in
+common:
+
+- Two subtractions merge when their operands are in the same order; in the
+  opposite order they compute different values and both stay.
+- A subtraction absorbs a comparison, whichever of the two was seen first.
+  Only a `sub` has both results, so where the `cmp` came first, the `sub`
+  takes its place, which it may only do from the same block.
+- Two comparisons merge.
+- Operands in the opposite order are fine as long as every flag user tests a
+  condition with a counterpart for swapped operands, which it then gets:
+  `a < b` becomes `b > a`.
+
+Every other operation is equal the structural way (`StructuralCSE`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Hashable
+from dataclasses import dataclass, field
+
+from ir.ir import Operation, OpResult
+from ir.mutate import invalidate_operation, replace_uses_with
+from ir_opt.cse import StructuralCSE, replace_operation_with
+from mir.mioperation import MIOperationName
+
+from .instructions import (
+    I_CMP32ri,
+    I_CMP32rr,
+    I_CMP64ri32,
+    I_CMP64rr,
+    I_SUB32ri,
+    I_SUB32rr,
+    I_SUB64ri32,
+    I_SUB64rr,
+)
+from .mutate import can_invert_ccode_uses, invert_ccode_uses
+
+# Opcode -> (width, form, whether it is the subtraction).
+_SUBTRACTIONS: dict[MIOperationName, tuple[int, str, bool]] = {
+    I_SUB32rr: (32, "rr", True),
+    I_SUB32ri: (32, "ri", True),
+    I_SUB64rr: (64, "rr", True),
+    I_SUB64ri32: (64, "ri", True),
+    I_CMP32rr: (32, "rr", False),
+    I_CMP32ri: (32, "ri", False),
+    I_CMP64rr: (64, "rr", False),
+    I_CMP64ri32: (64, "ri", False),
+}
+
+
+def _flags(operation: Operation) -> OpResult:
+    """The EFLAGS result: the only result of a `cmp`, the second of a `sub`."""
+    return operation.results[-1]
+
+
+def _swapped(existing: Operation, new: Operation) -> bool:
+    """Whether the register operands are in the opposite order. The key has
+    made sure that they are the same two values."""
+    first = existing.operands[0].value
+    return first is not new.operands[0].value
+
+
+@dataclass(slots=True)
+class X86CSE:
+    structural: StructuralCSE = field(default_factory=StructuralCSE)
+
+    def key(self, operation: Operation) -> Hashable | None:
+        kind = _SUBTRACTIONS.get(operation.name)
+        if kind is None:
+            return self.structural.key(operation)
+        bits, form, _is_sub = kind
+        values = [operand.value for operand in operation.operands]
+        if form == "rr":
+            return ("subtraction", bits, form, frozenset(values))
+        immediate = operation.properties.src2
+        return ("subtraction", bits, form, values[0], immediate)
+
+    def merge(self, existing: Operation, new: Operation) -> Operation | None:
+        kind = _SUBTRACTIONS.get(existing.name)
+        if kind is None:
+            return self.structural.merge(existing, new)
+        existing_is_sub = kind[2]
+        new_is_sub = _SUBTRACTIONS[new.name][2]  # ty: ignore[invalid-argument-type]
+        swapped = _swapped(existing, new)
+
+        if existing_is_sub and new_is_sub:
+            if swapped:
+                return None
+            replace_operation_with(new, existing)
+            return existing
+
+        # The survivor is the subtraction if there is one; the other operation
+        # only contributes flags.
+        if new_is_sub:
+            if new.block is not existing.block:
+                return None
+            survivor, dropped = new, existing
+        else:
+            survivor, dropped = existing, new
+        flags = _flags(dropped)
+        if swapped:
+            if not can_invert_ccode_uses(flags):
+                return None
+            invert_ccode_uses(flags)
+        replace_uses_with(flags, _flags(survivor))
+        invalidate_operation(dropped)
+        return survivor

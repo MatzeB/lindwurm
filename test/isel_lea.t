@@ -1,6 +1,5 @@
 LEAs are selected directly, before CSE or scheduling. The existing arithmetic
-examples retain SUB for sub_flags_shared, whose flags the comparison could
-reuse.
+examples retain SUB for sub_flags_shared, whose flags the comparison reuses.
 
   $ PATH=${TESTDIR}/..:$PATH
   $ cg_test.py --stop-after=isel -o lea.mir ${TESTDIR}/lea.ll
@@ -68,72 +67,69 @@ not prevent LEA selection. Matching local comparisons retain SUB.
   mi_function sub64_flags_shared {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
 
-The comparison is a `cmp` next to the arithmetic SUB for now; pairing the two
-in placement's CSE, so that the branch uses the SUB's flags, is on TODO.md.
-The cases cover either LLVM instruction order, and equality, unsigned and
-signed comparisons at both widths.
+Placement's CSE pairs the comparison's `cmp` with the arithmetic SUB, so that
+the branch uses the SUB's flags (`x86/cse.py`). This works for either LLVM
+instruction order, and for equality, unsigned and signed comparisons at both
+widths.
 
   $ cg_test.py --stop-after=placement -o shared.mir ${TESTDIR}/lea.ll
   $ sed -n '/^mi_function sub_flags_shared/,$p' shared.mir
   mi_function sub_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:%EFLAGS = CMP32ri 7 | v.0:GR64@sub_32bit
-      v.10:state = AnyState
-      JCC_1 EQUAL | v.9:%EFLAGS
+      v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
+      v.11:state = AnyState
+      JCC_1 EQUAL | v.10:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.11:state) {
-      v.12:GR64@sub_32bit, v.13:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
+    yes(v.12:state) {
       RET64
-    exit: v.11, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.14:state) {
+    no(v.13:state) {
       RET64
-    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
+    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
   }
   $ cg_test.py --stop-after=placement -o shared64.mir ${TESTDIR}/isel_lea.ll
   $ sed -n '/^mi_function sub_compare_first/,$p' shared64.mir
   mi_function sub_compare_first {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:%EFLAGS = CMP32ri 7 | v.0:GR64@sub_32bit
-      v.10:state = AnyState
-      JCC_1 BELOW | v.9:%EFLAGS
+      v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
+      v.11:state = AnyState
+      JCC_1 BELOW | v.10:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.11:state) {
-      v.12:GR64@sub_32bit, v.13:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
+    yes(v.12:state) {
       RET64
-    exit: v.11, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.14:state) {
+    no(v.13:state) {
       RET64
-    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
+    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
   }
   mi_function sub64_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:%EFLAGS = CMP64ri32 7 | v.0:GR64
-      v.10:state = AnyState
-      JCC_1 LESS | v.9:%EFLAGS
+      v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
+      v.11:state = AnyState
+      JCC_1 LESS | v.10:%EFLAGS
     yes: v
     no: v
     }
-    yes(v.11:state) {
-      v.12:GR64, v.13:%EFLAGS = SUB64ri32 7 | v.0:GR64
+    yes(v.12:state) {
       RET64
-    exit: v.11, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.12, v.9, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    no(v.14:state) {
+    no(v.13:state) {
       RET64
-    exit: v.14, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    exit: v.13, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
-    exit(v.15:state, v.16:%RAX, v.17:%RSP, v.18:%RBX, v.19:%RBP, v.20:%R12, v.21:%R13, v.22:%R14, v.23:%R15) {
+    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
   }

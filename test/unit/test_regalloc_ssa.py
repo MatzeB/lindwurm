@@ -14,6 +14,7 @@ from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
+from x86.cse import X86CSE
 from x86.instructions import I_MOV64rm
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
@@ -47,7 +48,7 @@ def _allocated_diamond() -> MIFunction:
         next(f for f in module.functions if f.name == "restore")
     )
     x86_combine(function)
-    place_operations(function, UNSPILLABLE_REGISTERS)
+    place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
     schedule_function(function, UNSPILLABLE_REGISTERS)
     for block in split_critical_edges(function):
         make_jump(block)

@@ -64,13 +64,12 @@ a stays live across the add, and the shift prevents arithmetic cancellation.
   .p2align\t4, 0x90 (esc)
   .type\tsub_flags_shared,@function (esc)
   sub_flags_shared:
-  \tcmpl\t$7, %edi (esc)
+  \tsubl\t$7, %edi (esc)
   \tje\t.LBB5_2 (esc)
   \tmovq\t%rsi, %rax (esc)
   \tretq (esc)
   .LBB5_2:
   \tmovq\t%rdi, %rax (esc)
-  \tsubl\t$7, %eax (esc)
   \tretq (esc)
   .Lfunc_end5:
   .size\tsub_flags_shared, .Lfunc_end5-sub_flags_shared (esc)

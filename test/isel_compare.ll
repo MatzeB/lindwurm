@@ -100,3 +100,12 @@ define i32 @_const_left(i32 %a) {
   %r = select i1 %c, i32 1, i32 0
   ret i32 %r
 }
+
+; The comparison has the subtraction's operands the other way round: it uses
+; the subtraction's flags with the condition turned, b < a being a > b.
+define i32 @_sub_swapped(i32 %a, i32 %b) {
+  %d = sub i32 %a, %b
+  %c = icmp slt i32 %b, %a
+  %r = select i1 %c, i32 %d, i32 0
+  ret i32 %r
+}

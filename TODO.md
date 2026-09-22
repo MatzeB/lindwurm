@@ -372,31 +372,21 @@ Left to do:
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
 
-## Comparisons: sharing flags with a subtraction, and what is left
+## Comparisons: what is left
 
 Instruction selection picks the final instruction for every `icmp`: `cmp`,
-`test`, and later `bt`, in the forms `_isel_icmp_flags()` documents. It used
-to begin every 32 and 64-bit comparison as a `sub` so that CSE would merge it
-with a real `sub` of the same operands, and let combine turn the ones nobody
-took the result of into `cmp`/`test`. That is gone; the sharing it gave has to
-come back another way:
+`test`, and later `bt`, in the forms `_isel_icmp_flags()` documents. A `cmp`
+next to a `sub` of the same operands shares its flags through the x86 CSE
+policy (`x86/cse.py`), which placement runs over the whole function.
 
-- **Pair `cmp` with `sub` in CSE.** `cmp a, b` sets the flags `sub a, b`
-  does, so let the CSE key of a `cmp` be that of the `sub`, and let a match
-  replace the `cmp`'s flags with the `sub`'s. Placement hoists both to the
-  deepest definition of `a` and `b` and runs CSE there, so this finds pairs
-  from different blocks too. Details: before scheduling the order within a
-  block means nothing, so a `sub` that turns up after its `cmp` has to absorb
-  it rather than the other way round; `cmp b, a` matches with the operands
-  normalized and the flag users' conditions commuted (`invert_ccode_uses()`,
-  which also has to learn SETCC); only equal widths match. Lost for now:
-  `test/cg.lea.t` and `isel_lea.t` show a `cmp $7` next to `sub $7`.
+- When sinking leaves a flag user in another block than the `sub` whose
+  flags it reads, the scheduler clones the whole `sub` into that block
+  (`_localize_unspillable_definitions()`), result and tie included. It should
+  clone the flags-only form instead, a `cmp`: a target hook giving the
+  flags-only equivalent of an operation, the inverse of the CSE merge.
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
-  its `neg` + `cmovl` (`test/cg.abs.t` now has a `test` more). That needs a
-  rule of its own.
-- libfirm does the pairing in isel instead (`find_parallel_sub()` in
-  `ia32_transform.c`), searching the users of the left operand for a `Sub` in
-  a dominating or dominated block.
+  its `neg` + `cmovl` (`test/cg.abs.t` has a `test` more since). That needs a
+  rule of its own, in the CSE policy or in combine.
 
 Still to do from the list of comparison patterns:
 
