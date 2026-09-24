@@ -47,6 +47,9 @@ class Module:
     functions: list[Function] = field(init=False, default_factory=list)
     symbols: dict[str, GlobalValue] = field(init=False, default_factory=dict)
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
     def get_data_layout(self) -> DataLayout:
         """Parse a snapshot of the current layout string for type queries.
 
@@ -58,6 +61,7 @@ class Module:
 
     def add_global(self, global_: GlobalValue) -> None:
         if isinstance(global_, Function):
+            global_._parent = self
             self.functions.append(global_)
         self.globals.append(global_)
         name = global_.name

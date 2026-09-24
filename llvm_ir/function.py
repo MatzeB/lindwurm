@@ -98,10 +98,12 @@ class Function(GlobalObject):
         return bool(self.basic_blocks)
 
     def append(self, basic_block: BasicBlock) -> None:
+        basic_block._parent = self
         self.basic_blocks.append(basic_block)
 
     def extend(self, basic_blocks: Iterable[BasicBlock]) -> None:
-        self.basic_blocks.extend(basic_blocks)
+        for basic_block in basic_blocks:
+            self.append(basic_block)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

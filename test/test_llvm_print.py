@@ -7,7 +7,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.types import FunctionType, PointerType
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 
 TEST_DIR = Path(__file__).parent
 
@@ -28,7 +28,7 @@ def test_queens_prints_as_complete_llvm_ir() -> None:
     assert printf.value_type.variable_arguments
 
     output = StringIO()
-    print_module(PrintContext(output), module)
+    print_module(print_context(output, module), module)
     printed = output.getvalue()
 
     assert '@.str.1 = private unnamed_addr constant [41 x i8] c"' in printed
@@ -43,5 +43,5 @@ def test_queens_prints_as_complete_llvm_ir() -> None:
     reparsed = parse(StringIO(printed))
     assert reparsed is not None
     reprinted = StringIO()
-    print_module(PrintContext(reprinted), reparsed)
+    print_module(print_context(reprinted, reparsed), reparsed)
     assert reprinted.getvalue() == printed

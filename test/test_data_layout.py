@@ -32,7 +32,7 @@ from llvm_ir.types import (
     typ_x86_fp80,
 )
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 
 
 @pytest.mark.parametrize(
@@ -252,7 +252,7 @@ def test_module_snapshot_and_roundtrip() -> None:
     assert layout.alloca_address_space == 3
     assert layout.alloc_size(PointerType(0)) == 4
     output = StringIO()
-    print_module(PrintContext(output), module)
+    print_module(print_context(output, module), module)
     assert specification.decode() in output.getvalue()
     assert module.data_layout == specification
     module.data_layout = b""

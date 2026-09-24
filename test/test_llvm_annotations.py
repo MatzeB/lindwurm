@@ -8,7 +8,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.instructions import Call
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 
 ANNOTATED_IR = """
 target triple = "x86_64-unknown-linux-gnu"
@@ -61,7 +61,7 @@ def test_function_and_instruction_annotations_roundtrip() -> None:
     assert call.attribute_groups == [module.attribute_groups[1]]
 
     output = StringIO()
-    print_module(PrintContext(output), module)
+    print_module(print_context(output, module), module)
     printed = output.getvalue()
     assert 'c" #1\\00"' in printed
     assert "range(i32 0, 100)" in printed
@@ -71,7 +71,7 @@ def test_function_and_instruction_annotations_roundtrip() -> None:
     reparsed = parse(StringIO(printed))
     assert reparsed is not None
     second_output = StringIO()
-    print_module(PrintContext(second_output), reparsed)
+    print_module(print_context(second_output, reparsed), reparsed)
     assert second_output.getvalue() == printed
 
 
@@ -98,7 +98,7 @@ def test_metadata_after_variable_length_operands() -> None:
             if not instruction.is_terminator:
                 assert instruction.metadata[1] == ("other", module.metadata_nodes[0])
     output = StringIO()
-    print_module(PrintContext(output), module)
+    print_module(print_context(output, module), module)
     assert parse(StringIO(output.getvalue())) is not None
 
 
@@ -126,7 +126,7 @@ def test_undefined_attribute_group_is_an_empty_one(source: str) -> None:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    print_module(PrintContext(output), module)
+    print_module(print_context(output, module), module)
     assert "#7" in output.getvalue()
     assert "attributes #7" not in output.getvalue()
     assert parse(StringIO(output.getvalue())) is not None

@@ -38,10 +38,10 @@ class Instruction(User):
         assert parent is not None
         return parent
 
+    is_terminator: ClassVar[bool] = False
+
     __eq__ = object.__eq__
     __hash__ = object.__hash__
-
-    is_terminator: ClassVar[bool] = False
 
 
 @dataclass(slots=True)
@@ -79,10 +79,12 @@ class BasicBlock(Value):
         return result
 
     def append(self, instruction: Instruction) -> None:
+        instruction._parent = self
         self.instructions.append(instruction)
 
     def extend(self, instructions: Iterable[Instruction]) -> None:
-        self.instructions.extend(instructions)
+        for instruction in instructions:
+            self.append(instruction)
 
     def __iter__(self) -> Iterator[Instruction]:
         return iter(self.instructions)

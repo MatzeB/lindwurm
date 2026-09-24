@@ -14,7 +14,7 @@ from llvm_ir.transform import set_operand
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
 from x86.instructions import I_CALL64m, I_LEA64r, I_MOV32rm
 from x86.isel import x86_select_instructions
@@ -28,7 +28,7 @@ def _module(source: str) -> Module:
 
 def _print(module: Module) -> str:
     stream = StringIO()
-    print_module(PrintContext(stream), module)
+    print_module(print_context(stream, module), module)
     return stream.getvalue()
 
 

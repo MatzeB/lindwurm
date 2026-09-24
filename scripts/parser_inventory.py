@@ -53,7 +53,7 @@ def _parse(text: str, errors: io.StringIO) -> object | None:
 def check_file(path: str) -> tuple[str, str, str]:
     """(path, status, first message); the status is OK, SKIP or what failed."""
     from llvm_ir.module import Module
-    from llvm_print.print import PrintContext, print_module
+    from llvm_print.print import print_context, print_module
 
     try:
         with open(path, encoding="utf-8", errors="replace") as fp:
@@ -72,7 +72,7 @@ def check_file(path: str) -> tuple[str, str, str]:
         module = _parse(text, errors)
         if isinstance(module, Module):
             out = io.StringIO()
-            print_module(PrintContext(out), module)
+            print_module(print_context(out, module), module)
             printed = out.getvalue()
             if (unknown := re.search(r"\$unknown\w*", printed)) is not None:
                 return path, "PRINT", f"printer wrote {unknown.group(0)}"

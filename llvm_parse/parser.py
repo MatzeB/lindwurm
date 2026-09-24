@@ -963,10 +963,10 @@ def _bit_width(type: Type) -> int | None:
 def _type_string(type: Type) -> str:
     """`type` as the printer writes it, for messages."""
     # The printer is only needed for messages; it imports nothing from here.
-    from llvm_print.print import PrintContext, print_type
+    from llvm_print.print import print_context, print_type
 
     out = StringIO()
-    print_type(PrintContext(out), type)
+    print_type(print_context(out), type)
     return out.getvalue()
 
 
@@ -3516,7 +3516,7 @@ class Parser:
         self._in_function = True
         basic_blocks = self._parse_function_body(function.arguments)
         self._in_function = False
-        function.basic_blocks = basic_blocks
+        function.extend(basic_blocks)
         self._record_function_blocks(function.name or len(self._numbered_globals) - 1)
 
         self._value_map.clear()

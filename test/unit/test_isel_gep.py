@@ -13,7 +13,7 @@ import pytest
 from cg_test import CGContext, cg_function
 from isel.preparation import isel_preparation
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 
 SOURCE = """
 target datalayout = "e-p:64:64-i64:64"
@@ -112,7 +112,7 @@ def gep_library(
             for function in module.functions:
                 isel_preparation(function, module.get_data_layout())
             printed = StringIO()
-            print_module(PrintContext(printed), module)
+            print_module(print_context(printed, module), module)
             source = printed.getvalue()
         subprocess.run(
             [clang, "-shared", "-fPIC", "-O2", "-x", "ir", "-", "-o", str(library)],

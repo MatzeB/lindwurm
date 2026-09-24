@@ -5,7 +5,7 @@ import sys
 from typing import TextIO
 
 from llvm_parse.parser import parse
-from llvm_print.print import PrintContext, print_module
+from llvm_print.print import print_context, print_module
 
 
 def main() -> None:
@@ -21,7 +21,7 @@ def main() -> None:
 
     # pprint(functions, compact=False, underscore_numbers=True, depth=7)
 
-    out = PrintContext(sys.stdout)
+    out = print_context(sys.stdout, module)
     print_module(out, module)
 
 

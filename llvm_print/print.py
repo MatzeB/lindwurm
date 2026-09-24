@@ -1,3 +1,14 @@
+"""Print LLVM IR using a context created by print_context(output, module).
+
+The factory snapshots module numbering and default address spaces; recreate
+the context after changing those. Omit the module for standalone types or
+constants. Printing a function prepares its local value numbers in the context.
+
+The str() helpers create a fresh context per call and are intended for occasional
+debugging use. Performance-sensitive callers should create and reuse a context
+through print_context() and call the print_* functions directly.
+"""
+
 from __future__ import annotations
 
 import re
@@ -13,6 +24,7 @@ from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
     BlockAddress,
+    Constant,
     ConstantAggregateZero,
     ConstantArray,
     ConstantByte,
@@ -168,6 +180,8 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 
+type ConstantType = InlineAsm | MetadataAsValue | Constant
+
 SIMPLE_TYPES = {
     typ_void: "void",
     typ_label: "label",
@@ -284,16 +298,16 @@ DLL_STORAGE_CLASSES = {
 }
 
 
-@dataclass
-class PrintContext:
+@dataclass(slots=True)
+class _PrintContext:
+    """Printer state; callers should construct it through print_context()."""
+
     out: TextIO
-    # The numbers of the unnamed values of the function being printed, by
-    # `id()`: what `%N` each of them is.
-    value_numbers: dict[int, int] = field(init=False, default_factory=dict)
-    # The numbers of the unnamed globals and struct types of the module being
-    # printed, by `id()`.
-    global_numbers: dict[int, int] = field(init=False, default_factory=dict)
-    type_numbers: dict[int, int] = field(init=False, default_factory=dict)
+    # The numbers of the unnamed values.
+    value_numbers: dict[Value, int] = field(init=False, default_factory=dict)
+    # The numbers of the unnamed globals and struct types.
+    global_numbers: dict[GlobalValue, int] = field(init=False, default_factory=dict)
+    type_numbers: dict[Type, int] = field(init=False, default_factory=dict)
     # From the datalayout of that module. Its program address space is what a
     # function or call need not say; everything else is in 0 if it says nothing.
     address_spaces: DefaultAddressSpaces = field(
@@ -304,48 +318,66 @@ class PrintContext:
         self.out.write(string)
 
 
-def number_function_values(out: PrintContext, function: Function) -> None:
+def print_context(out: TextIO, module: Module | None = None) -> _PrintContext:
+    """Create a context for printing a module or objects belonging to it.
+
+    Module numbering and address spaces are initialized here, before any
+    printing. Create a new context if the module's numbering or layout changes.
+    Omit the module when printing standalone types or constants.
+    """
+    ctx = _PrintContext(out)
+    if module is not None:
+        ctx.address_spaces = default_address_spaces(module.data_layout)
+        for global_value in module.globals:
+            if not global_value.name:
+                ctx.global_numbers[global_value] = len(ctx.global_numbers)
+        for struct_type in module.struct_types:
+            if struct_type.name is None:
+                ctx.type_numbers[struct_type] = len(ctx.type_numbers)
+    return ctx
+
+
+def number_function_values(out: _PrintContext, function: Function) -> None:
     """Number the unnamed values of `function` the way the assembler does:
     arguments, blocks and non-void instructions, in the order they appear."""
     numbers = out.value_numbers
     numbers.clear()
     for argument in function.arguments:
         if argument.name is None:
-            numbers[id(argument)] = len(numbers)
-    for block in function:
-        if block.name is None:
-            numbers[id(block)] = len(numbers)
-        for instruction in block:
+            numbers[argument] = len(numbers)
+    for basic_block in function:
+        if basic_block.name is None:
+            numbers[basic_block] = len(numbers)
+        for instruction in basic_block:
             if instruction.name is None and instruction.type is not typ_void:
-                numbers[id(instruction)] = len(numbers)
+                numbers[instruction] = len(numbers)
 
 
-def block_name_in(function: Value, block: Value) -> str:
+def block_name_in(function: Function, basic_block: BasicBlock) -> str:
     """The name of a block as seen from outside its function: its own, or the
     number it has among the unnamed values of that function."""
-    if block.name is not None:
-        return format_name(block.name)
-    if isinstance(function, Function):
-        numbering = PrintContext(StringIO())
-        number_function_values(numbering, function)
-        number = numbering.value_numbers.get(id(block))
-        if number is not None:
-            return str(number)
+    if basic_block.name is not None:
+        return format_name(basic_block.name)
+    numbering = _PrintContext(StringIO())
+    number_function_values(numbering, function)
+    number = numbering.value_numbers.get(basic_block)
+    if number is not None:
+        return str(number)
     return "<unnamed>"
 
 
-def get_value_name(out: PrintContext, value: Value) -> str:
+def get_value_name(out: _PrintContext, value: Value) -> str:
     """The name of a local value as it is written behind `%`, or in front of
     the `:` of a label."""
     name = value.name
     if name is not None:
         return format_name(name)
     numbers = out.value_numbers
-    number = numbers.get(id(value))
+    number = numbers.get(value)
     if number is None:
         # Not part of a numbered function: printed on its own.
         number = len(numbers)
-        numbers[id(value)] = number
+        numbers[value] = number
     return str(number)
 
 
@@ -367,23 +399,23 @@ def format_name(name: str) -> str:
     return format_string(name.encode("utf-8", errors="surrogateescape"))
 
 
-def print_value_name(out: PrintContext, value: Value) -> None:
+def print_value_name(out: _PrintContext, value: Value) -> None:
     out.write(f"%{get_value_name(out, value)}")
 
 
-def print_block_label(out: PrintContext, block: BasicBlock) -> None:
-    name = get_value_name(out, block)
+def print_basic_block_label(out: _PrintContext, basic_block: BasicBlock) -> None:
+    name = get_value_name(out, basic_block)
     out.write(f"{name}:\n")
 
 
-def print_constant_operands(out: PrintContext, operands: list[Value]) -> None:
+def print_constant_operands(out: _PrintContext, operands: list[Value]) -> None:
     for index, operand in enumerate(operands):
         if index:
             out.write(", ")
         print_type_and_value(out, operand)
 
 
-def print_constant_expr(out: PrintContext, value: ConstantExpr) -> None:
+def print_constant_expr(out: _PrintContext, value: ConstantExpr) -> None:
     opcode = value.opcode
     out.write(opcode.value)
     if isinstance(value, PtrAddConstantExpr):
@@ -421,7 +453,7 @@ def print_constant_expr(out: PrintContext, value: ConstantExpr) -> None:
     out.write(")")
 
 
-def print_inline_asm(out: PrintContext, value: InlineAsm) -> None:
+def print_inline_asm(out: _PrintContext, value: InlineAsm) -> None:
     out.write("asm ")
     for is_set, keyword in (
         (value.side_effects, "sideeffect"),
@@ -434,7 +466,7 @@ def print_inline_asm(out: PrintContext, value: InlineAsm) -> None:
     out.write(f"{format_string(value.asm_string)}, {format_string(value.constraints)}")
 
 
-def print_constant(out: PrintContext, value: Value) -> bool:
+def print_constant(out: _PrintContext, value: Value) -> None:
     if isinstance(value, MetadataAsValue):
         # The type `metadata` has been written; this is what it wraps.
         wrapped = value.value
@@ -493,11 +525,16 @@ def print_constant(out: PrintContext, value: Value) -> bool:
     elif isinstance(value, ConstantExpr):
         print_constant_expr(out, value)
     elif isinstance(value, BlockAddress):
-        function, block = value.operands
+        function, basic_block = value.operands
         out.write("blockaddress(")
-        print_constant(out, function)
-        out.write(", ")
-        out.write(f"%{block_name_in(function, block)}")
+        if not isinstance(function, Function) or not isinstance(
+            basic_block, BasicBlock
+        ):
+            out.write("$INVALID VALUES$")
+        else:
+            print_constant(out, function)
+            out.write(", ")
+            out.write(f"%{block_name_in(function, basic_block)}")
         out.write(")")
     elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
         keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"
@@ -518,16 +555,17 @@ def print_constant(out: PrintContext, value: Value) -> bool:
         print_constant_operands(out, operands)
         out.write(")")
     else:
-        return False
-    return True
+        raise TypeError(f"Not a constant, or missing printer: {type(value).__name__}")
 
 
-def print_value_name_or_const(out: PrintContext, value: Value) -> None:
-    if not print_constant(out, value):
+def print_value_name_or_const(out: _PrintContext, value: Value) -> None:
+    if isinstance(value, InlineAsm | MetadataAsValue | Constant):
+        print_constant(out, value)
+    else:
         print_value_name(out, value)
 
 
-def print_function_type(out: PrintContext, function_type: FunctionType) -> None:
+def print_function_type(out: _PrintContext, function_type: FunctionType) -> None:
     print_type(out, function_type.return_type)
     out.write(" (")
     sep = ""
@@ -541,16 +579,16 @@ def print_function_type(out: PrintContext, function_type: FunctionType) -> None:
     out.write(")")
 
 
-def print_struct_type_name(out: PrintContext, type: IdentifiedStructType) -> None:
+def print_struct_type_name(out: _PrintContext, type: IdentifiedStructType) -> None:
     name = type.name
     if name is not None:
         out.write(f"%{format_name(name)}")
         return
-    number = out.type_numbers.get(id(type))
+    number = out.type_numbers.get(type)
     out.write(f"%{number}" if number is not None else "%<unnamed>")
 
 
-def print_struct_body(out: PrintContext, type: StructType) -> None:
+def print_struct_body(out: _PrintContext, type: StructType) -> None:
     opening, closing = ("<{", "}>") if type.packed else ("{", "}")
     out.write(opening)
     for index, element_type in enumerate(type.element_types):
@@ -561,7 +599,7 @@ def print_struct_body(out: PrintContext, type: StructType) -> None:
     out.write(closing)
 
 
-def print_type(out: PrintContext, type: Type) -> None:
+def print_type(out: _PrintContext, type: Type) -> None:
     if (identifier := SIMPLE_TYPES.get(type)) is not None:
         out.write(identifier)
     elif isinstance(type, IntegerType):
@@ -599,14 +637,14 @@ def print_type(out: PrintContext, type: Type) -> None:
         out.write("$unknown_type")
 
 
-def print_type_and_value(out: PrintContext, value: Value) -> None:
+def print_type_and_value(out: _PrintContext, value: Value) -> None:
     print_type(out, value.type)
     out.write(" ")
     print_value_name_or_const(out, value)
 
 
 def print_attribute(
-    out: PrintContext, attribute: Attribute, in_group: bool = False
+    out: _PrintContext, attribute: Attribute, in_group: bool = False
 ) -> None:
     argument = attribute.argument
     if attribute.is_string:
@@ -629,23 +667,23 @@ def print_attribute(
         out.write(")")
 
 
-def print_attributes(out: PrintContext, attributes: tuple[Attribute, ...]) -> None:
+def print_attributes(out: _PrintContext, attributes: tuple[Attribute, ...]) -> None:
     for index, attribute in enumerate(attributes):
         if index:
             out.write(" ")
         print_attribute(out, attribute)
 
 
-def print_global_name(out: PrintContext, global_value: GlobalValue) -> None:
+def print_global_name(out: _PrintContext, global_value: GlobalValue) -> None:
     name = global_value.name
     if name:
         out.write(f"@{format_name(name)}")
         return
-    number = out.global_numbers.get(id(global_value))
+    number = out.global_numbers.get(global_value)
     out.write(f"@{number}" if number is not None else "@<unnamed>")
 
 
-def print_alloca(out: PrintContext, instruction: Alloca) -> None:
+def print_alloca(out: _PrintContext, instruction: Alloca) -> None:
     print_value_name(out, instruction)
     out.write(" = alloca ")
     if instruction.inalloca:
@@ -673,7 +711,7 @@ def print_alloca(out: PrintContext, instruction: Alloca) -> None:
 
 
 def print_atomic_properties(
-    out: PrintContext, sync_scope: bytes | None, *orderings: AtomicOrdering
+    out: _PrintContext, sync_scope: bytes | None, *orderings: AtomicOrdering
 ) -> None:
     if sync_scope is not None:
         out.write(f" syncscope({format_string(sync_scope)})")
@@ -681,7 +719,7 @@ def print_atomic_properties(
         out.write(f" {ordering.value}")
 
 
-def print_cmpxchg(out: PrintContext, instruction: AtomicCmpXchg) -> None:
+def print_cmpxchg(out: _PrintContext, instruction: AtomicCmpXchg) -> None:
     print_value_name(out, instruction)
     out.write(" = cmpxchg ")
     if instruction.weak:
@@ -699,7 +737,7 @@ def print_cmpxchg(out: PrintContext, instruction: AtomicCmpXchg) -> None:
         out.write(f", align {instruction.align}")
 
 
-def print_atomicrmw(out: PrintContext, instruction: AtomicRMW) -> None:
+def print_atomicrmw(out: _PrintContext, instruction: AtomicRMW) -> None:
     print_value_name(out, instruction)
     out.write(" = atomicrmw ")
     if instruction.volatile:
@@ -713,7 +751,7 @@ def print_atomicrmw(out: PrintContext, instruction: AtomicRMW) -> None:
         out.write(f", align {instruction.align}")
 
 
-def print_instruction_flags(out: PrintContext, flags: int) -> None:
+def print_instruction_flags(out: _PrintContext, flags: int) -> None:
     if flags & FAST_MATH_FLAGS == FAST_MATH_FLAGS:
         out.write("fast ")
         flags &= ~FAST_MATH_FLAGS
@@ -722,7 +760,7 @@ def print_instruction_flags(out: PrintContext, flags: int) -> None:
             out.write(f"{keyword} ")
 
 
-def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
+def print_binop(out: _PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
     out.write(identifier)
@@ -735,7 +773,7 @@ def print_binop(out: PrintContext, instruction: BinOp, identifier: str) -> None:
     print_value_name_or_const(out, instruction.operands[1])
 
 
-def print_br(out: PrintContext, instruction: Br) -> None:
+def print_br(out: _PrintContext, instruction: Br) -> None:
     out.write("br ")
     first = True
     for operand in instruction.operands:
@@ -746,7 +784,7 @@ def print_br(out: PrintContext, instruction: Br) -> None:
         print_type_and_value(out, operand)
 
 
-def print_call(out: PrintContext, instruction: Call) -> None:
+def print_call(out: _PrintContext, instruction: Call) -> None:
     return_type = instruction.type
     if return_type is not typ_void:
         print_value_name(out, instruction)
@@ -758,7 +796,7 @@ def print_call(out: PrintContext, instruction: Call) -> None:
     print_call_site(out, instruction)
 
 
-def print_call_site(out: PrintContext, instruction: CallBase) -> None:
+def print_call_site(out: _PrintContext, instruction: CallBase) -> None:
     """A call from its calling convention on: what `call` and `invoke` share."""
     print_calling_convention(out, instruction.calling_convention)
     print_attributes(out, instruction.return_attributes)
@@ -816,13 +854,13 @@ def print_call_site(out: PrintContext, instruction: CallBase) -> None:
         out.write(" ]")
 
 
-def print_label_list(out: PrintContext, labels: list[Value]) -> None:
+def print_label_list(out: _PrintContext, labels: list[Value]) -> None:
     out.write("[")
     print_constant_operands(out, labels)
     out.write("]")
 
 
-def print_unwind_destination(out: PrintContext, destination: Value | None) -> None:
+def print_unwind_destination(out: _PrintContext, destination: Value | None) -> None:
     out.write(" unwind ")
     if destination is None:
         out.write("to caller")
@@ -843,7 +881,7 @@ CONTROL_TRANSFER_INSTRUCTIONS = (
 )
 
 
-def print_control_transfer(out: PrintContext, instruction: Instruction) -> None:
+def print_control_transfer(out: _PrintContext, instruction: Instruction) -> None:
     """invoke, callbr, indirectbr and everything that deals with unwinding."""
     if instruction.type is not typ_void:
         print_value_name(out, instruction)
@@ -909,7 +947,7 @@ def print_control_transfer(out: PrintContext, instruction: Instruction) -> None:
         )
 
 
-def print_cast(out: PrintContext, instruction: Instruction, name: str) -> None:
+def print_cast(out: _PrintContext, instruction: Instruction, name: str) -> None:
     print_value_name(out, instruction)
     out.write(f" = {name} ")
     if isinstance(instruction, CastInst):
@@ -927,7 +965,7 @@ VECTOR_OPERATIONS: dict[type[Instruction], str] = {
 
 
 def print_vector_operation(
-    out: PrintContext, instruction: Instruction, name: str
+    out: _PrintContext, instruction: Instruction, name: str
 ) -> None:
     print_value_name(out, instruction)
     out.write(f" = {name} ")
@@ -938,7 +976,7 @@ def print_vector_operation(
 
 
 def print_aggregate_operation(
-    out: PrintContext, instruction: ExtractValue | InsertValue
+    out: _PrintContext, instruction: ExtractValue | InsertValue
 ) -> None:
     print_value_name(out, instruction)
     keyword = "extractvalue" if isinstance(instruction, ExtractValue) else "insertvalue"
@@ -948,14 +986,14 @@ def print_aggregate_operation(
         out.write(f", {index}")
 
 
-def print_fneg(out: PrintContext, instruction: FNeg) -> None:
+def print_fneg(out: _PrintContext, instruction: FNeg) -> None:
     print_value_name(out, instruction)
     out.write(" = fneg ")
     print_instruction_flags(out, instruction.flags)
     print_type_and_value(out, instruction.operands[UnaryInstruction.OP_value])
 
 
-def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
+def print_getelementptr(out: _PrintContext, instruction: GetElementPtr) -> None:
     print_value_name(out, instruction)
     out.write(" = getelementptr ")
     # `inbounds` says `nusw` as well.
@@ -972,7 +1010,7 @@ def print_getelementptr(out: PrintContext, instruction: GetElementPtr) -> None:
         print_type_and_value(out, operand)
 
 
-def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
+def print_icmp_or_fcmp(out: _PrintContext, instruction: ICmp | FCmp) -> None:
     print_value_name(out, instruction)
     out.write(" = ")
     out.write("icmp " if isinstance(instruction, ICmp) else "fcmp ")
@@ -984,7 +1022,7 @@ def print_icmp_or_fcmp(out: PrintContext, instruction: ICmp | FCmp) -> None:
     print_value_name_or_const(out, instruction.operands[1])
 
 
-def print_load(out: PrintContext, instruction: Load) -> None:
+def print_load(out: _PrintContext, instruction: Load) -> None:
     print_value_name(out, instruction)
     out.write(" = load ")
     if instruction.ordering is not None:
@@ -1003,7 +1041,7 @@ def print_load(out: PrintContext, instruction: Load) -> None:
         out.write(f", align {align}")
 
 
-def print_phi(out: PrintContext, instruction: Phi) -> None:
+def print_phi(out: _PrintContext, instruction: Phi) -> None:
     print_value_name(out, instruction)
     out.write(" = phi ")
     print_instruction_flags(out, instruction.flags)
@@ -1020,7 +1058,7 @@ def print_phi(out: PrintContext, instruction: Phi) -> None:
         out.write("]")
 
 
-def print_return(out: PrintContext, instruction: Return) -> None:
+def print_return(out: _PrintContext, instruction: Return) -> None:
     out.write("ret ")
     if len(instruction.operands) == 0:
         out.write("void")
@@ -1029,7 +1067,7 @@ def print_return(out: PrintContext, instruction: Return) -> None:
         print_type_and_value(out, value)
 
 
-def print_select(out: PrintContext, instruction: Select) -> None:
+def print_select(out: _PrintContext, instruction: Select) -> None:
     print_value_name(out, instruction)
     out.write(" = select ")
     print_instruction_flags(out, instruction.flags)
@@ -1041,7 +1079,7 @@ def print_select(out: PrintContext, instruction: Select) -> None:
     print_type_and_value(out, operands[Select.OP_false])
 
 
-def print_store(out: PrintContext, instruction: Store) -> None:
+def print_store(out: _PrintContext, instruction: Store) -> None:
     out.write("store ")
     if instruction.ordering is not None:
         out.write("atomic ")
@@ -1058,7 +1096,7 @@ def print_store(out: PrintContext, instruction: Store) -> None:
         out.write(f", align {align}")
 
 
-def print_switch(out: PrintContext, instruction: Switch) -> None:
+def print_switch(out: _PrintContext, instruction: Switch) -> None:
     out.write("switch ")
     operands = instruction.operands
     print_type_and_value(out, operands[Switch.OP_VALUE])
@@ -1074,7 +1112,7 @@ def print_switch(out: PrintContext, instruction: Switch) -> None:
     out.write("  ]")
 
 
-def print_instruction(out: PrintContext, instruction: Instruction) -> None:
+def print_instruction(out: _PrintContext, instruction: Instruction) -> None:
     itype = type(instruction)
     if (identifier := BINOPS.get(itype)) is not None:
         print_binop(out, cast(BinOp, instruction), identifier)
@@ -1155,24 +1193,24 @@ def print_instruction(out: PrintContext, instruction: Instruction) -> None:
         print_metadata(out, metadata)
 
 
-def print_linkage(out: PrintContext, linkage: Linkage) -> None:
+def print_linkage(out: _PrintContext, linkage: Linkage) -> None:
     # External linkage is the default and stays unwritten.
     if linkage is not Linkage.EXTERNAL:
         out.write(f"{LINKAGES[linkage]} ")
 
 
-def print_dso_local(out: PrintContext, global_value: GlobalValue) -> None:
+def print_dso_local(out: _PrintContext, global_value: GlobalValue) -> None:
     # No point in writing what linkage and visibility already imply.
     if global_value.dso_local and not global_value.implicit_dso_local():
         out.write("dso_local ")
 
 
-def print_visibility(out: PrintContext, visibility: Visibility) -> None:
+def print_visibility(out: _PrintContext, visibility: Visibility) -> None:
     if visibility is not Visibility.DEFAULT:
         out.write(f"{VISIBILITIES[visibility]} ")
 
 
-def print_calling_convention(out: PrintContext, calling_convention: int) -> None:
+def print_calling_convention(out: _PrintContext, calling_convention: int) -> None:
     if calling_convention == CALLING_CONVENTION_C:
         return
     keyword = CALLING_CONVENTION_NAMES.get(calling_convention)
@@ -1182,13 +1220,22 @@ def print_calling_convention(out: PrintContext, calling_convention: int) -> None
 
 
 def print_dll_storage_class(
-    out: PrintContext, dll_storage_class: DLLStorageClass
+    out: _PrintContext, dll_storage_class: DLLStorageClass
 ) -> None:
     if dll_storage_class is not DLLStorageClass.DEFAULT:
         out.write(f"{DLL_STORAGE_CLASSES[dll_storage_class]} ")
 
 
-def print_function(out: PrintContext, function: Function) -> None:
+def print_basic_block(out: _PrintContext, basic_block: BasicBlock) -> None:
+    print_basic_block_label(out, basic_block)
+
+    for instruction in basic_block:
+        out.write("  ")
+        print_instruction(out, instruction)
+        out.write("\n")
+
+
+def print_function(out: _PrintContext, function: Function) -> None:
     is_declaration = not function.basic_blocks
     function_type = cast(FunctionType, function.value_type)
 
@@ -1278,39 +1325,34 @@ def print_function(out: PrintContext, function: Function) -> None:
 
     out.write(" {\n")
     first = True
-    for block in function:
+    for basic_block in function:
         if first:
             first = False
         else:
             out.write("\n")
-        print_block_label(out, block)
-
-        for instruction in block:
-            out.write("  ")
-            print_instruction(out, instruction)
-            out.write("\n")
+        print_basic_block(out, basic_block)
     out.write("}\n")
 
 
-def print_unnamed_addr(out: PrintContext, global_value: GlobalValue) -> None:
+def print_unnamed_addr(out: _PrintContext, global_value: GlobalValue) -> None:
     if global_value.unnamed_addr is UnnamedAddr.GLOBAL:
         out.write("unnamed_addr ")
     elif global_value.unnamed_addr is UnnamedAddr.LOCAL:
         out.write("local_unnamed_addr ")
 
 
-def print_comdat_name(out: PrintContext, comdat: Comdat) -> None:
+def print_comdat_name(out: _PrintContext, comdat: Comdat) -> None:
     out.write(f"${format_name(comdat.name)}")
 
 
-def print_metadata_node_or_reference(out: PrintContext, node: MDNode) -> None:
+def print_metadata_node_or_reference(out: _PrintContext, node: MDNode) -> None:
     if node.number is not None:
         out.write(f"!{node.number}")
     else:
         print_metadata_node(out, node)
 
 
-def print_metadata(out: PrintContext, metadata: Metadata | None) -> None:
+def print_metadata(out: _PrintContext, metadata: Metadata | None) -> None:
     if metadata is None:
         out.write("null")
     elif isinstance(metadata, MDString):
@@ -1330,7 +1372,7 @@ def print_metadata(out: PrintContext, metadata: Metadata | None) -> None:
         out.write("$unknown_metadata")
 
 
-def print_metadata_node(out: PrintContext, node: MDNode) -> None:
+def print_metadata_node(out: _PrintContext, node: MDNode) -> None:
     """The node written out, whether or not it has a number."""
     if node.distinct:
         out.write("distinct ")
@@ -1355,7 +1397,7 @@ def print_metadata_node(out: PrintContext, node: MDNode) -> None:
 
 
 def print_global_object_metadata(
-    out: PrintContext, global_object: GlobalObject
+    out: _PrintContext, global_object: GlobalObject
 ) -> None:
     for kind, node in global_object.metadata:
         assert isinstance(node, MDNode)
@@ -1377,7 +1419,7 @@ def format_metadata_name(name: str) -> str:
     return "".join(chars)
 
 
-def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
+def print_global_variable(out: _PrintContext, variable: GlobalVariable) -> None:
     global_type = "constant" if variable.constant else "global"
     print_global_name(out, variable)
     out.write(" = ")
@@ -1434,7 +1476,7 @@ def print_global_variable(out: PrintContext, variable: GlobalVariable) -> None:
 
 
 def print_alias_or_ifunc(
-    out: PrintContext, global_value: GlobalAlias | GlobalIFunc
+    out: _PrintContext, global_value: GlobalAlias | GlobalIFunc
 ) -> None:
     print_global_name(out, global_value)
     out.write(" = ")
@@ -1461,7 +1503,7 @@ def print_alias_or_ifunc(
     out.write("\n")
 
 
-def print_attribute_group(out: PrintContext, group: AttributeGroup) -> None:
+def print_attribute_group(out: _PrintContext, group: AttributeGroup) -> None:
     out.write(f"attributes #{group.number} = {{")
     for attribute in group.attributes:
         out.write(" ")
@@ -1469,17 +1511,8 @@ def print_attribute_group(out: PrintContext, group: AttributeGroup) -> None:
     out.write(" }\n")
 
 
-def print_module(out: PrintContext, module: Module) -> None:
-    out.address_spaces = default_address_spaces(module.data_layout)
-    out.global_numbers.clear()
-    out.type_numbers.clear()
-    for global_value in module.globals:
-        if not global_value.name:
-            out.global_numbers[id(global_value)] = len(out.global_numbers)
-    for struct_type in module.struct_types:
-        if struct_type.name is None:
-            out.type_numbers[id(struct_type)] = len(out.type_numbers)
-
+def print_module(out: _PrintContext, module: Module) -> None:
+    """Print a module using a context created by print_context(stream, module)."""
     if module.source_filename:
         out.write(f"source_filename = {format_string(module.source_filename)}\n")
     if module.data_layout:
@@ -1527,3 +1560,74 @@ def print_module(out: PrintContext, module: Module) -> None:
         out.write(f"!{number} = ")
         print_metadata_node(out, node)
         out.write("\n")
+
+
+def _function_context(function: Function, out: TextIO) -> _PrintContext:
+    ctx = print_context(out, function._parent)
+    number_function_values(ctx, function)
+    return ctx
+
+
+def _basic_block_context(basic_block: BasicBlock, out: TextIO) -> _PrintContext:
+    parent: Function | None = basic_block._parent
+    if parent is None:
+        return _PrintContext(out)
+    return _function_context(parent, out)
+
+
+def _instruction_context(instruction: Instruction, out: TextIO) -> _PrintContext:
+    parent: BasicBlock | None = instruction._parent
+    if parent is None:
+        return _PrintContext(out)
+    return _basic_block_context(parent, out)
+
+
+def _module_str(self: Module) -> str:
+    s = StringIO()
+    ctx = print_context(s, self)
+    print_module(ctx, self)
+    return s.getvalue()
+
+
+def _function_str(self: Function) -> str:
+    s = StringIO()
+    ctx = _function_context(self, s)
+    print_function(ctx, self)
+    return s.getvalue()
+
+
+def _basic_block_str(self: BasicBlock) -> str:
+    s = StringIO()
+    ctx = _basic_block_context(self, s)
+    print_basic_block(ctx, self)
+    return s.getvalue()
+
+
+def _instruction_str(self: Instruction) -> str:
+    s = StringIO()
+    ctx = _instruction_context(self, s)
+    print_instruction(ctx, self)
+    return s.getvalue()
+
+
+def _constant_str(self: ConstantType) -> str:
+    s = StringIO()
+    ctx = _PrintContext(s)
+    print_constant(ctx, self)
+    return s.getvalue()
+
+
+def setup_dunder_str() -> None:
+    """Enable LLVM syntax for str(); repr() remains the short dataclass repr.
+
+    Each conversion prepares a fresh context from the object's parents, so
+    numbering does not depend on earlier printing or survive IR mutations.
+    """
+    # ty treats these inherited methods as bound when assigning to the class.
+    Module.__str__ = _module_str  # ty: ignore[invalid-assignment]
+    Function.__str__ = _function_str  # ty: ignore[invalid-assignment]
+    BasicBlock.__str__ = _basic_block_str  # ty: ignore[invalid-assignment]
+    Instruction.__str__ = _instruction_str  # ty: ignore[invalid-assignment]
+    InlineAsm.__str__ = _constant_str  # ty: ignore[invalid-assignment]
+    MetadataAsValue.__str__ = _constant_str  # ty: ignore[invalid-assignment]
+    Constant.__str__ = _constant_str  # ty: ignore[invalid-assignment]
