@@ -152,9 +152,9 @@ def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
 
 The pass stays in our LLVM-level IR, introducing a `PtrAdd` instruction as a
 restricted representation of byte GEPs. It knows DataLayout but not x86
-addressing modes, machine registers or MIR state. Initially its only
-transformation is GEP normalization; further preparations should have their
-own explicit input/output contracts. The pass must be deterministic and
+addressing modes, machine registers or MIR state. After GEP normalization
+it rotates loop counter updates (`isel/induction.py`, `doc/induction.md`);
+further preparations should have their own explicit input/output contracts. The pass must be deterministic and
 idempotent, so selecting the same function again does not keep expanding it.
 
 Pipeline placement: choose the backend's effective DataLayout, run preparation,

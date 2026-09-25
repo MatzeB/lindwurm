@@ -12,8 +12,9 @@ strategies — are described in `doc/<target>_isel.md`.
 A target's selector first runs `isel_preparation()` (`isel/preparation.py`),
 the one transformation on the LLVM input: every `getelementptr` becomes a
 chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
-with. Selection itself never changes the LLVM
-function.
+with, and loop counters whose exit test reads the old value get their update
+rotated to the top of the loop (`doc/induction.md`). Selection itself never
+changes the LLVM function.
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),

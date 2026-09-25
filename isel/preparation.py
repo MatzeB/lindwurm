@@ -1,9 +1,15 @@
-"""Normalize LLVM IR for selection without introducing machine operations."""
+"""Normalize LLVM IR for selection without introducing machine operations.
+
+`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then rotates loop
+counter updates (`isel/induction.py`). Both steps are target independent,
+deterministic and idempotent.
+"""
 
 from __future__ import annotations
 
 from copy import copy
 
+from isel.induction import rotate_induction_updates
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -70,6 +76,17 @@ def _metadata_values(function: Function) -> list[ValueAsMetadata]:
 
 
 def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
+    """Prepare `function` in place for selection; return whether IR changed.
+
+    GEPs are lowered first, so that the arithmetic of an array index is plain
+    integer code that uses the loop counter like any other user.
+    """
+    lowered = _lower_geps(function, data_layout)
+    rotated = rotate_induction_updates(function)
+    return lowered or rotated
+
+
+def _lower_geps(function: Function, data_layout: DataLayout) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable

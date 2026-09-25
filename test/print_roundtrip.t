@@ -27,6 +27,7 @@
   Files globals_parse1.ll and globals_parse2.ll are identical
   Files heapsort_parse1.ll and heapsort_parse2.ll are identical
   Files i_parse1.ll and i_parse2.ll are identical
+  Files induction_parse1.ll and induction_parse2.ll are identical
   Files instruction_flags_parse1.ll and instruction_flags_parse2.ll are identical
   Files instruction_types_parse1.ll and instruction_types_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
