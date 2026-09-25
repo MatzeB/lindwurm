@@ -15,78 +15,78 @@ its `test` there.
   $ cg_test.py -o compare.s ${TESTDIR}/isel_compare.ll
   $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|sub[lq]|add[lq]|and[lq]|or[lq]|inc[lq]|dec[lq]|j\w+|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
   _cmp_rr:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpl\t%esi, %edi (esc)
-  \tcmovgel\t%ecx, %eax (esc)
-  _cmp_ri64:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpq\t$1000, %rdi (esc)
-  \tcmovbel\t%ecx, %eax (esc)
-  _cmp_rm:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpl\t(%rsi), %edi (esc)
-  \tcmovgel\t%ecx, %eax (esc)
-  _cmp_mr:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpq\t%rsi, (%rdi) (esc)
-  \tcmovael\t%ecx, %eax (esc)
-  _cmp_mi:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpl\t$7, (%rdi) (esc)
-  \tcmovlel\t%ecx, %eax (esc)
-  _cmp_m0:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpq\t$0, (%rdi) (esc)
-  \tcmovnel\t%ecx, %eax (esc)
-  _test_rr:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestl\t%edi, %edi (esc)
-  \tcmovel\t%ecx, %eax (esc)
-  _test_mask:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestl\t$12, %edi (esc)
-  \tcmovnel\t%ecx, %eax (esc)
-  _test_and_rr:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestq\t%rsi, %rdi (esc)
-  \tcmovel\t%ecx, %eax (esc)
-  _test_mask_mem:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestl\t$256, (%rdi) (esc)
-  \tcmovel\t%ecx, %eax (esc)
-  _sign_nonneg:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestl\t%edi, %edi (esc)
-  \tcmovsl\t%ecx, %eax (esc)
-  _sign_neg:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \ttestq\t%rdi, %rdi (esc)
-  \tcmovnsl\t%ecx, %eax (esc)
-  _load_used_twice:
   \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmpl\t%esi, %edi (esc)
+  \tcmovll\t%ecx, %eax (esc)
+  _cmp_ri64:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmpq\t$1000, %rdi (esc)
+  \tcmoval\t%ecx, %eax (esc)
+  _cmp_rm:
+  \tcmpl\t(%rsi), %edi (esc)
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmovll\t%ecx, %eax (esc)
+  _cmp_mr:
+  \tcmpq\t%rsi, (%rdi) (esc)
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmovbl\t%ecx, %eax (esc)
+  _cmp_mi:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmpl\t$7, (%rdi) (esc)
+  \tcmovgl\t%ecx, %eax (esc)
+  _cmp_m0:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmpq\t$0, (%rdi) (esc)
+  \tcmovel\t%ecx, %eax (esc)
+  _test_rr:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovnel\t%ecx, %eax (esc)
+  _test_mask:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestl\t$12, %edi (esc)
+  \tcmovel\t%ecx, %eax (esc)
+  _test_and_rr:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestq\t%rsi, %rdi (esc)
+  \tcmovnel\t%ecx, %eax (esc)
+  _test_mask_mem:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestl\t$256, (%rdi) (esc)
+  \tcmovnel\t%ecx, %eax (esc)
+  _sign_nonneg:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovnsl\t%ecx, %eax (esc)
+  _sign_neg:
+  \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tcmovsl\t%ecx, %eax (esc)
+  _load_used_twice:
   \tmovl\t(%rdi), %edi (esc)
+  \tmovl\t$0, %eax (esc)
   \tcmpl\t$7, %edi (esc)
   \tcmovgl\t%edi, %eax (esc)
   _const_left:
-  \tmovl\t$1, %eax (esc)
-  \tmovl\t$0, %ecx (esc)
-  \tcmpl\t$5, %edi (esc)
-  \tcmovlel\t%ecx, %eax (esc)
-  _sub_swapped:
-  \tsubl\t%esi, %edi (esc)
   \tmovl\t$0, %eax (esc)
+  \tmovl\t$1, %ecx (esc)
+  \tcmpl\t$5, %edi (esc)
+  \tcmovgl\t%ecx, %eax (esc)
+  _sub_swapped:
+  \tmovl\t$0, %eax (esc)
+  \tsubl\t%esi, %edi (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_dec:
   \tmovl\t$0, %eax (esc)
@@ -102,8 +102,8 @@ its `test` there.
   \torl\t%esi, %edi (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_add_greater:
-  \tmovl\t$0, %eax (esc)
   \taddl\t%esi, %edi (esc)
+  \tmovl\t$0, %eax (esc)
   \ttestl\t%edi, %edi (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_sub_equal:
@@ -111,8 +111,8 @@ its `test` there.
   \tsubl\t%esi, %edi (esc)
   \tcmovnel\t%edi, %eax (esc)
   _flags_add_memory:
-  \tmovl\t$5, %eax (esc)
   \taddq\t(%rdi), %rsi (esc)
+  \tmovl\t$5, %eax (esc)
   \tcmovneq\t%rsi, %rax (esc)
 
 The results agree with the C compiler's.
@@ -129,13 +129,13 @@ still form DEC for the counter without reusing its flags.
   _flags_dec:
   \tmovl\t$0, %eax (esc)
   .LBB15_1:
-  \tdecl\t%edi (esc)
   \taddl\t$3, %eax (esc)
+  \tdecl\t%edi (esc)
   \ttestl\t%edi, %edi (esc)
   --
   _flags_sub_equal:
-  \tmovl\t$100, %eax (esc)
-  \tsubl\t%esi, %edi (esc)
-  \ttestl\t%edi, %edi (esc)
-  \tcmovnel\t%edi, %eax (esc)
-  \tretq (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tsubl\t%esi, %eax (esc)
+  \tmovl\t$100, %ecx (esc)
+  \ttestl\t%eax, %eax (esc)
+  \tcmovel\t%ecx, %eax (esc)

@@ -1,3 +1,15 @@
+"""
+Instruction scheduling: order the operations within each block.
+
+`schedule_function()` requires placed MIR and leaves every block in an order
+that respects its operands, with the terminator last and unscheduled
+operations first. The order aims at low register pressure (libfirm's normal
+scheduler, with an extra rule for loop-carried block arguments; see
+doc/scheduling.md). Afterwards no unspillable register such as EFLAGS is
+clobbered while live; where reordering cannot achieve that, the target's hooks
+recompute the value (scheduler/flag_repair_design.md). Sets `SCHEDULED`.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -33,7 +45,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.mistate import type_state
+from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.traits import UNSCHEDULED
 from target.registers import Register
 
@@ -657,14 +669,193 @@ def _check_cross_block_unspillable_register_use(
                     )
 
 
-def _schedule_dependencies(block: Block) -> None:
-    if block.operations:
-        schedule = block_rpo(roots=block.operations)
-        # Store unscheduled operations at the front of the instruction list.
-        # Stable sorting preserves their dependencies.
-        schedule.sort(key=lambda operation: not operation.name.has_trait(UNSCHEDULED))
-        _fix_terminator(schedule)
-        block.operations = schedule
+def _holds_register(value: Value, registers: frozenset[Register]) -> bool:
+    """Whether `value` occupies an allocatable register while it lives."""
+    value_type = value.type
+    if isinstance(value_type, (StateType, AntiDependencyType)):
+        return False
+    return not _is_unspillable_result(value_type, registers)
+
+
+def _operand_values(operation: Operation) -> list[Value]:
+    """What `operation` reads. The terminator also reads what its block passes
+    along its edges: those values have to exist when it branches."""
+    values: list[Value] = []
+    for operand in operation.operands:
+        if isinstance(operand.value, Value):
+            values.append(operand.value)
+    if operation.has_trait(TERMINATOR):
+        for edge in operation.block.outs:
+            for edge_operand in edge.operands:
+                if isinstance(edge_operand.value, Value):
+                    values.append(edge_operand.value)
+    return values
+
+
+def _local_definitions(operation: Operation) -> list[Operation]:
+    """The operations of the same block whose results `operation` reads."""
+    result: list[Operation] = []
+    for value in _operand_values(operation):
+        if (
+            isinstance(value, OpResult)
+            and value.owner.block is operation.block
+            and value.owner is not operation
+            and value.owner not in result
+        ):
+            result.append(value.owner)
+    return result
+
+
+def _register_need(
+    operation: Operation,
+    definitions: list[Operation],
+    need: dict[Operation, int],
+    registers: frozenset[Register],
+) -> int:
+    """Registers `operation` needs to be computed with its local operands, by
+    Sethi-Ullman: evaluating the operands in descending order of their needs,
+    the i-th one is computed while i earlier results wait. Operands from other
+    blocks are already there and count one each. Shared operands make this an
+    estimate: a DAG is not a tree."""
+    costs: list[int] = []
+    seen: list[Value] = []
+    for operand in operation.operands:
+        value = operand.value
+        if not isinstance(value, Value) or not _holds_register(value, registers):
+            continue
+        if any(value is other for other in seen):
+            continue
+        seen.append(value)
+        if isinstance(value, OpResult) and value.owner in definitions:
+            costs.append(need[value.owner])
+        else:
+            costs.append(1)
+    costs.sort(reverse=True)
+    result = max((cost + index for index, cost in enumerate(costs)), default=0)
+    results = sum(
+        1 for result in operation.results if _holds_register(result, registers)
+    )
+    return max(result, min(results, 1))
+
+
+def _depends_on(
+    operation: Operation,
+    definition: Operation,
+    before: dict[Operation, list[Operation]],
+) -> bool:
+    """Whether `operation` has to come after `definition` already."""
+    seen: set[Operation] = set()
+    stack = [operation]
+    while stack:
+        current = stack.pop()
+        if current is definition:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(before[current])
+    return False
+
+
+def _add_loop_carried_order(
+    block: Block, before: dict[Operation, list[Operation]]
+) -> None:
+    """Read the old value of a block argument before computing its next one.
+
+    A block passes the new value of argument `a` along an edge back to the
+    block of `a`, typically the next value of a loop counter. If the new value
+    is computed while operations of this block still read `a`, both are live
+    at once, need two registers, and the edge needs a copy. So the readers go
+    first, unless one of them depends on the new value. This is the ordering
+    LLVM's machine scheduler adds with its CopyConstrain mutation.
+
+    Critical edge splitting leaves the operands of a split edge on the edge
+    out of its new block, so the edges of a successor that only this block
+    reaches count as well.
+    """
+    edges = list(block.outs)
+    for edge in block.outs:
+        if len(edge.dest.ins) == 1 and edge.dest is not block:
+            edges.extend(edge.dest.outs)
+    for edge in edges:
+        arguments = edge.dest.arguments
+        for edge_operand in edge.operands:
+            value = edge_operand.value
+            if not isinstance(value, OpResult) or value.owner.block is not block:
+                continue
+            definition = value.owner
+            argument = arguments[edge_operand.number]
+            for use in argument.uses:
+                if not isinstance(use, OpOperand):
+                    continue
+                reader = use.owner
+                if (
+                    reader.block is not block
+                    or reader is definition
+                    or reader.has_trait(TERMINATOR)
+                    or reader in before[definition]
+                    or _depends_on(reader, definition, before)
+                ):
+                    continue
+                before[definition].insert(0, reader)
+
+
+def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None:
+    """Order the operations of `block` the way libfirm's "normal" scheduler
+    (beschednormal.c) does; doc/scheduling.md explains it."""
+    operations = block.operations
+    if not operations:
+        return
+    if any(edge.operands for edge in block.outs):
+        _terminator(block)  # which reads the edge operands; raises without one
+    index = {operation: position for position, operation in enumerate(operations)}
+    definitions = {operation: _local_definitions(operation) for operation in operations}
+
+    need: dict[Operation, int] = {}
+    for operation in postorder(operations, successors=lambda op: definitions[op]):
+        need[operation] = _register_need(
+            operation, definitions[operation], need, registers
+        )
+
+    def feeds_unspillable(definition: Operation, user: Operation) -> bool:
+        return any(
+            isinstance(operand.value, OpResult)
+            and operand.value.owner is definition
+            and not _holds_register(operand.value, registers)
+            and not isinstance(operand.value.type, (StateType, AntiDependencyType))
+            for operand in user.operands
+        )
+
+    before: dict[Operation, list[Operation]] = {}
+    for operation, local in definitions.items():
+        # The most demanding operand first, and a flag producer right in front
+        # of its reader, so that nothing clobbers the flags in between.
+        before[operation] = sorted(
+            local,
+            key=lambda definition, user=operation: (
+                feeds_unspillable(definition, user),
+                -need[definition],
+                index[definition],
+            ),
+        )
+    _add_loop_carried_order(block, before)
+
+    used = {definition for local in before.values() for definition in local}
+    roots = [operation for operation in operations if operation not in used]
+    # The terminator last; results that leave the block after what has none.
+    roots.sort(
+        key=lambda operation: (
+            operation.has_trait(TERMINATOR),
+            any(_holds_register(result, registers) for result in operation.results),
+            index[operation],
+        )
+    )
+    schedule = postorder(roots + operations, successors=lambda op: before[op])
+    # Store unscheduled operations at the front of the instruction list.
+    # Stable sorting preserves their dependencies.
+    schedule.sort(key=lambda operation: not operation.name.has_trait(UNSCHEDULED))
+    _fix_terminator(schedule)
+    block.operations = schedule
 
 
 def schedule_block(
@@ -687,7 +878,7 @@ def schedule_block(
                     _check_cross_block_unspillable_register_use(
                         value.owner.block, unspillable_registers
                     )
-    _schedule_dependencies(block)
+    _schedule_dependencies(block, unspillable_registers)
     if unspillable_registers:
         _fix_unspillable_register_ranges(block, unspillable_registers)
         cleanup: dict[int, OpResult] = {}
@@ -713,7 +904,7 @@ def schedule_function(
     prepare_rematerialization: PrepareRematerialization | None = None,
 ) -> None:
     for block in function.blocks:
-        _schedule_dependencies(block)
+        _schedule_dependencies(block, unspillable_registers)
         _fix_unspillable_register_ranges(block, unspillable_registers)
     if unspillable_registers and function.blocks:
         dominates = _dominance_query(function)

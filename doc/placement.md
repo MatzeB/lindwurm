@@ -55,7 +55,8 @@ into it. In `test/queens.ll` the next value of the innermost loop counter,
 which only the back edge reads, goes into the back-edge block, behind every
 use of the old value in the latch. Left in the latch in front of them, both
 values would be live at once and the edge would need a copy. A next value the
-latch reads itself, say for the exit test, stays in the latch.
+latch reads itself, say for the exit test, stays in the latch; the scheduler
+then orders the old value's readers first (`doc/scheduling.md`).
 
 "As late as possible" alone would be the wrong aim: it carries whatever a
 loop leaves unchanged into the loop. Taking the least frequent block on the

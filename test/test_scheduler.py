@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, Type
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.mifunction import MIFunction
@@ -225,3 +225,129 @@ def test_calls_clobber_eflags() -> None:
     calling_convention = decide_calling_conv(function_type, for_call=True)
 
     assert calling_convention.clobbers & R_EFLAGS.register_units
+
+
+def _terminator(block: Block, name: str) -> Operation:
+    operation_name = OperationName(name)
+    operation_name.traits.add(TERMINATOR)
+    return Operation(operation_name, block)
+
+
+def test_operand_needing_more_registers_goes_first() -> None:
+    block = _block()
+    leaf = _operation(block, "leaf")
+    leaf_value = leaf.add_result(Type())
+    left = _operation(block, "left")
+    left_value = left.add_result(Type())
+    right = _operation(block, "right")
+    right_value = right.add_result(Type())
+    combine = _operation(block, "combine")
+    combine.add_operand(left_value)
+    combine.add_operand(right_value)
+    combined = combine.add_result(Type())
+    user = _operation(block, "user")
+    user.add_operand(leaf_value)
+    user.add_operand(combined)
+    user.add_result(Type())
+
+    block.operations[:] = [leaf, left, right, combine, user]
+    schedule_block(block, UNSPILLABLE)
+
+    # `combine` needs two registers, `leaf` one: computed first, `combine`
+    # leaves one value waiting instead of two.
+    assert _names(block) == ["left", "right", "combine", "leaf", "user"]
+
+
+def test_flag_definition_goes_right_before_its_reader() -> None:
+    block = _block()
+    compare = _operation(block, "compare")
+    flags = compare.add_result(FixedRegisterResult(FLAG))
+    define = _operation(block, "define")
+    value = define.add_result(Type())
+    select = _operation(block, "select")
+    select.add_operand(flags)
+    select.add_operand(value)
+    select.add_result(Type())
+
+    block.operations[:] = [compare, define, select]
+    schedule_block(block, UNSPILLABLE)
+
+    assert _names(block) == ["define", "compare", "select"]
+
+
+def test_old_value_is_read_before_the_next_one_is_computed() -> None:
+    function = MIFunction(container=None)
+    loop = Block(parent=function)
+    exit_block = Block(parent=function)
+    function.blocks.extend((loop, exit_block))
+    counter = loop.add_argument(Type())
+    exit_block.add_argument(Type())
+
+    increment = _operation(loop, "increment")
+    increment.add_operand(counter)
+    next_counter = increment.add_result(Type())
+    check = _operation(loop, "check")
+    check.add_operand(counter)
+    checked = check.add_result(Type())
+    branch = _terminator(loop, "branch")
+    branch.add_operand(checked)
+    loop.add_successor(loop, (next_counter,))
+    loop.add_successor(exit_block, (checked,))
+
+    loop.operations[:] = [increment, check, branch]
+    schedule_block(loop, UNSPILLABLE)
+
+    # With `increment` first, the old and the next counter would both be live
+    # across `check`, and the back edge would need a copy.
+    assert _names(loop) == ["check", "increment", "branch"]
+
+
+def test_old_value_reader_depending_on_the_next_value_keeps_its_place() -> None:
+    function = MIFunction(container=None)
+    loop = Block(parent=function)
+    function.blocks.append(loop)
+    counter = loop.add_argument(Type())
+
+    increment = _operation(loop, "increment")
+    increment.add_operand(counter)
+    next_counter = increment.add_result(Type())
+    check = _operation(loop, "check")
+    check.add_operand(counter)
+    check.add_operand(next_counter)
+    checked = check.add_result(Type())
+    branch = _terminator(loop, "branch")
+    branch.add_operand(checked)
+    loop.add_successor(loop, (next_counter,))
+
+    loop.operations[:] = [check, increment, branch]
+    schedule_block(loop, UNSPILLABLE)
+
+    assert _names(loop) == ["increment", "check", "branch"]
+
+
+def test_old_value_is_read_first_through_a_split_edge() -> None:
+    function = MIFunction(container=None)
+    loop = Block(parent=function)
+    back_edge = Block(parent=function)
+    exit_block = Block(parent=function)
+    function.blocks.extend((loop, back_edge, exit_block))
+    counter = loop.add_argument(Type())
+    exit_block.add_argument(Type())
+
+    increment = _operation(loop, "increment")
+    increment.add_operand(counter)
+    next_counter = increment.add_result(Type())
+    check = _operation(loop, "check")
+    check.add_operand(counter)
+    checked = check.add_result(Type())
+    branch = _terminator(loop, "branch")
+    branch.add_operand(checked)
+    loop.add_successor(back_edge)
+    loop.add_successor(exit_block, (checked,))
+    _terminator(back_edge, "jump")
+    back_edge.add_successor(loop, (next_counter,))
+
+    loop.operations[:] = [increment, check, branch]
+    schedule_block(loop, UNSPILLABLE)
+
+    assert _names(loop) == ["check", "increment", "branch"]

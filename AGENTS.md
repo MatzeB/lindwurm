@@ -47,6 +47,7 @@ shaped the way they are, and what is left:
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
 | `doc/cse.md` | Function-wide CSE and target policies |
+| `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
 
@@ -70,12 +71,6 @@ fails immediately rather than later.
 
 The surrounding passes and callee-save value model make allocation tractable:
 
-- **Code placement** decides the block of every operation that is free to
-  move: up to the deepest definition among its operands, CSE over the whole
-  function, then down to the cheapest block above all uses. Instruction
-  selection therefore need not care where it puts a constant. Whatever
-  threads state is pinned. CSE runs nowhere else; a target can pass a
-  `CSEPolicy` that says which different instructions compute the same.
 - **Critical edge splitting** gives each edge its own block. A terminator with
   two targets otherwise has to set up both targets' block arguments before
   branching, and those copies collide. It runs before placement, so a value
@@ -83,6 +78,15 @@ The surrounding passes and callee-save value model make allocation tractable:
   `ir/critical_edges.py`; `mir/critical_edges.py` supplies block naming, and
   callers add jump instructions to the returned blocks.
   `split_edge()` is usable on a single edge.
+- **Code placement** decides the block of every operation that is free to
+  move: up to the deepest definition among its operands, CSE over the whole
+  function, then down to the cheapest block above all uses. Instruction
+  selection therefore need not care where it puts a constant. Whatever
+  threads state is pinned. CSE runs nowhere else; a target can pass a
+  `CSEPolicy` that says which different instructions compute the same.
+- **Scheduling** orders each block for low register pressure with libfirm's
+  Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
+  block argument before computing the next one, and repairs flag lifetimes.
 - **Callee-saved registers** arrive as fixed-register entry arguments and feed
   fixed-register operands on every return. They are ordinary SSA values: the
   allocator spills them under pressure, carries their stack slots across
