@@ -4,7 +4,7 @@ loops. What orders against the state stays where it is.
 
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py --stop-after=placement ${TESTDIR}/placement.ll
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations ${TESTDIR}/placement.ll
   mi_function sink {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit

@@ -160,7 +160,7 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     assert module is not None
     out = StringIO()
     function = next(f for f in module.functions if f)
-    cg_function(CGContext(out, None, {}), function, 0)
+    cg_function(CGContext(out, {}), function, 0)
     # The caller must really lose all three incoming values.
     out.write(
         "\n.text\n.globl clobber\nclobber:\n"

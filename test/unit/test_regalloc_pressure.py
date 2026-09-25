@@ -54,7 +54,7 @@ def test_spilled_gpr_and_xmm_phi_permutations(tmp_path: Path) -> None:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, None, {}), function, number)
+        cg_function(CGContext(output, {}), function, number)
     assembly, library = tmp_path / "rotations.s", tmp_path / "rotations.so"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(

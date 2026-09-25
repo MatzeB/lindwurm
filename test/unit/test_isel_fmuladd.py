@@ -15,6 +15,7 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.print import print_function
+from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.print import print_context
 
@@ -41,7 +42,11 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     for number, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(output, None, {}, stop_after=stop_after), function, number
+                CGContext(
+                    output, {}, pass_context=PassRunContext(stop_after=stop_after)
+                ),
+                function,
+                number,
             )
     return output.getvalue()
 
@@ -71,7 +76,7 @@ def test_instruction_selection(
     assert assembly.count(f"\tadd{suffix}\t") == (1 if fused else 2)
 
     # The FMA's tied destination and scalar register classes survive MIR IO.
-    mir = _compile(source, "isel")
+    mir = _compile(source, "x86.isel.x86_select_instructions")
     (function,) = list(parse_mir(StringIO(mir)))
     output = StringIO()
     print_function(print_context(output), function)

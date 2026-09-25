@@ -96,9 +96,7 @@ def function_failure(
     import x86.isel as isel_module
     from cg_test import CGContext, cg_function
 
-    context = CGContext(
-        asm_out=io.StringIO(), debug_out=None, symbol_names=symbol_names
-    )
+    context = CGContext(asm_out=io.StringIO(), symbol_names=symbol_names)
     errors = io.StringIO()
     # Both write their diagnostics to the stderr they imported.
     isel_module.stderr = errors

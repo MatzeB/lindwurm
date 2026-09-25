@@ -98,7 +98,7 @@ def wide_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     module = parse(StringIO("\n".join(sources)))
     assert module is not None
     assembly = StringIO()
-    context = CGContext(assembly, None, {})
+    context = CGContext(assembly, {})
     for number, function in enumerate(module.functions):
         cg_function(context, function, number)
     directory = tmp_path_factory.mktemp("isel-wide")

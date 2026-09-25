@@ -12,6 +12,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.run import PassRunContext
 
 KINDS = ("smin", "smax", "umin", "umax")
 
@@ -23,7 +24,11 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     for number, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(output, None, {}, stop_after=stop_after), function, number
+                CGContext(
+                    output, {}, pass_context=PassRunContext(stop_after=stop_after)
+                ),
+                function,
+                number,
             )
     return output.getvalue()
 
@@ -178,4 +183,4 @@ def test_invalid_overloads(
         }}
     """
     with pytest.raises(ValueError, match=f"{message} integer min/max"):
-        _compile(source, "isel")
+        _compile(source, "x86.isel.x86_select_instructions")

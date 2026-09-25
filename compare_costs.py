@@ -124,7 +124,7 @@ def compare_file(path: Path, *, timeout: float = 60) -> list[Comparison]:
         costs: dict[str, tuple[FunctionCost, FunctionCost]] = {}
         diagnostics = StringIO()
         context = CGContext(
-            StringIO(), None, x86_symbol_names(module.globals), regalloc_costs=costs
+            StringIO(), x86_symbol_names(module.globals), regalloc_costs=costs
         )
         try:
             with redirect_stdout(diagnostics), redirect_stderr(diagnostics):

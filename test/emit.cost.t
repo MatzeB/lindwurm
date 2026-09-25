@@ -41,4 +41,4 @@ emission produces no emission-cost report.
   $ cmp plain.s only.s
   $ grep -c '^Emitted function cost' report
   4
-  $ cg_test.py --emit-cost --stop-after=frame -o stopped.mir ${TESTDIR}/emit_cost.ll
+  $ cg_test.py --emit-cost --stop-after=x86.frame.x86_layout_frame -o stopped.mir ${TESTDIR}/emit_cost.ll

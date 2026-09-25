@@ -1,0 +1,140 @@
+"""Run individual passes with optional printing and pipeline stop points.
+
+run_pass() runs an in-place pass and prints or stops with its mutated input;
+run_pass_transform() uses the returned value instead. Both print before stopping
+when printing and stopping are requested at the same boundary. Printing uses
+str(), so callers should install the appropriate IR string printers first.
+hooks_before run only if the pass will execute; hooks_after run before printing
+or stopping, so verification and reporting complete even at a stop-after point.
+Hooks receive (context, pass_name, value) in registration order; an exception
+aborts the remaining hooks and propagates to the caller. Pass indexes count
+invocations across the context and advance after each invocation, including
+stops and failures. See doc/passes.md for boundary ordering and usage.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal, TextIO
+
+type PreservedKind = Literal["All", "CFG"]
+
+
+class PassPipelineStopped(Exception):  # noqa: N818
+    """An intentional stop carrying the IR at the requested boundary."""
+
+    def __init__(self, value: object) -> None:
+        super().__init__("Pass pipeline stopped")
+        self.value = value
+
+
+def _default_out() -> TextIO:
+    return sys.stderr
+
+
+def pass_name(function: Callable[..., object]) -> str:
+    """Return the module-qualified callable name, otherwise its repr."""
+    name = getattr(function, "__qualname__", None)
+    if not isinstance(name, str):
+        return repr(function)
+    return f"{function.__module__}.{name}"
+
+
+@dataclass(slots=True)
+class PassRunContext:
+    print_out: TextIO = field(default_factory=_default_out)
+    # Current invocation index; advances on return, stop, or failure.
+    pass_index: int = 0
+    stop_before: str | None = None
+    stop_after: str | None = None
+    stop_before_index: int | None = None
+    stop_after_index: int | None = None
+    # "*" selects every pass for printing.
+    print_before: list[str] = field(default_factory=list)
+    print_after: list[str] = field(default_factory=list)
+    print_before_index: list[int] = field(default_factory=list)
+    print_after_index: list[int] = field(default_factory=list)
+    # Hooks receive the context, pass name and IR, in registration order.
+    hooks_before: list[Callable[[PassRunContext, str, object], None]] = field(
+        default_factory=list
+    )
+    hooks_after: list[Callable[[PassRunContext, str, object], None]] = field(
+        default_factory=list
+    )
+
+
+def _print_value(
+    ctx: PassRunContext, index: int, when: str, pass_name: str, value: object
+) -> None:
+    ctx.print_out.write(f"# {index} {when} {pass_name}\n")
+    text = str(value)
+    ctx.print_out.write(text)
+    if not text.endswith("\n"):
+        ctx.print_out.write("\n")
+
+
+def _before_pass[TArg](
+    ctx: PassRunContext, index: int, function: Callable[[TArg], object], arg: TArg
+) -> str:
+    name = pass_name(function)
+    if (
+        "*" in ctx.print_before
+        or name in ctx.print_before
+        or index in ctx.print_before_index
+    ):
+        _print_value(ctx, index, "Before", name, arg)
+    if ctx.stop_before == name or ctx.stop_before_index == index:
+        raise PassPipelineStopped(value=arg)
+
+    for hook in ctx.hooks_before:
+        hook(ctx, name, arg)
+
+    return name
+
+
+def _after_pass(ctx: PassRunContext, index: int, pass_name: str, value: object) -> None:
+    for hook in ctx.hooks_after:
+        hook(ctx, pass_name, value)
+    if (
+        "*" in ctx.print_after
+        or pass_name in ctx.print_after
+        or index in ctx.print_after_index
+    ):
+        _print_value(ctx, index, "After", pass_name, value)
+    if ctx.stop_after == pass_name or ctx.stop_after_index == index:
+        raise PassPipelineStopped(value=value)
+
+
+def run_pass[TArg](
+    ctx: PassRunContext, function: Callable[[TArg], object], arg: TArg
+) -> None:
+    """Run an in-place pass, ignoring its return value (such as a change flag).
+
+    After-pass printing and stopping use arg, including the pass's mutations.
+    """
+    index = ctx.pass_index
+    try:
+        pass_name = _before_pass(ctx, index, function, arg)
+        function(arg)
+        _after_pass(ctx, index, pass_name, arg)
+    finally:
+        ctx.pass_index += 1
+
+
+def run_pass_transform[TArg, TResult](
+    ctx: PassRunContext, function: Callable[[TArg], TResult], arg: TArg
+) -> TResult:
+    """Run a transforming pass and return its result, which may have a new type.
+
+    After-pass printing and stopping use the result, even when it is None.
+    """
+    index = ctx.pass_index
+    try:
+        pass_name = _before_pass(ctx, index, function, arg)
+        result = function(arg)
+        _after_pass(ctx, index, pass_name, result)
+        return result
+    finally:
+        ctx.pass_index += 1

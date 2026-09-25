@@ -28,6 +28,7 @@ the task complete.
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `block_layout.py` (emission order), `verify.py`, `print.py` |
 | `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, scheduling, register allocation |
+| `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
 | `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (stack layout), emission |
 | `combine/` | `instcombine.py` — experiment that generates C++ matcher code, not part of the pipeline |
@@ -40,6 +41,7 @@ shaped the way they are, and what is left:
 | Document | Covers |
 |---|---|
 | `doc/isel.md` | Instruction selection, generic part: driver, worklists, state chain, block arguments |
+| `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
 | `doc/cse.md` | Function-wide CSE and target policies |

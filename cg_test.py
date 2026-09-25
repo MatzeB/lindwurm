@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
+"""Compile LLVM IR, using passes.run for printing, verification and stop points.
+
+Pass options use global indexes or module-qualified names; "*" prints every pass.
+Stopping before instruction selection writes LLVM IR; other stops write MIR.
+"""
+
 from __future__ import annotations
 
 import argparse
 import importlib
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from sys import stderr
 from typing import TextIO
 
 import x86.isel as x86_isel
 from analysis.block_frequency import (
+    BlockFrequencyInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
@@ -19,137 +27,128 @@ from analysis.function_cost import (
     print_cost_comparison,
 )
 from graph.loops import compute_loopinfo
-from ir.ir import predecessor_blocks, successor_blocks
+from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
-from ir_opt.placement import place_operations
-from llvm_ir.function import Function as IRFunction
+from llvm_ir.function import Function as LLVMFunction
 from llvm_parse.parser import parse
-from mir.critical_edges import split_critical_edges
+from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
-from mir.print import print_function
+from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.verify import MIVerifyContext, check_function
-from scheduler.schedule import schedule_function
+from passes.run import (
+    PassPipelineStopped,
+    PassRunContext,
+    pass_name,
+    run_pass,
+    run_pass_transform,
+)
 from x86.combine import x86_combine
 from x86.cost import X86CostModel
-from x86.cse import X86CSE
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
-from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
-from x86.mutate import make_jump
+from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.print import print_context
-from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
-
-PASS_NAMES = {
-    "isel": "instruction selection",
-    "combine": "combine",
-    "placement": "code placement",
-    "schedule": "scheduling",
-    "critical-edges": "critical edge splitting",
-    "regalloc": "register allocation",
-    "frame": "frame layout",
-}
+from x86.regalloc import x86_allocate_registers
 
 
 @dataclass(slots=True)
 class CGContext:
+    """Codegen configuration with pass hooks registered once for all functions."""
+
     asm_out: TextIO
-    debug_out: TextIO | None
     symbol_names: dict[str, str]
+    pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
     # Optional numeric snapshots for tools that compare costs without parsing
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
-    # Print verified MIR to asm_out and end the pipeline at this pass.
-    stop_after: str | None = None
+
+    def __post_init__(self) -> None:
+        ctx = self.pass_context
+        ctx.hooks_after.insert(0, verify_mir)
+        if self.regalloc_cost_out is not None or self.regalloc_costs is not None:
+            cost_ctx = _RegallocCostContext(self, X86CostModel())
+            ctx.hooks_before.append(partial(before_regalloc, cost_ctx))
+            ctx.hooks_after.append(partial(after_regalloc, cost_ctx))
 
 
-def after_pass(ctx: CGContext, pass_id: str, function: MIFunction) -> bool:
-    """Verify a pass result and return whether the requested endpoint was reached."""
-    pass_name = PASS_NAMES[pass_id]
-    debug_out = ctx.debug_out
-    if debug_out is not None:
-        debug_out.write(f"# After {pass_name}:\n")
-        print_ctx = print_context(debug_out)
-        print_function(print_ctx, function)
-
+def verify_mir(_ctx: PassRunContext, name: str, value: object) -> None:
+    """Verify a MIR pass result before printing or honoring a stop request."""
+    if not isinstance(value, MIFunction):
+        return
     verify_ctx = MIVerifyContext()
-    with context_str(verify_ctx, f"after {pass_name}"):
-        check_function(verify_ctx, function)
-
+    with context_str(verify_ctx, f"after {name}"):
+        check_function(verify_ctx, value)
     if print_verify_errors(verify_ctx, "Function check failed:"):
         sys.exit(1)
 
-    if ctx.stop_after == pass_id:
-        print_function(print_context(ctx.asm_out), function)
-        return True
-    return False
+
+@dataclass(slots=True)
+class _RegallocCostContext:
+    """Reusable reporting state holding a snapshot across one allocation pass."""
+
+    codegen: CGContext = field(repr=False)
+    cost_model: X86CostModel
+    before_cost: FunctionCost | None = field(default=None, repr=False)
+    frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
+
+
+def before_regalloc(
+    ctx: _RegallocCostContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    if name != pass_name(x86_allocate_registers):
+        return
+    assert isinstance(value, MIFunction)
+    loops = compute_loopinfo(value.entry(), predecessor_blocks, successor_blocks)
+    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    ctx.frequencies = compute_block_frequencies(loops, probabilities)
+    ctx.before_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
+
+
+def after_regalloc(
+    ctx: _RegallocCostContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    if name != pass_name(x86_allocate_registers):
+        return
+    assert isinstance(value, MIFunction)
+    assert ctx.frequencies is not None and ctx.before_cost is not None
+    after_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
+    if ctx.codegen.regalloc_costs is not None:
+        ctx.codegen.regalloc_costs[value.name] = (ctx.before_cost, after_cost)
+    if ctx.codegen.regalloc_cost_out is not None:
+        print_cost_comparison(
+            value.name,
+            ctx.before_cost,
+            after_cost,
+            ctx.codegen.regalloc_cost_out,
+        )
+    ctx.before_cost = None
+    ctx.frequencies = None
 
 
 def cg_function(
-    ctx: CGContext, llvm_function: IRFunction, function_number: int
+    ctx: CGContext, llvm_function: LLVMFunction, function_number: int
 ) -> None:
-    function = x86_select_instructions(llvm_function)
-
-    if after_pass(ctx, "isel", function):
-        return
-
-    x86_combine(function)
-
-    if after_pass(ctx, "combine", function):
-        return
-
-    place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
-
-    if after_pass(ctx, "placement", function):
-        return
-
-    schedule_function(
-        function,
-        UNSPILLABLE_REGISTERS,
-        recompute_flags,
-        prepare_rematerialization=x86_prepare_flag_rematerialization,
-    )
-
-    if after_pass(ctx, "schedule", function):
-        return
-
-    for block in split_critical_edges(function):
-        make_jump(block)
-
-    if after_pass(ctx, "critical-edges", function):
-        return
-
-    before_cost = None
-    frequencies = None
+    # Also support callers which bypass the command-line entry point.
+    llvm_setup_dunder_str()
+    mir_setup_dunder_str(print_context)
     cost_model = X86CostModel()
-    if ctx.regalloc_cost_out is not None or ctx.regalloc_costs is not None:
-        loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-        probabilities = compute_branch_probabilities(loops, successor_blocks)
-        frequencies = compute_block_frequencies(loops, probabilities)
-        before_cost = estimate_function_cost(function, frequencies, cost_model)
-
-    x86_allocate_registers(function)
-
-    stop = after_pass(ctx, "regalloc", function)
-
-    if ctx.regalloc_cost_out is not None or ctx.regalloc_costs is not None:
-        assert frequencies is not None and before_cost is not None
-        after_cost = estimate_function_cost(function, frequencies, cost_model)
-        if ctx.regalloc_costs is not None:
-            ctx.regalloc_costs[llvm_function.name] = (before_cost, after_cost)
-        if ctx.regalloc_cost_out is not None:
-            print_cost_comparison(
-                llvm_function.name, before_cost, after_cost, ctx.regalloc_cost_out
-            )
-
-    if stop:
-        return
-
-    x86_layout_frame(function)
-
-    if after_pass(ctx, "frame", function):
+    run_ctx = ctx.pass_context
+    try:
+        function = run_pass_transform(run_ctx, x86_select_instructions, llvm_function)
+        for pass_function in (
+            x86_combine,
+            x86_place_operations,
+            x86_schedule,
+            x86_split_critical_edges,
+            x86_allocate_registers,
+            x86_layout_frame,
+        ):
+            run_pass(run_ctx, pass_function, function)
+    except PassPipelineStopped as stopped:
+        ctx.asm_out.write(str(stopped.value))
         return
 
     emitted_cost = x86_emit_function(
@@ -175,6 +174,11 @@ def cg_function(
             )
 
 
+def _pass_specifier(value: str) -> str | int:
+    """Interpret decimal digits as a global pass index, otherwise a name."""
+    return int(value) if value.isdecimal() else value
+
+
 def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs=1)
@@ -183,9 +187,25 @@ def _main() -> None:
     parser.add_argument("-o", "--output", default="-")
     parser.add_argument(
         "--stop-after",
-        choices=PASS_NAMES,
+        metavar="PASS_OR_INDEX",
+        type=_pass_specifier,
         help="end after this pass and write verified MIR instead of assembly",
     )
+    parser.add_argument(
+        "--stop-before",
+        metavar="PASS_OR_INDEX",
+        type=_pass_specifier,
+        help="end before this pass and write its input IR instead of assembly",
+    )
+    for option, when in (("--print-before", "before"), ("--print-after", "after")):
+        parser.add_argument(
+            option,
+            metavar="PASS_OR_INDEX",
+            type=_pass_specifier,
+            action="append",
+            default=[],
+            help=f"print IR to stderr {when} this pass (repeatable)",
+        )
     parser.add_argument(
         "--regalloc-cost",
         action="store_true",
@@ -228,16 +248,39 @@ def _main() -> None:
     else:
         asm_out = open(args.output, "w", encoding="utf-8")  # noqa: SIM115
 
-    debug_out = sys.stderr if args.verbose else None
+    print_after = ["*"] if args.verbose else args.print_after
     with asm_out:
         symbol_names = x86_symbol_names(llvm_module.globals)
         cg_context = CGContext(
             asm_out,
-            debug_out,
             symbol_names,
+            pass_context=PassRunContext(
+                print_out=sys.stderr,
+                stop_after=args.stop_after
+                if isinstance(args.stop_after, str)
+                else None,
+                stop_before=args.stop_before
+                if isinstance(args.stop_before, str)
+                else None,
+                stop_after_index=args.stop_after
+                if isinstance(args.stop_after, int)
+                else None,
+                stop_before_index=args.stop_before
+                if isinstance(args.stop_before, int)
+                else None,
+                print_before=[
+                    name for name in args.print_before if isinstance(name, str)
+                ],
+                print_after=[name for name in print_after if isinstance(name, str)],
+                print_before_index=[
+                    index for index in args.print_before if isinstance(index, int)
+                ],
+                print_after_index=[
+                    index for index in print_after if isinstance(index, int)
+                ],
+            ),
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
             emit_cost_out=sys.stderr if args.emit_cost else None,
-            stop_after=args.stop_after,
         )
         function_number = 0
         for llvm_function in llvm_module.functions:
@@ -245,7 +288,7 @@ def _main() -> None:
                 continue
             cg_function(cg_context, llvm_function, function_number)
             function_number += 1
-        if args.stop_after is None:
+        if args.stop_after is None and args.stop_before is None:
             x86_emit_globals(asm_out, llvm_module.globals, symbol_names)
 
 

@@ -64,7 +64,7 @@ def library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, None, {}), function, number)
+        cg_function(CGContext(output, {}), function, number)
     assembly = directory / "division.s"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     mnemonics = {

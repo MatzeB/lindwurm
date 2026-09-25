@@ -3,7 +3,7 @@
 `X86CSE` (`x86/cse.py`) is the CSE policy of the x86 backend, and
 `recompute_flags()` in `x86/flags.py` provides cheaper flag computations to
 the scheduler. The generic algorithm is in
-`doc/cse.md`; `cg_test.py` passes `X86CSE()` to code placement and
+`doc/cse.md`; the adapters in `x86/passes.py` pass `X86CSE()` to code placement and
 both `recompute_flags` and `x86_prepare_flag_rematerialization` to
 `schedule_function()`.
 

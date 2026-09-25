@@ -16,6 +16,7 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.print import print_function
+from passes.run import PassRunContext
 from x86.emit import x86_symbol_names
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -56,7 +57,7 @@ def _dump(path: Path) -> str:
     debug_out = StringIO()
     context = CGContext(
         asm_out=StringIO(),
-        debug_out=debug_out,
+        pass_context=PassRunContext(print_out=debug_out, print_after=["*"]),
         symbol_names=x86_symbol_names(module.globals),
     )
     function_number = 0

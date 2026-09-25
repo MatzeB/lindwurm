@@ -15,6 +15,7 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.print import print_function
+from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.print import print_context
 
@@ -315,7 +316,7 @@ def fp_library(
         output = StringIO()
         for number, function in enumerate(module.functions):
             if function:
-                cg_function(CGContext(output, None, {}), function, number)
+                cg_function(CGContext(output, {}), function, number)
         obj = directory / "fp.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(
@@ -562,7 +563,15 @@ def test_float_mir_roundtrip() -> None:
         if not function:
             continue
         output = StringIO()
-        cg_function(CGContext(StringIO(), output, {}), function, number)
+        cg_function(
+            CGContext(
+                StringIO(),
+                {},
+                pass_context=PassRunContext(print_out=output, print_after=["*"]),
+            ),
+            function,
+            number,
+        )
         text = "".join(
             line
             for line in output.getvalue().splitlines(True)
@@ -592,4 +601,4 @@ def test_atomic_fp_rejected(ty: str, store: bool) -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="Atomic floating-point"):
-        cg_function(CGContext(StringIO(), None, {}), module.functions[0], 0)
+        cg_function(CGContext(StringIO(), {}), module.functions[0], 0)

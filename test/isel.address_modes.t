@@ -4,7 +4,7 @@ without a preceding normalization pass. This also covers GEP's signed indices
 and offsets too large for a displacement.
 
   $ PATH=${TESTDIR}/..:$PATH
-  $ cg_test.py --stop-after=isel -o addresses.mir ${TESTDIR}/address_modes.ll
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o addresses.mir ${TESTDIR}/address_modes.ll
   $ grep -E '^mi_function| = (LEA|MOV|SHL|ADD|SUB)' addresses.mir
   mi_function lea32_left {
       v.10:GR64@sub_32bit = LEA64_32r 7(#0,#1) | v.0:GR64, v.1:GR64
@@ -86,7 +86,7 @@ and offsets too large for a displacement.
 The matcher must leave shared arithmetic and flag-producing subtractions
 intact, so that CSE can pair the latter with a comparison.
 
-  $ cg_test.py --stop-after=placement -o shared.mir ${TESTDIR}/address_modes.ll
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/address_modes.ll
   $ sed -n '/^mi_function shared_flags/,/^mi_function narrow_address/p' shared.mir
   mi_function shared_flags {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {

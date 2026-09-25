@@ -259,7 +259,7 @@ def varargs_executable(
         output = StringIO()
         for number, function in enumerate(module.functions):
             if function:
-                cg_function(CGContext(output, None, {}), function, number)
+                cg_function(CGContext(output, {}), function, number)
         obj = directory / "varargs.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(
@@ -327,7 +327,7 @@ def test_legacy_and_overloaded_intrinsics(suffix: str) -> None:
     assert module is not None
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(StringIO(), None, {}), function, number)
+            cg_function(CGContext(StringIO(), {}), function, number)
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,7 @@
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o /dev/null -v ${TESTDIR}/miprint.ll 2>&1 | sed -n '1,/^}$/p'
-  # After instruction selection:
+  # 0 After x86.isel.x86_select_instructions
   mi_function miprint {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState

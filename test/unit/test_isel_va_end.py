@@ -42,7 +42,7 @@ def test_va_end_emits_no_code(name: str, space: int) -> None:
     module = parse(StringIO(source))
     assert module is not None
     assembly = StringIO()
-    cg_function(CGContext(assembly, None, {}), module.functions[-1], 0)
+    cg_function(CGContext(assembly, {}), module.functions[-1], 0)
     assert "llvm.va_end" not in assembly.getvalue()
     assert "call" not in assembly.getvalue()
 

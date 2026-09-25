@@ -2,7 +2,7 @@ LEAs are selected directly, before CSE or scheduling. The existing arithmetic
 examples retain SUB for sub_flags_shared, whose flags the comparison reuses.
 
   $ PATH=${TESTDIR}/..:$PATH
-  $ cg_test.py --stop-after=isel -o lea.mir ${TESTDIR}/lea.ll
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o lea.mir ${TESTDIR}/lea.ll
   $ grep -E '^mi_function| = (LEA|SUB|ADD)' lea.mir
   mi_function add_rr {
       v.10:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
@@ -25,7 +25,7 @@ Memory operands remain folded into ADD/SUB. An ADD with an input comparison,
 a SUB with a different comparison, and a comparison in another block must
 not prevent LEA selection. Matching local comparisons retain SUB.
 
-  $ cg_test.py --stop-after=isel -o cases.mir ${TESTDIR}/isel_lea.ll
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o cases.mir ${TESTDIR}/isel_lea.ll
   $ grep -E '^mi_function| = (LEA|SUB|ADD|MOV32ri)' cases.mir
   mi_function add64_rr {
       v.10:GR64 = LEA64r (#0,#1) | v.0:GR64, v.1:GR64
@@ -72,7 +72,7 @@ the branch uses the SUB's flags (`x86/cse.py`). This works for either LLVM
 instruction order, and for equality, unsigned and signed comparisons at both
 widths.
 
-  $ cg_test.py --stop-after=placement -o shared.mir ${TESTDIR}/lea.ll
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/lea.ll
   $ sed -n '/^mi_function sub_flags_shared/,$p' shared.mir
   mi_function sub_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
@@ -93,7 +93,7 @@ widths.
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
   }
-  $ cg_test.py --stop-after=placement -o shared64.mir ${TESTDIR}/isel_lea.ll
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mir ${TESTDIR}/isel_lea.ll
   $ sed -n '/^mi_function sub_compare_first/,$p' shared64.mir
   mi_function sub_compare_first {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {

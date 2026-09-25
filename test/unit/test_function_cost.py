@@ -137,7 +137,7 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
         module = parse(source)
     assert module is not None
     assembly, report = StringIO(), StringIO()
-    ctx = CGContext(assembly, None, {}, regalloc_cost_out=report)
+    ctx = CGContext(assembly, {}, regalloc_cost_out=report)
     cg_function(ctx, module.functions[0], 0)
     assert "Register allocation cost for gcd (heuristic units):" in report.getvalue()
     # The report is independent of the allocator's particular register choices.

@@ -74,7 +74,7 @@ def extension_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function.basic_blocks:
-            cg_function(CGContext(output, None, {}), function, number)
+            cg_function(CGContext(output, {}), function, number)
     assembly = directory / "extensions.s"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     library = directory / "extensions.so"

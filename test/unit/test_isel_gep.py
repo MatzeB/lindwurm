@@ -123,7 +123,7 @@ def gep_library(
         )
         return ctypes.CDLL(str(library))
     output = StringIO()
-    context = CGContext(output, None, {})
+    context = CGContext(output, {})
     for number, function in enumerate(module.functions):
         cg_function(context, function, number)
     assembly = directory / "gep.s"
