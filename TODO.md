@@ -442,6 +442,24 @@ and we align nothing but functions.
   work on the machine and the efficiency cores skew the latter. Judge a code
   change by instructions first and by more than one benchmark's cycles.
 
+## Tail duplication
+
+Consider when and where to perform tail duplication: before register allocation
+to expose optimization opportunities, or during block layout to remove jumps
+and improve fallthroughs. Evaluate the benefit against code growth, instruction
+cache pressure and register pressure, using block frequencies to guide which
+tails to duplicate. Define how duplication updates SSA values, block arguments
+and analysis validity at the chosen pipeline stage.
+
+## Analysis manager and pass results
+
+Design an analysis manager to compute and cache analyses on demand. Have passes
+report which IR properties and analyses they preserve and which properties they
+establish, change or invalidate. Integrate these reports with `passes/run.py` so
+the manager can reuse valid results and invalidate affected analyses, including
+their dependents, after each pass. This should also supersede the
+`before_regalloc` / `after_regalloc` callbacks in `cg_test.py`.
+
 ## Smaller items
 
 - Let targets register their MIR printers and have `mir/print.py` select one
