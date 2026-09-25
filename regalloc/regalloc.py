@@ -49,7 +49,7 @@ from mir.traits import UNSCHEDULED
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
-from .flow import FlowCursor, FlowInfo, compute_flow
+from .flow import FlowCursor, FlowInfo, Hint, compute_flow
 from .liveness import LivenessInfo, ValueSet, print_liveness
 
 DEBUG = False
@@ -1551,7 +1551,10 @@ def _entry_state(
         register = _argument_register(
             ctx, block, argument, argument_type, assigned_units, allocated
         )
-        avoid_units = next_uses.lookahead(argument).may_clobber
+        avoid_units = (
+            next_uses.lookahead(argument).may_clobber
+            | _carried_preferences(ctx, block, argument, allocated)[0]
+        )
         if register is None or _clobbered(avoid_units, register):
             displaced = _displaced_live_in(
                 ctx,
@@ -1698,6 +1701,41 @@ def _yield_register(ctx: RegAllocContext, state: AllocState, value: Value) -> No
     _stack_object(ctx, value)
 
 
+def _carried_preferences(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: BlockArgument,
+    allocated: list[Block],
+) -> tuple[RegisterUnits, tuple[Hint, ...]]:
+    """What the values that edges not allocated yet will carry into `argument`
+    have to survive, and where they are wanted.
+
+    Those are the back edges of a loop, typically, and the value one carries
+    is best in the argument's register: then the edge needs no copy. So a
+    call it lives across counts for the argument, even when the argument
+    itself dies before the call, as when the loop's first instruction
+    updates the counter it carries.
+    """
+    assert ctx.flow is not None
+    units: RegisterUnits = 0
+    hints: list[Hint] = []
+    for edge in block.ins:
+        if edge.source in allocated:
+            continue
+        value = edge.operands[argument.index].value
+        if not isinstance(value, OpResult):
+            continue
+        definition = value.owner
+        if definition.block not in ctx.flow.blocks:
+            continue
+        cursor = ctx.flow.cursor(definition.block)
+        cursor.move(definition)
+        carried = cursor.lookahead(value)
+        units |= carried.may_clobber
+        hints.extend(carried.hints)
+    return units, tuple(hints)
+
+
 def _argument_register(
     ctx: RegAllocContext,
     block: Block,
@@ -1714,8 +1752,11 @@ def _argument_register(
     """
     assert ctx.flow is not None
     ahead = ctx.flow.cursor(block).lookahead(argument)
-    avoid_units = ahead.may_clobber
+    carried_units, carried_hints = _carried_preferences(ctx, block, argument, allocated)
+    avoid_units = ahead.may_clobber | carried_units
     votes: dict[Register, float] = {}
+    for hint in carried_hints:
+        votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
     for edge in block.ins:
         predecessor = edge.source
         if predecessor not in allocated:

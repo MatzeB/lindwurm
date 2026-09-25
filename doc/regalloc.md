@@ -46,7 +46,13 @@ register-unit conflicts and clobber repair remain authoritative.
 
 Block arguments combine frequency-weighted incoming-register votes with
 lookahead preferences. Results can also prefer an already allocated phi's
-register. Preferences cannot arbitrarily evict another useful live value just
+register. Edges not allocated yet, the back edges of a loop header, cannot
+vote; instead the value each will carry lends the argument its lookahead
+(`_carried_preferences()`): the clobbers it has to survive and its hints. So
+a counter that the loop updates first thing still avoids the registers a call
+later in the loop clobbers, because its updated value lives across that call,
+and argument and updated value can share one register with no copy on the
+back edge. Preferences cannot arbitrarily evict another useful live value just
 to save a copy. Next-use queries advance past earlier uses within a block.
 
 Victims are ranked by estimated additional store and restore work until their
