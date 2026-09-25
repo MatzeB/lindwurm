@@ -189,12 +189,14 @@ back edge enters is often the latch, and the header is the one the latch falls
 into. A loop entered once through a fall-through and then through its back
 edge gets aligned too; the padding runs once.
 
-What it buys is mostly predictability. Where the branches of a hot loop land
-matters to the branch predictor and to fetch, and small benchmarks moved by a
-fifth of their time when unrelated changes shifted their code by a few
-bytes (`TODO.md`, "Code placement makes timings unreliable"). Alignment
-removes much of that for loops, not all: a recursive function's calls and
-returns still land wherever the function does. Measurements are in
+The hope was predictability. Where the branches of a hot loop land matters
+to the branch predictor and to fetch, and small benchmarks move by a fifth
+of their time when unrelated changes shift their code by a few bytes
+(`TODO.md`, "Code placement makes timings unreliable"). Averaged over code
+positions, though, alignment turned out neutral on most benchmarks and a
+loss on one; it does not remove the spread either, since calls, returns and
+the branches inside a loop still land wherever they do. Whether to keep it,
+restrict it, or leave it off is open. Measurements are in
 `doc/benchmark_log.md`.
 
 The assembler pads with a few long `nop`s: the directive has no fill byte,

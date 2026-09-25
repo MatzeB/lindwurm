@@ -485,11 +485,13 @@ either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
 8.9G cycles. Where the branches of a hot loop land matters to the predictor,
 and we align nothing but functions.
 
-- Done: block layout aligns hot loop blocks entered by a jump to 16 bytes,
-  with LLVM's rule (`doc/block_layout.md`, "Loop alignment"). sieve now runs
-  in 9.0G cycles instead of 10.0G. fib2 still moves with position: an extra
-  taken `jmp` into its rotated loop on every call may be why it stays behind
-  llc's, which is robust against every offset (`opt_report.md`).
+- Block layout aligns hot loop blocks entered by a jump to 16 bytes, with
+  LLVM's rule (`doc/block_layout.md`, "Loop alignment"). Averaged over code
+  positions this is neutral, and sieve loses 5%: decide whether to keep,
+  restrict or drop it (`doc/benchmark_log.md`, 2026-09-26).
+- `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
+  positions of a function in a cache line; single-position timings of these
+  benchmarks are not to be trusted.
 - Measure with `perf stat -r 5 -e cycles,instructions,branch-misses`,
   pinned to a performance core (`taskset`), rather than by wall time: other
   work on the machine and the efficiency cores skew the latter. Judge a code

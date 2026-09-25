@@ -5,24 +5,60 @@ code of that day and age quickly; the documents next to this one describe
 the algorithms and carry no numbers. `opt_report.md` (not checked in) holds
 the latest full comparison with llc.
 
-`scripts/bench.py` runs these measurements: `--offsets 8` for the averaged
-numbers, `-c NAME=llpc:PATH` to compare two checkouts. It flags runs during
-which another hardware thread of the pinned core was busy. Unless an entry
-says otherwise:
+`scripts/bench.py` runs these measurements: `--offsets 4 -r 3` for the
+averaged numbers, `-c NAME=llpc:PATH` to compare checkouts, and the list in
+`scripts/benchmarks.toml`. It flags runs during which another hardware thread
+of the pinned core was busy. Unless an entry says otherwise:
 
 - **Benchmarks**: the 14 llvm-test-suite programs the backend compiles
   completely (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`,
   `fib2`, `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,
   `fibo`, `hello`, `nestedloop`, `random`, `sumcol`), compiled to `.ll` with
-  the flags of the test-suite compile database plus `-fomit-frame-pointer`,
-  then by `cg_test.py` and by `llc -O2 -relocation-model=pic`. All produce
-  llc's output.
-- **Counters**: `perf stat -r 5` of user-space cycles, instructions and branch
-  misses, pinned with `taskset` to one performance core of an i5-1340P.
+  `clang -O3 -DNDEBUG -w -fomit-frame-pointer`, then by `cg_test.py` and by
+  `llc -O2 -relocation-model=pic`. All produce the suite's reference output.
+  Since 2026-09-26 `scripts/benchmarks.toml` times larger variants of the
+  short ones and only checks the shortest.
+- **Counters**: `perf stat` of user-space cycles, instructions and branch
+  misses, pinned with `taskset` to one performance core of an i5-1340P
+  (CPU 6 before 2026-09-26, CPU 3 since).
 - **Code position**: these programs move by up to 25% with where their code
-  lands, through branch prediction and fetch. Where an entry says "averaged
-  over offsets", each build was measured with 0, 4, …, 28 bytes of
-  unexecuted padding in front of the code and the cycles averaged.
+  lands, through branch prediction and fetch. "Averaged over positions"
+  means each build was measured with 0, 16, 32 and 48 bytes of unexecuted
+  padding in front of its 16-byte aligned functions, the median of three
+  runs at each, and the four averaged. Now and then a single run takes
+  several times the usual branch misses with the same code; the median keeps
+  it out. Entries before 2026-09-26 are single-position measurements and
+  may be off by as much as the change they measure.
+
+## 2026-09-26: re-measured on a quiet machine
+
+Averaged over positions, CPU 3, the seven long-running benchmarks. Cycles
+relative to `413eb3a`, the commit before loop alignment:
+
+| | `fabe213` loop alignment | `ccbd426` + counter rotation | llc |
+|---|---|---|---|
+| nsieve-bits | 1.01 | 1.00 | 0.90 |
+| recursive | 0.99 | 0.99 | 1.11 |
+| Shootout-C++/ackermann | 0.99 | 0.99 | 1.48 |
+| fibo | 1.00 | 0.88 | 0.76 |
+| random | 1.00 | 1.00 | 0.98 |
+| fib2 | 0.98 | 0.88 | 0.77 |
+| sieve | 1.05 | 1.05 | 0.82 |
+| total (30.9G) | 1.01 | 0.97 | 0.89 |
+
+This corrects two entries below. Loop alignment is neutral on average and
+costs sieve 5% (branch misses +22%), where the single-position measurement
+of `cf69a04` showed 10% less. The counter rotation gains 12% on fib2 and
+fibo; the allocator change and the long nops change no cycles by
+themselves. An earlier run of this comparison, padding in steps of 4 bytes
+(which leaves only three distinct layouts) and with single runs, agreed but
+for one run of ackermann.cpp that took 44M branch misses instead of 93K.
+
+The timed set since then (`scripts/benchmarks.toml`) also runs
+`Shootout/ackermann` with 12 (2.0G cycles), strcat with 30M appends (1.0G)
+and sumcol with 5M generated lines (1.3G), and only checks hello and
+nestedloop, which run for a few million cycles; clang folds nestedloop's
+loops to a constant.
 
 ## 2026-09-26 `ccbd426`: rotating loop counter updates
 
@@ -34,7 +70,8 @@ calls. After: taken branches 2.98G → 2.70G; executed instructions 11.6G →
 12.4G (the `incq` in the preheader, and the padding of the now aligned loop,
 which the preheader falls into; llc pads its loop the same way).
 
-Cycles averaged over offsets:
+Cycles averaged over offsets (steps of 4 bytes, single runs; see the
+re-measurement above):
 
 | | before | after | llc |
 |---|---|---|---|
@@ -56,6 +93,9 @@ Executed instructions drop (sieve 25.44G → 25.07G); total cycles level at
 misses: the position effect.
 
 ## 2026-09-25 `cf69a04`: loop alignment
+
+Superseded: averaged over positions, alignment is neutral and costs sieve 5%
+(2026-09-26 re-measurement). The single-position numbers of the day:
 
 `doc/block_layout.md`, "Loop alignment". Total cycles 32.6G → 29.3G (llc
 27.4G). sieve 9.98G → 9.01G (branch misses 128M → 89M), recursive 1.80G →
