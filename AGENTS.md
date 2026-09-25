@@ -239,8 +239,10 @@ does not come to an end. A new field that links back or sideways needs
   and produce a state result. This chain is what keeps loads/stores/calls
   ordered — CSE and scheduling rely on it, so a new side-effecting operation
   must thread state or it will be reordered incorrectly.
-- **Generated files**: `x86/registers.py` and `x86/instructions.py` are produced
-  by `make generated` from LLVM tablegen JSON dumps and are gitignored. Don't
+- **Generated files**: `x86/registers.py`, `x86/instructions.py` and
+  `x86/features.py` (subtarget features and each CPU's features and tuning)
+  are produced by `make generated` from LLVM tablegen JSON dumps and are
+  gitignored. Don't
   edit them; see `x86/llvmtables/README` for how to regenerate `x86.json`.
 
 ## Git history
