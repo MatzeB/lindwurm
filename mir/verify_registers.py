@@ -18,23 +18,10 @@ from collections import deque
 from ir.ir import Block, OpOperand, Value, successor_blocks
 from ir.verify import VerifyContext, context_block, context_operation
 from target.registers import Register
+from target.registers import assigned_register as assigned_register
 
 from .mifunction import MIFunction, get_value_name
-from .mioperation import (
-    MI_CLOBBERS,
-    FixedRegisterResult,
-    RegisterClassResult,
-)
-
-
-def assigned_register(value: Value) -> Register | None:
-    """The base allocation, without applying a use's subregister selector."""
-    constraint = value.type
-    if isinstance(constraint, FixedRegisterResult):
-        return constraint.register
-    if isinstance(constraint, RegisterClassResult):
-        return constraint._register
-    return None
+from .mioperation import MI_CLOBBERS
 
 
 def _live_outs(

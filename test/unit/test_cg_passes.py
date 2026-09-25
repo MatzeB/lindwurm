@@ -176,7 +176,7 @@ def test_cli_selective_printing_keeps_assembly_separate(tmp_path: Path) -> None:
     assert [line for line in result.stderr.splitlines() if line.startswith("#")] == [
         "# 1 Before x86.combine.x86_combine",
         "# 1 After x86.combine.x86_combine",
-        "# 6 After x86.frame.x86_layout_frame",
+        "# 7 After x86.frame.x86_layout_frame",
     ]
 
 
@@ -191,9 +191,9 @@ def test_cli_indexes_span_functions_and_mix_with_names(
         [
             sys.executable,
             "cg_test.py",
-            f"--stop-{boundary}=9",
-            "--print-before=0009",
-            "--print-after=9",
+            f"--stop-{boundary}=10",
+            "--print-before=0010",
+            "--print-after=10",
             "--print-after=1",
             "--print-after=x86.combine.x86_combine",
             str(source),
@@ -211,10 +211,10 @@ def test_cli_indexes_span_functions_and_mix_with_names(
         assert "mi_function g" in result.stdout
     expected = [
         "# 1 After x86.combine.x86_combine",
-        "# 9 Before x86.isel.x86_select_instructions",
+        "# 10 Before x86.isel.x86_select_instructions",
     ]
     if not before:
-        expected.append("# 9 After x86.isel.x86_select_instructions")
+        expected.append("# 10 After x86.isel.x86_select_instructions")
     assert [
         line for line in result.stderr.splitlines() if line.startswith("#")
     ] == expected

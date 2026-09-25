@@ -342,6 +342,14 @@ Plan, in three parts that only pay off together:
    Runs after `x86_allocate_registers` and before frame layout so the cost
    report sees it.
 
+   These immediate and two-register rewrites are now implemented in
+   `x86/late_combine.py`. `X86Policy.use_inc_dec` selects INC/DEC for +/-1;
+   existing ADD/SUB can also convert when their users ignore carry. The pass
+   lazily tracks register-unit liveness backward within each block. TODO:
+   compute precise inter-block register-unit liveness instead of conservatively
+   keeping EFLAGS live at every exit when any cross-block flag use exists.
+   MOV-zero to XOR formation remains a follow-up.
+
 Expected effect: the seven one-instruction losses disappear, and functions
 where the tie forced a copy today get shorter without any spill-side change.
 

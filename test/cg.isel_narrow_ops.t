@@ -75,7 +75,7 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   \tmovq\t%rax, %rcx (esc)
   \tmovq\t%rdx, %rax (esc)
   \tleal\t1(%rax), %edx (esc)
-  \tleaq\t(%rcx,%rax), %rcx (esc)
+  \taddq\t%rax, %rcx (esc)
   \tmovq\t%rcx, %rax (esc)
   _zext_argument:
   \tmovl\t%edi, %eax (esc)

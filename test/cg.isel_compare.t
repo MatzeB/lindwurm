@@ -90,6 +90,7 @@ its `test` there.
   \tcmovgl\t%edi, %eax (esc)
   _flags_dec:
   \tmovl\t$0, %eax (esc)
+  \taddl\t$3, %eax (esc)
   \tdecl\t%edi (esc)
   \tjne\t.LBB15_1 (esc)
   _flags_and_signed:
@@ -120,16 +121,16 @@ The results agree with the C compiler's.
   >   cc -o compare compare.s ${TESTDIR}/compare.c && ./compare
   > fi
 
-With --no-flag-reuse the comparisons keep their `test`, and the counter its
-LEA.
+With --no-flag-reuse the comparisons keep their `test`. Late combining can
+still form DEC for the counter without reusing its flags.
 
   $ cg_test.py --no-flag-reuse -o no_reuse.s ${TESTDIR}/isel_compare.ll
   $ rg -A5 '^_flags_(dec|sub_equal):' no_reuse.s
   _flags_dec:
   \tmovl\t$0, %eax (esc)
   .LBB15_1:
-  \tleal\t-1(%rdi), %edi (esc)
-  \tleal\t3(%rax), %eax (esc)
+  \tdecl\t%edi (esc)
+  \taddl\t$3, %eax (esc)
   \ttestl\t%edi, %edi (esc)
   --
   _flags_sub_equal:

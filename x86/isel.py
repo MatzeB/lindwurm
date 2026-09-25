@@ -200,8 +200,6 @@ from .instructions import (
     I_CVTTSD2SIrr,
     I_CVTTSS2SI64rr,
     I_CVTTSS2SIrr,
-    I_DEC32r,
-    I_DEC64r,
     I_DIV32r,
     I_DIV64r,
     I_DIVSDrm,
@@ -219,8 +217,6 @@ from .instructions import (
     I_IMUL64rmi32,
     I_IMUL64rr,
     I_IMUL64rri32,
-    I_INC32r,
-    I_INC64r,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
@@ -2661,22 +2657,6 @@ def _isel_add_sub(
             return address
 
     if imm is not None:
-        # Adding or subtracting one: `inc`/`dec`, which set ZF and SF the way
-        # `add` does. They leave CF alone, which a flag user of theirs does
-        # not read (`ZERO_SIGN_CONDITIONS`).
-        step = (-imm if subtract else imm) & ((1 << bits) - 1)
-        if step in (1, (1 << bits) - 1):
-            increment = step == 1
-            op = (
-                (I_INC64r if increment else I_DEC64r)
-                if bits == 64
-                else (I_INC32r if increment else I_DEC32r)
-            )
-            operation = new_mi_operation(op, block)
-            _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-            result = add_reg_res(operation, op.RES_dst)
-            add_reg_res(operation, op.RES_EFLAGS)
-            return result
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)

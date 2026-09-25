@@ -15,7 +15,6 @@ value.
   \tmovl\t$0, %eax (esc)
   _undef_operand:
   \tmovl\t$0, %eax (esc)
-  \tleal\t(%rdi,%rax), %eax (esc)
   _poison_store:
   \tmovw\t$0, (%rdi) (esc)
   _poison_narrow:

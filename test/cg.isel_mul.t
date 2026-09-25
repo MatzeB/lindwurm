@@ -52,7 +52,6 @@ shift, and a constant multiple used as an index folds into the address.
   \timull\t$23, %edi, %eax (esc)
   _mul_shared:
   \timull\t%esi, %ebx (esc)
-  \tleal\t(%rax,%rbx), %eax (esc)
 
 The results agree with the C compiler's for operands that overflow, too.
 

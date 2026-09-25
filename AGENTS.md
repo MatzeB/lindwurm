@@ -61,7 +61,8 @@ with the code. Other notes: `analysis/README.md`,
 `parse` → `x86_select_instructions` → `x86_combine` →
 `place_operations` → `schedule_function` → `split_critical_edges` →
 `x86_allocate_registers` →
-`x86_layout_frame` → `x86_prologue_epilogue` → `layout_blocks` → `x86_emit_function`
+`x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
+`layout_blocks` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed
 by `check_function()` from `mir/verify.py`, so a pass that leaves the IR malformed

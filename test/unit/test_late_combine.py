@@ -1,0 +1,292 @@
+from __future__ import annotations
+
+import ctypes
+import platform
+import shutil
+import subprocess
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, Property
+from mir.mioperation import RegisterClassResult
+from mir.print import print_function
+from mir.verify import MIVerifyContext, check_function
+from scheduler.block_layout import layout_blocks
+from x86.emit import x86_emit_function
+from x86.encoding import CCODE, ConstantAddress
+from x86.late_combine import x86_late_combine
+from x86.parse import parse_mir
+from x86.policy import X86Policy
+from x86.print import print_context
+from x86.registers import R_RCX
+
+
+def _parse(source: str) -> MIFunction:
+    function = parse_mir(StringIO(source))[0]
+    _verify(function)
+    return function
+
+
+def _verify(function: MIFunction) -> None:
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors, "\n".join(ctx.errors)
+
+
+def _print(function: MIFunction) -> str:
+    stream = StringIO()
+    print_function(print_context(stream), function)
+    return stream.getvalue()
+
+
+def _simple(bits: int, amount: int, opcode: str = "LEA") -> MIFunction:
+    suffix = "@sub_32bit" if bits == 32 else ""
+    if opcode == "LEA":
+        name = "LEA64_32r" if bits == 32 else "LEA64r"
+        operation = f"y:RDI{suffix} = {name} {amount}(#0) | x:GR64"
+    else:
+        name = f"{opcode}{bits}{'ri' if bits == 32 else 'ri32'}"
+        operation = f"y:RDI{suffix}, f:%EFLAGS = {name} {amount} | x:GR64{suffix}"
+    return _parse(f"""mi_function compute scheduled registers_assigned {{
+      entry(s:state, x:%RDI) {{
+        {operation}
+        r:RAX = MOV64rr y:GR64
+        RET64
+      exit: s, r
+      }}
+      exit(s1:state, result:%RAX) {{ }}
+    }}""")
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("amount", [-1, 1])
+@pytest.mark.parametrize("opcode", ["LEA", "ADD", "SUB"])
+def test_incdec_and_roundtrip(bits: int, amount: int, opcode: str) -> None:
+    function = _simple(bits, amount, opcode)
+    x86_late_combine(function)
+    _verify(function)
+    delta = -amount if opcode == "SUB" else amount
+    expected = f"{'INC' if delta == 1 else 'DEC'}{bits}r"
+    assert function.entry().operations[0].name.name == expected
+    output = _print(function)
+    assert _print(_parse(output)) == output
+    x86_late_combine(function)
+    assert _print(function) == output
+
+
+@pytest.mark.parametrize(
+    "case", ["different_register", "symbol", "scale", "two_inputs", "zero_offset"]
+)
+def test_ineligible_lea(case: str) -> None:
+    function = _simple(64, 1)
+    lea = function.entry().operations[0]
+    address = lea.properties.src
+    if case == "different_register":
+        constraint = lea.results[0].type
+        assert isinstance(constraint, RegisterClassResult)
+        constraint._register = R_RCX
+    elif case == "symbol":
+        address.address = ConstantAddress(1, symbol_or_stackaddress="global")
+    elif case == "scale":
+        address.base, address.index, address.scale = -1, 0, 1
+    elif case == "two_inputs":
+        address.index = 0
+    else:
+        address.address = ConstantAddress(0)
+    _verify(function)
+    before = _print(function)
+    x86_late_combine(function)
+    _verify(function)
+    assert _print(function) == before
+
+
+@pytest.mark.parametrize("cross_block", [False, True])
+def test_flags_live_across_lea(cross_block: bool) -> None:
+    split = "JMP_1\n next: s\n }\n next(s2:state) {" if cross_block else ""
+    state = "s2" if cross_block else "s"
+    function = _parse(f"""mi_function live scheduled registers_assigned {{
+      entry(s:state, x:%RAX) {{
+        f:%EFLAGS = CMP64ri32 5 | x:GR64
+        y:RAX = LEA64r 1(#0) | x:GR64
+        {split}
+        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        RET64
+      exit: {state}, y, z
+      }}
+      exit(s3:state, result:%RAX, condition:%RCX@sub_8bit) {{ }}
+    }}""")
+    before = _print(function)
+    x86_late_combine(function)
+    _verify(function)
+    assert _print(function) == before
+
+
+def test_flags_live_around_closed_loop() -> None:
+    function = _parse("""mi_function loop scheduled registers_assigned {
+      entry(s:state, x:%RAX) {
+        f:%EFLAGS = CMP64ri32 5 | x:GR64
+        JMP_1
+      loop: s, x
+      }
+      loop(s1:state, i:%RAX) {
+        y:RAX = LEA64r 1(#0) | i:GR64
+        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        JMP_1
+      loop: s1, y
+      }
+      exit() { }
+    }""")
+    before = _print(function)
+    x86_late_combine(function)
+    _verify(function)
+    assert _print(function) == before
+
+
+@pytest.mark.parametrize("condition", [condition.name for condition in CCODE])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
+    function = _parse(f"""mi_function carry scheduled registers_assigned {{
+      entry(s:state, x:%RAX) {{
+        y:RAX, f:%EFLAGS = ADD64ri32 1 | x:GR64
+        z:RCX@sub_8bit = SETCCr {condition} | f:%EFLAGS
+        RET64
+      exit: s, y, z
+      }}
+      exit(s1:state, result:%RAX, condition:%RCX@sub_8bit) {{ }}
+    }}""")
+    x86_late_combine(function, X86Policy(use_inc_dec=enabled))
+    _verify(function)
+    uses_carry = condition in ("BELOW", "ABOVE", "BELOW_EQUAL", "ABOVE_EQUAL")
+    expected = "INC64r" if enabled and not uses_carry else "ADD64ri32"
+    assert function.entry().operations[0].name.name == expected
+
+
+def test_lahf_blocks_incdec() -> None:
+    function = _parse("""mi_function flags scheduled registers_assigned {
+      entry(s:state, x:%RDI) {
+        y:RDI, f:%EFLAGS = ADD64ri32 -1 | x:GR64
+        h:%AH = LAHF f:%EFLAGS
+        RET64
+      exit: s, y, h
+      }
+      exit(s1:state, result:%RDI, flags:%AH) { }
+    }""")
+    before = _print(function)
+    x86_late_combine(function)
+    _verify(function)
+    assert _print(function) == before
+
+
+@pytest.mark.parametrize("property", [SCHEDULED, REGISTERS_ASSIGNED])
+def test_requires_allocated_schedule(property: Property) -> None:
+    function = _simple(64, 1)
+    function.properties.remove(property)
+    with pytest.raises(ValueError, match="scheduled, allocated"):
+        x86_late_combine(function)
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("amount", [-2147483648, -17, -1, 1, 42, 2147483647])
+def test_lea_immediate_without_incdec(bits: int, amount: int) -> None:
+    function = _simple(bits, amount)
+    x86_late_combine(function, X86Policy(use_inc_dec=False))
+    _verify(function)
+    operation = function.entry().operations[0]
+    subtract = -2147483648 < amount < 0
+    family = "SUB" if subtract else "ADD"
+    assert operation.name.name == f"{family}{bits}{'ri' if bits == 32 else 'ri32'}"
+    assert operation.properties.src2 == (-amount if subtract else amount)
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("destination", ["RAX", "RCX"])
+def test_lea_register_add(bits: int, destination: str) -> None:
+    suffix = "@sub_32bit" if bits == 32 else ""
+    name = "LEA64_32r" if bits == 32 else "LEA64r"
+    function = _parse(f"""mi_function sum scheduled registers_assigned {{
+      entry(s:state, x:%RAX, y:%RCX) {{
+        z:{destination}{suffix} = {name} 0(#0, #1, 1) | x:GR64, y:GR64
+        RET64
+      exit: s, z
+      }}
+      exit(s1:state, result:%{destination}{suffix}) {{ }}
+    }}""")
+    x86_late_combine(function)
+    _verify(function)
+    assert function.entry().operations[0].name.name == f"ADD{bits}rr"
+
+
+def test_lea_doubled_index() -> None:
+    function = _simple(64, 0)
+    lea = function.entry().operations[0]
+    lea.properties.src.base = -1
+    lea.properties.src.index = 0
+    lea.properties.src.scale = 1
+    _verify(function)
+    x86_late_combine(function)
+    _verify(function)
+    operation = function.entry().operations[0]
+    assert operation.name.name == "ADD64rr"
+    assert operation.operands[0].value is operation.operands[1].value
+
+
+@pytest.mark.parametrize("opcode", ["ADD", "SUB"])
+def test_unsigned_immediate_bits(opcode: str) -> None:
+    function = _simple(32, 0xFFFFFFFF, opcode)
+    x86_late_combine(function)
+    _verify(function)
+    expected = "DEC32r" if opcode == "ADD" else "INC32r"
+    assert function.entry().operations[0].name.name == expected
+
+
+def test_lazy_liveness_continues_through_flag_definition() -> None:
+    function = _parse("""mi_function walk scheduled registers_assigned {
+      entry(s:state, x:%RAX) {
+        a:RAX = LEA64r 1(#0) | x:GR64
+        f:%EFLAGS = CMP64ri32 5 | a:GR64
+        b:RAX = LEA64r 1(#0) | a:GR64
+        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        c:RAX = LEA64r 1(#0) | b:GR64
+        RET64
+      exit: s, c, z
+      }
+      exit(s1:state, result:%RAX, condition:%RCX@sub_8bit) { }
+    }""")
+    x86_late_combine(function)
+    _verify(function)
+    assert [op.name.name for op in function.entry().operations] == [
+        "INC64r",
+        "CMP64ri32",
+        "LEA64r",
+        "SETCCr",
+        "INC64r",
+        "RET64",
+    ]
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("amount", [-1, 1])
+def test_native_wraparound(tmp_path: Path, bits: int, amount: int) -> None:
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C toolchain")
+    function = _simple(bits, amount)
+    x86_late_combine(function)
+    layout_blocks(function)
+    _verify(function)
+    output = StringIO()
+    x86_emit_function(output, "compute", function)
+    assembly, library = tmp_path / "incdec.s", tmp_path / "incdec.so"
+    assembly.write_text(output.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    run = ctypes.CDLL(str(library)).compute
+    run.argtypes, run.restype = [ctypes.c_uint64], ctypes.c_uint64
+    mask, sign = (1 << bits) - 1, 1 << (bits - 1)
+    for value in (0, 1, sign - 1, sign, mask, 0xAAAAAAAAFFFFFFFF):
+        assert run(value) == (value + amount) & mask

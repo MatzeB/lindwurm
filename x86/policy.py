@@ -1,8 +1,9 @@
 """Per-function x86 choices shared by passes, kept separate from MIR.
 
 Build a policy from LLVM attributes and pass the same immutable object to
-allocation, frame layout and prologue/epilogue lowering. Computed facts such as
-whether a function calls out or its frame size belong to the IR and analyses.
+allocation, late combining, frame layout and prologue/epilogue lowering.
+Computed facts such as whether a function calls out or its frame size belong
+to the IR and analyses.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ class FramePointerKind(Enum):
 @dataclass(slots=True, frozen=True)
 class X86Policy:
     frame_pointer: FramePointerKind = FramePointerKind.NONE
+    # CPU tuning may prefer ADD/SUB over the partial-flags INC/DEC instructions.
+    use_inc_dec: bool = True
 
 
 DEFAULT_POLICY = X86Policy()

@@ -48,6 +48,7 @@ from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
+from x86.late_combine import x86_late_combine
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.print import print_context
@@ -168,6 +169,7 @@ def cg_function(
             run_pass(run_ctx, pass_function, function)
         for pass_function in (
             x86_allocate_registers,
+            x86_late_combine,
             x86_layout_frame,
             x86_prologue_epilogue,
         ):

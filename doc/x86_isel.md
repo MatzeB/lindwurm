@@ -126,9 +126,8 @@ of narrow values take one of their own width.
   matcher covers them: three-address, no flags, no tie, so no copy when the
   input lives on. A folded load or a flag user changes that: `add`/`sub` with
   a memory operand, or the flag-setting form for flag reuse (below), where
-  adding or subtracting one is `inc`/`dec`. TODO.md's "prefer LEA, then undo
-  it" plans a post-allocation rewrite of a LEA back into `add` where input and
-  output share a register.
+  late combining can choose `inc`/`dec`. After allocation, late combining
+  also rewrites LEA back into arithmetic where input and output share a register.
 - **`mul`** (`_isel_mul()`): by 2, 3, 5 or 9 a LEA, by another power of two a
   shift, by an encodable constant `imul r, r/m, imm`, else `imul r, r/m`.
 - **Division** (`_isel_divrem()`): `sdiv`, `udiv`, `srem` and `urem` support
@@ -292,6 +291,27 @@ choice between LEA and `add` for other uses does.
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the
   offset check) implement the SysV `va_list`.
+
+## Late combining
+
+`x86_late_combine()` (`x86/late_combine.py`) runs after register allocation and
+before frame layout. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
+ADD for two unscaled registers, or ADD of a register to itself for a doubled
+index. Introducing a flags result requires dead EFLAGS. Source and destination
+must already share a register, so no copies or rescheduling are needed.
+
+`X86Policy.use_inc_dec` enables INC/DEC formation for +/-1, including existing
+ADD/SUB. Used ADD/SUB flags permit conversion only when every consumer is a
+known condition that ignores carry. Disabling the policy leaves ADD/SUB forms;
+instruction selection itself no longer forms INC/DEC.
+
+The register-unit helper `target.registers.step_backward()` kills definitions
+and clobbers before adding reads. The first eligible LEA initializes liveness
+by scanning the block suffix backward; subsequent instructions update it as
+the pass walks toward the beginning. Exit seeds include outgoing edge operands.
+EFLAGS is assumed dead at block exits unless the function has a cross-block
+flag use, in which case all exits conservatively keep it live. Precise
+inter-block analysis is a TODO. MOV-zero to XOR remains a follow-up.
 
 ## Stack
 
