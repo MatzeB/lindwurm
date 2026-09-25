@@ -241,5 +241,74 @@ exit:
     assert sorted(_plan(source)) == [
         "address (x): reg(%p) + 4*reg({0,+,1})",
         "address (y): reg(%q) + 8*reg({0,+,1})",
-        "icmp_zero (stop.post): reg((sext %n to i64)) + -1*reg({0,+,1})",
+        "icmp_zero (stop.post): reg((zext %n to i64)) + -1*reg({0,+,1})",
+    ]
+
+
+def test_loop_without_preheader() -> None:
+    # fib2's loop, entered from the block that also skips it: LoopSimplify
+    # gives it a preheader first, as llc does.
+    source = """
+declare i64 @g(i64)
+
+define i64 @f(i64 %n) {
+entry:
+  %small = icmp ult i64 %n, 2
+  br i1 %small, label %done, label %loop
+
+loop:
+  %i = phi i64 [ %n, %entry ], [ %i.next, %loop ]
+  %sum = phi i64 [ 0, %entry ], [ %sum.next, %loop ]
+  %arg = add i64 %i, -2
+  %r = call i64 @g(i64 %arg)
+  %i.next = add i64 %i, -1
+  %sum.next = add i64 %r, %sum
+  %last = icmp ult i64 %i, 3
+  br i1 %last, label %exit, label %loop
+
+exit:
+  %result = add i64 %sum.next, 1
+  br label %done
+
+done:
+  %value = phi i64 [ 1, %entry ], [ %result, %exit ]
+  ret i64 %value
+}
+"""
+    assert sorted(_plan(source)) == [
+        "basic (last.post): reg({%n + 1,+,-1})",
+        "basic (r): reg({%n + 1,+,-1}) + imm(-3)",
+    ]
+
+
+def test_shadow_counter() -> None:
+    source = """
+declare void @g(double)
+
+define void @f() {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 1, %entry ], [ %i.next, %loop ]
+  %d = uitofp nneg i32 %i to double
+  call void @g(double %d)
+  %i.next = add nuw nsw i32 %i, 1
+  %stop = icmp eq i32 %i.next, 100
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    function = _function(source)
+    (loop,) = function_loops(function)
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    plan = plan_loop(function, loop, policy, Namer(function))
+    assert plan is not None
+    # The conversion became a double counter: 1.0, 2.0, ...
+    phis = [inst for inst in loop.header if inst.name == "IV.S."]
+    assert len(phis) == 1
+    assert not any(inst.name == "d" for inst in loop.header)
+    assert plan.format().splitlines()[1:] == [
+        "icmp_zero (stop.post): reg({99,+,-1})",
     ]

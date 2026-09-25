@@ -20,8 +20,9 @@ exact for every input without reasoning about overflow. The analysis opens:
   poison, and anything may replace poison. The extension of an invariant is
   an `Extended` term.
 
-Arithmetic after the loop on its values is described too, as the recurrence
-it computes at the exit.
+Instructions outside the loop are described by their operands as well, as
+SCEV folds them: before the loop that makes invariant expressions of the
+values they compute from, after it the recurrence at the exit.
 
 A pointer value has a `base`, the one pointer term that is not scaled, as
 SCEV's pointer base: pointer arithmetic adds integers to it, and only the
@@ -73,9 +74,11 @@ def wrap(value: int, bits: int) -> int:
 
 @dataclass(slots=True, frozen=True)
 class Extended:
-    """`value` sign- or zero-extended to `bits`: a term of its own."""
+    """`value` sign- or zero-extended to `bits`: a term of its own. The
+    value may be a `Linear` form, an extension SCEV cannot push into a sum;
+    only strength reduction makes those."""
 
-    value: Value
+    value: Value | Linear
     signed: bool
     bits: int
 
@@ -129,7 +132,13 @@ def type_bits(type: Type) -> int | None:
 def _format_term(term: Term, name: Callable[[Value], str]) -> str:
     if isinstance(term, Extended):
         kind = "sext" if term.signed else "zext"
-        return f"({kind} {name(term.value)} to i{term.bits})"
+        value = term.value
+        text = (
+            f"({format_linear(value, name)})"
+            if isinstance(value, Linear)
+            else name(value)
+        )
+        return f"({kind} {text} to i{term.bits})"
     return name(term)
 
 
@@ -174,7 +183,6 @@ class Recurrences:
         # those terms.
         self._pending: dict[tuple[Value, _Extension | None], Term] = {}
         self._provisional: list[tuple[Value, _Extension | None]] = []
-        self._after: dict[Instruction, bool] = {}
 
     # Linear forms.
 
@@ -257,6 +265,12 @@ class Recurrences:
         key = (value, extension)
         if key in self._cache:
             return self._cache[key]
+        if (
+            isinstance(value, Instruction)
+            and not isinstance(value, Phi)
+            and value.parent not in self.blocks
+        ):
+            self._warm_up(value)
         if key in self._pending:
             # A header phi being analysed stands for itself for now.
             return self._term_expression(value, extension)
@@ -265,6 +279,29 @@ class Recurrences:
         if self._pending:
             self._provisional.append(key)
         return result
+
+    def _warm_up(self, value: Instruction) -> None:
+        """Describe the operands of `value` outside the loop bottom-up, so
+        that long chains of them do not recurse deeply."""
+        stack: list[tuple[Instruction, bool]] = [(value, False)]
+        seen: set[Instruction] = {value}
+        while stack:
+            current, expanded = stack.pop()
+            if expanded:
+                if current is not value and (current, None) not in self._cache:
+                    self._describe(current, None)
+                continue
+            stack.append((current, True))
+            for operand in current.operands:
+                if (
+                    isinstance(operand, Instruction)
+                    and not isinstance(operand, Phi)
+                    and operand.parent not in self.blocks
+                    and operand not in seen
+                    and (operand, None) not in self._cache
+                ):
+                    seen.add(operand)
+                    stack.append((operand, False))
 
     def _term_expression(
         self, value: Value, extension: _Extension | None
@@ -297,51 +334,18 @@ class Recurrences:
         if isinstance(value, ConstantPointerNull):
             return self._constant(value.type, bits, 0)
         if self.is_invariant_value(value):
-            if isinstance(value, Instruction) and self._after_loop(value):
-                # Arithmetic after the loop on the loop's values is the
-                # recurrence at the exit, as SCEV sees it.
-                after = self._structural(value)
-                if after is not None and not after.is_invariant():
-                    return after
+            if isinstance(value, Instruction) and not isinstance(value, Phi):
+                # As SCEV, arithmetic outside the loop is described by its
+                # operands: before the loop that folds invariants, after it
+                # it is the recurrence at the exit.
+                structural = self._structural(value)
+                if structural is not None:
+                    return structural
             return self._term_expression(value, None)
         assert isinstance(value, Instruction)
         if isinstance(value, Phi):
             return self._phi(value, None)
         return self._structural(value)
-
-    def _after_loop(self, value: Instruction) -> bool:
-        """Whether `value`, outside the loop and not a phi, computes from the
-        loop's instructions, directly or through others like it."""
-        known = self._after
-        if value in known:
-            return known[value]
-        # Iteratively: chains of instructions before the loop may be long.
-        stack: list[tuple[Instruction, bool]] = [(value, False)]
-        while stack:
-            current, expanded = stack.pop()
-            if current in known:
-                continue
-            if isinstance(current, Phi):
-                known[current] = False
-                continue
-            operands = [
-                operand
-                for operand in current.operands
-                if isinstance(operand, Instruction)
-            ]
-            if not expanded:
-                stack.append((current, True))
-                stack.extend(
-                    (operand, False)
-                    for operand in operands
-                    if operand.parent not in self.blocks and operand not in known
-                )
-                continue
-            known[current] = any(
-                operand.parent in self.blocks or known.get(operand, False)
-                for operand in operands
-            )
-        return known[value]
 
     def _structural(self, value: Instruction) -> Expression | None:
         """`value` computed from its operands' descriptions."""

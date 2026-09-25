@@ -28,9 +28,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from graph.dominance import DominatorTree, compute_dominator_tree
-from isel.loop_simplify import form_lcssa
+from isel.loop_simplify import form_lcssa, simplify_loop
 from isel.lsr_formula import (
     Cost,
     Formula,
@@ -46,7 +47,7 @@ from isel.lsr_formula import (
     linear_quotient,
     significant_bits,
 )
-from llvm_analysis.loops import LoopBlocks
+from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_analysis.recurrence import (
     Expression,
     Extended,
@@ -56,34 +57,51 @@ from llvm_analysis.recurrence import (
     wrap,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import Constant
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt
+from llvm_ir.float_format import DOUBLE, SINGLE, X87_EXTENDED, FloatFormat
+from llvm_ir.float_format import FORMATS as FLOAT_FORMATS
+from llvm_ir.float_format import encode as float_encode
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Add,
+    And,
+    AShr,
     AtomicCmpXchg,
     AtomicRMW,
+    BitCast,
     Br,
     Call,
     DbgRecord,
+    FAdd,
+    FSub,
     GetElementPtr,
     ICmp,
-    IntToPtr,
     Load,
+    LShr,
     Mul,
+    Or,
     Phi,
     Predicate,
     PtrAdd,
     PtrToInt,
     SExt,
     Shl,
+    SIToFP,
     Store,
     Sub,
     Trunc,
     UDiv,
+    UIToFP,
+    Xor,
     ZExt,
 )
-from llvm_ir.transform import insert_before, set_operand
+from llvm_ir.transform import (
+    erase_instruction,
+    insert_before,
+    replace_all_uses_with,
+    set_operand,
+)
 from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
 
@@ -286,6 +304,8 @@ class LSRPlan:
     cost: Cost
     # New counters are incremented right before this instruction.
     increment_position: Instruction
+    # The uses of the counters the fixups came from.
+    counter_uses: list[CounterUse] = field(default_factory=list)
 
     def format(self) -> str:
         lines = [f"cost {self.cost.format()}"]
@@ -389,6 +409,8 @@ class _Instance:
         self.factors: dict[int, None] = {}
         self.types: dict[int, None] = {}
         self.increment_position: Instruction = latch.terminator()
+        self._other_loops: dict[BasicBlock, LoopBlocks] | None = None
+        self._other_recurrences: dict[BasicBlock, Recurrences] = {}
 
     # Dominance of instructions.
 
@@ -438,6 +460,108 @@ class _Instance:
 
     def _stride(self, use: CounterUse) -> Linear:
         return use.expression.step
+
+    def _exit_count_computable(self) -> bool:
+        """Whether SCEV would know how often the loop runs: every exit tests
+        a recurrence with a constant step against an invariant. SCEV's
+        relational tests also need the recurrence not to wrap."""
+        for block in self.blocks:
+            if all(s in self.blocks for s in block.successors()):
+                continue
+            branch = block.terminator()
+            if not isinstance(branch, Br) or len(branch.operands) != 3:
+                return False
+            condition = branch.operands[0]
+            if not isinstance(condition, ICmp):
+                return False
+            described = [self.recurrences.describe(op) for op in condition.operands]
+            if any(d is None for d in described):
+                return False
+            varying = [d for d in described if d is not None and not d.is_invariant()]
+            if len(varying) != 1 or varying[0].step.terms:
+                return False
+            if condition.pred not in (Predicate.EQ, Predicate.NE):
+                operand = condition.operands[described.index(varying[0])]
+                bits = type_bits(operand.type)
+                assert bits is not None
+                signed = condition.pred in (
+                    Predicate.SLT,
+                    Predicate.SLE,
+                    Predicate.SGT,
+                    Predicate.SGE,
+                )
+                if (
+                    self.recurrences.describe_extended(operand, signed, 2 * bits)
+                    is None
+                ):
+                    return False
+        return True
+
+    def _optimize_shadow_iv(self) -> None:
+        """`OptimizeShadowIV()`: an int to float conversion of a counter
+        becomes a floating-point counter of its own, once per loop."""
+        if not self._exit_count_computable():
+            return
+        for use in self.counter_uses:
+            cast = use.user
+            if not isinstance(cast, (UIToFP, SIToFP)):
+                continue
+            signed = isinstance(cast, SIToFP)
+            destination = cast.type
+            fmt = FLOAT_FORMATS.get(destination)
+            if fmt is None or fmt not in (SINGLE, DOUBLE, X87_EXTENDED):
+                continue
+            phi = cast.operands[0]
+            if not isinstance(phi, Phi) or len(phi.operands) != 4:
+                continue
+            described = self.recurrences.describe(phi)
+            if described is None or described.is_invariant():
+                continue
+            bits = type_bits(phi.type)
+            assert bits is not None
+            if self.recurrences.describe_extended(phi, signed, 2 * bits) is None:
+                continue
+            if bits > fmt.precision:
+                continue
+            entry = 0 if phi.operands[1] is self.preheader else 1
+            latch = 1 - entry
+            initial = phi.operands[2 * entry]
+            if not isinstance(initial, ConstantInt):
+                continue
+            increment = phi.operands[2 * latch]
+            if not isinstance(increment, (Add, Sub)):
+                continue
+            if increment.operands[0] is phi:
+                step = increment.operands[1]
+            elif increment.operands[1] is phi:
+                step = increment.operands[0]
+            else:
+                continue
+            if not isinstance(step, ConstantInt) or step.value <= 0:
+                continue
+            start = initial.value if signed else initial.value % (1 << bits)
+
+            shadow = Phi(None, destination, [])
+            shadow.name = self.fresh_name("IV.S.")
+            insert_before(phi, shadow)
+            operation = FAdd if isinstance(increment, Add) else FSub
+            next_value = operation(
+                None, destination, shadow, _float_constant(fmt, destination, step.value)
+            )
+            next_value.name = self.fresh_name("IV.S.next.")
+            insert_before(increment, next_value)
+            incoming = [
+                (_float_constant(fmt, destination, start), phi.operands[2 * entry + 1]),
+                (next_value, phi.operands[2 * latch + 1]),
+            ]
+            if entry == 1:
+                incoming.reverse()
+            shadow.operands = [value for pair in incoming for value in pair]
+            shadow.__post_init__()
+            replace_all_uses_with(cast, shadow)
+            erase_instruction(cast)
+            self.counter_uses = [u for u in self.counter_uses if u.user is not cast]
+            return
 
     def _optimize_loop_term_cond(self) -> None:
         """`OptimizeLoopTermCond()`: in a rotated loop, the exit test reads the
@@ -736,10 +860,42 @@ class _Instance:
         if factor != 1:
             result.append(registers.constant(bits, factor))
         if isinstance(term, Extended):
-            result.append(term.value)
+            value = term.value
+            if isinstance(value, Linear):
+                zero = rec.linear(value.bits)
+                result.append(Expression(IntegerType(value.bits), value, zero))
+            else:
+                result.append(value)
         elif factor != 1:
             result.append(term)
         return result
+
+    def _other_loop_recurrence(self, phi: Phi) -> list[Value] | None:
+        """For a header phi of another loop that is a recurrence there, as
+        SCEV sees it, the values its start and step compute from."""
+        if self._other_loops is None:
+            self._other_loops = {
+                loop.header: loop for loop in function_loops(phi.parent.parent)
+            }
+        loop = self._other_loops.get(phi.parent)
+        if loop is None:
+            return None
+        recurrences = self._other_recurrences.get(loop.header)
+        if recurrences is None:
+            recurrences = Recurrences(loop.header, loop.blocks)
+            self._other_recurrences[loop.header] = recurrences
+        described = recurrences.describe(phi)
+        if described is None or described.is_invariant():
+            return None
+        values: list[Value] = []
+        if described.base is not None:
+            values.append(described.base)
+        for linear in (described.start, described.step):
+            for term, _ in linear.terms:
+                value = term.value if isinstance(term, Extended) else term
+                if isinstance(value, Value):
+                    values.append(value)
+        return values
 
     def _collect_loop_invariant_fixups_and_formulae(self) -> None:
         """Invariant values the formulas use that are needed elsewhere too:
@@ -762,6 +918,16 @@ class _Instance:
                 continue
             if isinstance(value, Constant):
                 continue
+            if isinstance(value, Instruction) and _scev_models(value):
+                # SCEV sees the values it computes from, not this one.
+                worklist.extend(_scev_operands(value))
+                continue
+            if isinstance(value, Phi):
+                operands = self._other_loop_recurrence(value)
+                if operands is not None:
+                    # SCEV sees a recurrence of that loop.
+                    worklist.extend(operands)
+                    continue
             bits = type_bits(value.type)
             if bits is None:
                 continue
@@ -778,7 +944,7 @@ class _Instance:
                     continue
                 if not self.dominators.dominates(header, use_block):
                     continue
-                if _computes_scev(user):
+                if _scev_models(user):
                     continue
                 if isinstance(user, ICmp):
                     other = user.operands[1 - value_use.index]
@@ -1815,6 +1981,7 @@ class _Instance:
         self.counter_uses = collect_uses(self.recurrences)
         if not self.counter_uses or len(self.counter_uses) > MAX_IV_USERS:
             return None
+        self._optimize_shadow_iv()
         self._optimize_loop_term_cond()
         for use in self.counter_uses:
             if not use.post_increment and self._should_use_post_increment(use):
@@ -1847,7 +2014,13 @@ class _Instance:
             solution,
             cost,
             self.increment_position,
+            self.counter_uses,
         )
+
+
+def _float_constant(fmt: FloatFormat, type: Type, value: int) -> ConstantFP:
+    encoded, _ = float_encode(fmt, value < 0, Fraction(abs(value)))
+    return ConstantFP(type=type, bits=encoded)
 
 
 def _trailing_zeros(value: int, bits: int) -> int:
@@ -1862,7 +2035,6 @@ _SCEV_OPERATIONS = (
     Add,
     Sub,
     Mul,
-    Shl,
     UDiv,
     Trunc,
     SExt,
@@ -1870,14 +2042,35 @@ _SCEV_OPERATIONS = (
     PtrAdd,
     GetElementPtr,
     PtrToInt,
-    IntToPtr,
+    BitCast,
 )
+# These too, where their right operand is a constant: shifts are products and
+# quotients, masks truncations, `xor -1` a negation, `or` an addition.
+_SCEV_WITH_CONSTANT = (Shl, LShr, AShr, And, Or, Xor)
+_SCEV_INTRINSICS = ("llvm.smax.", "llvm.smin.", "llvm.umax.", "llvm.umin.")
 
 
-def _computes_scev(user: Instruction) -> bool:
-    """Whether SCEV describes `user` from its operands, so that a use of an
-    invariant by it is part of another expression."""
-    return isinstance(user, _SCEV_OPERATIONS)
+def _intrinsic_name(call: Instruction) -> str:
+    if not isinstance(call, Call):
+        return ""
+    name = getattr(call.operands[-1], "name", None)
+    return name if isinstance(name, str) else ""
+
+
+def _scev_models(instruction: Instruction) -> bool:
+    """Whether SCEV describes `instruction` by its operands, so that it is no
+    opaque value (`SCEVUnknown`) and a use by it is part of an expression."""
+    if isinstance(instruction, _SCEV_OPERATIONS):
+        return True
+    if isinstance(instruction, _SCEV_WITH_CONSTANT):
+        return isinstance(instruction.operands[1], ConstantInt)
+    return _intrinsic_name(instruction).startswith(_SCEV_INTRINSICS)
+
+
+def _scev_operands(instruction: Instruction) -> list[Value]:
+    if isinstance(instruction, Call):
+        return list(instruction.operands[:-1])
+    return list(instruction.operands)
 
 
 def _is_lifetime_marker(user: Instruction) -> bool:
@@ -1896,18 +2089,19 @@ def plan_loop(
     dominators: DominatorTree[BasicBlock] | None = None,
 ) -> LSRPlan | None:
     """Decide the strength reduction of `loop`, an innermost loop of
-    `function`; None where there is nothing to do. The loop gets LCSSA phis,
-    and the compare of the exit test may move next to its branch."""
+    `function`; None where there is nothing to do. The loop gets LoopSimplify
+    form and LCSSA phis, and the compare of the exit test may move next to
+    its branch. `dominators`, if given, must be of the simplified loop."""
     if not loop.innermost:
         return None
-    simplified = _loop_simplified(loop)
-    if simplified is None:
+    # llc runs LoopSimplify and LCSSA before LSR.
+    if not simplify_loop(loop, fresh_name):
         return None
+    simplified = _loop_simplified(loop)
+    assert simplified is not None
     preheader, latch = simplified
     if dominators is None:
         dominators = dominator_tree(function)
-    # LLVM's loop passes see loops in LCSSA form: every use after the loop
-    # reads a phi of the exit block.
     if form_lcssa(loop, dominators, fresh_name) is None:
         return None
     instance = _Instance(loop, preheader, latch, dominators, policy, fresh_name)

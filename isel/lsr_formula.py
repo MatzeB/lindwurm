@@ -304,25 +304,35 @@ class Registers:
         return self._integer(self.bits(register), start, step)
 
     def any_extend(self, register: Register, bits: int) -> Register | None:
-        """A register of `bits` whose truncation is `register`: SCEV's
-        `getAnyExtendExpr`. Terms narrower than `bits` are sign-extended."""
+        """A register of `bits` whose truncation is `register`, as SCEV's
+        `getAnyExtendExpr` finds it: a recurrence extends its start and step;
+        a truncated value is the value itself; an extension extends the same
+        way further; an opaque value, a constant and any other sum are
+        zero-extended, the sum as a whole."""
         if self.is_pointer(register):
             return None
         rec = self.recurrences
+        narrow = self.bits(register)
 
-        def extend(linear: Linear) -> Linear:
-            terms: list[tuple[Term, int]] = []
-            for term, factor in linear.terms:
-                term_bits = _term_bits(term)
-                if term_bits < bits:
-                    if isinstance(term, Extended):
-                        term = Extended(term.value, term.signed, bits)
-                    else:
-                        term = Extended(term, True, bits)
-                terms.append((term, factor))
-            return rec.linear(bits, linear.constant, terms)
+        def extend(linear: Linear) -> Linear | None:
+            if not linear.terms:
+                return rec.linear(bits, linear.constant % (1 << narrow))
+            if linear.constant or len(linear.terms) != 1 or linear.terms[0][1] != 1:
+                # An extension of the sum as a whole.
+                return rec.linear(bits, 0, [(Extended(linear, False, bits), 1)])
+            term = linear.terms[0][0]
+            if _term_bits(term) < bits:
+                if isinstance(term, Extended):
+                    term = Extended(term.value, term.signed, bits)
+                else:
+                    term = Extended(term, False, bits)
+            return rec.linear(bits, 0, [(term, 1)])
 
-        return self._integer(bits, extend(register.start), extend(register.step))
+        start = extend(register.start)
+        step = extend(register.step)
+        if start is None or step is None:
+            return None
+        return self._integer(bits, start, step)
 
     def setup_cost(self, register: Register, policy: StrengthReductionPolicy) -> int:
         """`getSetupCost`: roughly the instructions the preheader needs."""

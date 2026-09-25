@@ -1,5 +1,12 @@
 """Loop forms that LLVM's loop passes rely on, made for one loop at a time.
 
+`simplify_loop()` brings a loop into LLVM's LoopSimplify form: a preheader,
+the one block outside the loop that enters it and branches nowhere else; a
+single latch; and exit blocks that only the loop reaches. It adds blocks as
+`SplitBlockPredecessors()` does, with phis taking the values that arrive
+along the edges moved. It declines where a predecessor ends in something
+other than `br` or `switch`, whose edges it cannot move.
+
 `form_lcssa()` gives each value of a loop that is used after it a phi in the
 exit block, as LLVM's LCSSA pass does: every use outside the loop then reads
 the phi, and a pass that changes how the loop computes the value has one
@@ -16,7 +23,7 @@ from collections.abc import Callable, Iterable
 from graph.dominance import DominatorTree
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.instructions import DbgRecord, Phi
+from llvm_ir.instructions import Br, DbgRecord, Phi, Switch
 from llvm_ir.transform import erase_instruction, replace_all_uses_with, set_operand
 from llvm_ir.types import typ_void
 from llvm_ir.values import Value
@@ -107,3 +114,106 @@ def remove_trivial_phis(phis: Iterable[Phi]) -> None:
         (value,) = values.values()
         replace_all_uses_with(phi, value)
         erase_instruction(phi)
+
+
+def _split_predecessors(
+    block: BasicBlock,
+    predecessors: list[BasicBlock],
+    name: str,
+    position: int,
+    fresh_name: Callable[[str], str],
+) -> BasicBlock:
+    """A new block at `position` of the function that `predecessors` branch
+    to instead of `block`, and that branches to `block`."""
+    function = block.parent
+    new = BasicBlock()
+    new.name = fresh_name(name)
+    new._parent = function
+    function.basic_blocks.insert(position, new)
+    moved = set(predecessors)
+    for predecessor in moved:
+        terminator = predecessor.terminator()
+        for index, operand in enumerate(terminator.operands):
+            if operand is block:
+                set_operand(terminator, index, new)
+    for phi in [inst for inst in block.instructions if isinstance(inst, Phi)]:
+        kept: list[Value] = []
+        incoming: list[Value] = []
+        operands = phi.operands
+        for index in range(0, len(operands), 2):
+            if operands[index + 1] in moved:
+                incoming += [operands[index], operands[index + 1]]
+            else:
+                kept += [operands[index], operands[index + 1]]
+        values = {id(value): value for value in incoming[0::2]}
+        if len(values) == 1:
+            (value,) = values.values()
+        else:
+            merged = Phi(None, phi.type, incoming)
+            merged.name = fresh_name(f"{phi.name}.merge" if phi.name else "merge")
+            merged._parent = new
+            new.instructions.append(merged)
+            value = merged
+        for operand_index, operand in enumerate(phi.operands):
+            operand.uses[:] = [
+                use
+                for use in operand.uses
+                if not (use.user is phi and use.index == operand_index)
+            ]
+        phi.operands = [*kept, value, new]
+        phi.__post_init__()
+    branch = Br(new, [block])
+    new.instructions.append(branch)
+    return new
+
+
+def _movable(predecessors: Iterable[BasicBlock]) -> bool:
+    return all(
+        isinstance(predecessor.terminator(), (Br, Switch))
+        for predecessor in predecessors
+    )
+
+
+def simplify_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool:
+    """Give `loop` a preheader, one latch and dedicated exits; return whether
+    it has them. New blocks inside the loop join `loop.blocks`."""
+    header = loop.header
+    blocks = loop.blocks
+    function = header.parent
+    outside = list(dict.fromkeys(p for p in header.predecessors() if p not in blocks))
+    inside = list(dict.fromkeys(p for p in header.predecessors() if p in blocks))
+    if not outside or not inside:
+        return False
+    if not (len(outside) == 1 and len(set(outside[0].successors())) == 1):
+        if not _movable(outside):
+            return False
+        position = function.basic_blocks.index(header)
+        _split_predecessors(
+            header, outside, f"{header.name}.preheader", position, fresh_name
+        )
+    if len(inside) > 1:
+        if not _movable(inside):
+            return False
+        position = max(function.basic_blocks.index(p) for p in inside) + 1
+        backedge = _split_predecessors(
+            header, inside, f"{header.name}.backedge", position, fresh_name
+        )
+        blocks.add(backedge)
+    ordered = [block for block in function.basic_blocks if block in blocks]
+    exits: list[BasicBlock] = []
+    for block in ordered:
+        for successor in block.successors():
+            if successor not in blocks and successor not in exits:
+                exits.append(successor)
+    for exit_block in exits:
+        predecessors = list(dict.fromkeys(exit_block.predecessors()))
+        if all(p in blocks for p in predecessors):
+            continue
+        from_loop = [p for p in predecessors if p in blocks]
+        if not _movable(from_loop):
+            return False
+        position = function.basic_blocks.index(exit_block)
+        _split_predecessors(
+            exit_block, from_loop, f"{header.name}.loopexit", position, fresh_name
+        )
+    return True
