@@ -91,7 +91,7 @@ exit:
 """
     result = _describe(source, {"loop"})
     assert result["ptr"] == "{%p,+,%s}"
-    assert result["ptr.next"] == "{%s + %p,+,%s}"
+    assert result["ptr.next"] == "{%p + %s,+,%s}"
     assert result["i"] == "{0,+,-1 * %s}"
 
 
@@ -305,3 +305,34 @@ exit:
     assert outer["j"] == "{0,+,1}"
     # The inner loop's counter is not a recurrence of the outer loop.
     assert outer["i"] == "-"
+
+
+def test_pointer_bases() -> None:
+    source = """
+define void @f(ptr %p, ptr %q, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %ptr = phi ptr [ %p, %entry ], [ %ptr.next, %loop ]
+  %int = ptrtoint ptr %ptr to i64
+  %qint = ptrtoint ptr %q to i64
+  %distance = sub i64 %qint, %int
+  %narrow = ptrtoint ptr %ptr to i32
+  %twice = add i64 %int, %int
+  %back = inttoptr i64 %int to ptr
+  %ptr.next = getelementptr i8, ptr %ptr, i64 8
+  %stop = icmp eq ptr %ptr.next, %q
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    assert result["ptr"] == "{%p,+,8}"
+    assert result["int"] == "{%p,+,8}"
+    assert result["distance"] == "{-1 * %p + %q,+,-8}"
+    assert result["narrow"] == "{%p,+,8}"
+    assert result["twice"] == "{2 * %p,+,16}"
+    # An integer turned into a pointer has no base: SCEV does not look
+    # through inttoptr either.
+    assert result["back"] == "-"

@@ -89,7 +89,9 @@ def _classify(
         if other is not operand and bound is not None and bound.is_invariant():
             bits = expression.start.bits
             difference = recurrences.combine(IntegerType(bits), bound, expression, -1)
-            return UseKind.ICMP_ZERO, difference, None
+            # Pointers compare as their difference only with the same base.
+            if difference is not None and difference.base is None:
+                return UseKind.ICMP_ZERO, difference, None
     return UseKind.BASIC, expression, None
 
 

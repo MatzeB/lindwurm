@@ -106,3 +106,29 @@ exit:
         "BASIC both[0] %i in latch: {0,+,1}",
         "BASIC both[1] %j in latch: {5,+,2}",
     ]
+
+
+def test_pointer_compares() -> None:
+    source = """
+define void @f(ptr %p, ptr %q, ptr %end) {
+entry:
+  br label %loop
+loop:
+  %a = phi ptr [ %p, %entry ], [ %a.next, %loop ]
+  %b = phi ptr [ %q, %entry ], [ %b.next, %loop ]
+  %a.next = getelementptr i8, ptr %a, i64 4
+  %b.next = getelementptr i8, ptr %b, i64 4
+  %same = icmp eq ptr %a.next, %end
+  %other = icmp ne ptr %b, %q
+  %both = and i1 %same, %other
+  br i1 %both, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    assert _uses(source) == [
+        # %b and %q have the same base %q ...
+        "ICMP_ZERO other[0] %b in loop: {0,+,-4}",
+        # ... %a.next and %end do not.
+        "BASIC same[0] %a.next in loop: {%p + 4,+,4}",
+    ]

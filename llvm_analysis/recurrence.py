@@ -14,14 +14,18 @@ exact for every input without reasoning about overflow. The analysis opens:
 - header phis whose values on entry agree and whose back-edge values add an
   invariant to the phi;
 - `add`, `sub`, `or disjoint`, `PtrAdd`, and `mul`/`shl` by a constant;
-- `trunc`, and `ptrtoint`/`inttoptr` of equal width;
+- `trunc` and `ptrtoint`;
 - `sext`/`zext` where the operand is computed with `nsw`/`nuw` arithmetic
   from counters whose updates carry the same flag: a wrapped value is then
   poison, and anything may replace poison. The extension of an invariant is
   an `Extended` term.
 
-Terms are values defined outside the loop, constants other than integers,
-and `Extended` values; a term wider than its form is read truncated. Values
+A pointer value has a `base`, the one pointer term that is not scaled, as
+SCEV's pointer base: pointer arithmetic adds integers to it, and only the
+difference of two pointers with the same base is an integer. Other terms are
+integers: values defined outside the loop, constants other than integers,
+and `Extended` values; a pointer among them stands for its `ptrtoint`, and a
+term wider than its form is read truncated. Values
 of outer loops are terms of this one: strength reduction transforms innermost
 loops only. `describe()` returns None for what the analysis cannot express,
 which includes any other instruction of the loop. The design is in
@@ -40,7 +44,6 @@ from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     Add,
-    IntToPtr,
     Mul,
     Or,
     Phi,
@@ -97,11 +100,13 @@ class Linear:
 
 @dataclass(slots=True, frozen=True)
 class Expression:
-    """`{start,+,step}` of `type`: start + k * step in iteration k."""
+    """`{base + start,+,step}` of `type`: base + start + k * step in
+    iteration k. Only a pointer has a base; it may lack one, as `null` does."""
 
     type: Type
     start: Linear
     step: Linear
+    base: Value | None = None
 
     def is_invariant(self) -> bool:
         return self.step.is_zero()
@@ -137,6 +142,9 @@ def format_linear(linear: Linear, name: Callable[[Value], str]) -> str:
 
 def format_expression(expression: Expression, name: Callable[[Value], str]) -> str:
     start = format_linear(expression.start, name)
+    if expression.base is not None:
+        base = name(expression.base)
+        start = base if expression.start.is_zero() else f"{base} + {start}"
     if expression.is_invariant():
         return start
     return f"{{{start},+,{format_linear(expression.step, name)}}}"
@@ -206,10 +214,22 @@ class Recurrences:
 
     def combine(
         self, type: Type, a: Expression, b: Expression, factor: int = 1
-    ) -> Expression:
-        """`a + factor * b` as a value of `type`."""
+    ) -> Expression | None:
+        """`a + factor * b` as a value of `type`, or None where that would
+        scale a pointer base or add two."""
+        base = a.base
+        if b.base is not None:
+            if factor == -1 and b.base is a.base:
+                base = None
+            elif factor != 1 or a.base is not None:
+                return None
+            else:
+                base = b.base
         return Expression(
-            type, self.add(a.start, b.start, factor), self.add(a.step, b.step, factor)
+            type,
+            self.add(a.start, b.start, factor),
+            self.add(a.step, b.step, factor),
+            base,
         )
 
     # The analysis.
@@ -255,6 +275,8 @@ class Recurrences:
             term = Extended(value, extension.signed, bits)
             type = IntegerType(bits)
         zero = self.linear(bits)
+        if extension is None and isinstance(type, PointerType):
+            return Expression(type, zero, zero, value)
         return Expression(type, self.linear(bits, 0, [(term, 1)]), zero)
 
     def _constant(self, type: Type, bits: int, value: int) -> Expression:
@@ -284,11 +306,18 @@ class Recurrences:
                 self.truncate(operand.start, bits),
                 self.truncate(operand.step, bits),
             )
-        if isinstance(value, (PtrToInt, IntToPtr)):
+        if isinstance(value, PtrToInt):
             operand = self.describe(value.operands[0])
-            if operand is None or operand.start.bits != bits:
+            if operand is None:
                 return None
-            return Expression(value.type, operand.start, operand.step)
+            start = operand.start
+            if operand.base is not None:
+                start = self.add(start, self.linear(start.bits, 0, [(operand.base, 1)]))
+            return Expression(
+                value.type,
+                self.truncate(start, bits),
+                self.truncate(operand.step, bits),
+            )
         if isinstance(value, (SExt, ZExt)):
             return self._describe(
                 value.operands[0], _Extension(isinstance(value, SExt), bits)
@@ -337,7 +366,7 @@ class Recurrences:
             offset = self.describe(value.operands[1])
             if base is None or offset is None:
                 return None
-            if offset.start.bits != base.start.bits:
+            if offset.start.bits != base.start.bits or offset.base is not None:
                 return None
             return self.combine(type, base, offset)
         if isinstance(value, (Add, Sub)) or (
@@ -403,7 +432,9 @@ class Recurrences:
 
         key = (phi, extension)
         itself = self._term_expression(phi, extension)
-        self._pending[key] = itself.start.terms[0][0]
+        self._pending[key] = (
+            phi if itself.base is not None else itself.start.terms[0][0]
+        )
         outer_provisional = self._provisional
         self._provisional = []
         try:
@@ -413,7 +444,9 @@ class Recurrences:
                 if update is None:
                     return None
                 difference = self.combine(type, update, itself, -1)
-                if not difference.is_invariant():
+                if difference is None or not difference.is_invariant():
+                    return None
+                if difference.base is not None:
                     return None
                 # Neither this phi nor another under analysis may remain.
                 pending = self._pending.values()
@@ -429,4 +462,4 @@ class Recurrences:
                 self._cache.pop(provisional, None)
             self._provisional = outer_provisional
         assert step is not None
-        return Expression(type, start.start, step)
+        return Expression(type, start.start, step, start.base)
