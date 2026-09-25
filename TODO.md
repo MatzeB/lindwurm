@@ -86,8 +86,9 @@ Next improvements, with priorities to be checked against real inputs:
    Close width gaps in other operations and lower `freeze`.
 4. Extend the calling convention to aggregate arguments/results and the
    associated `byval`/`sret` handling. Other calling conventions are parsed but
-   not implemented. Materialize the `isel/switch.py` plans in the backend,
-   initially as compare/branch sequences; see [the switch lowering design](doc/switch_lowering.md).
+   not implemented. Extend scalar switch lowering with memory result tables and
+   jump tables after designing their MIR representation; see
+   [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
    Extend variadic ABI classification with vector and aggregate
    support alongside their ordinary calling-convention support. Avoid saving
    unused argument registers, and optionally guard XMM saves with incoming AL;
@@ -111,6 +112,34 @@ Next improvements, with priorities to be checked against real inputs:
    exception handling, operand bundles and additional intrinsics also remain
    gaps; prioritize them from the inventory. Relax conservative load folding
    across intervening state only with alias and dependency-cycle analysis.
+
+## Switch lowering: remaining steps
+
+Scalar switch lowering is implemented in `x86/_isel_switch.py`: comparisons,
+destination masks, and constant/affine/packed results for integer selectors of
+1 through 64 bits. The planner retains a comparison fallback. See
+[the switch lowering design](doc/switch_lowering.md) for the full plan.
+
+- Design the MIR representation for function-owned jump tables and immutable
+  result tables before enabling them. Decide table ownership, stable IDs,
+  printing/parsing, verification, and how code-target entries refer to outgoing
+  edge slots that survive critical-edge splitting and block layout.
+- Materialize typed result tables with ABI stride/alignment, exact integer and
+  floating-point encodings, and guarded loads that cannot move above their
+  range or membership checks. Preserve observable default paths through holes.
+- Add finite-successor indirect branches, table emission and relocation support.
+  Resolve code targets after layout; account for every successor in liveness,
+  allocation and verification. Define the supported PIC/code models and teach
+  cost/layout handling that indirect branches cannot fall through.
+- Exercise table MIR roundtrips and assembled execution, including repeated
+  destinations, shared blocks, register pressure, multiple functions, default
+  holes and PIC linking. Enable each strategy only once its full pipeline works.
+- Tune x86 strategy costs and instruction choices against measured execution,
+  code/data size and compile time. Consider native-width comparisons, register
+  bit tests, profile-guided splits and the interaction with register pressure.
+- Extend pointer-result tables when symbolic constants and relocations can be
+  retained through emission. Selectors wider than 64 bits need multiword
+  comparisons and index arithmetic before x86 can enable them.
 
 ## LLVM IR preparation before instruction selection
 

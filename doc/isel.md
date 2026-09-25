@@ -25,6 +25,10 @@ includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR
 Selection starts from the end, not the beginning. The roots are the
 terminators of the blocks without successors — returns and `unreachable` —
 and everything else is selected because something already selected needs it.
+For functions with switch plans, x86 first computes their reachable CFG and
+seeds every reachable terminator, including no-exit loops. Its predecessor map
+accounts for original blocks bypassed by constant-result plans; see
+`doc/x86_isel.md`.
 
 `ISelContext` (`isel/isel.py`) holds two maps and two worklists:
 
@@ -33,6 +37,8 @@ and everything else is selected because something already selected needs it.
   below).
 - `worklist` for SSA values and terminators, and `low_priority_worklist` for
   the state chain.
+- Optional `switch_plans` and `predecessor_map` describe the CFG retained by
+  planned lowering, without changing LLVM's edges or phis.
 
 A selection function creates its MIR operation first and adds the operands
 without values: `isel_set_or_enqueue()` fills an operand at once when its LLVM
@@ -87,7 +93,8 @@ stores, integer divisions and remainders (they may trap) and `va_arg`.
 - An edge carries the state at the end of its source block into the
   destination's state argument.
 - Reaching the start of a block on the chain queues the terminators of its
-  LLVM predecessors: that is how selection spreads backwards through the CFG.
+  predecessors (from the planned CFG when present): that is how selection
+  spreads backwards through the CFG.
 - A pattern that folds a load takes the load's state operand and maps its own
   state result as the load's state, so the chain stays intact.
 - `AnyState`, a single operation at the top of the entry block, is the state

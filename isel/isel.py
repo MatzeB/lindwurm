@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ir.ir import (
     TERMINATOR,
@@ -13,6 +13,7 @@ from ir.ir import (
     Value,
 )
 from isel.extension import KnownExtensions
+from isel.switch import SwitchPlan
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.data_layout import DataLayout
@@ -22,6 +23,7 @@ from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import SDiv as LLVMSDiv
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
+from llvm_ir.instructions import Switch as LLVMSwitch
 from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
@@ -128,6 +130,10 @@ class ISelContext:
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
+    switch_plans: dict[LLVMSwitch, SwitchPlan] = field(default_factory=dict, repr=False)
+    predecessor_map: dict[LLVMBasicBlock, tuple[LLVMBasicBlock, ...]] | None = field(
+        default=None, repr=False
+    )
 
 
 def isel_begin_function(

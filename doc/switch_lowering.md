@@ -7,8 +7,9 @@ Targets choose costs and legal operations and materialize the resulting plan.
 Constant-result recognition is part of this planner at every subtree, not a
 whole-switch optimization that must succeed before control-flow lowering starts.
 It consumes shared continuations already present in optimized LLVM IR. The
-planner and its semantic tests are implemented; MIR materialization and x86
-integration described below remain future work.
+planner and its semantic tests are implemented. X86 materializes comparison,
+mask and scalar-result plans in `x86/_isel_switch.py`; see `doc/x86_isel.md`.
+Memory result tables and jump tables remain future work.
 
 ```python
 from isel.switch import SwitchLoweringPolicy, format_switch_plan, plan_switch
@@ -22,7 +23,8 @@ target must disable strategies it cannot materialize. The switch must belong
 to a function in a module. Table stride and alignment use that module's
 `DataLayout`; consumers must respect its byte order when serializing entries.
 Plans borrow IR objects and must be discarded when the inspected IR or layout
-changes. The helper does not enable switch code generation by itself.
+changes. The helper describes strategies; target materializers enable only the
+ones their backend supports.
 
 ## What LLVM does
 
@@ -68,8 +70,8 @@ as universally good defaults.
 ## Public boundary
 
 The public API lives in `isel/switch.py`, independently of x86 instructions and
-MIR construction. Target policy and materialization can live in a future
-`x86/switch.py`.
+MIR construction. X86 policy and scalar materialization live in
+`x86/_isel_switch.py`.
 
 ```python
 def plan_switch(
@@ -326,22 +328,22 @@ clearly stated legality rules.
 
 ## Integration with our selector and MIR
 
-The parser already represents `Switch`, but `x86/isel.py` has no switch state
-pattern. `_isel_jumptarget()` assumes both ends correspond to original LLVM
-blocks. Refactor the edge builder to accept an actual MIR source, original LLVM
-predecessor, destination and current state. Internal decision edges carry state;
-final edges carry the original phi inputs. Select the selector once and make
-it available to the generated blocks with ordinary SSA dominance.
+The x86 switch state pattern delegates to `x86/_isel_switch.py`.
+`_isel_jumptarget()` accepts an actual MIR source, original LLVM predecessor,
+destination, current state and optional explicit phi values. Internal decision
+edges carry state; final edges carry original or computed phi inputs. The
+selector is selected once and dominates the generated decision blocks.
 
-Precompute plans from the existing LLVM CFG before selecting terminator roots.
+Plans are precomputed from the existing LLVM CFG before selecting terminator roots.
 An existing shared return block remains an ordinary selection root; no
 switch-specific return root is needed. Selection currently walks LLVM predecessors backwards,
-so it must still account for forwarding blocks bypassed by a value plan. Use a
-planned CFG view for predecessor enumeration and reachability: a new edge into
+so it must still account for forwarding blocks bypassed by a value plan. A
+planned CFG view supplies predecessor enumeration and reachability: a new edge into
 the common continuation supplies computed phi values and the correct state,
-without demanding old inputs for bypassed paths. Keep a forwarding block if
-another predecessor still uses it. Retain original edge provenance for ordinary
-transfers and cover loops with no exit as well. This is required for integrated
+without demanding old inputs for bypassed paths. A forwarding block is kept if
+another reachable predecessor still uses it. Ordinary transfers retain their
+original edge provenance. Functions with switches seed all reachable terminators,
+which also covers loops with no exit. This is required for integrated
 constant-result lowering, not cleanup deferred to emission.
 Keep outcome recognition separate from materialization internally, but include
 its alternatives in the same switch strategy search.
@@ -393,15 +395,14 @@ comparisons; this bounds optimization work, not parsing and baseline constructio
 Table spans and bytes have separate limits. Costs are deliberately estimates
 rather than a claim of globally optimal partitioning.
 
-1. **Planner and comparisons.** Define records, width semantics, case actions,
-   a plan evaluator and readable dumps. Add x86 switch selection using equality,
-   range checks and balanced trees. Preserve phi/state semantics and handle
-   switch self-loops and no-exit regions. Tables remain disabled.
-2. **Masks and scalar result expressions.** Add destination bit tests,
-   common-phi constants, affine maps and packed results. Record multiple phi
-   bindings even if the initial materializer only handles one result.
-   Include bounded exceptional-case peeling and recognition in residual subtrees.
-   Complete the planned-CFG integration before bypassing original case blocks.
+1. **Planner and comparisons: implemented.** Records, width semantics, case
+   actions, an evaluator and readable dumps; x86 selection for equality, range
+   checks and decision trees. Phi/state semantics, self-loops and no-exit regions
+   are covered by execution and verifier tests. Tables remain disabled.
+2. **Masks and scalar results: implemented.** Destination masks, common-phi
+   constants, affine maps, packed values and mask-selected constants. Several
+   phi results can share one guarded index. Exceptional-case peeling and the
+   planned CFG preserve observable work and shared forwarding blocks.
 3. **Immutable result tables.** Add function-local data ownership, load selection,
    guarded placement, MIR roundtrips and assembly emission. Test default holes
    both with a known constant and with an observable default path.

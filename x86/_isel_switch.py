@@ -1,0 +1,334 @@
+"""Materialize scalar switch plans in x86 MIR for x86/isel.py.
+
+Prepare plans and their reachable predecessor graph before selecting roots.
+Internal edges carry state; final edges supply original or computed phi inputs.
+Comparisons, destination masks, constants, affine maps and packed values work
+for selectors/results of 1 through 64 bits. Memory tables and indirect branches
+stay disabled pending their MIR representation. See doc/switch_lowering.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ir.ir import Block, IROperand, Value
+from isel.isel import ISelContext, isel_block, isel_unique_name, new_mi_operation
+from isel.switch import (
+    AffineResult,
+    BitTests,
+    ComputeValues,
+    ConstantResult,
+    Equal,
+    If,
+    Index,
+    InRange,
+    LessThan,
+    PackedLookup,
+    ResultExpression,
+    SelectResult,
+    Strategy,
+    SwitchLoweringPolicy,
+    Transfer,
+    Unreachable,
+    plan_switch,
+)
+from llvm_ir.basic_block import BasicBlock as LLVMBlock
+from llvm_ir.instructions import Switch
+from llvm_ir.types import IntegerType
+from mir.mioperation import FixedRegisterOperand, MIOperationName, add_mi_operand
+from mir.mistate import type_state
+
+from . import instructions as insn
+from . import isel
+from .encoding import CCODE
+from .registers import R_RCX, X86SubReg
+
+POLICY = SwitchLoweringPolicy(allow_jump_tables=False, allow_value_tables=False)
+
+
+def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
+    """The LLVM destinations actually retained by a scalar plan."""
+    destinations: dict[LLVMBlock, None] = {}
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, Transfer):
+            destinations[node.destination] = None
+        elif isinstance(node, If):
+            pending.extend((node.no, node.yes))
+        elif isinstance(node, ComputeValues):
+            destinations[node.destination] = None
+            if node.requires_range_check or node.valid_mask is not None:
+                pending.append(node.miss)
+        elif isinstance(node, BitTests):
+            pending.extend(action for _, action in node.masks)
+            if node.requires_range_check or not node.exhaustive:
+                pending.append(node.miss)
+        elif not isinstance(node, Unreachable):
+            raise ValueError("Unsupported x86 switch strategy")
+    return tuple(destinations)
+
+
+def prepare_switches(ctx: ISelContext) -> tuple[LLVMBlock, ...] | None:
+    """Build the planned CFG, retaining shared blocks and no-exit regions."""
+    for block in ctx.llvm_function:
+        terminator = block.terminator()
+        if not isinstance(terminator, Switch):
+            continue
+        typ = terminator.operands[0].type
+        if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
+            raise ValueError("X86 switch selectors require integer widths 1 through 64")
+        ctx.switch_plans[terminator] = plan_switch(terminator, POLICY)
+    if not ctx.switch_plans:
+        return None
+
+    predecessors: dict[LLVMBlock, list[LLVMBlock]] = {}
+    pending = [ctx.llvm_function.basic_blocks[0]]
+    reachable = set()
+    while pending:
+        block = pending.pop()
+        if block in reachable:
+            continue
+        reachable.add(block)
+        predecessors.setdefault(block, [])
+        terminator = block.terminator()
+        successors = (
+            _destinations(ctx.switch_plans[terminator].root)
+            if isinstance(terminator, Switch)
+            else block.successors()
+        )
+        for dest in dict.fromkeys(successors):
+            predecessors.setdefault(dest, []).append(block)
+            pending.append(dest)
+    ctx.predecessor_map = {block: tuple(preds) for block, preds in predecessors.items()}
+    return tuple(block for block in ctx.llvm_function if block in reachable)
+
+
+def _signed64(value: int) -> int:
+    value &= (1 << 64) - 1
+    return value - (1 << 64) if value >= 1 << 63 else value
+
+
+@dataclass(slots=True)
+class _SwitchContext:
+    isel: ISelContext = field(repr=False)
+    switch: Switch = field(repr=False)
+    root: Block = field(repr=False)
+    selector: Value = field(repr=False)
+    bits: int
+
+
+def _constant(ctx: _SwitchContext, value: int) -> Value:
+    return isel._isel_constant(ctx.isel, value, 64)
+
+
+def _binary(
+    ctx: _SwitchContext, block: Block, name: str, lhs: Value, rhs: Value | int
+) -> Value:
+    op: MIOperationName = getattr(insn, f"I_{name}64rr")
+    immediate = isinstance(rhs, int) and -(1 << 31) <= _signed64(rhs) < 1 << 31
+    if immediate:
+        assert isinstance(rhs, int)
+        suffix = "rri32" if name == "IMUL" else "ri32"
+        op = getattr(insn, f"I_{name}64{suffix}")
+        operation = new_mi_operation(op, block, op.properties_type(src2=_signed64(rhs)))
+        isel.add_reg_op(operation, op.OP_src1, lhs)
+    else:
+        operation = new_mi_operation(op, block)
+        isel.add_reg_op(operation, op.OP_src1, lhs)
+        isel.add_reg_op(
+            operation,
+            op.OP_src2,
+            _constant(ctx, rhs) if isinstance(rhs, int) else rhs,
+        )
+    result = isel.add_reg_res(operation, op.RES_dst)
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _mask(ctx: _SwitchContext, block: Block, value: Value, bits: int) -> Value:
+    return value if bits == 64 else _binary(ctx, block, "AND", value, (1 << bits) - 1)
+
+
+def _compare(ctx: _SwitchContext, block: Block, value: Value, constant: int) -> Value:
+    constant = _signed64(constant)
+    immediate = -(1 << 31) <= constant < 1 << 31
+    op = insn.I_CMP64ri32 if immediate else insn.I_CMP64rr
+    properties = op.properties_type(src2=constant) if immediate else None
+    operation = new_mi_operation(op, block, properties)
+    isel.add_reg_op(operation, op.OP_src1, value)
+    if not immediate:
+        isel.add_reg_op(operation, op.OP_src2, _constant(ctx, constant))
+    return isel.add_reg_res(operation, op.RES_EFLAGS)
+
+
+def _shift(block: Block, value: Value, count: Value) -> Value:
+    op = insn.I_SHR64rCL
+    operation = new_mi_operation(op, block)
+    operand = isel.add_reg_op(operation, op.OP_CL, count)
+    constraint = isel.operand_constraints(operation)[operand.number]
+    assert isinstance(constraint, FixedRegisterOperand)
+    constraint.expected_register = R_RCX
+    constraint.subregister_index = X86SubReg.sub_8bit
+    isel.add_reg_op(operation, op.OP_src1, value)
+    result = isel.add_reg_res(operation, op.RES_dst)
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _bit_flags(ctx: _SwitchContext, block: Block, mask: int, index: Value) -> Value:
+    value = _shift(block, _constant(ctx, mask), index)
+    value = _binary(ctx, block, "AND", value, 1)
+    return _compare(ctx, block, value, 0)
+
+
+def _index(ctx: _SwitchContext, block: Block, index: Index) -> Value:
+    value = ctx.selector
+    if index.base:
+        value = _binary(ctx, block, "SUB", value, index.base)
+    # Normalize at the selector width before a range test or shift.
+    return _mask(ctx, block, value, index.bits)
+
+
+def _state(ctx: _SwitchContext, block: Block, operand: IROperand) -> None:
+    if block is ctx.root:
+        isel._set_or_enqueue_state_pred(
+            ctx.isel,
+            operand,
+            ctx.switch.parent,
+            len(ctx.switch.parent.instructions) - 1,
+        )
+    else:
+        operand.set(block.arguments[0])
+
+
+def _child(ctx: _SwitchContext, block: Block) -> Block:
+    child = Block(parent=ctx.isel.function)
+    child.name = isel_unique_name(ctx.isel, "switch")
+    child.add_argument(type_state)
+    ctx.isel.function.blocks.insert(-1, child)
+    edge = block.add_successor(child)
+    _state(ctx, block, edge.add_operand())
+    return child
+
+
+def _branch(
+    ctx: _SwitchContext, block: Block, flags: Value, condition: CCODE
+) -> tuple[Block, Block]:
+    yes, no = _child(ctx, block), _child(ctx, block)
+    op = insn.I_JCC_1
+    operation = new_mi_operation(op, block, op.properties_type(cond=condition))
+    isel.add_reg_op(operation, op.OP_EFLAGS, flags)
+    return yes, no
+
+
+def _expression(
+    ctx: _SwitchContext, block: Block, expr: ResultExpression, index: Value
+) -> Value:
+    if isinstance(expr, ConstantResult):
+        if isinstance(expr.result_type, IntegerType):
+            return _constant(ctx, expr.value)
+        return isel._fp_bits_constant(ctx.isel, expr.value, expr.result_type)
+    if isinstance(expr, AffineResult):
+        value = _binary(ctx, block, "IMUL", index, expr.multiplier)
+        value = _binary(ctx, block, "ADD", value, expr.offset)
+        return _mask(ctx, block, value, expr.bits)
+    if isinstance(expr, PackedLookup):
+        count = _binary(ctx, block, "IMUL", index, expr.element_bits)
+        value = _shift(block, _constant(ctx, expr.data), count)
+        return _mask(ctx, block, value, expr.element_bits)
+    if isinstance(expr, SelectResult):
+        flags = _bit_flags(ctx, block, expr.mask, index)
+        op = insn.I_CMOV64rr
+        operation = new_mi_operation(
+            op, block, op.properties_type(cond=CCODE.NOT_EQUAL)
+        )
+        isel.add_reg_op(operation, op.OP_EFLAGS, flags)
+        isel.add_reg_op(operation, op.OP_src1, _constant(ctx, expr.if_clear))
+        isel.add_reg_op(operation, op.OP_src2, _constant(ctx, expr.if_set))
+        return isel.add_reg_res(operation, op.RES_dst)
+    raise ValueError("X86 switch table results are not enabled")
+
+
+def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
+    if isinstance(node, Unreachable):
+        operation = new_mi_operation(insn.I_TRAP, block)
+        _state(ctx, block, add_mi_operand(operation, type_state))
+        isel.add_state_res(operation, insn.I_TRAP.RES_state)
+        return
+    if isinstance(node, Transfer):
+        isel._isel_jumptarget(
+            ctx.isel,
+            node.predecessor,
+            node.destination,
+            source=block,
+            state=None if block is ctx.root else block.arguments[0],
+            values=tuple(value for _, value in node.incoming),
+        )
+        new_mi_operation(insn.I_JMP_1, block)
+        return
+    if isinstance(node, If):
+        test = node.test
+        if isinstance(test, Equal):
+            flags = _compare(ctx, block, ctx.selector, test.value % (1 << ctx.bits))
+            condition = CCODE.EQUAL
+        elif isinstance(test, LessThan):
+            sign = 1 << (ctx.bits - 1)
+            biased = _binary(ctx, block, "XOR", ctx.selector, sign)
+            flags = _compare(ctx, block, biased, (test.value % (1 << ctx.bits)) ^ sign)
+            condition = CCODE.BELOW
+        else:
+            assert isinstance(test, InRange)
+            value = _index(ctx, block, test.index)
+            flags = _compare(ctx, block, value, test.index.size - 1)
+            condition = CCODE.BELOW_EQUAL
+        yes, no = _branch(ctx, block, flags, condition)
+        _emit(ctx, yes, node.yes)
+        _emit(ctx, no, node.no)
+        return
+    if not isinstance(node, (BitTests, ComputeValues)):
+        raise ValueError("X86 switch jump tables are not enabled")
+    index = _index(ctx, block, node.index)
+    if node.requires_range_check:
+        flags = _compare(ctx, block, index, node.index.size - 1)
+        block, miss = _branch(ctx, block, flags, CCODE.BELOW_EQUAL)
+        _emit(ctx, miss, node.miss)
+    if isinstance(node, BitTests):
+        for i, (mask, action) in enumerate(node.masks):
+            if node.exhaustive and i == len(node.masks) - 1:
+                _emit(ctx, block, action)
+                return
+            flags = _bit_flags(ctx, block, mask, index)
+            yes, block = _branch(ctx, block, flags, CCODE.NOT_EQUAL)
+            _emit(ctx, yes, action)
+        _emit(ctx, block, node.miss)
+        return
+    if node.valid_mask is not None:
+        flags = _bit_flags(ctx, block, node.valid_mask, index)
+        block, miss = _branch(ctx, block, flags, CCODE.NOT_EQUAL)
+        _emit(ctx, miss, node.miss)
+    values = tuple(_expression(ctx, block, expr, index) for expr in node.expressions)
+    isel._isel_jumptarget(
+        ctx.isel,
+        ctx.switch.parent,
+        node.destination,
+        source=block,
+        state=None if block is ctx.root else block.arguments[0],
+        values=values,
+    )
+    new_mi_operation(insn.I_JMP_1, block)
+
+
+def select_switch(ctx: ISelContext, switch: Switch) -> Value:
+    plan = ctx.switch_plans[switch]
+    block = isel_block(ctx, switch.parent)
+    if plan.bits < 64:
+        selector = isel._isel_extended(
+            ctx, block, plan.selector, plan.bits, 64, signed=False
+        )
+    else:
+        selector = isel._isel_value_now(ctx, plan.selector)
+        if selector is None:
+            raise ValueError("Cannot select switch operand")
+    _emit(_SwitchContext(ctx, switch, block, selector, plan.bits), block, plan.root)
+    return ctx.function.any_state()

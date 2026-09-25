@@ -85,6 +85,7 @@ from llvm_ir.instructions import SIToFP as LLVMSIToFP
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Sub as LLVMSub
+from llvm_ir.instructions import Switch as LLVMSwitch
 from llvm_ir.instructions import Trunc as LLVMTrunc
 from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import UIToFP as LLVMUIToFP
@@ -591,27 +592,47 @@ def _isel_jumptarget(
     ctx: ISelContext,
     llvm_block: LLVMBasicBlock,
     llvm_dest: LLVMBasicBlock,
+    *,
+    source: Block | None = None,
+    state: Value | None = None,
+    values: tuple[LLVMValue | Value, ...] | None = None,
 ) -> BlockEdge:
     _add_block_arguments(ctx, llvm_dest)
-    source = isel_block(ctx, llvm_block)
+    if source is None:
+        source = isel_block(ctx, llvm_block)
     dest = isel_block(ctx, llvm_dest)
     assert len(dest.arguments) > 0
     edge = source.add_successor(dest)
     state_operand = edge.add_operand()
-    _set_or_enqueue_state_pred(
-        ctx, state_operand, llvm_block, len(llvm_block.instructions) - 1
-    )
-    for phi in llvm_dest.instructions:
-        if not isinstance(phi, LLVMPhi):
-            break
-        value = phi.get_operand_for(llvm_block)
+    if state is None:
+        _set_or_enqueue_state_pred(
+            ctx, state_operand, llvm_block, len(llvm_block.instructions) - 1
+        )
+    else:
+        state_operand.set(state)
+    if values is None:
+        values = tuple(
+            phi.get_operand_for(llvm_block)
+            for phi in llvm_dest.instructions
+            if isinstance(phi, LLVMPhi)
+        )
+    assert len(values) + 1 == len(dest.arguments)
+    for value in values:
         operand = edge.add_operand()
-        isel_set_or_enqueue(ctx, operand, value)
+        if isinstance(value, Value):
+            operand.set(value)
+        else:
+            isel_set_or_enqueue(ctx, operand, value)
     return edge
 
 
 def _enqueue_predecessors(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> None:
-    for ir_pred_block in llvm_block.predecessors():
+    predecessors = (
+        llvm_block.predecessors()
+        if ctx.predecessor_map is None
+        else ctx.predecessor_map[llvm_block]
+    )
+    for ir_pred_block in predecessors:
         llvm_terminator = ir_pred_block.terminator()
         isel_enqueue_terminator(ctx, llvm_terminator)
 
@@ -3660,6 +3681,10 @@ def _isel_state(
         return _isel_call_state(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMBr):
         return _isel_br(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMSwitch):
+        from ._isel_switch import select_switch
+
+        return select_switch(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMReturn):
         return _isel_return(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMUnreachable):
@@ -3787,8 +3812,11 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     ctx.extensions = KnownExtensions(x86_extension_rule, infer_block_arguments=False)
     _setup_function_arguments(ctx)
 
-    for llvm_block in ir_function:
-        if len(llvm_block.successors()) == 0:
+    from ._isel_switch import prepare_switches
+
+    planned_blocks = prepare_switches(ctx)
+    for llvm_block in ir_function if planned_blocks is None else planned_blocks:
+        if planned_blocks is not None or len(llvm_block.successors()) == 0:
             llvm_terminator = llvm_block.terminator()
             isel_enqueue_terminator(ctx, llvm_terminator)
 

@@ -1,7 +1,8 @@
 # x86-64 instruction selection
 
 The x86 patterns of `x86/isel.py`, with address matching in
-`x86/_isel_address.py` and the calling convention in `x86/cconv.py`. The
+`x86/_isel_address.py`, switch materialization in `x86/_isel_switch.py`, and
+the calling convention in `x86/cconv.py`. The
 target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
 function names, which outlive line numbers.
@@ -36,6 +37,33 @@ function names, which outlive line numbers.
   bits are garbage.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
+
+## Switches
+
+`_isel_switch.py` consumes the target-independent plans described in
+`doc/switch_lowering.md`. Its policy enables equality/range decisions, signed
+splits, destination masks, constant phi results, affine maps, packed constants
+and masks selecting between two integer constants. Multiple phi results share
+one index and its guards. Floating-point constants are supported when every
+case in a result group supplies the same encoding. Memory result tables and
+jump tables stay disabled pending their data and control-flow representation.
+
+Selection accepts integer selectors of 1 through 64 bits. It zero-extends the
+selector once, biases the sign bit for signed splits, and wraps index
+subtraction at the original width before a range test. Packed values use a
+guarded variable shift; masks use a shift and low-bit test. An exhaustive mask
+node takes its last action without another test. Range checks remain unless
+the planner proves them unnecessary on that path. Arithmetic result operations
+wrap at their result width. Costs are initial estimates, not tuned x86 costs.
+
+`prepare_switches()` computes the reachable CFG after planning. Bypassed empty
+blocks do not contribute old phi inputs; shared blocks remain when another
+reachable edge needs them. This predecessor map replaces LLVM predecessor
+enumeration for the selection worklists. Every reachable terminator is seeded
+for functions containing switches, including loops with no exit. Generated
+decision edges carry state, and final edges carry original or computed phi
+values through `_isel_jumptarget()`. Original LLVM blocks and phis are retained;
+only the MIR CFG reflects the switch plans.
 
 ## Addresses
 
