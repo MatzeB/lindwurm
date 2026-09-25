@@ -86,7 +86,8 @@ Next improvements, with priorities to be checked against real inputs:
    Close width gaps in other operations and lower `freeze`.
 4. Extend the calling convention to aggregate arguments/results and the
    associated `byval`/`sret` handling. Other calling conventions are parsed but
-   not implemented. Add `switch` lowering, initially as compare/branch sequences.
+   not implemented. Materialize the `isel/switch.py` plans in the backend,
+   initially as compare/branch sequences; see [the switch lowering design](doc/switch_lowering.md).
    Extend variadic ABI classification with vector and aggregate
    support alongside their ordinary calling-convention support. Avoid saving
    unused argument registers, and optionally guard XMM saves with incoming AL;

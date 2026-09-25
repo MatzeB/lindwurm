@@ -1,0 +1,449 @@
+# Switch lowering: planner and backend design
+
+`isel/switch.py` implements a pure helper that takes an LLVM `Switch` and
+returns a strategy: nested decisions,
+jump tables, bit tests, and computations replacing cases with constant results.
+Targets choose costs and legal operations and materialize the resulting plan.
+Constant-result recognition is part of this planner at every subtree, not a
+whole-switch optimization that must succeed before control-flow lowering starts.
+It consumes shared continuations already present in optimized LLVM IR. The
+planner and its semantic tests are implemented; MIR materialization and x86
+integration described below remain future work.
+
+```python
+from isel.switch import SwitchLoweringPolicy, format_switch_plan, plan_switch
+
+plan = plan_switch(switch, SwitchLoweringPolicy())
+print(format_switch_plan(plan), end="")
+```
+
+The policy defaults enable the planner's strategies for experimentation; a
+target must disable strategies it cannot materialize. The switch must belong
+to a function in a module. Table stride and alignment use that module's
+`DataLayout`; consumers must respect its byte order when serializing entries.
+Plans borrow IR objects and must be discarded when the inspected IR or layout
+changes. The helper does not enable switch code generation by itself.
+
+## What LLVM does
+
+Source snapshot: LLVM `main` at
+[`f91a3b1bcd7b`](https://github.com/llvm/llvm-project/commit/f91a3b1bcd7bb69634bc40da1f599daab2aea67c),
+inspected on 2026-09-24. These are implementation choices, not LLVM IR guarantees.
+
+**Case clustering.** `SwitchLoweringUtils` sorts cases by signed value and
+coalesces adjacent values with the same destination. It tries a whole-switch
+jump table, then uses dynamic programming to partition cases into dense regions.
+Target hooks judge suitability. A proposed jump table can be declined in favor
+of bit tests. A subsequent partitioning pass finds bit-test regions fitting a
+machine word, with at most three destinations. Each destination gets a mask;
+these masks select control-flow destinations, rather than result values.
+This machinery is shared with GlobalISel.
+[Source: SwitchLoweringUtils.cpp](https://github.com/llvm/llvm-project/blob/f91a3b1bcd7bb69634bc40da1f599daab2aea67c/llvm/lib/CodeGen/SwitchLoweringUtils.cpp)
+
+**Decision trees.** SelectionDAG can peel a dominant case before clustering.
+It then constructs trees balancing branch probabilities, with small groups
+lowered as comparison chains. Bounds carried down the tree can remove some
+comparisons. Table headers subtract the lowest case value and use an unsigned
+comparison to reject out-of-range indices. The final cluster can omit this
+check when its actual fallback starts with `unreachable`; jump tables retain
+it under branch-target enforcement. The source still has a TODO for removing
+table checks using tree-pivot bounds. Thus, an unreachable original default
+does not make every table in a multi-cluster switch unchecked.
+[Source: SelectionDAGBuilder.cpp, switch lowering](https://github.com/llvm/llvm-project/blob/f91a3b1bcd7bb69634bc40da1f599daab2aea67c/llvm/lib/CodeGen/SelectionDAG/SelectionDAGBuilder.cpp#L12492)
+
+**Constant results.** SimplifyCFG handles this before SelectionDAG: it recognizes
+cases feeding constant values to phis at a common destination, including some
+constant-foldable computations. Its replacements include a single constant,
+an affine mapping, packed integer values extracted by shifting, and an array
+lookup. It also handles table holes and default results.
+[Source: SimplifyCFG.cpp, getCaseResults and SwitchReplacement](https://github.com/llvm/llvm-project/blob/f91a3b1bcd7bb69634bc40da1f599daab2aea67c/llvm/lib/Transforms/Utils/SimplifyCFG.cpp#L6641)
+
+**Target policy.** LLVM exposes jump-table legality, size, density and minimum
+case thresholds. Generic defaults in this snapshot include four minimum
+entries and densities of 10% normally or 40% when optimizing for size; targets
+can specialize policy. We should expose policy rather than treat these numbers
+as universally good defaults.
+[Source: TargetLoweringBase.cpp](https://github.com/llvm/llvm-project/blob/f91a3b1bcd7bb69634bc40da1f599daab2aea67c/llvm/lib/CodeGen/TargetLoweringBase.cpp#L72)
+
+## Public boundary
+
+The public API lives in `isel/switch.py`, independently of x86 instructions and
+MIR construction. Target policy and materialization can live in a future
+`x86/switch.py`.
+
+```python
+def plan_switch(
+    switch: Switch,
+    policy: SwitchLoweringPolicy,
+    *,
+    facts: SwitchFacts | None = None,
+) -> SwitchPlan:
+    ...
+```
+
+The planner reads the switch and relevant case blocks but does not mutate LLVM
+IR, create MIR blocks, allocate symbols, or emit tables. The result describes
+the chosen operations and their semantic requirements, not assembly. All
+decisions are deterministic; targets consume the plan without repeating its
+heuristics. Plans are valid only while their inspected IR remains unchanged.
+
+`SwitchFacts` supplies optional known input ranges and profile weights. During
+planning, each subtree also tracks bounds and values excluded by earlier tests.
+Without external facts, assume the full input domain and use deterministic
+balancing. Recognizing simple constant outcomes and a trivial unreachable
+default needs no analysis manager; a future manager can supply and invalidate
+richer facts.
+
+`SwitchLoweringPolicy` separates legality from profitability: integer result
+widths, bit-test word width, table storage types, maximum table bytes, enabled
+strategies, and estimates for branches, constant materialization, shifts, loads
+and table dispatch. `keep_range_checks` retains bounds checks even when omission
+is semantically legal. Disabling optimizations leaves a comparison fallback.
+The planner accepts arbitrary positive selector widths; a target must separately
+check that it can materialize comparisons at the requested width.
+
+## Plan representation
+
+Use immutable records with explicit integer widths and short representations.
+Keep control decisions separate from expressions that compute result values.
+
+| Record | Meaning |
+| --- | --- |
+| `If(test, yes, no)` | Nested control decision: equality, signed split or unsigned interval membership |
+| `Transfer(destination, predecessor, incoming)` | Continue at an original block with the original edge's phi values |
+| `Unreachable` | No defined execution reaches this outcome |
+| `JumpTable(index, entries, miss, range_check)` | Dispatch through destinations indexed by a normalized selector |
+| `BitTests(index, masks, miss, range_check, exhaustive=False)` | Ordered destination masks; an exhaustive node uses its last action as an unconditional fallback after the range check |
+| `ComputeValues(index, destination, phis, expressions, miss, range_check, valid_mask=None)` | Produce one value per phi for the common destination, after the range and optional membership checks |
+
+Result expressions comprise `ConstantResult`, `AffineResult`, `PackedLookup`,
+`SelectResult` (a mask choosing two integer constants), and `TableLookup`.
+This is a small strategy language, not another general IR.
+An `If` arm can contain any strategy. `ComputeValues` explicitly names the
+destination and the ordered phis its expressions supply, so a value lookup cannot
+be confused with a table of code addresses.
+
+`Transfer` retains original LLVM predecessor provenance. A synthesized MIR
+block is not the predecessor from which an existing LLVM phi obtains its value.
+Only merge cases whose complete action agrees: destination and incoming values,
+or computed results and continuation. Constant equality must be structural;
+constants are not uniqued in our LLVM model.
+
+## Case normalization and strategy selection
+
+1. Validate the integer selector and case types, canonicalize case bit patterns,
+   reject duplicates, and sort deterministically. Use signed ordering initially,
+   matching LLVM, but distinguish ordering from switch equality semantics.
+   Remove cases whose first non-phi instruction is `unreachable` and mark their
+   selector values excluded: they are undefined holes, not default inputs.
+   Handle no cases and a constant selector directly.
+2. Build complete case actions and coalesce adjacent equivalent actions into
+   ranges. Recognize simple constant-result groups with the same continuation;
+   other cases retain their ordinary transfers.
+3. For each subproblem, consider peeling one or two exceptional cases to expose
+   a constant-result group. This can be profitable without profile information:
+   compare the tests plus the remaining lookup against ordinary dispatch.
+   Also consider peeling a dominant case when profile data justifies it.
+   Preserve a valid default path; missing weights are not zero weights.
+4. Generate candidates for contiguous slices of the remaining ordered clusters:
+   comparison ranges, jump tables, destination bit tests and constant-result
+   computations. Include default holes when evaluating legality and cost.
+   Compare a long single-destination range against one range test, not one
+   comparison per original case.
+5. Use memoized, bounded recursive search to compare splitting these regions
+   against indexed strategies and the peeling alternatives from step 3.
+   Score estimated execution cost plus policy-weighted code/data size and
+   dispatch overhead. Keep a comparison-only baseline. Limit candidate spans,
+   table bytes and planning work before allocating table entries; sparse i64
+   cases must never cause allocation proportional to their numerical range.
+   Cache equivalent subproblems including their path facts. Limit exceptional
+   peeling to a small candidate set identified from compatible result groups;
+   do not enumerate arbitrary subsets or all pairs of cases. This is a
+   heuristic partition cost, not a claim of global optimality.
+6. Consider the median case boundary and a bounded number of largest gaps as
+   split points. Profiles weight branch costs and can expose a dominant case
+   for peeling; they do not yet select probability-balanced split points.
+   Reconsider constant-result strategies inside each arm after its bounds and
+   exclusions are known. Reuse per-case outcome summaries instead of rescanning
+   LLVM blocks. The representation allows a miss to continue into another
+   strategy; generated indexed nodes currently use the original default action.
+7. Annotate each table or bit-test node with its range-check requirement,
+   simplify decisions using path facts, and re-evaluate local choices if the
+   resulting costs favor the comparison baseline. Stable tie-breaking makes
+   dumps and tests reproducible.
+
+This borrows LLVM's decomposition but evaluates value-producing alternatives
+alongside control-flow regions. Even the initial heuristic must support
+splitting off exceptions before choosing a value-producing strategy; a one-time
+whole-switch lookup test would miss the motivating optimization. Exact optimal
+search and tuned profile costs can follow without changing the plan API.
+
+For example, cases `0..15` might return irregular constants except that `3` and
+`11` execute arbitrary code. With `special3`, `special11` and `default_action`
+holding their original `Transfer` actions, a candidate for i32 inputs/results is:
+
+```python
+lookup = TableLookup(
+    result_type=IntegerType(32), storage_type=IntegerType(32),
+    stride=4, alignment=4, entries=tuple(results),
+)
+If(Equal(3), special3,
+   If(Equal(11), special11,
+      ComputeValues(
+          index=Index(bits=32, base=0, size=16),
+          destination=return_join, phis=(result_phi,), expressions=(lookup,),
+          miss=default_action, range_check=RangeCheck.REQUIRED,
+      )))
+```
+
+Here `results` holds 16 entries, `result_phi` is the original LLVM phi in
+`return_join`, and the module's layout gives i32 a four-byte stride/alignment.
+The `ComputeValues` node owns the range check; no separate `Continue` record
+or outer range-test node is needed.
+
+At the lookup, indices 3 and 11 are impossible because of the preceding tests.
+Their entries can contain arbitrary filler. They are neither reachable default
+holes nor undefined original cases: the specialized branches already handle
+them. The planner should also compare a packed constant or an affine expression
+for the remaining results, and a balanced tree or jump table for the whole
+subproblem. Profitability includes both peeled comparisons and the lookup.
+
+For example, a switch with distinct destinations for `0..7`, distinct
+destinations for `1000..1007`, and an unreachable default could have:
+
+```python
+If(LessThan(1000),
+   JumpTable(Index(32, 0, 8), tuple(actions_a), Unreachable(),
+             RangeCheck.UNREACHABLE_MISS),
+   JumpTable(Index(32, 1000, 8), tuple(actions_b), Unreachable(),
+             RangeCheck.UNREACHABLE_MISS))
+```
+
+The split remains necessary: both groups contain defined inputs. With a
+reachable default, each table generally still needs its own bounds check.
+
+## Range checks are local proof obligations
+
+For an N-bit selector and an inclusive case interval `[low, high]`, define:
+
+```text
+index = (selector - low) mod 2**N
+in_range = unsigned(index) <= high - low
+```
+
+Perform the check at the selector's width before narrowing the index for an
+address or shift. Use host arbitrary-precision integers to compute spans;
+normalize emitted arithmetic to N bits and add no overflow promises. Full-domain
+coverage needs no comparison and must not encode `2**N` as an N-bit length.
+Explicitly reinterpret the sign bit when sorting, including our special i1
+constant representation.
+
+Each indexed node reports `requires_range_check` and an omission reason:
+
+- `PATH_BOUNDS`: preceding decisions or trusted range facts prove the index fits.
+- `FULL_DOMAIN`: the table covers every possible selector value.
+- `UNREACHABLE_MISS`: every out-of-range execution reaching this node is undefined.
+- Otherwise the check is required, and its miss strategy is explicit.
+
+In particular, `default_unreachable` alone is not a per-table proof. The planner
+must establish that no remaining defined case outside this table can reach it.
+A conservative proof combines path bounds with the set of still-unhandled
+cases. Empty defined domains become `Unreachable`, not empty tables.
+
+Initially recognize an unreachable default only when its first executable,
+non-phi instruction is `Unreachable`. A block ending in `unreachable` after a
+call is insufficient: a non-returning call can be a defined, observable action.
+Do not infer this fact from profiling or from a block's name. Targets may retain
+a semantically redundant check according to their policy.
+
+Range checks and hole handling are separate. A jump-table hole goes to the
+original default action; a lookup-table hole holds the default result only
+when that result is known. Otherwise it needs a membership test followed by
+the original default path. Holes excluded by ancestor tests need no membership
+check and may use arbitrary filler, as may undefined holes. Keep the distinction
+in the plan's proof information, and avoid retaining references to blocks that
+will be removed.
+
+The same discipline applies to bit tests and packed results. An x86 shift or
+register `bt` masks its index; that hardware behavior must not turn out-of-range
+defined inputs into matches. Guard the operation, or prove the index fits.
+Do not speculatively perform an out-of-bounds table load on a reachable default
+path and select away its result afterward.
+
+When all defined inputs inside a bit-test node's range match a destination
+mask, `exhaustive` is true. After the preceding masks fail, take the last
+action without testing its mask. This does not remove the range check: defined
+inputs outside the indexed range must still take `miss`. Undefined and
+ancestor-excluded holes do not prevent exhaustive masks; reachable default
+holes do. The cost estimate omits that final test and branch.
+
+## Constant-result recognition
+
+Represent a recognized case outcome as a common successor plus an ordered tuple
+of `(phi, incoming_value)` bindings. Record all bindings so later phases can
+choose several result expressions sharing one index and guard. Initially fold
+only groups for which every required phi value has a supported constant
+representation; never omit an unhandled live phi.
+
+Match direct switch edges to a common continuation, or blocks consisting only
+of an unconditional branch to it, with constant phi inputs. For a direct edge,
+read the phi input from the switch's block; for a forwarding block, read its
+outgoing phi input. The current matcher requires exactly one branch instruction
+in a forwarding block; even debug intrinsics retain ordinary dispatch for now.
+Do not treat arbitrary side-effect-free instructions as empty.
+Forwarding through a block's own phis requires composing their incoming values;
+leave that extension for a later matcher. Match the paths from this switch,
+not all uses of a shared destination. Retain shared
+blocks for other predecessors and verify that bypassed definitions have no
+unhandled external uses. Never bypass calls, stores, volatile/atomic operations,
+or other observable work merely because a block eventually returns a constant.
+
+For each compatible group, compare these representations:
+
+1. One constant when all outcomes agree.
+2. An affine expression `a * index + b`, with result-width modular arithmetic.
+3. A packed constant: extract `element_bits` with a shift and mask. Boolean
+   results reduce to one bit; two arbitrary result constants can use a bit
+   membership test followed by a select. Account for constant materialization.
+4. An immutable array load, with explicit result/storage types, stride and
+   alignment. `storage_types` lists legal table-entry types. Integer entries can
+   use a narrower type followed by zero extension, or a wider type followed by
+   truncation for odd-width results. Floating-point entries retain their type
+   and exact encoding, including signed zeros and NaN payloads; no floating
+   arithmetic or integer-pattern folding is applied to them. The default policy
+   supports i8/i16/i32/i64 storage and float/double tables. `result_widths`
+   controls integer result legality independently of storage. Pointer tables
+   remain future work: preserve symbolic addresses, address spaces and
+   relocation requirements until emission instead of treating every pointer
+   as an already-known integer.
+
+A group can be one subtree of a mixed switch. Cases with side effects or
+different continuations remain ordinary branches. Multiple constant phis can
+share the normalized index and guards while using different result encodings.
+Reject unsupported constants, including poison/undef results initially, and
+keep their original control flow. Later constant folding should have its own
+clearly stated legality rules.
+
+## Integration with our selector and MIR
+
+The parser already represents `Switch`, but `x86/isel.py` has no switch state
+pattern. `_isel_jumptarget()` assumes both ends correspond to original LLVM
+blocks. Refactor the edge builder to accept an actual MIR source, original LLVM
+predecessor, destination and current state. Internal decision edges carry state;
+final edges carry the original phi inputs. Select the selector once and make
+it available to the generated blocks with ordinary SSA dominance.
+
+Precompute plans from the existing LLVM CFG before selecting terminator roots.
+An existing shared return block remains an ordinary selection root; no
+switch-specific return root is needed. Selection currently walks LLVM predecessors backwards,
+so it must still account for forwarding blocks bypassed by a value plan. Use a
+planned CFG view for predecessor enumeration and reachability: a new edge into
+the common continuation supplies computed phi values and the correct state,
+without demanding old inputs for bypassed paths. Keep a forwarding block if
+another predecessor still uses it. Retain original edge provenance for ordinary
+transfers and cover loops with no exit as well. This is required for integrated
+constant-result lowering, not cleanup deferred to emission.
+Keep outcome recognition separate from materialization internally, but include
+its alternatives in the same switch strategy search.
+
+For jump tables, add these pieces before enabling the policy capability:
+
+- A MIR control-flow shape for an indirect branch with a finite, variable set
+  of successors, plus verifier support. Every possible target is a normal CFG
+  edge, including reachable default holes. Liveness, dominance and allocation
+  must see all successors; code addresses in a data object are not a substitute.
+- Table entries referring to outgoing **edge slots**, allowing repeated slots
+  for repeated destinations. `ir/critical_edges.py` preserves a source slot
+  when splitting an edge but moves the original edge object to the new block;
+  storing that object or an early destination label would become stale.
+  Edge-removing/reordering transformations must remap these slots explicitly.
+- Function-owned immutable tables with stable IDs: code-target tables and
+  typed constant-data tables. Emit labels and resolve target slots only after
+  edge splitting and block layout. Keep table data outside executable fallthrough
+  paths and labels unique across all functions. Print and parse table metadata
+  with MIR so verification and roundtrips remain useful.
+- An x86 indirect-dispatch sequence and relocation policy. Prefer signed
+  32-bit offsets from the table base for the ordinary ELF small code model:
+  materialize the base, load/sign-extend the offset, add the base, and jump.
+  Explicitly gate unsupported code/relocation models; cost the whole sequence.
+  Numeric result tables need no code-address relocations. Existing global
+  emission does not provide a general array initializer or local jump-table API.
+- State and placement rules for table reads: immutable data does not alias
+  user stores, but a read guarded for index safety must stay behind its guard.
+  Start with pinned reads in the lookup/dispatch block. Do not make them freely
+  hoistable merely by attaching `AnyState`.
+- An indirect branch is never a fallthrough, even if one target happens to be
+  next. Teach costs, printing, emission and relevant layout logic this shape;
+  preserve the existing treatment of normal unconditional jumps.
+
+The pure planner preserves all IR properties. Materialization builds new MIR
+before scheduling and allocation. Any later in-place CFG transformation must
+invalidate affected CFG analyses and scheduling/layout properties through the
+planned analysis-manager/pass-result interface. That future infrastructure is
+not a prerequisite for implementing switch support.
+
+## Remaining backend implementation and acceptance checks
+
+The planner already covers the strategy forms below, bounded recursive search,
+exception peeling, local bounds proofs, several constant phis and typed tables.
+Its tests interpret plans independently and exhaustively compare small integer
+domains against the original switch, including mixed strategies. Search stops
+after `max_search_states` unique explored subproblems and falls back to balanced
+comparisons; this bounds optimization work, not parsing and baseline construction.
+Table spans and bytes have separate limits. Costs are deliberately estimates
+rather than a claim of globally optimal partitioning.
+
+1. **Planner and comparisons.** Define records, width semantics, case actions,
+   a plan evaluator and readable dumps. Add x86 switch selection using equality,
+   range checks and balanced trees. Preserve phi/state semantics and handle
+   switch self-loops and no-exit regions. Tables remain disabled.
+2. **Masks and scalar result expressions.** Add destination bit tests,
+   common-phi constants, affine maps and packed results. Record multiple phi
+   bindings even if the initial materializer only handles one result.
+   Include bounded exceptional-case peeling and recognition in residual subtrees.
+   Complete the planned-CFG integration before bypassing original case blocks.
+3. **Immutable result tables.** Add function-local data ownership, load selection,
+   guarded placement, MIR roundtrips and assembly emission. Test default holes
+   both with a known constant and with an observable default path.
+4. **Jump tables.** Add variable successors and edge-slot mappings, relocation
+   support and indirect dispatch. Test repeated targets through critical-edge
+   splitting, register allocation and block forwarding before enabling tables
+   in normal selection policy.
+5. **Mixed strategy tuning.** Refine bounded partition search, profile-guided
+   splitting/peeling and target cost tuning. Compare generated code, execution
+   time, code/data bytes and compilation time; instruction count alone misses
+   table size and indirect-branch costs.
+
+For planner tests, exhaustively evaluate small selectors against switch
+semantics, and sample wider types at signed boundaries, extrema, case values,
+holes and range endpoints. Check each unchecked indexed operation stays in
+bounds on every defined input. Include two disjoint dense islands with an
+unreachable default to catch accidental deletion of their separating decision.
+Also test one or two side-effecting cases inside an otherwise constant-result
+range: they must execute their original code, while the residual subtree can
+use a lookup with excluded holes. Test the same cases without profile metadata.
+Verify that direct common-successor edges and equivalent forwarding-block
+shapes receive equivalent plans. Include several live phis and reject a value
+fold when any required binding cannot be represented. Separate return cases
+must still compile through ordinary switch dispatch.
+
+For backend tests, assemble, link and execute strategies against a reference
+implementation. Exercise negative cases, i1 and odd integer widths, repeated
+destinations, phis, loops, side effects before the switch, shared case blocks,
+reachable defaults containing calls, multiple tables/functions and PIC linking.
+Inspect all intermediate MIR with the existing verifier. Test disabled-table
+policies and huge sparse ranges for correct fallback and bounded planning work.
+
+Initial x86 execution support should match its current scalar integer range
+(1 through 64 bits); a generic plan can describe wider integers, but the target
+must reject unsupported widths explicitly until multiword comparisons exist.
+
+## Recommended starting design
+
+The recommended starting point is a pure `isel/switch.py` planner consumed by
+target selection, function-owned tables,
+typed constant-result folding through the common-successor/phi pattern,
+and conservative costs with bounded search. Constant-result alternatives belong
+in the same recursive planning process as comparisons, bit tests and jump
+tables. Use the selector's planned CFG view to materialize the chosen hybrid
+strategy, while keeping case analysis independent of the MIR builder.
