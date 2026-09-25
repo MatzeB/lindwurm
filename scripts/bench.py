@@ -374,14 +374,28 @@ def static_counts(asm: Path) -> dict[str, int]:
 # ----------------------------------------------------------------- measuring
 
 
+def _cpu_list(pmu: str) -> list[int]:
+    """The CPUs of a hybrid PMU (`cpu_core`, `cpu_atom`), none if absent."""
+    path = Path(f"/sys/devices/{pmu}/cpus")
+    if not path.exists():
+        return []
+    result: list[int] = []
+    for part in path.read_text(encoding="utf-8").strip().split(","):
+        low, _, high = part.partition("-")
+        result.extend(range(int(low), int(high or low) + 1))
+    return result
+
+
 def pick_cpu(core: str, cpu: int | None) -> tuple[int | None, str]:
-    """The CPU to pin to, and the PMU prefix for its events."""
+    """The CPU to pin to, and the PMU prefix for its events: on a hybrid CPU
+    each kind of core counts through its own PMU."""
     kinds = {"p": "cpu_core", "e": "cpu_atom"}
+    if cpu is not None:
+        pmu = next((pmu for pmu in kinds.values() if cpu in _cpu_list(pmu)), "")
+        return cpu, pmu
     pmu = kinds.get(core, "")
     if pmu and not Path(f"/sys/devices/{pmu}").exists():
         pmu = ""
-    if cpu is not None:
-        return cpu, pmu
     if core == "any":
         return None, ""
     if not pmu:
@@ -698,7 +712,11 @@ def main() -> None:
         irs[benchmark.name] = ll
         text = ll.read_text(encoding="utf-8")
         ir_hashes[benchmark.name] = hashlib.sha256(text.encode()).hexdigest()
-        if IGNORED_ATTRIBUTES.search(text):
+        # Only the IR itself, not what comments say about it.
+        code = "\n".join(
+            line for line in text.splitlines() if not line.lstrip().startswith(";")
+        )
+        if IGNORED_ATTRIBUTES.search(code):
             print(
                 f"warning: {benchmark.name}: the IR has attributes llc honors and "
                 "our backend ignores (stack protector, zero-call-used-regs, "
