@@ -57,10 +57,12 @@ class BasicBlock(Value):
         return parent
 
     def predecessors(self) -> list[BasicBlock]:
+        """The blocks whose terminator branches here, once per edge. A phi
+        naming this block as incoming block does not make its own block one."""
         result: list[BasicBlock] = []
         for use in self.uses:
             user = use.user
-            if not isinstance(user, Instruction):
+            if not isinstance(user, Instruction) or not user.is_terminator:
                 continue
             parent = user._parent
             if parent is not None:
