@@ -14,6 +14,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.expand import expand_abs_difference, expand_fmuladd, expand_minmax
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.isel import (
     Forward,
@@ -23,6 +24,7 @@ from isel.isel import (
     isel_add_callee_save_return_operands,
     isel_begin_function,
     isel_block,
+    isel_clear_temporary_blocks,
     isel_enqueue_state_value,
     isel_enqueue_terminator,
     isel_get_state_pred,
@@ -35,6 +37,7 @@ from isel.isel import (
     make_result_constraint,
     new_mi_operation,
 )
+from isel.libcalls import expand_memory_intrinsic
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.preparation import isel_preparation
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
@@ -65,6 +68,7 @@ from llvm_ir.instructions import FPExt as LLVMFPExt
 from llvm_ir.instructions import FPToSI as LLVMFPToSI
 from llvm_ir.instructions import FPToUI as LLVMFPToUI
 from llvm_ir.instructions import FPTrunc as LLVMFPTrunc
+from llvm_ir.instructions import Freeze as LLVMFreeze
 from llvm_ir.instructions import FSub as LLVMFSub
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
@@ -957,61 +961,6 @@ def _isel_builtin_state(
     return state
 
 
-def _isel_libcall_builtin(
-    ctx: ISelContext,
-    llvm_call: LLVMCall,
-    library_function: str,
-    call_arguments: list[LLVMValue],
-) -> tuple[Value, Value | None]:
-    """Replace an intrinsic call with an ordinary direct libc call."""
-    calling_convention = decide_calling_conv(
-        llvm_call.function_type,
-        for_call=True,
-        argument_types=[argument.type for argument in call_arguments],
-    )
-    block = isel_parent(ctx, llvm_call)
-    address = ConstantAddress(
-        offset=0,
-        relocation=RelocationType.PLT,
-        symbol_or_stackaddress=library_function,
-    )
-    operation = new_mi_operation(
-        I_CALL64pcrel32,
-        block,
-        I_CALL64pcrel32.properties_type(
-            dst=address,
-            clobbers=calling_convention.clobbers,
-        ),
-    )
-    llvm_block = llvm_call.parent
-    _isel_state_op(
-        ctx, operation, I_CALL64pcrel32.OP_state, llvm_block, _state_pred(llvm_call)
-    )
-    for argument, register in zip(
-        call_arguments, calling_convention.arguments, strict=True
-    ):
-        _isel_reg_op_direct(ctx, operation, FixedRegisterOperand(register), argument)
-    result_state = add_state_res(operation, I_CALL64pcrel32.RES_state)
-    isel_map_state(ctx, llvm_call, result_state)
-
-    result_value = None
-    for return_value_register in calling_convention.return_values:
-        if result_value is not None:
-            raise Exception("Multiple results not implemented")
-        result_constraint = FixedRegisterResult(return_value_register)
-        result_value = add_reg_res_direct(operation, result_constraint)
-        isel_map_value(ctx, llvm_call, result_value)
-
-    return result_state, result_value
-
-
-MEMORY_LIBCALLS = {
-    "llvm.memcpy.p0.p0.i64": "memcpy",
-    "llvm.memmove.p0.p0.i64": "memmove",
-    "llvm.memset.p0.i64": "memset",
-}
-
-
 @dataclass(slots=True)
 class _VarArgs:
     save_area: StackObject
@@ -1302,89 +1251,20 @@ def _function_has_fma(function: LLVMFunction) -> bool:
 
 
 def _isel_fmuladd(ctx: ISelContext, call: LLVMCall) -> Value:
+    if not _function_has_fma(ctx.llvm_function):
+        replacement = expand_fmuladd(ctx, call)
+        assert replacement is not None
+        result = _isel_value_now(ctx, replacement)
+        assert result is not None
+        return result
     width = _float_bits(call.type)
     block = isel_parent(ctx, call)
     a, b, c = call.arguments
-    if _function_has_fma(ctx.llvm_function):
-        op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
-        operation = new_mi_operation(op, block)
-        _isel_reg_op(ctx, operation, op.OP_src1, a)
-        _isel_reg_op(ctx, operation, op.OP_src2, b)
-        _isel_reg_op(ctx, operation, op.OP_src3, c)
-        return add_reg_res(operation, op.RES_dst)
-    # fmuladd permits an intermediate rounding; unlike llvm.fma, it need not
-    # be fused. Use the existing scalar SSE2 instructions on baseline targets.
-    multiply = I_MULSSrr if width == 32 else I_MULSDrr
-    operation = new_mi_operation(multiply, block)
-    _isel_reg_op(ctx, operation, multiply.OP_src1, a)
-    _isel_reg_op(ctx, operation, multiply.OP_src2, b)
-    product = add_reg_res(operation, multiply.RES_dst)
-    add = I_ADDSSrr if width == 32 else I_ADDSDrr
-    operation = new_mi_operation(add, block)
-    add_reg_op(operation, add.OP_src1, product)
-    _isel_reg_op(ctx, operation, add.OP_src2, c)
-    return add_reg_res(operation, add.RES_dst)
-
-
-def _isel_minmax(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
-    """Select scalar integer min/max with a comparison and conditional move.
-
-    Native narrow comparisons ignore unspecified high bits. Other widths need
-    extension before comparing; only the low result bits belong to LLVM's type.
-    Both operands stay in registers because the comparison and move share them.
-    """
-    llvm_type = llvm_call.type
-    arguments = llvm_call.arguments
-    stem = name.rsplit(".", 1)[0]
-    if (
-        not isinstance(llvm_type, LLVMIntegerType)
-        or name != f"{stem}.i{llvm_type.bits}"
-        or len(arguments) != 2
-        or any(argument.type != llvm_type for argument in arguments)
-        or llvm_call.function_type.variable_arguments
-    ):
-        raise ValueError(f"Invalid integer min/max intrinsic {name}")
-    bits = llvm_type.bits
-    if not 1 <= bits <= 64:
-        raise ValueError(f"Unsupported integer min/max width: {bits}")
-    conditions = {
-        "llvm.smin": CCODE.LESS,
-        "llvm.smax": CCODE.GREATER,
-        "llvm.umin": CCODE.BELOW,
-        "llvm.umax": CCODE.ABOVE,
-    }
-    if stem not in conditions:
-        raise ValueError(f"Invalid integer min/max intrinsic {name}")
-    block = isel_parent(ctx, llvm_call)
-    register_bits = 32 if bits <= 32 else 64
-    comparison_bits = bits if bits in _CMP_FORMS else register_bits
-    values: list[Value] = []
-    for argument in arguments:
-        if bits != comparison_bits:
-            value = _isel_extended(
-                ctx,
-                block,
-                argument,
-                bits,
-                comparison_bits,
-                signed=stem.startswith("llvm.s"),
-            )
-        else:
-            value = _isel_value_now(ctx, argument)
-            if value is None:
-                raise ValueError(f"Cannot select operand of {name}")
-        values.append(value)
-    lhs, rhs = values
-    cmp_op = _CMP_FORMS[comparison_bits]["rr"]
-    comparison = new_mi_operation(cmp_op, block)
-    add_reg_op(comparison, cmp_op.OP_src1, lhs)
-    add_reg_op(comparison, cmp_op.OP_src2, rhs)
-    flags = add_reg_res(comparison, cmp_op.RES_EFLAGS)
-    op = I_CMOV32rr if register_bits == 32 else I_CMOV64rr
-    operation = new_mi_operation(op, block, op.properties_type(cond=conditions[stem]))
-    add_reg_op(operation, op.OP_EFLAGS, flags)
-    add_reg_op(operation, op.OP_src1, rhs)
-    add_reg_op(operation, op.OP_src2, lhs)
+    op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
+    operation = new_mi_operation(op, block)
+    _isel_reg_op(ctx, operation, op.OP_src1, a)
+    _isel_reg_op(ctx, operation, op.OP_src2, b)
+    _isel_reg_op(ctx, operation, op.OP_src3, c)
     return add_reg_res(operation, op.RES_dst)
 
 
@@ -1434,7 +1314,13 @@ def _isel_builtin(
     assert target_name is not None
 
     if target_name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
-        result = _isel_minmax(ctx, llvm_call, target_name)
+        replacement = expand_minmax(ctx, llvm_call)
+        assert replacement is not None
+        bits = _gpr_bits(llvm_call.type)
+        if not 1 <= bits <= 64:
+            raise ValueError(f"Unsupported integer min/max width: {bits}")
+        result = _isel_value_now(ctx, replacement)
+        assert result is not None
         isel_map_value(ctx, llvm_call, result)
         return _isel_builtin_state(ctx, llvm_call), result
 
@@ -1488,6 +1374,15 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if target_name.startswith("llvm.abs."):
+        if (
+            isinstance(llvm_call.type, LLVMIntegerType)
+            and llvm_call.type.bits in (32, 64)
+            and (replacement := expand_abs_difference(ctx, llvm_call)) is not None
+        ):
+            result = _isel_value_now(ctx, replacement)
+            assert result is not None
+            isel_map_value(ctx, llvm_call, result)
+            return _isel_builtin_state(ctx, llvm_call), result
         # neg x, then keep x where -x came out negative. At INT_MIN, -x is
         # INT_MIN again with OF set, so the less-than test keeps it: the
         # wrapped result `abs` has without its poison flag.
@@ -1528,15 +1423,15 @@ def _isel_builtin(
         state = _isel_builtin_state(ctx, llvm_call)
         return state, result
 
-    if (library_function := MEMORY_LIBCALLS.get(target_name)) is not None:
-        arguments = llvm_call.arguments
-        if len(arguments) != 4:
-            raise Exception(f"Invalid {library_function} intrinsic")
-        _destination, _value_or_source, _length, volatile = arguments
-        if not isinstance(volatile, LLVMConstantInt) or volatile.value != 0:
-            raise Exception(f"Volatile {library_function} intrinsic not supported")
-        # The final i1 operand is intrinsic metadata, not a libc argument.
-        return _isel_libcall_builtin(ctx, llvm_call, library_function, arguments[:3])
+    if target_name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
+        replacement = expand_memory_intrinsic(
+            ctx, llvm_call, size_type=LLVMIntegerType(64), int_type=LLVMIntegerType(32)
+        )
+        if replacement is None:
+            raise ValueError(f"Unsupported memory intrinsic {target_name}")
+        state, _unused_result = _isel_call(ctx, replacement, state_anchor=llvm_call)
+        isel_map_state(ctx, llvm_call, state)
+        return state, None
 
     if target_name.startswith(("llvm.fshl.", "llvm.fshr.")):
         if len(llvm_operands) != 4:
@@ -1567,8 +1462,14 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
 
 
 def _isel_call(
-    ctx: ISelContext, llvm_call: LLVMCall, *, tail: bool = False
+    ctx: ISelContext,
+    llvm_call: LLVMCall,
+    *,
+    tail: bool = False,
+    state_anchor: LLVMCall | None = None,
 ) -> tuple[Value | Forward, Value | None]:
+    # Temporary replacement calls have no position in the input state chain.
+    anchor = llvm_call if state_anchor is None else state_anchor
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
 
@@ -1591,7 +1492,7 @@ def _isel_call(
         argument_types=[operand.type for operand in llvm_operands[1:]],
     )
     block = isel_parent(ctx, llvm_call)
-    llvm_state_pred = _state_pred(llvm_call)
+    llvm_state_pred = _state_pred(anchor)
     memory_target = (
         _match_load_address_operand(ctx, llvm_target)
         if not isinstance(llvm_target, LLVMGlobalValue)
@@ -1603,7 +1504,7 @@ def _isel_call(
 
     # If the target load is folded into CALL, outbound stores start at its
     # predecessor, not at the load's state (which CALL itself will define).
-    stack_access = _MemoryAccess(ctx, memory_target[0] if memory_target else llvm_call)
+    stack_access = _MemoryAccess(ctx, memory_target[0] if memory_target else anchor)
     for argument, location in zip(
         llvm_call.arguments,
         calling_convention.argument_locations,
@@ -1646,7 +1547,7 @@ def _isel_call(
             clobbers=calling_convention.clobbers,
         )
     operation = new_mi_operation(op, block, properties)
-    llvm_block = llvm_call.parent
+    llvm_block = anchor.parent
     if stack_access.state is not None:
         add_state_op(operation, op.OP_state, stack_access.state)
     else:
@@ -2013,9 +1914,26 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
     pred = llvm_icmp.pred
     lhs, rhs = llvm_icmp.operands
     bits = _gpr_bits(lhs.type)
-    if bits not in (8, 16, 32, 64):
-        raise Exception("Comparison width not supported")
+    if not 1 <= bits <= 64:
+        raise ValueError("Comparison width not supported")
     block = isel_parent(ctx, llvm_icmp)
+    if bits not in _CMP_FORMS:
+        # Odd-width values may contain arbitrary high bits. Extend both
+        # operands according to the predicate before comparing registers.
+        comparison_bits = 32 if bits <= 32 else 64
+        signed = pred in (
+            LLVMPredicate.SLT,
+            LLVMPredicate.SLE,
+            LLVMPredicate.SGT,
+            LLVMPredicate.SGE,
+        )
+        first = _isel_extended(ctx, block, lhs, bits, comparison_bits, signed=signed)
+        second = _isel_extended(ctx, block, rhs, bits, comparison_bits, signed=signed)
+        op = _CMP_FORMS[comparison_bits]["rr"]
+        comparison = new_mi_operation(op, block)
+        add_reg_op(comparison, op.OP_src1, first)
+        add_reg_op(comparison, op.OP_src2, second)
+        return LLVM_PREDICATE_TO_CCODE[pred], add_reg_res(comparison, op.RES_EFLAGS)
 
     # A constant on the left is not canonical LLVM, but legal: turn around.
     if (
@@ -3711,6 +3629,9 @@ def _isel_state(
 
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
+    if isinstance(llvm_value, LLVMFreeze):
+        # Selected SSA values already represent one fixed choice of bits.
+        return Forward(llvm_value.operands[0])
     if isinstance(llvm_value, (LLVMSDiv, LLVMUDiv, LLVMSRem, LLVMURem)):
         _state, value = _isel_divrem(ctx, llvm_value)
         return value
@@ -3818,6 +3739,13 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         data_layout=data_layout,
     )
     ctx.function.name = ir_function.name
+    try:
+        return _select_function(ctx)
+    finally:
+        isel_clear_temporary_blocks(ctx)
+
+
+def _select_function(ctx: ISelContext) -> MIFunction:
     # Selection builds edges lazily. A phi's current inputs may look extended
     # before an unextended backedge arrives; combine can infer these facts
     # once the whole CFG exists.
@@ -3827,7 +3755,7 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
     from ._isel_switch import prepare_switches
 
     planned_blocks = prepare_switches(ctx)
-    for llvm_block in ir_function if planned_blocks is None else planned_blocks:
+    for llvm_block in ctx.llvm_function if planned_blocks is None else planned_blocks:
         if planned_blocks is not None or len(llvm_block.successors()) == 0:
             llvm_terminator = llvm_block.terminator()
             isel_enqueue_terminator(ctx, llvm_terminator)

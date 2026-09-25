@@ -1,0 +1,66 @@
+# Intrinsic expansion during instruction selection
+
+Helpers construct temporary LLVM instructions on demand. Targets opt into an
+expansion before selecting the resulting expression with their usual matchers;
+this is not a separate pass over the input function. See `isel.md` for ownership,
+cleanup and state handling.
+
+## Implemented
+
+| Helper | x86 use |
+|---|---|
+| `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; ordinary comparison and select selection handles widths and operands. |
+| `expand_abs_difference()` | 32/64-bit `abs(sub nsw a, b)`; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
+| `expand_fmuladd()` | Separate multiply/add when FMA is disabled. The existing FMA feature gate keeps native fused selection. |
+| `expand_memory_intrinsic()` | Nonvolatile memcpy/memmove/memset calls with explicit C ABI integer types. Ordinary call selection supplies the ABI and original state position. |
+
+The pure helpers live in `isel/expand.py`, library-call construction in
+`isel/libcalls.py`. Expanding min/max freezes reused nonconstant inputs; otherwise
+an undefined input could differ between the comparison and selected value.
+Unmatched patterns allocate no temporary graph. Cleanup runs after successful
+or failed selection and removes temporary uses from the input values.
+
+## Candidate scan
+
+This is a first screening against our current scalar x86 selector, not a promise
+that every algebraic expansion will produce the best instruction sequence.
+Candidates should keep a dedicated target path whenever it offers different or
+better machine instructions.
+
+| Family | Assessment for this backend |
+|---|---|
+| `expect`, `expect.with.probability` | Good next helpers: forward the value; retain hints for branch layout when we have a consumer. |
+| `assume` | Drop at codegen after analyses consume it; requires deliberate handling of operand bundles. |
+| `is.constant` | Fold known manifest constants; distinguish relocatable symbol addresses. |
+| `ptrmask` | Promising for x86's integral, full-width pointers; a generic helper must account for pointer index width and provenance. |
+| Unsigned saturating add/sub | Plausible arithmetic/comparison/select expressions, but first check whether flag reuse matches direct carry/borrow-based selection. |
+| Signed saturation, `*.with.overflow` | Keep for later: direct x86 overflow flags can avoid extra comparisons; aggregate results also need selection support. |
+| `bswap`, `ctpop`, `ctlz`, `cttz`, `fshl`, `fshr` | Prefer target patterns (already used for funnel shifts). Bitwise expansions could obscure native instructions and feature-dependent choices. |
+| `bitreverse` | Potential software fallback; investigate byte-swap and vector opportunities before choosing a generic expansion. |
+| `fabs`, `copysign` | Keep sign manipulation in the floating-point register bank; naive integer bitcasts would add register-bank transfers here. |
+| Floating min/max | Requires a separate design for NaNs and signed zero; do not reuse integer min/max expansion. |
+| `fma`, constrained FP | Never substitute ordinary multiply/add for required fused rounding or constrained exception behavior. |
+| Transcendental math | Future library-call policy should address runtime availability and errno/FP behavior. |
+
+The semantic screening follows LLVM's language reference:
+[min/max](https://llvm.org/docs/LangRef.html#llvm-smin-intrinsic),
+[fmuladd](https://llvm.org/docs/LangRef.html#llvm-fmuladd-intrinsic),
+[expect](https://llvm.org/docs/LangRef.html#llvm-expect-intrinsic),
+[assume](https://llvm.org/docs/LangRef.html#llvm-assume-intrinsic),
+[is.constant](https://llvm.org/docs/LangRef.html#llvm-is-constant-intrinsic),
+[ptrmask](https://llvm.org/docs/LangRef.html#llvm-ptrmask-intrinsic), and
+[saturation](https://llvm.org/docs/LangRef.html#saturation-arithmetic-intrinsics).
+
+## Memory-call boundary
+
+The helper accepts only ordinary address-space-zero memory intrinsics whose
+length fits the target's `size_t`. It widens the byte argument of memset to C
+`int`, widens shorter lengths, and constructs the proper pointer return type.
+The intrinsic has no value result, so the caller discards that pointer.
+
+Volatile and atomic variants require different lowering;
+[`memcpy.inline`](https://llvm.org/docs/LangRef.html#llvm-memcpy-inline-intrinsic)
+forbids external calls. None of these are silently converted to libc calls.
+Choosing inline copies, thresholds, library availability and calling convention
+remains target policy. The helpers do not introduce library declarations into
+the user's module or copy intrinsic-only attributes onto the library call.

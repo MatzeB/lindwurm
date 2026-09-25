@@ -79,6 +79,42 @@ The costs:
   they need to see what it became. That is safe because selection is memoized
   in `value_map`.
 
+## Optional expression expansion
+
+`isel/expand.py` supplies reusable expression helpers that targets call on
+demand. A helper returns a replacement LLVM value, or `None` when its pattern
+does not match. The target chooses which expansions are worthwhile and selects
+the replacement through its ordinary matchers and worklists. There is no extra
+function walk or fixed-point optimization pass, and no temporary instructions
+are allocated for an unmatched pattern.
+
+Replacement instructions live in blocks owned by `ISelContext`, outside the
+input function's CFG. `isel_temporary_block(ctx, anchor)` maps one to the same
+MIR block as its anchor. Append pure, non-trapping instructions in dependency
+order; phis and terminators must not go there. The original instruction's
+selector remains responsible for forwarding its state.
+
+`isel/libcalls.py` also builds temporary replacement calls. These need explicit
+selection using the original intrinsic as their state anchor: querying the
+temporary block's instruction order would lose the original memory dependence.
+The target maps the resulting state back to the original intrinsic. The call
+itself never enters the ordinary state worklist; its pure argument conversions
+use the ordinary value worklist. C integer types and the decision to call a
+library remain target choices. Temporary callee declarations are not inserted
+into the input module.
+
+Temporary operands participate in LLVM use lists during selection, so matchers
+see their additional uses. The target calls `isel_clear_temporary_blocks()` in
+a `finally` block after selection drains its worklists. This releases the
+temporary uses on success or failure without changing the original CFG or
+instructions. Expansions must preserve integer overflow and poison semantics;
+duplicating potentially undefined operands may require `freeze`.
+
+This provides a place to build and match intermediate expressions before
+selecting machine instructions. Target-specific intermediate operations or an
+iterative rewrite engine can be added later if concrete patterns need them.
+See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions.
+
 ## The state chain
 
 MIR orders side effects with explicit state values rather than a fixed

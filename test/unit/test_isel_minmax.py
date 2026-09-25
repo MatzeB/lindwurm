@@ -153,6 +153,18 @@ def test_native_width_uses_compare_and_cmov(kind: str, bits: int, suffix: str) -
     assert "\tcall" not in assembly
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_constant_uses_immediate_comparison(kind: str) -> None:
+    source = f"""
+        declare i32 @llvm.{kind}.i32(i32, i32)
+        define i32 @compute(i32 %a) {{
+            %r = call i32 @llvm.{kind}.i32(i32 %a, i32 7)
+            ret i32 %r
+        }}
+    """
+    assert "\tcmpl\t$7," in _compile(source)
+
+
 @pytest.mark.parametrize(
     "name,ty,parameters,arguments,message",
     [

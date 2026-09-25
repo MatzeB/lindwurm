@@ -27,6 +27,7 @@ from llvm_ir.instructions import Switch as LLVMSwitch
 from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
+from llvm_ir.transform import erase_instruction
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -127,6 +128,8 @@ class ISelContext:
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
     target_context: object | None = None
+    # Replacement expressions/calls, outside the input function's block list.
+    temporary_blocks: list[LLVMBasicBlock] = field(default_factory=list, repr=False)
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
@@ -257,6 +260,31 @@ def isel_parent(ctx: ISelContext, llvm_instruction: LLVMInstruction) -> Block:
     llvm_block = llvm_instruction.parent
     assert llvm_block is not None
     return isel_block(ctx, llvm_block)
+
+
+def isel_temporary_block(ctx: ISelContext, anchor: LLVMInstruction) -> LLVMBasicBlock:
+    """Own temporary instructions selected into the same MIR block as anchor.
+
+    Append instructions in dependency order. These blocks have no terminator
+    or CFG membership, so do not put phis in them. Pure expressions can use the
+    ordinary value worklist. Replacement calls must be selected explicitly with
+    their original instruction as state anchor, never through the state walk.
+    Operand uses are real during selection and removed by cleanup afterwards.
+    """
+    block = LLVMBasicBlock()
+    block._parent = ctx.llvm_function
+    ctx.temporary_blocks.append(block)
+    ctx.value_map[block] = isel_parent(ctx, anchor)
+    return block
+
+
+def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
+    """Release scratch expressions and their uses, including after failed isel."""
+    for block in reversed(ctx.temporary_blocks):
+        for instruction in reversed(block.instructions.copy()):
+            erase_instruction(instruction)
+        ctx.value_map.pop(block, None)
+    ctx.temporary_blocks.clear()
 
 
 def isel_enqueue_state_value(

@@ -151,15 +151,24 @@ of narrow values take one of their own width.
   operation passes its state on. A divisor of zero keeps the `div`.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
 - **`llvm.smin`/`smax`/`umin`/`umax`** select scalar integers from `i1`
-  through `i64` with `cmp` and a signed or unsigned `cmov`. Native 8/16-bit
-  comparisons ignore the unspecified upper bits; other non-native widths
-  are sign- or zero-extended before comparison. A 32- or 64-bit conditional
-  move carries the selected low bits. Loads stay separate, shared by the
-  comparison and move, and the intrinsic forwards its incoming state.
-  Vector overloads and integers wider than 64 bits are not supported.
+  through `i64` by calling the shared `expand_minmax()` helper on demand.
+  It builds a temporary `icmp` and `select`, freezing nonconstant inputs so
+  both uses see the same value. Ordinary comparison and select matching then
+  choose `cmp`/`test` and a signed or unsigned `cmov`, including immediate
+  comparisons for constant operands. Loads stay separate, shared by the
+  comparison and move, and the intrinsic forwards its incoming state. Vector
+  overloads and integers wider than 64 bits are not supported.
 - **`llvm.abs`** sign-extends narrow operands to their containing 32- or
   64-bit register, then uses NEG and CMOV at that register width. Widths
   between 32 and 64 therefore require the 64-bit forms as well.
+  For `abs(sub nsw a, b)` at 32 or 64 bits, x86 opts into the shared
+  `expand_abs_difference()` helper. It builds temporary forward and reverse
+  differences and selects between them using the reverse difference's sign.
+  Ordinary selection reuses SUB's flags for CMOV; normal MIR CSE can share the
+  forward difference with other users. Both operands are frozen before being
+  duplicated; x86 forwards these freezes to the already fixed MIR values.
+  The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
+  is false. Other forms keep the existing NEG/CMOV lowering.
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
@@ -170,7 +179,9 @@ of narrow values take one of their own width.
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
   (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
-  include FMA. Conversions to and from unsigned 64-bit integers use the
+  include FMA. Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
+  `fadd` expressions for ordinary selection. Conversions to and from unsigned
+  64-bit integers use the
   usual branch-free sequences.
 - **Casts**: `sext`/`zext` use `movsx`/`movzx` for supported native widths.
   `sext` also handles odd widths by shifting; `zext` masks them. Both support
@@ -178,6 +189,11 @@ of narrow values take one of their own width.
   integer and float registers uses `movd`/`movq`.
 
 ## Comparisons
+
+Integer comparisons support widths from `i1` through `i64`. Native 8/16-bit
+comparisons ignore unspecified high bits. Other non-native widths extend both
+operands to 32 or 64 bits according to the predicate's signedness before CMP.
+This is shared by direct `icmp` instructions and expanded min/max intrinsics.
 
 An `icmp` used by a `br` or `select` is selected where they need its flags
 (`_isel_condition()`), and each use selects it anew, with CSE merging the
@@ -265,7 +281,13 @@ choice between LEA and `add` for other uses does.
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`. The LLVM `tail`
   marker is not consulted.
-- **Library calls**: `llvm.memcpy`/`memmove`/`memset` call the C library.
+- **Library calls**: `expand_memory_intrinsic()` builds ordinary calls for
+  nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero. Lengths
+  narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to
+  the 32-bit C `int`. The ordinary call selector handles ABI constraints,
+  clobbers and frame setup, using the intrinsic's original state position.
+  The unused pointer return is discarded. Volatile, inline and atomic variants
+  and lengths wider than `size_t` require other lowering and are rejected.
 - **Variadic functions**: when a function calls `llvm.va_start`, its entry
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the
@@ -333,8 +355,8 @@ Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 
 ## Not supported
 
-No pattern: `switch`, `freeze`. Raises: operand bundles, unhandled
-intrinsics, volatile memory intrinsics, `add`/`sub`/bitwise operations
+Raises: operand bundles, unhandled intrinsics, volatile memory intrinsics,
+`add`/`sub`/bitwise operations
 narrower than 32 bits, `i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
 value, non-zero address spaces for `PtrAdd`, and data layouts other than
