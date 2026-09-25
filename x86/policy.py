@@ -14,6 +14,7 @@ from enum import Enum
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS
+from x86.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
 
 class FramePointerKind(Enum):
@@ -23,15 +24,21 @@ class FramePointerKind(Enum):
     ALL = "all"
 
 
+NO_FEATURES = X86Feature(0)
+
+
 @dataclass(slots=True, frozen=True)
 class X86Policy:
     frame_pointer: FramePointerKind = FramePointerKind.NONE
-    # CPU tuning may prefer ADD/SUB over the partial-flags INC/DEC instructions.
+    # Late combining may form INC/DEC; not on CPUs where they are slower than
+    # ADD/SUB (TuningSlowIncDec), unless the function is optimized for size.
     use_inc_dec: bool = True
-    # The `target-cpu` the function is compiled for, and the `tune-cpu` it is
-    # tuned for, which defaults to the target CPU.
-    target_cpu: str = "x86-64"
+    # The `target-cpu` the function is compiled for and the `tune-cpu` it is
+    # tuned for, and the subtarget features that result, as LLVM computes them
+    # (subtarget_features()): ISA features and tuning flags in one set.
+    target_cpu: str = "generic"
     tune_cpu: str = "generic"
+    features: X86Feature = NO_FEATURES
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -123,6 +130,47 @@ _DEFAULT_ALIGNMENT = (16, 16)
 DEFAULT_POLICY = X86Policy()
 
 
+def _cpu(name: str) -> tuple[X86Feature, X86Feature]:
+    entry = CPUS.get(name)
+    if entry is None:
+        raise UnsupportedAttributeError(
+            f"unknown CPU '{name}'; x86/features.py may be older than the IR"
+        )
+    return entry
+
+
+def subtarget_features(
+    target_cpu: str, tune_cpu: str, feature_string: str
+) -> X86Feature:
+    """The features a function compiles with, as LLVM's MCSubtargetInfo sets
+    them: the target CPU's features and the tuning CPU's tuning flags, then
+    each `+name` or `-name` of `"target-features"` in order. Enabling a
+    feature enables what it implies; disabling one disables what implies it.
+    """
+    features = _cpu(target_cpu)[0] | _cpu(tune_cpu)[1]
+    for flag in filter(None, feature_string.split(",")):
+        sign, name = flag[0], flag[1:]
+        member = FEATURE_NAMES.get(name)
+        if sign == "-" and member is None:
+            # Newer than our tables, and turned off: nothing we know implies
+            # it, and turning it off enables nothing. Clang lists every
+            # feature it knows this way.
+            continue
+        if sign not in "+-" or member is None:
+            raise UnsupportedAttributeError(
+                f"unknown target feature '{flag}'; x86/features.py may be older "
+                "than the IR"
+            )
+        if sign == "+":
+            features |= member | IMPLIES.get(member, NO_FEATURES)
+        else:
+            features &= ~member
+            for other, implied in IMPLIES.items():
+                if member in implied:
+                    features &= ~other
+    return features
+
+
 def x86_policy(function: Function) -> X86Policy:
     """Resolve group attributes followed by attributes directly on the function.
 
@@ -133,8 +181,9 @@ def x86_policy(function: Function) -> X86Policy:
     """
     check_attributes(function)
     frame_pointer = FramePointerKind.NONE
-    target_cpu = "x86-64"
+    target_cpu = "generic"
     tune_cpu: str | None = None
+    feature_string = ""
     optimize_for_size = False
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
@@ -146,9 +195,17 @@ def x86_policy(function: Function) -> X86Policy:
             target_cpu = attribute.argument
         elif attribute.name == "tune-cpu" and isinstance(attribute.argument, str):
             tune_cpu = attribute.argument
+        elif attribute.name == "target-features" and isinstance(
+            attribute.argument, str
+        ):
+            feature_string = attribute.argument
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
-    tune_cpu = tune_cpu or target_cpu
+    # As X86TargetMachine: "x86-64", the default of many front ends, asks for
+    # generic tuning unless a tune-cpu says otherwise.
+    if tune_cpu is None:
+        tune_cpu = "generic" if target_cpu == "x86-64" else target_cpu
+    features = subtarget_features(target_cpu, tune_cpu, feature_string)
     function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
         tune_cpu, _DEFAULT_ALIGNMENT
     )
@@ -156,8 +213,11 @@ def x86_policy(function: Function) -> X86Policy:
         function_alignment = loop_alignment = 1
     return X86Policy(
         frame_pointer=frame_pointer,
+        # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
+        use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
         target_cpu=target_cpu,
         tune_cpu=tune_cpu,
+        features=features,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
     )
