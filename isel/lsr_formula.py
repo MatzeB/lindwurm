@@ -33,6 +33,8 @@ from llvm_analysis.recurrence import (
     Expression,
     Extended,
     Linear,
+    Quotient,
+    Rec,
     Recurrences,
     Term,
     format_expression,
@@ -171,46 +173,76 @@ class Registers:
         if start.constant or len(start.terms) != 1:
             return None
         term, factor = start.terms[0]
-        if factor != 1 or isinstance(term, Extended):
+        if factor != 1 or isinstance(term, (Extended, Rec, Quotient)):
             return None
         return term
 
-    def _parts_of_linear(self, linear: Linear) -> list[Register]:
-        """The add operands of `linear`, in SCEV's order of complexity:
-        the constant, extensions, products, then opaque values."""
+    @staticmethod
+    def outer_recurrence(register: Register) -> Rec | None:
+        """The recurrence of an enclosing loop that `register` is, as SCEV
+        sees it: its pointer base belongs to the recurrence's start."""
+        if not register.step.is_zero():
+            return None
+        start = register.start
+        if start.constant or len(start.terms) != 1:
+            return None
+        term, factor = start.terms[0]
+        if factor != 1 or not isinstance(term, Rec):
+            return None
+        return term
+
+    def _single(self, bits: int, term: Term, factor: int = 1) -> Register:
+        rec = self.recurrences
+        return self._integer(bits, rec.linear(bits, 0, [(term, factor)]))
+
+    def _collect(
+        self, linear: Linear, base: Value | None, depth: int
+    ) -> list[Register]:
+        """`CollectSubexprs` of the invariant `base + linear`: its add
+        operands in SCEV's order of complexity (the constant, extensions,
+        products, recurrences, opaque values), a recurrence of an enclosing
+        loop split into its start's operands and `{0,+,step}`."""
         bits = linear.bits
         rec = self.recurrences
         parts: list[tuple[int, Register]] = []
         if linear.constant:
             parts.append((0, self.constant(bits, linear.constant)))
         for term, factor in linear.terms:
+            if isinstance(term, Rec) and factor == 1:
+                if depth >= 3 or (term.start.is_zero() and base is None):
+                    parts.append((3, self._single(bits, term)))
+                    continue
+                # The start, the pointer base with it, then the rest.
+                inner = self._collect(term.start, base, depth + 1)
+                base = None
+                zero = rec.linear(bits)
+                rest = self._single(bits, Rec(term.header, zero, term.step))
+                parts.extend((3, part) for part in [*inner, rest])
+                continue
             if factor != 1:
                 rank = 2
             elif isinstance(term, Extended):
                 rank = 1
+            elif isinstance(term, Quotient):
+                rank = 2
             else:
                 rank = 4
-            parts.append(
-                (rank, self._integer(bits, rec.linear(bits, 0, [(term, factor)])))
-            )
+            parts.append((rank, self._single(bits, term, factor)))
+        if base is not None:
+            parts.append((5, self.from_base(base, bits)))
         parts.sort(key=lambda item: item[0])
         return [part for _, part in parts]
 
     def subexpressions(self, register: Register) -> list[Register]:
         """`CollectSubexprs`: the add operands of `register`, a recurrence
-        split into its start and `{0,+,step}`, in that order."""
+        split into its start's and `{0,+,step}`, in that order."""
         rec = self.recurrences
         bits = self.bits(register)
         if not self.is_addrec(register):
-            parts = self._parts_of_linear(register.start)
-            if register.base is not None:
-                parts.append(self.from_base(register.base, bits))
-            return parts
+            return self._collect(register.start, register.base, 0)
         if register.base is None and register.start.is_zero():
             return [register]
-        parts = self._parts_of_linear(register.start)
-        if register.base is not None:
-            parts.append(self.from_base(register.base, bits))
+        parts = self._collect(register.start, register.base, 1)
         parts.append(self._integer(bits, rec.linear(bits), register.step))
         return parts
 
@@ -261,13 +293,28 @@ class Registers:
     def extract_immediate(self, register: Register) -> tuple[int, Register]:
         """`ExtractImmediate`: the constant added to `register`, and the
         register without it."""
-        start = register.start
-        if not start.constant:
+        immediate, start = self._extract_immediate(register.start)
+        if not immediate:
             return 0, register
-        rest = self.recurrences.linear(start.bits, 0, start.terms)
-        return i64(start.constant), Expression(
-            register.type, rest, register.step, register.base
-        )
+        return immediate, Expression(register.type, start, register.step, register.base)
+
+    def _extract_immediate(self, linear: Linear) -> tuple[int, Linear]:
+        """The constant of `linear`, or where a recurrence is its operand of
+        lowest complexity, that of the recurrence's start."""
+        rec = self.recurrences
+        if linear.constant:
+            return i64(linear.constant), rec.linear(linear.bits, 0, linear.terms)
+        recs = [t for t, f in linear.terms if isinstance(t, Rec) and f == 1]
+        simpler = [t for t, f in linear.terms if f != 1 or isinstance(t, Extended)]
+        if len(recs) != 1 or simpler:
+            return 0, linear
+        (term,) = recs
+        immediate, start = self._extract_immediate(term.start)
+        if not immediate:
+            return 0, linear
+        others = [(t, f) for t, f in linear.terms if t is not term]
+        inner = Rec(term.header, start, term.step)
+        return immediate, rec.linear(linear.bits, 0, [*others, (inner, 1)])
 
     def extract_symbol(self, register: Register) -> tuple[GlobalValue | None, Register]:
         """`ExtractSymbol`: a global the pointer is based on, and the pointer
@@ -288,13 +335,23 @@ class Registers:
             return None
 
         def divide(linear: Linear) -> Linear | None:
-            if linear.constant % divisor or any(f % divisor for _, f in linear.terms):
+            if linear.constant % divisor:
                 return None
-            # The coefficients are signed; the quotient of each is exact.
+            terms: list[tuple[Term, int]] = []
+            for term, factor in linear.terms:
+                if isinstance(term, Rec) and factor == 1:
+                    start = divide(term.start)
+                    step = divide(term.step)
+                    if start is None or step is None:
+                        return None
+                    terms.append((Rec(term.header, start, step), 1))
+                    continue
+                if factor % divisor:
+                    return None
+                # The coefficients are signed; the quotient of each is exact.
+                terms.append((term, _signed_quotient(factor, divisor)))
             return self.recurrences.linear(
-                linear.bits,
-                _signed_quotient(linear.constant, divisor),
-                [(term, _signed_quotient(f, divisor)) for term, f in linear.terms],
+                linear.bits, _signed_quotient(linear.constant, divisor), terms
             )
 
         start = divide(register.start)
@@ -321,9 +378,18 @@ class Registers:
                 # An extension of the sum as a whole.
                 return rec.linear(bits, 0, [(Extended(linear, False, bits), 1)])
             term = linear.terms[0][0]
+            if isinstance(term, Rec):
+                # Into the recurrence's start and step.
+                start = extend(term.start)
+                step = extend(term.step)
+                if start is None or step is None:
+                    return None
+                return rec.linear(bits, 0, [(Rec(term.header, start, step), 1)])
             if _term_bits(term) < bits:
                 if isinstance(term, Extended):
                     term = Extended(term.value, term.signed, bits)
+                elif isinstance(term, Quotient):
+                    term = Extended(linear, False, bits)
                 else:
                     term = Extended(term, False, bits)
             return rec.linear(bits, 0, [(term, 1)])
@@ -335,25 +401,35 @@ class Registers:
         return self._integer(bits, start, step)
 
     def setup_cost(self, register: Register, policy: StrengthReductionPolicy) -> int:
-        """`getSetupCost`: roughly the instructions the preheader needs."""
-        if self.is_addrec(register):
-            register = Expression(
-                register.type,
-                register.start,
-                self.recurrences.linear(self.bits(register)),
-                register.base,
-            )
-        constant = self.constant_value(register)
-        if constant is not None:
-            return policy.immediate_setup_cost(constant, self.bits(register))
+        """`getSetupCost`: roughly the instructions the preheader needs. A
+        recurrence costs what its start does."""
+        return self._setup(register.start, register.base, policy)
+
+    def _setup(
+        self, linear: Linear, base: Value | None, policy: StrengthReductionPolicy
+    ) -> int:
+        if not linear.terms and base is None:
+            return policy.immediate_setup_cost(linear.constant, linear.bits)
         cost = 0
-        start = register.start
-        if start.constant and (start.terms or register.base is not None):
-            cost += policy.immediate_setup_cost(start.constant, start.bits)
-        for _, factor in start.terms:
-            # An opaque value or extension costs 1, a product the constant too.
-            cost += 1 if factor == 1 else 2
-        if register.base is not None:
+        if linear.constant:
+            cost += policy.immediate_setup_cost(linear.constant, linear.bits)
+        for term, factor in linear.terms:
+            if isinstance(term, Rec):
+                # The pointer base is part of the recurrence's start.
+                cost += self._setup(term.start, base, policy)
+                base = None
+            elif isinstance(term, Quotient):
+                # The numerator and the divisor.
+                cost += self._setup(term.numerator, None, policy) + 1
+                cost += 0 if factor == 1 else 1
+            elif isinstance(term, Extended) and isinstance(term.value, Linear):
+                cost += self._setup(term.value, None, policy)
+                cost += 0 if factor == 1 else 1
+            else:
+                # An opaque value or extension costs 1, a product the
+                # constant too.
+                cost += 1 if factor == 1 else 2
+        if base is not None:
             cost += 1
         return cost
 
@@ -369,6 +445,10 @@ def _signed_quotient(a: int, b: int) -> int:
 def _term_bits(term: Term) -> int:
     if isinstance(term, Extended):
         return term.bits
+    if isinstance(term, Rec):
+        return term.start.bits
+    if isinstance(term, Quotient):
+        return term.numerator.bits
     type = term.type
     if isinstance(type, IntegerType):
         return type.bits

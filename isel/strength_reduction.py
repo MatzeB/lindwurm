@@ -52,6 +52,9 @@ from llvm_analysis.recurrence import (
     Expression,
     Extended,
     Linear,
+    LoopRecurrences,
+    Quotient,
+    Rec,
     Recurrences,
     type_bits,
     wrap,
@@ -392,6 +395,7 @@ class _Instance:
         dominators: DominatorTree[BasicBlock],
         policy: StrengthReductionPolicy,
         fresh_name: Callable[[str], str],
+        manager: LoopRecurrences,
     ) -> None:
         self.loop = loop
         self.blocks = loop.blocks
@@ -400,7 +404,7 @@ class _Instance:
         self.dominators = dominators
         self.policy = policy
         self.fresh_name = fresh_name
-        self.recurrences = Recurrences(loop.header, loop.blocks)
+        self.recurrences = manager.of(loop.header)
         self.registers = Registers(self.recurrences)
         self.counter_uses: list[CounterUse] = []
         self.uses: list[LSRUse] = []
@@ -409,8 +413,6 @@ class _Instance:
         self.factors: dict[int, None] = {}
         self.types: dict[int, None] = {}
         self.increment_position: Instruction = latch.terminator()
-        self._other_loops: dict[BasicBlock, LoopBlocks] | None = None
-        self._other_recurrences: dict[BasicBlock, Recurrences] = {}
 
     # Dominance of instructions.
 
@@ -856,6 +858,20 @@ class _Instance:
         if registers.constant_value(register) is not None:
             return []
         term, factor = start.terms[0]
+        if isinstance(term, Quotient):
+            numerator = term.numerator
+            zero = rec.linear(numerator.bits)
+            return [
+                *([registers.constant(bits, factor)] if factor != 1 else []),
+                Expression(IntegerType(numerator.bits), numerator, zero),
+                registers.constant(numerator.bits, term.divisor),
+            ]
+        if isinstance(term, Rec):
+            zero = rec.linear(bits)
+            return [
+                Expression(IntegerType(bits), term.start, zero, register.base),
+                Expression(IntegerType(bits), term.step, zero),
+            ]
         result: list[Register | Value] = []
         if factor != 1:
             result.append(registers.constant(bits, factor))
@@ -869,33 +885,6 @@ class _Instance:
         elif factor != 1:
             result.append(term)
         return result
-
-    def _other_loop_recurrence(self, phi: Phi) -> list[Value] | None:
-        """For a header phi of another loop that is a recurrence there, as
-        SCEV sees it, the values its start and step compute from."""
-        if self._other_loops is None:
-            self._other_loops = {
-                loop.header: loop for loop in function_loops(phi.parent.parent)
-            }
-        loop = self._other_loops.get(phi.parent)
-        if loop is None:
-            return None
-        recurrences = self._other_recurrences.get(loop.header)
-        if recurrences is None:
-            recurrences = Recurrences(loop.header, loop.blocks)
-            self._other_recurrences[loop.header] = recurrences
-        described = recurrences.describe(phi)
-        if described is None or described.is_invariant():
-            return None
-        values: list[Value] = []
-        if described.base is not None:
-            values.append(described.base)
-        for linear in (described.start, described.step):
-            for term, _ in linear.terms:
-                value = term.value if isinstance(term, Extended) else term
-                if isinstance(value, Value):
-                    values.append(value)
-        return values
 
     def _collect_loop_invariant_fixups_and_formulae(self) -> None:
         """Invariant values the formulas use that are needed elsewhere too:
@@ -922,12 +911,6 @@ class _Instance:
                 # SCEV sees the values it computes from, not this one.
                 worklist.extend(_scev_operands(value))
                 continue
-            if isinstance(value, Phi):
-                operands = self._other_loop_recurrence(value)
-                if operands is not None:
-                    # SCEV sees a recurrence of that loop.
-                    worklist.extend(operands)
-                    continue
             bits = type_bits(value.type)
             if bits is None:
                 continue
@@ -1045,6 +1028,13 @@ class _Instance:
         use: LSRUse,
     ) -> None:
         registers = self.registers
+        outer = registers.outer_recurrence(register)
+        if outer is not None:
+            # A recurrence of an enclosing loop: free where a phi there
+            # computes it already, otherwise a register without setup.
+            if not self._existing_phi(register, outer):
+                cost.num_regs += 1
+            return
         if registers.is_addrec(register):
             cost.addrec_cost += 1
             step = register.step
@@ -1060,6 +1050,23 @@ class _Instance:
         cost.setup_cost = min(
             cost.setup_cost + registers.setup_cost(register, self.policy), 1 << 16
         )
+
+    def _existing_phi(self, register: Register, outer: Rec) -> bool:
+        """`isExistingPhi`: whether a header phi of the recurrence's loop
+        computes it."""
+        analysis = self.recurrences.manager.of(outer.header)
+        for phi in outer.header.instructions:
+            if not isinstance(phi, Phi):
+                break
+            described = analysis.describe(phi)
+            if (
+                described is not None
+                and described.base is register.base
+                and described.start == outer.start
+                and described.step == outer.step
+            ):
+                return True
+        return False
 
     def _rate_primary_register(
         self,
@@ -2104,5 +2111,8 @@ def plan_loop(
         dominators = dominator_tree(function)
     if form_lcssa(loop, dominators, fresh_name) is None:
         return None
-    instance = _Instance(loop, preheader, latch, dominators, policy, fresh_name)
+    manager = LoopRecurrences(function_loops(function))
+    instance = _Instance(
+        loop, preheader, latch, dominators, policy, fresh_name, manager
+    )
     return instance.plan()

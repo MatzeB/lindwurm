@@ -3,7 +3,8 @@ from __future__ import annotations
 from io import StringIO
 
 from isel.preparation import lower_geps
-from llvm_analysis.recurrence import Recurrences, format_expression
+from llvm_analysis.loops import function_loops
+from llvm_analysis.recurrence import LoopRecurrences, Recurrences, format_expression
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -336,3 +337,53 @@ exit:
     # An integer turned into a pointer has no base: SCEV does not look
     # through inttoptr either.
     assert result["back"] == "-"
+
+
+def test_enclosing_recurrences_nest() -> None:
+    source = """
+define void @f(ptr %p, i64 %n) {
+entry:
+  br label %outer
+outer:
+  %j = phi i64 [ 0, %entry ], [ %j.next, %outer.latch ]
+  %row = mul i64 %j, 80
+  %rowp = getelementptr i8, ptr %p, i64 %row
+  br label %inner
+inner:
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %a = getelementptr i32, ptr %rowp, i64 %i
+  %x = add i64 %i, %j
+  %y = add i64 %row, 5
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %outer.latch, label %inner
+outer.latch:
+  %j.next = add i64 %j, 1
+  %done = icmp eq i64 %j.next, %n
+  br i1 %done, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    lower_geps(function, DataLayout())
+    manager = LoopRecurrences(function_loops(function))
+    (inner,) = [block for block in function if block.name == "inner"]
+    recurrences = manager.of(inner)
+    values = {inst.name: inst for block in function for inst in block}
+
+    def show(name: str) -> str:
+        described = recurrences.describe(values[name])
+        assert described is not None
+        return format_expression(described, _name)
+
+    # The outer counter is a recurrence of its loop, and what the inner loop
+    # adds to it folds into its start, as SCEV has it.
+    assert show("j") == "{0,+,1}<%outer>"
+    assert show("row") == "{0,+,80}<%outer>"
+    assert show("a") == "{%p + {0,+,80}<%outer>,+,4}"
+    assert show("x") == "{{0,+,1}<%outer>,+,1}"
+    assert show("y") == "{5,+,80}<%outer>"
