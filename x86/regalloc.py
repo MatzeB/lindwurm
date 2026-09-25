@@ -13,7 +13,8 @@ from .mutate import (
     rematerialize,
     spill,
 )
-from .registers import R_EFLAGS, R_EIP, R_RIP, R_RSP
+from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
+from .registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 
 RESERVED = (
     R_RSP,
@@ -30,12 +31,17 @@ RESERVED = (
 UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
 
-def x86_allocate_registers(function: MIFunction) -> None:
+def x86_allocate_registers(
+    function: MIFunction, policy: X86Policy = DEFAULT_POLICY
+) -> None:
     unallocatable_units = 0
     for register in RESERVED:
         unallocatable_units |= register.register_units
 
     unallocatable_modeled = {R_RSP}
+    if reserve_frame_pointer(policy):
+        unallocatable_units |= R_RBP.register_units
+        unallocatable_modeled.add(R_RBP)
     liveness = compute_liveness(unallocatable_modeled, function)
     ctx = RegAllocContext(
         liveness=liveness,

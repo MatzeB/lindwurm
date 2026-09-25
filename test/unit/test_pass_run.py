@@ -15,6 +15,28 @@ from passes.run import (
 )
 
 
+def test_extra_arguments_keep_pass_identity_and_hooked_ir() -> None:
+    def append(values: list[int], number: int, *, count: int) -> None:
+        values.extend([number] * count)
+
+    def total(values: list[int], *, bias: int) -> int:
+        return sum(values) + bias
+
+    events: list[tuple[str, object]] = []
+
+    def record(_ctx: PassRunContext, name: str, value: object) -> None:
+        events.append((name, value))
+
+    ctx = PassRunContext(hooks_after=[record], stop_after=pass_name(total))
+    values: list[int] = []
+    run_pass(ctx, append, values, 3, count=2)
+    with pytest.raises(PassPipelineStopped) as stopped:
+        run_pass_transform(ctx, total, values, bias=1)
+    assert stopped.value.value == 7
+    assert events == [(pass_name(append), [3, 3]), (pass_name(total), 7)]
+    assert ctx.pass_index == 2
+
+
 @pytest.mark.parametrize("all_passes", [False, True])
 def test_in_place_pass_prints_mutations_and_ignores_return_value(
     all_passes: bool,

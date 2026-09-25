@@ -289,8 +289,39 @@ tail call. It records the RSP and EFLAGS results, replaces uses of the incoming
 RSP with the body value, and feeds restored RSP values to the ABI exit. The
 adjustments also carry state: setup users depend on the prologue, and a tail
 call consumes the epilogue's state. It also resolves symbolic stack addresses
-to numeric displacements with explicit RSP base operands. Traps have no
+to numeric displacements with explicit RSP or RBP base operands. Traps have no
 epilogue. A zero-sized frame simply forwards the setup state without adjustments.
+
+`x86/policy.py` defines an immutable `X86Policy`, built from each LLVM function's
+attributes by `x86_policy()`. The driver passes it explicitly to register
+allocation, frame layout and prologue/epilogue lowering; `MIFunction` does not
+store target policy. Direct callers, including callers that resume from parsed
+MIR, must supply the same policy to these passes. Omitting it uses the default
+policy (`frame-pointer=none`).
+
+The LLVM `"frame-pointer"` attribute controls RBP:
+
+- `none` (default): RBP is available to the allocator; no frame record is needed
+  for the currently supported fixed-size frames.
+- `reserved`: leave the caller's RBP intact without creating a frame record.
+- `non-leaf`: reserve RBP in all functions, and establish a record in functions
+  with ordinary selected calls. A tail-call-only function is still a leaf.
+- `all`: establish a record even in leaf functions.
+
+These decisions match LLVM's [frame-pointer policy implementation](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/MachineFunction.cpp)
+and [x86 register reservation](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/X86/X86RegisterInfo.cpp).
+LLVM also forces frame pointers for features such as dynamic allocas and stack
+realignment, which this backend does not yet support.
+
+With a frame pointer, layout reserves eight bytes immediately below the return
+address. The prologue stores the caller's RBP there and defines RBP to point to
+that slot, giving the usual `[rbp]` previous-frame and `[rbp+8]` return-address
+record. Local/spill and incoming-argument addresses use RBP; outgoing call
+arguments remain relative to RSP. Every return and tail call restores the
+caller's RBP before releasing the frame. The save, address calculation and
+reload are ordinary allocated instructions with register and state dependencies.
+This implements the frame record without requiring push/pop selection or CFI
+emission, which remain separate work.
 
 The pass sets `FRAME_LOWERED`; frame setup cannot be requested afterwards.
 Emission and costing now consume those ordinary instructions. The current

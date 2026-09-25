@@ -17,7 +17,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal, TextIO
+from typing import Concatenate, Literal, TextIO
 
 type PreservedKind = Literal["All", "CFG"]
 
@@ -76,7 +76,7 @@ def _print_value(
 
 
 def _before_pass[TArg](
-    ctx: PassRunContext, index: int, function: Callable[[TArg], object], arg: TArg
+    ctx: PassRunContext, index: int, function: Callable[..., object], arg: TArg
 ) -> str:
     name = pass_name(function)
     if (
@@ -107,24 +107,33 @@ def _after_pass(ctx: PassRunContext, index: int, pass_name: str, value: object) 
         raise PassPipelineStopped(value=value)
 
 
-def run_pass[TArg](
-    ctx: PassRunContext, function: Callable[[TArg], object], arg: TArg
+def run_pass[TArg, **P](
+    ctx: PassRunContext,
+    function: Callable[Concatenate[TArg, P], object],
+    arg: TArg,
+    *args: P.args,
+    **kwargs: P.kwargs,
 ) -> None:
     """Run an in-place pass, ignoring its return value (such as a change flag).
 
     After-pass printing and stopping use arg, including the pass's mutations.
+    Extra arguments configure the pass without changing its name or hooked IR.
     """
     index = ctx.pass_index
     try:
         pass_name = _before_pass(ctx, index, function, arg)
-        function(arg)
+        function(arg, *args, **kwargs)
         _after_pass(ctx, index, pass_name, arg)
     finally:
         ctx.pass_index += 1
 
 
-def run_pass_transform[TArg, TResult](
-    ctx: PassRunContext, function: Callable[[TArg], TResult], arg: TArg
+def run_pass_transform[TArg, TResult, **P](
+    ctx: PassRunContext,
+    function: Callable[Concatenate[TArg, P], TResult],
+    arg: TArg,
+    *args: P.args,
+    **kwargs: P.kwargs,
 ) -> TResult:
     """Run a transforming pass and return its result, which may have a new type.
 
@@ -133,7 +142,7 @@ def run_pass_transform[TArg, TResult](
     index = ctx.pass_index
     try:
         pass_name = _before_pass(ctx, index, function, arg)
-        result = function(arg)
+        result = function(arg, *args, **kwargs)
         _after_pass(ctx, index, pass_name, result)
         return result
     finally:

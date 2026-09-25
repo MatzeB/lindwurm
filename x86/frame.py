@@ -3,13 +3,13 @@ from __future__ import annotations
 from ir.ir import Operation
 from mir.mifunction import FRAME_LAYOUTED, MIFunction
 from mir.mioperation import (
-    MI_CLOBBERS,
     MIOperationName,
     is_mi_operation,
 )
 from mir.mistack import StackObject, frame_setup
 
 from .encoding import AddressProperties, RelocationType
+from .policy import DEFAULT_POLICY, X86Policy, has_calls, has_frame_pointer
 
 # SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the
 # return address, so on entry rsp % 16 == 8. A nonempty frame subtracts a size
@@ -63,15 +63,7 @@ def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def _has_calls(function: MIFunction) -> bool:
-    for block in function.blocks:
-        for operation in block.operations:
-            if operation.name.has_trait(MI_CLOBBERS):
-                return True
-    return False
-
-
-def x86_layout_frame(function: MIFunction) -> None:
+def x86_layout_frame(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
     Record each object's body-rsp-relative offset and the frame size, then set
@@ -127,7 +119,11 @@ def x86_layout_frame(function: MIFunction) -> None:
         offsets[id(stack_object)] = size
         size += stack_object.size_bytes
 
-    if size == 0 and not _has_calls(function):
+    # The frame record lives immediately below the return address, regardless
+    # of padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
+    if has_frame_pointer(function, policy):
+        size += 8
+    if size == 0 and not has_calls(function):
         frame_size = 0
     else:
         # Subtract 8 modulo 16 so rsp is 16-byte aligned inside the body.

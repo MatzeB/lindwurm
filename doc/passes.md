@@ -11,6 +11,11 @@ mutated input for after-hooks, printing, and stopping. It returns `None`.
 result for its after-boundary, including when it has a different type or is
 `None`.
 
+Both runners forward additional positional and keyword arguments to the pass,
+for example `run_pass(ctx, x86_layout_frame, function, policy)`. Hooks, printing
+and stop points still operate on the IR argument, and the original pass name is
+preserved. This lets a pipeline keep target configuration separate from its IR.
+
 ## Boundaries
 
 Each invocation proceeds in this order:
@@ -50,8 +55,7 @@ processing other functions. It is a control-flow exception, not a pass failure.
 `pass_name(function)` returns `function.__module__ + "." + function.__qualname__`,
 falling back to `repr()` for callables without a name. The runner uses this name
 for pass selection and hooks. Using `__qualname__` preserves enclosing class names
-for methods and enclosing function names for nested functions. Named adapters
-are useful when a pass needs extra configuration. `cg_test.py` accepts these
+for methods and enclosing function names for nested functions. `cg_test.py` accepts these
 function names in its pass options, such as
 `--stop-after=x86.regalloc.x86_allocate_registers`. Dump headings use the same
 names directly.

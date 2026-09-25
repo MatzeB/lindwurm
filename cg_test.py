@@ -49,6 +49,7 @@ from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
+from x86.policy import x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
@@ -155,19 +156,23 @@ def cg_function(
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
+    policy = x86_policy(llvm_function)
     try:
         function = run_pass_transform(run_ctx, x86_select_instructions, llvm_function)
+        run_pass(run_ctx, x86_combine, function)
         for pass_function in (
-            x86_combine,
             x86_place_operations,
             x86_schedule,
             x86_split_critical_edges,
+        ):
+            run_pass(run_ctx, pass_function, function)
+        for pass_function in (
             x86_allocate_registers,
             x86_layout_frame,
             x86_prologue_epilogue,
-            layout_blocks,
         ):
-            run_pass(run_ctx, pass_function, function)
+            run_pass(run_ctx, pass_function, function, policy)
+        run_pass(run_ctx, layout_blocks, function)
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))
         return
