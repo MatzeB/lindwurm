@@ -55,7 +55,7 @@ def test_generic_mir_strings_and_reprs() -> None:
 
 def test_x86_strings_include_immediates_addresses_and_frame() -> None:
     from llvm_parse.parser import parse
-    from x86.instructions import I_MOV32ri
+    from x86.gen.instructions import I_MOV32ri
     from x86.isel import x86_select_instructions
     from x86.print import print_context
 

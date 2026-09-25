@@ -20,7 +20,8 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from x86.frame import stack_addresses, x86_layout_frame
-from x86.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
+from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
+from x86.gen.registers import R_RBP, R_RSP
 from x86.isel import x86_select_instructions
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
@@ -28,7 +29,6 @@ from x86.policy import FramePointerKind, X86Policy, has_frame_pointer, x86_polic
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
-from x86.registers import R_RBP, R_RSP
 
 
 def _verify(function: MIFunction) -> None:

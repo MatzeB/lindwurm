@@ -239,10 +239,10 @@ does not come to an end. A new field that links back or sideways needs
   and produce a state result. This chain is what keeps loads/stores/calls
   ordered — CSE and scheduling rely on it, so a new side-effecting operation
   must thread state or it will be reordered incorrectly.
-- **Generated files**: `x86/registers.py`, `x86/instructions.py` and
-  `x86/features.py` (subtarget features and each CPU's features and tuning)
-  are produced by `make generated` from LLVM tablegen JSON dumps and are
-  gitignored. Don't edit them. `make` builds the dump itself with the Nix
+- **Generated files**: everything in `x86/gen/` (registers, instructions,
+  subtarget features and each CPU's features and tuning) and `asm2mir/gen/`
+  is produced by `make generated` from LLVM tablegen JSON dumps and is
+  gitignored; intermediate files go to `build/`. Don't edit them. `make` builds the dump itself with the Nix
   flake (`flake.nix`, pinned by `flake.lock`, currently LLVM 23); see
   `x86/llvmtables/README`.
 

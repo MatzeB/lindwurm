@@ -21,7 +21,7 @@ from mir.mistate import ANY_STATE_OP
 from passes.run import PassRunContext, pass_name
 from scheduler.block_layout import layout_blocks
 from x86.cost import X86CostModel
-from x86.instructions import (
+from x86.gen.instructions import (
     I_JCC_1,
     I_JMP_1,
     I_JMP_2,

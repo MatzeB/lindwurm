@@ -1,14 +1,11 @@
 __pycache__
+# Actual output of a failing prysk test
+*.t.err
 x86.json
-registers.json
-instructions.json
-features.json
 
 # Generated files
-/x86/registers.py
-/x86/instructions.py
-/x86/features.py
-/asm2mir/table.json
+/x86/gen/
+/asm2mir/gen/
 
-# Benchmark builds of scripts/bench.py
+# The TableGen dump, filtered records, and benchmark builds of scripts/bench.py
 /build/

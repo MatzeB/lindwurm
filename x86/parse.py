@@ -21,9 +21,9 @@ from mir.parse import ParseContext, Parser, parse_file
 from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIndex
 from target.registers import Register, RegisterClass
 
-from . import instructions, registers
 from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
-from .registers import X86SubReg
+from .gen import instructions, registers
+from .gen.registers import X86SubReg
 
 
 def _operation_names() -> dict[str, OperationName]:

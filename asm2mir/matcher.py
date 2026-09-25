@@ -11,7 +11,6 @@ from typing import Any
 
 from mir.mioperation import MIOperationName, ReadRegister, WriteRegister
 from target.registers import Register, RegisterClass
-from x86 import instructions
 from x86.encoding import (
     CCODE,
     AddressOperand,
@@ -21,6 +20,7 @@ from x86.encoding import (
     ConstantAddress,
     ImmediateOperand,
 )
+from x86.gen import instructions
 
 from .generate import PLACEHOLDER
 from .operands import (
@@ -159,9 +159,9 @@ def _index(records: list[dict[str, Any]]) -> dict[str, list[Candidate]]:
 
 @cache
 def instruction_index() -> dict[str, list[Candidate]]:
-    path = Path(__file__).with_name("table.json")
+    path = Path(__file__).with_name("gen") / "table.json"
     if not path.exists():
-        raise AssemblyError("missing asm2mir/table.json; run make generated")
+        raise AssemblyError("missing asm2mir/gen/table.json; run make generated")
     with path.open(encoding="utf-8") as stream:
         return _index(json.load(stream))
 

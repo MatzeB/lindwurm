@@ -71,8 +71,8 @@ this compiler; see [the comparison helper documentation](../analysis/README.md#c
 ## Design
 
 1. **Generated syntax (`generate.py`).** `make generated` produces the ignored
-   `asm2mir/table.json` alongside `x86/instructions.py`. Both use the same
-   `instructions.json`. The new table retains the AT&T alternative of
+   `asm2mir/gen/table.json` alongside `x86/gen/instructions.py`. Both use the same
+   `build/instructions.json`. The new table retains the AT&T alternative of
    `AsmString`, named operand ties, and signed immediate information. The
    existing generator remains responsible for register classes, implicit
    defs/uses, state effects, and MIR operand positions.

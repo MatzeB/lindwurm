@@ -22,7 +22,7 @@ from cg_test import CGContext, cg_function
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_parse.parser import parse
 from x86.emit import x86_symbol_names
-from x86.registers import R_RAX
+from x86.gen.registers import R_RAX
 
 ROOT = Path(__file__).resolve().parent
 

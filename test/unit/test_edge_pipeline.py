@@ -8,10 +8,10 @@ from mir.critical_edges import split_critical_edges
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
-from x86 import instructions
 from x86.emit import x86_emit_function
 from x86.frame import x86_layout_frame
-from x86.instructions import I_JMP_1
+from x86.gen import instructions
+from x86.gen.instructions import I_JMP_1
 from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.prologue_epilogue import x86_prologue_epilogue

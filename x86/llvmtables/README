@@ -2,9 +2,11 @@ Generate the backend tables from the repository root:
 
     make generated
 
-This writes x86/registers.py, x86/instructions.py, x86/features.py
-(subtarget features, what they imply, and each CPU's features and tuning
-flags) and asm2mir/table.json. All are gitignored. Make rebuilds a table only
+This writes the modules of x86/gen/ (registers.py, instructions.py, and
+features.py with the subtarget features, what they imply, and each CPU's
+features and tuning flags) and asm2mir/gen/table.json. Both directories are
+generated entirely and gitignored; x86/gen has no __init__.py, so Python
+imports it as a namespace package inside x86. Make rebuilds a table only
 when its input or its generator changed.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
@@ -26,8 +28,8 @@ LLVM source directory and with LC_ALL=C:
     llvm-tblgen --dump-json -I include -I lib/Target/X86 \
         lib/Target/X86/X86.td > x86.json
 
-Make then filters the records each generator needs into registers.json,
-instructions.json and features.json (filter.py) in the repository root. A
+Make then filters the records each generator needs into build/registers.json,
+build/instructions.json and build/features.json (filter.py). A
 change to flake.nix or flake.lock rebuilds everything; build/x86-tables.stamp
 records when the flake was last built, since files in the Nix store all carry
 the same 1970 timestamp.

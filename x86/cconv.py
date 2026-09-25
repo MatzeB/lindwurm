@@ -12,7 +12,7 @@ from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from target.registers import Register, RegisterUnits
 
-from .registers import (
+from .gen.registers import (
     CLS_GR64,
     CLS_VR128,
     R_EFLAGS,

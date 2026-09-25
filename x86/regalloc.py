@@ -4,7 +4,8 @@ from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
-from . import registers
+from .gen import registers
+from .gen.registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 from .mutate import (
     can_commute,
     make_copy,
@@ -14,7 +15,6 @@ from .mutate import (
     spill,
 )
 from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
-from .registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 
 RESERVED = (
     R_RSP,

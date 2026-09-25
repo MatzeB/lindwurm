@@ -33,7 +33,7 @@ from scheduler.schedule import block_rpo
 from x86.isel import add_reg_op, add_reg_res
 
 from .extension import x86_extension_rule
-from .instructions import (
+from .gen.instructions import (
     I_AND32ri,
     I_AND64ri32,
     I_MOV32ri,

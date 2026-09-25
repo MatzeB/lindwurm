@@ -12,7 +12,8 @@ X86_JSON := build/gen/x86.json
 X86_DUMP := build/x86-tables.stamp
 endif
 
-GENERATED := x86/registers.py x86/instructions.py x86/features.py asm2mir/table.json
+GENERATED := x86/gen/registers.py x86/gen/instructions.py x86/gen/features.py \
+	asm2mir/gen/table.json
 
 .PHONY: generated
 generated: $(GENERATED)
@@ -33,30 +34,37 @@ build/x86-tables.stamp: flake.nix flake.lock
 	touch $@
 endif
 
-registers.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+build/registers.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+	mkdir -p build
 	$(PYTHON) -m x86.llvmtables.filter Register RegisterClass SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
-instructions.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+build/instructions.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+	mkdir -p build
 	$(PYTHON) -m x86.llvmtables.filter Instruction X86Inst Register RegisterClass SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
-features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+build/features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+	mkdir -p build
 	$(PYTHON) -m x86.llvmtables.filter SubtargetFeature Processor < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
-x86/features.py: features.json x86/llvmtables/make_feature_defs.py Makefile
+x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py Makefile
+	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_feature_defs < $< > $@.tmp
 	mv $@.tmp $@
 
-x86/registers.py: registers.json x86/llvmtables/make_register_defs.py Makefile
+x86/gen/registers.py: build/registers.json x86/llvmtables/make_register_defs.py Makefile
+	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_register_defs < $< > $@.tmp
 	mv $@.tmp $@
 
-x86/instructions.py: instructions.json x86/llvmtables/make_instruction_defs.py Makefile
+x86/gen/instructions.py: build/instructions.json x86/llvmtables/make_instruction_defs.py Makefile
+	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_instruction_defs < $< > $@.tmp
 	mv $@.tmp $@
 
-asm2mir/table.json: instructions.json asm2mir/generate.py x86/llvmtables/make_instruction_defs.py Makefile
+asm2mir/gen/table.json: build/instructions.json asm2mir/generate.py x86/llvmtables/make_instruction_defs.py Makefile
+	mkdir -p $(@D)
 	$(PYTHON) -m asm2mir.generate < $< > $@.tmp
 	mv $@.tmp $@

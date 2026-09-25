@@ -27,10 +27,10 @@ from scheduler.block_layout import layout_blocks
 from target.registers import Register
 from x86.emit import x86_emit_function
 from x86.encoding import CCODE, ConstantAddress, RelocationType
-from x86.instructions import I_JCC_1, I_RET64, I_MOV32rr
+from x86.gen.instructions import I_JCC_1, I_RET64, I_MOV32rr
+from x86.gen.registers import R_RAX, R_RDX, R_RSI, X86SubReg
 from x86.parse import parse_mir
 from x86.print import print_context
-from x86.registers import R_RAX, R_RDX, R_RSI, X86SubReg
 
 TEST_DIR = Path(__file__).parent
 

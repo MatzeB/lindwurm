@@ -128,7 +128,6 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from target.registers import RegisterClass
 
-from . import instructions as x86_instructions
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -141,7 +140,8 @@ from .encoding import (
 )
 from .extension import x86_extension_rule
 from .frame import STACK_ALIGNMENT
-from .instructions import (
+from .gen import instructions as x86_instructions
+from .gen.instructions import (
     I_CDQ,
     I_CQO,
     I_JCC_1,
@@ -345,7 +345,7 @@ from .instructions import (
     I_XOR64rr,
     I_XORPSrr,
 )
-from .registers import (
+from .gen.registers import (
     CLS_FR32,
     CLS_FR64,
     CLS_GR8,

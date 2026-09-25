@@ -25,7 +25,7 @@ from ir.ir import OpResult
 from isel.extension import Extension, ExtensionKind, Extensions, KnownExtensions
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
-from .instructions import (
+from .gen.instructions import (
     I_AND32ri,
     I_AND32rr,
     I_AND64ri32,
@@ -57,7 +57,7 @@ from .instructions import (
     I_XOR32rr,
     I_XOR64rr,
 )
-from .registers import X86SubReg
+from .gen.registers import X86SubReg
 
 ZERO = ExtensionKind.ZERO
 SIGN = ExtensionKind.SIGN

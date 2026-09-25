@@ -11,7 +11,7 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
-from x86.instructions import I_DIV32r, I_DIV64r, I_IDIV32r, I_IDIV64r, I_MOV32mi
+from x86.gen.instructions import I_DIV32r, I_DIV64r, I_IDIV32r, I_IDIV64r, I_MOV32mi
 from x86.isel import x86_select_instructions
 
 OPCODES = ("sdiv", "udiv", "srem", "urem")

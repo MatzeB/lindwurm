@@ -27,9 +27,9 @@ from mir.mistack import frame_setup
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.encoding import BranchTargetOperand
-from x86.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
+from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
+from x86.gen.registers import R_RAX
 from x86.isel import x86_select_instructions
-from x86.registers import R_RAX
 
 
 def _select(source: str) -> MIFunction:

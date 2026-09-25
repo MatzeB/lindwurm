@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from x86.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
+from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
 
 def test_feature_strings_name_members() -> None:

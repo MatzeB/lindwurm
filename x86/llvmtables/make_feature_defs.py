@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate x86/features.py from the SubtargetFeature and Processor records
+"""Generate x86/gen/features.py from the SubtargetFeature and Processor records
 of LLVM's X86.td (a `llvm-tblgen --dump-json` dump, filtered).
 
 The generated module has

@@ -8,8 +8,8 @@ from ir.ir import Operation, OpOperand, OpResult, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
-from . import instructions as ins
 from .encoding import AddressProperties, ImmediateOperand
+from .gen import instructions as ins
 from .isel import (
     FLAG_PRODUCERS,
     ZERO_SIGN_CONDITIONS,

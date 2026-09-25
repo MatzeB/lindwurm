@@ -1,7 +1,7 @@
 """Every MIR dump has to parse back into exactly the same text.
 
 Run in-process rather than as a `.t` file: the dump and the reparse each cost
-about 0.2s of work behind 1.4s of importing the generated `x86/instructions.py`,
+about 0.2s of work behind 1.4s of importing the generated `x86/gen/instructions.py`,
 so driving the two scripts once per input costs two minutes for six seconds of
 testing.
 """

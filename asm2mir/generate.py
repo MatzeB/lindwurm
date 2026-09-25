@@ -1,6 +1,9 @@
 """Generate the assembly matcher index from LLVM's instructions.json.
 
-Run with ``python -m asm2mir.generate < instructions.json > asm2mir/table.json``.
+Run by ``make generated``, as::
+
+    python -m asm2mir.generate < build/instructions.json > asm2mir/gen/table.json
+
 The existing x86 generator owns operand semantics; this table only adds syntax,
 named ties, and the encoding information needed to disambiguate that syntax.
 """

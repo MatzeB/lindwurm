@@ -9,8 +9,8 @@ from typing import TextIO
 from ir.ir import TERMINATOR
 from mir.mifunction import MIFunction
 from target.registers import Register
-from x86.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
-from x86.registers import R_RAX
+from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
+from x86.gen.registers import R_RAX
 
 from .matcher import Instruction, match_instruction
 from .operands import SYMBOL, AssemblyError, call_target

@@ -10,7 +10,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import ANY_STATE_OP
 from mir.verify import MIVerifyContext, check_function
-from x86.instructions import I_RET64, I_MOV64mr, I_MOV64rm
+from x86.gen.instructions import I_RET64, I_MOV64mr, I_MOV64rm
 from x86.isel import x86_select_instructions
 
 

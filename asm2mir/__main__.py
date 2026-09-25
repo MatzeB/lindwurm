@@ -5,8 +5,8 @@ import sys
 from contextlib import ExitStack
 
 from mir.print import print_function
+from x86.gen.registers import R_RAX
 from x86.print import print_context
-from x86.registers import R_RAX
 
 from .operands import AssemblyError, register
 from .parser import parse_assembly

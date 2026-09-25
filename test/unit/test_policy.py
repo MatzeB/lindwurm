@@ -6,7 +6,7 @@ import pytest
 
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
-from x86.features import X86Feature
+from x86.gen.features import X86Feature
 from x86.policy import UnsupportedAttributeError, X86Policy, x86_policy
 
 

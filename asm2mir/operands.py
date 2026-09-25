@@ -6,9 +6,9 @@ import re
 from dataclasses import dataclass
 
 from target.registers import Register, SubRegIndex, get_recursive_sub_register
-from x86 import registers
 from x86.encoding import CCODE, ConstantAddress, RelocationType
-from x86.registers import CLS_GR64, R_EFLAGS, X86SubReg
+from x86.gen import registers
+from x86.gen.registers import CLS_GR64, R_EFLAGS, X86SubReg
 
 
 class AssemblyError(ValueError):

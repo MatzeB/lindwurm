@@ -14,7 +14,7 @@ from enum import Enum
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS
-from x86.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
+from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
 
 class FramePointerKind(Enum):
@@ -134,7 +134,7 @@ def _cpu(name: str) -> tuple[X86Feature, X86Feature]:
     entry = CPUS.get(name)
     if entry is None:
         raise UnsupportedAttributeError(
-            f"unknown CPU '{name}'; x86/features.py may be older than the IR"
+            f"unknown CPU '{name}'; x86/gen/features.py may be older than the IR"
         )
     return entry
 
@@ -158,7 +158,7 @@ def subtarget_features(
             continue
         if sign not in "+-" or member is None:
             raise UnsupportedAttributeError(
-                f"unknown target feature '{flag}'; x86/features.py may be older "
+                f"unknown target feature '{flag}'; x86/gen/features.py may be older "
                 "than the IR"
             )
         if sign == "+":

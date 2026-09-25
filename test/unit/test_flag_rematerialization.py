@@ -22,11 +22,12 @@ from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
-from x86 import instructions as ins
 from x86.emit import x86_emit_function
 from x86.encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
+from x86.gen import instructions as ins
+from x86.gen.registers import R_EFLAGS, R_RDI, R_RSI
 from x86.isel import (
     add_address_op,
     add_reg_op,
@@ -37,7 +38,6 @@ from x86.isel import (
 from x86.parse import parse_mir
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
-from x86.registers import R_EFLAGS, R_RDI, R_RSI
 
 
 def _new(block: Block, opcode: MIOperationName, **properties: object) -> Operation:

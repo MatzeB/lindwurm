@@ -16,7 +16,7 @@ from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
 from mir.traits import UNSCHEDULED
 
-from .instructions import I_JMP_1
+from .gen.instructions import I_JMP_1
 from .traits import MAY_LOAD, MAY_STORE
 
 

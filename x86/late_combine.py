@@ -18,7 +18,7 @@ from mir.mioperation import MIOperationName, RegisterClassResult
 from target.registers import assigned_register, step_backward
 
 from .encoding import CCODE, AddressProperties, RelocationType
-from .instructions import (
+from .gen.instructions import (
     I_ADD32ri,
     I_ADD32rr,
     I_ADD64ri32,
@@ -32,10 +32,10 @@ from .instructions import (
     I_SUB32ri,
     I_SUB64ri32,
 )
+from .gen.registers import R_EFLAGS
 from .isel import add_reg_op, add_reg_res
 from .mutate import insert_before
 from .policy import DEFAULT_POLICY, X86Policy
-from .registers import R_EFLAGS
 
 type Replacement = tuple[MIOperationName, tuple[Value, ...], int | None]
 

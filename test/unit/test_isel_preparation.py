@@ -16,7 +16,7 @@ from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
-from x86.instructions import I_CALL64m, I_LEA64r, I_MOV32rm
+from x86.gen.instructions import I_CALL64m, I_LEA64r, I_MOV32rm
 from x86.isel import x86_select_instructions
 
 

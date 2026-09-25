@@ -26,14 +26,14 @@ from scheduler.block_layout import layout_blocks
 from x86.cost import estimate_layout_cost
 from x86.emit import x86_emit_function
 from x86.frame import stack_addresses, x86_layout_frame
-from x86.instructions import I_ADD64ri32, I_SUB64ri32
+from x86.gen.instructions import I_ADD64ri32, I_SUB64ri32
+from x86.gen.registers import R_EFLAGS, R_RSP
 from x86.isel import x86_select_instructions
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
-from x86.registers import R_EFLAGS, R_RSP
 
 
 def _laid_out(source: str) -> MIFunction:

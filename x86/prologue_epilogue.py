@@ -38,11 +38,11 @@ from mir.verify_registers import assigned_register
 
 from .encoding import ConstantAddress
 from .frame import stack_addresses
-from .instructions import I_ADD64ri32, I_LEA64r, I_MOV64mr, I_MOV64rm, I_SUB64ri32
+from .gen.instructions import I_ADD64ri32, I_LEA64r, I_MOV64mr, I_MOV64rm, I_SUB64ri32
+from .gen.registers import CLS_GR64, R_RBP, R_RSP
 from .isel import add_address_op, add_reg_op, add_reg_res, add_state_op, add_state_res
 from .mutate import insert_before
 from .policy import DEFAULT_POLICY, X86Policy, has_frame_pointer
-from .registers import CLS_GR64, R_RBP, R_RSP
 
 
 def _resolve_frame_addresses(

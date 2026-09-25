@@ -11,8 +11,8 @@ from mir.mioperation import (
     MIOperationProperties,
     mioperation_name,
 )
-from x86 import instructions
 from x86.encoding import BranchTargetOperand
+from x86.gen import instructions
 from x86.llvmtables.make_instruction_defs import process_operands
 
 

@@ -22,7 +22,7 @@ from .encoding import (
     ConstantAddress,
     RelocationType,
 )
-from .instructions import (
+from .gen.instructions import (
     I_JMP_1,
     I_ADD32rr,
     I_AND32rr,
@@ -38,6 +38,7 @@ from .instructions import (
     I_TEST32rr,
     I_XOR32rr,
 )
+from .gen.registers import CLS_GR64, CLS_VR128
 from .isel import (
     add_address_op,
     add_reg_op,
@@ -46,7 +47,6 @@ from .isel import (
     add_state_res,
     new_mi_operation,
 )
-from .registers import CLS_GR64, CLS_VR128
 
 
 def invert_ccode(ccode: CCODE) -> CCODE:

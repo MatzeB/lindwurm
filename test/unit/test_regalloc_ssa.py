@@ -16,13 +16,13 @@ from mir.verify_registers import assigned_register
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
-from x86.instructions import I_MOV64rm
+from x86.gen.instructions import I_MOV64rm
+from x86.gen.registers import R_RDI
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
-from x86.registers import R_RDI
 
 
 def _allocated_diamond() -> MIFunction:
@@ -123,7 +123,7 @@ exit:
 
 
 def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
-    from x86.instructions import I_MOVUPSrm
+    from x86.gen.instructions import I_MOVUPSrm
 
     function = _allocate(_LOOP_RESTORE)
     assert not _errors(function)

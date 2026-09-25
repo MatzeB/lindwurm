@@ -38,10 +38,10 @@ from llvm_ir.types import IntegerType
 from mir.mioperation import FixedRegisterOperand, MIOperationName, add_mi_operand
 from mir.mistate import type_state
 
-from . import instructions as insn
 from . import isel
 from .encoding import CCODE
-from .registers import R_RCX, X86SubReg
+from .gen import instructions as insn
+from .gen.registers import R_RCX, X86SubReg
 
 POLICY = SwitchLoweringPolicy(allow_jump_tables=False, allow_value_tables=False)
 

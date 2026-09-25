@@ -43,7 +43,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName
 
-from .instructions import (
+from .gen.instructions import (
     I_CMP32ri,
     I_CMP32rr,
     I_CMP64ri32,

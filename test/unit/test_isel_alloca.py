@@ -12,7 +12,7 @@ from mir.mistack import StackObject
 from mir.verify import MIVerifyContext, check_function
 from x86.encoding import AddressProperties
 from x86.frame import x86_layout_frame
-from x86.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
+from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
 from x86.isel import x86_select_instructions
 
 
