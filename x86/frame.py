@@ -7,7 +7,7 @@ from mir.mioperation import (
     MIOperationName,
     is_mi_operation,
 )
-from mir.mistack import StackObject
+from mir.mistack import StackObject, frame_setup
 
 from .encoding import AddressProperties, RelocationType
 
@@ -149,3 +149,6 @@ def x86_layout_frame(function: MIFunction) -> None:
             raise ValueError("Stack address exceeds the signed 32-bit displacement")
 
     function.frame_size = frame_size
+    if frame_size:
+        # Also support manually constructed MIR with stack accesses or calls.
+        frame_setup(function)

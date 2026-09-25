@@ -100,6 +100,12 @@ stores, integer divisions and remainders (they may trap) and `va_arg`.
 - `AnyState`, a single operation at the top of the entry block, is the state
   for reads that order against nothing: memory that is written before the
   program runs and never changes.
+- `mir.mistack.frame_setup(function)` lazily creates one `FrameSetup` in the entry
+  block, consuming entry state and producing a frame-ready state. Frame
+  addresses and accesses depend on that result; their ordinary memory chains
+  remain separate. It has the `UNSCHEDULED` trait; we store unscheduled
+  operations at the beginning of the block's instruction list, and normal
+  SSA rules order their definitions before uses.
 
 CSE, placement and the scheduler all rely on the chain: an operation with a
 state operand or result is pinned to its block and keeps its order relative to

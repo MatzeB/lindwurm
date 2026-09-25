@@ -11,6 +11,11 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
+The frame checks require at most one `FrameSetup`, with one state input and
+one state result. A nonzero frame size requires setup. Ordinary SSA checks
+ensure its definition dominates its users and, once scheduled, precedes them
+within a block; there is no special entry-position requirement.
+
 ## Constraints and locations
 
 - Every register result and block argument must have an assignment belonging

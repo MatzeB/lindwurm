@@ -54,6 +54,7 @@ from .mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from .mistack import FRAME_SETUP
 from .mistate import StateType
 from .verify_registers import assigned_register, check_register_lifetimes
 
@@ -531,6 +532,30 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
         ctx.error("Function has no blocks")
         return
     initial_errors = len(ctx.errors)
+    setups = [
+        op
+        for block in function.blocks
+        for op in block.operations
+        if op.name is FRAME_SETUP
+    ]
+    if len(setups) > 1:
+        ctx.error("Function has multiple FrameSetup operations")
+    if function.frame_size and not setups:
+        ctx.error("Nonempty frame requires FrameSetup")
+    for setup in setups:
+        with context_operation(ctx, setup):
+            if (
+                len(setup.operands) != 1
+                or len(setup.results) != 1
+                or not isinstance(setup.results[0].type, StateType)
+            ):
+                ctx.error("FrameSetup requires one state operand and one state result")
+            else:
+                source = setup.operands[0]._value
+                if not isinstance(source, Value) or not isinstance(
+                    source.type, StateType
+                ):
+                    ctx.error("FrameSetup requires a state operand")
     exit_block = function.exit()
     blocks = set(function.blocks)
     definitions: set[Value] = {

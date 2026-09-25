@@ -34,7 +34,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
-from mir.traits import CONSTANT
+from mir.traits import UNSCHEDULED
 from target.registers import Register
 
 type PrepareRematerialization = Callable[[OpResult], OpResult | None]
@@ -660,8 +660,9 @@ def _check_cross_block_unspillable_register_use(
 def _schedule_dependencies(block: Block) -> None:
     if block.operations:
         schedule = block_rpo(roots=block.operations)
-        # Non-instruction definitions must precede uses added by later passes.
-        schedule.sort(key=lambda operation: not operation.name.has_trait(CONSTANT))
+        # Store unscheduled operations at the front of the instruction list.
+        # Stable sorting preserves their dependencies.
+        schedule.sort(key=lambda operation: not operation.name.has_trait(UNSCHEDULED))
         _fix_terminator(schedule)
         block.operations = schedule
 

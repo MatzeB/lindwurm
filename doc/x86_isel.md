@@ -275,6 +275,17 @@ choice between LEA and `add` for other uses does.
 
 Static allocas in the entry block become stack objects addressed by a LEA;
 their offsets are assigned by frame layout after register allocation.
+The LEA depends on the function's `FrameSetup` state, as do direct accesses to
+incoming/outgoing argument slots and the varargs save area. Calls also depend
+on setup because even a call without stack arguments needs an aligned stack.
+Register allocation reuses the same setup for spills, creating it if needed.
+
+Frame layout determines the size; emission lowers `FrameSetup` to `sub rsp`
+when that size is nonzero. Setup remains at the start of the entry block,
+before any flag-producing instructions, since `sub rsp` clobbers flags.
+Epilogues are still emitted implicitly before returns and tail calls.
+Moving setup onto only the paths that need a frame (shrink-wrapping) is future
+work and will require placing teardown consistently and modeling clobbers.
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges.
 

@@ -14,6 +14,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Operation, OperationName, predecessor_blocks, successor_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
+from mir.mistack import FRAME_SETUP
 
 from .emit import epilogue_cost, prologue_cost
 from .instructions import I_JMP_1
@@ -31,9 +32,9 @@ class X86CostModel:
     Traits describe possible effects;
     they do not estimate cache misses, latency, or callee execution time.
 
-    Per-operation snapshots omit implicit stack-frame adjustments;
-    estimate_layout_cost() adds those when costing the complete laid-out
-    function. opcode_cost() prices an instruction without layout discounts.
+    FrameSetup is priced once frame layout determines its size. Per-operation
+    snapshots omit implicit frame teardown; estimate_layout_cost() adds it
+    on each exit. opcode_cost() prices an instruction without layout discounts.
     """
 
     instruction: float = 1.0
@@ -48,6 +49,10 @@ class X86CostModel:
             raise ValueError("cost model weights must be finite and nonnegative")
 
     def __call__(self, operation: Operation) -> float:
+        if operation.name is FRAME_SETUP:
+            function = operation_function(operation)
+            assert function is not None
+            return sum(self.opcode_cost(name) for name in prologue_cost(function))
         cost = self.opcode_cost(operation.name)
         name = operation.name
         if not isinstance(name, MIOperationName) or name.control_flow not in (
@@ -88,10 +93,10 @@ class X86CostModel:
 def estimate_layout_cost(
     function: MIFunction, model: X86CostModel | None = None
 ) -> FunctionCost:
-    """Cost laid-out MIR, including the implicit prologue and epilogues.
+    """Cost laid-out MIR, including FrameSetup and implicit epilogues.
 
     Recompute frequencies after layout's CFG edits. Charge the prologue once
-    at entry and an epilogue on each return or tail-call path; traps do not
+    at its operation and an epilogue on each return or tail-call path; traps do not
     restore the frame. The ABI exit itself emits no instructions.
     """
     assert function.has_property(BLOCKS_LAYOUTED)
@@ -104,10 +109,9 @@ def estimate_layout_cost(
     cost = estimate_function_cost(function, frequencies, model)
     blocks = {block: cost.blocks[block] for block in function.blocks[:-1]}
     if function.frame_size:
-        entry_cost = sum(model.opcode_cost(name) for name in prologue_cost(function))
         return_cost = sum(model.opcode_cost(name) for name in epilogue_cost(function))
         for block, snapshot in blocks.items():
-            extra = entry_cost if block is function.entry() else 0.0
+            extra = 0.0
             name = block.terminator().name
             assert isinstance(name, MIOperationName)
             if name.control_flow is ControlFlowShape.EXIT:

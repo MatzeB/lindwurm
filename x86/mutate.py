@@ -13,7 +13,7 @@ from mir.mioperation import (
     RegisterClassResult,
     WriteRegister,
 )
-from mir.mistack import StackObject
+from mir.mistack import StackObject, frame_setup
 from target.mutate import CommutationInfo
 
 from .encoding import (
@@ -236,19 +236,18 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
-    any_state = function.any_state()
+    frame_state = frame_setup(function)
 
     op = I_MOVUPSmr if _is_xmm(value) else I_MOV64mr
     properties = op.properties_type()
     operation: MIOperation = Operation(name=op, block=None, properties=properties)
-    add_state_op(operation, op.OP_state, any_state)
+    add_state_op(operation, op.OP_state, frame_state)
     add_reg_op(operation, op.OP_src, value)
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.STACK_ADDRESS,
         symbol_or_stackaddress=stack_address,
     )
-    # TODO: get frame (or stack) pointer
     add_address_op(
         operation, op.OP_dst, address=address, base=None, index=None, scale=1
     )
@@ -264,8 +263,7 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
 
     Instruction order is fixed by the time anything reloads -- scheduling has
     run, and nothing after register allocation reorders -- so the load only
-    needs some state to hang off, not the state of the store that filled the
-    slot.
+    depends on frame setup, not the state of the store that filled the slot.
     """
     block = before.block
     function = block.parent
@@ -275,7 +273,7 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     op = I_MOVUPSrm if stack_address.size_bytes == 16 else I_MOV64rm
     properties = op.properties_type()
     operation: MIOperation = Operation(name=op, block=None, properties=properties)
-    add_state_op(operation, op.OP_state, function.any_state())
+    add_state_op(operation, op.OP_state, frame_setup(function))
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.STACK_ADDRESS,

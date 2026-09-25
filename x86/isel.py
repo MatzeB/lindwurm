@@ -120,7 +120,7 @@ from mir.mioperation import (
     add_mi_operand,
     operand_constraints,
 )
-from mir.mistack import StackObject
+from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from target.registers import RegisterClass
 
@@ -512,6 +512,15 @@ def add_address_op(
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
         operand.set(index)
+    if address is not None and address.relocation is RelocationType.STACK_ADDRESS:
+        # Selection's direct stack accesses (including LEA) require setup.
+        # Allocator spill/reload operations are detached here; their main
+        # state operand already names the frame-ready state.
+        block = operation._block
+        if block is not None:
+            function = block.parent
+            assert isinstance(function, MIFunction)
+            add_mi_operand(operation, type_state, frame_setup(function))
 
 
 def _isel_address_op(
@@ -1665,6 +1674,9 @@ def _isel_call(
         count_constraint = FixedRegisterOperand(R_RAX)
         count_constraint.subregister_index = X86SubReg.sub_8bit
         add_mi_operand(operation, count_constraint, vector_count)
+
+    # Calls need the aligned body stack even without explicit stack arguments.
+    add_mi_operand(operation, type_state, frame_setup(ctx.function))
 
     result_state = add_state_res(operation, op.RES_state)
     if memory_target is not None:

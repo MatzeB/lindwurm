@@ -33,7 +33,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.mistack import StackObject
+from mir.mistack import FRAME_SETUP, StackObject
 from target.registers import Register, get_recursive_sub_register
 
 from .encoding import (
@@ -52,7 +52,7 @@ from .instructions import I_ADD64ri32, I_SUB64ri32
 
 
 def prologue_cost(function: MIFunction) -> tuple[OperationName, ...]:
-    """Opcodes to cost for the implicit stack adjustment at function entry."""
+    """Opcodes emitted by FrameSetup once the frame size is known."""
     return (I_SUB64ri32,) if function.frame_size else ()
 
 
@@ -408,6 +408,10 @@ def _emit_operation(
 ) -> None:
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
+    if operation.name is FRAME_SETUP:
+        if frame_size:
+            out.write(f"\tsubq\t${frame_size}, %rsp\n")
+        return
     if not is_mi_operation(operation):
         return
 
@@ -548,8 +552,9 @@ def x86_emit_function(
     _begin_function(out, emitted_name, linkage)
 
     frame_size = function.frame_size
-    if frame_size != 0:
-        out.write(f"\tsubq\t${frame_size}, %rsp\n")
+    assert not frame_size or any(
+        op.name is FRAME_SETUP for block in function.blocks for op in block.operations
+    ), "A nonempty frame requires FrameSetup"
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)

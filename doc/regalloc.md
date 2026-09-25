@@ -65,6 +65,15 @@ displacements still use the dominating definition. These are positions known
 to hold the original physical value; SSA dominance alone would not justify
 moving a store to an arbitrary intervening block.
 
+## Frame setup and spill ordering
+
+Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
+`FrameSetup` if selection did not already need a frame. Entry spills are
+inserted after setup. The token guarantees that the frame exists; it does not
+chain stores to their reloads. Allocation runs after scheduling and its
+insertion points preserve that order, so rescheduling after allocation would
+require additional memory dependencies.
+
 ## Shared phi spill slots
 
 Before mutation, the allocator computes interference between phi-connected

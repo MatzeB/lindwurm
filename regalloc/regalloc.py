@@ -45,7 +45,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
-from mir.traits import CONSTANT
+from mir.traits import UNSCHEDULED
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
@@ -133,7 +133,8 @@ class SpillPoint:
 
     def insertion_point(self) -> Operation:
         operations = self.block.operations
-        if self.after is None:
+        if self.after is None or self.after.has_trait(UNSCHEDULED):
+            # Frame setup may have been inserted since this point was saved.
             return _top_of(self.block)
         return operations[operations.index(self.after) + 1]
 
@@ -141,12 +142,11 @@ class SpillPoint:
 def _top_of(block: Block) -> Operation:
     """The operation to insert in front of to land at the top of `block`.
 
-    That is behind whatever defines a value without being an instruction, such
-    as the `AnyState` the allocator's own stores take their state from. It
-    emits nothing, but like any definition it has to come before its uses.
+    Skip unscheduled operations, including frame setup, so allocator-inserted
+    stack accesses follow the definition of their frame state.
     """
     for operation in block.operations:
-        if not operation.name.has_trait(CONSTANT):
+        if not operation.name.has_trait(UNSCHEDULED):
             return operation
     raise AssertionError(f"{block.name} holds no instruction")
 

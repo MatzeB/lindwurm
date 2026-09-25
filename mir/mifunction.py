@@ -39,7 +39,7 @@ class MIFunction(Region):
     stack_objects: list[StackObject] = field(init=False, default_factory=list)
     properties: set[Property] = field(init=False, default_factory=set)
     any_state_value: OpResult | None = field(init=False, default=None)
-    frame_layout: Operation | None = field(init=False, default=None)
+    _frame_setup: Operation | None = field(init=False, default=None, repr=False)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
 

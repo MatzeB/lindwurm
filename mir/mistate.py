@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import KEEP, OperationName, Type
-from mir.traits import CONSTANT
+from mir.traits import UNSCHEDULED
 
 
 @dataclass(slots=True)
@@ -21,5 +21,5 @@ type_state = StateType()
 
 
 ANY_STATE_OP = OperationName("AnyState")
-ANY_STATE_OP.traits.add(CONSTANT)
+ANY_STATE_OP.traits.add(UNSCHEDULED)
 ANY_STATE_OP.traits.add(KEEP)

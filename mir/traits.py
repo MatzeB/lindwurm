@@ -2,4 +2,6 @@ from __future__ import annotations
 
 from ir.ir import Trait
 
-CONSTANT = Trait("constant")
+# Unscheduled operations. We currently keep these at the beginning of a block's
+# instruction list as a storage convention, not as a scheduled position.
+UNSCHEDULED = Trait("unscheduled")

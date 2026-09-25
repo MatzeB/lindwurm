@@ -23,6 +23,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     operand_constraints,
 )
+from mir.mistack import frame_setup
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.encoding import BranchTargetOperand
@@ -213,7 +214,8 @@ def test_tailcall_outputs_and_callee_saves_are_on_exit_edge(
     tail = entry.terminator()
     assert tail.name is I_TAILJMPd64
     assert tail.properties.dst.symbol_or_stackaddress == "callee"
-    assert len(tail.operands) == 2
+    assert len(tail.operands) == 3
+    assert tail.operands[2].value is frame_setup(function)
     assert tail.operands[0].value is entry.arguments[0]
     assert tail.operands[1].value is entry.arguments[1]
     assert isinstance(operand_constraints(tail)[1], FixedRegisterOperand)
@@ -239,7 +241,8 @@ def test_ordinary_call_preserves_operation_operands_and_state() -> None:
     call = next(
         operation for operation in entry if operation.name.name == "CALL64pcrel32"
     )
-    assert len(call.operands) == 2
+    assert len(call.operands) == 3
+    assert call.operands[2].value is frame_setup(function)
     edge = entry.outs[0]
     assert edge.operands[0].value is call.results[0]
 
