@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import platform
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,9 @@ VALUE_OPTIONS = {
     "-Xassembler",
     "-target",
     "--target",
+    "-arch",
+    "-darwin-target-variant",
+    "-darwin-target-variant-triple",
     "--sysroot",
     "-isysroot",
     "-B",
@@ -91,10 +95,24 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-c", action="store_true", help="assemble without linking")
     parser.add_argument("-o", metavar="FILE", help="output file")
     parser.add_argument("inputs", nargs="*", help="source files, objects, or libraries")
+    # The backend is x86-64-only. On Apple Silicon, select the corresponding
+    # Darwin target unless the caller already chose one explicitly.
+    has_target = any(
+        arg in ("-target", "--target", "-arch")
+        or arg.startswith(("-target=", "--target="))
+        for arg in argv
+    )
+    default_target = (
+        ["--target=x86_64-apple-macos"]
+        if sys.platform == "darwin"
+        and platform.machine().lower() not in ("x86_64", "amd64")
+        and not has_target
+        else []
+    )
     # Promote stack locals to SSA values for the experimental backend.
-    compile_flags: list[str] = ["-O1"]
-    assemble_flags: list[str] = []
-    link_args: list[str] = []
+    compile_flags: list[str] = ["-O1", *default_target]
+    assemble_flags: list[str] = [*default_target]
+    link_args: list[str] = [*default_target]
     inputs: list[tuple[int, str, str | None]] = []
     assembly_only = object_only = False
     output: str | None = None
@@ -136,7 +154,11 @@ def main(argv: list[str]) -> int:
                 value = next(args, None)
                 if value is None:
                     parser.error(f"missing argument to {arg}")
-                option.append(value)
+                # Clang documents and Apple's driver requires the joined form.
+                if arg == "--target":
+                    option = [f"--target={value}"]
+                else:
+                    option.append(value)
             if arg in LINK_OPTIONS or arg.startswith(("-l", "-L", "-Wl,")):
                 link_args.extend(option)
             elif arg.startswith(COMPILE_PREFIXES):

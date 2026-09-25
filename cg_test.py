@@ -30,6 +30,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
@@ -45,7 +46,11 @@ from passes.run import (
 from scheduler.block_layout import layout_blocks
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
-from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
+from x86.emit import (
+    x86_emit_function,
+    x86_emit_globals,
+    x86_symbol_names,
+)
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
@@ -66,6 +71,7 @@ class CGContext:
 
     asm_out: TextIO
     symbol_names: dict[str, str]
+    object_format: ObjectFormat = ObjectFormat.ELF
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
@@ -193,6 +199,7 @@ def cg_function(
         linkage=llvm_function.linkage,
         symbol_names=ctx.symbol_names,
         alignment=policy.function_alignment,
+        object_format=ctx.object_format,
     )
 
 
@@ -207,6 +214,12 @@ def _main() -> None:
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
+    parser.add_argument(
+        "--object-format",
+        choices=("auto", *(format.value for format in ObjectFormat)),
+        default="auto",
+        help="assembly/object format (default: infer Mach-O from the target triple)",
+    )
     parser.add_argument(
         "--stop-after",
         metavar="PASS_OR_INDEX",
@@ -272,10 +285,16 @@ def _main() -> None:
 
     print_after = ["*"] if args.verbose else args.print_after
     with asm_out:
-        symbol_names = x86_symbol_names(llvm_module.globals)
+        object_format = (
+            recommended_object_format(llvm_module.target_triple)
+            if args.object_format == "auto"
+            else ObjectFormat(args.object_format)
+        )
+        symbol_names = x86_symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,
             symbol_names,
+            object_format,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after
@@ -311,7 +330,12 @@ def _main() -> None:
             cg_function(cg_context, llvm_function, function_number)
             function_number += 1
         if args.stop_after is None and args.stop_before is None:
-            x86_emit_globals(asm_out, llvm_module.globals, symbol_names)
+            x86_emit_globals(
+                asm_out,
+                llvm_module.globals,
+                symbol_names,
+                object_format=object_format,
+            )
 
 
 if __name__ == "__main__":

@@ -14,6 +14,10 @@ DRIVER = Path(__file__).resolve().parents[2] / "llpc"
 type Main = Callable[[list[str]], int]
 
 
+def _without_default_target(command: list[str]) -> list[str]:
+    return [arg for arg in command if arg != "--target=x86_64-apple-macos"]
+
+
 @pytest.fixture
 def driver(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -103,7 +107,7 @@ def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
     frontend, _, assembler, linker = commands
     # No hardening first, so that flags given on the command line win.
     assert frontend[1:4] == NO_HARDENING
-    assert frontend[4:13] == [
+    assert _without_default_target(frontend)[4:13] == [
         "-O1",
         "-D",
         "NAME=two words",
@@ -116,7 +120,7 @@ def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
     ]
     assert "-pthread" in frontend and "-pthread" in assembler
     assert Path(linker[0]).name == "clang++"
-    assert linker[1:] == [
+    assert _without_default_target(linker)[1:] == [
         "-pthread",
         assembler[-1],
         str(Path("support.o").absolute()),
@@ -135,6 +139,36 @@ def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
     assert "-lthird" not in frontend and "-std=c++20" not in assembler
 
 
+@pytest.mark.parametrize(
+    ("options", "forwarded"),
+    [
+        (["-target", "x86_64-apple-macos11"], ["-target", "x86_64-apple-macos11"]),
+        (
+            ["--target", "x86_64-apple-macos11"],
+            ["--target=x86_64-apple-macos11"],
+        ),
+        (
+            ["--target=x86_64-apple-macos11"],
+            ["--target=x86_64-apple-macos11"],
+        ),
+        (["-arch", "x86_64"], ["-arch", "x86_64"]),
+        (["-march=x86-64-v2"], ["-march=x86-64-v2"]),
+        (["-mcpu=x86-64-v2"], ["-mcpu=x86-64-v2"]),
+        (["-mtune=generic"], ["-mtune=generic"]),
+    ],
+)
+def test_target_options_reach_frontend_assembler_and_linker(
+    driver: tuple[Main, list[list[str]]],
+    options: list[str],
+    forwarded: list[str],
+) -> None:
+    main, commands = driver
+    assert main([*options, "main.c"]) == 0
+    for command in (commands[0], commands[2], commands[3]):
+        start = command.index(forwarded[0])
+        assert command[start : start + len(forwarded)] == forwarded
+
+
 def test_frontend_follows_source_language(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert main(["-c", "source.c", "source.cpp"]) == 0
@@ -148,16 +182,16 @@ def test_x_language_overrides_source_suffix_and_accepts_extensionless_input(
     main, commands = driver
     assert main(["-c", "-xc++", "generated", "-x=c", "source.cpp"]) == 0
     assert Path(commands[0][0]).name == "clang++"
-    assert commands[0][4:7] == ["-O1", "-x", "c++"]
+    assert _without_default_target(commands[0])[4:7] == ["-O1", "-x", "c++"]
     assert Path(commands[3][0]).name == "clang"
-    assert commands[3][4:7] == ["-O1", "-x", "c"]
+    assert _without_default_target(commands[3])[4:7] == ["-O1", "-x", "c"]
 
 
 def test_x_none_restores_suffix_inference(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert main(["-c", "-x", "c", "first.c", "-x", "none", "second.cpp"]) == 0
     assert Path(commands[0][0]).name == "clang"
-    assert commands[0][4:7] == ["-O1", "-x", "c"]
+    assert _without_default_target(commands[0])[4:7] == ["-O1", "-x", "c"]
     assert Path(commands[3][0]).name == "clang++"
     assert "-x" not in commands[3]
 
@@ -166,7 +200,12 @@ def test_link_existing_objects(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert main(["main.o", "-lm", "-o", "program"]) == 0
     assert len(commands) == 1
-    assert commands[0][1:] == [str(Path("main.o").absolute()), "-lm", "-o", "program"]
+    assert _without_default_target(commands[0])[1:] == [
+        str(Path("main.o").absolute()),
+        "-lm",
+        "-o",
+        "program",
+    ]
 
 
 @pytest.mark.parametrize("failed_stage", [0, 1, 2, 3])
@@ -247,5 +286,6 @@ def test_real_cpp_pipeline(tmp_path: Path, debug_flags: list[str]) -> None:
         subprocess.run([*base, mode, "-o", str(tmp_path / output)], check=True)
         assert (tmp_path / output).stat().st_size > 0
     executable = tmp_path / "program"
-    subprocess.run([*base, "-Wl,--as-needed", "-lm", "-o", str(executable)], check=True)
+    linker_flags = [] if sys.platform == "darwin" else ["-Wl,--as-needed"]
+    subprocess.run([*base, *linker_flags, "-lm", "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
