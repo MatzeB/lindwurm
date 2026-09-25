@@ -7,7 +7,13 @@ from itertools import pairwise
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
-from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import (
+    BLOCKS_LAYOUTED,
+    REGISTERS_ASSIGNED,
+    SCHEDULED,
+    MIFunction,
+    block_alignment,
+)
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
@@ -82,6 +88,72 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
     # through into `done`: the only branch taken on every iteration is the
     # header's back into the latch.
     assert _order(function) == ["entry", "latch", "header", "done"]
+
+
+def _aligned(function: MIFunction) -> dict[str | None, int]:
+    return {
+        block.name: block_alignment(block)
+        for block in function.blocks
+        if block_alignment(block) != 1
+    }
+
+
+def test_loop_block_entered_by_a_jump_is_aligned() -> None:
+    function = _function(
+        {
+            "entry": ("header",),
+            "header": ("done", "latch"),
+            "latch": ("header",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16)
+    assert [block.name for block in function.blocks[:-1]] == [
+        "entry",
+        "latch",
+        "header",
+        "done",
+    ]
+    # The header branches back to the latch, and nothing falls into it, so
+    # its padding never runs. The header is what the latch falls into.
+    assert _aligned(function) == {"latch": 16}
+
+
+def test_loop_block_mostly_entered_by_falling_through_is_aligned() -> None:
+    function = _function({"entry": ("loop",), "loop": ("done", "loop"), "done": ()})
+    layout_blocks(function, loop_alignment=16)
+    # The entry falls into the loop once, its back edge far more often: the
+    # padding runs once and the back edge lands aligned, as with llc.
+    assert _aligned(function) == {"loop": 16}
+
+
+def test_no_alignment_by_default() -> None:
+    function = _function({"entry": ("loop",), "loop": ("done", "loop"), "done": ()})
+    layout_blocks(function)
+    assert _aligned(function) == {}
+
+
+def test_alignment_survives_printing_and_parsing() -> None:
+    text = """mi_function aligned scheduled registers_assigned blocks_layouted {
+  entry(s:state) {
+    JMP_1
+  loop: s
+  }
+  loop(s1:state) align=16 {
+    JMP_1
+  loop: s1
+  }
+  exit(end:state) {
+  }
+}
+"""
+    function = parse_mir(StringIO(text))[0]
+    assert _aligned(function) == {"loop": 16}
+    output = StringIO()
+    print_function(print_context(output), function)
+    assert output.getvalue() == text
+    with pytest.raises(Exception, match="not a power of 2"):
+        parse_mir(StringIO(text.replace("align=16", "align=12")))
 
 
 def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:

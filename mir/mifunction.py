@@ -36,6 +36,33 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
 )
 
 
+@dataclass(slots=True)
+class MIBlockProperties:
+    """What MIR records about a block, in `Block.properties`."""
+
+    # Bytes the block's first instruction is aligned to; block layout sets it
+    # for loop blocks worth padding (doc/block_layout.md).
+    alignment: int = 1
+
+
+def block_alignment(block: Block) -> int:
+    properties = block.properties
+    if properties is None:
+        return 1
+    assert isinstance(properties, MIBlockProperties)
+    return properties.alignment
+
+
+def set_block_alignment(block: Block, alignment: int) -> None:
+    assert alignment > 0 and alignment & (alignment - 1) == 0, alignment
+    properties = block.properties
+    if properties is None:
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.alignment = alignment
+
+
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")

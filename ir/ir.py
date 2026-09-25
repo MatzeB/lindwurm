@@ -140,6 +140,9 @@ class Block:
     parent: Region | None = None
 
     name: str | None = field(init=False, default=None)
+    # What a dialect records about the block as a whole, as `properties` of an
+    # Operation does for an operation; MIR keeps its alignment there.
+    properties: Any = field(init=False, default=None)
 
     def __iter__(self) -> Iterator[Operation]:
         return iter(self.operations)

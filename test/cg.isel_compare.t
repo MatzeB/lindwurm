@@ -154,9 +154,10 @@ With --no-flag-reuse the comparisons keep their `test`. Late combining can
 still form DEC for the counter without reusing its flags.
 
   $ cg_test.py --no-flag-reuse -o no_reuse.s ${TESTDIR}/isel_compare.ll
-  $ rg -A5 '^_flags_(dec|sub_equal):' no_reuse.s
+  $ rg -A6 '^_flags_(dec|sub_equal):' no_reuse.s
   _flags_dec:
   \tmovl\t$0, %eax (esc)
+  \t.p2align\t4, 0x90 (esc)
   .LBB15_1:
   \taddl\t$3, %eax (esc)
   \tdecl\t%edi (esc)
@@ -168,3 +169,4 @@ still form DEC for the counter without reusing its flags.
   \tmovl\t$100, %ecx (esc)
   \ttestl\t%eax, %eax (esc)
   \tcmovel\t%ecx, %eax (esc)
+  \tretq (esc)

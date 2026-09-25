@@ -17,7 +17,13 @@ from llvm_ir.constants import (
 )
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
-from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import (
+    BLOCKS_LAYOUTED,
+    REGISTERS_ASSIGNED,
+    SCHEDULED,
+    MIFunction,
+    block_alignment,
+)
 from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
@@ -471,6 +477,10 @@ def _emit_conditional(
 
 
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
+    alignment = block_alignment(block)
+    if alignment != 1:
+        # Padding with nops, like llc: a fall-through into the block runs it.
+        ctx.out.write(f"\t.p2align\t{alignment.bit_length() - 1}, 0x90\n")
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")

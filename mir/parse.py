@@ -10,6 +10,7 @@ from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
     register_stack_object,
+    set_block_alignment,
     set_value_name,
 )
 from .mioperation import (
@@ -309,6 +310,13 @@ class Parser:
                 if not self.maybe(COMMA):
                     self.expect(RPAREN)
                     break
+
+        if self.maybe_name("align"):
+            self.expect(EQUAL)
+            alignment = self.expect_number("the block alignment")
+            if alignment <= 0 or alignment & (alignment - 1):
+                raise self.fail(f"block alignment {alignment} is not a power of 2")
+            set_block_alignment(block, alignment)
 
         self.expect(LBRACE)
         self.skip_newlines()

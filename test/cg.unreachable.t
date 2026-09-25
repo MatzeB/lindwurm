@@ -44,6 +44,7 @@ value across the call in front of it and does not tear down the frame.
   .LBB2_2:
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
+  \t.p2align\t4, 0x90 (esc)
   .LBB2_3:
   \tmovq\t%rax, %rdi (esc)
   .LBB2_4:

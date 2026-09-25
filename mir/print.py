@@ -20,6 +20,7 @@ from ir.print import PrintContext, print_block, print_operation
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
+    block_alignment,
     get_stack_object_name,
     get_value_name,
 )
@@ -87,10 +88,18 @@ def print_type(out: PrintContext, type: Type) -> None:
         out.write(":state")
 
 
+def print_block_attributes(out: PrintContext, block: Block) -> None:
+    """`align=16` after the block arguments, when layout aligned the block."""
+    alignment = block_alignment(block)
+    if alignment != 1:
+        out.write(f" align={alignment}")
+
+
 def print_context(out: TextIO) -> PrintContext:
     return PrintContext(
         out=out,
         value_names=MIValueNames(),
+        print_block_attributes=print_block_attributes,
         print_type=print_type,
         print_operand_type=print_operand_type,
     )

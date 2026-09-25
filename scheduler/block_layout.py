@@ -26,6 +26,10 @@ use lists. Blocks with additional operations or arguments used outside their
 outgoing edge stay in the function. Rings of jump blocks stay as well. The ABI
 exit remains in the function but is not emitted.
 
+With `loop_alignment` above 1, blocks of hot loops that are mostly entered by
+a jump get that alignment in their `MIBlockProperties`; emission pads in front
+of them.
+
 The pass requires `SCHEDULED` and `REGISTERS_ASSIGNED`. It is a no-op when
 `BLOCKS_LAYOUTED` is already set; callers changing the CFG or block order must
 clear that property before running layout again.
@@ -44,13 +48,15 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from itertools import pairwise
 
 from analysis.block_frequency import (
+    BlockFrequencyInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
 from graph.dfs import postorder
-from graph.loops import Loop, compute_loopinfo
+from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
     BlockArgument,
@@ -60,7 +66,14 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
-from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import (
+    BLOCKS_LAYOUTED,
+    REGISTERS_ASSIGNED,
+    SCHEDULED,
+    MIFunction,
+    block_alignment,
+    set_block_alignment,
+)
 from mir.mioperation import ControlFlowShape, MIOperationName
 
 
@@ -144,8 +157,58 @@ def _can_fall_through(block: Block, index: int) -> bool:
     ) or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
 
 
-def layout_blocks(function: MIFunction) -> None:
-    """Rewrite forwarding edges and put blocks in emission order in place."""
+# A block runs less than this share of the entry or of its loop's header is
+# cold, and so is a fall-through edge carrying less than this share of the
+# block's visits (LLVM's MachineBlockPlacement::alignBlocks()).
+_COLD = 0.2
+
+
+def _align_loop_blocks(
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    frequencies: BlockFrequencyInfo[Block],
+    alignment: int,
+) -> None:
+    """Align the blocks in loops that are mostly entered by a jump.
+
+    Padding in front of a block that its layout predecessor mostly falls into
+    would be executed; padding in front of a jump target is not.
+    """
+    for block in placed:
+        if block_alignment(block) != 1:
+            set_block_alignment(block, 1)
+    if alignment == 1:
+        return
+    entry_frequency = frequencies.bounded_weight(placed[0])
+    for previous, block in pairwise(placed):
+        loop = loops.node2loop.get(block)
+        if loop is None or loop.depth == 0:
+            continue
+        frequency = frequencies.bounded_weight(block)
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        if frequency < entry_frequency * _COLD:
+            continue
+        if frequency < frequencies.bounded_weight(header) * _COLD:
+            continue
+        fallthrough = sum(
+            min(
+                frequencies.edge_frequency(previous, index),
+                frequencies.bounded_weight(previous),
+            )
+            for index, edge in enumerate(previous.outs)
+            if edge.dest is block and _can_fall_through(previous, index)
+        )
+        if fallthrough <= frequency * _COLD:
+            set_block_alignment(block, alignment)
+
+
+def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
+    """Rewrite forwarding edges and put blocks in emission order in place.
+
+    `loop_alignment` is the target's preferred alignment in bytes for the
+    blocks of hot loops that are mostly entered by a jump; 1 aligns nothing.
+    """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
     if function.has_property(BLOCKS_LAYOUTED):
@@ -322,6 +385,7 @@ def layout_blocks(function: MIFunction) -> None:
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])
     function.blocks[:] = [*placed, exit_block]
+    _align_loop_blocks(placed, loops, frequencies, loop_alignment)
     function.add_property(BLOCKS_LAYOUTED)
 
 

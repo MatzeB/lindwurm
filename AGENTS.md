@@ -101,7 +101,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   rewrites forwarding edges and their arguments, removes unreachable and safe
   jump-only blocks, and sets `BLOCKS_LAYOUTED`. The emitter consumes that order
   and inverts a conditional branch whose taken target comes next. Cost estimates
-  discount fallthroughs only once the property is set.
+  discount fallthroughs only once the property is set. Layout also aligns hot
+  loop blocks that are mostly entered by a jump, as LLVM does, through
+  `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
 
 Entry points, all usable directly on `.ll` files:
 
@@ -178,7 +180,8 @@ does not come to an end. A new field that links back or sideways needs
   `mutate.py`, `verify.py` and `print.py` here, and pycompile still has the
   old model. Porting it means adapting pycompile's users of the old API, not
   just copying files; until that happens, do not copy these four files across
-  in either direction.
+  in either direction. `Block.properties` and the `print_block_attributes`
+  hook of `ir/print.py` are also new here and belong in the same port.
 - **Verification is two layers**: `ir/verify.py` checks structure only — links,
   numbering, use lists, terminator placement — and knows nothing about
   machines. `mir/verify.py` owns the walk and interleaves the MIR checks

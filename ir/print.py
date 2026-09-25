@@ -47,6 +47,10 @@ def default_print_type(out: PrintContext, type: Type) -> None:
     out.write(str(type))
 
 
+def no_block_attributes(_out: PrintContext, _block: Block) -> None:
+    pass
+
+
 def no_operand_type(_out: PrintContext, _operation: Operation, _index: int) -> None:
     """Operands print bare unless the dialect keeps something alongside them.
 
@@ -60,6 +64,7 @@ class PrintContext:
     out: TextIO
     value_names: ValueNames = field(default_factory=DefaultValueNames)
     print_attributes: Callable[[PrintContext, Operation], None] = no_attributes
+    print_block_attributes: Callable[[PrintContext, Block], None] = no_block_attributes
     print_type: Callable[[PrintContext, Type], None] = default_print_type
     print_operand_type: Callable[[PrintContext, Operation, int], None] = no_operand_type
 
@@ -138,6 +143,7 @@ def print_block(out: PrintContext, block: Block) -> None:
             print_value_name(out, argument)
             out.print_type(out, argument.type)
         out.write(")")
+    out.print_block_attributes(out, block)
     out.write(" {\n")
 
     for operation in block.operations:

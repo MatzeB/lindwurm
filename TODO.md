@@ -485,10 +485,11 @@ either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
 8.9G cycles. Where the branches of a hot loop land matters to the predictor,
 and we align nothing but functions.
 
-- Align loop headers, as llc does (`.p2align 4` before a block that a back
-  edge enters), probably only for loops whose frequency makes it pay; the
-  block layout knows the loops already. Aligning sieve's two loop headers
-  by hand gave 2.35s with flag reuse and 2.54s without.
+- Done: block layout aligns hot loop blocks entered by a jump to 16 bytes,
+  with LLVM's rule (`doc/block_layout.md`, "Loop alignment"). sieve now runs
+  in 9.0G cycles instead of 10.0G. fib2 still moves with position: an extra
+  taken `jmp` into its rotated loop on every call may be why it stays behind
+  llc's, which is robust against every offset (`opt_report.md`).
 - Measure with `perf stat -r 5 -e cycles,instructions,branch-misses`,
   pinned to a performance core (`taskset`), rather than by wall time: other
   work on the machine and the efficiency cores skew the latter. Judge a code

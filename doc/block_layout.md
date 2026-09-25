@@ -169,6 +169,44 @@ independent of them.
 - libfirm breaks ties by node number; here ties go to the earlier block in
   reverse postorder and, within a conditional branch, to the not-taken edge.
 
+## Loop alignment
+
+Once the order is fixed, `_align_loop_blocks()` marks blocks for alignment
+(`MIBlockProperties.alignment`, see `mir/mifunction.py`), and the emitter puts
+`.p2align` with `nop` padding in front of them. `layout_blocks()` takes the
+alignment as an argument; `cg_test.py` passes x86's 16 bytes
+(`X86_LOOP_ALIGNMENT`), as llc's `X86TargetLowering` prefers. The rule is
+LLVM's `MachineBlockPlacement::alignBlocks()`. A block is aligned when
+
+- it is in a loop, and is not the entry;
+- it runs at least a fifth as often as the entry, and at least a fifth as
+  often as its loop's header;
+- its layout predecessor does not fall into it, or that fall-through edge
+  carries at most a fifth of the block's visits.
+
+The last condition keeps the padding off hot paths: in front of a block that
+is reached by jumps the `nop`s never run. That is why the rule looks at every
+block rather than at loop headers only. After loop rotation the block that a
+back edge enters is often the latch, and the header is the one the latch falls
+into. A loop entered once through a fall-through and then through its back
+edge gets aligned too; the padding runs once.
+
+What it buys is mostly predictability. Where the branches of a hot loop land
+matters to the branch predictor: sieve's time moved by 20% with three bytes
+in front of its loops (`TODO.md`, "Code placement makes timings
+unreliable"), and the fib2 of `opt_report.md` by as much with the function
+shifted by one to thirty bytes. On the 14 benchmarks of that report,
+alignment took the cycles from 32.6G to 29.3G (llc: 27.4G); sieve went from
+9.98G to 9.01G, recursive from 1.80G to 1.50G, fibo from 5.57G to 4.45G. fib2
+went from 5.63G to 4.86G but with *more* branch misses than before, so
+position still moves it.
+
+LLVM has two other mechanisms that we leave out. `-x86-branches-within-32B-
+boundaries` pads in the assembler so that no jump crosses or ends at a
+32-byte boundary, a workaround for a microcode update on Skylake-family
+cores. It is off by default, and in the fib2 experiment it did not help.
+`X86PadShortFunction` pads short functions for the original Atom.
+
 ## History
 
 The first version was plain Pettis–Hansen chaining in one run over all edges,
@@ -180,11 +218,9 @@ their own linking phase to encourage fall-through out of loops.
 
 ## Ideas
 
-- **Loop alignment.** We align only functions. `TODO.md` ("Code placement
-  makes timings unreliable") shows sieve's time moving by 20% with three bytes
-  in front of its loops, through branch misses. llc emits `.p2align 4` before
-  loop headers; layout knows the loops and could mark headers to align,
-  perhaps only hot ones.
+- **Bounded padding.** LLVM can cap the bytes spent on one alignment
+  (`getMaxPermittedBytesForAlignment`, 0 on x86). A cap would matter for
+  alignments beyond 16 bytes or when padding runs on a fall-through.
 - **Cold code at the end.** Blocks with low frequency — error paths, the
   `abort` after a failed check — could go after everything hot rather than
   where the walk happens to reach them.
@@ -199,7 +235,8 @@ their own linking phase to encourage fall-through out of loops.
 ## Tests
 
 - `test/unit/test_block_layout.py`: rotation, forwarding, rings of empty
-  blocks, preferred loop exits, fixed conditional branches, and 100 random
+  blocks, preferred loop exits, fixed conditional branches, loop alignment
+  and its MIR syntax (`align=16` after the block arguments), and 100 random
   CFGs checked for every block being placed exactly once.
 - `test/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
   emitted assembly.
