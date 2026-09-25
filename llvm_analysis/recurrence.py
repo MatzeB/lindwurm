@@ -23,8 +23,9 @@ exact for every input without reasoning about overflow. The analysis opens:
   invariants, as `Quotient` terms the way SCEV builds them;
 - `sext`/`zext` where the operand is computed with `nsw`/`nuw` arithmetic
   from counters whose updates carry the same flag: a wrapped value is then
-  poison, and anything may replace poison. The extension of an invariant is
-  an `Extended` term.
+  poison, and anything may replace poison. A counter the exit test keeps
+  below the sign bit sign-extends as it zero-extends. The extension of an
+  invariant is an `Extended` term.
 
 Instructions outside the loop are described by their operands as well, as
 SCEV folds them: before the loop that makes invariant expressions of the
@@ -54,10 +55,12 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Add,
     And,
+    ICmp,
     LShr,
     Mul,
     Or,
     Phi,
+    Predicate,
     PtrAdd,
     PtrToInt,
     SExt,
@@ -151,6 +154,43 @@ class Expression:
 
 def _all_ones(value: Value) -> bool:
     return isinstance(value, ConstantInt) and value.value == -1
+
+
+def _unsigned_maximum(value: Value, depth: int = 0) -> int | None:
+    """An upper bound of `value` read as unsigned, where the instructions
+    computing it say so: a constant, a mask, a zero extension, a shift or
+    quotient to the right."""
+    if isinstance(value, ConstantInt):
+        bits = type_bits(value.type)
+        assert bits is not None
+        return value.value % (1 << bits)
+    if depth > 8 or not isinstance(value, Instruction):
+        return None
+    bits = type_bits(value.type)
+    if bits is None:
+        return None
+    if isinstance(value, ZExt):
+        inner = type_bits(value.operands[0].type)
+        assert inner is not None
+        return (1 << inner) - 1
+    if isinstance(value, And):
+        bounds = [_unsigned_maximum(op, depth + 1) for op in value.operands]
+        known = [bound for bound in bounds if bound is not None]
+        return min(known) if known else None
+    rhs = value.operands[1] if len(value.operands) == 2 else None
+    if isinstance(value, (LShr, UDiv)) and isinstance(rhs, ConstantInt):
+        divisor = rhs.value % (1 << bits)
+        if isinstance(value, LShr):
+            if divisor >= bits:
+                return None
+            divisor = 1 << divisor
+        if divisor == 0:
+            return None
+        inner_maximum = _unsigned_maximum(value.operands[0], depth + 1)
+        if inner_maximum is None:
+            inner_maximum = (1 << bits) - 1
+        return inner_maximum // divisor
+    return None
 
 
 def type_bits(type: Type) -> int | None:
@@ -589,6 +629,16 @@ class Recurrences:
                     return extended
             return self._term_expression(value, extension)
         assert isinstance(value, Instruction)
+        result = self._extended_in_loop(value, extension)
+        if result is None and extension.signed and self._known_non_negative(value):
+            # As SCEV: the sign extension of a value known not to be
+            # negative is its zero extension.
+            return self._describe(value, _Extension(False, bits))
+        return result
+
+    def _extended_in_loop(
+        self, value: Instruction, extension: _Extension
+    ) -> Expression | None:
         if isinstance(value, Phi):
             return self._phi(value, extension)
         if isinstance(value, (SExt, ZExt)):
@@ -596,9 +646,55 @@ class Recurrences:
             if isinstance(value, ZExt) or extension.signed:
                 # sext(sext x) and zext(zext x) extend once; sext(zext x) is
                 # zext x.
-                return self._describe(inner, _Extension(isinstance(value, SExt), bits))
+                return self._describe(
+                    inner, _Extension(isinstance(value, SExt), extension.bits)
+                )
             return None
         return self._arithmetic(value, extension)
+
+    def _known_non_negative(self, value: Instruction) -> bool:
+        """Whether a counter of the loop is never negative: it starts at a
+        non-negative constant, rises without unsigned wrap, and the loop's
+        latch leaves where the counter meets a bound that stays below the
+        sign bit. With `nuw` the counter cannot pass the bound, so this is
+        what SCEV's range of the recurrence proves."""
+        described = self.describe(value)
+        bits = type_bits(value.type)
+        if described is None or described.base is not None or bits is None:
+            return False
+        start, step = described.start, described.step
+        if start.terms or step.terms or start.constant < 0 or step.constant <= 0:
+            return False
+        if self._describe(value, _Extension(False, 2 * bits)) is None:
+            return False
+        for latch in self.header.predecessors():
+            if latch not in self.blocks:
+                continue
+            branch = latch.terminator()
+            condition = branch.operands[0] if len(branch.operands) == 3 else None
+            if not isinstance(condition, ICmp) or condition.pred not in (
+                Predicate.EQ,
+                Predicate.NE,
+            ):
+                continue
+            for counter, bound in (condition.operands, condition.operands[::-1]):
+                counted = self.describe(counter)
+                if counted is None or counted.step != step or counted.base is not None:
+                    continue
+                if (
+                    counted.start.terms
+                    or self._describe(counter, _Extension(False, 2 * bits)) is None
+                ):
+                    continue
+                maximum = _unsigned_maximum(bound)
+                if maximum is None:
+                    continue
+                # The counter reaches at most the bound; this value differs
+                # from it by the difference of the starts.
+                highest = maximum - counted.start.constant + start.constant
+                if 0 <= highest < 1 << (bits - 1):
+                    return True
+        return False
 
     def _arithmetic(
         self, value: Instruction, extension: _Extension | None

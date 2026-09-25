@@ -139,11 +139,15 @@ def _legal_integer(bits: int) -> bool:
     return bits in (8, 16, 32, 64)
 
 
-def collect_uses(recurrences: Recurrences) -> list[CounterUse]:
-    """LLVM's `IVUsers` for the loop of `recurrences`."""
+def collect_uses(
+    recurrences: Recurrences, processed: set[Instruction] | None = None
+) -> list[CounterUse]:
+    """LLVM's `IVUsers` for the loop of `recurrences`. `processed` collects
+    every instruction the walk looked at, users and operands."""
     blocks = recurrences.blocks
     uses: list[CounterUse] = []
-    processed: set[Instruction] = set()
+    if processed is None:
+        processed = set()
 
     def add_users_if_interesting(value: Instruction) -> bool:
         if value in processed:
@@ -157,12 +161,15 @@ def collect_uses(recurrences: Recurrences) -> list[CounterUse]:
         expression = recurrences.describe(value)
         if expression is None or expression.is_invariant():
             return False
+        # LLVM's use lists put the newest use first, which for parsed IR is
+        # the last in the function. Instructions that lowering added take
+        # the place of what they replace.
         users: list[Instruction] = []
-        # LLVM's use lists put the newest use first.
-        for use in reversed(value.uses):
+        for use in value.uses:
             user = use.user
             if isinstance(user, Instruction) and user not in users:
                 users.append(user)
+        users.sort(key=position, reverse=True)
         for user in users:
             if isinstance(user, DbgRecord):
                 continue
@@ -180,11 +187,53 @@ def collect_uses(recurrences: Recurrences) -> list[CounterUse]:
                 uses.append(CounterUse(user, value, expression))
         return True
 
+    function = recurrences.header.parent
+    order = {block: index for index, block in enumerate(function.basic_blocks)}
+
+    def position(user: Instruction) -> tuple[int, int]:
+        block = user.parent
+        return order.get(block, -1), block.instructions.index(user)
+
     for phi in recurrences.header.instructions:
         if not isinstance(phi, Phi):
             break
         add_users_if_interesting(phi)
     return uses
+
+
+# ---------------------------------------------------------------- IV chains
+
+# LLVM's `MaxChains`.
+MAX_CHAINS = 8
+
+
+@dataclass(slots=True)
+class ChainIncrement:
+    """LLVM's `IVInc`: `user` reads `operand`, which is `increment` more
+    than the operand of the previous link; for the head, `increment` is the
+    operand's whole expression."""
+
+    user: Instruction
+    operand: Instruction
+    increment: Expression
+
+
+@dataclass(slots=True)
+class Chain:
+    """LLVM's `IVChain`: users of one counter, each computed from the one
+    before by an invariant increment."""
+
+    increments: list[ChainIncrement]
+    base: object
+    far_users: set[Instruction] = field(default_factory=set)
+    near_users: set[Instruction] = field(default_factory=set)
+
+
+def _wide_operand(operand: Value) -> Value:
+    """`getWideOperand`: chains look through truncation."""
+    if isinstance(operand, Trunc):
+        return operand.operands[0]
+    return operand
 
 
 # --------------------------------------------------------- LSR uses, fixups
@@ -307,8 +356,21 @@ class LSRPlan:
     cost: Cost
     # New counters are incremented right before this instruction.
     increment_position: Instruction
-    # The uses of the counters the fixups came from.
+    # The uses of the counters the fixups came from, and the chains that
+    # took some of them.
     counter_uses: list[CounterUse] = field(default_factory=list)
+    chains: list[Chain] = field(default_factory=list)
+
+    def fixup_uses(self) -> list[CounterUse]:
+        """The counter uses that are fixups: those not in a chain."""
+        chained = {
+            (link.user, link.operand)
+            for chain in self.chains
+            for link in chain.increments[1:]
+        }
+        return [
+            use for use in self.counter_uses if (use.user, use.operand) not in chained
+        ]
 
     def format(self) -> str:
         lines = [f"cost {self.cost.format()}"]
@@ -413,6 +475,8 @@ class _Instance:
         self.factors: dict[int, None] = {}
         self.types: dict[int, None] = {}
         self.increment_position: Instruction = latch.terminator()
+        self.chains: list[Chain] = []
+        self.chained: set[tuple[Instruction, Instruction]] = set()
 
     # Dominance of instructions.
 
@@ -802,6 +866,9 @@ class _Instance:
     def _collect_fixups_and_initial_formulae(self) -> None:
         for counter_use in self.counter_uses:
             user = counter_use.user
+            if (user, counter_use.operand) in self.chained:
+                # Part of a profitable chain.
+                continue
             kind = UseKind.BASIC
             access = _access_type(user, counter_use.operand)
             if access is not None:
@@ -1984,8 +2051,205 @@ class _Instance:
 
     # Driver.
 
+    # IV chains.
+
+    def _expression_base(self, expression: Expression) -> object:
+        """`getExprBase`: the most complex operand an expression is based on,
+        so that chains only link users of one object; None for a constant."""
+        if expression.base is not None:
+            return expression.base
+        start = expression.start
+        terms = start.terms
+        if not terms:
+            return None
+        if len(terms) == 1 and not start.constant:
+            term, factor = terms[0]
+            if factor == 1 and isinstance(term, Extended):
+                value = term.value
+                if isinstance(value, Value):
+                    return value
+        # The rightmost operand in SCEV's order that is no product.
+        ordered = sorted(terms, key=lambda item: _complexity(item[0], item[1]))
+        for term, factor in reversed(ordered):
+            if factor == 1:
+                return term
+        return expression
+
+    def _high_cost_expansion(self, expression: Expression) -> bool:
+        """`isHighCostExpansion`: quotients and recurrences of other loops
+        that no phi computes are expensive; sums and scaled values are not."""
+        registers = self.registers
+        for term, _ in expression.start.terms:
+            if isinstance(term, Quotient):
+                return True
+            if isinstance(term, Rec):
+                zero = self.recurrences.linear(term.start.bits)
+                single = Expression(
+                    IntegerType(term.start.bits),
+                    self.recurrences.linear(term.start.bits, 0, [(term, 1)]),
+                    zero,
+                )
+                if not self._existing_phi(single, term):
+                    return True
+        return registers.is_addrec(expression)
+
+    def _chain_instruction(
+        self,
+        chains: list[Chain],
+        user: Instruction,
+        operand: Instruction,
+        processed: set[Instruction],
+    ) -> None:
+        """`ChainInstruction`: add `user` to a chain, or start one."""
+        wide = _wide_operand(operand)
+        described = self.recurrences.describe(wide)
+        if described is None:
+            return
+        base = self._expression_base(described)
+        chain: Chain | None = None
+        increment: Expression | None = None
+        for candidate in chains:
+            if candidate.base != base:
+                continue
+            previous = _wide_operand(candidate.increments[-1].operand)
+            if previous.type != wide.type:
+                continue
+            if isinstance(user, Phi) and isinstance(candidate.increments[-1].user, Phi):
+                continue
+            previous_expression = self.recurrences.describe(previous)
+            if previous_expression is None:
+                continue
+            difference = self.registers.add(described, previous_expression, -1)
+            if difference is None or not difference.is_invariant():
+                continue
+            if self._profitable_increment(candidate, described, difference):
+                chain, increment = candidate, difference
+                break
+        if chain is None:
+            if isinstance(user, Phi) or len(chains) >= MAX_CHAINS:
+                return
+            if described.is_invariant():
+                return
+            increment = described
+            chain = Chain([ChainIncrement(user, operand, described)], base)
+            chains.append(chain)
+        else:
+            assert increment is not None
+            chain.increments.append(ChainIncrement(user, operand, increment))
+        if not self.registers.is_zero(increment):
+            chain.far_users |= chain.near_users
+            chain.near_users = set()
+        links = {link.user for link in chain.increments}
+        for use in operand.uses:
+            other = use.user
+            if not isinstance(other, Instruction) or other in links:
+                continue
+            if other in processed and self._scev_described(other):
+                continue
+            chain.near_users.add(other)
+        chain.far_users.discard(user)
+
+    def _profitable_increment(
+        self, chain: Chain, expression: Expression, increment: Expression
+    ) -> bool:
+        if self.registers.constant_value(increment) is None:
+            head = self.recurrences.describe(_wide_operand(chain.increments[0].operand))
+            if head is not None:
+                from_head = self.registers.add(expression, head, -1)
+                if (
+                    from_head is not None
+                    and self.registers.constant_value(from_head) is not None
+                ):
+                    return False
+        return not self._high_cost_expansion(increment)
+
+    def _scev_described(self, instruction: Instruction) -> bool:
+        """Whether SCEV describes `instruction` by its operands rather than
+        as an opaque value."""
+        if type_bits(instruction.type) is None:
+            return False
+        if isinstance(instruction, Phi):
+            return self.recurrences.describe(instruction) is not None
+        return self.recurrences.describe(instruction) is not None or _scev_models(
+            instruction
+        )
+
+    def _profitable_chain(self, chain: Chain) -> bool:
+        """`isProfitableChain`: fewer registers chained than not."""
+        if len(chain.increments) < 2 or chain.far_users:
+            return False
+        cost = 1
+        tail = chain.increments[-1].user
+        if (
+            isinstance(tail, Phi)
+            and self.recurrences.describe(tail) == chain.increments[0].increment
+        ):
+            cost -= 1
+        last: Expression | None = None
+        constants = variables = reused = 0
+        for link in chain.increments[1:]:
+            increment = link.increment
+            if self.registers.is_zero(increment):
+                continue
+            if self.registers.constant_value(increment) is not None:
+                constants += 1
+                continue
+            if increment == last:
+                reused += 1
+            else:
+                variables += 1
+            last = increment
+        if constants > 1:
+            cost -= 1
+        cost += variables
+        cost -= reused
+        return cost < 0
+
+    def _collect_chains(self, processed: set[Instruction]) -> None:
+        """`CollectChains`: along the blocks from the header to the latch
+        that every iteration runs, users of counters that differ by an
+        invariant increment."""
+        path: list[BasicBlock] = []
+        block: BasicBlock | None = self.latch
+        header = self.loop.header
+        while block is not None and block is not header:
+            path.append(block)
+            block = self.dominators.immediate_dominator(block)
+        path.append(header)
+        chains: list[Chain] = []
+        for block in reversed(path):
+            for instruction in block.instructions:
+                if isinstance(instruction, Phi) or instruction not in processed:
+                    continue
+                if self._scev_described(instruction):
+                    continue
+                for chain in chains:
+                    chain.near_users.discard(instruction)
+                seen: set[Instruction] = set()
+                for operand in instruction.operands:
+                    if not isinstance(operand, Instruction) or operand in seen:
+                        continue
+                    described = self.recurrences.describe(operand)
+                    if described is None or described.is_invariant():
+                        continue
+                    seen.add(operand)
+                    self._chain_instruction(chains, instruction, operand, processed)
+        for phi in header.instructions:
+            if not isinstance(phi, Phi):
+                break
+            if type_bits(phi.type) is None:
+                continue
+            incoming = phi.operands[phi.operands.index(self.latch) - 1]
+            if isinstance(incoming, Instruction):
+                self._chain_instruction(chains, phi, incoming, processed)
+        self.chains = [chain for chain in chains if self._profitable_chain(chain)]
+        for chain in self.chains:
+            for link in chain.increments[1:]:
+                self.chained.add((link.user, link.operand))
+
     def plan(self) -> LSRPlan | None:
-        self.counter_uses = collect_uses(self.recurrences)
+        processed: set[Instruction] = set()
+        self.counter_uses = collect_uses(self.recurrences, processed)
         if not self.counter_uses or len(self.counter_uses) > MAX_IV_USERS:
             return None
         self._optimize_shadow_iv()
@@ -1993,6 +2257,8 @@ class _Instance:
         for use in self.counter_uses:
             if not use.post_increment and self._should_use_post_increment(use):
                 use.post_increment = True
+        # x86 counts registers as LSR's major cost, which enables chains.
+        self._collect_chains(processed)
         self._collect_interesting_types_and_factors()
         self._collect_fixups_and_initial_formulae()
         self._collect_loop_invariant_fixups_and_formulae()
@@ -2022,12 +2288,26 @@ class _Instance:
             cost,
             self.increment_position,
             self.counter_uses,
+            self.chains,
         )
 
 
 def _float_constant(fmt: FloatFormat, type: Type, value: int) -> ConstantFP:
     encoded, _ = float_encode(fmt, value < 0, Fraction(abs(value)))
     return ConstantFP(type=type, bits=encoded)
+
+
+def _complexity(term: object, factor: int) -> int:
+    """The place of an add operand in SCEV's order of complexity."""
+    if factor != 1:
+        return 2
+    if isinstance(term, Extended):
+        return 1
+    if isinstance(term, Quotient):
+        return 3
+    if isinstance(term, Rec):
+        return 4
+    return 5
 
 
 def _trailing_zeros(value: int, bits: int) -> int:

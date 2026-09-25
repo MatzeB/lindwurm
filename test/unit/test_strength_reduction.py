@@ -79,14 +79,14 @@ exit:
   ret i64 %after
 }
 """
-    # Depth first from the header phi, newest use first (the PtrAdd that
-    # lowering the GEP made is the newest); arithmetic after the loop is
-    # followed to its users.
+    # Depth first from the header phi, newest use first as in LLVM's use
+    # lists, which for parsed IR is the last in the function; arithmetic
+    # after the loop is followed to its users.
     assert _uses(source) == [
-        "x %a: {%p,+,4}",
         "Return %after: {6,+,1}",
         "stop %i.next: {1,+,1}",
         "sq %i: {0,+,1}",
+        "x %a: {%p,+,4}",
     ]
 
 
@@ -185,7 +185,7 @@ exit:
     plan = _plan(source)
     assert "icmp_zero (stop.post): reg(%n) + -1*reg({0,+,4})" in plan
     assert (
-        "address [0, 8] (Store, Store+8, Store+4): -8 + reg(%p + 8) + 4*reg({0,+,4})"
+        "address [0, 8] (Store+8, Store+4, Store): -8 + reg(%p + 8) + 4*reg({0,+,4})"
         in plan
     )
 

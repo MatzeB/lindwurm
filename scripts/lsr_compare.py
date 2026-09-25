@@ -55,6 +55,7 @@ def llvm_decisions(opt: str, path: Path) -> list[Decision]:
             "-relocation-model=pic",
             "-passes=loop-reduce",
             "-debug-only=loop-reduce",
+            "-debug-pass-manager",
             str(path),
         ],
         capture_output=True,
@@ -64,10 +65,17 @@ def llvm_decisions(opt: str, path: Path) -> list[Decision]:
     decisions: list[Decision] = []
     current: Decision | None = None
     in_solution = False
+    function = ""
     for line in result.stderr.splitlines():
+        match = re.match(
+            r"Running pass: LoopStrengthReducePass .* in function (\S+)", line
+        )
+        if match:
+            function = match.group(1)
+            continue
         match = re.match(r"LSR on loop %(\S+?):?$", line)
         if match:
-            current = Decision(match.group(1), None)
+            current = Decision(f"{function}:%{match.group(1)}", None)
             decisions.append(current)
             in_solution = False
             continue
@@ -125,13 +133,16 @@ def our_decisions(path: Path) -> list[Decision]:
             header = loop.header.name
             plan = plan_loop(function, loop, policy, Namer(function))
             if plan is None:
-                decisions.append(Decision(str(header), None))
+                decisions.append(Decision(f"{function.name}:%{header}", None))
                 continue
             lines = plan.format().splitlines()
-            operands = [str(use.operand.name) for use in plan.counter_uses]
+            operands = [str(use.operand.name) for use in plan.fixup_uses()]
             decisions.append(
                 Decision(
-                    str(header), lines[0].removeprefix("cost "), lines[1:], operands
+                    f"{function.name}:%{header}",
+                    lines[0].removeprefix("cost "),
+                    lines[1:],
+                    operands,
                 )
             )
     return decisions
@@ -159,7 +170,7 @@ def main() -> int:
             match.operands.sort()
             decision.operands.sort()
             if match.operands != decision.operands and decision.cost is not None:
-                print(f"{path.name} %{decision.header}: uses differ")
+                print(f"{path.name} {decision.header}: uses differ")
                 print(f"  llvm: {' '.join(match.operands)}")
                 print(f"  ours: {' '.join(decision.operands)}")
             equal = match.cost == decision.cost
@@ -168,7 +179,7 @@ def main() -> int:
             if equal and not verbose:
                 continue
             mark = "==" if equal else "!="
-            print(f"{path.name} %{decision.header}: {mark}")
+            print(f"{path.name} {decision.header}: {mark}")
             print(f"  llvm: {match.cost}")
             for formula in match.formulas:
                 print(f"        {formula}")
