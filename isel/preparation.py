@@ -81,7 +81,7 @@ def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
     GEPs are lowered first, so that the arithmetic of an array index is plain
     integer code that uses the loop counter like any other user.
     """
-    lowered = _lower_geps(function, data_layout)
+    lowered = lower_geps(function, data_layout)
     # Counting down first: a loop whose exit test then reads the new counter
     # has nothing left for the rotation to do.
     counted = count_down_to_exits(function)
@@ -89,7 +89,7 @@ def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
     return lowered or counted or rotated
 
 
-def _lower_geps(function: Function, data_layout: DataLayout) -> bool:
+def lower_geps(function: Function, data_layout: DataLayout) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable

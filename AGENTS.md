@@ -26,6 +26,7 @@ the task complete.
 | `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
+| `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction |
 | `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `verify.py`, `print.py` |
 | `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, instruction/block scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |

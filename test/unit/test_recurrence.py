@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+from io import StringIO
+
+from isel.preparation import lower_geps
+from llvm_analysis.recurrence import Recurrences, format_expression
+from llvm_ir.constants import ConstantInt
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
+from llvm_ir.values import Value
+from llvm_parse.parser import parse
+
+
+def _name(value: Value) -> str:
+    if isinstance(value, ConstantInt):
+        return str(value.value)
+    return f"%{value.name}"
+
+
+def _describe(source: str, loop: set[str], header: str = "loop") -> dict[str, str]:
+    """Every named instruction of `f` in the loop made of `loop`, described."""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    lower_geps(function, DataLayout())
+    blocks = {block for block in function if block.name in loop}
+    (head,) = [block for block in blocks if block.name == header]
+    recurrences = Recurrences(head, blocks)
+    result: dict[str, str] = {}
+    for block in function:
+        for instruction in block:
+            if instruction.name:
+                expression = recurrences.describe(instruction)
+                result[instruction.name] = (
+                    "-" if expression is None else format_expression(expression, _name)
+                )
+    return result
+
+
+def test_counter_and_addresses() -> None:
+    source = """
+define void @f(ptr %p, i64 %n, i64 %m) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 3, %entry ], [ %i.next, %loop ]
+  %twice = shl i64 %i, 1
+  %scaled = mul i64 %i, 12
+  %a = getelementptr i8, ptr %p, i64 %scaled
+  %b = getelementptr i8, ptr %a, i64 %m
+  %c = sub i64 %n, %twice
+  %d = or disjoint i64 %twice, 1
+  %sq = mul i64 %i, %i
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    assert _describe(source, {"loop"}) == {
+        "i": "{3,+,1}",
+        "twice": "{6,+,2}",
+        "scaled": "{36,+,12}",
+        "a": "{%p + 36,+,12}",
+        "b": "{%p + %m + 36,+,12}",
+        "c": "{%n + -6,+,-2}",
+        "d": "{7,+,2}",
+        "sq": "-",
+        "i.next": "{4,+,1}",
+        "stop": "-",
+    }
+
+
+def test_invariant_step_and_pointer_phi() -> None:
+    source = """
+define void @f(ptr %p, i64 %s, ptr %q) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %ptr = phi ptr [ %p, %entry ], [ %ptr.next, %loop ]
+  %ptr.next = getelementptr i8, ptr %ptr, i64 %s
+  %i.next = sub i64 %i, %s
+  %stop = icmp eq ptr %ptr.next, %q
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    assert result["ptr"] == "{%p,+,%s}"
+    assert result["ptr.next"] == "{%s + %p,+,%s}"
+    assert result["i"] == "{0,+,-1 * %s}"
+
+
+def test_counter_updated_in_two_steps_on_two_back_edges() -> None:
+    source = """
+define void @f(i32 %n, i1 %c) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.b, %left ], [ %i.b, %right ]
+  %i.a = add i32 %i, 5
+  %i.b = sub i32 %i.a, 2
+  br i1 %c, label %left, label %right
+left:
+  br label %loop
+right:
+  %stop = icmp eq i32 %i.b, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop", "left", "right"})
+    assert result["i"] == "{0,+,3}"
+    assert result["i.b"] == "{3,+,3}"
+
+
+def test_not_affine() -> None:
+    source = """
+define void @f(i64 %n, i1 %c) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %sum = phi i64 [ 0, %entry ], [ %sum.next, %loop ]
+  %x = phi i64 [ 1, %entry ], [ %y, %loop ]
+  %y = phi i64 [ 2, %entry ], [ %x, %loop ]
+  %sel = phi i64 [ 0, %entry ], [ %double, %loop ]
+  %sum.next = add i64 %sum, %i
+  %double = add i64 %sel, %sel
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    # A sum of the counter is quadratic, swapping phis are not recurrences,
+    # and doubling is geometric.
+    assert result["i"] == "{0,+,1}"
+    assert result["sum"] == "-"
+    assert result["x"] == "-"
+    assert result["y"] == "-"
+    assert result["sel"] == "-"
+    assert result["double"] == "-"
+
+
+def test_entry_values_must_agree() -> None:
+    source = """
+define void @f(i64 %a, i64 %b, i1 %c, i64 %n) {
+entry:
+  br i1 %c, label %one, label %two
+one:
+  br label %loop
+two:
+  br label %loop
+loop:
+  %i = phi i64 [ %a, %one ], [ %b, %two ], [ %i.next, %loop ]
+  %j = phi i64 [ %a, %one ], [ %a, %two ], [ %j.next, %loop ]
+  %i.next = add i64 %i, 1
+  %j.next = add i64 %j, 1
+  %stop = icmp eq i64 %j.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    assert result["i"] == "-"
+    assert result["j"] == "{%a,+,1}"
+
+
+def test_truncation_wraps() -> None:
+    source = """
+define void @f(i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 300, %entry ], [ %i.next, %loop ]
+  %t = trunc i64 %i to i8
+  %u = add i8 %t, 200
+  %v = trunc i64 %n to i8
+  %i.next = add i64 %i, 129
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    assert result["t"] == "{44,+,-127}"
+    assert result["u"] == "{-12,+,-127}"
+    assert result["v"] == "%n"
+
+
+def test_extensions_need_no_wrap_flags() -> None:
+    source = """
+define void @f(i32 %s, i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ -5, %entry ], [ %i.next, %loop ]
+  %k = phi i32 [ 7, %entry ], [ %k.next, %loop ]
+  %w = phi i32 [ 0, %entry ], [ %w.next, %loop ]
+  %u = phi i32 [ 100, %entry ], [ %u.next, %loop ]
+  %i.sext = sext i32 %i to i64
+  %i.zext = zext i32 %i to i64
+  %k.sext = sext i32 %k to i64
+  %w.sext = sext i32 %w to i64
+  %u.zext = zext i32 %u to i64
+  %off = add nsw i32 %i, 3
+  %off.sext = sext i32 %off to i64
+  %mul = mul nsw i32 %i, -4
+  %mul.sext = sext i32 %mul to i64
+  %shl = shl nsw i32 %i, 2
+  %shl.sext = sext i32 %shl to i64
+  %twice = sext i32 %i.sext.32 to i64
+  %i.sext.32 = trunc i64 %i.sext to i32
+  %i.next = add nsw i32 %i, 1
+  %k.next = add nsw i32 %k, %s
+  %w.next = add i32 %w, 1
+  %u.next = sub nuw i32 %u, 3
+  %stop = icmp eq i32 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    assert result["i.sext"] == "{-5,+,1}"
+    # The update has no nuw: zext of a value that wraps is not affine.
+    assert result["i.zext"] == "-"
+    assert result["k.sext"] == "{7,+,(sext %s to i64)}"
+    # No nsw on the update.
+    assert result["w.sext"] == "-"
+    assert result["u.zext"] == "{100,+,-3}"
+    assert result["off.sext"] == "{-2,+,1}"
+    assert result["mul.sext"] == "{20,+,-4}"
+    assert result["shl.sext"] == "{-20,+,4}"
+    # The truncation has no nsw flag, so it is not seen through.
+    assert result["twice"] == "-"
+
+
+def test_extension_of_invariants() -> None:
+    source = """
+define void @f(i32 %a, i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %sum = add i32 %a, 1
+  %sum.sext = sext i32 %sum to i64
+  %flagged = add nsw i32 %a, 1
+  %flagged.sext = sext i32 %flagged to i64
+  %a.zext = zext i32 %a to i64
+  %a.zext.sext = sext i64 %a.zext to i128
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, 10
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    # Without nsw, `a + 1` may wrap before extending.
+    assert result["sum"] == "%a + 1"
+    assert result["sum.sext"] == "-"
+    assert result["flagged.sext"] == "(sext %a to i64) + 1"
+    assert result["a.zext"] == "(zext %a to i64)"
+    assert result["a.zext.sext"] == "(zext %a to i128)"
+
+
+def test_outer_loop_values_are_terms() -> None:
+    source = """
+define void @f(i64 %n) {
+entry:
+  br label %outer
+outer:
+  %j = phi i64 [ 0, %entry ], [ %j.next, %outer.latch ]
+  br label %inner
+inner:
+  %i = phi i64 [ %j, %outer ], [ %i.next, %inner ]
+  %x = add i64 %i, %j
+  %i.next = add i64 %i, 2
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %outer.latch, label %inner
+outer.latch:
+  %j.next = add i64 %j, 1
+  %done = icmp eq i64 %j.next, %n
+  br i1 %done, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    inner = _describe(source, {"inner"}, "inner")
+    assert inner["i"] == "{%j,+,2}"
+    assert inner["x"] == "{2 * %j,+,2}"
+    assert inner["j"] == "%j"
+    outer = _describe(source, {"outer", "inner", "outer.latch"}, "outer")
+    assert outer["j"] == "{0,+,1}"
+    # The inner loop's counter is not a recurrence of the outer loop.
+    assert outer["i"] == "-"
