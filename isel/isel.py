@@ -12,6 +12,7 @@ from ir.ir import (
     Operation,
     Value,
 )
+from isel.extension import KnownExtensions
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.data_layout import DataLayout
@@ -25,7 +26,6 @@ from llvm_ir.instructions import UDiv as LLVMUDiv
 from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.values import Value as LLVMValue
-from mir.extension import KnownExtensions
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -126,7 +126,7 @@ class ISelContext:
     callee_saves: list[CalleeSaved]
     target_context: object | None = None
     # What selected values hold above their bits, if the target says
-    # (mir/extension.py).
+    # (isel/extension.py).
     extensions: KnownExtensions | None = None
 
 

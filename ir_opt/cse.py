@@ -48,7 +48,6 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import get_value_name
-from mir.traits import KEEP as MIR_KEEP
 from scheduler.schedule import block_rpo
 
 DEBUG = False
@@ -83,11 +82,7 @@ class StructuralCSE:
     def key(self, operation: Operation) -> Hashable | None:
         # A terminator is the end of its block and there is one per block;
         # what is kept on purpose is not for CSE to take away.
-        if (
-            operation.has_trait(TERMINATOR)
-            or operation.has_trait(KEEP)
-            or operation.has_trait(MIR_KEEP)
-        ):
+        if operation.has_trait(TERMINATOR) or operation.has_trait(KEEP):
             return None
         return (
             operation.name,

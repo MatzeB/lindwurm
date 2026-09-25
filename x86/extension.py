@@ -1,7 +1,7 @@
 """
 Which x86 instructions leave the bits of a register above their value defined.
 
-The rules of `x86_extension_rule()` for `mir/extension.py`:
+The rules of `x86_extension_rule()` for `isel/extension.py`:
 
 - Any write to a 32-bit register clears bits 32 to 63: that is how x86-64
   works, whatever the instruction. It shows in the result constraint, whose
@@ -22,7 +22,7 @@ The rules of `x86_extension_rule()` for `mir/extension.py`:
 from __future__ import annotations
 
 from ir.ir import OpResult
-from mir.extension import Extension, ExtensionKind, Extensions, KnownExtensions
+from isel.extension import Extension, ExtensionKind, Extensions, KnownExtensions
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .instructions import (

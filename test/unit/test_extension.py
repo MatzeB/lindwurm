@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ir.ir import Block, Operation, OperationName, OpResult
-from mir.extension import (
+from isel.extension import (
     Extension,
     ExtensionKind,
     Extensions,

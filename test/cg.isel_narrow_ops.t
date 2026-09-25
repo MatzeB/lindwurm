@@ -2,7 +2,7 @@ The bits of a register above a narrow value are unspecified, so whatever
 reads them extends the value first: a right shift zero- or sign-extends its
 operand, `abs` sign-extends it, and `zext` masks odd widths. A comparison is 0
 or 1 in the whole register already, so extending it is free. So is anything
-else whose register is extended that way already, as `mir/extension.py` knows:
+else whose register is extended that way already, as `isel/extension.py` knows:
 a narrow load, a 32-bit result, a loop variable through its block argument.
 
   $ PATH=${TESTDIR}/..:$PATH

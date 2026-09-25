@@ -20,7 +20,7 @@ function names, which outlive line numbers.
   `sext`/`zext`, narrow `inttoptr`, division and remainder, right shifts
   (zero-extending for `lshr`, sign-extending for `ashr`) and `llvm.abs`.
 - **Known extensions.** `x86/extension.py` supplies the rules for
-  `mir/extension.py` (see `doc/isel.md`): any 32-bit write clears bits 32 to
+  `isel/extension.py` (see `doc/isel.md`): any 32-bit write clears bits 32 to
   63; `movzx`/`movsx` extend from 8 or 16 bits and pass a narrower fact of
   their operand on; `setcc` leaves 0 or 1 in the low byte; `and` with a low
   mask, constants and right shifts by a constant leave the bits above them

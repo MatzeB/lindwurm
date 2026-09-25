@@ -134,7 +134,7 @@ A value narrower than its register is defined only in its low bits. Whatever
 reads the bits above — a right shift, an extension, a comparison of the whole
 register — has to make them definite first, unless the instruction that
 produced the value left them zero or copies of its sign already.
-`mir/extension.py` keeps track of that:
+`isel/extension.py` keeps track of that:
 
 - An `Extension(bits, kind, width)` says that bits `bits` to `width - 1` are
   zero or sign copies. The facts describe the register, not an LLVM type, and

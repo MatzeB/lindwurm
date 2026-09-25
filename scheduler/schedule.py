@@ -9,6 +9,7 @@ from typing import Never
 from graph.dfs import postorder
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
+    KEEP,
     TERMINATOR,
     Block,
     BlockArgument,
@@ -33,7 +34,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
-from mir.traits import CONSTANT, KEEP
+from mir.traits import CONSTANT
 from target.registers import Register
 
 type PrepareRematerialization = Callable[[OpResult], OpResult | None]

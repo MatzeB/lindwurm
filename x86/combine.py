@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 from ir.ir import (
+    KEEP,
     TERMINATOR,
     Block,
     Operation,
@@ -12,14 +13,14 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.isel import new_mi_operation
-from mir.extension import (
+from isel.extension import (
     Extension,
     ExtensionKind,
     Extensions,
     KnownExtensions,
     implies_all,
 )
+from isel.isel import new_mi_operation
 from mir.mioperation import (
     AntiDependencyState,
     MIOperandSpec,
@@ -28,7 +29,6 @@ from mir.mioperation import (
     WriteRegister,
     WriteState,
 )
-from mir.traits import KEEP
 from scheduler.schedule import block_rpo
 from x86.isel import add_reg_op, add_reg_res
 

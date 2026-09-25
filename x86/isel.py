@@ -14,6 +14,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.extension import ExtensionKind, KnownExtensions
 from isel.isel import (
     Forward,
     ISelContext,
@@ -99,7 +100,6 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
-from mir.extension import ExtensionKind, KnownExtensions
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,

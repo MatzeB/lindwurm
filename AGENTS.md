@@ -42,6 +42,7 @@ shaped the way they are, and what is left:
 |---|---|
 | `doc/isel.md` | Instruction selection, generic part: driver, worklists, state chain, block arguments |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
+| `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
 | `doc/cse.md` | Function-wide CSE and target policies |
@@ -51,7 +52,7 @@ shaped the way they are, and what is left:
 A module's docstring states its interface and requirements; the document
 behind it holds the algorithm, the reasoning and the ideas. Generic documents
 stay target-neutral; what a target adds goes into `doc/<target>_<topic>.md`. Keep both in step
-with the code. Other notes: `mir/VERIFY.md`, `analysis/README.md`,
+with the code. Other notes: `analysis/README.md`,
 `asm2mir/README.md`, `x86/llvmtables/README`, and `TODO.md` for open work.
 
 ## Compilation pipeline
