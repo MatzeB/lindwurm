@@ -1,12 +1,14 @@
 """Combine allocated x86 instructions without rescheduling or reallocating.
 
 Run after register allocation and before frame layout. Coalesced 32/64-bit
-LEAs become ADD/SUB, or INC/DEC when policy permits. Introducing flags requires
+LEAs become ADD/SUB, or INC/DEC when policy permits, and `movl $0` becomes
+MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
+the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 
-Register-unit liveness is initialized lazily at the first eligible LEA, then
-updated through every preceding instruction. MOV-zero to XOR is left for a
-follow-up. See _flags_live_at_exits for the conservative block-boundary policy.
+Register-unit liveness is initialized lazily at the first rewrite that needs
+dead EFLAGS, then updated through every preceding instruction. See
+_flags_live_at_exits for the conservative block-boundary policy.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from .gen.instructions import (
     I_INC64r,
     I_LEA64_32r,
     I_LEA64r,
+    I_MOV32r0,
+    I_MOV32ri,
     I_SUB32ri,
     I_SUB64ri32,
 )
@@ -136,7 +140,8 @@ def _replace(operation: Operation, match: Replacement) -> Operation:
         else opcode.properties_type(src2=immediate)
     )
     replacement = Operation(opcode, None, properties)
-    add_reg_op(replacement, opcode.OP_src1, sources[0])
+    if sources:
+        add_reg_op(replacement, opcode.OP_src1, sources[0])
     if len(sources) == 2:
         add_reg_op(replacement, opcode.OP_src2, sources[1])
     result = add_reg_res(replacement, opcode.RES_dst)
@@ -149,6 +154,13 @@ def _replace(operation: Operation, match: Replacement) -> Operation:
         replace_uses_with(operation.results[1], flags)
     invalidate_operation(operation)
     return replacement
+
+
+def _match_zero(operation: Operation) -> Replacement | None:
+    """`movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes."""
+    if operation.name is not I_MOV32ri or operation.properties.src != 0:
+        return None
+    return I_MOV32r0, (), None
 
 
 def _flags_live_at_exits(function: MIFunction) -> bool:
@@ -179,26 +191,29 @@ def x86_late_combine(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -
         for index in range(len(operations) - 1, -1, -1):
             operation = operations[index]
             match = None
+            needs_dead_flags = False
             if operation.name in (I_LEA64_32r, I_LEA64r):
                 match = _match_lea(operation, policy)
-                if match is not None:
-                    if live_units is None:
-                        if flags_live_at_exits is None:
-                            flags_live_at_exits = _flags_live_at_exits(function)
-                        live_units = (
-                            R_EFLAGS.register_units if flags_live_at_exits else 0
-                        )
-                        for edge in block.outs:
-                            for operand in edge.operands:
-                                register = assigned_register(operand.value)
-                                if register is not None:
-                                    live_units |= register.register_units
-                        for later in reversed(operations[index + 1 :]):
-                            live_units = step_backward(later, live_units)
-                    if live_units & R_EFLAGS.register_units:
-                        match = None
+                needs_dead_flags = match is not None
+            elif operation.name is I_MOV32ri:
+                match = _match_zero(operation)
+                needs_dead_flags = match is not None
             elif policy.use_inc_dec:
                 match = _match_incdec(operation)
+            if needs_dead_flags:
+                if live_units is None:
+                    if flags_live_at_exits is None:
+                        flags_live_at_exits = _flags_live_at_exits(function)
+                    live_units = R_EFLAGS.register_units if flags_live_at_exits else 0
+                    for edge in block.outs:
+                        for operand in edge.operands:
+                            register = assigned_register(operand.value)
+                            if register is not None:
+                                live_units |= register.register_units
+                    for later in reversed(operations[index + 1 :]):
+                        live_units = step_backward(later, live_units)
+                if live_units & R_EFLAGS.register_units:
+                    match = None
             if match is not None:
                 operation = _replace(operation, match)
                 operations[index] = operation

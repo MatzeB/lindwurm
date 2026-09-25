@@ -71,7 +71,6 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   _zext_add32:
   \tleal\t(%rdi,%rsi), %eax (esc)
   _zext_loop:
-  \tmovl\t$0, %eax (esc)
   \tmovq\t%rax, %rcx (esc)
   \taddq\t%rax, %rcx (esc)
   \tmovq\t%rcx, %rax (esc)

@@ -348,7 +348,7 @@ Plan, in three parts that only pay off together:
    lazily tracks register-unit liveness backward within each block. TODO:
    compute precise inter-block register-unit liveness instead of conservatively
    keeping EFLAGS live at every exit when any cross-block flag use exists.
-   MOV-zero to XOR formation remains a follow-up.
+   `movl $0` becomes MOV32r0 (`xorl %r, %r`) where EFLAGS is dead.
 
 Expected effect: the seven one-instruction losses disappear, and functions
 where the tie forced a copy today get shorter without any spill-side change.

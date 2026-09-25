@@ -318,13 +318,19 @@ ADD/SUB. Used ADD/SUB flags permit conversion only when every consumer is a
 known condition that ignores carry. Disabling the policy leaves ADD/SUB forms;
 instruction selection itself no longer forms INC/DEC.
 
+Late combining also turns `movl $0, %r` into MOV32r0, the pseudo LLVM uses
+for zeroing, where EFLAGS is dead; emission writes it as `xorl %r, %r`, which
+is shorter and which the CPU handles at register renaming. Where the flags are
+live, between a compare and its branch for instance, the `movl` stays.
+
 The register-unit helper `target.registers.step_backward()` kills definitions
-and clobbers before adding reads. The first eligible LEA initializes liveness
+and clobbers before adding reads. The first rewrite that needs dead EFLAGS
+initializes liveness
 by scanning the block suffix backward; subsequent instructions update it as
 the pass walks toward the beginning. Exit seeds include outgoing edge operands.
 EFLAGS is assumed dead at block exits unless the function has a cross-block
 flag use, in which case all exits conservatively keep it live. Precise
-inter-block analysis is a TODO. MOV-zero to XOR remains a follow-up.
+inter-block analysis is a TODO.
 
 ## Stack
 

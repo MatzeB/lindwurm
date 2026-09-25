@@ -52,6 +52,7 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
+from .gen.instructions import I_MOV32r0
 
 
 def _private_symbol(name: str) -> str:
@@ -397,6 +398,13 @@ def _block_targets(operation: Operation) -> list[Block]:
     return [edge.dest for edge in operation.block.outs]
 
 
+# Pseudo instructions LLVM expands after allocation, which have no assembly
+# string of their own.
+_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
+    I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
+}
+
+
 def _emit_operation(
     ctx: _EmitContext,
     operation: Operation,
@@ -422,8 +430,9 @@ def _emit_operation(
         return
 
     out.write("\t")
-    assert operation_name.asmstring, f"Unlowered operation: {operation_name.name}"
-    asmstring = _att_asmstring(operation_name.asmstring)
+    template = operation_name.asmstring or _PSEUDO_ASMSTRINGS.get(operation_name)
+    assert template, f"Unlowered operation: {operation_name.name}"
+    asmstring = _att_asmstring(template)
 
     # Build operand representations
     for operand_spec in operation_name.operands_results:

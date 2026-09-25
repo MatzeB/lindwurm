@@ -290,3 +290,42 @@ def test_native_wraparound(tmp_path: Path, bits: int, amount: int) -> None:
     mask, sign = (1 << bits) - 1, 1 << (bits - 1)
     for value in (0, 1, sign - 1, sign, mask, 0xAAAAAAAAFFFFFFFF):
         assert run(value) == (value + amount) & mask
+
+
+def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
+    compare = "f:%EFLAGS = CMP64ri32 5 | x:GR64"
+    zero = "z:RCX@sub_32bit = MOV32ri 0"
+    first, second = (compare, zero) if between_compare_and_use else (zero, compare)
+    return _parse(f"""mi_function zero scheduled registers_assigned {{
+      entry(s:state, x:%RAX) {{
+        {first}
+        {second}
+        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        RET64
+      exit: s, z, c
+      }}
+      exit(s1:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) {{ }}
+    }}""")
+
+
+def test_zero_move_becomes_xor_where_flags_are_dead() -> None:
+    function = _zero_then_test(between_compare_and_use=False)
+    x86_late_combine(function)
+    _verify(function)
+    text = _print(function)
+    assert "MOV32r0" in text and "MOV32ri" not in text
+    # The MIR roundtrips, and emission writes the zeroing idiom.
+    (reparsed,) = parse_mir(StringIO(text))
+    _verify(reparsed)
+    layout_blocks(function)
+    out = StringIO()
+    x86_emit_function(out, "zero", function)
+    assert "\txorl\t%ecx, %ecx\n" in out.getvalue()
+
+
+def test_zero_move_stays_where_flags_are_live() -> None:
+    function = _zero_then_test(between_compare_and_use=True)
+    before = _print(function)
+    x86_late_combine(function)
+    _verify(function)
+    assert _print(function) == before
