@@ -11,13 +11,19 @@ SingleSource/Benchmarks or any unique part of it, or local `.ll` files with
 optional arguments after a colon. Without names, the set in
 scripts/benchmarks.toml runs.
 
-Every configuration (`-c`, repeatable, `label=kind` to name it) produces
-assembly, which is linked with the system compiler:
+Each benchmark becomes one LLVM IR file, `clang -O3 -march=native` (see
+--march) with Nix's hardening off, and every configuration (`-c`, repeatable,
+`label=kind` to name it) compiles that same file to assembly, which is linked
+with the system compiler. The JSON results record each file's SHA-256.
 
-- `llpc`: clang -O3 to LLVM IR, then cg_test.py of this checkout;
-  `llpc:PATH` uses the checkout at PATH, to compare branches or commits.
-- `llc`: the same IR through `llc -O2`.
-- `clang`: clang -O3 from source, straight to assembly.
+- `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
+  to compare branches or commits.
+- `llc`: `llc -O2`.
+- `clang`: `clang -O3`, which optimizes the IR again before generating code.
+
+The IR is built without hardening, since our backend refuses the attributes
+it becomes (stack protectors, zeroing used registers on return, stack
+probes); a warning says when the IR carries them anyway.
 
 A test-suite program runs as the suite runs it: no arguments, stdin from its
 `.reference_input` if there is one, and its output plus `exit N` must equal
@@ -36,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import re
@@ -54,8 +61,27 @@ DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = ROOT / "build" / "bench"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
-# The flags the test suite's CMake build records for these programs.
-SUITE_FLAGS = ("-O3", "-DNDEBUG", "-w")
+# The flags the test suite's CMake build records for these programs, and no
+# hardening: distributions and compiler wrappers enable stack protectors and
+# the like by default, which become attributes our backend refuses
+# (x86/policy.py) and llc would pay for.
+SUITE_FLAGS = (
+    "-O3",
+    "-DNDEBUG",
+    "-w",
+    "-fomit-frame-pointer",
+    "-fno-stack-protector",
+    "-fno-stack-clash-protection",
+    "-fzero-call-used-regs=skip",
+)
+# Nix's compiler wrapper drops -march=native unless told not to, and adds its
+# hardening flags ahead of ours.
+CLANG_ENV = {**os.environ, "NIX_ENFORCE_NO_NATIVE": "0", "NIX_HARDENING_ENABLE": ""}
+# Attributes llc acts on that our backend ignores: IR with them is not a fair
+# comparison.
+IGNORED_ATTRIBUTES = re.compile(
+    r'\bssp(strong|req)?\b|"zero-call-used-regs"|"probe-stack"'
+)
 # Functions are 16-byte aligned, so finer padding moves nothing: 0, 16, 32 and
 # 48 bytes are the positions a function can have within a cache line.
 PAD_STEP = 16
@@ -244,58 +270,64 @@ def parse_config(spec: str) -> Config:
 def run(
     command: list[str], cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, capture_output=True, text=True, cwd=cwd)
+    return subprocess.run(
+        command, capture_output=True, text=True, cwd=cwd, env=CLANG_ENV
+    )
 
 
 def compiler(benchmark: Benchmark) -> str:
     return "clang++" if benchmark.is_cxx else "clang"
 
 
-def llvm_ir(benchmark: Benchmark, build: Path) -> Path:
-    """The benchmark as LLVM IR, rebuilt when the source is newer."""
+def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> Path:
+    """The benchmark as LLVM IR, the one input every configuration compiles.
+    Rebuilt when the source is newer or the command differs."""
     if benchmark.is_ll:
         return benchmark.source
     ll = build / "ir" / (benchmark.name.replace("/", "_") + ".ll")
-    if ll.exists() and ll.stat().st_mtime >= benchmark.source.stat().st_mtime:
-        return ll
-    ll.parent.mkdir(parents=True, exist_ok=True)
     command = [
         compiler(benchmark),
         *SUITE_FLAGS,
+        *([f"-march={march}"] if march else []),
         *benchmark.flags,
-        "-fomit-frame-pointer",
         "-S",
         "-emit-llvm",
         "-o",
         str(ll),
         str(benchmark.source),
     ]
+    stamp = ll.with_suffix(".command")
+    if (
+        ll.exists()
+        and ll.stat().st_mtime >= benchmark.source.stat().st_mtime
+        and stamp.exists()
+        and stamp.read_text(encoding="utf-8") == shlex.join(command)
+    ):
+        return ll
+    ll.parent.mkdir(parents=True, exist_ok=True)
     result = run(command)
     if result.returncode:
         raise RuntimeError(f"clang: {result.stderr.strip()[-300:]}")
+    stamp.write_text(shlex.join(command), encoding="utf-8")
     return ll
 
 
-def assembly(benchmark: Benchmark, config: Config, build: Path) -> Path:
+def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Path:
+    """Compile the shared IR `ll` with `config`: every configuration reads
+    the same file. `clang` optimizes it again before generating code."""
     out = build / config.label / (benchmark.name.replace("/", "_") + ".s")
     out.parent.mkdir(parents=True, exist_ok=True)
-    if config.kind == "clang" and not benchmark.is_ll:
-        command = [compiler(benchmark), *SUITE_FLAGS, *benchmark.flags]
-        command += ["-fomit-frame-pointer", "-S", "-o", str(out), str(benchmark.source)]
+    if config.kind == "llpc":
+        python = config.root / ".venv" / "bin" / "python"
+        if not python.exists():
+            python = Path(sys.executable)
+        command = [str(python), "cg_test.py", "-o", str(out), str(ll)]
+        result = run(command, cwd=config.root)
+    elif config.kind == "llc":
+        command = ["llc", "-O2", "-relocation-model=pic", "-o", str(out), str(ll)]
         result = run(command)
     else:
-        ll = llvm_ir(benchmark, build)
-        if config.kind == "llpc":
-            python = config.root / ".venv" / "bin" / "python"
-            if not python.exists():
-                python = Path(sys.executable)
-            command = [str(python), "cg_test.py", "-o", str(out), str(ll)]
-            result = run(command, cwd=config.root)
-        else:
-            command = ["llc", "-O2", "-relocation-model=pic", "-o", str(out), str(ll)]
-            if config.kind == "clang":
-                command = ["clang", "-O3", "-S", "-o", str(out), str(ll)]
-            result = run(command)
+        result = run(["clang", "-O3", "-S", "-o", str(out), str(ll)])
     if result.returncode:
         lines = (result.stderr or result.stdout).strip().splitlines() or ["failed"]
         raise RuntimeError(lines[-1][:200])
@@ -619,6 +651,11 @@ def main() -> None:
     )
     parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     parser.add_argument(
+        "--march",
+        default="native",
+        help="-march for building the IR, '' for none (default: %(default)s)",
+    )
+    parser.add_argument(
         "--set", type=Path, help="benchmark list (default: scripts/benchmarks.toml)"
     )
     parser.add_argument("--build", type=Path, default=DEFAULT_BUILD)
@@ -649,22 +686,40 @@ def main() -> None:
         file=sys.stderr,
     )
 
+    # One IR file per benchmark, which every configuration compiles.
+    irs: dict[str, Path | str] = {}
+    ir_hashes: dict[str, str] = {}
+    for benchmark in benchmarks:
+        try:
+            ll = llvm_ir(benchmark, args.build, args.march)
+        except RuntimeError as error:
+            irs[benchmark.name] = str(error)
+            continue
+        irs[benchmark.name] = ll
+        text = ll.read_text(encoding="utf-8")
+        ir_hashes[benchmark.name] = hashlib.sha256(text.encode()).hexdigest()
+        if IGNORED_ATTRIBUTES.search(text):
+            print(
+                f"warning: {benchmark.name}: the IR has attributes llc honors and "
+                "our backend ignores (stack protector, zero-call-used-regs, "
+                "probe-stack); the comparison is not fair",
+                file=sys.stderr,
+            )
+
     # Build everything in parallel; running happens one at a time below.
     def build(pair: tuple[Benchmark, Config]) -> tuple[Path | None, str, float]:
         benchmark, config = pair
+        ll = irs[benchmark.name]
+        if isinstance(ll, str):
+            return None, ll, 0.0
         start = time.monotonic()
         try:
-            return assembly(benchmark, config, args.build), "", time.monotonic() - start
+            asm = assembly(benchmark, config, ll, args.build)
+            return asm, "", time.monotonic() - start
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start
 
     pairs = [(b, c) for b in benchmarks for c in configs]
-    for benchmark in benchmarks:  # IR once, before the threads share it
-        if any(c.kind != "clang" for c in configs):
-            try:
-                llvm_ir(benchmark, args.build)
-            except RuntimeError:
-                pass
     with ThreadPoolExecutor(args.jobs) as pool:
         built = iter(list(pool.map(build, pairs)))
 
@@ -695,6 +750,8 @@ def main() -> None:
                 {
                     "command": shlex.join(sys.argv),
                     "cpu": cpu,
+                    "march": args.march,
+                    "ir_sha256": ir_hashes,
                     "configs": [
                         {"label": c.label, "kind": c.kind, "root": str(c.root)}
                         for c in configs
