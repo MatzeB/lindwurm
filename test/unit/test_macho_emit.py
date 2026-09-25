@@ -30,6 +30,8 @@ def test_apple_triple_emits_macho_assembly(tmp_path: Path) -> None:
     assert "_answer@GOTPCREL(%rip)" in text
     assert ".section\t__TEXT,__const" in text
     assert "Lmessage:" in text
+    assert ".globl\t_choose" in text
+    assert "LBB1_" in text and ".LBB" not in text
     assert ".subsections_via_symbols" in text
     assert ".type" not in text and ".size" not in text
     assert ".note.GNU-stack" not in text and "@PLT" not in text

@@ -64,33 +64,73 @@ from .encoding import (
 from .gen.instructions import I_MOV32r0
 
 
-def _private_symbol(name: str, object_format: ObjectFormat) -> str:
-    return f"{'L' if object_format is ObjectFormat.MACHO else '.L'}{name}"
+@dataclass(frozen=True, slots=True)
+class _AssemblyFormat:
+    global_prefix: str
+    private_label_prefix: str
+    constant_section: str
+    function_type: str
+    object_type: str
+    function_size: str
+    object_size: str
+    plt_suffix: str
+    module_footer: str
+
+    def private_label(self, name: str) -> str:
+        """Name a temporary label omitted from the object symbol table."""
+        return f"{self.private_label_prefix}{name}"
+
+    def symbol_name(self, name: str, linkage: Linkage) -> str:
+        if linkage is Linkage.PRIVATE:
+            return self.private_label(name)
+        return f"{self.global_prefix}{name}"
 
 
-def _check_object_format(object_format: ObjectFormat) -> None:
-    if object_format not in (ObjectFormat.ELF, ObjectFormat.MACHO):
-        raise ValueError(f"x86 emission does not support {object_format.value}")
+_ASSEMBLY_FORMATS = {
+    ObjectFormat.ELF: _AssemblyFormat(
+        global_prefix="",
+        private_label_prefix=".L",
+        constant_section=".section\t.rodata",
+        function_type=".type\t{name},@function\n",
+        object_type=".type\t{name},@object\n",
+        function_size=".size\t{name}, {end_label}-{name}\n",
+        object_size=".size\t{name}, {size}\n",
+        plt_suffix="@PLT",
+        module_footer='.section\t.note.GNU-stack,"",@progbits\n',
+    ),
+    ObjectFormat.MACHO: _AssemblyFormat(
+        global_prefix="_",
+        private_label_prefix="L",
+        constant_section=".section\t__TEXT,__const",
+        function_type="",
+        object_type="",
+        function_size="",
+        object_size="",
+        plt_suffix="",
+        module_footer=".subsections_via_symbols\n",
+    ),
+}
+
+
+def _assembly_format(object_format: ObjectFormat) -> _AssemblyFormat:
+    try:
+        return _ASSEMBLY_FORMATS[object_format]
+    except KeyError:
+        raise ValueError(
+            f"x86 emission does not support {object_format.value}"
+        ) from None
 
 
 def x86_symbol_names(
     globals_: Iterable[GlobalValue], object_format: ObjectFormat = ObjectFormat.ELF
 ) -> dict[str, str]:
-    _check_object_format(object_format)
+    format = _assembly_format(object_format)
     # Only private linkage takes the assembler's temporary label prefix, which
     # keeps the symbol out of the object file's symbol table entirely. Internal
     # linkage keeps its name and is made local by the absence of `.globl`, so
     # that a debugger or a backtrace can still name it.
     return {
-        global_value.name: (
-            _private_symbol(global_value.name, object_format)
-            if global_value.linkage is Linkage.PRIVATE
-            else (
-                f"_{global_value.name}"
-                if object_format is ObjectFormat.MACHO
-                else global_value.name
-            )
-        )
+        global_value.name: format.symbol_name(global_value.name, global_value.linkage)
         for global_value in globals_
     }
 
@@ -100,11 +140,11 @@ class _EmitContext:
     out: TextIO
     symbol_names: Mapping[str, str]
     block_labels: Mapping[Block, str]
-    object_format: ObjectFormat
+    format: _AssemblyFormat
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
-    return ctx.symbol_names.get(name, name)
+    return ctx.symbol_names.get(name, f"{ctx.format.global_prefix}{name}")
 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
@@ -116,7 +156,7 @@ def _begin_function(
     name: str,
     linkage: Linkage,
     alignment: int,
-    object_format: ObjectFormat,
+    format: _AssemblyFormat,
 ) -> None:
     global_directive = "" if is_local_linkage(linkage) else f".globl\t{name}\n"
     # Nothing executes the padding in front of a function, so its fill byte
@@ -124,9 +164,7 @@ def _begin_function(
     align_directive = (
         f".p2align\t{alignment.bit_length() - 1}, 0x90\n" if alignment > 1 else ""
     )
-    type_directive = (
-        f".type\t{name},@function\n" if object_format is ObjectFormat.ELF else ""
-    )
+    type_directive = format.function_type.format(name=name)
     out.write(
         f"""\
 .text
@@ -164,7 +202,7 @@ def _emit_global(
     out: TextIO,
     global_variable: GlobalVariable,
     symbol_names: Mapping[str, str],
-    object_format: ObjectFormat,
+    format: _AssemblyFormat,
 ) -> None:
     operands = global_variable.operands
     if not operands:
@@ -172,23 +210,21 @@ def _emit_global(
         return
 
     if global_variable.constant:
-        section = (
-            ".section\t__TEXT,__const"
-            if object_format is ObjectFormat.MACHO
-            else ".section\t.rodata"
-        )
+        section = format.constant_section
     else:
         section = ".data"
     out.write(f"{section}\n")
 
-    name = symbol_names.get(global_variable.name, global_variable.name)
+    name = symbol_names.get(
+        global_variable.name,
+        format.symbol_name(global_variable.name, global_variable.linkage),
+    )
     alignment = global_variable.alignment
     if alignment > 1:
         out.write(f".p2align\t{alignment.bit_length() - 1}\n")
     if not is_local_linkage(global_variable.linkage):
         out.write(f".globl\t{name}\n")
-    if object_format is ObjectFormat.ELF:
-        out.write(f".type\t{name},@object\n")
+    out.write(format.object_type.format(name=name))
     out.write(f"{name}:\n")
 
     initializer = operands[0]
@@ -218,9 +254,8 @@ def _emit_global(
 
     if total_size is not None and total_size > written:
         out.write(f"\t.zero\t{total_size - written}\n")
-    if object_format is ObjectFormat.ELF:
-        size = total_size if total_size is not None else f".-{name}"
-        out.write(f".size\t{name}, {size}\n")
+    size = total_size if total_size is not None else f".-{name}"
+    out.write(format.object_size.format(name=name, size=size))
 
 
 def x86_emit_globals(
@@ -230,19 +265,15 @@ def x86_emit_globals(
     *,
     object_format: ObjectFormat = ObjectFormat.ELF,
 ) -> None:
-    _check_object_format(object_format)
+    format = _assembly_format(object_format)
     global_values = list(globals_)
     if symbol_names is None:
         symbol_names = x86_symbol_names(global_values, object_format)
     for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
-            _emit_global(out, global_value, symbol_names, object_format)
+            _emit_global(out, global_value, symbol_names, format)
 
-    if object_format is ObjectFormat.MACHO:
-        out.write(".subsections_via_symbols\n")
-    else:
-        # Without this the linker assumes we want an executable stack.
-        out.write('.section\t.note.GNU-stack,"",@progbits\n')
+    out.write(format.module_footer)
 
 
 ASSEMBLER_VARIANTS = re.compile(r"{(?P<variants>[^}]*)}")
@@ -366,8 +397,7 @@ def _call_target_op(
         # picks the relocation (or resolves the target locally).
         pass
     elif relocation is RelocationType.PLT:
-        if ctx.object_format is ObjectFormat.ELF:
-            result += "@PLT"
+        result += ctx.format.plt_suffix
     else:
         raise Exception(f"Unsupported/invalid call relocation {relocation}")
     offset = value.offset
@@ -635,34 +665,28 @@ def x86_emit_function(
     belongs before emission; prologue/epilogue instructions must already be
     lowered. This function only writes assembly.
     """
-    _check_object_format(object_format)
+    format = _assembly_format(object_format)
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(BLOCKS_LAYOUTED)
 
     if symbol_names is None:
         symbol_names = {}
-    emitted_name = symbol_names.get(name, name)
-    _begin_function(out, emitted_name, linkage, alignment, object_format)
+    emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
+    _begin_function(out, emitted_name, linkage, alignment, format)
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)
     block_labels = {
-        block: (
-            f"LBB{function_number}_{index}"
-            if object_format is ObjectFormat.MACHO
-            else f".LBB{function_number}_{index}"
-        )
+        block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels, object_format)
+    ctx = _EmitContext(out, symbol_names, block_labels, format)
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, block, next_block)
 
-    prefix = "L" if object_format is ObjectFormat.MACHO else ".L"
-    end_label = f"{prefix}func_end{function_number}"
+    end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
-    if object_format is ObjectFormat.ELF:
-        out.write(f".size\t{emitted_name}, {end_label}-{emitted_name}\n")
+    out.write(format.function_size.format(name=emitted_name, end_label=end_label))

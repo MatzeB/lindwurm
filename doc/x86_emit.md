@@ -24,6 +24,11 @@ cg_test.py input.ll -o output.s
 clang --target=x86_64-apple-macos11 -c output.s -o output.o
 ```
 
+These differences live in one assembly-format descriptor in `x86/emit.py`.
+The descriptor names symbols and private labels and supplies format-specific
+sections, directives, relocation suffixes, and module trailers; the emission
+walk itself is object-format-neutral.
+
 On Apple Silicon, `llpc` defaults clang to an x86-64 Apple target because the
 backend is x86-64-only. An explicit option such as
 `--target=x86_64-apple-macos11` overrides that default. The resulting LLVM
