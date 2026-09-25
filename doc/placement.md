@@ -93,12 +93,10 @@ them within a block. That check came with this pass, as the property it could
 break; it found at once that the allocator placed spill stores in front of
 the `AnyState` they read.
 
-## Results
+## Effect
 
-Across the 14 benchmarks that compile completely, placement together with the
-removal of rematerializable definitions left without uses took the
-instruction count from 1418 to 1380; constants that were set up in the entry
-block before the first branch now sit where they are needed.
+Constants that were set up in the entry block before the first branch now
+sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 
 ## Ideas and what is left
 

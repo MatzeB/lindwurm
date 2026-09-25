@@ -116,31 +116,9 @@ later evictions can still require additional restores.
 
 ## Measurements
 
-Compared with unchanged main at `828d35f` on the same LLVM inputs and identical
-pre-allocation pipeline, the initial measurements are:
+Slot sharing, not the lookahead alone, is what reduces the spill cost of
+high-pressure code. The lookahead makes allocation several times slower on
+small inputs and costs memory for its cached events and slot-interference
+sets; very large high-pressure functions deserve profiling. Numbers are in
+`doc/benchmark_log.md`.
 
-| Input | Main weighted cost | New weighted cost |
-| --- | ---: | ---: |
-| spill | 850 | 690 |
-| spill_branch | 1145 | 679 |
-| q2 | 745.949 | 745.199 |
-| euclid | 74 | 64 |
-| lea | 17 | 16.5 |
-| ack | 83.25 | 83.25 |
-| fib | 94.5 | 88.5 |
-
-These are heuristic frequency-weighted instruction costs, not execution times.
-The two spill programs return 210 and N-queens prints 92 solutions. The added
-loop-restore test executes with GPR/XMM inputs deliberately clobbered by a
-call and checks the reconstructed MIR after printing and parsing it.
-
-Lookahead alone was not a pressure solution: its first measurements were 850
-and 1179 on the spill cases. The slot-sharing stage produces the large gains.
-Allocation takes more time: this small sample measures roughly 1–15 ms per
-input with the new analysis (occasionally around 17 ms), versus roughly 1–4 ms
-on main. Peak Python allocations measured around the allocator with
-`tracemalloc` rise from 163 to 385 KiB for `spill_branch`, and from 178 to
-393 KiB for `q2`. Timing measurements above exclude tracing. The cached events
-and slot-interference sets consume additional memory; very large high-pressure
-functions deserve further profiling. No general runtime speedup is claimed
-from this small corpus.

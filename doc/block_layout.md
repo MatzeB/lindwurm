@@ -144,9 +144,7 @@ before                              after
 
 The trampoline blocks `.LBB0_15`/`.LBB0_16` are forwarded away, the inner loop
 closes with a single `jb` and falls out into its exit, and the middle loop
-closes with `jne`. Across the 14 benchmarks that compile completely, this took
-the number of `jmp` instructions from 61 to 41 and the jump-only blocks from 14
-to 0.
+closes with `jne`.
 
 ### How frequencies are counted
 
@@ -192,14 +190,16 @@ into. A loop entered once through a fall-through and then through its back
 edge gets aligned too; the padding runs once.
 
 What it buys is mostly predictability. Where the branches of a hot loop land
-matters to the branch predictor: sieve's time moved by 20% with three bytes
-in front of its loops (`TODO.md`, "Code placement makes timings
-unreliable"), and the fib2 of `opt_report.md` by as much with the function
-shifted by one to thirty bytes. On the 14 benchmarks of that report,
-alignment took the cycles from 32.6G to 29.3G (llc: 27.4G); sieve went from
-9.98G to 9.01G, recursive from 1.80G to 1.50G, fibo from 5.57G to 4.45G. fib2
-went from 5.63G to 4.86G but with *more* branch misses than before, so
-position still moves it.
+matters to the branch predictor and to fetch, and small benchmarks moved by a
+fifth of their time when unrelated changes shifted their code by a few
+bytes (`TODO.md`, "Code placement makes timings unreliable"). Alignment
+removes much of that for loops, not all: a recursive function's calls and
+returns still land wherever the function does. Measurements are in
+`doc/benchmark_log.md`.
+
+The assembler pads with a few long `nop`s: the directive has no fill byte,
+since `0x90` would make it up to 15 single-byte ones, and a fall-through
+into an aligned block executes them.
 
 LLVM has two other mechanisms that we leave out. `-x86-branches-within-32B-
 boundaries` pads in the assembler so that no jump crosses or ends at a

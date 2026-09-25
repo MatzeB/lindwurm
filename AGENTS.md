@@ -51,11 +51,14 @@ shaped the way they are, and what is left:
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
+| `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
 
 A module's docstring states its interface and requirements; the document
 behind it holds the algorithm, the reasoning and the ideas. Generic documents
-stay target-neutral; what a target adds goes into `doc/<target>_<topic>.md`. Keep both in step
-with the code. Other notes: `analysis/README.md`,
+stay target-neutral; what a target adds goes into `doc/<target>_<topic>.md`.
+Keep both in step with the code. Design documents carry no benchmark
+results: those date quickly and go into `doc/benchmark_log.md`, with the
+commit they measure. Other notes: `analysis/README.md`,
 `asm2mir/README.md`, `x86/llvmtables/README`, and `TODO.md` for open work.
 
 ## Compilation pipeline

@@ -80,26 +80,12 @@ every use in the latch (`doc/placement.md`). The rule here covers a next
 value the latch reads itself, for example in the exit test, or a latch whose
 back edge is not critical.
 
-## Results
+## Effect
 
-`test/queens.ll`, 13 queens, compared with llc:
-
-| | instructions in the innermost loop | loads | efficiency core | performance core |
-|---|---|---|---|---|
-| before | 16 | 3 | 893 ms | 552 ms |
-| with edge splitting before placement | 14 | 2 | 870 ms | 503 ms |
-| with this scheduler | 12 | 1 | 849 ms | 491 ms |
-| llc -O2 | 12 | 1 | 795 ms | 542 ms |
-
-A prototype of this scheduler without the earlier edge splitting ran in
-811 ms on the efficiency core. It had the same code except for an `lea` in
-front of the loop's exit branch where this has an `inc` behind it, and
-executed more instructions; the difference is in branch misses and cycles,
-so layout or alignment rather than the code.
-
-In the innermost loop the last saved-register reload is gone as well: the
-`sub` that feeds the compare now comes after the `cmov` and reuses its
-temporary register, so the loop needs no callee-saved register. The
+In `test/queens.ll` the innermost loop no longer needs a callee-saved
+register, so its reloads of the caller's registers go: the `sub` that feeds
+the compare now comes after the `cmov` and reuses its temporary register.
+Measurements are in `doc/benchmark_log.md`. The
 `_zext_loop` test in `test/cg.isel_narrow_ops.t` shows the loop-carried rule:
 the exit test reads the next counter, so it cannot sink into the back edge,
 but it now increments in place after the last read of the old one, and the

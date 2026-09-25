@@ -25,11 +25,9 @@ exists, so the two are live at once. Either the update happens on the back
 edge, or it happens before the branch into a second register and the back
 edge copies it back. Both put something on the back edge, which critical edge
 splitting gives a block of its own: the loop has two blocks, and after
-rotation in block layout its entry needs a `jmp`. In fib2 that jump ran once
-per recursive call, 267M times, and with the other extra jump of the leaf path
-it made our `fib` take one more taken branch per call than llc's. fib2 is
-limited by its front end, and taken branches cost fetch bubbles there, so this
-alone was a 10–20% difference in cycles.
+rotation in block layout its entry needs a `jmp`. In fib2 that jump runs on
+every recursive call. fib2 is limited by its front end, where each taken
+branch costs a fetch bubble, so one extra taken branch per call shows.
 
 ## The rewrite
 
@@ -102,27 +100,12 @@ the value a not yet allocated back edge will carry lend its clobbers and
 hints to the argument (`doc/regalloc.md`), so both share one callee-saved
 register.
 
-## Results
+## Effect
 
-On the 14 llvm-test-suite benchmarks of `opt_report.md` it rewrites loops in
-fib2, fibo, recursive (its `fib`) and nsieve-bits; the outputs stay llc's. Static counts: 1278 instructions to 1275, 50 `jmp` to 46. In fib2 the
-taken branches drop from 2.98G to 2.70G, the loop-entry jumps of every
-non-leaf call, and the executed instructions rise from 11.6G to 12.4G: the
-`incq` in the preheader, and the padding of the now aligned loop, which the
-preheader falls into (llc aligns and pads its loop the same way).
-
-These benchmarks move by up to 25% with the position of their code
-(`doc/block_layout.md`), so a single run says little. Averaged over eight
-offsets of unexecuted padding in front of the code, cycles on a performance
-core:
-
-| | before | after | llc |
-|---|---|---|---|
-| fib2 | 5.04G | 4.80G | 4.04G |
-| recursive | 1.64G | 1.53G | 1.80G |
-
-At the offset the unpadded build happens to have, fib2 measured 4.36G before
-and 4.55G after.
+The loop becomes one block and its entry falls through, at the price of one
+instruction in front of the loop. Measurements are in
+`doc/benchmark_log.md`; timing it needs care, because such loops move with
+the position of their code more than the change itself moves them.
 
 ## What is left
 
