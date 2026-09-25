@@ -151,6 +151,7 @@ i64i32imm_brtarget = _brtarget("i64i32imm_brtarget", 64)
 i32imm_brtarget = _brtarget("i32imm_brtarget", 32)
 i16imm_brtarget = _brtarget("i16imm_brtarget", 16)
 brtarget8 = _brtarget("brtarget8", 8)
+i8imm_brtarget = _brtarget("i8imm_brtarget", 8)
 brtarget16 = _brtarget("brtarget16", 16)
 brtarget32 = _brtarget("brtarget32", 32)
 

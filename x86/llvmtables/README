@@ -1,14 +1,50 @@
-Make insn.json:
+Generate the backend tables from the repository root:
 
-checkout + build LLVM revision 096d061c1c2f91edef7186bd8b61067020f49898
+    make generated
 
-LLVMDIR=...
-cd $LLVMDIR
-llvm-tblgen --dump-json -Iinclude -Ilib/Target/X86 lib/Target/X86/X86.td > insn.json
+This writes x86/registers.py, x86/instructions.py, x86/features.py
+(subtarget features, what they imply, and each CPU's features and tuning
+flags) and asm2mir/table.json. All are gitignored. Make rebuilds a table only
+when its input or its generator changed.
 
-Copy or rename `insn.json` to the repository root as `x86.json`, then run
-`make generated`. It writes the register and instruction tables and
-`x86/features.py` (subtarget features, what they imply, and each CPU's
-features and tuning flags). Make tracks the ignored generated tables and only rebuilds a
-table when its JSON input or generator source has changed. It uses `x86.json`
-by default; set `LLPARSE_X86_JSON` to use a shared dump from another worktree.
+The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
+Nix flake in the repository root:
+
+    nix build .#x86-tables --out-link build/gen
+
+build/gen links to the immutable build output:
+
+    x86.json      llvm-tblgen --dump-json output for X86.td
+    llvm-version  the LLVM release it comes from
+
+flake.nix selects the LLVM package (currently LLVM 23, from nixos-unstable)
+and flake.lock pins the exact nixpkgs revision, and with it LLVM's sources and
+TableGen executable. The .td files come from that TableGen package's source,
+so tool and definitions are always the same release. The build runs, in the
+LLVM source directory and with LC_ALL=C:
+
+    llvm-tblgen --dump-json -I include -I lib/Target/X86 \
+        lib/Target/X86/X86.td > x86.json
+
+Make then filters the records each generator needs into registers.json,
+instructions.json and features.json (filter.py) in the repository root. A
+change to flake.nix or flake.lock rebuilds everything; build/x86-tables.stamp
+records when the flake was last built, since files in the Nix store all carry
+the same 1970 timestamp.
+
+Without Nix, set LLPARSE_X86_JSON to a dump made some other way, for example
+one shared with another worktree:
+
+    make generated LLPARSE_X86_JSON=/path/to/x86.json
+
+To check that the dump is reproducible, force an independent rebuild and let
+Nix compare the result with the existing output:
+
+    nix build .#x86-tables --rebuild --out-link build/gen
+
+To move to a newer LLVM, update the pinned nixpkgs (and the llvmPackages_N
+selection in flake.nix for a new major release), regenerate, and review the
+generated tables and the test results before committing flake.lock:
+
+    nix flake update nixpkgs
+    make generated

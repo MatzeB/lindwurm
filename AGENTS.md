@@ -242,8 +242,9 @@ does not come to an end. A new field that links back or sideways needs
 - **Generated files**: `x86/registers.py`, `x86/instructions.py` and
   `x86/features.py` (subtarget features and each CPU's features and tuning)
   are produced by `make generated` from LLVM tablegen JSON dumps and are
-  gitignored. Don't
-  edit them; see `x86/llvmtables/README` for how to regenerate `x86.json`.
+  gitignored. Don't edit them. `make` builds the dump itself with the Nix
+  flake (`flake.nix`, pinned by `flake.lock`, currently LLVM 23); see
+  `x86/llvmtables/README`.
 
 ## Git history
 

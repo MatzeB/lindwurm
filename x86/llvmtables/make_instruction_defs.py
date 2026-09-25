@@ -61,6 +61,9 @@ OPERAND_TYPES = {
     "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
     "brtarget": OperandType("BranchTargetOperand", "-1", None),
     "brtarget8": OperandType("BranchTargetOperand", "8", None),
+    # LLVM 23 names the target of branches with only an 8-bit form (JCXZ,
+    # LOOP) this way.
+    "i8imm_brtarget": OperandType("BranchTargetOperand", "8", None),
     "brtarget16": OperandType("BranchTargetOperand", "16", None),
     "brtarget32": OperandType("BranchTargetOperand", "32", None),
     "i8mem": OperandType(
@@ -223,7 +226,9 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         for constraint in constraint_list:
             constraint = constraint.strip()
             if (m := SAME_CONSTRAINT.match(constraint)) is not None:
+                # LLVM can put the output on either side of an operand tie.
                 same_constraints[m.group("dst")] = m.group("src")
+                same_constraints[m.group("src")] = m.group("dst")
             else:
                 unsupported.append(f"unsupported constraint '{constraint}'")
 
@@ -428,7 +433,8 @@ def control_flow_shape(instance: Instance) -> str | None:
         return "EXIT" if instance.get("isBarrier") else None
     if instance.get("isBranch") and not instance.get("isIndirectBranch"):
         targets = sum(
-            arg["def"] in ("brtarget", "brtarget8", "brtarget16", "brtarget32")
+            (kind := OPERAND_TYPES.get(arg["def"])) is not None
+            and kind.constructor == "BranchTargetOperand"
             for arg, _ in instance["InOperandList"]["args"]
         )
         if targets == 1:
