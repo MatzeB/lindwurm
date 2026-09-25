@@ -37,7 +37,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from graph.loops import Loop, LoopInfo, compute_loopinfo
+from llvm_analysis.loops import function_loops
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
@@ -53,19 +53,6 @@ from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
 
 DEBUG = False
-
-
-def _members(loop: Loop[BasicBlock]) -> set[BasicBlock]:
-    """Every block of `loop`, including those of nested loops."""
-    result: set[BasicBlock] = set()
-    stack: list[Loop[BasicBlock] | BasicBlock] = list(loop.members)
-    while stack:
-        member = stack.pop()
-        if isinstance(member, Loop):
-            stack.extend(member.members)
-        else:
-            result.add(member)
-    return result
 
 
 def _step(update: Value, phi: Phi) -> int | None:
@@ -192,30 +179,6 @@ def _rotate(
     erase_instruction(update)
 
 
-def _loop_headers(function: Function) -> list[tuple[BasicBlock, set[BasicBlock]]]:
-    """Each loop's header with all its blocks, nested loops included."""
-    blocks = function.basic_blocks
-    predecessors: dict[BasicBlock, list[BasicBlock]] = {block: [] for block in blocks}
-    for block in blocks:
-        for successor in block.successors():
-            predecessors[successor].append(block)
-    loops: LoopInfo[BasicBlock] = compute_loopinfo(
-        blocks[0], predecessors.__getitem__, BasicBlock.successors
-    )
-    headers: list[tuple[BasicBlock, set[BasicBlock]]] = []
-    seen: set[int] = set()
-    for block in blocks:
-        loop = loops.node2loop.get(block)
-        while loop is not None and loop.depth > 0:
-            if id(loop) not in seen:
-                seen.add(id(loop))
-                header = loop.members[0]
-                assert isinstance(header, BasicBlock)
-                headers.append((header, _members(loop)))
-            loop = loop.parent
-    return headers
-
-
 def _namer(function: Function) -> Callable[[], str]:
     """Fresh `iv.prep.N` names, unused in `function`."""
     names = {value.name for value in function.arguments}
@@ -240,7 +203,8 @@ def rotate_induction_updates(function: Function) -> bool:
         return False
     fresh_name = _namer(function)
     changed = False
-    for header, members in _loop_headers(function):
+    for loop in function_loops(function):
+        header, members = loop.header, loop.blocks
         for phi, update, step in _candidates(header, members):
             if DEBUG:
                 print(f"Rotate %{phi.name} in {function.name}: step {step}")
@@ -466,7 +430,8 @@ def count_down_to_exits(function: Function) -> bool:
         return False
     fresh_name = _namer(function)
     changed = False
-    for header, members in _loop_headers(function):
+    for loop in function_loops(function):
+        header, members = loop.header, loop.blocks
         for phi in [inst for inst in header.instructions if isinstance(inst, Phi)]:
             candidate = _count_down_candidate(phi, members)
             if candidate is None:
