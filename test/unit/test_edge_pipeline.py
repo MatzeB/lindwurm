@@ -14,6 +14,7 @@ from x86.frame import x86_layout_frame
 from x86.instructions import I_JMP_1
 from x86.mutate import make_jump
 from x86.parse import parse_mir
+from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 
@@ -54,6 +55,7 @@ def _choose_assembly(width: int) -> str:
     assert not_taken.source.terminator().name is I_JMP_1
     x86_allocate_registers(function)
     x86_layout_frame(function)
+    x86_prologue_epilogue(function)
     for block in function.blocks:
         for operation in block.operations:
             if operation.name is I_JMP_1:

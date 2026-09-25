@@ -30,6 +30,7 @@ from x86.isel import x86_select_instructions
 from x86.mutate import make_jump, reload, spill
 from x86.parse import parse_mir
 from x86.print import print_context
+from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 
@@ -146,7 +147,8 @@ def test_allocator_creates_setup_before_entry_spills() -> None:
     assert not _errors(function)
     x86_layout_frame(function)
     assert function.frame_size > 0
-    assert X86CostModel(instruction=3)(state.owner) == 3
+    assert X86CostModel(instruction=3)(state.owner) == 0
+    x86_prologue_epilogue(function)
     layout_blocks(function)
     output = StringIO()
     x86_emit_function(output, "main", function)

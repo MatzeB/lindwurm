@@ -22,6 +22,12 @@ class ConstantAddress:
     relocation: RelocationType = RelocationType.ABSOLUTE
     symbol_or_stackaddress: str | StackObject | None = None
 
+    def frame_objects(self) -> Iterable[StackObject | None]:
+        if isinstance(self.symbol_or_stackaddress, StackObject):
+            yield self.symbol_or_stackaddress
+        elif self.relocation is RelocationType.STACK_ADDRESS:
+            yield None
+
 
 @dataclass(slots=True, unsafe_hash=True)
 class AddressProperties:
@@ -29,6 +35,10 @@ class AddressProperties:
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
+
+    def frame_objects(self) -> Iterable[StackObject | None]:
+        if self.address is not None:
+            yield from self.address.frame_objects()
 
     def operand_indices(self) -> Iterable[int]:
         return (self.base, self.index)

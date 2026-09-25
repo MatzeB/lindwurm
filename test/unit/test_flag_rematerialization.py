@@ -35,6 +35,7 @@ from x86.isel import (
     add_state_res,
 )
 from x86.parse import parse_mir
+from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 from x86.registers import R_EFLAGS, R_RDI, R_RSI
 
@@ -443,6 +444,7 @@ def test_call_repair_executes_with_original_memory_value(
     x86_allocate_registers(function)
     _verify(function)
     x86_layout_frame(function)
+    x86_prologue_epilogue(function)
     _verify(function)
     out = StringIO()
     layout_blocks(function)

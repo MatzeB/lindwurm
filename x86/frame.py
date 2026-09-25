@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ir.ir import Operation
-from mir.mifunction import MIFunction
+from mir.mifunction import FRAME_LAYOUTED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
     MIOperationName,
@@ -18,22 +18,29 @@ STACK_ALIGNMENT = 16
 _ENTRY_MISALIGNMENT = 8
 
 
-def _stack_addresses(function: MIFunction) -> list[AddressProperties]:
-    """All address properties referring to a stack object, in program order."""
-    result: list[AddressProperties] = []
+def stack_addresses(
+    function: MIFunction,
+) -> list[tuple[Operation, str, AddressProperties]]:
+    """Instructions, property names and symbolic stack addresses, in program order."""
+    result: list[tuple[Operation, str, AddressProperties]] = []
     for block in function.blocks:
         for operation in block.operations:
             if not is_mi_operation(operation):
                 continue
-            result.extend(_operation_stack_addresses(operation))
+            result.extend(
+                (operation, name, props)
+                for name, props in _operation_stack_addresses(operation)
+            )
     return result
 
 
-def _operation_stack_addresses(operation: Operation) -> list[AddressProperties]:
+def _operation_stack_addresses(
+    operation: Operation,
+) -> list[tuple[str, AddressProperties]]:
     operation_name = operation.name
     assert isinstance(operation_name, MIOperationName)
     properties = operation.properties
-    result: list[AddressProperties] = []
+    result: list[tuple[str, AddressProperties]] = []
     for spec in operation_name.operands_results:
         name = spec.name
         if name is None:
@@ -48,7 +55,7 @@ def _operation_stack_addresses(operation: Operation) -> list[AddressProperties]:
             continue
         if not isinstance(address.symbol_or_stackaddress, StackObject):
             continue
-        result.append(value)
+        result.append((name, value))
     return result
 
 
@@ -67,10 +74,11 @@ def _has_calls(function: MIFunction) -> bool:
 def x86_layout_frame(function: MIFunction) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
-    Add each object's offset to its address references and record the number
-    of bytes the prologue has to subtract from rsp.
+    Record each object's body-rsp-relative offset and the frame size, then set
+    FRAME_LAYOUTED. Prologue/epilogue lowering resolves the symbolic addresses.
     """
-    address_properties = _stack_addresses(function)
+    assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
+    address_properties = [props for _, _, props in stack_addresses(function)]
 
     # Collect objects in first-use order so the layout is deterministic.
     stack_objects: list[StackObject] = []
@@ -130,25 +138,23 @@ def x86_layout_frame(function: MIFunction) -> None:
     if frame_size >= 1 << 31:
         raise ValueError("Stack frame exceeds the supported signed 32-bit size")
 
-    relocated: set[int] = set()
+    for stack_object in stack_objects:
+        stack_object.offset = (
+            frame_size + stack_object.incoming_offset
+            if stack_object.incoming_offset is not None
+            else offsets[id(stack_object)]
+        )
     for properties in address_properties:
         address = properties.address
         assert address is not None
-        # Rematerialized instructions may share a ConstantAddress. Apply the
-        # frame displacement once, not once per instruction referencing it.
-        if id(address) in relocated:
-            continue
-        relocated.add(id(address))
         stack_object = address.symbol_or_stackaddress
         assert isinstance(stack_object, StackObject)
-        if stack_object.incoming_offset is not None:
-            address.offset += frame_size + stack_object.incoming_offset
-        else:
-            address.offset += offsets[id(stack_object)]
-        if not -(1 << 31) <= address.offset < 1 << 31:
+        assert stack_object.offset is not None
+        if not -(1 << 31) <= address.offset + stack_object.offset < 1 << 31:
             raise ValueError("Stack address exceeds the signed 32-bit displacement")
 
     function.frame_size = frame_size
     if frame_size:
         # Also support manually constructed MIR with stack accesses or calls.
         frame_setup(function)
+    function.add_property(FRAME_LAYOUTED)

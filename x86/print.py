@@ -17,8 +17,8 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
 
     Unlike `x86/emit.py` this keeps the relocation explicit rather than turning
     it into a `%rip` base, and never raises: a debug printer has to survive
-    every intermediate state, including a STACK_ADDRESS that `x86_layout_frame`
-    has not resolved yet.
+    every intermediate state, including a STACK_ADDRESS that prologue/epilogue
+    lowering has not resolved yet.
     """
     symbol = address.symbol_or_stackaddress
     relocation = address.relocation

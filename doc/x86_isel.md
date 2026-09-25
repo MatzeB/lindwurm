@@ -280,12 +280,23 @@ incoming/outgoing argument slots and the varargs save area. Calls also depend
 on setup because even a call without stack arguments needs an aligned stack.
 Register allocation reuses the same setup for spills, creating it if needed.
 
-Frame layout determines the size; emission lowers `FrameSetup` to `sub rsp`
-when that size is nonzero. Setup remains at the start of the entry block,
-before any flag-producing instructions, since `sub rsp` clobbers flags.
-Epilogues are still emitted implicitly before returns and tail calls.
-Moving setup onto only the paths that need a frame (shrink-wrapping) is future
-work and will require placing teardown consistently and modeling clobbers.
+Frame layout records the size and each stack object's concrete offset, then
+sets `FRAME_LAYOUTED`. Symbolic addresses still refer to those objects, so the
+assigned offsets can be verified and printed independently. The following
+`x86.prologue_epilogue.x86_prologue_epilogue` pass replaces `FrameSetup` with an
+ordinary `SUB64ri32` at entry and inserts `ADD64ri32` before every return or
+tail call. It records the RSP and EFLAGS results, replaces uses of the incoming
+RSP with the body value, and feeds restored RSP values to the ABI exit. The
+adjustments also carry state: setup users depend on the prologue, and a tail
+call consumes the epilogue's state. It also resolves symbolic stack addresses
+to numeric displacements with explicit RSP base operands. Traps have no
+epilogue. A zero-sized frame simply forwards the setup state without adjustments.
+
+The pass sets `FRAME_LOWERED`; frame setup cannot be requested afterwards.
+Emission and costing now consume those ordinary instructions. The current
+prologue is inserted before all scheduled entry instructions, so its flags
+result cannot overwrite a live flags value. Push/pop selection and moving
+setup onto only the paths that need it (shrink-wrapping) are future work.
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges.
 

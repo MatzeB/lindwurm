@@ -9,8 +9,8 @@ could be done better.
 ## Where it runs
 
 `cg_test.py` runs `layout_blocks()` as a separate pass after register allocation
-and frame layout, before emission. It rewrites forwarding edges, removes the
-forwarded and unreachable blocks, reorders `MIFunction.blocks`, and sets
+and frame/prologue/epilogue lowering, before emission. It rewrites forwarding
+edges, removes forwarded and unreachable blocks, reorders `MIFunction.blocks`, and sets
 `BLOCKS_LAYOUTED`. The entry remains first and the ABI exit remains last.
 Emission requires this property and consumes the stored order directly.
 

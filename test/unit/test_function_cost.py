@@ -21,7 +21,6 @@ from mir.mistate import ANY_STATE_OP
 from passes.run import PassRunContext, pass_name
 from scheduler.block_layout import layout_blocks
 from x86.cost import X86CostModel
-from x86.emit import epilogue_cost, prologue_cost
 from x86.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -29,12 +28,10 @@ from x86.instructions import (
     I_JMP_4,
     I_RET64,
     I_ADD64mr,
-    I_ADD64ri32,
     I_LEA64r,
     I_MOV32rr,
     I_MOV64mr,
     I_MOV64rm,
-    I_SUB64ri32,
 )
 
 
@@ -184,7 +181,7 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
     ("name", "static", "weighted"),
     [("leaf", 2, 2), ("framed", 7, 7), ("split_return", 12, 9), ("framed_tail", 6, 6)],
 )
-def test_layout_cost_reports_implicit_frames_before_emission(
+def test_layout_cost_reports_lowered_frames_before_emission(
     name: str, static: int, weighted: int
 ) -> None:
     with (Path(__file__).parents[1] / "emit_cost.ll").open(encoding="utf-8") as source:
@@ -204,15 +201,3 @@ def test_layout_cost_reports_implicit_frames_before_emission(
     assert f"Function cost after block layout for {name}" in report.getvalue()
     assert f"  static: {static:.3f}\n" in report.getvalue()
     assert f"  weighted per entry: {weighted:.3f}\n" in report.getvalue()
-
-
-def test_prologue_and_epilogue_helpers_describe_implicit_opcodes() -> None:
-    function = MIFunction(container=None)
-    model = X86CostModel(instruction=5)
-    assert prologue_cost(function) == ()
-    assert epilogue_cost(function) == ()
-    function.frame_size = 8
-    assert prologue_cost(function) == (I_SUB64ri32,)
-    assert epilogue_cost(function) == (I_ADD64ri32,)
-    assert sum(model.opcode_cost(name) for name in prologue_cost(function)) == 5
-    assert sum(model.opcode_cost(name) for name in epilogue_cost(function)) == 5

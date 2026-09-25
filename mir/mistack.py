@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ir.ir import KEEP, Operation, Type, Value
 
@@ -36,6 +37,16 @@ class StackObject:
     # across calls; state chains order their stores and consumers.
     incoming_offset: int | None = None
     outgoing_offset: int | None = None
+    # Offset from the body's stack pointer, assigned by frame layout.
+    offset: int | None = None
+
+
+@runtime_checkable
+class ReferencesFrame(Protocol):
+    """Target properties exposing symbolic frame references to MIR verification."""
+
+    def frame_objects(self) -> Iterable[StackObject | None]:
+        """Referenced slots, or None for a frame reference missing its slot."""
 
 
 # Entry state -> frame-ready state. This pseudo is unscheduled; its users
@@ -58,6 +69,9 @@ def frame_setup(function: MIFunction) -> Value:
     ordering. Initially place it in the entry prefix, including when spills
     first request it after scheduling. Parsed functions reuse existing setup.
     """
+    from .mifunction import FRAME_LOWERED
+
+    assert not function.has_property(FRAME_LOWERED), "Frame setup is already lowered"
     entry = function.entry()
     setup = function._frame_setup
     if setup is None:

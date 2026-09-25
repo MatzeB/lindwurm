@@ -191,9 +191,9 @@ def test_cli_indexes_span_functions_and_mix_with_names(
         [
             sys.executable,
             "cg_test.py",
-            f"--stop-{boundary}=8",
-            "--print-before=0008",
-            "--print-after=8",
+            f"--stop-{boundary}=9",
+            "--print-before=0009",
+            "--print-after=9",
             "--print-after=1",
             "--print-after=x86.combine.x86_combine",
             str(source),
@@ -211,10 +211,10 @@ def test_cli_indexes_span_functions_and_mix_with_names(
         assert "mi_function g" in result.stdout
     expected = [
         "# 1 After x86.combine.x86_combine",
-        "# 8 Before x86.isel.x86_select_instructions",
+        "# 9 Before x86.isel.x86_select_instructions",
     ]
     if not before:
-        expected.append("# 8 After x86.isel.x86_select_instructions")
+        expected.append("# 9 After x86.isel.x86_select_instructions")
     assert [
         line for line in result.stderr.splitlines() if line.startswith("#")
     ] == expected

@@ -40,7 +40,13 @@ from target.registers import (
     get_recursive_sub_register,
 )
 
-from .mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from .mifunction import (
+    FRAME_LAYOUTED,
+    FRAME_LOWERED,
+    REGISTERS_ASSIGNED,
+    SCHEDULED,
+    MIFunction,
+)
 from .mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -54,7 +60,7 @@ from .mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from .mistack import FRAME_SETUP
+from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import StateType
 from .verify_registers import assigned_register, check_register_lifetimes
 
@@ -305,7 +311,9 @@ def _check_block_edge_operand(
                 )
 
 
-def _check_referenced_operands(ctx: MIVerifyContext, operation: MIOperation) -> None:
+def _check_referenced_operands(
+    ctx: MIVerifyContext, function: MIFunction, operation: MIOperation
+) -> None:
     """Operand indices a properties value holds must still point somewhere."""
     name = operation.name
     if not isinstance(name, MIOperationName):
@@ -317,6 +325,24 @@ def _check_referenced_operands(ctx: MIVerifyContext, operation: MIOperation) -> 
         if spec.name is None:
             continue
         value = getattr(properties, spec.name, None)
+        if isinstance(value, ReferencesFrame):
+            for slot in value.frame_objects():
+                if function.has_property(FRAME_LOWERED):
+                    ctx.error(
+                        f"{spec.name}: lowered frame still has a symbolic frame address"
+                    )
+                elif slot is None:
+                    ctx.error(f"{spec.name}: frame address has no stack object")
+                elif function.has_property(FRAME_LAYOUTED):
+                    if slot.offset is None or slot.offset < 0:
+                        ctx.error(
+                            f"{spec.name}: stack object has no valid frame offset"
+                        )
+                    elif (
+                        slot.incoming_offset is None
+                        and slot.offset + slot.size_bytes > function.frame_size
+                    ):
+                        ctx.error(f"{spec.name}: stack object lies outside the frame")
         if not isinstance(value, ReferencesOperands):
             continue
         for index in value.operand_indices():
@@ -367,7 +393,9 @@ def _check_operation(
             constraint = constraints[index] if index < num_constraints else None
             _check_op_operand(ctx, operation, operand, constraint)
 
-        _check_referenced_operands(ctx, operation)
+        function = block.parent
+        assert isinstance(function, MIFunction)
+        _check_referenced_operands(ctx, function, operation)
 
 
 EDGE_COUNTS = {
@@ -532,6 +560,12 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
         ctx.error("Function has no blocks")
         return
     initial_errors = len(ctx.errors)
+    if function.has_property(FRAME_LAYOUTED) and function.frame_size < 0:
+        ctx.error("Laid-out frame has a negative size")
+    if function.has_property(FRAME_LOWERED):
+        for required in (SCHEDULED, REGISTERS_ASSIGNED, FRAME_LAYOUTED):
+            if not function.has_property(required):
+                ctx.error(f"FRAME_LOWERED requires {required.name}")
     setups = [
         op
         for block in function.blocks
@@ -540,7 +574,9 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ]
     if len(setups) > 1:
         ctx.error("Function has multiple FrameSetup operations")
-    if function.frame_size and not setups:
+    if function.has_property(FRAME_LOWERED) and setups:
+        ctx.error("Lowered frame still contains FrameSetup")
+    if function.frame_size and not setups and not function.has_property(FRAME_LOWERED):
         ctx.error("Nonempty frame requires FrameSetup")
     for setup in setups:
         with context_operation(ctx, setup):

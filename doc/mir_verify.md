@@ -12,9 +12,22 @@ register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
 The frame checks require at most one `FrameSetup`, with one state input and
-one state result. A nonzero frame size requires setup. Ordinary SSA checks
+one state result. A nonzero frame size requires setup until `FRAME_LOWERED`
+is set, after which no `FrameSetup` may remain. Ordinary SSA checks
 ensure its definition dominates its users and, once scheduled, precedes them
 within a block; there is no special entry-position requirement.
+After lowering, ordinary register checks cover the prologue and epilogues,
+including their stack-pointer values and flags clobbers.
+
+`FRAME_LAYOUTED` requires a nonnegative frame size and an assigned offset for
+every referenced stack object. Local and outgoing slots must fit within the
+frame; incoming argument slots may lie above it. Targets expose symbolic frame
+references through the `ReferencesFrame` protocol on instruction properties,
+so these checks do not depend on x86 encodings. `FRAME_LOWERED` requires
+`SCHEDULED`, `REGISTERS_ASSIGNED`, and `FRAME_LAYOUTED`, and rejects any remaining
+symbolic frame address. RSP-based addresses with numeric displacements are
+ordinary register operands. `BLOCKS_LAYOUTED` records an emission order and
+does not enable additional verifier checks.
 
 ## Constraints and locations
 

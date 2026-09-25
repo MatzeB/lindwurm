@@ -16,7 +16,7 @@ Lower cost is better under the model. These are heuristic units, not cycles.
 Normal code generation does not compute these statistics unless requested.
 
 Use `--emit-cost` for a snapshot after block layout, including fallthrough
-discounts and the implicit stack adjustments:
+discounts and the lowered prologue/epilogue instructions:
 
 ```sh
 uv run python cg_test.py --emit-cost test/euclid.ll
@@ -29,9 +29,9 @@ directives, and alignment padding have no cost. Non-fallthrough jumps count as
 instructions. The report comes from an after-layout hook, so it also runs for
 `--stop-after=scheduler.block_layout.layout_blocks`. Earlier stop points do not
 produce it. `x86.cost.estimate_layout_cost()` returns the numeric `FunctionCost`
-snapshot; `x86_emit_function()` only writes assembly. The emitter's
-`prologue_cost()` and `epilogue_cost()` helpers return opcode tuples, which the
-cost calculator prices using its own instruction model.
+snapshot; `x86_emit_function()` only writes assembly. Prologue and epilogue
+lowering runs before block layout, so the cost calculator prices the resulting
+instructions directly.
 
 ## Instruction cost
 
@@ -57,8 +57,8 @@ Classification uses the existing instruction traits, not opcode spellings or
 the presence of an address operand. In particular, LEA is not a load. The
 traits describe potential accesses rather than their size or number, and only
 capture implicit memory effects where the instruction definition marks them.
-Calls do not include execution costs of their callees. Non-machine operations
-such as state and frame bookkeeping cost zero.
+Calls do not include execution costs of their callees. Non-machine and
+unscheduled operations such as state and frame bookkeeping cost zero.
 
 ## Comparing with llc
 
@@ -121,10 +121,10 @@ and operand edits that preserve successor slots do not invalidate it.
 
 The regalloc comparison uses MIR before frame layout and emission. It excludes
 stack-frame adjustments and final fallthrough-branch elimination/expansion;
-the post-layout snapshot includes these changes. `estimate_layout_cost()` adds
-the implicit frame adjustments using the emitter's `prologue_cost()` and
-`epilogue_cost()` helpers. `cg_test.py --emit-cost` reports this estimate from
-an after-layout hook, before emission or a stop-after-layout request. Both exclude instruction
+the post-layout snapshot includes these changes. Frame adjustments are ordinary
+MIR instructions inserted by `x86.prologue_epilogue.x86_prologue_epilogue`.
+`cg_test.py --emit-cost` reports the estimate from an after-layout hook, before
+emission or a stop-after-layout request. Both exclude instruction
 scheduling effects, cache behavior, instruction sizes,
 and instruction-specific latency. It is useful for comparing allocations with
 the same model and branch assumptions, rather than predicting run time.

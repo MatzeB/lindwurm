@@ -50,6 +50,7 @@ from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.print import print_context
+from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
 
 
@@ -163,6 +164,7 @@ def cg_function(
             x86_split_critical_edges,
             x86_allocate_registers,
             x86_layout_frame,
+            x86_prologue_epilogue,
             layout_blocks,
         ):
             run_pass(run_ctx, pass_function, function)

@@ -1,4 +1,4 @@
-Post-layout costs include the implicit prologue and epilogue instructions. A
+Post-layout costs include the lowered prologue and epilogue instructions. A
 frameless leaf is unchanged; an ordinary call needs a prologue and epilogue.
 Two return paths add two static epilogues, but only one executes per entry.
 Tail jumps restore the frame too. Before layout, all unconditional jumps count;

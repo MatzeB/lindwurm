@@ -8,7 +8,6 @@ from typing import TextIO, TypeVar, cast
 from ir.ir import (
     Block,
     Operation,
-    OperationName,
     Value,
 )
 from llvm_ir.constants import (
@@ -33,7 +32,6 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.mistack import FRAME_SETUP, StackObject
 from target.registers import Register, get_recursive_sub_register
 
 from .encoding import (
@@ -48,17 +46,6 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
-from .instructions import I_ADD64ri32, I_SUB64ri32
-
-
-def prologue_cost(function: MIFunction) -> tuple[OperationName, ...]:
-    """Opcodes emitted by FrameSetup once the frame size is known."""
-    return (I_SUB64ri32,) if function.frame_size else ()
-
-
-def epilogue_cost(function: MIFunction) -> tuple[OperationName, ...]:
-    """Opcodes to cost for the implicit restore on one return or tail-call path."""
-    return (I_ADD64ri32,) if function.frame_size else ()
 
 
 def _private_symbol(name: str) -> str:
@@ -348,9 +335,8 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
                 result += "@GOTPCREL"
             else:
                 raise Exception(f"Unsupported/invalid relocation {relocation}")
-        elif isinstance(symbol, StackObject):
-            base_reg = "%rsp"
-            # Offset should alreay be transfered
+        else:
+            assert symbol is None and address.relocation is RelocationType.ABSOLUTE
 
         offset = address.offset
         if offset != 0:
@@ -403,25 +389,16 @@ def _block_targets(operation: Operation) -> list[Block]:
 def _emit_operation(
     ctx: _EmitContext,
     operation: Operation,
-    frame_size: int,
     next_block: Block | None,
 ) -> None:
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
-    if operation.name is FRAME_SETUP:
-        if frame_size:
-            out.write(f"\tsubq\t${frame_size}, %rsp\n")
-        return
     if not is_mi_operation(operation):
         return
 
     operation_name = operation.name
     assert isinstance(operation_name, MIOperationName)
     shape = operation_name.control_flow
-
-    # Every way out of the function leaves with the caller's stack pointer.
-    if shape is ControlFlowShape.EXIT and frame_size != 0:
-        out.write(f"\taddq\t${frame_size}, %rsp\n")
 
     targets = _block_targets(operation)
     # An unconditional jump to the block we are about to emit is a no-op.
@@ -434,6 +411,7 @@ def _emit_operation(
         return
 
     out.write("\t")
+    assert operation_name.asmstring, f"Unlowered operation: {operation_name.name}"
     asmstring = _att_asmstring(operation_name.asmstring)
 
     # Build operand representations
@@ -492,14 +470,12 @@ def _emit_conditional(
         out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
 
 
-def _emit_block(
-    ctx: _EmitContext, block: Block, frame_size: int, next_block: Block | None
-) -> None:
+def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")
     for operation in block.operations:
-        _emit_operation(ctx, operation, frame_size, next_block)
+        _emit_operation(ctx, operation, next_block)
 
 
 def _referenced_blocks(layout: list[Block]) -> set[Block]:
@@ -540,7 +516,8 @@ def x86_emit_function(
     """Emit assembly using the function's laid-out block order and rewritten CFG.
 
     Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED. Cost analysis
-    belongs before emission; this function only writes assembly.
+    belongs before emission; prologue/epilogue instructions must already be
+    lowered. This function only writes assembly.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
@@ -550,11 +527,6 @@ def x86_emit_function(
         symbol_names = {}
     emitted_name = symbol_names.get(name, name)
     _begin_function(out, emitted_name, linkage)
-
-    frame_size = function.frame_size
-    assert not frame_size or any(
-        op.name is FRAME_SETUP for block in function.blocks for op in block.operations
-    ), "A nonempty frame requires FrameSetup"
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)
@@ -566,7 +538,7 @@ def x86_emit_function(
     ctx = _EmitContext(out, symbol_names, block_labels)
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        _emit_block(ctx, block, frame_size, next_block)
+        _emit_block(ctx, block, next_block)
 
     end_label = f".Lfunc_end{function_number}"
     out.write(f"{end_label}:\n")

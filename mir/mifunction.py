@@ -14,8 +14,15 @@ class Property:
     name: str
 
 
+# Instructions are ordered within each block, with definitions before uses.
 SCHEDULED = Property("SCHEDULED")
+# Register values have valid physical assignments satisfying constraints and lifetimes.
 REGISTERS_ASSIGNED = Property("REGISTERS_ASSIGNED")
+# Frame size is known; every referenced stack object has a concrete frame offset.
+FRAME_LAYOUTED = Property("FRAME_LAYOUTED")
+# FrameSetup and symbolic frame addresses are lowered to ordinary target instructions.
+FRAME_LOWERED = Property("FRAME_LOWERED")
+# Blocks are ordered for emission; forwarding edges and removable blocks are resolved.
 BLOCKS_LAYOUTED = Property("BLOCKS_LAYOUTED")
 
 # How each property spells itself in the function header. The printer walks
@@ -23,6 +30,8 @@ BLOCKS_LAYOUTED = Property("BLOCKS_LAYOUTED")
 FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (SCHEDULED, "scheduled"),
     (REGISTERS_ASSIGNED, "registers_assigned"),
+    (FRAME_LAYOUTED, "frame_layouted"),
+    (FRAME_LOWERED, "frame_lowered"),
     (BLOCKS_LAYOUTED, "blocks_layouted"),
 )
 
