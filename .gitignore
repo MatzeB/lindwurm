@@ -7,3 +7,6 @@ instructions.json
 /x86/registers.py
 /x86/instructions.py
 /asm2mir/table.json
+
+# Benchmark builds of scripts/bench.py
+/build/

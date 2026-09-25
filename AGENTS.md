@@ -116,6 +116,7 @@ Entry points, all usable directly on `.ll` files:
 | `cg_test.py` | Full pipeline to ELF-style assembly (`--stop-after=PASS` outputs MIR at that pass, `-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag) |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
+| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |
 
 ## Tests
 

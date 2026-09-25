@@ -5,7 +5,10 @@ code of that day and age quickly; the documents next to this one describe
 the algorithms and carry no numbers. `opt_report.md` (not checked in) holds
 the latest full comparison with llc.
 
-Unless an entry says otherwise:
+`scripts/bench.py` runs these measurements: `--offsets 8` for the averaged
+numbers, `-c NAME=llpc:PATH` to compare two checkouts. It flags runs during
+which another hardware thread of the pinned core was busy. Unless an entry
+says otherwise:
 
 - **Benchmarks**: the 14 llvm-test-suite programs the backend compiles
   completely (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`,

@@ -1,0 +1,19 @@
+# The default benchmark set of scripts/bench.py: llvm-test-suite programs the
+# backend compiles completely, relative to SingleSource/Benchmarks. Extra
+# compile flags may follow a path. The hello and nestedloop programs, sumcol
+# and ackermann.c run for a few million cycles, mostly process start-up; they
+# check correctness more than speed.
+BenchmarkGame/nsieve-bits.c
+BenchmarkGame/recursive.c
+Shootout-C++/ackermann.cpp
+Shootout-C++/fibo.cpp
+Shootout-C++/hello.cpp
+Shootout-C++/nestedloop.cpp
+Shootout-C++/random.cpp
+Shootout-C++/sumcol.cpp
+Shootout/ackermann.c
+Shootout/fib2.c
+Shootout/hello.c
+Shootout/nestedloop.c
+Shootout/sieve.c
+Shootout/strcat.c
