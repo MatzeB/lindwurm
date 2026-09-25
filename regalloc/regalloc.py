@@ -1526,7 +1526,12 @@ def _entry_state(
         # Reserved before any argument is placed, so an argument only ever takes
         # a register that is free -- or takes one deliberately, below.
         inherited = model.register.get(value)
-        if inherited is not None:
+        if inherited is not None and not (
+            # Rebuilt at its use anyway: carrying it in would only make the
+            # other predecessors set a register that is lost unread.
+            _is_rematerializable(value)
+            and _clobbered(next_uses.lookahead(value).local_before_use, inherited)
+        ):
             state.register[value] = inherited
 
     # Nearest next use first, so what ends up in memory is what we need last.

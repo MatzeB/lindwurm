@@ -55,6 +55,13 @@ and argument and updated value can share one register with no copy on the
 back edge. Preferences cannot arbitrarily evict another useful live value just
 to save a copy. Next-use queries advance past earlier uses within a block.
 
+A live-in keeps the register it has at the end of the first allocated
+predecessor, and the other predecessors are made to match. Not so a
+rematerializable one whose register the block clobbers before its next use,
+such as a constant zero before a call: it is rebuilt at that use anyway, and
+carrying it in would only make the other predecessors set a register that is
+lost unread.
+
 Victims are ranked by estimated additional store and restore work until their
 next use, with next-use distance breaking ties. An existing valid stack copy
 removes the store cost. Rematerializable constants need only recreation.
