@@ -1,68 +1,351 @@
 """Loop strength reduction before selection, after LLVM's LoopStrengthReduce.
 
-The pass is being built in the stages of doc/strength_reduction.md. So far:
+The pass is being built in the stages of doc/strength_reduction.md; so far it
+decides, and does not rewrite yet. For an innermost loop in simplified form
+(a preheader, one latch), `plan_loop()` follows `LSRInstance`:
 
-`collect_uses()` finds the uses of a loop's counters, as LLVM's `IVUsers`
-does: starting from the header phis that are recurrences, it follows users
-that are recurrences of the loop themselves, and records each user that is
-not, with the operand it reads. Each such `CounterUse` gets the kind that
-tells what the user can absorb:
+1. `collect_uses()` finds the users of the loop's counters, as LLVM's
+   `IVUsers`: starting from the header phis, it follows users that are
+   recurrences of the loop themselves, and records each other user with the
+   operand it reads, in the order of that depth-first walk.
+2. The exit test becomes a post-increment use where that pays, as in
+   `OptimizeLoopTermCond()`, which moves the compare next to its branch.
+   Uses after the loop read the incremented value too. A post-increment use
+   is normalized: its expression is that of the value before the increment.
+3. Each use becomes a fixup of an `LSRUse` of a kind (`UseKind`): uses whose
+   expressions differ by a constant that the kind folds share one.
+   Invariant values that the loop also uses elsewhere get fixups of their
+   own, so that keeping them in a register counts.
+4. The generators of LLVM add formulas to each use, the narrowing heuristics
+   trim them when there are too many combinations, and a depth-first search
+   picks one formula per use at the lowest `Cost`.
 
-- `ADDRESS`: the pointer of a load, store or atomic access, which the target
-  may compute within the access;
-- `ICMP_ZERO`: an `eq`/`ne` comparison against a loop-invariant `n`, whose
-  expression is `n - x`: any value that is zero exactly when that is will do;
-- `BASIC`: anything else, which needs the value itself.
-
-A use records the block where it reads the value: the incoming block for a
-phi, which may be outside the loop.
+The target speaks through a `StrengthReductionPolicy` (`isel/lsr_formula.py`).
+What differs from LLVM, and why, is in doc/strength_reduction.md.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum, auto
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
-from llvm_analysis.recurrence import Expression, Recurrences
+from graph.dominance import DominatorTree, compute_dominator_tree
+from isel.loop_simplify import form_lcssa
+from isel.lsr_formula import (
+    Cost,
+    Formula,
+    Register,
+    Registers,
+    StrengthReductionPolicy,
+    UseKind,
+    always_foldable,
+    am_completely_folded,
+    am_completely_folded_range,
+    i64,
+    legal_use,
+    linear_quotient,
+    significant_bits,
+)
+from llvm_analysis.loops import LoopBlocks
+from llvm_analysis.recurrence import (
+    Expression,
+    Extended,
+    Linear,
+    Recurrences,
+    type_bits,
+    wrap,
+)
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import Constant
+from llvm_ir.function import Function
+from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
+    Add,
     AtomicCmpXchg,
     AtomicRMW,
+    Br,
+    Call,
+    DbgRecord,
+    GetElementPtr,
     ICmp,
+    IntToPtr,
     Load,
+    Mul,
     Phi,
     Predicate,
+    PtrAdd,
+    PtrToInt,
+    SExt,
+    Shl,
     Store,
+    Sub,
+    Trunc,
+    UDiv,
+    ZExt,
 )
-from llvm_ir.types import IntegerType, Type
+from llvm_ir.transform import insert_before, set_operand
+from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
 
+DEBUG = False
 
-class UseKind(Enum):
-    ADDRESS = auto()
-    ICMP_ZERO = auto()
-    BASIC = auto()
+# LLVM's `lsr-complexity-limit`.
+COMPLEXITY_LIMIT = (1 << 16) - 1
+# LLVM's `MaxIVUsers`.
+MAX_IV_USERS = 200
+
+
+# ---------------------------------------------------------------- IV users
 
 
 @dataclass(slots=True)
 class CounterUse:
-    """`user` reads `operand`, a recurrence of the loop, at the operand
-    positions `indices`."""
+    """`user` reads `operand`, a recurrence of the loop: LLVM's
+    `IVStrideUse`."""
 
-    kind: UseKind
     user: Instruction
     operand: Instruction
-    indices: tuple[int, ...]
-    # What the use needs: the operand's value, or for ICMP_ZERO `n - x`.
+    # The operand's description.
     expression: Expression
-    # Where the value is read: the user's block, or a phi's incoming block.
-    block: BasicBlock
-    # For ADDRESS, the type accessed in memory.
-    access_type: Type | None = None
+    # Whether the use reads the value after the loop's increment.
+    post_increment: bool = False
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+def _legal_integer(bits: int) -> bool:
+    return bits in (8, 16, 32, 64)
+
+
+def collect_uses(recurrences: Recurrences) -> list[CounterUse]:
+    """LLVM's `IVUsers` for the loop of `recurrences`."""
+    blocks = recurrences.blocks
+    uses: list[CounterUse] = []
+    processed: set[Instruction] = set()
+
+    def add_users_if_interesting(value: Instruction) -> bool:
+        if value in processed:
+            return True
+        processed.add(value)
+        bits = type_bits(value.type)
+        if bits is None:
+            return False
+        if isinstance(value.type, IntegerType) and not _legal_integer(bits):
+            return False
+        expression = recurrences.describe(value)
+        if expression is None or expression.is_invariant():
+            return False
+        users: list[Instruction] = []
+        # LLVM's use lists put the newest use first.
+        for use in reversed(value.uses):
+            user = use.user
+            if isinstance(user, Instruction) and user not in users:
+                users.append(user)
+        for user in users:
+            if isinstance(user, DbgRecord):
+                continue
+            if isinstance(user, Phi) and user in processed:
+                continue
+            if user.parent not in blocks:
+                record = (
+                    isinstance(user, Phi)
+                    or user in processed
+                    or not add_users_if_interesting(user)
+                )
+            else:
+                record = user in processed or not add_users_if_interesting(user)
+            if record:
+                uses.append(CounterUse(user, value, expression))
+        return True
+
+    for phi in recurrences.header.instructions:
+        if not isinstance(phi, Phi):
+            break
+        add_users_if_interesting(phi)
+    return uses
+
+
+# --------------------------------------------------------- LSR uses, fixups
+
+
+@dataclass(slots=True)
+class Fixup:
+    """An operand to replace: LLVM's `LSRFixup`."""
+
+    user: Instruction
+    operand: Value
+    post_increment: bool
+    # Added to the formula's value.
+    offset: int = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class LSRUse:
+    kind: UseKind
+    access: Type | None
+    fixups: list[Fixup] = field(default_factory=list)
+    min_offset: int = (1 << 63) - 1
+    max_offset: int = -(1 << 63)
+    all_fixups_outside_loop: bool = True
+    formulae: list[Formula] = field(default_factory=list)
+    # The registers of all formulae, in the order they came.
+    regs: dict[Register, None] = field(default_factory=dict)
+    uniquifier: set[frozenset[tuple[Register, int]]] = field(default_factory=set)
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+    def push_fixup(self, fixup: Fixup) -> None:
+        self.fixups.append(fixup)
+        self.max_offset = max(self.max_offset, fixup.offset)
+        self.min_offset = min(self.min_offset, fixup.offset)
+
+    def has_formula_with_same_regs(self, formula: Formula) -> bool:
+        return formula.key() in self.uniquifier
+
+    def not_selected_probability(self, register: Register) -> float:
+        count = sum(1 for f in self.formulae if f.references(register))
+        return (len(self.formulae) - count) / len(self.formulae)
+
+    def insert_formula(self, formula: Formula) -> bool:
+        assert formula.is_canonical()
+        key = formula.key()
+        if key in self.uniquifier:
+            return False
+        self.uniquifier.add(key)
+        self.formulae.append(formula)
+        for reg in formula.registers():
+            self.regs[reg] = None
+        return True
+
+    def delete_formula(self, index: int) -> None:
+        """LLVM's `DeleteFormula`: the last formula takes its place."""
+        last = len(self.formulae) - 1
+        if index != last:
+            self.formulae[index] = self.formulae[last]
+        self.formulae.pop()
+
+    def recompute_regs(self, index: int, reg_uses: _RegUses) -> None:
+        old = self.regs
+        self.regs = {}
+        for formula in self.formulae:
+            for reg in formula.registers():
+                self.regs[reg] = None
+        for reg in old:
+            if reg not in self.regs:
+                reg_uses.drop(reg, index)
+
+
+class _RegUses:
+    """LLVM's `RegUseTracker`: which uses have formulae with a register."""
+
+    def __init__(self) -> None:
+        self.used_by: dict[Register, set[int]] = {}
+
+    def count(self, register: Register, use: int) -> None:
+        self.used_by.setdefault(register, set()).add(use)
+
+    def drop(self, register: Register, use: int) -> None:
+        indices = self.used_by.get(register)
+        if indices is not None:
+            indices.discard(use)
+
+    def swap_and_drop_use(self, use: int, last: int) -> None:
+        for indices in self.used_by.values():
+            had_last = last in indices
+            indices.discard(use)
+            indices.discard(last)
+            if had_last and use != last:
+                indices.add(use)
+
+    def used_by_others(self, register: Register, use: int) -> bool:
+        return any(index != use for index in self.used_by.get(register, ()))
+
+    def indices(self, register: Register) -> set[int]:
+        return self.used_by.get(register, set())
+
+
+# ------------------------------------------------------------------ result
+
+
+@dataclass(slots=True)
+class LSRPlan:
+    """The uses of one loop and the formula chosen for each."""
+
+    loop: LoopBlocks
+    preheader: BasicBlock
+    latch: BasicBlock
+    recurrences: Recurrences
+    registers: Registers
+    uses: list[LSRUse]
+    solution: list[Formula]
+    cost: Cost
+    # New counters are incremented right before this instruction.
+    increment_position: Instruction
+
+    def format(self) -> str:
+        lines = [f"cost {self.cost.format()}"]
+        for use, formula in zip(self.uses, self.solution, strict=False):
+            lines.append(f"{_format_use(use)}: {formula.format(self.registers)}")
+        return "\n".join(lines)
+
+
+def _format_use(use: LSRUse) -> str:
+    offsets = (
+        f" [{use.min_offset}, {use.max_offset}]"
+        if use.min_offset != use.max_offset or use.min_offset
+        else ""
+    )
+    fixups = ", ".join(
+        f"{fixup.user.name or type(fixup.user).__name__}"
+        f"{'.post' if fixup.post_increment else ''}"
+        f"{f'+{fixup.offset}' if fixup.offset else ''}"
+        for fixup in use.fixups
+    )
+    return f"{use.kind.name.lower()}{offsets} ({fixups})"
+
+
+# ------------------------------------------------------------ the instance
+
+
+def _loop_simplified(
+    loop: LoopBlocks,
+) -> tuple[BasicBlock, BasicBlock] | None:
+    """The preheader and the only latch of a loop in LoopSimplify form."""
+    outside = [b for b in loop.header.predecessors() if b not in loop.blocks]
+    inside = [b for b in loop.header.predecessors() if b in loop.blocks]
+    if len(set(outside)) != 1 or len(set(inside)) != 1:
+        return None
+    preheader = outside[0]
+    if len(set(preheader.successors())) != 1:
+        return None
+    for block in loop.blocks:
+        for successor in block.successors():
+            if successor in loop.blocks:
+                continue
+            if any(p not in loop.blocks for p in successor.predecessors()):
+                return None
+    return preheader, inside[0]
+
+
+def dominator_tree(function: Function) -> DominatorTree[BasicBlock]:
+    blocks = function.basic_blocks
+    predecessors: dict[BasicBlock, list[BasicBlock]] = {block: [] for block in blocks}
+    for block in blocks:
+        for successor in block.successors():
+            predecessors[successor].append(block)
+    return compute_dominator_tree(
+        blocks[0], predecessors.__getitem__, BasicBlock.successors
+    )
 
 
 def _access_type(user: Instruction, operand: Value) -> Type | None:
-    """The type `user` accesses in memory at `operand`, if it is its pointer."""
+    """The type `user` accesses in memory at `operand`, if it is its pointer:
+    `isAddressUse()` and `getAccessType()`."""
     if isinstance(user, Load) and user.operands[Load.OP_ptr] is operand:
         return user.type
     if isinstance(user, Store) and user.operands[Store.OP_ptr] is operand:
@@ -74,87 +357,1558 @@ def _access_type(user: Instruction, operand: Value) -> Type | None:
     return None
 
 
-def _classify(
-    recurrences: Recurrences, user: Instruction, operand: Instruction
-) -> tuple[UseKind, Expression, Type | None]:
-    expression = recurrences.describe(operand)
-    assert expression is not None
-    access = _access_type(user, operand)
-    if access is not None:
-        return UseKind.ADDRESS, expression, access
-    if isinstance(user, ICmp) and user.pred in (Predicate.EQ, Predicate.NE):
-        lhs, rhs = user.operands
-        other = rhs if lhs is operand else lhs
-        bound = recurrences.describe(other)
-        if other is not operand and bound is not None and bound.is_invariant():
-            bits = expression.start.bits
-            difference = recurrences.combine(IntegerType(bits), bound, expression, -1)
-            # Pointers compare as their difference only with the same base.
-            if difference is not None and difference.base is None:
-                return UseKind.ICMP_ZERO, difference, None
-    return UseKind.BASIC, expression, None
+def _is_address_use(user: Instruction, operand: Value) -> bool:
+    return _access_type(user, operand) is not None
 
 
-def _varies(recurrences: Recurrences, value: Value) -> bool:
-    expression = recurrences.describe(value)
-    return expression is not None and not expression.is_invariant()
+class _Instance:
+    """LLVM's `LSRInstance` for one loop."""
 
+    def __init__(
+        self,
+        loop: LoopBlocks,
+        preheader: BasicBlock,
+        latch: BasicBlock,
+        dominators: DominatorTree[BasicBlock],
+        policy: StrengthReductionPolicy,
+        fresh_name: Callable[[str], str],
+    ) -> None:
+        self.loop = loop
+        self.blocks = loop.blocks
+        self.preheader = preheader
+        self.latch = latch
+        self.dominators = dominators
+        self.policy = policy
+        self.fresh_name = fresh_name
+        self.recurrences = Recurrences(loop.header, loop.blocks)
+        self.registers = Registers(self.recurrences)
+        self.counter_uses: list[CounterUse] = []
+        self.uses: list[LSRUse] = []
+        self.use_map: dict[tuple[Register, UseKind], int] = {}
+        self.reg_uses = _RegUses()
+        self.factors: dict[int, None] = {}
+        self.types: dict[int, None] = {}
+        self.increment_position: Instruction = latch.terminator()
 
-def collect_uses(recurrences: Recurrences) -> list[CounterUse]:
-    """The uses of the loop's counters that are not counters themselves, in
-    the order of a walk from the header phis."""
-    header = recurrences.header
-    blocks = recurrences.blocks
-    uses: list[CounterUse] = []
-    processed: set[Instruction] = set()
-    worklist: list[Instruction] = [
-        phi
-        for phi in header.instructions
-        if isinstance(phi, Phi) and _varies(recurrences, phi)
-    ]
-    processed.update(worklist)
-    position = 0
-    while position < len(worklist):
-        value = worklist[position]
-        position += 1
-        users: list[Instruction] = []
-        for use in value.uses:
-            user = use.user
-            assert isinstance(user, Instruction)
-            if user not in users:
-                users.append(user)
-        for user in users:
-            if user in processed:
+    # Dominance of instructions.
+
+    def _instruction_dominates(self, a: Instruction, b: Instruction) -> bool:
+        if a.parent is b.parent:
+            block = a.parent
+            assert block is not None
+            instructions = block.instructions
+            return instructions.index(a) <= instructions.index(b)
+        assert a.parent is not None and b.parent is not None
+        return self.dominators.dominates(a.parent, b.parent)
+
+    def _nearest_common_dominator(self, a: Instruction, b: Instruction) -> Instruction:
+        block_a, block_b = a.parent, b.parent
+        assert block_a is not None and block_b is not None
+        if block_a is block_b:
+            instructions = block_a.instructions
+            return a if instructions.index(a) <= instructions.index(b) else b
+        block = self.dominators.nearest_common_dominator(block_a, block_b)
+        if block is block_a:
+            return a
+        if block is block_b:
+            return b
+        return block.terminator()
+
+    # Post-increment uses.
+
+    def _should_use_post_increment(self, use: CounterUse) -> bool:
+        """`IVUseShouldUsePostIncValue`: a use after the loop that the latch
+        dominates reads the incremented value."""
+        user = use.user
+        if user.parent in self.blocks:
+            return False
+        assert user.parent is not None
+        if self.dominators.dominates(self.latch, user.parent):
+            return True
+        if not isinstance(user, Phi):
+            return False
+        operands = user.operands
+        for index in range(0, len(operands), 2):
+            if operands[index] is use.operand:
+                incoming = operands[index + 1]
+                assert isinstance(incoming, BasicBlock)
+                if not self.dominators.dominates(self.latch, incoming):
+                    return False
+        return True
+
+    def _stride(self, use: CounterUse) -> Linear:
+        return use.expression.step
+
+    def _optimize_loop_term_cond(self) -> None:
+        """`OptimizeLoopTermCond()`: in a rotated loop, the exit test reads the
+        counter after the increment, with the compare next to its branch."""
+        latch = self.latch
+        exiting = [
+            block
+            for block in self.loop.header.parent.basic_blocks
+            if block in self.blocks
+            and any(s not in self.blocks for s in block.successors())
+        ]
+        if latch not in exiting:
+            self.increment_position = latch.terminator()
+            return
+        post_incs: list[Instruction] = []
+        for block in exiting:
+            branch = block.terminator()
+            if not isinstance(branch, Br) or len(branch.operands) != 3:
                 continue
-            inside = user.parent in blocks
-            if inside and _varies(recurrences, user):
-                processed.add(user)
-                worklist.append(user)
+            condition = branch.operands[0]
+            if not isinstance(condition, Instruction):
                 continue
-            if isinstance(user, Phi):
-                # A phi reads its operands at the end of each incoming
-                # block, and those that are not recurrences separately.
-                operands = user.operands
-                for index in range(0, len(operands), 2):
-                    if operands[index] is not value:
-                        continue
-                    incoming = operands[index + 1]
-                    assert isinstance(incoming, BasicBlock)
-                    expression = recurrences.describe(value)
-                    assert expression is not None
-                    uses.append(
-                        CounterUse(
-                            UseKind.BASIC, user, value, (index,), expression, incoming
+            condition_use = next(
+                (use for use in self.counter_uses if use.user is condition), None
+            )
+            if condition_use is None:
+                continue
+            if not self.dominators.dominates(block, latch):
+                continue
+            if latch is not block and self._may_reuse_before(condition_use, block):
+                continue
+            if isinstance(condition, ICmp):
+                instructions = block.instructions
+                position = instructions.index(branch)
+                if position == 0 or instructions[position - 1] is not condition:
+                    if len(condition.uses) == 1:
+                        condition.parent.instructions.remove(condition)
+                        condition._parent = None
+                        insert_before(branch, condition)
+                    else:
+                        clone = ICmp(
+                            None,
+                            condition.pred,
+                            condition.operands[0],
+                            condition.operands[1],
                         )
-                    )
+                        clone.name = self.fresh_name(
+                            f"{self.loop.header.name}.termcond"
+                        )
+                        insert_before(branch, clone)
+                        set_operand(branch, 0, clone)
+                        condition_use = CounterUse(
+                            clone, condition_use.operand, condition_use.expression
+                        )
+                        self.counter_uses.append(condition_use)
+                        condition = clone
+            condition_use.post_increment = True
+            post_incs.append(condition)
+        position = latch.terminator()
+        for instruction in post_incs:
+            position = self._nearest_common_dominator(position, instruction)
+        self.increment_position = position
+
+    def _may_reuse_before(self, condition_use: CounterUse, block: BasicBlock) -> bool:
+        """Whether a use that the exiting block does not dominate may share
+        the counter before its increment."""
+        for use in self.counter_uses:
+            if use is condition_use:
                 continue
-            kind, expression, access = _classify(recurrences, user, value)
-            indices = tuple(
-                index for index, operand in enumerate(user.operands) if operand is value
+            assert use.user.parent is not None
+            if self.dominators.strictly_dominates(use.user.parent, block):
+                continue
+            a, b = self._stride(condition_use), self._stride(use)
+            if a.bits != b.bits:
+                # Constant strides compare sign-extended.
+                if a.terms or b.terms:
+                    continue
+                a = self.recurrences.linear(64, a.constant)
+                b = self.recurrences.linear(64, b.constant)
+            quotient = linear_quotient(b, a)
+            if quotient is None:
+                continue
+            if quotient in (1, -1):
+                return True
+            if significant_bits(quotient) >= 64:
+                return True
+            access = _access_type(use.user, use.operand)
+            if access is not None:
+                for scale in (quotient, -quotient):
+                    if self.policy.legal_addressing_mode(access, None, 0, True, scale):
+                        return True
+        return False
+
+    # Interesting types and factors.
+
+    def _collect_interesting_types_and_factors(self) -> None:
+        strides: dict[Linear, None] = {}
+        for use in self.counter_uses:
+            expression = self._normalized(use)
+            self.types[expression.start.bits] = None
+            if not expression.step.is_zero():
+                strides[expression.step] = None
+        ordered = list(strides)
+        for i, old in enumerate(ordered):
+            for new in ordered[i + 1 :]:
+                if old.bits != new.bits:
+                    if old.terms or new.terms:
+                        continue
+                    old = self.recurrences.linear(64, old.constant)
+                    new = self.recurrences.linear(64, new.constant)
+                factor = linear_quotient(new, old)
+                if factor is None:
+                    factor = linear_quotient(old, new)
+                if (
+                    factor is not None
+                    and factor != 0
+                    and significant_bits(factor) <= 64
+                ):
+                    self.factors[factor] = None
+        if len(self.types) == 1:
+            self.types.clear()
+
+    def _normalized(self, use: CounterUse) -> Expression:
+        """The expression of the use, before the increment for a
+        post-increment use."""
+        expression = use.expression
+        if not use.post_increment:
+            return expression
+        rec = self.recurrences
+        return Expression(
+            expression.type,
+            rec.add(expression.start, expression.step, -1),
+            expression.step,
+            expression.base,
+        )
+
+    # Uses and fixups.
+
+    def _reconcile_new_offset(
+        self,
+        use: LSRUse,
+        new_offset: int,
+        has_base_reg: bool,
+        kind: UseKind,
+        access: Type | None,
+    ) -> bool:
+        if use.kind is not kind:
+            return False
+        new_access = access
+        if kind is UseKind.ADDRESS and access != use.access:
+            new_access = None
+        new_min, new_max = use.min_offset, use.max_offset
+        if new_offset < use.min_offset:
+            if not always_foldable(
+                self.policy,
+                kind,
+                new_access,
+                None,
+                use.max_offset - new_offset,
+                has_base_reg,
+            ):
+                return False
+            new_min = new_offset
+        elif new_offset > use.max_offset:
+            if not always_foldable(
+                self.policy,
+                kind,
+                new_access,
+                None,
+                new_offset - use.min_offset,
+                has_base_reg,
+            ):
+                return False
+            new_max = new_offset
+        use.min_offset, use.max_offset, use.access = new_min, new_max, new_access
+        return True
+
+    def _get_use(
+        self, expression: Register, kind: UseKind, access: Type | None
+    ) -> tuple[int, int, Register]:
+        """`getUse()`: the use for `expression` without a foldable offset, the
+        offset, and the expression without it."""
+        offset, rest = self.registers.extract_immediate(expression)
+        if not always_foldable(self.policy, kind, access, None, offset, True):
+            rest, offset = expression, 0
+        key = (rest, kind)
+        index = self.use_map.get(key)
+        if index is not None:
+            use = self.uses[index]
+            if self._reconcile_new_offset(use, offset, True, kind, access):
+                return index, offset, rest
+        index = len(self.uses)
+        self.use_map[key] = index
+        use = LSRUse(kind, access)
+        use.min_offset = use.max_offset = offset
+        self.uses.append(use)
+        return index, offset, rest
+
+    def _fully_outside(self, fixup: Fixup) -> bool:
+        user = fixup.user
+        if isinstance(user, Phi):
+            operands = user.operands
+            for index in range(0, len(operands), 2):
+                if (
+                    operands[index] is fixup.operand
+                    and operands[index + 1] in self.blocks
+                ):
+                    return False
+            return True
+        return user.parent not in self.blocks
+
+    def _initial_formula(self, expression: Register) -> Formula:
+        """`Formula::initialMatch()`: what dominates the header in one
+        register, the rest in another. SCEV counts a recurrence of the loop
+        as dominating its header, and our expressions are that or invariant,
+        so the whole expression goes into one register."""
+        formula = Formula(has_base_reg=True)
+        if not self.registers.is_zero(expression):
+            formula.base_regs.append(expression)
+        formula.canonicalize()
+        return formula
+
+    def _count_registers(self, formula: Formula, use: int) -> None:
+        for reg in formula.registers():
+            self.reg_uses.count(reg, use)
+
+    def _insert_formula(self, use: LSRUse, index: int, formula: Formula) -> bool:
+        assert legal_use(
+            self.policy, use.min_offset, use.max_offset, use.kind, use.access, formula
+        ), "illegal formula"
+        if not use.insert_formula(formula):
+            return False
+        self._count_registers(formula, index)
+        return True
+
+    def _collect_fixups_and_initial_formulae(self) -> None:
+        for counter_use in self.counter_uses:
+            user = counter_use.user
+            kind = UseKind.BASIC
+            access = _access_type(user, counter_use.operand)
+            if access is not None:
+                kind = UseKind.ADDRESS
+            expression = self._normalized(counter_use)
+            if isinstance(user, ICmp) and user.pred in (Predicate.EQ, Predicate.NE):
+                lhs, rhs = user.operands
+                other = lhs if rhs is counter_use.operand else rhs
+                bound = self.recurrences.describe(other)
+                if (
+                    other is not counter_use.operand
+                    and bound is not None
+                    and bound.is_invariant()
+                ):
+                    difference = self.registers.add(bound, expression, -1)
+                    if difference is not None and difference.base is None:
+                        kind = UseKind.ICMP_ZERO
+                        expression = difference
+                # -1 and the negations of all interesting strides are now
+                # interesting too.
+                for factor in list(self.factors):
+                    if factor != -1:
+                        self.factors[i64(-factor)] = None
+                self.factors[-1] = None
+            index, offset, expression = self._get_use(expression, kind, access)
+            use = self.uses[index]
+            fixup = Fixup(user, counter_use.operand, counter_use.post_increment, offset)
+            use.fixups.append(fixup)
+            use.all_fixups_outside_loop &= self._fully_outside(fixup)
+            if not use.formulae:
+                formula = self._initial_formula(expression)
+                inserted = self._insert_formula(use, index, formula)
+                assert inserted
+
+    def _register_operands(self, register: Register) -> list[Register | Value]:
+        """The operands of a register as SCEV has them: an add's addends, a
+        recurrence's start and step, a product's factors, a cast's operand;
+        a `Value` for an opaque value."""
+        registers = self.registers
+        rec = self.recurrences
+        bits = registers.bits(register)
+        if registers.is_addrec(register):
+            zero = rec.linear(bits)
+            start = Expression(register.type, register.start, zero, register.base)
+            step = Expression(IntegerType(bits), register.step, zero)
+            return [start, step]
+        unknown = registers.unknown_value(register)
+        if unknown is not None:
+            return [unknown]
+        parts = registers.subexpressions(register)
+        if len(parts) > 1:
+            return list(parts)
+        start = register.start
+        if registers.constant_value(register) is not None:
+            return []
+        term, factor = start.terms[0]
+        result: list[Register | Value] = []
+        if factor != 1:
+            result.append(registers.constant(bits, factor))
+        if isinstance(term, Extended):
+            result.append(term.value)
+        elif factor != 1:
+            result.append(term)
+        return result
+
+    def _collect_loop_invariant_fixups_and_formulae(self) -> None:
+        """Invariant values the formulas use that are needed elsewhere too:
+        each gets a basic use of its own, so the solver sees the register is
+        taken anyway."""
+        worklist: list[Register | Value] = list(self.reg_uses.used_by)
+        visited: set[Register | Value] = set()
+        registers = self.registers
+        header = self.loop.header
+        while worklist:
+            item = worklist.pop()
+            if item in visited:
+                continue
+            visited.add(item)
+            if isinstance(item, Expression):
+                worklist.extend(self._register_operands(item))
+                continue
+            value = item
+            if isinstance(value, Instruction) and value.parent in self.blocks:
+                continue
+            if isinstance(value, Constant):
+                continue
+            bits = type_bits(value.type)
+            if bits is None:
+                continue
+            for value_use in value.uses:
+                user = value_use.user
+                if not isinstance(user, Instruction) or isinstance(user, DbgRecord):
+                    continue
+                use_block = user.parent
+                if isinstance(user, Phi):
+                    incoming = user.operands[value_use.index + 1]
+                    assert isinstance(incoming, BasicBlock)
+                    use_block = incoming
+                if not self.dominators.is_reachable(use_block):
+                    continue
+                if not self.dominators.dominates(header, use_block):
+                    continue
+                if _computes_scev(user):
+                    continue
+                if isinstance(user, ICmp):
+                    other = user.operands[1 - value_use.index]
+                    described = self.recurrences.describe(other)
+                    if described is not None and not described.is_invariant():
+                        continue
+                if _is_lifetime_marker(user):
+                    continue
+                if isinstance(value.type, PointerType):
+                    register = registers.from_base(value, bits)
+                else:
+                    register = Expression(
+                        value.type,
+                        self.recurrences.linear(bits, 0, [(value, 1)]),
+                        self.recurrences.linear(bits),
+                    )
+                index, offset, _ = self._get_use(register, UseKind.BASIC, None)
+                use = self.uses[index]
+                fixup = Fixup(user, value, False, offset)
+                use.fixups.append(fixup)
+                use.all_fixups_outside_loop &= self._fully_outside(fixup)
+                formula = Formula(base_regs=[register], has_base_reg=True)
+                self._insert_formula(use, index, formula)
+                self._count_registers(use.formulae[-1], len(self.uses) - 1)
+                break
+
+    # Legality and cost of formulas in uses.
+
+    def _legal(self, use: LSRUse, formula: Formula) -> bool:
+        return legal_use(
+            self.policy, use.min_offset, use.max_offset, use.kind, use.access, formula
+        )
+
+    def _completely_folded(self, use: LSRUse, formula: Formula) -> bool:
+        return am_completely_folded_range(
+            self.policy,
+            use.min_offset,
+            use.max_offset,
+            use.kind,
+            use.access,
+            formula.base_global,
+            formula.base_offset,
+            formula.has_base_reg,
+            formula.scale,
+        )
+
+    def _scaling_factor_cost(self, use: LSRUse, formula: Formula) -> int:
+        if not formula.scale:
+            return 0
+        if not self._completely_folded(use, formula):
+            return int(formula.scale != 1)
+        if use.kind is not UseKind.ADDRESS:
+            return 0
+        return max(
+            self.policy.scaling_factor_cost(
+                use.access,
+                formula.base_global,
+                i64(formula.base_offset + offset),
+                formula.has_base_reg,
+                formula.scale,
             )
-            parent = user.parent
-            assert parent is not None
-            uses.append(
-                CounterUse(kind, user, value, indices, expression, parent, access)
+            for offset in (use.min_offset, use.max_offset)
+        )
+
+    def _always_foldable_register(
+        self, use: LSRUse, register: Register, has_base_reg: bool
+    ) -> bool:
+        """`isAlwaysFoldable` of a register: a constant or global that folds
+        whatever else the formula has."""
+        registers = self.registers
+        if registers.is_zero(register):
+            return True
+        offset, rest = registers.extract_immediate(register)
+        symbol, rest = registers.extract_symbol(rest)
+        if not registers.is_zero(rest):
+            return False
+        if offset == 0 and symbol is None:
+            return True
+        scale = -1 if use.kind is UseKind.ICMP_ZERO else 1
+        return am_completely_folded_range(
+            self.policy,
+            use.min_offset,
+            use.max_offset,
+            use.kind,
+            use.access,
+            symbol,
+            offset,
+            has_base_reg,
+            scale,
+        )
+
+    def _rate_register(
+        self,
+        cost: Cost,
+        formula: Formula,
+        register: Register,
+        regs: dict[Register, None],
+        use: LSRUse,
+    ) -> None:
+        registers = self.registers
+        if registers.is_addrec(register):
+            cost.addrec_cost += 1
+            step = register.step
+            if step.terms:
+                step_register = Expression(
+                    IntegerType(step.bits), step, self.recurrences.linear(step.bits)
+                )
+                if step_register not in regs:
+                    self._rate_register(cost, formula, step_register, regs, use)
+                    if cost.is_loser():
+                        return
+        cost.num_regs += 1
+        cost.setup_cost = min(
+            cost.setup_cost + registers.setup_cost(register, self.policy), 1 << 16
+        )
+
+    def _rate_primary_register(
+        self,
+        cost: Cost,
+        formula: Formula,
+        register: Register,
+        regs: dict[Register, None],
+        use: LSRUse,
+        loser_regs: set[Register] | None,
+    ) -> None:
+        if loser_regs is not None and register in loser_regs:
+            cost.lose()
+            return
+        if register not in regs:
+            regs[register] = None
+            self._rate_register(cost, formula, register, regs, use)
+            if loser_regs is not None and cost.is_loser():
+                loser_regs.add(register)
+
+    def _rate_formula(
+        self,
+        cost: Cost,
+        formula: Formula,
+        regs: dict[Register, None],
+        visited: set[Register],
+        use: LSRUse,
+        loser_regs: set[Register] | None = None,
+    ) -> None:
+        """`Cost::RateFormula`: add `formula` for `use` to `cost`, given the
+        registers `regs` the solution already has."""
+        if cost.is_loser():
+            return
+        assert formula.is_canonical()
+        previous_addrec = cost.addrec_cost
+        previous_regs = cost.num_regs
+        previous_base_adds = cost.num_base_adds
+        if formula.scaled_reg is not None:
+            if formula.scaled_reg in visited:
+                cost.lose()
+                return
+            self._rate_primary_register(
+                cost, formula, formula.scaled_reg, regs, use, loser_regs
             )
-    return uses
+            if cost.is_loser():
+                return
+        for reg in formula.base_regs:
+            if reg in visited:
+                cost.lose()
+                return
+            self._rate_primary_register(cost, formula, reg, regs, use, loser_regs)
+            if cost.is_loser():
+                return
+        parts = formula.num_regs()
+        if parts > 1:
+            cost.num_base_adds += parts - (
+                1 + int(bool(formula.scale) and self._completely_folded(use, formula))
+            )
+        cost.num_base_adds += int(bool(formula.unfolded_offset))
+        cost.scale_cost += self._scaling_factor_cost(use, formula)
+        for fixup in use.fixups:
+            offset = i64(fixup.offset + formula.base_offset)
+            if formula.base_global is not None:
+                cost.imm_cost += 64
+            elif offset:
+                cost.imm_cost += significant_bits(offset)
+            if (
+                use.kind is UseKind.ADDRESS
+                and offset
+                and not am_completely_folded(
+                    self.policy,
+                    UseKind.ADDRESS,
+                    use.access,
+                    formula.base_global,
+                    offset,
+                    formula.has_base_reg,
+                    formula.scale,
+                )
+            ):
+                cost.num_base_adds += 1
+        registers_available = self.policy.number_of_registers() - 1
+        if cost.num_regs > registers_available:
+            if previous_regs > registers_available:
+                cost.insns += cost.num_regs - previous_regs
+            else:
+                cost.insns += cost.num_regs - registers_available
+        if (
+            use.kind is UseKind.ICMP_ZERO
+            and not formula.has_zero_end()
+            and not self.policy.can_macro_fuse_compare()
+        ):
+            cost.insns += 1
+        cost.insns += cost.addrec_cost - previous_addrec
+        if use.kind is not UseKind.ICMP_ZERO:
+            cost.insns += cost.num_base_adds - previous_base_adds
+
+    def _new_cost(self) -> Cost:
+        return Cost()
+
+    # Formula generation.
+
+    def _generate_reassociations(
+        self, use: LSRUse, index: int, base: Formula, depth: int = 0
+    ) -> None:
+        if depth >= 3:
+            return
+        for i in range(len(base.base_regs)):
+            self._generate_reassociations_impl(use, index, base, depth, i, False)
+        if base.scale == 1:
+            self._generate_reassociations_impl(use, index, base, depth, -1, True)
+
+    def _add_immediate_value(self, register: Register) -> int | None:
+        """A constant register as the zero-extended value LLVM adds to an
+        unfolded offset."""
+        value = self.registers.constant_value(register)
+        if value is None:
+            return None
+        bits = self.registers.bits(register)
+        return value % (1 << bits)
+
+    def _generate_reassociations_impl(
+        self, use: LSRUse, index: int, base: Formula, depth: int, i: int, scaled: bool
+    ) -> None:
+        registers = self.registers
+        base_reg = base.scaled_reg if scaled else base.base_regs[i]
+        assert base_reg is not None
+        add_ops = registers.subexpressions(base_reg)
+        if len(add_ops) == 1:
+            return
+        for j, part in enumerate(add_ops):
+            if self._always_foldable_register(use, part, base.num_regs() > 1):
+                continue
+            inner = add_ops[:j] + add_ops[j + 1 :]
+            if len(inner) == 1 and self._always_foldable_register(
+                use, inner[0], base.num_regs() > 1
+            ):
+                continue
+            inner_sum = registers.sum(inner)
+            if inner_sum is None or registers.is_zero(inner_sum):
+                continue
+            formula = base.copy()
+            inner_constant = self._add_immediate_value(inner_sum)
+            if inner_constant is not None and self.policy.legal_add_immediate(
+                i64(formula.unfolded_offset + inner_constant)
+            ):
+                formula.unfolded_offset = i64(formula.unfolded_offset + inner_constant)
+                if scaled:
+                    formula.scaled_reg = None
+                    formula.scale = 0
+                else:
+                    del formula.base_regs[i]
+            elif scaled:
+                formula.scaled_reg = inner_sum
+            else:
+                formula.base_regs[i] = inner_sum
+            part_constant = self._add_immediate_value(part)
+            if part_constant is not None and self.policy.legal_add_immediate(
+                i64(formula.unfolded_offset + part_constant)
+            ):
+                formula.unfolded_offset = i64(formula.unfolded_offset + part_constant)
+            else:
+                formula.base_regs.append(part)
+            formula.canonicalize()
+            if self._insert_formula(use, index, formula):
+                self._generate_reassociations(
+                    use,
+                    index,
+                    use.formulae[-1],
+                    depth + 1 + ((len(add_ops).bit_length() - 1) >> 2),
+                )
+
+    def _generate_combinations(self, use: LSRUse, index: int, base: Formula) -> None:
+        if len(base.base_regs) + (base.scale == 1) + bool(base.unfolded_offset) <= 1:
+            return
+        base = base.copy()
+        base.unscale()
+        registers = self.registers
+        ops: list[Register] = []
+        new_base = base.copy()
+        new_base.base_regs = []
+        combined_bits: int | None = None
+        for reg in base.base_regs:
+            if not registers.is_addrec(reg):
+                if combined_bits is None:
+                    combined_bits = registers.bits(reg)
+                ops.append(reg)
+            else:
+                new_base.base_regs.append(reg)
+        if not ops:
+            return
+
+        def generate(total: Register | None) -> None:
+            if total is None or registers.is_zero(total):
+                return
+            formula = new_base.copy()
+            formula.base_regs.append(total)
+            formula.canonicalize()
+            self._insert_formula(use, index, formula)
+
+        if len(ops) > 1:
+            generate(registers.sum(ops))
+        if new_base.unfolded_offset:
+            assert combined_bits is not None
+            ops.append(registers.constant(combined_bits, new_base.unfolded_offset))
+            new_base.unfolded_offset = 0
+            generate(registers.sum(ops))
+
+    def _generate_symbolic_offsets(
+        self, use: LSRUse, index: int, base: Formula
+    ) -> None:
+        if base.base_global is not None:
+            return
+        for i in range(len(base.base_regs)):
+            self._generate_symbolic_offsets_impl(use, index, base, i, False)
+        if base.scale == 1:
+            self._generate_symbolic_offsets_impl(use, index, base, -1, True)
+
+    def _generate_symbolic_offsets_impl(
+        self, use: LSRUse, index: int, base: Formula, i: int, scaled: bool
+    ) -> None:
+        register = base.scaled_reg if scaled else base.base_regs[i]
+        assert register is not None
+        symbol, rest = self.registers.extract_symbol(register)
+        if self.registers.is_zero(rest) or symbol is None:
+            return
+        formula = base.copy()
+        formula.base_global = symbol
+        if not self._legal(use, formula):
+            return
+        if scaled:
+            formula.scaled_reg = rest
+        else:
+            formula.base_regs[i] = rest
+        self._insert_formula(use, index, formula)
+
+    def _generate_constant_offsets(
+        self, use: LSRUse, index: int, base: Formula
+    ) -> None:
+        worklist = [use.min_offset]
+        if use.max_offset != use.min_offset:
+            worklist.append(use.max_offset)
+        for i in range(len(base.base_regs)):
+            self._generate_constant_offsets_impl(use, index, base, worklist, i, False)
+        if base.scale == 1:
+            self._generate_constant_offsets_impl(use, index, base, worklist, -1, True)
+
+    def _generate_constant_offsets_impl(
+        self,
+        use: LSRUse,
+        index: int,
+        base: Formula,
+        worklist: list[int],
+        i: int,
+        scaled: bool,
+    ) -> None:
+        registers = self.registers
+        register = base.scaled_reg if scaled else base.base_regs[i]
+        assert register is not None
+        for offset in worklist:
+            formula = base.copy()
+            formula.base_offset = i64(base.base_offset - offset)
+            if not self._legal(use, formula):
+                continue
+            new = registers.add_constant(register, offset)
+            if registers.is_zero(new):
+                if scaled:
+                    formula.scale = 0
+                    formula.scaled_reg = None
+                else:
+                    formula.delete_base_reg(i)
+                formula.canonicalize()
+            elif scaled:
+                formula.scaled_reg = new
+            else:
+                formula.base_regs[i] = new
+            self._insert_formula(use, index, formula)
+        immediate, rest = registers.extract_immediate(register)
+        if registers.is_zero(rest) or immediate == 0:
+            return
+        formula = base.copy()
+        formula.base_offset = i64(formula.base_offset + immediate)
+        if not self._legal(use, formula):
+            return
+        if scaled:
+            formula.scaled_reg = rest
+        else:
+            formula.base_regs[i] = rest
+            formula.canonicalize()
+        self._insert_formula(use, index, formula)
+
+    def _scalable_compare(self, register: Register, factor: int) -> Register | None:
+        """`register * factor`, if a compare with zero of it is one of
+        `register`: always for an odd factor, which is invertible modulo
+        2^bits. LLVM also scales by even factors where SCEV proves that the
+        product does not overflow; we do not."""
+        if factor % 2 == 0:
+            return None
+        return self.registers.multiply(register, factor)
+
+    def _generate_icmp_zero_scales(
+        self, use: LSRUse, index: int, base: Formula
+    ) -> None:
+        if use.kind is not UseKind.ICMP_ZERO:
+            return
+        type = base.type()
+        if type is None:
+            return
+        bits = type_bits(type)
+        assert bits is not None
+        if bits > 64:
+            return
+        if use.min_offset != use.max_offset:
+            return
+        if any(self.registers.is_pointer(reg) for reg in base.registers()):
+            return
+        assert base.base_global is None
+        for factor in self.factors:
+            if wrap(factor, bits) != factor:
+                continue
+            new_base_offset = base.base_offset * factor
+            if new_base_offset != i64(new_base_offset):
+                continue
+            if (
+                not isinstance(type, PointerType)
+                and wrap(new_base_offset, bits) != new_base_offset
+            ):
+                continue
+            offset = use.min_offset * factor
+            if offset != i64(offset):
+                continue
+            if not isinstance(type, PointerType) and wrap(offset, bits) != offset:
+                continue
+            formula = base.copy()
+            formula.base_offset = new_base_offset
+            if not legal_use(
+                self.policy, offset, offset, use.kind, use.access, formula
+            ):
+                continue
+            formula.base_offset = i64(formula.base_offset + offset - use.min_offset)
+            scaled_regs: list[Register] = []
+            for reg in formula.base_regs:
+                scaled = self._scalable_compare(reg, factor)
+                if scaled is None:
+                    break
+                scaled_regs.append(scaled)
+            else:
+                formula.base_regs = scaled_regs
+                if formula.scaled_reg is not None:
+                    scaled = self._scalable_compare(formula.scaled_reg, factor)
+                    if scaled is None:
+                        continue
+                    formula.scaled_reg = scaled
+                if formula.unfolded_offset:
+                    unfolded = formula.unfolded_offset * factor
+                    if unfolded != i64(unfolded):
+                        continue
+                    if (
+                        not isinstance(type, PointerType)
+                        and wrap(unfolded, bits) != unfolded
+                    ):
+                        continue
+                    formula.unfolded_offset = unfolded
+                self._insert_formula(use, index, formula)
+
+    def _generate_scales(self, use: LSRUse, index: int, base: Formula) -> None:
+        if base.type() is None:
+            return
+        base = base.copy()
+        if base.scale != 0 and not base.unscale():
+            return
+        assert base.scale == 0
+        registers = self.registers
+        for factor in self.factors:
+            base.scale = factor
+            base.has_base_reg = len(base.base_regs) > 1
+            if not self._legal(use, base):
+                if (
+                    use.kind is UseKind.BASIC
+                    and legal_use(
+                        self.policy,
+                        use.min_offset,
+                        use.max_offset,
+                        UseKind.SPECIAL,
+                        use.access,
+                        base,
+                    )
+                    and use.all_fixups_outside_loop
+                ):
+                    use.kind = UseKind.SPECIAL
+                else:
+                    continue
+            if (
+                use.kind is UseKind.ICMP_ZERO
+                and not base.has_base_reg
+                and base.base_offset == 0
+                and base.base_global is None
+            ):
+                continue
+            for i, reg in enumerate(base.base_regs):
+                if not registers.is_addrec(reg):
+                    continue
+                quotient = registers.exact_divide(reg, factor)
+                if quotient is None or registers.is_zero(quotient):
+                    continue
+                formula = base.copy()
+                formula.scaled_reg = quotient
+                formula.delete_base_reg(i)
+                if formula.scale == 1 and not formula.base_regs:
+                    continue
+                self._insert_formula(use, index, formula)
+
+    def _generate_truncates(self, use: LSRUse, index: int, base: Formula) -> None:
+        if base.base_global is not None:
+            return
+        type = base.type()
+        if type is None or isinstance(type, PointerType):
+            return
+        registers = self.registers
+        if any(registers.is_pointer(reg) for reg in base.registers()):
+            return
+        destination = type_bits(type)
+        assert destination is not None
+        for source in self.types:
+            if source == destination or not self.policy.truncate_free(
+                source, destination
+            ):
+                continue
+            formula = base.copy()
+            if formula.scaled_reg is not None:
+                extended = registers.any_extend(formula.scaled_reg, source)
+                if extended is None or registers.is_zero(extended):
+                    continue
+                formula.scaled_reg = extended
+            new_regs: list[Register] = []
+            for reg in formula.base_regs:
+                extended = registers.any_extend(reg, source)
+                if extended is None or registers.is_zero(extended):
+                    break
+                new_regs.append(extended)
+            else:
+                formula.base_regs = new_regs
+                if not any(
+                    self.reg_uses.used_by_others(reg, index)
+                    for reg in formula.registers()
+                ):
+                    continue
+                formula.canonicalize()
+                self._insert_formula(use, index, formula)
+
+    def _generate_cross_use_constant_offsets(self) -> None:
+        registers = self.registers
+        by_base: dict[Register, dict[int, Register]] = {}
+        used_by: dict[Register, set[int]] = {}
+        for reg in self.reg_uses.used_by:
+            immediate, rest = registers.extract_immediate(reg)
+            by_base.setdefault(rest, {})[immediate] = reg
+            used_by.setdefault(rest, set()).update(self.reg_uses.indices(reg))
+        work: list[tuple[int, int, Register]] = []
+        unique: set[tuple[int, int]] = set()
+        for rest, immediates in by_base.items():
+            if len(immediates) == 1:
+                continue
+            ordered = sorted(immediates)
+            first, last = ordered[0], ordered[-1]
+            # (first + last) / 2 rounded towards zero, without overflow.
+            average = (first & last) + ((first ^ last) >> 1)
+            average += (first ^ last) & ((average % (1 << 64)) >> 63)
+            lower = next((imm for imm in ordered if imm >= average), None)
+            for immediate in ordered:
+                original = immediates[immediate]
+                if (
+                    registers.constant_value(original) is None
+                    and len(used_by[rest]) == 1
+                ):
+                    continue
+                for other in (first, last, lower):
+                    if other is None or other == immediate:
+                        continue
+                    difference = i64(immediate - other)
+                    for use_index in sorted(self.reg_uses.indices(original)):
+                        if (use_index, difference) not in unique:
+                            unique.add((use_index, difference))
+                            work.append((use_index, difference, original))
+        for use_index, immediate, original in work:
+            use = self.uses[use_index]
+            bits = registers.bits(original)
+            for position in range(len(use.formulae)):
+                formula = use.formulae[position].copy()
+                formula.unscale()
+                if formula.scaled_reg == original:
+                    offset = i64(formula.base_offset + immediate * formula.scale)
+                    if formula.references(registers.constant(bits, -offset)):
+                        continue
+                    new = formula.copy()
+                    new.base_offset = offset
+                    if not self._legal(use, new):
+                        continue
+                    new.scaled_reg = registers.add_constant(original, -immediate)
+                    constant = registers.constant_value(new.scaled_reg)
+                    if (
+                        constant is not None
+                        and (constant < 0) != (new.base_offset < 0)
+                        and (abs(constant) * formula.scale) % (1 << bits)
+                        <= abs(new.base_offset)
+                    ):
+                        continue
+                    new.canonicalize()
+                    self._insert_formula(use, use_index, new)
+                    continue
+                for n, reg in enumerate(formula.base_regs):
+                    if reg != original:
+                        continue
+                    new = formula.copy()
+                    new.base_offset = i64(new.base_offset + immediate)
+                    if not self._legal(use, new):
+                        unfolded = i64(new.unfolded_offset + immediate)
+                        if not self.policy.legal_add_immediate(unfolded):
+                            continue
+                        new = formula.copy()
+                        new.unfolded_offset = unfolded
+                    new.base_regs[n] = registers.add_constant(reg, -immediate)
+                    if self._worse_constant(new):
+                        continue
+                    new.canonicalize()
+                    self._insert_formula(use, use_index, new)
+                    break
+
+    def _worse_constant(self, formula: Formula) -> bool:
+        """A constant in a register that, added to the immediate, would come
+        closer to zero than the immediate alone."""
+        base_offset = formula.base_offset
+        for reg in formula.base_regs:
+            constant = self.registers.constant_value(reg)
+            if constant is None:
+                continue
+            bits = self.registers.bits(reg)
+            total = wrap(constant + base_offset, bits)
+            if abs(total) < abs(base_offset) and _trailing_zeros(
+                total, bits
+            ) >= _trailing_zeros(base_offset, 64):
+                return True
+        return False
+
+    def _generate_all_reuse_formulae(self) -> None:
+        for index, use in enumerate(self.uses):
+            for position in range(len(use.formulae)):
+                self._generate_reassociations(use, index, use.formulae[position])
+            for position in range(len(use.formulae)):
+                self._generate_combinations(use, index, use.formulae[position])
+        for index, use in enumerate(self.uses):
+            for position in range(len(use.formulae)):
+                self._generate_symbolic_offsets(use, index, use.formulae[position])
+            for position in range(len(use.formulae)):
+                self._generate_constant_offsets(use, index, use.formulae[position])
+            for position in range(len(use.formulae)):
+                self._generate_icmp_zero_scales(use, index, use.formulae[position])
+            for position in range(len(use.formulae)):
+                self._generate_scales(use, index, use.formulae[position])
+        for index, use in enumerate(self.uses):
+            for position in range(len(use.formulae)):
+                self._generate_truncates(use, index, use.formulae[position])
+        self._generate_cross_use_constant_offsets()
+
+    # Narrowing the search space.
+
+    def _filter_out_undesirable_dedicated_registers(self) -> None:
+        visited: set[Register] = set()
+        loser_regs: set[Register] = set()
+        for index, use in enumerate(self.uses):
+            best: dict[frozenset[tuple[Register, int]], int] = {}
+            changed = False
+            position = 0
+            while position < len(use.formulae):
+                formula = use.formulae[position]
+                cost = self._new_cost()
+                self._rate_formula(cost, formula, {}, visited, use, loser_regs)
+                if not cost.is_loser():
+                    shared: dict[Register, int] = {}
+                    for reg in formula.registers():
+                        if self.reg_uses.used_by_others(reg, index):
+                            shared[reg] = shared.get(reg, 0) + 1
+                    key = frozenset(shared.items())
+                    best_position = best.get(key)
+                    if best_position is None:
+                        best[key] = position
+                        position += 1
+                        continue
+                    best_cost = self._new_cost()
+                    self._rate_formula(
+                        best_cost, use.formulae[best_position], {}, visited, use
+                    )
+                    if self.policy.cost_less(cost, best_cost):
+                        use.formulae[position], use.formulae[best_position] = (
+                            use.formulae[best_position],
+                            use.formulae[position],
+                        )
+                use.delete_formula(position)
+                changed = True
+            if changed:
+                use.recompute_regs(index, self.reg_uses)
+
+    def _complexity(self) -> int:
+        power = 1
+        for use in self.uses:
+            size = len(use.formulae)
+            if size >= COMPLEXITY_LIMIT:
+                return COMPLEXITY_LIMIT
+            power *= size
+            if power >= COMPLEXITY_LIMIT:
+                break
+        return power
+
+    def _narrow_by_detecting_supersets(self) -> None:
+        if self._complexity() < COMPLEXITY_LIMIT:
+            return
+        registers = self.registers
+        for index, use in enumerate(self.uses):
+            changed = False
+            position = 0
+            while position < len(use.formulae):
+                formula = use.formulae[position]
+                deleted = False
+                for i, reg in enumerate(formula.base_regs):
+                    constant = registers.constant_value(reg)
+                    unknown = registers.unknown_value(reg)
+                    new = formula.copy()
+                    if constant is not None:
+                        new.base_offset = i64(new.base_offset + constant)
+                    elif (
+                        isinstance(unknown, GlobalValue) and formula.base_global is None
+                    ):
+                        new.base_global = unknown
+                    else:
+                        continue
+                    del new.base_regs[i]
+                    if use.has_formula_with_same_regs(new):
+                        use.delete_formula(position)
+                        deleted = changed = True
+                        break
+                if not deleted:
+                    position += 1
+            if changed:
+                use.recompute_regs(index, self.reg_uses)
+
+    def _find_use_with_similar_formula(
+        self, original: Formula, original_use: LSRUse
+    ) -> LSRUse | None:
+        for use in self.uses:
+            if (
+                use is original_use
+                or use.kind is UseKind.ICMP_ZERO
+                or use.kind is not original_use.kind
+                or use.access != original_use.access
+                or not use.has_formula_with_same_regs(original)
+            ):
+                continue
+            for formula in use.formulae:
+                if (
+                    formula.base_regs == original.base_regs
+                    and formula.scaled_reg == original.scaled_reg
+                    and formula.base_global is original.base_global
+                    and formula.scale == original.scale
+                    and formula.unfolded_offset == original.unfolded_offset
+                ):
+                    if formula.base_offset == 0:
+                        return use
+                    break
+        return None
+
+    def _delete_use(self, index: int) -> None:
+        last = len(self.uses) - 1
+        if index != last:
+            self.uses[index] = self.uses[last]
+        self.uses.pop()
+        self.reg_uses.swap_and_drop_use(index, last)
+
+    def _narrow_by_collapsing_unrolled_code(self) -> None:
+        if self._complexity() < COMPLEXITY_LIMIT:
+            return
+        index = 0
+        while index < len(self.uses):
+            use = self.uses[index]
+            deleted = False
+            for formula in use.formulae:
+                if formula.base_offset == 0 or formula.scale not in (0, 1):
+                    continue
+                target = self._find_use_with_similar_formula(formula, use)
+                if target is None:
+                    continue
+                if not self._reconcile_new_offset(
+                    target, formula.base_offset, False, use.kind, use.access
+                ):
+                    continue
+                target.all_fixups_outside_loop &= use.all_fixups_outside_loop
+                for fixup in use.fixups:
+                    fixup.offset = i64(fixup.offset + formula.base_offset)
+                    target.push_fixup(fixup)
+                target_index = self.uses.index(target)
+                changed = False
+                position = 0
+                while position < len(target.formulae):
+                    if not self._legal(target, target.formulae[position]):
+                        target.delete_formula(position)
+                        changed = True
+                    else:
+                        position += 1
+                if changed:
+                    target.recompute_regs(target_index, self.reg_uses)
+                self._delete_use(index)
+                deleted = True
+                break
+            if not deleted:
+                index += 1
+
+    def _narrow_by_filter_same_scaled_reg(self) -> None:
+        if self._complexity() < COMPLEXITY_LIMIT:
+            return
+        visited: set[Register] = set()
+        count = len(self.uses)
+        for index, use in enumerate(self.uses):
+
+            def better(a: Formula, b: Formula) -> bool:
+                regs_a = sum(
+                    count - len(self.reg_uses.indices(reg)) + 1 for reg in a.base_regs
+                )
+                regs_b = sum(
+                    count - len(self.reg_uses.indices(reg)) + 1 for reg in b.base_regs
+                )
+                if regs_a != regs_b:
+                    return regs_a < regs_b
+                cost_a, cost_b = self._new_cost(), self._new_cost()
+                self._rate_formula(cost_a, a, {}, visited, use)  # noqa: B023
+                self._rate_formula(cost_b, b, {}, visited, use)  # noqa: B023
+                return self.policy.cost_less(cost_a, cost_b)
+
+            best: dict[tuple[Register, int], int] = {}
+            changed = False
+            position = 0
+            while position < len(use.formulae):
+                formula = use.formulae[position]
+                if formula.scaled_reg is None:
+                    position += 1
+                    continue
+                key = (formula.scaled_reg, formula.scale)
+                best_position = best.get(key)
+                if best_position is None:
+                    best[key] = position
+                    position += 1
+                    continue
+                if better(formula, use.formulae[best_position]):
+                    use.formulae[position], use.formulae[best_position] = (
+                        use.formulae[best_position],
+                        use.formulae[position],
+                    )
+                use.delete_formula(position)
+                changed = True
+            if changed:
+                use.recompute_regs(index, self.reg_uses)
+
+    def _narrow_by_merging_uses_outside_loop(self) -> None:
+        if self._complexity() < COMPLEXITY_LIMIT:
+            return
+        index = 0
+        while index < len(self.uses):
+            use = self.uses[index]
+            if (
+                not use.all_fixups_outside_loop
+                or not use.formulae
+                or use.kind is UseKind.ICMP_ZERO
+            ):
+                index += 1
+                continue
+            this = use.formulae[0]
+            merge: LSRUse | None = None
+            for other in self.uses:
+                if other.all_fixups_outside_loop or other.kind is UseKind.ICMP_ZERO:
+                    continue
+                if not other.formulae:
+                    continue
+                if any(
+                    not legal_use(
+                        self.policy,
+                        use.min_offset,
+                        use.max_offset,
+                        other.kind,
+                        other.access,
+                        formula,
+                    )
+                    for formula in other.formulae
+                ):
+                    continue
+                first = other.formulae[0]
+                if (
+                    this.base_regs == first.base_regs
+                    and this.scaled_reg == first.scaled_reg
+                    and this.base_global is first.base_global
+                    and this.scale == first.scale
+                    and this.unfolded_offset == first.unfolded_offset
+                    and this.base_offset == first.base_offset
+                ):
+                    merge = other
+                    break
+            if merge is None:
+                index += 1
+                continue
+            for fixup in use.fixups:
+                merge.push_fixup(fixup)
+            self._delete_use(index)
+
+    def _simpler_base_for_target(
+        self, best: Register, register: Register, access: Type | None
+    ) -> bool:
+        if best.type != register.type or best.base is not register.base:
+            return False
+        if best.step != register.step:
+            return False
+        difference = self.recurrences.add(best.start, register.start, -1)
+        if difference.terms:
+            return False
+        value = i64(difference.constant)
+        return self.policy.legal_addressing_mode(
+            access, None, value, True, 0
+        ) and not self.policy.legal_addressing_mode(access, None, i64(-value), True, 0)
+
+    def _narrow_by_picking_winner_regs(self) -> None:
+        taken: set[Register] = set()
+        while self._complexity() >= COMPLEXITY_LIMIT:
+            best: Register | None = None
+            best_count = 0
+            for reg in self.reg_uses.used_by:
+                if reg in taken:
+                    continue
+                count = len(self.reg_uses.indices(reg))
+                if best is None:
+                    best, best_count = reg, count
+                    continue
+                if count > best_count:
+                    best, best_count = reg, count
+                if count == best_count:
+                    indices = self.reg_uses.indices(reg)
+                    first = min(indices) if indices else -1
+                    if (
+                        first >= 0
+                        and self.uses[first].kind is UseKind.ADDRESS
+                        and self._simpler_base_for_target(
+                            best, reg, self.uses[first].access
+                        )
+                    ):
+                        best, best_count = reg, count
+            assert best is not None
+            taken.add(best)
+            for index, use in enumerate(self.uses):
+                if best not in use.regs:
+                    continue
+                changed = False
+                position = 0
+                while position < len(use.formulae):
+                    if not use.formulae[position].references(best):
+                        use.delete_formula(position)
+                        changed = True
+                        assert use.formulae
+                    else:
+                        position += 1
+                if changed:
+                    use.recompute_regs(index, self.reg_uses)
+
+    def _narrow_search_space(self) -> None:
+        self._narrow_by_detecting_supersets()
+        self._narrow_by_collapsing_unrolled_code()
+        if self._complexity() >= COMPLEXITY_LIMIT:
+            self._filter_out_undesirable_dedicated_registers()
+        self._narrow_by_filter_same_scaled_reg()
+        self._narrow_by_merging_uses_outside_loop()
+        self._narrow_by_picking_winner_regs()
+
+    # The solver.
+
+    def _solve(self) -> tuple[list[Formula], Cost] | None:
+        solution: list[Formula] = []
+        best_cost = self._new_cost()
+        best_cost.lose()
+        workspace: list[Formula] = []
+        visited: set[Register] = set()
+
+        def recurse(current: Cost, current_regs: dict[Register, None]) -> None:
+            nonlocal solution, best_cost
+            use = self.uses[len(workspace)]
+            required = [reg for reg in current_regs if reg in use.regs]
+            for formula in use.formulae:
+                to_find = min(formula.num_regs(), len(required))
+                for reg in required:
+                    if formula.references(reg):
+                        to_find -= 1
+                        if to_find == 0:
+                            break
+                if to_find != 0:
+                    continue
+                new_cost = current.copy()
+                new_regs = dict(current_regs)
+                self._rate_formula(new_cost, formula, new_regs, visited, use)
+                if self.policy.cost_less(new_cost, best_cost):
+                    workspace.append(formula)
+                    if len(workspace) != len(self.uses):
+                        recurse(new_cost, new_regs)
+                        if formula.num_regs() == 1 and len(workspace) == 1:
+                            visited.add(formula.registers()[0])
+                    else:
+                        best_cost = new_cost
+                        solution = list(workspace)
+                    workspace.pop()
+
+        recurse(self._new_cost(), {})
+        if not solution:
+            return None
+        return solution, best_cost
+
+    # Driver.
+
+    def plan(self) -> LSRPlan | None:
+        self.counter_uses = collect_uses(self.recurrences)
+        if not self.counter_uses or len(self.counter_uses) > MAX_IV_USERS:
+            return None
+        self._optimize_loop_term_cond()
+        for use in self.counter_uses:
+            if not use.post_increment and self._should_use_post_increment(use):
+                use.post_increment = True
+        self._collect_interesting_types_and_factors()
+        self._collect_fixups_and_initial_formulae()
+        self._collect_loop_invariant_fixups_and_formulae()
+        if not self.uses:
+            return None
+        if DEBUG:
+            print(f"LSR on loop %{self.loop.header.name}:")
+            for use in self.uses:
+                print(f"  {_format_use(use)}")
+                for formula in use.formulae:
+                    print(f"    {formula.format(self.registers)}")
+        self._generate_all_reuse_formulae()
+        self._filter_out_undesirable_dedicated_registers()
+        self._narrow_search_space()
+        result = self._solve()
+        if result is None:
+            return None
+        solution, cost = result
+        return LSRPlan(
+            self.loop,
+            self.preheader,
+            self.latch,
+            self.recurrences,
+            self.registers,
+            self.uses,
+            solution,
+            cost,
+            self.increment_position,
+        )
+
+
+def _trailing_zeros(value: int, bits: int) -> int:
+    value %= 1 << bits
+    if value == 0:
+        return bits
+    return (value & -value).bit_length() - 1
+
+
+# SCEV describes these by their operands rather than as opaque values.
+_SCEV_OPERATIONS = (
+    Add,
+    Sub,
+    Mul,
+    Shl,
+    UDiv,
+    Trunc,
+    SExt,
+    ZExt,
+    PtrAdd,
+    GetElementPtr,
+    PtrToInt,
+    IntToPtr,
+)
+
+
+def _computes_scev(user: Instruction) -> bool:
+    """Whether SCEV describes `user` from its operands, so that a use of an
+    invariant by it is part of another expression."""
+    return isinstance(user, _SCEV_OPERATIONS)
+
+
+def _is_lifetime_marker(user: Instruction) -> bool:
+    if not isinstance(user, Call):
+        return False
+    callee = user.operands[-1]
+    name = getattr(callee, "name", None)
+    return isinstance(name, str) and name.startswith("llvm.lifetime.")
+
+
+def plan_loop(
+    function: Function,
+    loop: LoopBlocks,
+    policy: StrengthReductionPolicy,
+    fresh_name: Callable[[str], str],
+    dominators: DominatorTree[BasicBlock] | None = None,
+) -> LSRPlan | None:
+    """Decide the strength reduction of `loop`, an innermost loop of
+    `function`; None where there is nothing to do. The loop gets LCSSA phis,
+    and the compare of the exit test may move next to its branch."""
+    if not loop.innermost:
+        return None
+    simplified = _loop_simplified(loop)
+    if simplified is None:
+        return None
+    preheader, latch = simplified
+    if dominators is None:
+        dominators = dominator_tree(function)
+    # LLVM's loop passes see loops in LCSSA form: every use after the loop
+    # reads a phi of the exit block.
+    if form_lcssa(loop, dominators, fresh_name) is None:
+        return None
+    instance = _Instance(loop, preheader, latch, dominators, policy, fresh_name)
+    return instance.plan()

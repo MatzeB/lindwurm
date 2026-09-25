@@ -1,17 +1,24 @@
+"""Strength reduction decisions. The expected formulas are what LLVM's
+loop-reduce chooses for the same loop (`opt -mcpu=generic`), as the
+transformed IR shows."""
+
 from __future__ import annotations
 
 from io import StringIO
 
 from isel.preparation import lower_geps
-from isel.strength_reduction import collect_uses
+from isel.strength_reduction import collect_uses, plan_loop
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import Recurrences, format_expression
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.types import IntegerType
+from llvm_ir.names import Namer
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
+from x86.gen.features import CPUS
+from x86.policy import X86Policy
+from x86.strength_reduction import X86StrengthReductionPolicy
 
 
 def _name(value: Value) -> str:
@@ -20,30 +27,38 @@ def _name(value: Value) -> str:
     return f"%{value.name}"
 
 
-def _uses(source: str) -> list[str]:
-    """The counter uses of `f`'s only innermost loop, one line each."""
+def _function(source: str) -> Function:
     module = parse(StringIO(source))
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
     lower_geps(function, DataLayout())
+    return function
+
+
+def _uses(source: str) -> list[str]:
+    """The counter uses of `f`'s only innermost loop, one line each."""
+    function = _function(source)
     (loop,) = [loop for loop in function_loops(function) if loop.innermost]
     recurrences = Recurrences(loop.header, loop.blocks)
-    lines = []
-    for use in collect_uses(recurrences):
-        user = use.user.name or type(use.user).__name__
-        text = (
-            f"{use.kind.name} {user}{list(use.indices)} %{use.operand.name}"
-            f" in {use.block.name}: {format_expression(use.expression, _name)}"
-        )
-        if use.access_type is not None:
-            assert isinstance(use.access_type, IntegerType)
-            text += f" access i{use.access_type.bits}"
-        lines.append(text)
-    return lines
+    return [
+        f"{use.user.name or type(use.user).__name__} %{use.operand.name}:"
+        f" {format_expression(use.expression, _name)}"
+        for use in collect_uses(recurrences)
+    ]
 
 
-def test_kinds() -> None:
+def _plan(source: str) -> list[str]:
+    function = _function(source)
+    (loop,) = [loop for loop in function_loops(function) if loop.innermost]
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    plan = plan_loop(function, loop, policy, Namer(function))
+    assert plan is not None
+    return plan.format().splitlines()[1:]
+
+
+def test_iv_users() -> None:
     source = """
 declare void @g(i64)
 
@@ -54,81 +69,177 @@ loop:
   %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
   %a = getelementptr i32, ptr %p, i64 %i
   %x = load i32, ptr %a
-  %b = getelementptr i64, ptr %p, i64 %i
-  store i64 %i, ptr %b
   %sq = mul i64 %i, %i
   call void @g(i64 %sq)
   %i.next = add i64 %i, 1
   %stop = icmp eq i64 %i.next, %n
   br i1 %stop, label %exit, label %loop
 exit:
-  ret i64 %i.next
+  %after = add i64 %i.next, 5
+  ret i64 %after
 }
 """
+    # Depth first from the header phi, newest use first (the PtrAdd that
+    # lowering the GEP made is the newest); arithmetic after the loop is
+    # followed to its users.
     assert _uses(source) == [
-        "BASIC Store[0] %i in loop: {0,+,1}",
-        "BASIC sq[0, 1] %i in loop: {0,+,1}",
-        "ICMP_ZERO stop[0] %i.next in loop: {%n + -1,+,-1}",
-        "BASIC Return[0] %i.next in exit: {1,+,1}",
-        "ADDRESS x[0] %a in loop: {%p,+,4} access i32",
-        "ADDRESS Store[1] %b in loop: {%p,+,8} access i64",
+        "x %a: {%p,+,4}",
+        "Return %after: {6,+,1}",
+        "stop %i.next: {1,+,1}",
+        "sq %i: {0,+,1}",
     ]
 
 
-def test_phis_and_compares() -> None:
+def test_address_scaled_by_counter() -> None:
     source = """
-define i64 @f(i64 %n, i64 %m) {
+define void @f(ptr %p, i64 %n) {
 entry:
   br label %loop
 loop:
-  %i = phi i64 [ 0, %entry ], [ %i.next, %latch ]
-  %j = phi i64 [ 5, %entry ], [ %j.next, %latch ]
-  %prev = phi i64 [ 0, %entry ], [ %i, %latch ]
-  %lt = icmp ult i64 %i, %n
-  br i1 %lt, label %then, label %latch
-then:
-  br label %latch
-latch:
-  %v = phi i64 [ %i, %then ], [ %m, %loop ]
-  %both = icmp eq i64 %i, %j
-  %i.next = add i64 %i, 1
-  %j.next = add i64 %j, 2
-  br i1 %both, label %exit, label %loop
-exit:
-  %r = add i64 %v, %prev
-  ret i64 %r
-}
-"""
-    assert _uses(source) == [
-        "BASIC prev[2] %i in latch: {0,+,1}",
-        "BASIC lt[0] %i in loop: {0,+,1}",
-        "BASIC v[0] %i in then: {0,+,1}",
-        "BASIC both[0] %i in latch: {0,+,1}",
-        "BASIC both[1] %j in latch: {5,+,2}",
-    ]
-
-
-def test_pointer_compares() -> None:
-    source = """
-define void @f(ptr %p, ptr %q, ptr %end) {
-entry:
-  br label %loop
-loop:
-  %a = phi ptr [ %p, %entry ], [ %a.next, %loop ]
-  %b = phi ptr [ %q, %entry ], [ %b.next, %loop ]
-  %a.next = getelementptr i8, ptr %a, i64 4
-  %b.next = getelementptr i8, ptr %b, i64 4
-  %same = icmp eq ptr %a.next, %end
-  %other = icmp ne ptr %b, %q
-  %both = and i1 %same, %other
-  br i1 %both, label %exit, label %loop
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %a = getelementptr i32, ptr %p, i64 %i
+  store i32 0, ptr %a
+  %i.next = add nuw nsw i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
 exit:
   ret void
 }
 """
-    assert _uses(source) == [
-        # %b and %q have the same base %q ...
-        "ICMP_ZERO other[0] %b in loop: {0,+,-4}",
-        # ... %a.next and %end do not.
-        "BASIC same[0] %a.next in loop: {%p + 4,+,4}",
+    assert sorted(_plan(source)) == [
+        "address (Store): reg(%p) + 4*reg({0,+,1})",
+        "icmp_zero (stop.post): reg(%n) + -1*reg({0,+,1})",
+    ]
+
+
+def test_count_down() -> None:
+    source = """
+declare void @g(i64)
+define void @f(i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %d = sub i64 %n, %i
+  call void @g(i64 %d)
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    assert _plan(source) == [
+        "icmp_zero (stop.post): reg({%n,+,-1})",
+        "basic (Call): reg({%n,+,-1})",
+    ]
+
+
+def test_pointer_counter() -> None:
+    source = """
+define i64 @f(ptr %p, ptr %end) {
+entry:
+  br label %loop
+loop:
+  %a = phi ptr [ %p, %entry ], [ %a.next, %loop ]
+  %s = phi i64 [ 0, %entry ], [ %s.next, %loop ]
+  %x = load i64, ptr %a
+  %s.next = add i64 %s, %x
+  %a.next = getelementptr i8, ptr %a, i64 8
+  %stop = icmp eq ptr %a.next, %end
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i64 %s.next
+}
+"""
+    assert sorted(_plan(source)) == [
+        "address (x): reg({%p,+,8})",
+        "basic (stop.post): reg({%p,+,8})",
+    ]
+
+
+def test_unrolled_offsets_share_a_use() -> None:
+    source = """
+define void @f(ptr %p, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %a0 = getelementptr i32, ptr %p, i64 %i
+  store i32 0, ptr %a0
+  %i1 = or disjoint i64 %i, 1
+  %a1 = getelementptr i32, ptr %p, i64 %i1
+  store i32 1, ptr %a1
+  %i2 = or disjoint i64 %i, 2
+  %a2 = getelementptr i32, ptr %p, i64 %i2
+  store i32 2, ptr %a2
+  %i.next = add nuw nsw i64 %i, 4
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    # LLVM: %p + 8 in the preheader, stores at -8, -4 and 0 from it plus
+    # 4 * %i, and %n == %i.next.
+    plan = _plan(source)
+    assert "icmp_zero (stop.post): reg(%n) + -1*reg({0,+,4})" in plan
+    assert (
+        "address [0, 8] (Store, Store+8, Store+4): -8 + reg(%p + 8) + 4*reg({0,+,4})"
+        in plan
+    )
+
+
+def test_exit_value_reads_the_incremented_counter() -> None:
+    source = """
+define i64 @f(ptr %p, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 5, %entry ], [ %i.next, %loop ]
+  %a = getelementptr i64, ptr %p, i64 %i
+  %x = load i64, ptr %a
+  %c = icmp slt i64 %x, 0
+  %i.next = add i64 %i, 3
+  br i1 %c, label %exit, label %loop
+exit:
+  %r = mul i64 %i.next, 7
+  ret i64 %r
+}
+"""
+    # The use after the loop reads an LCSSA phi, as in LLVM.
+    assert sorted(_plan(source)) == [
+        "address [40, 40] (x+40): -40 + reg(%p) + 8*reg({5,+,3})",
+        "basic (i.next.lcssa.post): reg({5,+,3})",
+    ]
+
+
+def test_narrow_compare_uses_the_wide_counter() -> None:
+    source = """
+define i32 @f(ptr %p, ptr %q, i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi i32 [ 0, %entry ], [ %s.next, %loop ]
+  %w = sext i32 %i to i64
+  %a = getelementptr i32, ptr %p, i64 %w
+  %x = load i32, ptr %a
+  %b = getelementptr i64, ptr %q, i64 %w
+  %y = load i64, ptr %b
+  %y32 = trunc i64 %y to i32
+  %t = add i32 %x, %y32
+  %s.next = add i32 %s, %t
+  %i.next = add nsw i32 %i, 1
+  %stop = icmp eq i32 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i32 %s.next
+}
+"""
+    # LLVM counts in 64 bits and compares truncated.
+    assert sorted(_plan(source)) == [
+        "address (x): reg(%p) + 4*reg({0,+,1})",
+        "address (y): reg(%q) + 8*reg({0,+,1})",
+        "icmp_zero (stop.post): reg((sext %n to i64)) + -1*reg({0,+,1})",
     ]

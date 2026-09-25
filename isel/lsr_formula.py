@@ -1,0 +1,692 @@
+"""Registers, formulas, legality and cost for loop strength reduction.
+
+This is the vocabulary of `isel/strength_reduction.py`, after the matching
+parts of LLVM's LoopStrengthReduce.cpp:
+
+- A *register* is a value the loop keeps in a register: an `Expression` of
+  `llvm_analysis/recurrence.py`, loop-invariant or a recurrence of the loop.
+  `Registers` does the SCEV operations LSR needs on them: splitting into add
+  operands, pulling out an immediate or a global, scaling, exact division,
+  extending.
+- A `Formula` computes a use as
+  `base_global + base_offset + sum(base_regs) + scale * scaled_reg +
+  unfolded_offset`, in LLVM's canonical form.
+- `StrengthReductionPolicy` is what the target says: address modes, the cost
+  of a scaled index, legal immediates, free truncation, how many registers
+  there are, and how two costs compare.
+- `Cost` rates a formula against the registers a solution already uses.
+
+Offsets are 64-bit as LLVM's `Immediate`; where LLVM computes them with
+unsigned wrapping, so do we (`wrap(..., 64)`). Registers are exact modulo
+their width, so the exact divisions that LLVM can only do without overflow
+are exact here without it; see doc/strength_reduction.md.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import Protocol
+
+from llvm_analysis.recurrence import (
+    Expression,
+    Extended,
+    Linear,
+    Recurrences,
+    Term,
+    format_expression,
+    wrap,
+)
+from llvm_ir.constants import ConstantInt
+from llvm_ir.globals import GlobalValue
+from llvm_ir.types import IntegerType, PointerType, Type
+from llvm_ir.values import Value
+
+type Register = Expression
+
+LOSER = (1 << 32) - 1
+
+
+def i64(value: int) -> int:
+    return wrap(value, 64)
+
+
+def significant_bits(value: int) -> int:
+    """APInt's `getSignificantBits()` of a 64-bit signed value."""
+    return (value if value >= 0 else ~value).bit_length() + 1
+
+
+class UseKind(Enum):
+    """LLVM's `LSRUse::KindType`."""
+
+    BASIC = auto()
+    # A basic use outside the loop that may take a scale of -1.
+    SPECIAL = auto()
+    ADDRESS = auto()
+    ICMP_ZERO = auto()
+
+
+class StrengthReductionPolicy(Protocol):
+    """What the target tells strength reduction, after LLVM's TTI hooks."""
+
+    def legal_addressing_mode(
+        self,
+        access: Type | None,
+        base_global: GlobalValue | None,
+        offset: int,
+        has_base_reg: bool,
+        scale: int,
+    ) -> bool:
+        """`isLegalAddressingMode`: whether a memory access folds
+        `base_global + offset + base + scale * index`."""
+        ...
+
+    def scaling_factor_cost(
+        self,
+        access: Type | None,
+        base_global: GlobalValue | None,
+        offset: int,
+        has_base_reg: bool,
+        scale: int,
+    ) -> int:
+        """`getScalingFactorCost` of a legal address mode."""
+        ...
+
+    def legal_add_immediate(self, value: int) -> bool: ...
+
+    def legal_icmp_immediate(self, value: int) -> bool: ...
+
+    def truncate_free(self, from_bits: int, to_bits: int) -> bool: ...
+
+    def number_of_registers(self) -> int: ...
+
+    def can_macro_fuse_compare(self) -> bool: ...
+
+    def immediate_setup_cost(self, value: int, bits: int) -> int:
+        """0 where a constant costs nothing to have, as `getIntImmCost` says
+        `TCC_Free`."""
+        ...
+
+    def cost_less(self, a: Cost, b: Cost) -> bool:
+        """`isLSRCostLess`."""
+        ...
+
+
+# ---------------------------------------------------------------- registers
+
+
+class Registers:
+    """SCEV-like operations on registers of one loop."""
+
+    def __init__(self, recurrences: Recurrences) -> None:
+        self.recurrences = recurrences
+
+    def _integer(
+        self, bits: int, start: Linear, step: Linear | None = None
+    ) -> Register:
+        rec = self.recurrences
+        return Expression(IntegerType(bits), start, step or rec.linear(bits))
+
+    def constant(self, bits: int, value: int) -> Register:
+        return self._integer(bits, self.recurrences.linear(bits, value))
+
+    @staticmethod
+    def bits(register: Register) -> int:
+        return register.start.bits
+
+    @staticmethod
+    def is_zero(register: Register) -> bool:
+        return (
+            register.base is None
+            and register.start.is_zero()
+            and register.step.is_zero()
+        )
+
+    @staticmethod
+    def constant_value(register: Register) -> int | None:
+        if register.base is not None or not register.step.is_zero():
+            return None
+        if register.start.terms:
+            return None
+        return register.start.constant
+
+    @staticmethod
+    def is_addrec(register: Register) -> bool:
+        return not register.step.is_zero()
+
+    @staticmethod
+    def is_pointer(register: Register) -> bool:
+        return isinstance(register.type, PointerType)
+
+    @staticmethod
+    def unknown_value(register: Register) -> Value | None:
+        """The value of a register that is a single opaque value, SCEV's
+        `SCEVUnknown`."""
+        if register.step.terms or register.step.constant:
+            return None
+        start = register.start
+        if register.base is not None:
+            return register.base if start.is_zero() else None
+        if start.constant or len(start.terms) != 1:
+            return None
+        term, factor = start.terms[0]
+        if factor != 1 or isinstance(term, Extended):
+            return None
+        return term
+
+    def _parts_of_linear(self, linear: Linear) -> list[Register]:
+        """The add operands of `linear`, in SCEV's order of complexity:
+        the constant, extensions, products, then opaque values."""
+        bits = linear.bits
+        rec = self.recurrences
+        parts: list[tuple[int, Register]] = []
+        if linear.constant:
+            parts.append((0, self.constant(bits, linear.constant)))
+        for term, factor in linear.terms:
+            if factor != 1:
+                rank = 2
+            elif isinstance(term, Extended):
+                rank = 1
+            else:
+                rank = 4
+            parts.append(
+                (rank, self._integer(bits, rec.linear(bits, 0, [(term, factor)])))
+            )
+        parts.sort(key=lambda item: item[0])
+        return [part for _, part in parts]
+
+    def subexpressions(self, register: Register) -> list[Register]:
+        """`CollectSubexprs`: the add operands of `register`, a recurrence
+        split into its start and `{0,+,step}`, in that order."""
+        rec = self.recurrences
+        bits = self.bits(register)
+        if not self.is_addrec(register):
+            parts = self._parts_of_linear(register.start)
+            if register.base is not None:
+                parts.append(self.from_base(register.base, bits))
+            return parts
+        if register.base is None and register.start.is_zero():
+            return [register]
+        parts = self._parts_of_linear(register.start)
+        if register.base is not None:
+            parts.append(self.from_base(register.base, bits))
+        parts.append(self._integer(bits, rec.linear(bits), register.step))
+        return parts
+
+    def from_base(self, base: Value, bits: int) -> Register:
+        zero = self.recurrences.linear(bits)
+        return Expression(base.type, zero, zero, base)
+
+    def add(self, a: Register, b: Register, factor: int = 1) -> Register | None:
+        """`a + factor * b`, or None where that would scale or add pointers."""
+        if self.bits(a) != self.bits(b):
+            return None
+        type: Type = IntegerType(self.bits(a))
+        if self.is_pointer(a) and self.is_pointer(b):
+            # Only pointers with the same base subtract to an integer.
+            if factor != -1 or a.base is not b.base:
+                return None
+        elif self.is_pointer(b):
+            if factor != 1:
+                return None
+            type = b.type
+        elif self.is_pointer(a):
+            type = a.type
+        return self.recurrences.combine(type, a, b, factor)
+
+    def sum(self, registers: Iterable[Register]) -> Register | None:
+        result: Register | None = None
+        for register in registers:
+            result = register if result is None else self.add(result, register)
+            if result is None:
+                return None
+        return result
+
+    def add_constant(self, register: Register, value: int) -> Register:
+        result = self.add(register, self.constant(self.bits(register), value))
+        assert result is not None
+        return result
+
+    def multiply(self, register: Register, factor: int) -> Register | None:
+        if self.is_pointer(register):
+            return None
+        rec = self.recurrences
+        return self._integer(
+            self.bits(register),
+            rec.scale(register.start, factor),
+            rec.scale(register.step, factor),
+        )
+
+    def extract_immediate(self, register: Register) -> tuple[int, Register]:
+        """`ExtractImmediate`: the constant added to `register`, and the
+        register without it."""
+        start = register.start
+        if not start.constant:
+            return 0, register
+        rest = self.recurrences.linear(start.bits, 0, start.terms)
+        return i64(start.constant), Expression(
+            register.type, rest, register.step, register.base
+        )
+
+    def extract_symbol(self, register: Register) -> tuple[GlobalValue | None, Register]:
+        """`ExtractSymbol`: a global the pointer is based on, and the pointer
+        without it."""
+        if not isinstance(register.base, GlobalValue):
+            return None, register
+        return register.base, Expression(register.type, register.start, register.step)
+
+    def exact_divide(self, register: Register, divisor: int) -> Register | None:
+        """`getExactSDiv` by a constant: a register that `divisor` times is
+        `register`. Modular arithmetic makes the division exact whenever each
+        coefficient divides."""
+        if divisor == 1:
+            return register
+        if self.is_pointer(register):
+            return None
+        if divisor == 0:
+            return None
+
+        def divide(linear: Linear) -> Linear | None:
+            if linear.constant % divisor or any(f % divisor for _, f in linear.terms):
+                return None
+            # The coefficients are signed; the quotient of each is exact.
+            return self.recurrences.linear(
+                linear.bits,
+                _signed_quotient(linear.constant, divisor),
+                [(term, _signed_quotient(f, divisor)) for term, f in linear.terms],
+            )
+
+        start = divide(register.start)
+        step = divide(register.step)
+        if start is None or step is None:
+            return None
+        return self._integer(self.bits(register), start, step)
+
+    def any_extend(self, register: Register, bits: int) -> Register | None:
+        """A register of `bits` whose truncation is `register`: SCEV's
+        `getAnyExtendExpr`. Terms narrower than `bits` are sign-extended."""
+        if self.is_pointer(register):
+            return None
+        rec = self.recurrences
+
+        def extend(linear: Linear) -> Linear:
+            terms: list[tuple[Term, int]] = []
+            for term, factor in linear.terms:
+                term_bits = _term_bits(term)
+                if term_bits < bits:
+                    if isinstance(term, Extended):
+                        term = Extended(term.value, term.signed, bits)
+                    else:
+                        term = Extended(term, True, bits)
+                terms.append((term, factor))
+            return rec.linear(bits, linear.constant, terms)
+
+        return self._integer(bits, extend(register.start), extend(register.step))
+
+    def setup_cost(self, register: Register, policy: StrengthReductionPolicy) -> int:
+        """`getSetupCost`: roughly the instructions the preheader needs."""
+        if self.is_addrec(register):
+            register = Expression(
+                register.type,
+                register.start,
+                self.recurrences.linear(self.bits(register)),
+                register.base,
+            )
+        constant = self.constant_value(register)
+        if constant is not None:
+            return policy.immediate_setup_cost(constant, self.bits(register))
+        cost = 0
+        start = register.start
+        if start.constant and (start.terms or register.base is not None):
+            cost += policy.immediate_setup_cost(start.constant, start.bits)
+        for _, factor in start.terms:
+            # An opaque value or extension costs 1, a product the constant too.
+            cost += 1 if factor == 1 else 2
+        if register.base is not None:
+            cost += 1
+        return cost
+
+    def format(self, register: Register) -> str:
+        return format_expression(register, _name)
+
+
+def _signed_quotient(a: int, b: int) -> int:
+    quotient = abs(a) // abs(b)
+    return quotient if (a < 0) == (b < 0) else -quotient
+
+
+def _term_bits(term: Term) -> int:
+    if isinstance(term, Extended):
+        return term.bits
+    type = term.type
+    if isinstance(type, IntegerType):
+        return type.bits
+    return 64
+
+
+def _name(value: Value) -> str:
+    if isinstance(value, ConstantInt):
+        return str(value.value)
+    if isinstance(value, GlobalValue):
+        return f"@{value.name}"
+    return f"%{value.name}"
+
+
+def linear_quotient(a: Linear, b: Linear) -> int | None:
+    """`getExactSDiv(a, b)` for strides, ignoring significant bits: the
+    constant `a / b` where SCEV would find it."""
+    if a == b:
+        return 1
+    if not b.terms:
+        if a.terms or b.constant == 0 or a.constant % b.constant:
+            return None
+        return _signed_quotient(a.constant, b.constant)
+    if a.constant or b.constant or len(a.terms) != 1 or len(b.terms) != 1:
+        return None
+    (term_a, factor_a), (term_b, factor_b) = a.terms[0], b.terms[0]
+    if term_a != term_b or factor_a % factor_b:
+        return None
+    return _signed_quotient(factor_a, factor_b)
+
+
+# ------------------------------------------------------------------ formulas
+
+
+@dataclass(slots=True)
+class Formula:
+    base_global: GlobalValue | None = None
+    base_offset: int = 0
+    has_base_reg: bool = False
+    scale: int = 0
+    base_regs: list[Register] = field(default_factory=list)
+    scaled_reg: Register | None = None
+    unfolded_offset: int = 0
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+    def copy(self) -> Formula:
+        return Formula(
+            self.base_global,
+            self.base_offset,
+            self.has_base_reg,
+            self.scale,
+            list(self.base_regs),
+            self.scaled_reg,
+            self.unfolded_offset,
+        )
+
+    def is_canonical(self) -> bool:
+        assert self.scale == 0 or self.scaled_reg is not None
+        if self.scaled_reg is None:
+            return len(self.base_regs) <= 1
+        if self.scale != 1:
+            return True
+        if not self.base_regs:
+            return False
+        if Registers.is_addrec(self.scaled_reg):
+            return True
+        return not any(Registers.is_addrec(reg) for reg in self.base_regs)
+
+    def canonicalize(self) -> None:
+        """Two registers or more use the scaled register; `1 * reg` is `reg`;
+        the recurrence goes into the scaled register."""
+        if self.is_canonical():
+            return
+        if not self.base_regs:
+            assert self.scaled_reg is not None and self.scale == 1
+            self.base_regs.append(self.scaled_reg)
+            self.scale = 0
+            self.scaled_reg = None
+            return
+        if self.scaled_reg is None:
+            self.scaled_reg = self.base_regs.pop()
+            self.scale = 1
+        if not Registers.is_addrec(self.scaled_reg):
+            for index, reg in enumerate(self.base_regs):
+                if Registers.is_addrec(reg):
+                    self.base_regs[index], self.scaled_reg = self.scaled_reg, reg
+                    break
+        assert self.is_canonical()
+
+    def unscale(self) -> bool:
+        """`reg1 + 1*reg2` becomes `reg1 + reg2`."""
+        if self.scale != 1:
+            return False
+        assert self.scaled_reg is not None
+        self.scale = 0
+        self.base_regs.append(self.scaled_reg)
+        self.scaled_reg = None
+        return True
+
+    def has_zero_end(self) -> bool:
+        if self.unfolded_offset or self.base_offset:
+            return False
+        return len(self.base_regs) == 1 and self.scaled_reg is None
+
+    def num_regs(self) -> int:
+        return (self.scaled_reg is not None) + len(self.base_regs)
+
+    def type(self) -> Type | None:
+        if self.base_regs:
+            return self.base_regs[0].type
+        if self.scaled_reg is not None:
+            return self.scaled_reg.type
+        if self.base_global is not None:
+            return self.base_global.type
+        return None
+
+    def delete_base_reg(self, index: int) -> None:
+        """LLVM's `deleteBaseReg`: the last register takes its place."""
+        last = len(self.base_regs) - 1
+        if index != last:
+            self.base_regs[index] = self.base_regs[last]
+        self.base_regs.pop()
+
+    def references(self, register: Register) -> bool:
+        return register == self.scaled_reg or register in self.base_regs
+
+    def registers(self) -> list[Register]:
+        result = list(self.base_regs)
+        if self.scaled_reg is not None:
+            result.append(self.scaled_reg)
+        return result
+
+    def key(self) -> frozenset[tuple[Register, int]]:
+        """The registers as a multiset, for uniquing."""
+        counts: dict[Register, int] = {}
+        for reg in self.registers():
+            counts[reg] = counts.get(reg, 0) + 1
+        return frozenset(counts.items())
+
+    def format(self, registers: Registers) -> str:
+        parts: list[str] = []
+        if self.base_global is not None:
+            parts.append(f"@{self.base_global.name}")
+        if self.base_offset:
+            parts.append(str(self.base_offset))
+        for reg in self.base_regs:
+            parts.append(f"reg({registers.format(reg)})")
+        if self.has_base_reg and not self.base_regs:
+            parts.append("**error: has_base_reg**")
+        if self.scale:
+            scaled = self.scaled_reg
+            assert scaled is not None
+            parts.append(f"{self.scale}*reg({registers.format(scaled)})")
+        if self.unfolded_offset:
+            parts.append(f"imm({self.unfolded_offset})")
+        return " + ".join(parts) if parts else "0"
+
+
+# ------------------------------------------------------------------ legality
+
+
+def am_completely_folded(
+    policy: StrengthReductionPolicy,
+    kind: UseKind,
+    access: Type | None,
+    base_global: GlobalValue | None,
+    base_offset: int,
+    has_base_reg: bool,
+    scale: int,
+) -> bool:
+    """`isAMCompletelyFolded` for one offset."""
+    if kind is UseKind.ADDRESS:
+        return policy.legal_addressing_mode(
+            access, base_global, base_offset, has_base_reg, scale
+        )
+    if kind is UseKind.ICMP_ZERO:
+        if base_global is not None:
+            return False
+        # An icmp has two operands; no more than two non-trivial parts.
+        if scale != 0 and has_base_reg and base_offset:
+            return False
+        # A scale of -1 folds by putting the register on the other side.
+        if scale not in (0, -1):
+            return False
+        if base_offset:
+            # base + offset compares with -offset; -1*scaled + offset with
+            # offset.
+            if scale == 0:
+                base_offset = i64(-base_offset)
+            return policy.legal_icmp_immediate(base_offset)
+        return True
+    if kind is UseKind.BASIC:
+        return base_global is None and scale == 0 and base_offset == 0
+    return base_global is None and scale in (0, -1) and base_offset == 0
+
+
+def am_completely_folded_range(
+    policy: StrengthReductionPolicy,
+    min_offset: int,
+    max_offset: int,
+    kind: UseKind,
+    access: Type | None,
+    base_global: GlobalValue | None,
+    base_offset: int,
+    has_base_reg: bool,
+    scale: int,
+) -> bool:
+    """`isAMCompletelyFolded` for every offset from `min_offset` to
+    `max_offset`, which must not overflow."""
+    low = base_offset + min_offset
+    high = base_offset + max_offset
+    if low != i64(low) or high != i64(high):
+        return False
+    return am_completely_folded(
+        policy, kind, access, base_global, low, has_base_reg, scale
+    ) and am_completely_folded(
+        policy, kind, access, base_global, high, has_base_reg, scale
+    )
+
+
+def legal_use(
+    policy: StrengthReductionPolicy,
+    min_offset: int,
+    max_offset: int,
+    kind: UseKind,
+    access: Type | None,
+    formula: Formula,
+) -> bool:
+    """`isLegalUse`: whether the expander can build `formula` for the use."""
+    return am_completely_folded_range(
+        policy,
+        min_offset,
+        max_offset,
+        kind,
+        access,
+        formula.base_global,
+        formula.base_offset,
+        formula.has_base_reg,
+        formula.scale,
+    ) or (
+        # A sum of base registers in one base register.
+        formula.scale == 1
+        and am_completely_folded_range(
+            policy,
+            min_offset,
+            max_offset,
+            kind,
+            access,
+            formula.base_global,
+            formula.base_offset,
+            True,
+            0,
+        )
+    )
+
+
+def always_foldable(
+    policy: StrengthReductionPolicy,
+    kind: UseKind,
+    access: Type | None,
+    base_global: GlobalValue | None,
+    base_offset: int,
+    has_base_reg: bool,
+) -> bool:
+    """`isAlwaysFoldable`: whether the offset folds whatever the registers."""
+    if base_offset == 0 and base_global is None:
+        return True
+    scale = -1 if kind is UseKind.ICMP_ZERO else 1
+    if not has_base_reg and scale == 1:
+        scale = 0
+        has_base_reg = True
+    return am_completely_folded(
+        policy, kind, access, base_global, base_offset, has_base_reg, scale
+    )
+
+
+# ---------------------------------------------------------------------- cost
+
+
+@dataclass(slots=True)
+class Cost:
+    """LLVM's `TargetTransformInfo::LSRCost`."""
+
+    insns: int = 0
+    num_regs: int = 0
+    addrec_cost: int = 0
+    num_iv_muls: int = 0
+    num_base_adds: int = 0
+    imm_cost: int = 0
+    setup_cost: int = 0
+    scale_cost: int = 0
+
+    def copy(self) -> Cost:
+        return Cost(
+            self.insns,
+            self.num_regs,
+            self.addrec_cost,
+            self.num_iv_muls,
+            self.num_base_adds,
+            self.imm_cost,
+            self.setup_cost,
+            self.scale_cost,
+        )
+
+    def lose(self) -> None:
+        self.insns = self.num_regs = self.addrec_cost = self.num_iv_muls = LOSER
+        self.num_base_adds = self.imm_cost = self.setup_cost = LOSER
+        self.scale_cost = LOSER
+
+    def is_loser(self) -> bool:
+        return self.num_regs == LOSER
+
+    def format(self) -> str:
+        text = f"{self.insns} instruction{'s' if self.insns != 1 else ''} "
+        text += f"{self.num_regs} reg{'s' if self.num_regs != 1 else ''}"
+        if self.addrec_cost:
+            text += f", with addrec cost {self.addrec_cost}"
+        if self.num_iv_muls:
+            text += f", plus {self.num_iv_muls} IV mul"
+        if self.num_base_adds:
+            text += f", plus {self.num_base_adds} base add"
+            text += "s" if self.num_base_adds != 1 else ""
+        if self.scale_cost:
+            text += f", plus {self.scale_cost} scale cost"
+        if self.imm_cost:
+            text += f", plus {self.imm_cost} imm cost"
+        if self.setup_cost:
+            text += f", plus {self.setup_cost} setup cost"
+        return text

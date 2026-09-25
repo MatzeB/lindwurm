@@ -20,6 +20,9 @@ exact for every input without reasoning about overflow. The analysis opens:
   poison, and anything may replace poison. The extension of an invariant is
   an `Extended` term.
 
+Arithmetic after the loop on its values is described too, as the recurrence
+it computes at the exit.
+
 A pointer value has a `base`, the one pointer term that is not scaled, as
 SCEV's pointer base: pointer arithmetic adds integers to it, and only the
 difference of two pointers with the same base is an integer. Other terms are
@@ -171,6 +174,7 @@ class Recurrences:
         # those terms.
         self._pending: dict[tuple[Value, _Extension | None], Term] = {}
         self._provisional: list[tuple[Value, _Extension | None]] = []
+        self._after: dict[Instruction, bool] = {}
 
     # Linear forms.
 
@@ -293,10 +297,56 @@ class Recurrences:
         if isinstance(value, ConstantPointerNull):
             return self._constant(value.type, bits, 0)
         if self.is_invariant_value(value):
+            if isinstance(value, Instruction) and self._after_loop(value):
+                # Arithmetic after the loop on the loop's values is the
+                # recurrence at the exit, as SCEV sees it.
+                after = self._structural(value)
+                if after is not None and not after.is_invariant():
+                    return after
             return self._term_expression(value, None)
         assert isinstance(value, Instruction)
         if isinstance(value, Phi):
             return self._phi(value, None)
+        return self._structural(value)
+
+    def _after_loop(self, value: Instruction) -> bool:
+        """Whether `value`, outside the loop and not a phi, computes from the
+        loop's instructions, directly or through others like it."""
+        known = self._after
+        if value in known:
+            return known[value]
+        # Iteratively: chains of instructions before the loop may be long.
+        stack: list[tuple[Instruction, bool]] = [(value, False)]
+        while stack:
+            current, expanded = stack.pop()
+            if current in known:
+                continue
+            if isinstance(current, Phi):
+                known[current] = False
+                continue
+            operands = [
+                operand
+                for operand in current.operands
+                if isinstance(operand, Instruction)
+            ]
+            if not expanded:
+                stack.append((current, True))
+                stack.extend(
+                    (operand, False)
+                    for operand in operands
+                    if operand.parent not in self.blocks and operand not in known
+                )
+                continue
+            known[current] = any(
+                operand.parent in self.blocks or known.get(operand, False)
+                for operand in operands
+            )
+        return known[value]
+
+    def _structural(self, value: Instruction) -> Expression | None:
+        """`value` computed from its operands' descriptions."""
+        bits = type_bits(value.type)
+        assert bits is not None
         if isinstance(value, Trunc):
             operand = self.describe(value.operands[0])
             if operand is None:
