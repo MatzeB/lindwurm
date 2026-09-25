@@ -73,25 +73,66 @@ def _suite(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_names_select_benchmarks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+LISTING = """
+# comment
+[[benchmark]]
+path = "Shootout/sieve.c"
+
+[[benchmark]]
+path = "BenchmarkGame/nsieve-bits.c"
+
+[[benchmark]]
+path = "Shootout/fib2.c"
+flags = ["-DX"]
+
+[[benchmark]]
+path = "Shootout/fib2.c"
+args = ["30"]
+timed = false
+
+[[benchmark]]
+path = "Shootout/sieve.c"
+stdin = { numbers = 3 }
+"""
+
+
+def test_names_select_benchmarks(tmp_path: Path) -> None:
     suite = _suite(tmp_path)
-    listing = tmp_path / "benchmarks.txt"
-    listing.write_text(
-        "# comment\nShootout/sieve.c\nBenchmarkGame/nsieve-bits.c\n"
-        "Shootout/fib2.c -DX\n"
-    )
-    monkeypatch.setattr(bench, "DEFAULT_SET", listing)
-    names = [b.name for b in bench.select([], suite)]
-    assert names == ["Shootout/sieve", "BenchmarkGame/nsieve-bits", "Shootout/fib2"]
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text(LISTING)
+    names = [b.name for b in bench.select([], suite, listing)]
+    assert names == [
+        "Shootout/sieve",
+        "BenchmarkGame/nsieve-bits",
+        "Shootout/fib2",
+        "Shootout/fib2@30",
+        "Shootout/sieve@stdin3",
+    ]
     # A whole last component wins over part of another name.
-    assert [b.name for b in bench.select(["sieve"], suite)] == ["Shootout/sieve"]
-    (fib2,) = bench.select(["fib2"], suite)
+    assert [b.name for b in bench.select(["sieve"], suite, listing)] == [
+        "Shootout/sieve"
+    ]
+    (fib2,) = bench.select(["fib2"], suite, listing)
+    (fib2_30,) = bench.select(["fib2@30"], suite, listing)
     assert fib2.flags == ("-DX",)
-    assert fib2.reference is not None and fib2.stdin is None
+    assert fib2.reference is not None and fib2.stdin is None and fib2.timed
+    # Other arguments than the suite's own have no reference output.
+    assert fib2_30.args == ("30",) and fib2_30.reference is None
+    assert not fib2_30.timed
     with pytest.raises(SystemExit):
-        bench.select(["nothing"], suite)
+        bench.select(["nothing"], suite, listing)
+
+
+def test_generated_input() -> None:
+    assert bench.numbers_text(3) == "-300\n-293\n-286\n"
+
+
+def test_unknown_keys_are_rejected(tmp_path: Path) -> None:
+    suite = _suite(tmp_path)
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text('[[benchmark]]\npath = "Shootout/fib2.c"\nargz = ["1"]\n')
+    with pytest.raises(SystemExit, match="argz"):
+        bench.select([], suite, listing)
 
 
 def test_local_ll_takes_arguments(tmp_path: Path) -> None:

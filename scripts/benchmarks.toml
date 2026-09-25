@@ -1,0 +1,82 @@
+# The default benchmark set of scripts/bench.py: llvm-test-suite programs the
+# backend compiles completely, by path under SingleSource/Benchmarks.
+#
+# Each [[benchmark]] may set
+#   args  = ["12"]              arguments to pass
+#   stdin = { numbers = N }     N generated lines of numbers as input
+#   timed = false               build and check only
+#   flags = ["-std=c17"]        extra compile flags
+# A program run as the suite runs it (no arguments, its own input) is checked
+# against the suite's reference output; other variants against the first
+# configuration.
+#
+# Timed entries run for at least about a billion cycles. Where the default
+# size is shorter, a larger variant is timed and the default kept as a check.
+
+# Long enough as the suite runs them.
+
+[[benchmark]]
+path = "BenchmarkGame/nsieve-bits.c"
+
+[[benchmark]]
+path = "BenchmarkGame/recursive.c"
+
+[[benchmark]]
+path = "Shootout-C++/ackermann.cpp"
+
+[[benchmark]]
+path = "Shootout-C++/fibo.cpp"
+
+[[benchmark]]
+path = "Shootout-C++/random.cpp"
+
+[[benchmark]]
+path = "Shootout/fib2.c"
+
+[[benchmark]]
+path = "Shootout/sieve.c"
+
+# Too short by default: checked as the suite runs them, timed larger. sumcol
+# and strcat spend most of their time in the C and C++ libraries.
+
+[[benchmark]]
+path = "Shootout/ackermann.c"
+timed = false
+
+[[benchmark]]
+path = "Shootout/ackermann.c"
+args = ["12"]
+
+[[benchmark]]
+path = "Shootout/strcat.c"
+timed = false
+
+[[benchmark]]
+path = "Shootout/strcat.c"
+args = ["30000000"]
+
+[[benchmark]]
+path = "Shootout-C++/sumcol.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/sumcol.cpp"
+stdin = { numbers = 5000000 }
+
+# Start-up only, or folded to a constant by clang (nestedloop): checked only.
+
+[[benchmark]]
+path = "Shootout-C++/hello.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/nestedloop.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout/hello.c"
+timed = false
+
+[[benchmark]]
+path = "Shootout/nestedloop.c"
+timed = false

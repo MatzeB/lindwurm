@@ -9,7 +9,7 @@
 Benchmarks are llvm-test-suite programs, named by their path under
 SingleSource/Benchmarks or any unique part of it, or local `.ll` files with
 optional arguments after a colon. Without names, the set in
-scripts/benchmarks.txt runs.
+scripts/benchmarks.toml runs.
 
 Every configuration (`-c`, repeatable, `label=kind` to name it) produces
 assembly, which is linked with the system compiler:
@@ -27,13 +27,15 @@ configuration's output stands in. A failing check skips the timing.
 Timing is `perf stat` of user-space events, pinned with `taskset` to one core
 of the chosen type on a hybrid CPU. Small programs move by up to a quarter of
 their time with the position of their code, so `--offsets N` builds N
-variants with 0, 4, ... bytes of unexecuted padding at the start of `.text`
-and averages them. Results are relative to the first configuration.
+variants with 0, 16, 32, ... bytes of unexecuted padding at the start of `.text`
+and averages them, taking the median of the repetitions at each offset. Results
+are relative to the first configuration.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -41,21 +43,27 @@ import shlex
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SET = ROOT / "scripts" / "benchmarks.txt"
+DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = ROOT / "build" / "bench"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
 # The flags the test suite's CMake build records for these programs.
 SUITE_FLAGS = ("-O3", "-DNDEBUG", "-w")
-PAD_STEP = 4
+# Functions are 16-byte aligned, so finer padding moves nothing: 0, 16, 32 and
+# 48 bytes are the positions a function can have within a cache line.
+PAD_STEP = 16
 # A run during which another thread of the pinned core was busy for more than
 # this share of the time counts as disturbed: its cycles are too high.
 DISTURBED = 0.05
+# Runs shorter than this many scheduler ticks are not judged.
+MIN_TICKS = 20
 
 
 @dataclass(slots=True)
@@ -66,6 +74,10 @@ class Benchmark:
     args: tuple[str, ...] = ()
     stdin: Path | None = None
     reference: Path | None = None
+    # Lines of generated numbers to feed on stdin instead of a file.
+    numbers: int = 0
+    # Build and check only: too short to time, or kept for its reference.
+    timed: bool = True
 
     @property
     def is_cxx(self) -> bool:
@@ -97,42 +109,88 @@ class Result:
     disturbed: float = 0.0
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     raise SystemExit(f"bench.py: {message}")
 
 
 # ------------------------------------------------------------ benchmark set
 
 
-def suite_benchmark(suite: Path, relative: str, flags: tuple[str, ...]) -> Benchmark:
+ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags"}
+
+
+def suite_benchmark(
+    suite: Path, relative: str, entry: dict[str, object] | None = None
+) -> Benchmark:
+    """A test-suite program, with the options of its scripts/benchmarks.toml
+    entry: `args`, `stdin = { numbers = N }`, `timed` and `flags`."""
+    entry = entry or {}
+    unknown = set(entry) - ENTRY_KEYS
+    if unknown:
+        fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
     source = suite / "SingleSource" / "Benchmarks" / relative
     if not source.exists():
         fail(f"no such benchmark: {source}")
-    base = source.with_suffix("")
-    stdin = base.with_name(base.name + ".reference_input")
-    reference = base.with_name(base.name + ".reference_output")
-    return Benchmark(
-        name=relative.rsplit(".", 1)[0],
+    name = relative.rsplit(".", 1)[0]
+    args = entry.get("args", [])
+    flags = entry.get("flags", [])
+    stdin = entry.get("stdin", {})
+    timed = entry.get("timed", True)
+    if not isinstance(args, list) or not isinstance(flags, list):
+        fail(f"{relative}: args and flags are lists of strings")
+    if not isinstance(stdin, dict) or set(stdin) - {"numbers"}:
+        fail(f"{relative}: stdin is {{ numbers = N }}")
+    if not isinstance(timed, bool):
+        fail(f"{relative}: timed is true or false")
+    numbers = stdin.get("numbers", 0)
+    if not isinstance(numbers, int):
+        fail(f"{relative}: stdin numbers is a count")
+    if args:
+        name += "@" + "_".join(str(arg) for arg in args)
+    if numbers:
+        name += f"@stdin{numbers}"
+    benchmark = Benchmark(
+        name=name,
         source=source,
-        flags=flags,
-        stdin=stdin if stdin.exists() else None,
-        reference=reference if reference.exists() else None,
+        flags=tuple(str(flag) for flag in flags),
+        args=tuple(str(arg) for arg in args),
+        numbers=numbers,
+        timed=timed,
     )
+    base = source.with_suffix("")
+    input_file = base.with_name(base.name + ".reference_input")
+    reference = base.with_name(base.name + ".reference_output")
+    if input_file.exists() and not numbers:
+        benchmark.stdin = input_file
+    # The reference output belongs to the suite's own way of running it.
+    if reference.exists() and not args and not numbers:
+        benchmark.reference = reference
+    return benchmark
 
 
-def default_set(suite: Path) -> list[Benchmark]:
+def default_set(suite: Path, listing: Path | None = None) -> list[Benchmark]:
+    with (listing or DEFAULT_SET).open("rb") as file:
+        entries = tomllib.load(file).get("benchmark", [])
     result = []
-    for line in DEFAULT_SET.read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            path, *flags = line.split()
-            result.append(suite_benchmark(suite, path, tuple(flags)))
+    for entry in entries:
+        path = entry.get("path")
+        if not isinstance(path, str):
+            fail(f"a [[benchmark]] in {listing or DEFAULT_SET} has no path")
+        result.append(suite_benchmark(suite, path, entry))
     return result
 
 
-def select(specs: list[str], suite: Path) -> list[Benchmark]:
+@functools.cache
+def numbers_text(count: int) -> str:
+    """`count` lines of small integers, some negative, the same every time."""
+    return "".join(f"{i * 7 % 1000 - 300}\n" for i in range(count))
+
+
+def select(
+    specs: list[str], suite: Path, listing: Path | None = None
+) -> list[Benchmark]:
     if not specs:
-        return default_set(suite)
+        return default_set(suite, listing)
     known: list[Benchmark] | None = None
     result = []
     for spec in specs:
@@ -147,10 +205,10 @@ def select(specs: list[str], suite: Path) -> list[Benchmark]:
             continue
         suite_path = suite / "SingleSource" / "Benchmarks" / spec
         if suite_path.exists():
-            result.append(suite_benchmark(suite, spec, ()))
+            result.append(suite_benchmark(suite, spec))
             continue
         if known is None:
-            known = default_set(suite)
+            known = default_set(suite, listing)
         # A whole name or last component wins over a part of one: `sieve`
         # is Shootout/sieve, not also BenchmarkGame/nsieve-bits.
         matches = [b for b in known if spec in (b.name, b.name.rsplit("/", 1)[-1])]
@@ -312,7 +370,12 @@ def run_with_input(
 ) -> subprocess.CompletedProcess[str]:
     """Run `command` in the benchmark's directory, with its reference input,
     if any, on stdin; capture stdout only if asked, stderr always."""
-    input_text = benchmark.stdin.read_text(encoding="utf-8") if benchmark.stdin else ""
+    if benchmark.numbers:
+        input_text = numbers_text(benchmark.numbers)
+    elif benchmark.stdin:
+        input_text = benchmark.stdin.read_text(encoding="utf-8")
+    else:
+        input_text = ""
     return subprocess.run(
         command,
         input=input_text,
@@ -383,7 +446,9 @@ def perf_stat(
         before = cpu_ticks(others)
         result = run_with_input(benchmark, command, capture=False)
         after = cpu_ticks(others)
-        if after[1] > before[1]:
+        # /proc/stat counts 10 ms ticks: a run shorter than a few of them
+        # says nothing either way.
+        if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
             share = (after[0] - before[0]) / (after[1] - before[1])
             disturbed = max(disturbed, share)
         counters = parse_perf(result.stderr, events, names)
@@ -428,7 +493,7 @@ def measure(
             "reference" if benchmark.reference else "the first configuration"
         )
         return result, output
-    if args.no_run:
+    if args.no_run or not benchmark.timed:
         return result, output
     samples: dict[str, list[float]] = {}
     for index in range(args.offsets):
@@ -441,9 +506,12 @@ def measure(
             result.status = "NOPERF"
             result.detail = "perf stat reported nothing; is perf_event_paranoid <= 2?"
             return result, output
-        for counters in runs:
-            for event, value in counters.items():
-                samples.setdefault(event, []).append(value)
+        # The median of the repetitions: now and then a run takes several
+        # times the branch misses of the others, with the same code.
+        for event in runs[0]:
+            values = sorted(counters[event] for counters in runs if event in counters)
+            samples.setdefault(event, []).append(values[len(values) // 2])
+    # The mean over code positions, which all count.
     for event, values in samples.items():
         result.counters[event] = sum(values) / len(values)
         result.spread[event] = (min(values), max(values))
@@ -458,18 +526,23 @@ def fmt(value: float) -> str:
 
 
 def report(
-    results: list[Result], configs: list[Config], events: tuple[str, ...]
+    results: list[Result],
+    configs: list[Config],
+    events: tuple[str, ...],
+    untimed: set[str],
 ) -> None:
+    """Tables of the timed benchmarks per event, then static counts of all."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
+    timed = [b for b in benchmarks if b not in untimed]
     base = configs[0].label
     width = max(len(b) for b in benchmarks) + 2
-    for event in events:
+    for event in events if timed else ():
         print(f"\n{event} (mean; ratio to {base})")
         print(" " * width + "".join(f"{c.label:>20}" for c in configs))
         totals = dict.fromkeys((c.label for c in configs), 0.0)
         complete = True
-        for name in benchmarks:
+        for name in timed:
             cells = []
             base_value = by[name, base].counters.get(event)
             for config in configs:
@@ -490,7 +563,7 @@ def report(
                     text += "!"
                 cells.append(f"{text:>20}")
             print(f"{name:<{width}}" + "".join(cells))
-        if complete and len(benchmarks) > 1:
+        if complete and len(timed) > 1:
             cells = []
             for config in configs:
                 text = fmt(totals[config.label])
@@ -545,6 +618,9 @@ def main() -> None:
         help="comma-separated perf events (default: %(default)s)",
     )
     parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
+    parser.add_argument(
+        "--set", type=Path, help="benchmark list (default: scripts/benchmarks.toml)"
+    )
     parser.add_argument("--build", type=Path, default=DEFAULT_BUILD)
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
@@ -555,7 +631,7 @@ def main() -> None:
     if args.offsets < 1:
         fail("--offsets must be at least 1")
 
-    benchmarks = select(args.benchmarks, args.suite)
+    benchmarks = select(args.benchmarks, args.suite, args.set)
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]
     if len({c.label for c in configs}) != len(configs):
         fail("configuration labels must differ; name them with LABEL=...")
@@ -611,7 +687,8 @@ def main() -> None:
                 expected = output
             results.append(result)
 
-    report(results, configs, args.events if not args.no_run else ())
+    untimed = {b.name for b in benchmarks if not b.timed}
+    report(results, configs, args.events if not args.no_run else (), untimed)
     if args.json:
         args.json.write_text(
             json.dumps(
