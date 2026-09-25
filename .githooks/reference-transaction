@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Inspect the proposed history before Git updates main, including fast-forwards.
+[[ "$1" == prepared ]] || exit 0
+
+while read -r old_value new_value ref_name; do
+    [[ "$ref_name" == refs/heads/main ]] || continue
+    [[ "$new_value" =~ ^0+$ ]] && continue # Branch deletion.
+
+    merge=$(git rev-list --min-parents=2 --max-count=1 "${new_value#ref:}" --)
+    if [[ -n "$merge" ]]; then
+        echo "error: main must have linear history; merge commit $merge found." >&2
+        echo "Rebase your branch onto main, then integrate with git merge --ff-only." >&2
+        exit 1
+    fi
+done
