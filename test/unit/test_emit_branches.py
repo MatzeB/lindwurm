@@ -4,17 +4,25 @@ from io import StringIO
 
 import pytest
 
-from mir.block_layout import BlockLayout
-from mir.mifunction import MIFunction
+from analysis.block_frequency import (
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from analysis.function_cost import estimate_function_cost
+from graph.loops import compute_loopinfo
+from ir.ir import predecessor_blocks, successor_blocks
+from mir.mifunction import BLOCKS_LAYOUTED
 from mir.verify import MIVerifyContext, check_function
+from scheduler.block_layout import layout_blocks
 from x86 import emit
+from x86.cost import X86CostModel
 from x86.parse import parse_mir
 
 
 @pytest.mark.parametrize("instruction", ["JRCXZ count:%RCX", "LOOP"])
 @pytest.mark.parametrize("next_target", ["taken", "not_taken", "same"])
 def test_fixed_branch_retains_its_instruction_and_label(
-    monkeypatch: pytest.MonkeyPatch, instruction: str, next_target: str
+    instruction: str, next_target: str
 ) -> None:
     not_taken_body = (
         "JMP_1\n  taken: s2" if next_target == "same" else "RET64\n  exit: s2"
@@ -38,27 +46,34 @@ def test_fixed_branch_retains_its_instruction_and_label(
 }}
 """)
     )[0]
-    entry, taken, not_taken, _ = function.blocks
-    # Emission must work with either target next, even if layout would prefer
-    # the not-taken edge. Forwarding can also make the two targets coincide.
+    entry, taken, not_taken, exit_block = function.blocks
+    layout_blocks(function)
+    # Exercise either physical successor; fixed branches cannot invert.
     order = [entry, taken, not_taken]
-    forward = {}
     if next_target == "not_taken":
         order = [entry, not_taken, taken]
     elif next_target == "same":
-        forward = {not_taken: taken}
         order = [entry, taken]
-
-    def layout(_function: MIFunction) -> BlockLayout:
-        return BlockLayout(order, forward)
-
-    monkeypatch.setattr(emit, "layout_blocks", layout)
+        assert entry.outs[1].dest is taken
+    function.blocks[:] = [*order, exit_block]
+    assert function.has_property(BLOCKS_LAYOUTED)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
     out = StringIO()
-    emit.x86_emit_function(out, function.name, function)
+    model = X86CostModel(instruction=3)
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    frequencies = compute_block_frequencies(
+        loops, compute_branch_probabilities(loops, successor_blocks)
+    )
+    estimated = estimate_function_cost(function, frequencies, model)
+    assert emit.x86_emit_function(out, function.name, function) is None
     assembly = out.getvalue()
+    emitted_instructions = [
+        line for line in assembly.splitlines() if line.startswith("\t")
+    ]
+    assert estimated.static == len(emitted_instructions) * model.instruction
+    assert estimated.weighted == (9.0 if next_target == "taken" else 6.0)
     mnemonic = instruction.split()[0].lower()
     label = f".LBB0_{order.index(taken)}"
     assert f"\t{mnemonic}\t{label}\n" in assembly

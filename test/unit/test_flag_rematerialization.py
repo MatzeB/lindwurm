@@ -20,6 +20,7 @@ from mir.mioperation import (
 )
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
+from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 from x86 import instructions as ins
 from x86.emit import x86_emit_function
@@ -444,6 +445,7 @@ def test_call_repair_executes_with_original_memory_value(
     x86_layout_frame(function)
     _verify(function)
     out = StringIO()
+    layout_blocks(function)
     x86_emit_function(out, "repaired", function)
     assembly = tmp_path / "repair.s"
     assembly.write_text(out.getvalue(), encoding="utf-8")

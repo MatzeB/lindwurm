@@ -12,6 +12,7 @@ from mir.mioperation import FixedRegisterResult
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
+from scheduler.block_layout import layout_blocks
 from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
 from x86.cost import X86CostModel
 from x86.emit import x86_emit_function
@@ -88,7 +89,7 @@ def test_tail_call_roundtrip(target: str) -> None:
     assert {*GR_PARAMETER_REGS, R_RAX} <= inputs
     outputs = {assigned_register(op.value) for op in function.entry().outs[0].operands}
     assert {*GR_CALLEE_SAVED, R_RAX} <= outputs
-    assert X86CostModel()(tail) == 0
+    assert X86CostModel()(tail) == 1
     dump = StringIO()
     print_function(print_context(dump), function)
     parsed = parse_mir(StringIO(dump.getvalue()))[0]
@@ -96,6 +97,7 @@ def test_tail_call_roundtrip(target: str) -> None:
     print_function(print_context(again), parsed)
     assert again.getvalue() == dump.getvalue()
     assembly = StringIO()
+    layout_blocks(parsed)
     x86_emit_function(assembly, parsed.name, parsed)
     assert f"jmp\t{target}" in assembly.getvalue()
 

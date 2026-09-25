@@ -42,8 +42,9 @@ from passes.run import (
     run_pass,
     run_pass_transform,
 )
+from scheduler.block_layout import layout_blocks
 from x86.combine import x86_combine
-from x86.cost import X86CostModel
+from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import x86_emit_function, x86_emit_globals, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
@@ -72,6 +73,8 @@ class CGContext:
             cost_ctx = _RegallocCostContext(self, X86CostModel())
             ctx.hooks_before.append(partial(before_regalloc, cost_ctx))
             ctx.hooks_after.append(partial(after_regalloc, cost_ctx))
+        if self.emit_cost_out is not None:
+            ctx.hooks_after.append(partial(after_block_layout, self))
 
 
 def verify_mir(_ctx: PassRunContext, name: str, value: object) -> None:
@@ -128,13 +131,28 @@ def after_regalloc(
     ctx.frequencies = None
 
 
+def after_block_layout(
+    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    if name != pass_name(layout_blocks):
+        return
+    assert isinstance(value, MIFunction)
+    out = ctx.emit_cost_out
+    assert out is not None
+    cost = estimate_layout_cost(value)
+    out.write(f"Function cost after block layout for {value.name} (heuristic units):\n")
+    out.write(f"  static: {cost.static:.3f}\n")
+    out.write(f"  weighted per entry: {cost.weighted:.3f}\n")
+    if cost.capped_blocks:
+        out.write(f"  frequency cap applied to {cost.capped_blocks} blocks\n")
+
+
 def cg_function(
     ctx: CGContext, llvm_function: LLVMFunction, function_number: int
 ) -> None:
     # Also support callers which bypass the command-line entry point.
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
-    cost_model = X86CostModel()
     run_ctx = ctx.pass_context
     try:
         function = run_pass_transform(run_ctx, x86_select_instructions, llvm_function)
@@ -145,33 +163,21 @@ def cg_function(
             x86_split_critical_edges,
             x86_allocate_registers,
             x86_layout_frame,
+            layout_blocks,
         ):
             run_pass(run_ctx, pass_function, function)
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))
         return
 
-    emitted_cost = x86_emit_function(
+    x86_emit_function(
         ctx.asm_out,
         llvm_function.name,
         function,
         function_number=function_number,
         linkage=llvm_function.linkage,
         symbol_names=ctx.symbol_names,
-        cost_model=cost_model if ctx.emit_cost_out is not None else None,
     )
-    if ctx.emit_cost_out is not None:
-        assert emitted_cost is not None
-        out = ctx.emit_cost_out
-        out.write(
-            f"Emitted function cost for {llvm_function.name} (heuristic units):\n"
-        )
-        out.write(f"  static: {emitted_cost.static:.3f}\n")
-        out.write(f"  weighted per entry: {emitted_cost.weighted:.3f}\n")
-        if emitted_cost.capped_blocks:
-            out.write(
-                f"  frequency cap applied to {emitted_cost.capped_blocks} blocks\n"
-            )
 
 
 def _pass_specifier(value: str) -> str | int:
@@ -220,7 +226,7 @@ def _main() -> None:
     parser.add_argument(
         "--emit-cost",
         action="store_true",
-        help="report emitted instruction costs, including stack adjustments, to stderr",
+        help="report costs after block layout, including stack adjustments, to stderr",
     )
     args = parser.parse_args()
     if args.no_flag_reuse:

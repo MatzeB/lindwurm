@@ -16,12 +16,14 @@ class Property:
 
 SCHEDULED = Property("SCHEDULED")
 REGISTERS_ASSIGNED = Property("REGISTERS_ASSIGNED")
+BLOCKS_LAYOUTED = Property("BLOCKS_LAYOUTED")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
 FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (SCHEDULED, "scheduled"),
     (REGISTERS_ASSIGNED, "registers_assigned"),
+    (BLOCKS_LAYOUTED, "blocks_layouted"),
 )
 
 

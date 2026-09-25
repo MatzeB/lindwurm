@@ -12,6 +12,7 @@ import pytest
 
 from asm2mir.parser import parse_assembly
 from mir.print import print_function
+from scheduler.block_layout import layout_blocks
 from x86.emit import x86_emit_function
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -75,6 +76,7 @@ def _import_and_emit(llc: str, filename: str, function_number: int = 0) -> str:
     output = StringIO()
     for index, function in enumerate(parsed, function_number):
         print_function(print_context(again), function)
+        layout_blocks(function)
         x86_emit_function(output, function.name, function, function_number=index)
     assert again.getvalue() == dump.getvalue()
     return output.getvalue()

@@ -44,8 +44,9 @@ def test_closed_loop_report_includes_frequency_cap() -> None:
     function = parse_assembly(StringIO("spin:\njmp spin"))[0]
     report = StringIO()
     print_function_cost(function, report)
-    assert "static: 0.000" in report.getvalue()
-    assert "weighted per entry: 0.000" in report.getvalue()
+    # Before layout, both the entry trampoline and loop backedge count.
+    assert "static: 2.000" in report.getvalue()
+    assert "weighted per entry: 1000001.000" in report.getvalue()
     assert "frequency cap applied to 1 blocks" in report.getvalue()
 
 

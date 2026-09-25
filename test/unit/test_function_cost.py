@@ -16,9 +16,12 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
 from ir.mutate import set_edge_destination
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
 from mir.mistate import ANY_STATE_OP
+from passes.run import PassRunContext, pass_name
+from scheduler.block_layout import layout_blocks
 from x86.cost import X86CostModel
+from x86.emit import epilogue_cost, prologue_cost
 from x86.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -26,10 +29,12 @@ from x86.instructions import (
     I_JMP_4,
     I_RET64,
     I_ADD64mr,
+    I_ADD64ri32,
     I_LEA64r,
     I_MOV32rr,
     I_MOV64mr,
     I_MOV64rm,
+    I_SUB64ri32,
 )
 
 
@@ -65,13 +70,40 @@ def test_cost_model_uses_memory_traits_and_ignores_bookkeeping() -> None:
     assert model(Operation(I_LEA64r)) == 1  # An address operand is not a load.
     assert model(Operation(ANY_STATE_OP)) == 0
     for jump in (I_JMP_1, I_JMP_2, I_JMP_4):
-        assert model(Operation(jump)) == 0
-        assert X86CostModel(instruction=5)(Operation(jump)) == 0
+        assert model(Operation(jump)) == 1
+        assert X86CostModel(instruction=5)(Operation(jump)) == 5
     assert model(Operation(I_JCC_1)) == 1
     assert model(Operation(I_RET64)) == 1
     assert X86CostModel(instruction=2, load=3, store=4)(Operation(I_ADD64mr)) == 9
     with pytest.raises(ValueError, match="weights"):
         X86CostModel(load=-1)
+
+
+@pytest.mark.parametrize("shape", ["jump", "conditional", "same_targets"])
+@pytest.mark.parametrize("following", ["taken", "not_taken", "elsewhere"])
+def test_branch_costs_discount_fallthrough_only_after_layout(
+    shape: str, following: str
+) -> None:
+    targets = ("taken",) if shape == "jump" else ("taken", "not_taken")
+    if shape == "same_targets":
+        targets = ("taken", "taken")
+    function, blocks, _ = _function(
+        {"entry": targets, "taken": (), "not_taken": (), "elsewhere": (), "exit": ()}
+    )
+    branch = blocks["entry"].terminator()
+    branch.name = I_JMP_1 if shape == "jump" else I_JCC_1
+    function.blocks.remove(blocks[following])
+    function.blocks.insert(1, blocks[following])
+    model = X86CostModel(instruction=3)
+    assert model(branch) == 3
+    function.add_property(BLOCKS_LAYOUTED)
+    if shape in ("jump", "same_targets"):
+        expected = 0 if following == "taken" else 3
+    else:
+        expected = 6 if following == "elsewhere" else 3
+    assert model(branch) == expected
+    # Emission prices each actual opcode and must not apply the discount twice.
+    assert model.opcode_cost(branch.name) == 3
 
 
 def test_hot_and_cold_changes_and_before_snapshot() -> None:
@@ -146,3 +178,41 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
     assert "  weighted per entry:" in report.getvalue()
     assert "Register allocation cost" not in assembly.getvalue()
     assert "idivl" in assembly.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("name", "static", "weighted"),
+    [("leaf", 2, 2), ("framed", 7, 7), ("split_return", 12, 9), ("framed_tail", 6, 6)],
+)
+def test_layout_cost_reports_implicit_frames_before_emission(
+    name: str, static: int, weighted: int
+) -> None:
+    with (Path(__file__).parents[1] / "emit_cost.ll").open(encoding="utf-8") as source:
+        module = parse(source)
+    assert module is not None
+    function = next(function for function in module.functions if function.name == name)
+    output, report = StringIO(), StringIO()
+    ctx = CGContext(
+        output,
+        {},
+        pass_context=PassRunContext(stop_after=pass_name(layout_blocks)),
+        emit_cost_out=report,
+    )
+    cg_function(ctx, function, 0)
+    assert "blocks_layouted" in output.getvalue()
+    assert ".globl" not in output.getvalue()
+    assert f"Function cost after block layout for {name}" in report.getvalue()
+    assert f"  static: {static:.3f}\n" in report.getvalue()
+    assert f"  weighted per entry: {weighted:.3f}\n" in report.getvalue()
+
+
+def test_prologue_and_epilogue_helpers_describe_implicit_opcodes() -> None:
+    function = MIFunction(container=None)
+    model = X86CostModel(instruction=5)
+    assert prologue_cost(function) == ()
+    assert epilogue_cost(function) == ()
+    function.frame_size = 8
+    assert prologue_cost(function) == (I_SUB64ri32,)
+    assert epilogue_cost(function) == (I_ADD64ri32,)
+    assert sum(model.opcode_cost(name) for name in prologue_cost(function)) == 5
+    assert sum(model.opcode_cost(name) for name in epilogue_cost(function)) == 5

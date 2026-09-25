@@ -3,21 +3,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from math import fsum
 from typing import TextIO, TypeVar, cast
 
-from analysis.block_frequency import (
-    compute_block_frequencies,
-    compute_branch_probabilities,
-)
-from analysis.function_cost import BlockCost, FunctionCost
-from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
     Operation,
+    OperationName,
     Value,
-    predecessor_blocks,
-    successor_blocks,
 )
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -26,8 +18,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
-from mir.block_layout import layout_blocks
-from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
@@ -45,7 +36,6 @@ from mir.mioperation import (
 from mir.mistack import StackObject
 from target.registers import Register, get_recursive_sub_register
 
-from .cost import X86CostModel
 from .encoding import (
     CCODE,
     CCODE_ASMNAME,
@@ -58,11 +48,17 @@ from .encoding import (
     ImmediateOperand,
     RelocationType,
 )
-from .instructions import (
-    I_JMP_1,
-    I_ADD64ri32,
-    I_SUB64ri32,
-)
+from .instructions import I_ADD64ri32, I_SUB64ri32
+
+
+def prologue_cost(function: MIFunction) -> tuple[OperationName, ...]:
+    """Opcodes to cost for the implicit stack adjustment at function entry."""
+    return (I_SUB64ri32,) if function.frame_size else ()
+
+
+def epilogue_cost(function: MIFunction) -> tuple[OperationName, ...]:
+    """Opcodes to cost for the implicit restore on one return or tail-call path."""
+    return (I_ADD64ri32,) if function.frame_size else ()
 
 
 def _private_symbol(name: str) -> str:
@@ -89,9 +85,6 @@ class _EmitContext:
     out: TextIO
     symbol_names: Mapping[str, str]
     block_labels: Mapping[Block, str]
-    # Blocks that emit nothing but a jump, each to where the jump ends up.
-    forward: Mapping[Block, Block]
-    cost_model: X86CostModel | None = None
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -99,7 +92,7 @@ def _symbol_name(ctx: _EmitContext, name: str) -> str:
 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
-    return ctx.block_labels[ctx.forward.get(block, block)]
+    return ctx.block_labels[block]
 
 
 def _begin_function(out: TextIO, name: str, linkage: Linkage) -> None:
@@ -412,34 +405,29 @@ def _emit_operation(
     operation: Operation,
     frame_size: int,
     next_block: Block | None,
-) -> float:
-    """Emit an operation and return the static cost of its actual expansion."""
+) -> None:
+    """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
     if not is_mi_operation(operation):
-        return 0.0
+        return
 
     operation_name = operation.name
     assert isinstance(operation_name, MIOperationName)
     shape = operation_name.control_flow
-    cost = 0.0
-    cost_model = ctx.cost_model
 
     # Every way out of the function leaves with the caller's stack pointer.
     if shape is ControlFlowShape.EXIT and frame_size != 0:
         out.write(f"\taddq\t${frame_size}, %rsp\n")
-        if cost_model is not None:
-            cost += cost_model.opcode_cost(I_ADD64ri32)
 
-    targets = [ctx.forward.get(target, target) for target in _block_targets(operation)]
+    targets = _block_targets(operation)
     # An unconditional jump to the block we are about to emit is a no-op.
     if shape is ControlFlowShape.JUMP and targets[0] is next_block:
-        return cost
+        return
     if shape is ControlFlowShape.CONDITIONAL:
         condition = getattr(operation.properties, "cond", None)
         assert isinstance(condition, CCODE)
-        return cost + _emit_conditional(
-            ctx, operation, condition, targets[0], targets[1], next_block
-        )
+        _emit_conditional(ctx, condition, targets[0], targets[1], next_block)
+        return
 
     out.write("\t")
     asmstring = _att_asmstring(operation_name.asmstring)
@@ -468,74 +456,55 @@ def _emit_operation(
 
     out.write(asmstring)
     out.write("\n")
-    if cost_model is not None:
-        cost += cost_model(operation)
 
     # Conditional branches encode the taken target; the other edge falls through.
     if shape is ControlFlowShape.CONDITIONAL_FIXED:
         false_target = targets[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
-            if cost_model is not None:
-                cost += cost_model.opcode_cost(I_JMP_1)
-    return cost
 
 
 def _emit_conditional(
     ctx: _EmitContext,
-    operation: Operation,
     condition: CCODE,
     taken: Block,
     not_taken: Block,
     next_block: Block | None,
-) -> float:
+) -> None:
     """A branch on `condition`, using whichever target comes next as the fall
     through: when that is the taken one, branch on the opposite condition to
     the other target instead."""
     out = ctx.out
-    cost_model = ctx.cost_model
-    cost = 0.0
     if taken is not_taken:
         # Both edges lead to the same place, for instance after forwarding.
         if taken is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, taken)}\n")
-            if cost_model is not None:
-                cost += cost_model.opcode_cost(I_JMP_1)
-        return cost
+        return
     if taken is next_block:
         condition = CCODE(condition.value ^ CCODE.NEGATED.value)
         taken, not_taken = not_taken, taken
     out.write(f"\tj{CCODE_ASMNAME[condition]}\t{_block_label(ctx, taken)}\n")
-    if cost_model is not None:
-        cost += cost_model(operation)
     if not_taken is not next_block:
         out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
-        if cost_model is not None:
-            cost += cost_model.opcode_cost(I_JMP_1)
-    return cost
 
 
 def _emit_block(
     ctx: _EmitContext, block: Block, frame_size: int, next_block: Block | None
-) -> float:
+) -> None:
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")
-    return fsum(
+    for operation in block.operations:
         _emit_operation(ctx, operation, frame_size, next_block)
-        for operation in block.operations
-    )
 
 
-def _referenced_blocks(
-    layout: list[Block], forward: Mapping[Block, Block]
-) -> set[Block]:
+def _referenced_blocks(layout: list[Block]) -> set[Block]:
     """The blocks some branch names, which are the ones that need a label."""
     referenced: set[Block] = set()
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         terminator = block.terminator()
-        targets = [forward.get(t, t) for t in _block_targets(terminator)]
+        targets = _block_targets(terminator)
         if not targets:
             continue
         name = terminator.name
@@ -563,18 +532,15 @@ def x86_emit_function(
     function_number: int = 0,
     linkage: Linkage = Linkage.EXTERNAL,
     symbol_names: Mapping[str, str] | None = None,
-    cost_model: X86CostModel | None = None,
-) -> FunctionCost | None:
-    """Emit assembly, optionally returning its frequency-weighted cost.
+) -> None:
+    """Emit assembly using the function's laid-out block order and rewritten CFG.
 
-    Count only emitted blocks/instructions, including stack adjustments and
-    branch expansions. The prologue runs once at entry; each epilogue carries
-    its return or tail-call block's frequency. Labels, directives, and implicit
-    alignment padding have no instruction cost. No analysis runs unless a
-    cost model is supplied.
+    Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED. Cost analysis
+    belongs before emission; this function only writes assembly.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
+    assert function.has_property(BLOCKS_LAYOUTED)
 
     if symbol_names is None:
         symbol_names = {}
@@ -582,44 +548,21 @@ def x86_emit_function(
     _begin_function(out, emitted_name, linkage)
 
     frame_size = function.frame_size
-    prologue_cost = 0.0
     if frame_size != 0:
         out.write(f"\tsubq\t${frame_size}, %rsp\n")
-        if cost_model is not None:
-            prologue_cost = cost_model.opcode_cost(I_SUB64ri32)
 
-    block_layout = layout_blocks(function)
-    layout = block_layout.order
-    forward = block_layout.forward
-    referenced_blocks = _referenced_blocks(layout, forward)
+    layout = function.blocks[:-1]
+    referenced_blocks = _referenced_blocks(layout)
     block_labels = {
         block: f".LBB{function_number}_{index}"
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels, forward, cost_model)
-    static_costs: dict[Block, float] = {}
+    ctx = _EmitContext(out, symbol_names, block_labels)
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
-        static_costs[block] = _emit_block(ctx, block, frame_size, next_block)
+        _emit_block(ctx, block, frame_size, next_block)
 
     end_label = f".Lfunc_end{function_number}"
     out.write(f"{end_label}:\n")
     out.write(f".size\t{emitted_name}, {end_label}-{emitted_name}\n")
-
-    if cost_model is None:
-        return None
-    static_costs[function.entry()] += prologue_cost
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(loops, successor_blocks)
-    frequencies = compute_block_frequencies(loops, probabilities)
-    return FunctionCost(
-        {
-            block: BlockCost(
-                static=cost,
-                frequency=frequencies.frequency(block),
-                weight=frequencies.bounded_weight(block),
-            )
-            for block, cost in static_costs.items()
-        }
-    )

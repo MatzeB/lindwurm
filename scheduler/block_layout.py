@@ -3,8 +3,9 @@ Block layout: the order in which the blocks of a function are emitted.
 
 ## Interface
 
-`layout_blocks()` computes a desired order of the blocks of a function and
-returns it as a `BlockLayout`. Emission is expected to turn a
+`layout_blocks()` rewrites forwarding edges and reorders `MIFunction.blocks`
+in place, leaving the entry first and the ABI exit last. It removes unreachable
+and forwarded blocks and sets `BLOCKS_LAYOUTED`. Emission turns a
 branch to the block that comes next into a fall-through, so that such an edge
 costs nothing, going by the `ControlFlowShape` of the block's terminator:
 
@@ -20,10 +21,14 @@ costs nothing, going by the `ControlFlowShape` of the block's terminator:
 - `EXIT` and `NORETURN` leave the function or do not continue, so nothing
   falls through from them, and the order does not matter to them.
 
-`BlockLayout.forward` names the blocks left out of the order: blocks holding
-nothing but a `JUMP`. A branch to one of them goes to `BlockLayout.target()`
-of it instead, where following such jumps ends up. The function's exit block
-holds no instructions and is not in the order either.
+Forwarding composes block-edge arguments along jump chains and updates their
+use lists. Blocks with additional operations or arguments used outside their
+outgoing edge stay in the function. Rings of jump blocks stay as well. The ABI
+exit remains in the function but is not emitted.
+
+The pass requires `SCHEDULED` and `REGISTERS_ASSIGNED`. It is a no-op when
+`BLOCKS_LAYOUTED` is already set; callers changing the CFG or block order must
+clear that property before running layout again.
 
 Leaving out an empty block is only sound once nothing will add instructions
 to it any more, and once an edge implies no work of its own, so that a block
@@ -38,7 +43,7 @@ doc/block_layout.md.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from analysis.block_frequency import (
     compute_block_frequencies,
@@ -46,24 +51,17 @@ from analysis.block_frequency import (
 )
 from graph.dfs import postorder
 from graph.loops import Loop, compute_loopinfo
-from ir.ir import Block, predecessor_blocks, successor_blocks
-
-from .mifunction import MIFunction
-from .mioperation import ControlFlowShape, MIOperationName, is_mi_operation
-
-
-@dataclass(slots=True)
-class BlockLayout:
-    # The blocks to emit, in order. The function's exit block, which holds no
-    # instructions, and the forwarded blocks are not in it.
-    order: list[Block]
-    # Every block that is dropped, mapped to the block a branch to it has to
-    # go to instead.
-    forward: dict[Block, Block] = field(default_factory=dict)
-
-    def target(self, block: Block) -> Block:
-        """Where a branch to `block` goes."""
-        return self.forward.get(block, block)
+from ir.ir import (
+    Block,
+    BlockArgument,
+    BlockEdgeOperand,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mioperation import ControlFlowShape, MIOperationName
 
 
 @dataclass(slots=True)
@@ -98,11 +96,18 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
             continue
         if name.control_flow is not ControlFlowShape.JUMP:
             continue
-        if all(
-            operation is terminator or not is_mi_operation(operation)
-            for operation in block.operations
+        # Keep definitions with uses outside the outgoing edge: bypassing the
+        # block must not leave a value without a dominating definition.
+        outgoing = block.outs[0]
+        if len(block.operations) != 1 or terminator.results:
+            continue
+        if any(
+            not isinstance(use, BlockEdgeOperand) or use.owner is not outgoing
+            for argument in block.arguments
+            for use in argument.uses
         ):
-            jumps[block] = block.outs[0].dest
+            continue
+        jumps[block] = outgoing.dest
 
     # Resolve each jump once, including paths into rings. None means that the
     # path never reaches a non-jump block, so every block on it stays.
@@ -139,8 +144,12 @@ def _can_fall_through(block: Block, index: int) -> bool:
     ) or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
 
 
-def layout_blocks(function: MIFunction) -> BlockLayout:
-    """Decide the order of the blocks; see the module documentation."""
+def layout_blocks(function: MIFunction) -> None:
+    """Rewrite forwarding edges and put blocks in emission order in place."""
+    assert function.has_property(SCHEDULED)
+    assert function.has_property(REGISTERS_ASSIGNED)
+    if function.has_property(BLOCKS_LAYOUTED):
+        return
     entry = function.entry()
     exit_block = function.exit()
     forward = forwarding_blocks(function)
@@ -309,4 +318,65 @@ def layout_blocks(function: MIFunction) -> BlockLayout:
                 break
 
     assert len(placed) == len(blocks), "placement missed a block"
-    return BlockLayout(order=placed, forward=forward)
+    _rewrite_forwarded_edges(function, forward)
+    retained = set(placed) | {exit_block}
+    _remove_blocks([block for block in function.blocks if block not in retained])
+    function.blocks[:] = [*placed, exit_block]
+    function.add_property(BLOCKS_LAYOUTED)
+
+
+def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) -> None:
+    # Resolve argument substitutions once per jump block, from the end of each
+    # chain backwards. Each tuple expresses the final target's inputs in terms
+    # of this block's arguments or definitions that dominate it.
+    values: dict[Block, tuple[Value, ...]] = {}
+    for start in forward:
+        path: list[Block] = []
+        block = start
+        while block in forward and block not in values:
+            path.append(block)
+            block = block.outs[0].dest
+        for block in reversed(path):
+            outgoing = block.outs[0]
+            arguments = tuple(operand.value for operand in outgoing.operands)
+            if outgoing.dest in values:
+                arguments = tuple(
+                    arguments[value.index]
+                    if isinstance(value, BlockArgument) and value.owner is outgoing.dest
+                    else value
+                    for value in values[outgoing.dest]
+                )
+            values[block] = arguments
+    for block in function.blocks:
+        if block in forward:
+            continue
+        for edge in block.outs:
+            dest = edge.dest
+            if dest not in forward:
+                continue
+            arguments = [
+                edge.operands[value.index].value
+                if isinstance(value, BlockArgument) and value.owner is dest
+                else value
+                for value in values[dest]
+            ]
+            set_edge_destination(edge, forward[dest], arguments)
+
+
+def _remove_blocks(blocks: list[Block]) -> None:
+    # Disconnect all uses first, including cycles among unreachable blocks.
+    for block in blocks:
+        for edge in list(block.outs):
+            remove_edge(edge)
+        for operation in block.operations:
+            for operand in operation.operands:
+                operand.clear()
+    for block in blocks:
+        assert not block.ins
+        for operation in list(block.operations):
+            invalidate_operation(operation)
+        for argument in block.arguments:
+            assert not argument.uses
+            argument._owner = None
+        block.arguments.clear()
+        block.parent = None

@@ -1,15 +1,20 @@
 # Block layout
 
 Block layout decides the order in which the blocks of a function are emitted.
-The interface — what `layout_blocks()` returns and what emission is expected
-to do with it — is documented at the top of `mir/block_layout.py`. This
+The interface — how `layout_blocks()` mutates MIR and what emission does
+with the resulting order — is documented at the top of `scheduler/block_layout.py`. This
 document covers why the order matters, how the algorithm chooses it, and what
 could be done better.
 
 ## Where it runs
 
-Emission calls `layout_blocks()` right before writing the blocks out, after
-register allocation and frame layout. That late position is deliberate: the layout drops blocks that hold nothing but a jump, and that is
+`cg_test.py` runs `layout_blocks()` as a separate pass after register allocation
+and frame layout, before emission. It rewrites forwarding edges, removes the
+forwarded and unreachable blocks, reorders `MIFunction.blocks`, and sets
+`BLOCKS_LAYOUTED`. The entry remains first and the ABI exit remains last.
+Emission requires this property and consumes the stored order directly.
+
+That late position is deliberate: layout drops jump-only blocks, which is
 only sound once no pass will add instructions to them any more. Critical edge
 splitting creates such blocks so that register allocation has a place for the
 copies an edge needs; the ones it left empty are the ones layout removes.
@@ -36,6 +41,21 @@ that means rotation: a loop that closes with `je exit; jmp header` pays for
 two branches per iteration, one that closes with `jne header` and falls out of
 the loop pays for one.
 
+## Cost calculation
+
+Before layout, a cost model charges every unconditional jump its normal
+instruction cost. `BLOCKS_LAYOUTED` signals that the stored order can be used
+to discount jumps to the next block, handle conditionals whose targets
+coincide, and count an extra jump when a conditional cannot fall through.
+Fixed conditionals retain their instruction and may fall through only on the
+not-taken edge. Target-specific implicit instructions, such as frame setup
+and teardown, can be added to this estimate before emission. See
+`analysis/README.md` for cost reporting in the x86 pipeline.
+
+Layout changes the CFG; recompute block frequencies before taking a new cost
+snapshot. Any later CFG or block-order mutation must clear `BLOCKS_LAYOUTED`
+before rerunning layout. Running it again without such a change is a no-op.
+
 ## The algorithm
 
 This is the greedy algorithm of libfirm's `be/beblocksched.c` (the ILP-based
@@ -44,10 +64,15 @@ one in the same file is not ported). It links blocks in pairs, `next` and
 
 1. **Empty blocks** (`forwarding_blocks()`). A block other than the entry
    whose only instruction is a `JUMP` is dropped, and a branch to it goes on to
-   where its jump leads, following chains of such blocks. A ring of empty
+   where its jump leads, following chains of such blocks. Edge arguments are
+   composed along the chain and their use lists are updated. A block with
+   additional operations or arguments used outside its outgoing edge stays,
+   so forwarding does not erase a needed SSA definition. A ring of empty
    blocks stays, since it has nowhere else to go. After register allocation an
    edge carries no moves — every edge operand already sits in the register of
    the block argument it feeds — so such a block really does nothing.
+   Unreachable blocks are also removed, disconnecting their operands and edges.
+   The ABI exit is retained even for a function that never returns.
 
 2. **Edge frequencies.** Only edges that can fall through are candidates;
    self-loops and edges to the entry or exit block are excluded. Every

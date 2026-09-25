@@ -6,6 +6,7 @@ import pytest
 
 from mir.critical_edges import split_critical_edges
 from mir.verify import MIVerifyContext, check_function
+from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 from x86 import instructions
 from x86.emit import x86_emit_function
@@ -61,6 +62,7 @@ def _choose_assembly(width: int) -> str:
     check_function(ctx, function)
     assert not ctx.errors, "\n".join(ctx.errors)
     out = StringIO()
+    layout_blocks(function)
     x86_emit_function(out, "choose", function)
     assembly = out.getvalue()
     assert "\tje\t" in assembly

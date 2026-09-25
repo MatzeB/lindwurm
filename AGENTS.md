@@ -26,8 +26,8 @@ the task complete.
 | `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
-| `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `block_layout.py` (emission order), `verify.py`, `print.py` |
-| `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, scheduling, register allocation |
+| `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `verify.py`, `print.py` |
+| `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, instruction/block scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
 | `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (stack layout), emission |
@@ -59,7 +59,7 @@ with the code. Other notes: `mir/VERIFY.md`, `analysis/README.md`,
 `parse` → `x86_select_instructions` → `x86_combine` →
 `place_operations` → `schedule_function` → `split_critical_edges` →
 `x86_allocate_registers` →
-`x86_layout_frame` → `x86_emit_function`
+`x86_layout_frame` → `layout_blocks` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed
 by `check_function()` from `mir/verify.py`, so a pass that leaves the IR malformed
@@ -85,10 +85,12 @@ The surrounding passes and callee-save value model make allocation tractable:
   blocks, and reloads them into their original registers at the return.
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
   spilling created and decides the prologue's `sub rsp`.
-- **Block layout** (`mir/block_layout.py`, libfirm's greedy algorithm) is
-  called by emission. It orders the blocks so that frequent edges fall
-  through, which rotates loops, and drops blocks holding nothing but a jump.
-  The emitter inverts a conditional branch whose taken target comes next.
+- **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
+  runs after frame layout as an in-place pass. It reorders the function blocks,
+  rewrites forwarding edges and their arguments, removes unreachable and safe
+  jump-only blocks, and sets `BLOCKS_LAYOUTED`. The emitter consumes that order
+  and inverts a conditional branch whose taken target comes next. Cost estimates
+  discount fallthroughs only once the property is set.
 
 Entry points, all usable directly on `.ll` files:
 

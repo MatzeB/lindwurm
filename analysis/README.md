@@ -15,8 +15,8 @@ static cost, estimated cost per function entry, and the signed difference.
 Lower cost is better under the model. These are heuristic units, not cycles.
 Normal code generation does not compute these statistics unless requested.
 
-Use `--emit-cost` for a snapshot of the instructions actually emitted, including
-the stack adjustments added after frame layout:
+Use `--emit-cost` for a snapshot after block layout, including fallthrough
+discounts and the implicit stack adjustments:
 
 ```sh
 uv run python cg_test.py --emit-cost test/euclid.ll
@@ -25,10 +25,13 @@ uv run python cg_test.py --emit-cost test/euclid.ll
 It also reports to stderr and can be combined with `--regalloc-cost`. The
 prologue is charged once per function entry; each return or tail-call epilogue
 is weighted by its block's frequency. Only emitted blocks contribute. Labels,
-directives, and alignment padding have no cost, and direct unconditional jumps
-retain the model's zero cost. `--stop-after` ends before emission, so it produces
-no emission-cost report. Callers of `x86_emit_function()` can supply a
-`cost_model` to receive the numeric `FunctionCost` snapshot.
+directives, and alignment padding have no cost. Non-fallthrough jumps count as
+instructions. The report comes from an after-layout hook, so it also runs for
+`--stop-after=scheduler.block_layout.layout_blocks`. Earlier stop points do not
+produce it. `x86.cost.estimate_layout_cost()` returns the numeric `FunctionCost`
+snapshot; `x86_emit_function()` only writes assembly. The emitter's
+`prologue_cost()` and `epilogue_cost()` helpers return opcode tuples, which the
+cost calculator prices using its own instruction model.
 
 ## Instruction cost
 
@@ -41,9 +44,10 @@ instruction cost = instruction + load * MAY_LOAD + store * MAY_STORE
 
 All three parameters default to 1. Ordinary instructions therefore cost 1,
 loads and stores cost 2, and instructions with both memory traits cost 3.
-Direct unconditional jumps cost zero for now: at this stage we cannot tell
-which transfers will be emitted as jumps and which will become fallthroughs.
-Conditional branches and returns retain the ordinary instruction cost.
+Before block layout, every unconditional jump has its normal instruction cost.
+After `BLOCKS_LAYOUTED` is set, the model uses the stored block order to discount
+fallthroughs and account for conditional branch elimination or expansion.
+Returns and tail calls retain their ordinary instruction cost.
 The memory penalties add: an instruction that reads and writes memory incurs
 both. A register copy costs the same as another ordinary instruction. The
 parameters can be changed in Python, or another callback can distinguish
@@ -90,8 +94,9 @@ Run `make generated` first if the generated instruction or assembly matching tab
 are missing, and make sure `llc` is on PATH.
 
 Imported assembly includes frame setup and teardown, while this project's
-snapshots precede frame layout. Zero-cost jumps remove the fallthrough accounting
-difference, but CFG differences still affect estimated frequencies. A `*` marks
+snapshots precede frame and block layout. These pre-layout snapshots count all
+unconditional jumps, including any introduced to represent assembly fallthroughs.
+CFG differences also affect estimated frequencies. A `*` marks
 frequency capping; these comparisons remain heuristic rather than cycle counts.
 
 ## Cost snapshots
@@ -116,7 +121,10 @@ and operand edits that preserve successor slots do not invalidate it.
 
 The regalloc comparison uses MIR before frame layout and emission. It excludes
 stack-frame adjustments and final fallthrough-branch elimination/expansion;
-the emission snapshot includes these changes. Both exclude instruction
+the post-layout snapshot includes these changes. `estimate_layout_cost()` adds
+the implicit frame adjustments using the emitter's `prologue_cost()` and
+`epilogue_cost()` helpers. `cg_test.py --emit-cost` reports this estimate from
+an after-layout hook, before emission or a stop-after-layout request. Both exclude instruction
 scheduling effects, cache behavior, instruction sizes,
 and instruction-specific latency. It is useful for comparing allocations with
 the same model and branch assumptions, rather than predicting run time.

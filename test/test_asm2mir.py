@@ -23,6 +23,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.print import print_function
+from scheduler.block_layout import layout_blocks
 from target.registers import Register
 from x86.emit import x86_emit_function
 from x86.encoding import CCODE, ConstantAddress, RelocationType
@@ -92,6 +93,7 @@ def test_condition_emission(suffix: str) -> None:
         f"testl %edi, %edi\nj{suffix} .Lexit\nmovl $1, %eax\n.Lexit:\nretq"
     )
     out = StringIO()
+    layout_blocks(function)
     x86_emit_function(out, function.name, function)
     reparsed = parse_assembly(StringIO(out.getvalue()))[0]
     assert reparsed.entry().terminator().properties.cond is CONDITIONS[suffix]
@@ -161,6 +163,7 @@ def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     print_function(print_context(out), function)
     reparsed = parse_mir(StringIO(out.getvalue()))[0]
     assembly = StringIO()
+    layout_blocks(reparsed)
     x86_emit_function(
         assembly, function.name, reparsed, symbol_names={"object": "renamed"}
     )
@@ -326,6 +329,7 @@ def test_llc_euclid_executes_after_mir_import(tmp_path: Path) -> None:
     function = parse_assembly(StringIO(assembly))[0]
     output = tmp_path / "gcd.s"
     with output.open("w", encoding="utf-8") as stream:
+        layout_blocks(function)
         x86_emit_function(stream, function.name, function)
         stream.write('.section .note.GNU-stack,"",@progbits\n')
     library = tmp_path / "gcd.so"

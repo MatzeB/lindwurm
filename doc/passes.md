@@ -36,7 +36,9 @@ remaining hooks or treating the failure as a successful stop.
 
 Hooks belong to the `PassRunContext` and apply to every pass run through it,
 across functions or IR types. `CGContext` owns one such context and registers
-verification and optional cost reporting once. Each allocation's before-hook
+verification and optional cost reporting once. The after-layout hook reports
+final costs before emission, including a stop immediately after layout.
+Each allocation's before-hook
 captures its input costs; the after-hook reports them and clears the snapshot.
 
 `PassPipelineStopped.value` is the actual object at the boundary. Callers may

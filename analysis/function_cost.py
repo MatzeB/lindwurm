@@ -28,7 +28,7 @@ class FunctionCost:
     """Numeric snapshots: later IR edits cannot change the recorded costs.
 
     MIR estimates include unreachable blocks in static cost; their weighted
-    contribution is zero. Emission snapshots include only emitted blocks.
+    contribution is zero. Post-layout snapshots include only retained blocks.
     Frequencies are capped only in the weights, retaining the original estimate
     so callers can tell when a finite comparison uses saturation.
     """

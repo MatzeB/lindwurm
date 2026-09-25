@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import random
+from io import StringIO
 from itertools import pairwise
 
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
-from mir.block_layout import forwarding_blocks, layout_blocks
-from mir.mifunction import MIFunction
+from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
+from mir.print import print_function
+from mir.verify import MIVerifyContext, check_function
+from scheduler.block_layout import forwarding_blocks, layout_blocks
+from x86.parse import parse_mir
+from x86.print import print_context
 
 WORK = mioperation_name("WORK", "", MIOperationProperties, ())
 SHAPES = {
@@ -34,6 +39,7 @@ def _function(
     work first, but those named in `empty`, which hold only their jump.
     """
     function = MIFunction(container=None)
+    function.properties.update((SCHEDULED, REGISTERS_ASSIGNED))
     blocks: dict[str, Block] = {}
     for name in (*graph, "exit"):
         block = Block(parent=function)
@@ -58,7 +64,9 @@ def _function(
 
 
 def _order(function: MIFunction) -> list[str | None]:
-    return [block.name for block in layout_blocks(function).order]
+    layout_blocks(function)
+    assert function.has_property(BLOCKS_LAYOUTED)
+    return [block.name for block in function.blocks[:-1]]
 
 
 def test_loop_is_rotated_and_exits_by_falling_through() -> None:
@@ -86,7 +94,9 @@ def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:
         }
     )
     assert _order(function) == ["entry", "body", "header", "done"]
-    function.blocks[1].terminator().name = SHAPES[ControlFlowShape.CONDITIONAL_FIXED]
+    header = next(block for block in function.blocks if block.name == "header")
+    header.terminator().name = SHAPES[ControlFlowShape.CONDITIONAL_FIXED]
+    function.properties.discard(BLOCKS_LAYOUTED)
     # The header's exit cannot fall through, so select the body's exit instead.
     assert _order(function) == ["entry", "header", "body", "done"]
 
@@ -99,15 +109,15 @@ def test_long_chains(empty: bool, ring: bool) -> None:
     graph.update((name, (successor,)) for name, successor in pairwise(names))
     graph[names[-1]] = (names[0],) if ring else ()
     function = _function(graph, tuple(names) if empty else ())
-    layout = layout_blocks(function)
+    original = list(function.blocks)
+    layout_blocks(function)
     if empty and not ring:
-        assert layout.order == [function.entry(), function.blocks[-2]]
-        assert set(layout.forward) == set(function.blocks[1:-2])
-        assert all(target is function.blocks[-2] for target in layout.forward.values())
+        assert function.blocks == [original[0], original[-2], original[-1]]
+        assert function.entry().outs[0].dest is original[-2]
+        assert all(block.parent is None for block in original[1:-2])
     else:
-        assert set(layout.order) == set(function.blocks[:-1])
-        assert len(layout.order) == len(names) + 1
-        assert not layout.forward
+        assert set(function.blocks) == set(original)
+        assert len(function.blocks) == len(names) + 2
 
 
 @pytest.mark.parametrize("ring", [False, True])
@@ -144,16 +154,97 @@ def test_empty_blocks_are_forwarded() -> None:
         empty=("split.a",),
     )
     blocks = {block.name: block for block in function.blocks}
-    layout = layout_blocks(function)
-    assert layout.forward == {blocks["split.a"]: blocks["join"]}
-    assert layout.target(blocks["split.a"]) is blocks["join"]
-    assert "split.a" not in [block.name for block in layout.order]
+    layout_blocks(function)
+    assert blocks["entry"].outs[0].dest is blocks["join"]
+    assert blocks["split.a"].parent is None
+    assert "split.a" not in [block.name for block in function.blocks]
 
 
 def test_ring_of_empty_blocks_stays() -> None:
     function = _function({"entry": ("a",), "a": ("b",), "b": ("a",)}, empty=("a", "b"))
     assert forwarding_blocks(function) == {}
     assert set(_order(function)[1:]) == {"a", "b"}
+
+
+def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> None:
+    function = parse_mir(
+        StringIO("""mi_function forward scheduled registers_assigned {
+  entry(s:state, a:%RAX, b:%RBX) {
+    JMP_1
+  first: s, b, a
+  }
+  first(s1:state, unused:%RBX, value:%RAX) {
+    JMP_1
+  second: s1, value
+  }
+  second(s2:state, value2:%RAX) {
+    JMP_1
+  done: s2, value2
+  }
+  done(s3:state, result:%RAX) {
+    RET64
+  exit: s3, result
+  }
+  exit(end:state, returned:%RAX) {
+  }
+}
+""")
+    )[0]
+    entry, first, second, done, exit_block = function.blocks
+    stale_arguments = [*first.arguments, *second.arguments]
+    layout_blocks(function)
+    assert function.blocks == [entry, done, exit_block]
+    edge = entry.outs[0]
+    assert edge.dest is done
+    assert [operand.value for operand in edge.operands] == entry.arguments[:2]
+    assert done.ins == [edge]
+    assert all(
+        not argument.uses and argument._owner is None for argument in stale_arguments
+    )
+    for block in (first, second):
+        assert block.parent is None
+        assert not block.ins and not block.outs and not block.operations
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+    output = StringIO()
+    print_function(print_context(output), function)
+    assert "blocks_layouted" in output.getvalue()
+    parsed = parse_mir(StringIO(output.getvalue()))[0]
+    assert parsed.has_property(BLOCKS_LAYOUTED)
+    check_function(ctx, parsed)
+    assert not ctx.errors
+    original = list(function.blocks)
+    layout_blocks(function)
+    assert function.blocks == original
+
+
+def test_forwarding_keeps_arguments_used_beyond_the_outgoing_edge() -> None:
+    function = parse_mir(
+        StringIO("""mi_function live scheduled registers_assigned {
+  entry(s:state, a:%RAX) {
+    JMP_1
+  bridge: s, a
+  }
+  bridge(s1:state, value:%RAX) {
+    JMP_1
+  done: s1
+  }
+  done(s2:state) {
+    RET64
+  exit: s2, value
+  }
+  exit(end:state, result:%RAX) {
+  }
+}
+""")
+    )[0]
+    bridge = function.blocks[1]
+    layout_blocks(function)
+    assert bridge in function.blocks
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
 
 
 def test_one_exit_per_loop_falls_through() -> None:
@@ -201,11 +292,10 @@ def test_every_block_is_placed_once(
     for block in function.blocks[:-1]:
         if len(block.outs) == 2:
             block.terminator().name = SHAPES[conditional_shape]
-    layout = layout_blocks(function)
-    order = layout.order
+    layout_blocks(function)
+    order = function.blocks[:-1]
     assert order[0] is function.entry()
     assert len(set(order)) == len(order)
-    assert not set(order) & set(layout.forward)
     assert function.exit() not in order
 
     # Exactly the blocks reachable from the entry, forwarded ones aside.
@@ -217,4 +307,4 @@ def test_every_block_is_placed_once(
                 reachable.add(edge.dest)
                 worklist.append(edge.dest)
     reachable.discard(function.exit())
-    assert set(order) == reachable - set(layout.forward)
+    assert set(order) == reachable
