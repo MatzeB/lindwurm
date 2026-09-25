@@ -443,6 +443,10 @@ and we align nothing but functions.
 
 ## Smaller items
 
+- Let targets register their MIR printers and have `mir/print.py` select one
+  through a target reference on each `MIFunction` or a future `MIModule`.
+  Functions for different targets should coexist and print correctly without
+  replacing the global hooks installed by `setup_dunder_str()`.
 - Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.

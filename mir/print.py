@@ -1,11 +1,21 @@
+"""Print MIR with generic formatting and machine operand constraints.
+
+setup_dunder_str() enables occasional debug printing with a fresh context per
+conversion; pass a target's print_context factory to include its attributes.
+Performance-sensitive callers should reuse a context with the print_* functions.
+Value names live on the function, so separate contexts agree on their names.
+"""
+
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
+from io import StringIO
 from typing import TextIO
 
 from ir.ir import Block, Operation, Type, Value
-from ir.print import PrintContext, print_block
+from ir.print import PrintContext, print_block, print_operation
 
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -129,3 +139,35 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         print_block(out, block)
     print_frame(out, function)
     out.write("}\n")
+
+
+def setup_dunder_str(
+    context_factory: Callable[[TextIO], PrintContext] = print_context,
+) -> None:
+    """Enable MIR syntax for str() while keeping repr() short.
+
+    The context factory selects the target's printing hooks and is called for
+    every conversion. For x86, pass x86.print.print_context. Values retain
+    their existing name-only strings; blocks and operations print their bodies.
+    Calling this again replaces the previously installed printing hooks.
+    """
+
+    def function_str(self: MIFunction) -> str:
+        out = StringIO()
+        print_function(context_factory(out), self)
+        return out.getvalue()
+
+    def block_str(self: Block) -> str:
+        out = StringIO()
+        print_block(context_factory(out), self)
+        return out.getvalue()
+
+    def operation_str(self: Operation) -> str:
+        out = StringIO()
+        print_operation(context_factory(out), self)
+        return out.getvalue().strip()
+
+    # ty treats these inherited methods as bound when assigning to the class.
+    MIFunction.__str__ = function_str  # ty: ignore[invalid-assignment]
+    Block.__str__ = block_str  # ty: ignore[invalid-assignment]
+    Operation.__str__ = operation_str  # ty: ignore[invalid-assignment]
