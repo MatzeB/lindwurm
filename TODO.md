@@ -361,6 +361,24 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   docstring).
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
+- Before spilling a live value displaced by a fixed-register requirement or
+  a call clobber, try moving it to a free compatible register that survives
+  the instruction. `_displace_register()` and `_spill_across_call()` currently
+  spill directly; the existing lookahead avoids clobbers when choosing a
+  register but does not perform this repair. Respect pinned operands, tied
+  results, reserved registers and overlapping register units, and preserve
+  call arguments while moving their live-through values. Compare the copy
+  cost with spilling/rematerialization and any extra callee-save cost. Cover
+  fixed incoming arguments, calls and fixed-register input permutations.
+- Avoid restoring saved incoming callee-saved values on hot loop paths merely
+  to reconcile register assignments. In `test/queens.ll`, current code reloads
+  the caller's RBX inside the innermost loop and R14 inside the outer loop;
+  llc restores its saved registers only at the exit. Investigate keeping those
+  values in their spill slots through the loops and restoring them where the
+  ABI actually requires them. This is distinct from call-clobber repair: the
+  queens loops contain no calls. Measure both changes against llc without
+  attributing the entire runtime gap to allocation; loop simplification and
+  instruction selection also differ.
 
 ## Division by constants: what is left
 
