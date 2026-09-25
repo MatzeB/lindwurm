@@ -25,7 +25,13 @@ from x86.gen.registers import R_RBP, R_RSP
 from x86.isel import x86_select_instructions
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
-from x86.policy import FramePointerKind, X86Policy, has_frame_pointer, x86_policy
+from x86.policy import (
+    FramePointerKind,
+    UnsupportedAttributeError,
+    X86Policy,
+    has_frame_pointer,
+    x86_policy,
+)
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
@@ -70,7 +76,8 @@ def test_policy_and_frame_record(
         attributes #0 = {{ "frame-pointer"="{kind.value}" }}''')
     assert policy.frame_pointer is kind
     framed = kind is FramePointerKind.ALL or (
-        kind is FramePointerKind.NON_LEAF and nonleaf
+        kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE)
+        and nonleaf
     )
     assert has_frame_pointer(function, policy) is framed
     # Explicit policy survives a MIR round trip in the caller, not in MIFunction.
@@ -103,8 +110,7 @@ def test_policy_and_frame_record(
     _verify(roundtrip)
 
 
-@pytest.mark.parametrize("kind", [FramePointerKind.RESERVED, FramePointerKind.NON_LEAF])
-def test_leaf_reserves_rbp_under_pressure(kind: FramePointerKind) -> None:
+def _pressured_leaf(kind: FramePointerKind) -> MIFunction:
     loads = "\n".join(
         f"%p{i} = getelementptr i64, ptr %p, i64 {i}\n"
         f"%v{i} = load volatile i64, ptr %p{i}"
@@ -119,12 +125,39 @@ def test_leaf_reserves_rbp_under_pressure(kind: FramePointerKind) -> None:
     assert function.frame_size > 0  # Spills do not by themselves require RBP.
     x86_prologue_epilogue(function, policy)
     _verify(function)
-    assert all(
-        assigned_register(result) is not R_RBP
+    return function
+
+
+def _uses_rbp(function: MIFunction) -> bool:
+    return any(
+        assigned_register(result) is R_RBP
         for block in function.blocks
         for operation in block.operations
         for result in operation.results
     )
+
+
+@pytest.mark.parametrize("kind", [FramePointerKind.RESERVED, FramePointerKind.NON_LEAF])
+def test_leaf_reserves_rbp_under_pressure(kind: FramePointerKind) -> None:
+    assert not _uses_rbp(_pressured_leaf(kind))
+
+
+@pytest.mark.parametrize(
+    "kind", [FramePointerKind.NONE, FramePointerKind.NON_LEAF_NO_RESERVE]
+)
+def test_leaf_allocates_rbp_under_pressure(kind: FramePointerKind) -> None:
+    # Without calls, non-leaf-no-reserve leaves RBP to the allocator, as none
+    # does (TargetOptions::FramePointerIsReserved()).
+    assert _uses_rbp(_pressured_leaf(kind))
+
+
+def test_unknown_frame_pointer_kind_is_refused() -> None:
+    module = parse(
+        StringIO('define void @f() "frame-pointer"="sometimes" {\n  ret void\n}\n')
+    )
+    assert module is not None
+    with pytest.raises(UnsupportedAttributeError, match="frame-pointer"):
+        x86_policy(next(f for f in module.functions if f))
 
 
 def test_frame_addresses_and_reserved_register() -> None:

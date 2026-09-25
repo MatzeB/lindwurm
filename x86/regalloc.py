@@ -39,7 +39,7 @@ def x86_allocate_registers(
         unallocatable_units |= register.register_units
 
     unallocatable_modeled = {R_RSP}
-    if reserve_frame_pointer(policy):
+    if reserve_frame_pointer(function, policy):
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
     liveness = compute_liveness(unallocatable_modeled, function)

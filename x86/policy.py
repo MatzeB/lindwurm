@@ -18,9 +18,15 @@ from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
 
 class FramePointerKind(Enum):
+    """The `"frame-pointer"` attribute, as LLVM's TargetOptions reads it."""
+
     NONE = "none"
+    # No frame record, but RBP stays the caller's.
     RESERVED = "reserved"
+    # A frame record in functions that call out; RBP reserved everywhere.
     NON_LEAF = "non-leaf"
+    # A frame record in functions that call out; RBP reserved only there.
+    NON_LEAF_NO_RESERVE = "non-leaf-no-reserve"
     ALL = "all"
 
 
@@ -190,7 +196,13 @@ def x86_policy(function: Function) -> X86Policy:
         *function.attributes,
     ):
         if attribute.name == "frame-pointer":
-            frame_pointer = FramePointerKind(attribute.argument)
+            try:
+                frame_pointer = FramePointerKind(attribute.argument)
+            except ValueError:
+                raise UnsupportedAttributeError(
+                    f'@{function.name}: unsupported "frame-pointer"='
+                    f'"{attribute.argument}"'
+                ) from None
         elif attribute.name == "target-cpu" and isinstance(attribute.argument, str):
             target_cpu = attribute.argument
         elif attribute.name == "tune-cpu" and isinstance(attribute.argument, str):
@@ -233,12 +245,21 @@ def has_calls(function: MIFunction) -> bool:
 
 
 def has_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
-    """Whether the current fixed-size frame needs a frame record."""
-    return policy.frame_pointer is FramePointerKind.ALL or (
-        policy.frame_pointer is FramePointerKind.NON_LEAF and has_calls(function)
+    """Whether the current fixed-size frame needs a frame record
+    (TargetOptions::DisableFramePointerElim())."""
+    kind = policy.frame_pointer
+    return kind is FramePointerKind.ALL or (
+        kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE)
+        and has_calls(function)
     )
 
 
-def reserve_frame_pointer(policy: X86Policy) -> bool:
-    """NON_LEAF leaves the caller's RBP intact even when no record is needed."""
-    return policy.frame_pointer is not FramePointerKind.NONE
+def reserve_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
+    """Whether RBP must keep the caller's value (or the frame record) and so
+    stays out of allocation (TargetOptions::FramePointerIsReserved()). NON_LEAF
+    reserves it even where no record is needed; NON_LEAF_NO_RESERVE only where
+    one is."""
+    kind = policy.frame_pointer
+    if kind is FramePointerKind.NON_LEAF_NO_RESERVE:
+        return has_calls(function)
+    return kind is not FramePointerKind.NONE
