@@ -479,8 +479,10 @@ def _emit_conditional(
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
     alignment = block_alignment(block)
     if alignment != 1:
-        # Padding with nops, like llc: a fall-through into the block runs it.
-        ctx.out.write(f"\t.p2align\t{alignment.bit_length() - 1}, 0x90\n")
+        # No fill byte, as llc: the assembler then pads code with a few long
+        # nops rather than up to 15 single-byte 0x90, which matters because
+        # a fall-through into the block executes the padding.
+        ctx.out.write(f"\t.p2align\t{alignment.bit_length() - 1}\n")
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")

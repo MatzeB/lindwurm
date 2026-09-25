@@ -157,7 +157,7 @@ still form DEC for the counter without reusing its flags.
   $ rg -A6 '^_flags_(dec|sub_equal):' no_reuse.s
   _flags_dec:
   \tmovl\t$0, %eax (esc)
-  \t.p2align\t4, 0x90 (esc)
+  \t.p2align\t4 (esc)
   .LBB15_1:
   \taddl\t$3, %eax (esc)
   \tdecl\t%edi (esc)
