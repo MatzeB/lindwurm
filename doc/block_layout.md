@@ -16,8 +16,9 @@ Emission requires this property and consumes the stored order directly.
 
 That late position is deliberate: layout drops jump-only blocks, which is
 only sound once no pass will add instructions to them any more. Critical edge
-splitting creates such blocks so that register allocation has a place for the
-copies an edge needs; the ones it left empty are the ones layout removes.
+splitting creates such blocks so that placement and register allocation have
+a place for what an edge alone needs; the ones they left empty are the ones
+layout removes.
 
 ## What a good order saves
 

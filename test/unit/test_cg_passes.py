@@ -108,9 +108,9 @@ def test_codegen_reuses_pass_hooks_across_functions() -> None:
         for function in (
             cg_test.x86_select_instructions,
             cg_test.x86_combine,
+            cg_test.x86_split_critical_edges,
             cg_test.x86_place_operations,
             cg_test.x86_schedule,
-            cg_test.x86_split_critical_edges,
             cg_test.x86_allocate_registers,
         )
     ]

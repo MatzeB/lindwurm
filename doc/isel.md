@@ -15,9 +15,9 @@ chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with. Selection itself never changes the LLVM
 function.
 
-After selection come the target's combine pass, code placement
-(`doc/placement.md`) with CSE inside it (`doc/cse.md`), scheduling, critical
-edge splitting, register allocation, frame layout and emission, which
+After selection come the target's combine pass, critical edge splitting,
+code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
+scheduling, register allocation, frame layout and emission, which
 includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR verifier.
 
 ## Selection on demand

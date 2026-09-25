@@ -1,8 +1,8 @@
 # Code placement
 
 Code placement decides which block each operation belongs in. It runs as
-`place_operations()` (`ir_opt/placement.py`) between the target's combine
-pass and `schedule_function`; the scheduler then orders the operations within
+`place_operations()` (`ir_opt/placement.py`) between critical edge splitting
+and `schedule_function`; the scheduler then orders the operations within
 their blocks. This document covers why the pass exists, how it decides, and what is
 left.
 
@@ -47,6 +47,15 @@ best block that is still above all uses. Nothing is duplicated.
    to that one is legal; it goes to the one with the lowest block frequency
    (`analysis/block_frequency.py`), the lowest one on a tie. An operation
    nothing uses is removed.
+
+Critical edges are split before placement, so an edge from a block with
+several successors to one with several predecessors starts in a block of its
+own. A value used only on such an edge counts in that edge block and sinks
+into it. In `test/queens.ll` the next value of the innermost loop counter,
+which only the back edge reads, goes into the back-edge block, behind every
+use of the old value in the latch. Left in the latch in front of them, both
+values would be live at once and the edge would need a copy. A next value the
+latch reads itself, say for the exit test, stays in the latch.
 
 "As late as possible" alone would be the wrong aim: it carries whatever a
 loop leaves unchanged into the loop. Taking the least frequent block on the
@@ -102,9 +111,6 @@ block before the first branch now sit where they are needed.
 - **Duplication.** Something rematerializable could be copied into each
   branch instead of sinking only to their common dominator, where it is dead
   on the other paths.
-- **After critical edge splitting.** Run placement after the split, or split
-  before it, so that a value used by one edge only can sink into that edge's
-  block.
 - **Constants where they are used.** Instruction selection still makes
   constants and addresses in the entry block; it no longer has to for CSE.
 - **`AnyState` operations.** A load whose only tie to the state is `AnyState`

@@ -59,7 +59,7 @@ with the code. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 `parse` → `x86_select_instructions` → `x86_combine` →
-`place_operations` → `schedule_function` → `split_critical_edges` →
+`split_critical_edges` → `place_operations` → `schedule_function` →
 `x86_allocate_registers` →
 `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_emit_function`
@@ -78,7 +78,8 @@ The surrounding passes and callee-save value model make allocation tractable:
   `CSEPolicy` that says which different instructions compute the same.
 - **Critical edge splitting** gives each edge its own block. A terminator with
   two targets otherwise has to set up both targets' block arguments before
-  branching, and those copies collide. The algorithm is in
+  branching, and those copies collide. It runs before placement, so a value
+  used on one edge only can sink into that edge's block. The algorithm is in
   `ir/critical_edges.py`; `mir/critical_edges.py` supplies block naming, and
   callers add jump instructions to the returned blocks.
   `split_edge()` is usable on a single edge.

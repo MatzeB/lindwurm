@@ -57,8 +57,12 @@ loops. What orders against the state stays where it is.
       v.9:state = AnyState
       v.10:GR64@sub_32bit = MOV32ri 0
       JCC_1 LESS_EQUAL | v.8:%EFLAGS
-    exit.0: v, v.10
+    entry_exit.0: 
     preheader: v
+    }
+    entry_exit.0 {
+      JMP_1
+    exit.0: v, v.10
     }
     exit.0(v.11:state, v.12:GR64) {
       RET64
@@ -75,8 +79,16 @@ loops. What orders against the state stays where it is.
       v.20:state, v.21:GR64@sub_32bit, v.22:%EFLAGS = ADD32rm (#2,#3,4) | v.15:state, v.17:GR64@sub_32bit, v.14:GR64, v.23:GR64
       v.23:GR64@sub_32bit, v.24:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
       JCC_1 EQUAL | v.18:%EFLAGS
-    exit.0: v.20, v.21
+    body_exit.0: 
+    body_body: 
+    }
+    body_body {
+      JMP_1
     body: v.20, v.19, v.21
+    }
+    body_exit.0 {
+      JMP_1
+    exit.0: v.20, v.21
     }
     exit(v.25:state, v.26:%RAX, v.27:%RSP, v.28:%RBX, v.29:%RBP, v.30:%R12, v.31:%R13, v.32:%R14, v.33:%R15) {
     }

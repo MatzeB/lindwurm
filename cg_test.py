@@ -162,9 +162,9 @@ def cg_function(
         function = run_pass_transform(run_ctx, x86_select_instructions, llvm_function)
         run_pass(run_ctx, x86_combine, function)
         for pass_function in (
+            x86_split_critical_edges,
             x86_place_operations,
             x86_schedule,
-            x86_split_critical_edges,
         ):
             run_pass(run_ctx, pass_function, function)
         for pass_function in (
