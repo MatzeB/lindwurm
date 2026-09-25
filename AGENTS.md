@@ -47,7 +47,7 @@ shaped the way they are, and what is left:
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/induction.md` | Loop counters in the preparation before selection: rotating updates, counting down to the exit |
-| `doc/strength_reduction.md` | LLVM's loop strength reduction, what `isel/induction.py` covers of it, and the staged plan to parity |
+| `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
 | `doc/cse.md` | Function-wide CSE and target policies |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
@@ -119,6 +119,7 @@ Entry points, all usable directly on `.ll` files:
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 | `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |
+| `scripts/lsr_compare.py` | Compare our strength reduction decisions with those of an `opt` built with assertions (`LSR_OPT=...`), loop by loop |
 
 ## Tests
 

@@ -99,9 +99,10 @@ component, in the order `LSRInstance` runs them:
 LSR only transforms innermost loops. Outer loops keep their counters as
 they come.
 
-## What we have
+## What we had
 
-`isel/induction.py` implements two fixed rewrites, both target independent:
+Before this work, `isel/induction.py` implemented two fixed rewrites, both
+target independent, which are still what runs until stage 4 replaces them:
 
 | LLVM component | Ours |
 |---|---|
@@ -126,97 +127,85 @@ What that leaves out, by component:
 ## Plan
 
 The plan follows LLVM's structure closely enough that a loop can be compared
-with `llc -debug-only=loop-reduce` step by step, but uses a much smaller
-analysis. SCEV's generality (nested recurrences, `smax`/`umin`, trip counts
-of arbitrary loops, caching across passes) exists for all of `opt`; LSR needs
-little of it.
+with LLVM's `-debug-only=loop-reduce` output step by step, but uses a much
+smaller analysis than ScalarEvolution. Stages 1 to 3 exist; nothing rewrites
+loops yet, so none of it changes generated code.
 
-### Stage 1: recurrence analysis
+### Stage 1: recurrence analysis (done)
 
-`llvm_analysis/recurrence.py` describes the values of one loop as
+`llvm_analysis/recurrence.py` describes the values of a loop as
 
-    Linear = constant + sum(factor * atom)           (atoms: invariant values)
-    Recurrence = {start: Linear, +, step: Linear}<loop>
+    Linear = constant + sum(factor * term)
+    Expression = {base + start: Linear, +, step: Linear}<loop>
 
-at a fixed width, modulo `2^width`. An *atom* is a value defined outside the
-loop, or an argument or constant; a value of an outer loop is an atom of the
-inner one, since LSR works on innermost loops only. The analysis opens
+at a fixed width, modulo `2^width`. Because all arithmetic is modular,
+equalities it derives hold for every input without reasoning about overflow.
+It mirrors the parts of SCEV that LSR relies on:
 
-- header phis whose back-edge values are the phi plus an invariant;
-- `add`, `sub`, `mul` and `shl` by a constant, `PtrAdd`;
-- `trunc` (exact modulo the narrower width);
-- `sext`/`zext` of a recurrence only where the flags prove the value does not
-  wrap (`nsw`/`nuw` on the update, as SCEV's no-wrap flags) or of an
-  invariant, which stays an atom;
-- `ptrtoint`/`inttoptr` of equal width.
+- header phis whose back-edge values add an invariant to the phi;
+- `add`, `sub`, `or disjoint`, `PtrAdd`, `mul`/`shl` by a constant, `trunc`,
+  `ptrtoint`, `xor -1`;
+- `sext`/`zext` where `nsw`/`nuw` rule out wrapping (a wrapped value is
+  poison, and anything may replace poison), or where the exit test keeps a
+  counter below the sign bit;
+- `udiv`/`lshr` by a constant and `and` with a run of ones, of invariants,
+  as SCEV builds them (`Quotient` terms);
+- a pointer's `base`, kept apart as SCEV's pointer base;
+- instructions outside the loop, described by their operands;
+- recurrences of enclosing loops as `Rec` terms, in SCEV's canonical shape:
+  a sum with such a recurrence is that recurrence with whatever does not vary
+  in its loop folded into its start. `LoopRecurrences` holds the analyses of
+  all loops of a function with one order of terms.
 
-Anything else is an opaque value: invariant if defined outside the loop,
-otherwise not analysable, which makes a use of it uninteresting. Because all
-arithmetic is modular, equalities it derives hold for every input without
-reasoning about overflow, the same argument that makes the current rewrites
-exact.
+### Stage 2: uses (done)
 
-Tests: unit tests that parse a loop and print the description of each value,
-as `test/unit/test_induction.py` does for the rewrites.
+`collect_uses()` is `IVUsers`: the users of the counters, found depth-first
+from the header phis, newest use first as LLVM's use lists order them.
+LoopSimplify form and LCSSA phis come first (`isel/loop_simplify.py`), as
+`llc` provides them.
 
-### Stage 2: uses
+### Stage 3: formulas, target policy, solver (done)
 
-Collect, per innermost loop, the interesting uses (a value described by a
-recurrence of the loop, used by an instruction that is not) and classify
-them:
+`isel/lsr_formula.py` holds registers, `Formula`, the legality checks, the
+cost and `StrengthReductionPolicy`, the target's hooks; `x86/strength_reduction.py`
+answers them as LLVM's X86 TTI does for small-model PIC code.
+`isel/strength_reduction.py` ports `LSRInstance` up to the solver:
+`OptimizeShadowIV`, `OptimizeLoopTermCond`, IV chains, fixups and uses with
+offset reconciliation, invariant fixups, all reuse-formula generators, the
+filtering and narrowing heuristics x86 enables, and the pruned search.
 
-- **Address**: the pointer of a load or store, including through the
-  `PtrAdd` chain that the selector's `match_address()` would fold.
-- **ICmpZero**: an `eq`/`ne` compare feeding the exit branch, against an
-  invariant.
-- **Basic**: any other use in the loop.
-- **Exit**: a use after the loop (LLVM's `Special` together with the exit
-  values of `rewriteLoopExitValues`).
+`scripts/lsr_compare.py` checks the decisions: it runs an `opt` built with
+assertions under `-debug-only=loop-reduce` and compares, loop by loop, the
+cost of LLVM's solution and the uses it examines with ours. Most loops of the
+benchmark programs come out alike. Where they do not, the causes are SCEV
+features the analysis lacks:
 
-Each use records whether it reads the value before or after the update,
-which is what the rotation decides today.
-
-### Stage 3: formulas, target policy, solver
-
-A `Formula` with LLVM's fields, canonicalised the same way, and the
-generators of LLVM's list, in the same order. Each is a few dozen lines once
-the analysis is there. The target is asked through a policy object passed to
-`isel_preparation()`, as `CSEPolicy` is passed to placement:
-
-    class StrengthReductionPolicy(Protocol):
-        def legal_address(self, formula: Formula) -> bool
-        def scale_cost(self, formula: Formula) -> int
-        def legal_add_immediate(self, value: int) -> bool
-        def legal_compare_immediate(self, value: int) -> bool
-        def registers(self) -> int
-        def cost_less(self, a: Cost, b: Cost) -> bool
-
-The x86 implementation mirrors `X86TargetLowering::isLegalAddressingMode`
-(one base, one index scaled by 1, 2, 4 or 8, or by 3, 5 or 9 without a base,
-a signed 32-bit displacement, and in PIC code a global only without offset or
-scale),
-`X86TTIImpl::getScalingFactorCost` (1 when the scaled register comes with a
-base register), 32-bit signed immediates, and `isLSRCostLess` (instructions,
-then registers, then the rest). A target-neutral default keeps the
-preparation usable without one.
-
-The solver is LLVM's: the baseline cost of the loop as it is, narrowing
-heuristics above the complexity limit, depth-first search with pruning. The
-narrowing heuristics come in the order LLVM applies them, so that the same
-loop yields the same choice.
-
-Tests: unit tests on formula generation for a use and on the solution for
-small loops, with the expected formulas taken from `-debug-only=loop-reduce`
-output of `llc`.
+- **No-wrap flags.** SCEV derives `nsw`/`nuw` of recurrences from IR flags
+  where poison would be undefined behaviour, from value ranges and from trip
+  counts. LSR needs them to scale an exit test by an even factor (comparing
+  an address offset against `56 * n`), and SCEV to extend a counter that
+  counts down. We scale exit tests by odd factors only, which are exact
+  modulo `2^width`; GEP lowering drops the `inbounds` guarantees that such
+  flags would come from.
+- **Loop guards.** SCEV narrows the range of a bound with the conditions
+  that guard the loop, such as the vectorizer's minimum iteration check, and
+  so proves counters non-negative.
+- **Sums with opaque values of the loop.** SCEV describes `x + {0,+,1}`
+  with `x` computed in the loop, and IVUsers counts it as a use of the
+  counter; we stop at such values.
+- **Setup costs.** SCEV sees through more invariant arithmetic (`smax`,
+  `sdiv`, nested extensions), which changes the last tie-breaker of the cost.
+- **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
+  splits a use differently.
 
 ### Stage 4: expansion and cleanup
 
 A small expander for `Linear` and `Recurrence`: invariant parts in the
-preheader (the block entering the header, which `split_critical_edges` is too
-late to create, so the preparation adds one where needed), one new phi per
-chosen recurrence register, reuse of an existing instruction that computes
-the same expression. Then dead-code deletion, removal of dead phis, merging
-of congruent phis, and exit values computed from the final counter.
+preheader, one new phi per chosen recurrence register, reuse of an existing
+instruction that computes the same expression. Then dead-code deletion,
+removal of dead phis, merging of congruent phis, exit values computed from
+the final counter, the IV chains' increments, and folding the LCSSA phis
+back.
 
 At this point `count_down_to_exits()` and `rotate_induction_updates()` become
 two consequences of the general pass (an ICmpZero use and a post-increment
@@ -234,20 +223,14 @@ used.
 In order of expected use:
 
 - `OptimizeMax`, for the trip counts rotated loops compute with `smax`/`umax`.
-- Other exit tests: `select`, `switch`, compares combined with `and`/`or`,
-  and relational compares (`ult`/`slt`) that can count down where the
-  counter provably does not wrap.
-- `OptimizeShadowIV`.
-- IV chains, which x86 enables: they apply to unrolled loops that access
-  `p[i]`, `p[i+1]`, ... through separate counters.
+- The SCEV features listed under stage 3.
+- Other exit tests: `select`, `switch`, compares combined with `and`/`or`.
 - LoopTermFold, off on x86; worth having only for another target.
 
 ### Left out
 
 - Debug info salvaging: we carry metadata but do not interpret it, and
   nothing in the backend emits debug locations yet.
-- Nested recurrences (`{{a,+,b}<outer>,+,c}<inner>`) as registers: outer
-  loops are not transformed, so an outer recurrence is only ever an atom.
 - The SCEV features LSR only consults indirectly: trip counts of loops with
   several exits, `smax`/`umin` expressions beyond the trip-count pattern of
   `OptimizeMax`, and the cache that lets `opt` share SCEV between passes.
