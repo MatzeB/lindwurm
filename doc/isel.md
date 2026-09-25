@@ -13,7 +13,8 @@ A target's selector first runs `isel_preparation()` (`isel/preparation.py`),
 the one transformation on the LLVM input: every `getelementptr` becomes a
 chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with, and loop counters whose exit test reads the old value get their update
-rotated to the top of the loop (`doc/induction.md`). Selection itself never
+rotated to the top of the loop, and loops that exit at `i == n` and compute
+`n - i` count down to zero instead (`doc/induction.md`). Selection itself never
 changes the LLVM function.
 
 After selection come the target's combine pass, critical edge splitting,

@@ -2,7 +2,7 @@
 ; preparation before selection rotates the update to the top of the loop; the
 ; results must stay what they were.
 
-@.fmt = private unnamed_addr constant [23 x i8] c"%lld %d %d %d %d %lld\0A\00"
+@.fmt = private unnamed_addr constant [28 x i8] c"%lld %d %d %d %d %lld %lld\0A\00"
 
 declare i32 @printf(ptr, ...)
 
@@ -94,6 +94,29 @@ exit:
   ret i64 %acc.next
 }
 
+; Exits at i == n and uses n - i at 32 bits: the loop gets a counter that
+; runs down to zero instead.
+define i64 @left(i32 %n32, i64 %start) {
+entry:
+  %n = zext i32 %n32 to i64
+  br label %loop
+
+loop:
+  %i = phi i64 [ %start, %entry ], [ %i.next, %loop ]
+  %acc = phi i64 [ 0, %entry ], [ %acc.next, %loop ]
+  %i32 = trunc i64 %i to i32
+  %left = sub i32 %n32, %i32
+  %wide = zext i32 %left to i64
+  %term = mul i64 %wide, %i
+  %acc.next = add i64 %acc, %term
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret i64 %acc.next
+}
+
 define i32 @main() {
 entry:
   %f = call i64 @fib(i64 25)
@@ -104,6 +127,9 @@ entry:
   %t2 = call i64 @two_entries(i64 3, i64 0, i1 false)
   %t = add i64 %t1, %t2
   %s2 = call i32 @steps(i32 2)
-  %p = call i32 (ptr, ...) @printf(ptr @.fmt, i64 %f, i32 %s, i32 %w1, i32 %w2, i32 %s2, i64 %t)
+  %l1 = call i64 @left(i32 20, i64 3)
+  %l2 = call i64 @left(i32 1000, i64 0)
+  %l = add i64 %l1, %l2
+  %p = call i32 (ptr, ...) @printf(ptr @.fmt, i64 %f, i32 %s, i32 %w1, i32 %w2, i32 %s2, i64 %t, i64 %l)
   ret i32 0
 }

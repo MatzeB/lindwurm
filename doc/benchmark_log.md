@@ -30,6 +30,19 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: counting down to the exit
+
+`test/queens.ll`, N=13, averaged over positions (median of three), cycles:
+
+| | before | counting down | llc |
+|---|---|---|---|
+| performance core (CPU 3) | 1.88G | 1.90G | 1.95G |
+| efficiency core (CPU 15) | 2.35G | 2.21G | 2.12G |
+
+Instructions 4.06G → 3.85G (llc 3.80G). The inner loop keeps one reload of a
+callee-saved register per iteration, which the extra counter causes. Among
+the llvm-test-suite benchmarks no loop has this shape.
+
 ## 2026-09-26: re-measured on a quiet machine
 
 Averaged over positions, CPU 3, the seven long-running benchmarks. Cycles

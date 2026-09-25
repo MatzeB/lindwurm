@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from isel.induction import rotate_induction_updates
+from isel.induction import count_down_to_exits, rotate_induction_updates
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.values import User, Value
@@ -232,3 +232,71 @@ exit:
         "%i = phi i64 [%iv.prep.1, %left], [%iv.prep.2, %right], "
         "[%iv.prep.0, %loop]" in text
     )
+
+
+# queens' inner loop, reduced: the exit test is `i == n`, and the loop also
+# computes n - i, at 32 bits from the value n extends.
+COUNT = """
+declare void @g(i64, i32)
+
+define void @f(i32 %n32) {
+entry:
+  %n = zext i32 %n32 to i64
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %done = icmp eq i64 %i, %n
+  %i32 = trunc i64 %i to i32
+  %left = sub nsw i32 %n32, %i32
+  call void @g(i64 %i, i32 %left)
+  %i.next = add nuw nsw i64 %i, 1
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret void
+}
+"""
+
+
+def test_exit_test_counts_down_to_zero() -> None:
+    module = _module(COUNT)
+    function = _function(module)
+    assert count_down_to_exits(function)
+    _check_uses(function)
+    text = _print(module)
+    # A counter from n + 1 down: at the top it is n - i, which the exit test
+    # compares with zero and the loop uses instead of its own n - i.
+    assert "%iv.prep.2 = add i64 %n, 1" in text
+    assert "%iv.prep.0 = phi i64 [%iv.prep.2, %entry], [%iv.prep.1, %loop]" in text
+    assert "%iv.prep.1 = add i64 %iv.prep.0, -1" in text
+    assert "%done = icmp eq i64 %iv.prep.1, 0" in text
+    assert "%iv.prep.3 = trunc i64 %iv.prep.1 to i32" in text
+    assert "call void @g(i64 %i, i32 %iv.prep.3)" in text
+    assert "%left" not in text and "%i32" not in text
+    assert not count_down_to_exits(function)
+
+
+def test_count_down_needs_a_difference_to_replace() -> None:
+    module = _module(
+        COUNT.replace("  %left = sub nsw i32 %n32, %i32\n", "").replace(
+            "i32 %left)", "i32 %n32)"
+        )
+    )
+    before = _print(module)
+    assert not count_down_to_exits(_function(module))
+    assert _print(module) == before
+
+
+def test_count_down_from_a_variable_start() -> None:
+    module = _module(
+        COUNT.replace(
+            "define void @f(i32 %n32)", "define void @f(i32 %n32, i64 %s)"
+        ).replace("[ 0, %entry ]", "[ %s, %entry ]")
+    )
+    function = _function(module)
+    assert count_down_to_exits(function)
+    _check_uses(function)
+    text = _print(module)
+    assert "%iv.prep.2 = sub i64 %n, %s" in text
+    assert "%iv.prep.3 = add i64 %iv.prep.2, 1" in text

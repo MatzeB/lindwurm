@@ -1,4 +1,4 @@
-# Rotating loop counter updates
+# Loop counters before selection
 
 `rotate_induction_updates()` (`isel/induction.py`) runs as part of
 `isel_preparation()`, after GEPs are lowered and before selection. It
@@ -107,16 +107,55 @@ instruction in front of the loop. Measurements are in
 `doc/benchmark_log.md`; timing it needs care, because such loops move with
 the position of their code more than the change itself moves them.
 
+## Counting down to the exit
+
+`count_down_to_exits()` runs first and handles a different shape: a loop that
+exits at `X == n` (or leaves while `X != n`), with `n` loop-invariant and
+`X = i + k` for a counter `i`, and that also computes `n - Y` for some
+`Y = i + k'`, possibly at a narrower width from the value `n` extends. queens'
+inner loop does both:
+
+```llvm
+  %i    = phi i64 [ 0, %pre ], [ %i.next, %latch ]
+  %done = icmp eq i64 %i, %n              ; n = zext i32 %row
+  ...
+  %left = sub nsw i32 %row, (trunc %i)    ; row - i
+```
+
+A second counter `c` then runs down: a phi carries `n - X + s`, and
+`d = c - s`, computed at the top of the header, is `n - X`. The exit test
+becomes `d == 0`, and `n - Y` becomes `d + (k - k')`, truncated where it was
+narrower. The subtraction and the comparison with `n` go; on x86 the
+decrement sets the flags the branch reads, as long as nothing in between
+overwrites them, and `n - i` is at most one `lea`. This is one of the
+formulas LLVM's loop strength reduction arrives at (llc's `subq $1, %rsi; jb`
+and `leal 1(%rsi)` in queens).
+
+It applies only where a difference `n - Y` exists to replace: otherwise the
+second counter would cost an instruction per iteration and save the compare
+only. Constants fold into the start value as in the rotation. After it, the
+exit test compares with zero, which it leaves alone, and the old counter's
+exit test is gone, so the rotation no longer applies to that loop either.
+
+The old counter stays for its other uses, in queens the array index. Replacing
+it by a pointer that advances with the loop would remove it entirely, as llc
+does; that is the next step (below). Meanwhile the loop carries one more
+register, which in queens makes the allocator borrow a callee-saved register
+and restore it at the back edge (`TODO.md`, register allocation).
+
 ## What is left
 
 - **Other exit tests.** Only an `icmp` feeding a `br` counts as reading the
   counter at the exit; a `select`, a `switch` or a compare combined with `and`
   do not yet.
-- **Loop strength reduction proper.** Pointer counters instead of scaled
-  indexes, as in queens' `(%rax,%r9,4)`, and counting down to zero so that the
-  `dec` sets the flags the branch reads, need target knowledge about
-  addressing modes and flag reuse. They would come in as a policy hook of the
-  preparation, as `CSEPolicy` is for placement.
+- **Pointer counters.** A pointer that advances with the loop instead of a
+  scaled index, as in queens' `(%rax,%r9,4)`: worth it only where the index
+  counter then disappears, since x86 scales an index for free. That needs
+  target knowledge about address forms, as a policy hook of the preparation,
+  like `CSEPolicy` for placement.
+- **Other exit tests for counting down.** Only `eq`/`ne` compares; an `ult`
+  test against an invariant bound could count down as well where the counter
+  cannot wrap.
 - **Edge blocks holding a move.** The leaf path of fib2 still jumps: its
   return value `1` sits in the split edge to the return block. That needs the
   post-allocation hoisting of edge moves (`TODO.md`).

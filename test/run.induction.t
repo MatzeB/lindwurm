@@ -12,7 +12,7 @@ toolchain to assemble and link.
   $ cg_test.py -o induction.s ${TESTDIR}/induction.ll
   $ cc -o induction induction.s 2> /dev/null
   $ ./induction
-  121393 2077 -2147480646 -2147474640 2002 5253
+  121393 2077 -2147480646 -2147474640 2002 5253 166667775
 
 The loop of fib() is one block: the counter is decremented in place at its
 top, and the preheader falls into it.

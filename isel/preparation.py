@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from copy import copy
 
-from isel.induction import rotate_induction_updates
+from isel.induction import count_down_to_exits, rotate_induction_updates
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -82,8 +82,11 @@ def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
     integer code that uses the loop counter like any other user.
     """
     lowered = _lower_geps(function, data_layout)
+    # Counting down first: a loop whose exit test then reads the new counter
+    # has nothing left for the rotation to do.
+    counted = count_down_to_exits(function)
     rotated = rotate_induction_updates(function)
-    return lowered or rotated
+    return lowered or counted or rotated
 
 
 def _lower_geps(function: Function, data_layout: DataLayout) -> bool:
