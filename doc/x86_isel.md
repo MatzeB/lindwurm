@@ -30,9 +30,12 @@ function names, which outlive line numbers.
   `movzx`, `movsx`, `movl %r, %r` and masking `and` that turn out redundant
   once block arguments are known — a 32-bit loop variable extended to 64
   bits, for instance. Operations whose low result bits depend only on
-  the low operand bits can use wider instructions: the current `mul` and
-  left-shift patterns do this. Narrow `add`/`sub` and bitwise operations
-  currently raise instead.
+  the low operand bits use 32-bit instructions for narrower values: constants
+  (`movl`, also the `%al` count of a variadic call, which can then share a
+  register with another zero), `add`, `sub`, `and`, `or`, `xor`, `mul` and
+  left shifts. They fold no memory operand, which would be read at 32 bits,
+  narrow `add` forms no `lea` yet, and their flags stand in for no `test`,
+  since they describe the 32-bit result.
   Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high
   bits are garbage.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
@@ -386,8 +389,7 @@ Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 ## Not supported
 
 Raises: operand bundles, unhandled intrinsics, volatile memory intrinsics,
-`add`/`sub`/bitwise operations
-narrower than 32 bits, `i1` stores, atomic floating-point loads and stores,
+`i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
 value, non-zero address spaces for `PtrAdd`, and data layouts other than
 64-bit little-endian. `scripts/backend_inventory.py` measures what the

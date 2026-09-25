@@ -225,7 +225,6 @@ from .gen.instructions import (
     I_LEA64r,
     I_MOV8mi,
     I_MOV8mr,
-    I_MOV8ri,
     I_MOV16mi,
     I_MOV16mr,
     I_MOV32mi,
@@ -1569,9 +1568,9 @@ def _isel_call(
         # SysV AL counts vector registers used by all arguments, including
         # named parameters, not just the variadic part.
         count = sum(reg in FP_PARAMETER_REGS for reg in calling_convention.arguments)
-        mov = new_mi_operation(I_MOV8ri, block, I_MOV8ri.properties_type(src=count))
-        vector_count = add_reg_res(mov, I_MOV8ri.RES_dst)
-        # The byte value is modeled in its full GPR, just like SETCC results.
+        # A 32-bit constant like any other, so that it can share a register
+        # with another zero; the call reads only its low byte.
+        vector_count = _isel_constant(ctx, count, 8)
         count_constraint = FixedRegisterOperand(R_RAX)
         count_constraint.subregister_index = X86SubReg.sub_8bit
         add_mi_operand(operation, count_constraint, vector_count)
@@ -2531,7 +2530,9 @@ def _isel_bitwise(
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
     bits = _gpr_bits(llvm_binop.type)
-    if bits == 32:
+    if bits <= 32:
+        # Narrower values use the 32-bit forms: the low bits of the result
+        # depend only on the low bits of the operands (doc/x86_isel.md).
         immediate, memory, register = op32_i, op32_m, op32_r
     elif bits == 64:
         immediate, memory, register = op64_i, op64_m, op64_r
@@ -2539,7 +2540,10 @@ def _isel_bitwise(
         raise Exception("Bitwise operation width not supported")
 
     imm = _match_arithmetic_immediate(rhs)
-    match = _match_load_address_operand(ctx, rhs) if imm is None else None
+    # A memory operand would be read at the instruction's width, past the end
+    # of a narrow value.
+    fold = imm is None and bits in (32, 64)
+    match = _match_load_address_operand(ctx, rhs) if fold else None
     if imm is not None:
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
@@ -2710,8 +2714,12 @@ def _isel_add_sub(
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
     bits = _gpr_bits(llvm_binop.type)
-    if bits not in (32, 64):
+    if bits > 64 or 32 < bits < 64:
         raise Exception("Add/subtract width not supported")
+    # Narrower values use the 32-bit forms, whose low result bits depend only
+    # on the low operand bits (doc/x86_isel.md). They fold no memory operand,
+    # which would be read at 32 bits, and no LEA yet.
+    narrow = bits < 32
     if subtract:
         immediate, memory, register = (
             (I_SUB64ri32, I_SUB64rm, I_SUB64rr)
@@ -2726,8 +2734,9 @@ def _isel_add_sub(
         )
 
     imm = _match_arithmetic_immediate(rhs)
-    match = _match_load_address_operand(ctx, rhs) if imm is None else None
-    if match is None and lea:
+    fold = imm is None and not narrow
+    match = _match_load_address_operand(ctx, rhs) if fold else None
+    if match is None and lea and not narrow:
         address = _isel_arithmetic_lea(ctx, llvm_binop)
         if address is not None:
             return address
