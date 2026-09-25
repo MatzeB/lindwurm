@@ -216,6 +216,13 @@ does not come to an end. A new field that links back or sideways needs
   by `make generated` from LLVM tablegen JSON dumps and are gitignored. Don't
   edit them; see `x86/llvmtables/README` for how to regenerate `x86.json`.
 
+## Git history
+
+- Keep `main` history linear. Always rebase branches onto `main` before
+  integrating them, and fast-forward `main`; never create merge commits.
+- Use `git pull --rebase` when updating from a remote; do not use merge-based
+  pulls.
+
 ## Commit messages
 
 - If an AI assistant was used for substantial implementation work, include a
