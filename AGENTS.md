@@ -212,6 +212,11 @@ does not come to an end. A new field that links back or sideways needs
   their contents, not their identity. `_parse_constant()` checks every constant
   against the type it is expected to have, the way LLVM's
   `convertValIDToValue()` does.
+- **Function attributes are checked**: `x86_policy()` refuses a function
+  with an attribute it does not know to handle or to be safe to ignore
+  (`check_attributes()` in `x86/policy.py`), such as a stack protector. Add a
+  new attribute to one of its lists with the reason, rather than dropping the
+  check. `llpc` and `scripts/bench.py` compile without hardening for this.
 - **Metadata is carried, not interpreted**: `llvm_ir/metadata.py` keeps
   `!DIFoo(...)` nodes as their name and fields, enough to parse and print them.
   Globals, functions, and instructions carry metadata attachments.

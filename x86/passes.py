@@ -11,10 +11,6 @@ from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.mutate import make_jump
 from x86.regalloc import UNSPILLABLE_REGISTERS
 
-# Bytes to align hot loop blocks to, as llc's X86TargetLowering does
-# (setPrefLoopAlignment); block layout decides which blocks qualify.
-X86_LOOP_ALIGNMENT = 16
-
 
 def x86_split_critical_edges(function: MIFunction) -> None:
     for block in split_critical_edges(function):

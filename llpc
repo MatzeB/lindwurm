@@ -162,6 +162,14 @@ def main(argv: list[str]) -> int:
             parser.error("cannot use -o with multiple sources and -c or -S")
 
     cg_test = Path(__file__).resolve().with_name("cg_test.py")
+    # Hardening that distributions and compiler wrappers turn on by default
+    # becomes function attributes the backend refuses (x86/policy.py); ask
+    # for code it can honor. Flags given on the command line still win.
+    frontend_defaults = [
+        "-fno-stack-protector",
+        "-fno-stack-clash-protection",
+        "-fzero-call-used-regs=skip",
+    ]
     clang = shutil.which("clang") or "clang"
     clangxx = shutil.which("clang++") or "clang++"
     try:
@@ -178,6 +186,7 @@ def main(argv: list[str]) -> int:
                 subprocess.run(
                     [
                         clangxx if _is_cxx_language(language) else clang,
+                        *frontend_defaults,
                         *compile_flags,
                         *(["-x", forced_language] if forced_language is not None else []),
                         "-S",

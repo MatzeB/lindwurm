@@ -50,7 +50,6 @@ from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
 from x86.passes import (
-    X86_LOOP_ALIGNMENT,
     x86_place_operations,
     x86_schedule,
     x86_split_critical_edges,
@@ -179,7 +178,7 @@ def cg_function(
             x86_prologue_epilogue,
         ):
             run_pass(run_ctx, pass_function, function, policy)
-        run_pass(run_ctx, layout_blocks, function, X86_LOOP_ALIGNMENT)
+        run_pass(run_ctx, layout_blocks, function, policy.loop_alignment)
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))
         return
@@ -191,6 +190,7 @@ def cg_function(
         function_number=function_number,
         linkage=llvm_function.linkage,
         symbol_names=ctx.symbol_names,
+        alignment=policy.function_alignment,
     )
 
 

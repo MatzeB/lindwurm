@@ -88,13 +88,18 @@ def _block_label(ctx: _EmitContext, block: Block) -> str:
     return ctx.block_labels[block]
 
 
-def _begin_function(out: TextIO, name: str, linkage: Linkage) -> None:
+def _begin_function(out: TextIO, name: str, linkage: Linkage, alignment: int) -> None:
     global_directive = "" if is_local_linkage(linkage) else f".globl\t{name}\n"
+    # Nothing executes the padding in front of a function, so its fill byte
+    # does not matter.
+    align_directive = (
+        f".p2align\t{alignment.bit_length() - 1}, 0x90\n" if alignment > 1 else ""
+    )
     out.write(
         f"""\
 .text
 {global_directive}\
-.p2align\t4, 0x90
+{align_directive}\
 .type\t{name},@function
 {name}:
 """
@@ -524,6 +529,7 @@ def x86_emit_function(
     function_number: int = 0,
     linkage: Linkage = Linkage.EXTERNAL,
     symbol_names: Mapping[str, str] | None = None,
+    alignment: int = 16,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
 
@@ -538,7 +544,7 @@ def x86_emit_function(
     if symbol_names is None:
         symbol_names = {}
     emitted_name = symbol_names.get(name, name)
-    _begin_function(out, emitted_name, linkage)
+    _begin_function(out, emitted_name, linkage, alignment)
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)

@@ -28,21 +28,139 @@ class X86Policy:
     frame_pointer: FramePointerKind = FramePointerKind.NONE
     # CPU tuning may prefer ADD/SUB over the partial-flags INC/DEC instructions.
     use_inc_dec: bool = True
+    # The `target-cpu` the function is compiled for, and the `tune-cpu` it is
+    # tuned for, which defaults to the target CPU.
+    target_cpu: str = "x86-64"
+    tune_cpu: str = "generic"
+    # Bytes to align the function to, and its hot loop blocks (block layout
+    # decides which ones); 1 aligns nothing.
+    function_alignment: int = 16
+    loop_alignment: int = 16
+
+
+class UnsupportedAttributeError(Exception):
+    """A function attribute that asks for code we do not generate."""
+
+
+# Function attributes the policy acts on.
+_HANDLED = frozenset(("frame-pointer", "target-cpu", "tune-cpu", "optsize", "minsize"))
+# Function attributes that are facts about the function or permissions to
+# optimize more: code that ignores them is still correct.
+_NO_EFFECT = frozenset(
+    (
+        # Facts the optimizer established or the frontend promises.
+        "nounwind",
+        "memory",
+        "mustprogress",
+        "nofree",
+        "nosync",
+        "willreturn",
+        "norecurse",
+        "noreturn",
+        "nocallback",
+        "nomerge",
+        "speculatable",
+        "cold",
+        "hot",
+        "noinline",
+        "alwaysinline",
+        "inlinehint",
+        "optnone",
+        "local_unnamed_addr",
+        # Permissions about floating point.
+        "no-trapping-math",
+        "no-infs-fp-math",
+        "no-nans-fp-math",
+        "no-signed-zeros-fp-math",
+        "approx-func-fp-math",
+        "unsafe-fp-math",
+        "less-precise-fpmad",
+        # Vector width the ABI of vector arguments needs; we select no vectors.
+        "min-legal-vector-width",
+        # Only takes effect together with a stack protector, which is rejected.
+        "stack-protector-buffer-size",
+        # Features the CPU has: baseline x86-64 code runs on all of them.
+        "target-features",
+    )
+)
+# Accepted although we do not honor them, because every function clang
+# compiles for Linux carries them. Each is a gap to close.
+_KNOWN_GAPS = frozenset(
+    (
+        # No unwind tables are emitted: an exception cannot unwind through
+        # our frames, and debuggers cannot walk them.
+        "uwtable",
+    )
+)
+
+
+def check_attributes(function: Function) -> None:
+    """Refuse a function whose attributes ask for what we do not do.
+
+    Attributes of the definition only; parameter and return attributes, and
+    those of called declarations, are not checked yet.
+    """
+    for attribute in (
+        *(a for group in function.attribute_groups for a in group.attributes),
+        *function.attributes,
+    ):
+        name = attribute.name
+        if name not in _HANDLED and name not in _NO_EFFECT and name not in _KNOWN_GAPS:
+            spelling = f'"{name}"' if attribute.is_string else name
+            raise UnsupportedAttributeError(
+                f"@{function.name}: unsupported function attribute {spelling}"
+            )
+
+
+# Alignment by tuning CPU, as (function, loop) bytes. LLVM's x86 backend uses
+# 16 and 16 for every CPU (X86TargetLowering sets them unconditionally, and
+# X86.td has no alignment tuning); GCC keeps per-CPU values. An entry here
+# overrides the default for one CPU.
+_ALIGNMENT_BY_CPU: dict[str, tuple[int, int]] = {}
+_DEFAULT_ALIGNMENT = (16, 16)
 
 
 DEFAULT_POLICY = X86Policy()
 
 
 def x86_policy(function: Function) -> X86Policy:
-    """Resolve group attributes followed by attributes directly on the function."""
+    """Resolve group attributes followed by attributes directly on the function.
+
+    Alignment follows LLVM: the tuning CPU's preference, and none at all in a
+    function optimized for size (MachineFunction::getPreferredAlignment(),
+    MachineBlockPlacement::alignBlocks()). Raises UnsupportedAttributeError for an
+    attribute that asks for code we do not generate (check_attributes()).
+    """
+    check_attributes(function)
     frame_pointer = FramePointerKind.NONE
+    target_cpu = "x86-64"
+    tune_cpu: str | None = None
+    optimize_for_size = False
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
         *function.attributes,
     ):
         if attribute.name == "frame-pointer":
             frame_pointer = FramePointerKind(attribute.argument)
-    return X86Policy(frame_pointer=frame_pointer)
+        elif attribute.name == "target-cpu" and isinstance(attribute.argument, str):
+            target_cpu = attribute.argument
+        elif attribute.name == "tune-cpu" and isinstance(attribute.argument, str):
+            tune_cpu = attribute.argument
+        elif attribute.name in ("optsize", "minsize"):
+            optimize_for_size = True
+    tune_cpu = tune_cpu or target_cpu
+    function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
+        tune_cpu, _DEFAULT_ALIGNMENT
+    )
+    if optimize_for_size:
+        function_alignment = loop_alignment = 1
+    return X86Policy(
+        frame_pointer=frame_pointer,
+        target_cpu=target_cpu,
+        tune_cpu=tune_cpu,
+        function_alignment=function_alignment,
+        loop_alignment=loop_alignment,
+    )
 
 
 def has_calls(function: MIFunction) -> bool:

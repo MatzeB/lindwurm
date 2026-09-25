@@ -172,8 +172,9 @@ independent of them.
 Once the order is fixed, `_align_loop_blocks()` marks blocks for alignment
 (`MIBlockProperties.alignment`, see `mir/mifunction.py`), and the emitter puts
 `.p2align` with `nop` padding in front of them. `layout_blocks()` takes the
-alignment as an argument; `cg_test.py` passes x86's 16 bytes
-(`X86_LOOP_ALIGNMENT`), as llc's `X86TargetLowering` prefers. The rule is
+alignment as an argument; `cg_test.py` passes the x86 policy's
+`loop_alignment` (`x86/policy.py`): 16 bytes as llc's `X86TargetLowering`
+prefers for every CPU, none in a function optimized for size. The rule is
 LLVM's `MachineBlockPlacement::alignBlocks()`. A block is aligned when
 
 - it is in a loop, and is not the entry;

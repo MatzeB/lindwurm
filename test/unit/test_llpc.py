@@ -62,6 +62,13 @@ def test_multiple_sources_and_explicit_output(
     assert Path("custom name").exists()
 
 
+NO_HARDENING = [
+    "-fno-stack-protector",
+    "-fno-stack-clash-protection",
+    "-fzero-call-used-regs=skip",
+]
+
+
 def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert (
@@ -94,7 +101,9 @@ def test_flags_and_link_order(driver: tuple[Main, list[list[str]]]) -> None:
         == 0
     )
     frontend, _, assembler, linker = commands
-    assert frontend[1:10] == [
+    # No hardening first, so that flags given on the command line win.
+    assert frontend[1:4] == NO_HARDENING
+    assert frontend[4:13] == [
         "-O1",
         "-D",
         "NAME=two words",
@@ -139,16 +148,16 @@ def test_x_language_overrides_source_suffix_and_accepts_extensionless_input(
     main, commands = driver
     assert main(["-c", "-xc++", "generated", "-x=c", "source.cpp"]) == 0
     assert Path(commands[0][0]).name == "clang++"
-    assert commands[0][1:4] == ["-O1", "-x", "c++"]
+    assert commands[0][4:7] == ["-O1", "-x", "c++"]
     assert Path(commands[3][0]).name == "clang"
-    assert commands[3][1:4] == ["-O1", "-x", "c"]
+    assert commands[3][4:7] == ["-O1", "-x", "c"]
 
 
 def test_x_none_restores_suffix_inference(driver: tuple[Main, list[list[str]]]) -> None:
     main, commands = driver
     assert main(["-c", "-x", "c", "first.c", "-x", "none", "second.cpp"]) == 0
     assert Path(commands[0][0]).name == "clang"
-    assert commands[0][1:4] == ["-O1", "-x", "c"]
+    assert commands[0][4:7] == ["-O1", "-x", "c"]
     assert Path(commands[3][0]).name == "clang++"
     assert "-x" not in commands[3]
 
