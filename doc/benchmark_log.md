@@ -34,6 +34,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: fib's base case without a frame or a jump
+
+`6140516` (stores of displaced values on the edges into their loop),
+`1a70aae` (shrink-wrapping) and `afa5d64` (moves hoisted out of split edge
+blocks), against `f409cb0`, averaged over positions, CPU 7, cycles:
+
+| | before | after | llc |
+|---|---|---|---|
+| Shootout/fib2 | 4.97G | 4.25G (0.86) | 4.08G (0.82) |
+| Shootout-C++/fibo | 5.04G | 4.30G (0.85) | 4.24G (0.84) |
+| BenchmarkGame/recursive | 1.59G | 1.54G (0.97) | 1.73G (1.09) |
+| Shootout/heapsort | 6.24G | 6.37G (1.02) | 5.99G (0.96) |
+| Shootout-C++/heapsort | 6.20G | 6.35G (1.02) | 5.96G (0.96) |
+| total, 20 timed | 109G | 108G (0.99) | 107G (0.97) |
+
+The other benchmarks are within 2%. fib's base case, more than half of all
+calls, was `sub; movq; movq; cmp; jb` to a block holding `movl $1, %eax;
+jmp` to `add; ret`; it is now `movl $1, %eax; cmp; jb` to the `ret`.
+heapsort's layout changed with one edge block fewer, within its spread
+across positions (±4%); the block of the other edge keeps a copy the
+hoisted one made redundant (TODO.md).
+
 ## 2026-09-26: the three benchmarks where llc is slower
 
 `ec7a144`, CPU 7, `perf stat` per binary of the timing run above. None of

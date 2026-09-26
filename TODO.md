@@ -546,6 +546,11 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
   go in front of the call. **It ends in a plain jump** (38): a chain the
   forwarding of layout does not merge. **The edge is rare** (60): less than a
   third of the other successors' frequency.
+- **Both edges need the same move.** When the blocks of both edges of a
+  branch copy the same value into the same register (heapsort's
+  `movq %rcx, %r8`), hoisting one makes the other redundant but keeps it
+  and its jump: r8 is now live on that path. Drop a copy into a register
+  that already holds a copy of the same value.
 - **Reloads and flag writes** stay put: a reload would need its state
   rethreaded, a zeroing `xor` has to stay a `mov` (the pass runs before late
   combining for that reason).
