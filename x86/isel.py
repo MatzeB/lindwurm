@@ -946,6 +946,22 @@ def _match_or_funnel_shift(
     return None
 
 
+# Intrinsics LLVM's SelectionDAGBuilder discards: optimizer facts and markers
+# without code. `llvm.var.annotation.*` is overloaded on its pointers.
+_DISCARDED_INTRINSICS = frozenset(
+    (
+        "llvm.assume",
+        "llvm.experimental.noalias.scope.decl",
+        "llvm.sideeffect",
+        "llvm.var.annotation",
+    )
+)
+
+
+def _is_discarded_intrinsic(name: str) -> bool:
+    return name in _DISCARDED_INTRINSICS or name.startswith("llvm.var.annotation.")
+
+
 def _isel_builtin_state(
     ctx: ISelContext, llvm_call: LLVMInstruction
 ) -> Value | Forward:
@@ -1374,6 +1390,14 @@ def _isel_builtin(
         # reuse. Do not materialize a pointer used only by these markers.
         return _isel_builtin_state(ctx, llvm_call), None
 
+    if _is_discarded_intrinsic(target_name):
+        if llvm_call.type is not llvm_typ_void:
+            raise ValueError(f"Invalid intrinsic {target_name}")
+        # Facts for the optimizer and markers without code, as LLVM's
+        # SelectionDAGBuilder discards them: pass the state on, and do not
+        # materialize an operand used only here.
+        return _isel_builtin_state(ctx, llvm_call), None
+
     if target_name.startswith("llvm.abs."):
         if (
             isinstance(llvm_call.type, LLVMIntegerType)
@@ -1474,7 +1498,10 @@ def _isel_call(
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
 
-    if llvm_call.bundles:
+    if llvm_call.bundles and not (
+        isinstance(llvm_target, LLVMGlobalValue)
+        and _is_discarded_intrinsic(llvm_target.name)
+    ):
         # Their inputs are operands behind the arguments; taking them for
         # arguments would pass them to the callee.
         raise Exception("TODO: Call with operand bundles")
