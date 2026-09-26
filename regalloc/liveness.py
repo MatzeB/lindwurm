@@ -4,6 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from ir.ir import Block, Value, predecessor_blocks
+from mir.implicit_def import is_implicit_def
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
 from target.registers import Register
@@ -55,7 +56,13 @@ def _simulate_block(
 def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
     result: ValueSet = set()
     for edge in block.outs:
-        result.update(operand.value for operand in edge.operands)
+        # An edge operand without defined bits transfers nothing and keeps
+        # nothing alive.
+        result.update(
+            operand.value
+            for operand in edge.operands
+            if not is_implicit_def(operand.value)
+        )
         info = liveness.get(edge.dest)
         if info is None:
             continue

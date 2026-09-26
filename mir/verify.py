@@ -40,6 +40,7 @@ from target.registers import (
     get_recursive_sub_register,
 )
 
+from .implicit_def import is_implicit_def
 from .mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -289,6 +290,10 @@ def _check_block_edge_operand(
     with context_block_edge_operand(ctx, operand):
         operand_value = operand._value
         if not isinstance(operand_value, Value):
+            return
+        if is_implicit_def(operand_value):
+            # Nothing is transferred: the argument takes what its register
+            # holds, so there is no register to compare.
             return
         if isinstance(argument_constraint, StateType):
             if not isinstance(operand_value.type, StateType):

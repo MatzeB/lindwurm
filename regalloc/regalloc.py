@@ -31,6 +31,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument
+from mir.implicit_def import is_implicit_def
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -1391,6 +1392,9 @@ def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
         operand = edge.operands[argument.index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
+        if is_implicit_def(operand_value):
+            # Any bits will do: the argument keeps what its register holds.
+            continue
         transfers.append(Transfer(operand_value, argument, operand))
     return transfers
 
@@ -1463,6 +1467,8 @@ def _demote_argument(
         operand = edge.operands[index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
+        if is_implicit_def(operand_value):
+            continue
         ctx.pending_transfers.setdefault(edge, []).append(
             Transfer(operand_value, argument)
         )

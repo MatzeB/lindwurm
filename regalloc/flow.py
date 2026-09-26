@@ -26,6 +26,7 @@ from enum import Enum, auto
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.loops import LoopInfo
 from ir.ir import Block, Operation, OpResult, Value, predecessor_blocks
+from mir.implicit_def import is_implicit_def
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -225,7 +226,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
                 for operand, argument in zip(
                     edge.operands, edge.dest.arguments, strict=True
                 )
-                if _units(argument)
+                if _units(argument) and not is_implicit_def(operand.value)
             ),
         )
         for edge in block.outs

@@ -628,21 +628,18 @@ Instruction selection turns a register use of `undef` or `poison` into an
 `IMPLICIT_DEF` (`mir/implicit_def.py`), which emits nothing; `freeze` of one
 takes zero, as it promises a single value. The allocator treats it like any
 definition without operands: it is rematerialized per use, not spilled. What
-remains is the use-site rule, so that such a value holds no register at all:
+An edge operand whose value is an `IMPLICIT_DEF` is not transferred and keeps
+nothing alive: the block argument takes what its register holds (liveness,
+next-use, the allocator's lookahead and edge transfers skip it, and the
+verifiers have no register to compare). Exception landing pads rely on this:
+their exception pointer and selector arrive in RAX and RDX from the
+unwinder, over an edge whose invoke clobbers both.
 
-- An operand whose value is an `IMPLICIT_DEF` is never looked up, kept,
-  spilled or transferred. Any register satisfying the constraint will do,
-  without evicting anything; a tied operand takes the result's register; a
-  fixed-register operand (a call argument) and an edge operand feeding a
-  block argument need nothing at all.
-- Touch points: liveness and next-use (skip those operands),
-  `reconcile_edge()` (skip those transfers), `mir/verify_registers.py` and
-  the edge-operand register check in `mir/verify.py` (no register to
-  compare).
-- Exception landing pads need the edge part: their exception pointer and
-  selector arguments arrive in RAX and RDX from the unwinder, over an edge
-  whose invoke clobbers both, so the edge operands feeding them must not
-  be transferred.
+What remains is the rule for operations: an operand whose value is an
+`IMPLICIT_DEF` is never looked up, kept or spilled. Any register satisfying
+the constraint will do, without evicting anything; a tied operand takes the
+result's register; a fixed-register operand (a call argument) needs nothing.
+The definition then holds no register at all.
 
 ## LLVM IR parser and printer: state and what is left
 

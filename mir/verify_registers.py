@@ -20,6 +20,7 @@ from ir.verify import VerifyContext, context_block, context_operation
 from target.registers import Register
 from target.registers import assigned_register as assigned_register
 
+from .implicit_def import is_implicit_def
 from .mifunction import MIFunction, get_value_name
 from .mioperation import MI_CLOBBERS
 
@@ -47,8 +48,13 @@ def _live_outs(
             defined.update(operation.results)
         for edge in block.outs:
             for operand in edge.operands:
-                if operand.value in registers and operand.value not in defined:
-                    used.add(operand.value)
+                value = operand.value
+                if (
+                    value in registers
+                    and value not in defined
+                    and not is_implicit_def(value)
+                ):
+                    used.add(value)
         uses[block] = used
         definitions[block] = defined
 
@@ -63,7 +69,7 @@ def _live_outs(
             operand.value
             for edge in block.outs
             for operand in edge.operands
-            if operand.value in registers
+            if operand.value in registers and not is_implicit_def(operand.value)
         }
         for successor in successors[block]:
             outgoing.update(live_in[successor])
