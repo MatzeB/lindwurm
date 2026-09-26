@@ -1,0 +1,292 @@
+"""Select the intrinsics that are one or two instructions on x86-64, or a
+libm call, for x86/isel.py.
+
+Only the baseline ISA is used, as nothing here sees the subtarget features
+yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
+
+- `ctlz` is BSR, which leaves its destination alone for a zero source (the
+  tied `fallback` operand), then XOR with width-1 turns the bit index into the
+  count. A fallback of 2*width-1 makes that 64 for a zero i64. An i8 is
+  zero-extended and counted in 32 bits.
+- `cttz` is BSF with the width as fallback. For i8 and i16, a bit set just
+  above the width ends the search there instead.
+- `bswap` is BSWAP, or for i16 a rotation by eight.
+- `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
+  or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
+  `ISelContext.aggregate_parts` like any struct (`x86/_isel_eh.py`).
+- `floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round` and the other
+  functions of `_LIBM` call libm, whose functions have the same semantics.
+- `trap` right before `unreachable` is left to the `ud2` of `unreachable`.
+- `invariant.start` gives an unspecified pointer that only `invariant.end`
+  reads, which is discarded (`_DISCARDED_INTRINSICS`).
+
+Where zero is poison for `ctlz` or `cttz`, the fallback is an IMPLICIT_DEF.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Block, Value
+from isel.isel import (
+    Forward,
+    ISelContext,
+    isel_map_state,
+    isel_map_value,
+    isel_parent,
+    isel_temporary_block,
+    new_mi_operation,
+)
+from llvm_ir.basic_block import BasicBlock as LLVMBlock
+from llvm_ir.basic_block import Instruction as LLVMInstruction
+from llvm_ir.constants import ConstantInt as LLVMConstantInt
+from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.instructions import Call as LLVMCall
+from llvm_ir.instructions import Unreachable as LLVMUnreachable
+from llvm_ir.linkage import Linkage
+from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType
+from llvm_ir.types import Type as LLVMType
+from llvm_ir.values import Value as LLVMValue
+from mir.mioperation import MIOperationName
+
+from . import isel
+from .encoding import CCODE
+from .gen import instructions as insn
+from .gen.registers import CLS_GR64
+
+# Intrinsics that are the libm function of the same name: `llvm.floor.f64`
+# calls `floor`, `llvm.floor.f32` calls `floorf`.
+_LIBM = frozenset(
+    (
+        "ceil",
+        "cos",
+        "exp",
+        "exp2",
+        "floor",
+        "log",
+        "log10",
+        "log2",
+        "nearbyint",
+        "pow",
+        "rint",
+        "round",
+        "sin",
+        "tan",
+        "trunc",
+    )
+)
+
+_BSR = {16: insn.I_BSR16rr, 32: insn.I_BSR32rr, 64: insn.I_BSR64rr}
+_BSF = {32: insn.I_BSF32rr, 64: insn.I_BSF64rr}
+
+# The instruction and the condition of its overflow, by intrinsic and width.
+_OVERFLOW: dict[str, tuple[dict[int, MIOperationName], CCODE]] = {
+    "sadd": (
+        {8: insn.I_ADD8rr, 16: insn.I_ADD16rr, 32: insn.I_ADD32rr, 64: insn.I_ADD64rr},
+        CCODE.OVERFLOW,
+    ),
+    "uadd": (
+        {8: insn.I_ADD8rr, 16: insn.I_ADD16rr, 32: insn.I_ADD32rr, 64: insn.I_ADD64rr},
+        CCODE.BELOW,
+    ),
+    "ssub": (
+        {8: insn.I_SUB8rr, 16: insn.I_SUB16rr, 32: insn.I_SUB32rr, 64: insn.I_SUB64rr},
+        CCODE.OVERFLOW,
+    ),
+    "usub": (
+        {8: insn.I_SUB8rr, 16: insn.I_SUB16rr, 32: insn.I_SUB32rr, 64: insn.I_SUB64rr},
+        CCODE.BELOW,
+    ),
+    "smul": (
+        {16: insn.I_IMUL16rr, 32: insn.I_IMUL32rr, 64: insn.I_IMUL64rr},
+        CCODE.OVERFLOW,
+    ),
+    # MUL: the low half in RAX or EAX, OF set when the high half is not zero.
+    "umul": ({32: insn.I_MUL32r, 64: insn.I_MUL64r}, CCODE.OVERFLOW),
+}
+
+
+def _integer_bits(llvm_type: LLVMType, name: str) -> int:
+    if not isinstance(llvm_type, IntegerType) or llvm_type.bits not in (8, 16, 32, 64):
+        raise ValueError(f"Unsupported type in {name}: {llvm_type}")
+    return llvm_type.bits
+
+
+def _zero_is_poison(llvm_call: LLVMCall, name: str) -> bool:
+    flag = llvm_call.arguments[1]
+    if not isinstance(flag, LLVMConstantInt):
+        raise ValueError(f"Invalid {name}: the zero flag is not a constant")
+    return flag.value != 0
+
+
+def _binary_immediate(
+    op: MIOperationName, block: Block, value: Value, imm: int
+) -> Value:
+    operation = new_mi_operation(op, block, op.properties_type(src2=imm))
+    isel.add_reg_op(operation, op.OP_src1, value)
+    result = isel.add_reg_res(operation, op.RES_dst)
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _bit_scan(
+    ctx: ISelContext,
+    op: MIOperationName,
+    block: Block,
+    source: Value | LLVMValue,
+    fallback: int | None,
+) -> Value:
+    """BSR or BSF of `source`, giving `fallback` for zero: an IMPLICIT_DEF
+    when None."""
+    operation = new_mi_operation(op, block)
+    fallback_value = (
+        isel.isel_implicit_def(ctx, CLS_GR64)
+        if fallback is None
+        else isel._isel_constant(ctx, fallback, 32)
+    )
+    isel.add_reg_op(operation, op.OP_fallback, fallback_value)
+    if isinstance(source, Value):
+        isel.add_reg_op(operation, op.OP_src, source)
+    else:
+        isel._isel_reg_op(ctx, operation, op.OP_src, source)
+    result = isel.add_reg_res(operation, op.RES_dst)
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _ctlz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+    bits = _integer_bits(llvm_call.type, name)
+    fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
+    block = isel_parent(ctx, llvm_call)
+    source: Value | LLVMValue = llvm_call.arguments[0]
+    if bits == 8:
+        source = isel._isel_extended(ctx, block, source, 8, 32, signed=False)
+    index = _bit_scan(ctx, _BSR[32 if bits == 8 else bits], block, source, fallback)
+    xor = insn.I_XOR64ri32 if bits == 64 else insn.I_XOR32ri
+    return _binary_immediate(xor, block, index, bits - 1)
+
+
+def _cttz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+    bits = _integer_bits(llvm_call.type, name)
+    zero_is_poison = _zero_is_poison(llvm_call, name)
+    block = isel_parent(ctx, llvm_call)
+    llvm_value = llvm_call.arguments[0]
+    if bits >= 32:
+        fallback = None if zero_is_poison else bits
+        return _bit_scan(ctx, _BSF[bits], block, llvm_value, fallback)
+    # Whatever the register holds above the width lies above the lowest set
+    # bit of a value that is not zero.
+    if zero_is_poison:
+        return _bit_scan(ctx, _BSF[32], block, llvm_value, None)
+    source = isel._isel_value_now(ctx, llvm_value)
+    assert source is not None
+    marked = _binary_immediate(insn.I_OR32ri, block, source, 1 << bits)
+    return _bit_scan(ctx, _BSF[32], block, marked, None)
+
+
+def _bswap(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+    bits = _integer_bits(llvm_call.type, name)
+    block = isel_parent(ctx, llvm_call)
+    (llvm_value,) = llvm_call.arguments
+    if bits == 16:
+        op = insn.I_ROL16ri
+        operation = new_mi_operation(op, block, op.properties_type(src2=8))
+        isel._isel_reg_op(ctx, operation, op.OP_src1, llvm_value)
+        result = isel.add_reg_res(operation, op.RES_dst)
+        isel.add_reg_res(operation, op.RES_EFLAGS)
+        return result
+    if bits == 8:
+        raise ValueError(f"Invalid {name}")
+    op = insn.I_BSWAP64r if bits == 64 else insn.I_BSWAP32r
+    operation = new_mi_operation(op, block)
+    isel._isel_reg_op(ctx, operation, op.OP_src, llvm_value)
+    return isel.add_reg_res(operation, op.RES_dst)
+
+
+def _with_overflow(
+    ctx: ISelContext, llvm_call: LLVMCall, name: str, kind: str
+) -> tuple[Value, Value]:
+    llvm_type = llvm_call.type
+    if not isinstance(llvm_type, StructType) or len(llvm_type.contained_types) != 2:
+        raise ValueError(f"Invalid {name}")
+    bits = _integer_bits(llvm_type.contained_types[0], name)
+    forms, condition = _OVERFLOW[kind]
+    op = forms.get(bits)
+    if op is None:
+        raise ValueError(f"Unsupported width in {name}")
+    block = isel_parent(ctx, llvm_call)
+    first, second = llvm_call.arguments
+    operation = new_mi_operation(op, block)
+    if op is insn.I_MUL64r:
+        isel._isel_reg_op(ctx, operation, op.OP_RAX, first)
+        isel._isel_reg_op(ctx, operation, op.OP_src1, second)
+        value = isel.add_reg_res(operation, op.RES_RAX)
+        isel.add_reg_res(operation, op.RES_RDX)
+    elif op is insn.I_MUL32r:
+        isel._isel_reg_op(ctx, operation, op.OP_EAX, first)
+        isel._isel_reg_op(ctx, operation, op.OP_src1, second)
+        value = isel.add_reg_res(operation, op.RES_EAX)
+        isel.add_reg_res(operation, op.RES_EDX)
+    else:
+        isel._isel_reg_op(ctx, operation, op.OP_src1, first)
+        isel._isel_reg_op(ctx, operation, op.OP_src2, second)
+        value = isel.add_reg_res(operation, op.RES_dst)
+    flags = isel.add_reg_res(operation, op.RES_EFLAGS)
+    return value, isel._setcc(ctx, block, flags, condition)
+
+
+def _libm_call(
+    ctx: ISelContext, llvm_call: LLVMCall, function_name: str
+) -> tuple[Value | Forward, Value]:
+    block = isel_temporary_block(ctx, llvm_call)
+    function_type = FunctionType(
+        llvm_call.type, tuple(arg.type for arg in llvm_call.arguments), False
+    )
+    function = LLVMFunction(
+        type=PointerType(0),
+        name=function_name,
+        linkage=Linkage.EXTERNAL,
+        value_type=function_type,
+    )
+    call = LLVMCall(block, function_type, function, tuple(llvm_call.arguments), False)
+    block.append(call)
+    state, result = isel._isel_call(ctx, call, state_anchor=llvm_call)
+    assert result is not None
+    isel_map_state(ctx, llvm_call, state)
+    return state, result
+
+
+def _next_instruction(llvm_call: LLVMCall) -> LLVMInstruction:
+    llvm_block = llvm_call.parent
+    assert isinstance(llvm_block, LLVMBlock)
+    instructions = llvm_block.instructions
+    return instructions[instructions.index(llvm_call) + 1]
+
+
+def select_intrinsic(
+    ctx: ISelContext, llvm_call: LLVMCall, name: str
+) -> tuple[Value | Forward, Value | None] | None:
+    """The state and value of the intrinsic `name`, or None when it is not
+    one of this module's."""
+    parts = name.split(".")
+    base = parts[1] if len(parts) > 1 else ""
+    if base in ("ctlz", "cttz", "bswap"):
+        select = {"ctlz": _ctlz, "cttz": _cttz, "bswap": _bswap}[base]
+        result = select(ctx, llvm_call, name)
+    elif base in _OVERFLOW and parts[2:4] == ["with", "overflow"]:
+        if llvm_call not in ctx.aggregate_parts:
+            ctx.aggregate_parts[llvm_call] = _with_overflow(ctx, llvm_call, name, base)
+        return isel._isel_builtin_state(ctx, llvm_call), None
+    elif base in _LIBM and len(parts) == 3 and parts[2] in ("f32", "f64"):
+        function_name = base + ("f" if parts[2] == "f32" else "")
+        state, result = _libm_call(ctx, llvm_call, function_name)
+        isel_map_value(ctx, llvm_call, result)
+        return state, result
+    elif base == "trap":
+        if not isinstance(_next_instruction(llvm_call), LLVMUnreachable):
+            raise ValueError("llvm.trap is only supported before unreachable")
+        return isel._isel_builtin_state(ctx, llvm_call), None
+    elif base == "invariant" and parts[2:3] == ["start"]:
+        result = isel.isel_implicit_def(ctx, CLS_GR64)
+    else:
+        return None
+    isel_map_value(ctx, llvm_call, result)
+    return isel._isel_builtin_state(ctx, llvm_call), result

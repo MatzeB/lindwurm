@@ -134,7 +134,7 @@ from target.registers import RegisterClass
 from x86.policy import X86Policy
 from x86.strength_reduction import X86StrengthReductionPolicy
 
-from . import _isel_eh
+from . import _isel_eh, _isel_intrinsics
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -958,7 +958,17 @@ _DISCARDED_INTRINSICS = frozenset(
 
 
 def _is_discarded_intrinsic(name: str) -> bool:
-    return name in _DISCARDED_INTRINSICS or name.startswith("llvm.var.annotation.")
+    return name in _DISCARDED_INTRINSICS or name.startswith(
+        ("llvm.var.annotation.", "llvm.invariant.end.")
+    )
+
+
+def isel_implicit_def(ctx: ISelContext, register_class: RegisterClass) -> Value:
+    """A register of `register_class` whose contents nobody may rely on."""
+    operation = new_mi_operation(
+        IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
+    )
+    return add_reg_res_direct(operation, RegisterClassResult(register_class))
 
 
 def _isel_builtin_state(
@@ -1468,6 +1478,9 @@ def _isel_builtin(
         isel_map_value(ctx, llvm_call, result)
         return _isel_builtin_state(ctx, llvm_call), result
 
+    selected = _isel_intrinsics.select_intrinsic(ctx, llvm_call, target_name)
+    if selected is not None:
+        return selected
     raise Exception(f"X86 ISel does not handle builtin {target_name}")
 
 
@@ -3784,11 +3797,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     if isinstance(llvm_value, LLVMUndefValue):
         # `undef` and `poison`: any bits are correct ones, so take a register
         # without writing it.
-        register_class = _register_class_for_type(llvm_value.type)
-        operation = new_mi_operation(
-            IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
-        )
-        return add_reg_res_direct(operation, RegisterClassResult(register_class))
+        return isel_implicit_def(ctx, _register_class_for_type(llvm_value.type))
     if isinstance(llvm_value, (LLVMPtrAdd, LLVMPtrAddConstantExpr)):
         return _isel_ptradd(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAlloca):

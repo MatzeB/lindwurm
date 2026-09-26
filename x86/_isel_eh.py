@@ -51,7 +51,6 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
-from mir.implicit_def import IMPLICIT_DEF, ImplicitDefProperties
 from mir.mifunction import set_landing_pad
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistate import type_state
@@ -69,11 +68,7 @@ def struct_members(llvm_type: LLVMType) -> tuple[LLVMType, ...] | None:
 
 
 def _implicit_def(ctx: ISelContext, llvm_type: LLVMType) -> Value:
-    register_class = isel._register_class_for_type(llvm_type)
-    operation = new_mi_operation(
-        IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
-    )
-    return isel.add_reg_res_direct(operation, RegisterClassResult(register_class))
+    return isel.isel_implicit_def(ctx, isel._register_class_for_type(llvm_type))
 
 
 def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...]:
@@ -95,6 +90,10 @@ def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...
         parts = ctx.aggregate_parts[llvm_value]
     elif isinstance(llvm_value, LLVMUndefValue):
         parts = tuple(_implicit_def(ctx, member) for member in members)
+    elif isinstance(llvm_value, LLVMCall):
+        # An intrinsic returning a struct, such as `umul.with.overflow`.
+        isel._isel_call(ctx, llvm_value)
+        parts = ctx.aggregate_parts[llvm_value]
     elif isinstance(llvm_value, LLVMInsertValue):
         aggregate, member = llvm_value.operands
         (index,) = llvm_value.indices

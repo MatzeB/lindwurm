@@ -105,7 +105,10 @@ Next improvements, with priorities to be checked against real inputs:
    conversions, other FP formats, vector operations/ABI, and constrained FP with
    an explicit rounding/exception-state design. Add `llvm.fma` (which requires
    fusion, unlike `llvm.fmuladd`) and a proper target-feature/CPU model; currently
-   FMA selection only consults explicit per-function feature attributes.
+   FMA selection only consults explicit per-function feature attributes. With
+   the features in isel, `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop` POPCNT
+   (baseline needs an expansion), and the rounding intrinsics ROUNDSD instead
+   of libm calls.
    Improve FP select lowering
    (currently GPR bitcasts plus CMOV) and constant materialization (currently
    integer immediates plus MOVD/MOVQ; consider a constant pool). Atomics,

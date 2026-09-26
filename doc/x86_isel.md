@@ -175,6 +175,24 @@ of narrow values take one of their own width.
   duplicated; x86 forwards these freezes to the already fixed MIR values.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
   is false. Other forms keep the existing NEG/CMOV lowering.
+- **Bit counts and byte swaps** (`x86/_isel_intrinsics.py`) use the baseline
+  ISA, as isel does not see the subtarget features yet. `llvm.ctlz` is `bsr`
+  and an `xor` with width-1 that turns the index of the highest set bit into
+  the count. `bsr` leaves its destination alone for a zero source, which the
+  tables model as a tied `fallback` operand: a fallback of 2*width-1 comes out
+  of the `xor` as the width, and where zero is poison the fallback is an
+  IMPLICIT_DEF. An `i8` is zero-extended and counted in 32 bits, since
+  whatever lies above its bits would be found first. `llvm.cttz` is `bsf`
+  with the width as fallback; for `i8` and `i16`, an `or` of the bit just
+  above the width stops the search there, and bits above it do not matter.
+  `llvm.bswap` is `bswap`, for `i16` `rol $8`. `llvm.ctpop` needs POPCNT or
+  an expansion and is not selected.
+- **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
+  arithmetic instruction and `seto`, or `setb` for an unsigned sum or
+  difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
+  64 bits), signed ones `imul` (16 to 64 bits); `mul` sets OF exactly when
+  the high half is not zero. The `{iN, i1}` result selects member by member
+  like the structs of exception handling (`aggregate_parts`).
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
@@ -300,6 +318,10 @@ choice between LEA and `add` for other uses does.
   clobbers and frame setup, using the intrinsic's original state position.
   The unused pointer return is discarded. Volatile, inline and atomic variants
   and lengths wider than `size_t` require other lowering and are rejected.
+  `llvm.floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round` and the
+  elementary functions such as `llvm.pow` call the libm function of the same
+  name (with `f` for `float`) the same way: without SSE4.1 there is no
+  `roundsd`, and LLVM calls libm for these too.
 - **Invokes** (`x86/_isel_eh.py`): the call becomes the terminator of its
   block (`INVOKE_CALL64pcrel32` and friends, `x86/invoke.py`), with the
   `INVOKE` control-flow shape: `outs[0]` to the normal destination, `outs[1]`
@@ -414,13 +436,16 @@ prologue is inserted before all scheduled entry instructions, so its flags
 result cannot overwrite a live flags value. Push/pop selection and moving
 setup onto only the paths that need it (shrink-wrapping) are future work.
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
-`ud2` (`TRAP`), a terminator without edges.
+`ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
+right before an `unreachable`, which provides its `ud2`. `llvm.invariant.start`
+gives an IMPLICIT_DEF pointer, and `llvm.invariant.end` is discarded.
 
 ## Not supported
 
 Raises: operand bundles (except on the intrinsics that select to nothing,
 such as `llvm.assume`), unhandled intrinsics, invokes of intrinsics, structs
-other than those of scalars that exception handling passes around, volatile
+other than those of scalars that exception handling and the overflow
+intrinsics pass around, volatile
 memory intrinsics,
 `i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
