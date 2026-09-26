@@ -34,6 +34,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: initial SSE2 vector support
+
+Implementation: `a691ac0`, with numeric aggregate global emission in `da93dba`.
+Measurements used their working tree based on `ebcab51`; the compiler-source
+hashes are saved in `build/vector-survey/source-sha256.json`. This adds fixed XMM
+vectors, limited wide memory legalization, and numeric aggregate global emission.
+The previous implementation could not compile these vector inputs, so this is a
+new coverage comparison against LLVM, not a runtime speedup over the old backend.
+
+N-body and salsa20 now build and match the suite's reference outputs with native
+clang IR. Both join the default set; all **34 entries pass correctness checks**.
+N-body contains packed double arithmetic and square roots. Salsa20's vector use
+is limited to initializing its state with wide constant stores; the hot loop is
+still scalar. Spectral-norm reaches the existing dynamic-alloca limitation after
+its vector stores are legalized. Matrix and Linpack still need more vector work.
+
+Clang and llc 21.1.8, Python 3.14.2, `-march=native`, i5-1340P CPU 7. The timing
+setup is four code offsets, median of three runs per offset, then mean across
+offsets. An exploratory run overlapped test jobs and flagged up to 32% sibling
+interference on n-body; those timings are discarded.
+
+| Program | Static instructions: ours / llc | rsp-relative accesses: ours / llc |
+| --- | ---: | ---: |
+| BenchmarkGame/n-body | 1299 / 754 | 169 / 65 |
+| Misc/salsa20 | 365 / 259 | 87 / 28 |
+
+N-body emits genuine packed operations (including `mulpd`, `addpd`, `sqrtpd` and
+`shufpd`). The remaining instruction/stack-access gap motivates better shuffle
+selection, packed FMA and rematerialization; this first step establishes coverage.
+
+A repeat after the test jobs finished still detected sibling activity throughout
+n-body's runs, so no n-body cycle comparison is reported. Salsa20 was below the
+harness's interference threshold (0.9% / 1.6% affected samples); its measured
+cycles were 12.541G / 11.545G for ours / llc, about 8.6% more. Executed instructions
+were 3.768G / 2.141G for n-body and 52.728G / 43.781G for salsa20. These are
+comparisons against llc's code, not effects isolated to vector selection.
+
+The subsequent per-function SSE/SSE2 feature guard changes no assembly for either
+benchmark. It rejects missing ISA features, resolves CPU/attribute feature
+implications, and checks direct selector callers as well as the normal driver.
+
+Artifacts (ignored): full correctness results in
+`build/vector-regression/results.json`; initial comparison and rejected timings
+in `build/vector-timing/results.json`; repeated measurements in
+`build/vector-timing-final/results.json`; post-guard correctness checks in
+`build/vector-feature-check/results.json`.
+
 ## 2026-09-26: bounded demand placement, off versus on
 
 Implementation: `8824716`. Measurements used its earlier working tree based on

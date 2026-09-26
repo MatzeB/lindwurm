@@ -17,6 +17,9 @@
 # Long enough as the suite runs them.
 
 [[benchmark]]
+path = "BenchmarkGame/n-body.c"
+
+[[benchmark]]
 path = "BenchmarkGame/nsieve-bits.c"
 
 [[benchmark]]
@@ -31,6 +34,9 @@ flags = ["-std=gnu++14"]
 
 [[benchmark]]
 path = "Misc/pi.c"
+
+[[benchmark]]
+path = "Misc/salsa20.c"
 
 [[benchmark]]
 path = "Shootout-C++/ackermann.cpp"
