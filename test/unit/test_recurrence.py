@@ -532,3 +532,27 @@ declare i32 @llvm.smax.i32(i32, i32)
     assert result["min"] == "(%a umin %b)"
     assert result["nested"] == "(5 smax (%a + 1))"
     assert result["wide"] == "(zext ((2 smax (%a + 1))) to i64)"
+
+
+def test_phi_one_iteration_late() -> None:
+    source = """
+define void @f(i64 %s) {
+entry:
+  br label %loop
+loop:
+  %j = phi i64 [ %s, %entry ], [ %j.next, %loop ]
+  %prev = phi i64 [ 0, %entry ], [ %j, %loop ]
+  %wrong = phi i64 [ 1, %entry ], [ %j, %loop ]
+  %j.next = add i64 %j, %s
+  %stop = icmp eq i64 %j.next, 100
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    # As SCEV: a phi of the previous value of {%s,+,%s} starting at zero
+    # is {0,+,%s}; with another value on entry it is none.
+    assert result["j"] == "{%s,+,%s}"
+    assert result["prev"] == "{0,+,%s}"
+    assert result["wrong"] == "-"

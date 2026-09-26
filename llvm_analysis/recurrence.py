@@ -16,7 +16,8 @@ arithmetic is modulo 2^bits of the value's width, so every description is
 exact for every input without reasoning about overflow. The analysis opens:
 
 - header phis whose values on entry agree and whose back-edge values add an
-  invariant to the phi;
+  invariant to the phi, and a phi that takes on another recurrence one
+  iteration late;
 - `add`, `sub`, `or disjoint`, `PtrAdd`, and `mul`/`shl` by a constant;
 - `smax`/`umax`/`smin`/`umin` of invariants, from the intrinsics and from
   `select`s of compares, as `MinMax` terms;
@@ -1586,6 +1587,7 @@ class Recurrences:
         )
         outer_provisional = self._provisional
         self._provisional = []
+        shifted: Expression | None = None
         try:
             step: Linear | None = None
             for value in back:
@@ -1593,14 +1595,19 @@ class Recurrences:
                 if update is None:
                     return None
                 difference = self.combine(type, update, itself, -1)
-                if difference is None or not difference.is_invariant():
-                    return None
-                if difference.base is not None:
-                    return None
                 # Neither this phi nor another under analysis may remain.
                 pending = self._pending.values()
-                if any(term in pending for term, _ in difference.start.terms):
-                    return None
+                if (
+                    difference is None
+                    or not difference.is_invariant()
+                    or difference.base is not None
+                    or any(term in pending for term, _ in difference.start.terms)
+                ):
+                    if len(back) == 1:
+                        shifted = self._shifted(type, start, update)
+                    if shifted is None:
+                        return None
+                    break
                 if step is not None and difference.start != step:
                     return None
                 step = difference.start
@@ -1610,5 +1617,23 @@ class Recurrences:
             for provisional in self._provisional:
                 self._cache.pop(provisional, None)
             self._provisional = outer_provisional
+        if shifted is not None:
+            return shifted
         assert step is not None
         return Expression(type, start.start, step, start.base)
+
+    def _shifted(
+        self, type: Type, start: Expression, update: Expression
+    ) -> Expression | None:
+        """A phi that takes on another recurrence of the loop one iteration
+        late, as SCEV's `createAddRecFromPHI` shifts it: `{s,+,x}` where the
+        other one is `{s + x,+,x}` and `s` is the value on entry."""
+        if update.is_invariant() or update.base is not start.base:
+            return None
+        pending = self._pending.values()
+        for linear in (update.start, update.step):
+            if any(term in pending for term, _ in linear.terms):
+                return None
+        if self.add(update.start, update.step, -1) != start.start:
+            return None
+        return Expression(type, start.start, update.step, start.base)
