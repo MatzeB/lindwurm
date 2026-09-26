@@ -210,15 +210,18 @@ choice depends on:
   invariant factor into its start and step, so its value can be an existing
   phi there; a phi of equal incoming values and a phi that lags another
   recurrence by one iteration are recurrences.
+- **Sums with values of the loop.** SCEV describes `x + {0,+,1}` with `x`
+  computed in the loop, IVUsers counts it as a use of the counter, and LSR
+  takes `x` as a register evaluated at the use. Our expressions hold such
+  opaque values as terms of the start that stand for their value in the
+  current iteration (`describe_any()`, `varies()`). The initial formula puts
+  them in a register of their own, as `DoInitialMatch` does, so that no
+  recurrence ever starts from one; reassociation leaves opaque ones alone
+  and combination skips them, and the expander computes them in place,
+  where they dominate the use.
 
 What remains different:
 
-- **Sums with opaque values of the loop.** SCEV describes `x + {0,+,1}`
-  with `x` computed in the loop, IVUsers counts it as a use of the counter,
-  and LSR takes `x` as a register evaluated at the use. Our expressions have
-  no loop-variant part, so we stop at such values and the use is the
-  recurrence inside. This needs a variant summand in `Expression` that the
-  registers, formulas, costs and the expander all carry.
 - **Stronger ranges.** Where our guards or trip counts prove more than
   SCEV's, an extension distributes or an exit test scales where LLVM's do
   not; the choice is then ours to make, and the narrowing heuristics may end

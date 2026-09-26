@@ -67,6 +67,7 @@ from llvm_analysis.recurrence import (
     Quotient,
     Rec,
     Recurrences,
+    Term,
     type_bits,
     wrap,
 )
@@ -172,7 +173,9 @@ def collect_uses(
             return False
         if isinstance(value.type, IntegerType) and not _legal_integer(bits):
             return False
-        expression = recurrences.describe(value)
+        # A recurrence of the loop, plus values that vary in it: SCEV's add
+        # with exactly one interesting operand.
+        expression = recurrences.describe_any(value)
         if expression is None or expression.is_invariant():
             return False
         # LLVM's use lists put the newest use first, which for parsed IR is
@@ -920,13 +923,49 @@ class _Instance:
     def _initial_formula(self, expression: Register) -> Formula:
         """`Formula::initialMatch()`: what dominates the header in one
         register, the rest in another. SCEV counts a recurrence of the loop
-        as dominating its header, and our expressions are that or invariant,
-        so the whole expression goes into one register."""
+        as dominating its header, so the recurrence goes with the invariants;
+        values that vary in the loop, a pointer base among them, make the
+        other register."""
         formula = Formula(has_base_reg=True)
-        if not self.registers.is_zero(expression):
-            formula.base_regs.append(expression)
+        for part in self._dominating_split(expression):
+            if not self.registers.is_zero(part):
+                formula.base_regs.append(part)
         formula.canonicalize()
         return formula
+
+    def _dominating_split(self, expression: Register) -> list[Register]:
+        """`DoInitialMatch`: `expression` as what dominates the loop header
+        and what varies in the loop, in that order."""
+        analysis = self.recurrences
+        if not analysis.varies(expression):
+            return [expression]
+        bits = expression.start.bits
+        manager = analysis.manager
+        good: list[tuple[Term, int]] = []
+        bad: list[tuple[Term, int]] = []
+        for term, factor in expression.start.terms:
+            if manager.invariant_in(term, self.loop.header):
+                good.append((term, factor))
+            else:
+                bad.append((term, factor))
+        base = expression.base
+        integer = IntegerType(bits)
+        if isinstance(base, Instruction) and base.parent in self.blocks:
+            good_base, good_type = None, integer
+            bad_base, bad_type = base, expression.type
+        else:
+            good_base, good_type = base, expression.type
+            bad_base, bad_type = None, integer
+        dominating = Expression(
+            good_type,
+            analysis.linear(bits, expression.start.constant, good),
+            expression.step,
+            good_base,
+        )
+        varying = Expression(
+            bad_type, analysis.linear(bits, 0, bad), analysis.linear(bits), bad_base
+        )
+        return [dominating, varying]
 
     def _count_registers(self, formula: Formula, use: int) -> None:
         for reg in formula.registers():
@@ -1356,6 +1395,11 @@ class _Instance:
         if len(add_ops) == 1:
             return
         for j, part in enumerate(add_ops):
+            # Opaque values that vary in the loop are no use apart.
+            if registers.unknown_value(part) is not None and self.recurrences.varies(
+                part
+            ):
+                continue
             if self._always_foldable_register(use, part, base.num_regs() > 1):
                 continue
             inner = add_ops[:j] + add_ops[j + 1 :]
@@ -1408,7 +1452,7 @@ class _Instance:
         new_base.base_regs = []
         combined_bits: int | None = None
         for reg in base.base_regs:
-            if not registers.is_addrec(reg):
+            if not registers.is_addrec(reg) and not self.recurrences.varies(reg):
                 if combined_bits is None:
                     combined_bits = registers.bits(reg)
                 ops.append(reg)
@@ -2380,13 +2424,22 @@ class _Instance:
     def _scev_described(self, instruction: Instruction) -> bool:
         """Whether SCEV describes `instruction` by its operands rather than
         as an opaque value."""
-        if type_bits(instruction.type) is None:
+        bits = type_bits(instruction.type)
+        if bits is None:
             return False
-        if isinstance(instruction, Phi):
-            return self.recurrences.describe(instruction) is not None
-        return self.recurrences.describe(instruction) is not None or _scev_models(
-            instruction
+        described = self.recurrences.describe_any(instruction)
+        opaque = described is None or (
+            described.step.is_zero()
+            and (
+                described.base is instruction
+                if described.base is not None
+                else described.start
+                == self.recurrences.linear(bits, 0, [(instruction, 1)])
+            )
         )
+        if isinstance(instruction, Phi):
+            return not opaque
+        return not opaque or _scev_models(instruction)
 
     def _profitable_chain(self, chain: Chain) -> bool:
         """`isProfitableChain`: fewer registers chained than not."""
@@ -2692,6 +2745,12 @@ class _Instance:
             )
             return AddNode(pointer or as_type, tuple(nodes))
 
+        # A recurrence of the loop never takes values that vary in it; the
+        # initial formula keeps them in a register of their own.
+        assert not any(
+            self.registers.is_addrec(reg) and self.recurrences.varies(reg)
+            for reg in formula.registers()
+        )
         operands: list[Node] = []
         for reg in formula.base_regs:
             operands.append(unknown(expander.expand(node_of(reg, header), before)))

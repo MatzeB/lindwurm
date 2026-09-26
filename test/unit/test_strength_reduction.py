@@ -516,3 +516,38 @@ exit:
     assert [
         format_expression(part, _name) for part in registers.subexpressions(described)
     ] == ["%a", "{{0,+,%b}<%outer>,+,%c}<%middle>", "{0,+,1}"]
+
+
+def test_sums_with_values_of_the_loop() -> None:
+    source = """
+define void @f(ptr %p, ptr %q, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %r = load ptr, ptr %q
+  %a = getelementptr i32, ptr %r, i64 %i
+  store i32 0, ptr %a
+  %x = load i64, ptr %p
+  %sum = add i64 %x, %i
+  store i64 %sum, ptr %p
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    # As IVUsers: a sum with a value the loop computes is a use of the
+    # counter, and the initial formula keeps that value in a register of
+    # its own, as LLVM's DoInitialMatch does.
+    assert _uses(source) == [
+        "stop %i.next: {1,+,1}",
+        "Store %sum: {%x,+,1}",
+        "Store %a: {%r,+,4}",
+    ]
+    assert sorted(_plan(source)) == [
+        "address (Store): reg(%r) + 4*reg({0,+,1})",
+        "basic (Store): reg(%x) + 1*reg({0,+,1})",
+        "icmp_zero (stop.post): reg(%n) + -1*reg({0,+,1})",
+    ]

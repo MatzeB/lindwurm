@@ -47,9 +47,14 @@ SCEV's pointer base: pointer arithmetic adds integers to it, and only the
 difference of two pointers with the same base is an integer. Other terms are
 integers: values defined outside the loop, constants other than integers,
 and `Extended` values; a pointer among them stands for its `ptrtoint`, and a
-term wider than its form is read truncated. `describe()` returns None for
-what the analysis cannot express, which includes any other instruction of
-the loop. The design is in doc/strength_reduction.md.
+term wider than its form is read truncated.
+
+Any other instruction of the loop is opaque, as SCEV's `SCEVUnknown`: a term
+of its own, or the base of a pointer, that stands for its value in the
+current iteration. `describe_any()` gives such sums, `x + {0,+,1}` with `x`
+a load of the loop, as SCEV has them; `describe()` returns None for them and
+for what the analysis cannot express, and `varies()` tells them apart. A
+step never takes such a term. The design is in doc/strength_reduction.md.
 """
 
 from __future__ import annotations
@@ -1173,14 +1178,43 @@ class Recurrences:
         return not (isinstance(value, Instruction) and value.parent in self.blocks)
 
     def describe(self, value: Value) -> Expression | None:
-        """`value` as a recurrence of the loop, or None."""
+        """`value` as a recurrence of the loop, or None; None as well where
+        it adds values that vary in the loop, see `describe_any()`."""
+        described = self._describe(value, None)
+        if described is None or self.varies(described):
+            return None
+        return described
+
+    def describe_any(self, value: Value) -> Expression | None:
+        """`value` as SCEV sees it: a recurrence of the loop, plus values
+        computed in the loop that are no recurrence, as terms of the start
+        that stand for their value in the current iteration. Every integer
+        and pointer value of the loop has such a description."""
         return self._describe(value, None)
 
     def describe_extended(
         self, value: Value, signed: bool, bits: int
     ) -> Expression | None:
         """`value` sign- or zero-extended to `bits`, or None."""
-        return self._describe(value, _Extension(signed, bits))
+        described = self._describe(value, _Extension(signed, bits))
+        if described is None or self.varies(described):
+            return None
+        return described
+
+    def varies(self, expression: Expression) -> bool:
+        """Whether `expression` adds values that vary in the loop, other than
+        by its step."""
+        base = expression.base
+        if isinstance(base, Instruction) and base.parent in self.blocks:
+            return True
+        return self.linear_varies(expression.start) or self.linear_varies(
+            expression.step
+        )
+
+    def linear_varies(self, linear: Linear) -> bool:
+        return not all(
+            self.manager.invariant_in(term, self.header) for term, _ in linear.terms
+        )
 
     def _describe(
         self, value: Value, extension: _Extension | None
@@ -1274,8 +1308,13 @@ class Recurrences:
             return self._term_expression(value, None)
         assert isinstance(value, Instruction)
         if isinstance(value, Phi):
-            return self._phi(value, None)
-        return self._structural(value)
+            result = self._phi(value, None)
+        else:
+            result = self._structural(value)
+        if result is None:
+            # As SCEV, an opaque value: it varies in the loop.
+            return self._term_expression(value, None)
+        return result
 
     def _enclosing_recurrence(
         self, phi: Phi, extension: _Extension | None
@@ -1305,7 +1344,7 @@ class Recurrences:
         bits = type_bits(value.type)
         assert bits is not None
         if isinstance(value, Trunc):
-            operand = self.describe(value.operands[0])
+            operand = self.describe_any(value.operands[0])
             if operand is None:
                 return None
             return Expression(
@@ -1314,7 +1353,7 @@ class Recurrences:
                 self.truncate(operand.step, bits),
             )
         if isinstance(value, PtrToInt):
-            operand = self.describe(value.operands[0])
+            operand = self.describe_any(value.operands[0])
             if operand is None:
                 return None
             start = operand.start
@@ -1351,7 +1390,7 @@ class Recurrences:
         if not isinstance(value.type, IntegerType) or own_bits is None:
             return None
         if own_bits == bits:
-            return self.describe(value)
+            return self._describe(value, None)
         if isinstance(value, ConstantInt):
             number = value.value if extension.signed else value.value % (1 << own_bits)
             return self._constant(type, bits, number)
@@ -1378,7 +1417,7 @@ class Recurrences:
                 described is not None
                 and described.base is None
                 and described.is_invariant()
-                and described.start.terms != ((value, 1),)
+                and described.start != self.linear(own_bits, 0, [(value, 1)])
                 and not any(isinstance(t, Rec) for t, _ in described.start.terms)
             ):
                 # As SCEV, the extension of what the value computes.
@@ -1400,6 +1439,8 @@ class Recurrences:
             # As SCEV: the sign extension of a value known not to be
             # negative is its zero extension.
             return self._describe(value, _Extension(False, bits))
+        if result is None:
+            return self._term_expression(value, extension)
         return result
 
     def _invariant_extended_by_range(
@@ -1532,8 +1573,8 @@ class Recurrences:
             if not value.flags & flag or isinstance(value, (Or, PtrAdd)):
                 return None
         if isinstance(value, PtrAdd):
-            base = self.describe(value.operands[0])
-            offset = self.describe(value.operands[1])
+            base = self.describe_any(value.operands[0])
+            offset = self.describe_any(value.operands[1])
             if base is None or offset is None:
                 return None
             if offset.start.bits != base.start.bits or offset.base is not None:
@@ -1599,6 +1640,9 @@ class Recurrences:
         if not a.is_invariant():
             a, b = b, a
         if not a.is_invariant():
+            return None
+        if not b.is_invariant() and self.linear_varies(a.start):
+            # A recurrence times a value that varies is none.
             return None
         start = self.manager.multiply(b.start, a.start)
         step = self.manager.multiply(b.step, a.start)
@@ -1706,6 +1750,7 @@ class Recurrences:
                     or not difference.is_invariant()
                     or difference.base is not None
                     or any(term in pending for term, _ in difference.start.terms)
+                    or self.linear_varies(difference.start)
                 ):
                     if len(back) == 1:
                         shifted = self._shifted(type, start, update)

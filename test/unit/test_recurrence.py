@@ -643,3 +643,44 @@ exit:
     # As SCEV's getAddExpr: x*y + y is (x + 1)*y, a*b + a*c is a*(b + c).
     assert result["sum"] == "((%a + 1) * %b)"
     assert result["both"] == "((%b + %c) * %a)"
+
+
+def test_values_that_vary_in_the_loop() -> None:
+    source = """
+define void @f(ptr %p, ptr %q) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %x = load i64, ptr %p
+  %sum = add i64 %x, %i
+  %r = load ptr, ptr %q
+  %a = getelementptr i32, ptr %r, i64 %i
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, 10
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    lower_geps(function, DataLayout())
+    loops = function_loops(function)
+    analysis = LoopRecurrences(loops).of(loops[0].header)
+    values = {inst.name: inst for block in function for inst in block}
+    # As SCEV: a sum of a recurrence and values the loop computes, which
+    # stand for their value in the iteration. describe() wants no such.
+    for name, expected in [
+        ("x", "%x"),
+        ("sum", "{%x,+,1}"),
+        ("a", "{%r,+,4}"),
+    ]:
+        described = analysis.describe_any(values[name])
+        assert described is not None
+        assert format_expression(described, _name) == expected
+        assert analysis.varies(described)
+        assert analysis.describe(values[name]) is None
+    assert analysis.describe(values["i"]) is not None
