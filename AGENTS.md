@@ -51,6 +51,7 @@ shaped the way they are, and what is left:
 | `doc/induction.md` | The fixed loop counter rewrites that strength reduction replaced for x86: rotating updates, counting down to the exit |
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
+| `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |
 | `doc/cse.md` | Function-wide CSE and target policies |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
@@ -199,6 +200,8 @@ does not come to an end. A new field that links back or sideways needs
   just copying files; until that happens, do not copy these four files across
   in either direction. `Block.properties` and the `print_block_attributes`
   hook of `ir/print.py` are also new here and belong in the same port.
+  `ssa_construction.py` has now been adapted here to explicit edges too; keep
+  this version local until pycompile's block-edge model is ported.
 - **Verification is two layers**: `ir/verify.py` checks structure only — links,
   numbering, use lists, terminator placement — and knows nothing about
   machines. `mir/verify.py` owns the walk and interleaves the MIR checks
