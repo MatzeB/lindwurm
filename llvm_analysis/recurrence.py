@@ -278,10 +278,15 @@ def _own_range(
             if incoming is not value
         ]
         if ranges and all(r is not None for r in ranges):
-            return (
-                min(r[0] for r in ranges if r is not None),
-                max(r[1] for r in ranges if r is not None),
-            )
+            low = min(r[0] for r in ranges if r is not None)
+            high = max(r[1] for r in ranges if r is not None)
+            # Guards hold unsigned intervals.
+            guarded = guards.get(value) if guards else None
+            if guarded is not None and (not signed or low >= 0):
+                low, high = max(low, guarded[0]), min(high, guarded[1])
+                if low > high:
+                    return guarded
+            return low, high
     if (
         signed
         and isinstance(value, And)

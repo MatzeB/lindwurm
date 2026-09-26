@@ -471,6 +471,39 @@ exit:
     assert format_expression(described, _name) == "{0,+,8}"
 
 
+def test_loop_guards_narrow_phis() -> None:
+    # A phi's inputs may say little, a guard on the phi more.
+    source = """
+define void @f(i32 %a, i32 %b, i1 %c) {
+entry:
+  br i1 %c, label %left, label %join
+left:
+  br label %join
+join:
+  %n = phi i32 [ %a, %left ], [ 1, %entry ]
+  %big = icmp sgt i32 %n, 1
+  br i1 %big, label %pre, label %exit
+pre:
+  %wide = zext i32 %n to i64
+  br label %loop
+loop:
+  %i = phi i64 [ 1, %pre ], [ %i.next, %loop ]
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %wide
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    manager = LoopRecurrences(function_loops(function))
+    loop = next(block for block in function if block.name == "loop")
+    assert manager.max_backedge_count(loop) == (1 << 31) - 3
+
+
 def test_products_of_invariants() -> None:
     source = """
 define void @f(i64 %a, i64 %b) {
