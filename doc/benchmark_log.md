@@ -32,6 +32,23 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: heapsort, fcmp branches and edge cycles
+
+`d815707` (branch and select on the flags of an fcmp) with `a852d36` (a
+cycle of edge moves through a free register rather than memory), against
+`1b75b76`, averaged over positions, CPU 7, cycles:
+
+| | before | after | llc |
+|---|---|---|---|
+| Shootout/heapsort | 7.98G | 6.39G (0.80) | 6.07G (0.76) |
+| Shootout-C++/heapsort | 7.79G | 6.30G (0.81) | 6.14G (0.79) |
+
+Instructions 5.41G → 4.38G (llc 3.77G). Both compares of the inner loop
+had gone through setcc, movzx and test, and the second setcc took rbx,
+reloaded once per iteration; the back edge swapped i and j through the
+stack. What is left: the swap itself (llc computes 2*j straight into the
+register the header wants) and the load llc folds into `ucomisd`.
+
 ## 2026-09-26: 15 more benchmarks
 
 `1b75b76`, averaged over positions, CPU 7. The set now holds all 29
