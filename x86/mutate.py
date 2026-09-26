@@ -21,8 +21,10 @@ from .encoding import (
     CCODE_INVERTED,
     ConstantAddress,
     RelocationType,
+    ccode_needs_parity,
 )
 from .gen.instructions import (
+    I_JCC_1,
     I_JMP_1,
     I_ADD32rr,
     I_AND32rr,
@@ -80,10 +82,17 @@ def _condition_users(value: Value) -> list[Operation] | None:
 def can_invert_ccode_uses(value: Value) -> bool:
     """Whether `invert_ccode_uses()` can adapt every user of `value`: each has
     to test a condition that has a counterpart for swapped operands. The sign
-    flag alone, for one, has none."""
+    flag alone, for one, has none. Only a branch can test one that needs the
+    parity flag besides: `ucomis` with its operands swapped turns an ordered
+    greater, a single test, into an ordered less, which needs two."""
     users = _condition_users(value)
     return users is not None and all(
-        user.properties.cond in CCODE_INVERTED for user in users
+        user.properties.cond in CCODE_INVERTED
+        and (
+            user.name is I_JCC_1
+            or not ccode_needs_parity(CCODE_INVERTED[user.properties.cond])
+        )
+        for user in users
     )
 
 

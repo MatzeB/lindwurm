@@ -1,6 +1,6 @@
-; A branch or select on an fcmp tests the flags of ucomisd directly where one
-; condition code decides the predicate; oeq and une also need the parity
-; flag and still go through setcc.
+; A branch, select or byte of an fcmp tests the flags of ucomisd directly.
+; oeq and une also need the parity flag: two jumps, two cmovs, or two setcc
+; combined (doc/x86_flags.md).
 
 define i32 @br_oeq(double %a, double %b) {
 entry:
@@ -174,4 +174,28 @@ define i64 @select_olt(float %a, float %b, i64 %x, i64 %y) {
   %c = fcmp olt float %a, %b
   %r = select i1 %c, i64 %x, i64 %y
   ret i64 %r
+}
+
+define i64 @select_oeq(double %a, double %b, i64 %x, i64 %y) {
+  %c = fcmp oeq double %a, %b
+  %r = select i1 %c, i64 %x, i64 %y
+  ret i64 %r
+}
+
+define i64 @select_une(double %a, double %b, i64 %x, i64 %y) {
+  %c = fcmp une double %a, %b
+  %r = select i1 %c, i64 %x, i64 %y
+  ret i64 %r
+}
+
+define i32 @value_oeq(double %a, double %b) {
+  %c = fcmp oeq double %a, %b
+  %r = zext i1 %c to i32
+  ret i32 %r
+}
+
+define i32 @value_une(double %a, double %b) {
+  %c = fcmp une double %a, %b
+  %r = zext i1 %c to i32
+  ret i32 %r
 }

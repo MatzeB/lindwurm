@@ -7,13 +7,9 @@
   .type\tbr_oeq,@function (esc)
   br_oeq:
   \tucomisd\t%xmm1, %xmm0 (esc)
-  \tsete\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
-  \tsetnp\t%cl (esc)
-  \tmovzbl\t%cl, %ecx (esc)
-  \tandl\t%ecx, %eax (esc)
-  \ttestb\t%al, %al (esc)
-  \tjne\t.LBB0_2 (esc)
+  \tjp\t1f (esc)
+  \tje\t.LBB0_2 (esc)
+  1:
   \tmovl\t$2, %eax (esc)
   \tretq (esc)
   .LBB0_2:
@@ -181,12 +177,7 @@
   .type\tbr_une,@function (esc)
   br_une:
   \tucomisd\t%xmm1, %xmm0 (esc)
-  \tsetne\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
-  \tsetp\t%cl (esc)
-  \tmovzbl\t%cl, %ecx (esc)
-  \torl\t%ecx, %eax (esc)
-  \ttestb\t%al, %al (esc)
+  \tjp\t.LBB12_2 (esc)
   \tjne\t.LBB12_2 (esc)
   \tmovl\t$2, %eax (esc)
   \tretq (esc)
@@ -220,4 +211,56 @@
   \tretq (esc)
   .Lfunc_end14:
   .size\tselect_olt, .Lfunc_end14-select_olt (esc)
+  .text
+  .globl\tselect_oeq (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tselect_oeq,@function (esc)
+  select_oeq:
+  \tucomisd\t%xmm1, %xmm0 (esc)
+  \tmovq\t%rsi, %rax (esc)
+  \tcmoveq\t%rdi, %rax (esc)
+  \tcmovpq\t%rsi, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end15:
+  .size\tselect_oeq, .Lfunc_end15-select_oeq (esc)
+  .text
+  .globl\tselect_une (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tselect_une,@function (esc)
+  select_une:
+  \tucomisd\t%xmm1, %xmm0 (esc)
+  \tmovq\t%rsi, %rax (esc)
+  \tcmovneq\t%rdi, %rax (esc)
+  \tcmovpq\t%rdi, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end16:
+  .size\tselect_une, .Lfunc_end16-select_une (esc)
+  .text
+  .globl\tvalue_oeq (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tvalue_oeq,@function (esc)
+  value_oeq:
+  \tucomisd\t%xmm1, %xmm0 (esc)
+  \tsete\t%al (esc)
+  \tmovzbl\t%al, %eax (esc)
+  \tsetnp\t%cl (esc)
+  \tmovzbl\t%cl, %ecx (esc)
+  \tandl\t%ecx, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end17:
+  .size\tvalue_oeq, .Lfunc_end17-value_oeq (esc)
+  .text
+  .globl\tvalue_une (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tvalue_une,@function (esc)
+  value_une:
+  \tucomisd\t%xmm1, %xmm0 (esc)
+  \tsetne\t%al (esc)
+  \tmovzbl\t%al, %eax (esc)
+  \tsetp\t%cl (esc)
+  \tmovzbl\t%cl, %ecx (esc)
+  \torl\t%ecx, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end18:
+  .size\tvalue_une, .Lfunc_end18-value_une (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

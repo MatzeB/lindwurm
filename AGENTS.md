@@ -46,6 +46,7 @@ shaped the way they are, and what is left:
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
+| `doc/x86_flags.md` | x86 condition codes: negation versus inversion, the floating-point conditions after `ucomis` and those that need two tests |
 | `doc/induction.md` | The fixed loop counter rewrites that strength reduction replaced for x86: rotating updates, counting down to the exit |
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |

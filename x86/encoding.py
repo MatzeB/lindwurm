@@ -70,6 +70,45 @@ class CCODE(Enum):
     GREATER_EQUAL = NEGATED | LESS
     GREATER = NEGATED | LESS_EQUAL
 
+    # After `ucomiss`/`ucomisd`, which sets ZF, PF and CF all three for an
+    # unordered pair, the relations of floating-point operands, libfirm's
+    # scheme. The low four bits are the hardware condition. FLOAT marks a
+    # condition on floating-point flags: inverting one for swapped operands
+    # has to keep the unordered case where it was, which the integer
+    # conditions cannot say. FLOAT_PARITY also needs PF, which no single
+    # instruction tests with another flag: a branch on one is two jumps, a
+    # byte or a move two instructions and a combination.
+    FLOAT = 0x10
+    FLOAT_PARITY = 0x20
+
+    FLOAT_UNORDERED_BELOW = FLOAT | BELOW  # CF=1
+    FLOAT_UNORDERED_BELOW_EQUAL = FLOAT | BELOW_EQUAL  # ZF=1 or CF=1
+    FLOAT_UNORDERED_EQUAL = FLOAT | EQUAL  # ZF=1
+    FLOAT_UNORDERED = FLOAT | PARITY  # PF=1
+    FLOAT_ABOVE_EQUAL = NEGATED | FLOAT_UNORDERED_BELOW  # CF=0
+    FLOAT_ABOVE = NEGATED | FLOAT_UNORDERED_BELOW_EQUAL  # ZF=0 and CF=0
+    FLOAT_ORDERED_NOT_EQUAL = NEGATED | FLOAT_UNORDERED_EQUAL  # ZF=0
+    FLOAT_ORDERED = NEGATED | FLOAT_UNORDERED  # PF=0
+
+    FLOAT_BELOW = FLOAT_PARITY | FLOAT | BELOW  # PF=0 and CF=1
+    FLOAT_BELOW_EQUAL = FLOAT_PARITY | FLOAT | BELOW_EQUAL  # PF=0 and (ZF or CF)
+    FLOAT_EQUAL = FLOAT_PARITY | FLOAT | EQUAL  # PF=0 and ZF=1
+    FLOAT_UNORDERED_ABOVE_EQUAL = NEGATED | FLOAT_BELOW  # PF=1 or CF=0
+    FLOAT_UNORDERED_ABOVE = NEGATED | FLOAT_BELOW_EQUAL  # PF=1 or (ZF=0, CF=0)
+    FLOAT_NOT_EQUAL = NEGATED | FLOAT_EQUAL  # PF=1 or ZF=0
+
+
+def ccode_hardware(ccode: CCODE) -> CCODE:
+    """The condition an instruction encodes for `ccode`: for a FLOAT_PARITY
+    one, the part besides the parity flag."""
+    return CCODE(ccode.value & 0xF)
+
+
+def ccode_needs_parity(ccode: CCODE) -> bool:
+    """Whether `ccode` also tests the parity flag: PF=0 and the hardware
+    condition, or negated, PF=1 or it."""
+    return bool(ccode.value & CCODE.FLOAT_PARITY.value)
+
 
 CCODE_ASMNAME: dict[CCODE, str] = {
     CCODE.OVERFLOW: "o",
@@ -104,6 +143,21 @@ CCODE_INVERTED: dict[CCODE, CCODE] = {
     CCODE.ABOVE: CCODE.BELOW,
     CCODE.GREATER_EQUAL: CCODE.LESS_EQUAL,
     CCODE.GREATER: CCODE.LESS,
+    # Unordered stays unordered with the operands swapped.
+    CCODE.FLOAT_UNORDERED_BELOW: CCODE.FLOAT_UNORDERED_ABOVE,
+    CCODE.FLOAT_UNORDERED_BELOW_EQUAL: CCODE.FLOAT_UNORDERED_ABOVE_EQUAL,
+    CCODE.FLOAT_UNORDERED_ABOVE: CCODE.FLOAT_UNORDERED_BELOW,
+    CCODE.FLOAT_UNORDERED_ABOVE_EQUAL: CCODE.FLOAT_UNORDERED_BELOW_EQUAL,
+    CCODE.FLOAT_BELOW: CCODE.FLOAT_ABOVE,
+    CCODE.FLOAT_BELOW_EQUAL: CCODE.FLOAT_ABOVE_EQUAL,
+    CCODE.FLOAT_ABOVE: CCODE.FLOAT_BELOW,
+    CCODE.FLOAT_ABOVE_EQUAL: CCODE.FLOAT_BELOW_EQUAL,
+    CCODE.FLOAT_EQUAL: CCODE.FLOAT_EQUAL,
+    CCODE.FLOAT_NOT_EQUAL: CCODE.FLOAT_NOT_EQUAL,
+    CCODE.FLOAT_UNORDERED_EQUAL: CCODE.FLOAT_UNORDERED_EQUAL,
+    CCODE.FLOAT_ORDERED_NOT_EQUAL: CCODE.FLOAT_ORDERED_NOT_EQUAL,
+    CCODE.FLOAT_UNORDERED: CCODE.FLOAT_UNORDERED,
+    CCODE.FLOAT_ORDERED: CCODE.FLOAT_ORDERED,
 }
 
 

@@ -262,10 +262,10 @@ Further rules:
 - A comparison next to a `sub` of the same operands shares the `sub`'s flags
   through CSE (`doc/x86_cse.md`); selection always emits the `cmp`.
 - `fcmp` is `ucomis`, the operands swapped for `olt`, `ole`, `ugt` and `uge`
-  so that one condition code decides each predicate. A branch or `select`
-  uses those flags directly. Ordered-equal and unordered-not-equal also need
-  the parity flag: they become a byte value, `setcc` twice and combined, and
-  a branch tests that byte.
+  so that one condition code decides each predicate but `oeq` and `une`. A
+  branch, `select` or byte tests the flags with the floating-point condition
+  codes of `doc/x86_flags.md`, which also says how the two tests of `oeq`
+  and `une` are emitted.
 
 ### Flag reuse
 

@@ -144,6 +144,7 @@ from .encoding import (
     AddressProperties,
     ConstantAddress,
     RelocationType,
+    ccode_needs_parity,
 )
 from .extension import x86_extension_rule
 from .frame import STACK_ALIGNMENT
@@ -2134,13 +2135,10 @@ def _isel_condition(
 ) -> tuple[CCODE, Value]:
     if isinstance(llvm_conv, LLVMICmp):
         return _isel_icmp_flags(ctx, llvm_conv)
-    if (
-        isinstance(llvm_conv, LLVMFCmp)
-        and llvm_conv.pred in _FCMP_CONDITIONS
-        and llvm_conv.pred not in (LLVMPredicate.OEQ, LLVMPredicate.UNE)
-    ):
-        # One condition code decides it: branch or move on the flags rather
-        # than on a byte made of them.
+    if isinstance(llvm_conv, LLVMFCmp) and llvm_conv.pred in _FCMP_CONDITIONS:
+        # Branch or move on the flags rather than on a byte made of them; a
+        # condition that also needs the parity flag becomes two instructions
+        # (_emit_conditional() in x86/emit.py, _isel_select()).
         return _FCMP_CONDITIONS[llvm_conv.pred], _isel_fcmp_flags(ctx, llvm_conv)
     if llvm_conv.type != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
@@ -2519,7 +2517,27 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
     return _register_move(ctx, block, op, operand)
 
 
+def _parity_parts(condition: CCODE) -> tuple[CCODE, CCODE, bool]:
+    """A CCODE.FLOAT_PARITY condition as a test of the other flags, a test of
+    the parity flag, and whether both have to hold (or either)."""
+    rest = CCODE(condition.value & ~CCODE.FLOAT_PARITY.value)
+    negated = bool(condition.value & CCODE.NEGATED.value)
+    parity = CCODE.FLOAT_UNORDERED if negated else CCODE.FLOAT_ORDERED
+    return rest, parity, not negated
+
+
 def _setcc(ctx: ISelContext, block: Block, flags: Value, condition: CCODE) -> Value:
+    if ccode_needs_parity(condition):
+        rest, parity, both = _parity_parts(condition)
+        first = _setcc(ctx, block, flags, rest)
+        second = _setcc(ctx, block, flags, parity)
+        op = I_AND32rr if both else I_OR32rr
+        combine = new_mi_operation(op, block)
+        add_reg_op(combine, op.OP_src1, first)
+        add_reg_op(combine, op.OP_src2, second)
+        result = add_reg_res(combine, op.RES_dst)
+        add_reg_res(combine, op.RES_EFLAGS)
+        return result
     operation = new_mi_operation(
         I_SETCCr, block, I_SETCCr.properties_type(cond=condition)
     )
@@ -2529,24 +2547,23 @@ def _setcc(ctx: ISelContext, block: Block, flags: Value, condition: CCODE) -> Va
 
 
 # The condition after `ucomiss`/`ucomisd` for each predicate, the operands
-# swapped for those in _FCMP_SWAPPED. `oeq` and `une` also have to look at the
-# parity flag, which is set for an unordered pair: no single condition code
-# decides them.
+# swapped for those in _FCMP_SWAPPED: that makes every one a single test but
+# `oeq` and `une`, which also look at the parity flag (CCODE.FLOAT_PARITY).
 _FCMP_CONDITIONS = {
-    LLVMPredicate.OEQ: CCODE.EQUAL,
-    LLVMPredicate.UEQ: CCODE.EQUAL,
-    LLVMPredicate.ONE: CCODE.NOT_EQUAL,
-    LLVMPredicate.UNE: CCODE.NOT_EQUAL,
-    LLVMPredicate.OGT: CCODE.ABOVE,
-    LLVMPredicate.OLT: CCODE.ABOVE,
-    LLVMPredicate.OGE: CCODE.ABOVE_EQUAL,
-    LLVMPredicate.OLE: CCODE.ABOVE_EQUAL,
-    LLVMPredicate.ULT: CCODE.BELOW,
-    LLVMPredicate.UGT: CCODE.BELOW,
-    LLVMPredicate.ULE: CCODE.BELOW_EQUAL,
-    LLVMPredicate.UGE: CCODE.BELOW_EQUAL,
-    LLVMPredicate.ORD: CCODE.NOT_PARITY,
-    LLVMPredicate.UNO: CCODE.PARITY,
+    LLVMPredicate.OEQ: CCODE.FLOAT_EQUAL,
+    LLVMPredicate.UEQ: CCODE.FLOAT_UNORDERED_EQUAL,
+    LLVMPredicate.ONE: CCODE.FLOAT_ORDERED_NOT_EQUAL,
+    LLVMPredicate.UNE: CCODE.FLOAT_NOT_EQUAL,
+    LLVMPredicate.OGT: CCODE.FLOAT_ABOVE,
+    LLVMPredicate.OLT: CCODE.FLOAT_ABOVE,
+    LLVMPredicate.OGE: CCODE.FLOAT_ABOVE_EQUAL,
+    LLVMPredicate.OLE: CCODE.FLOAT_ABOVE_EQUAL,
+    LLVMPredicate.ULT: CCODE.FLOAT_UNORDERED_BELOW,
+    LLVMPredicate.UGT: CCODE.FLOAT_UNORDERED_BELOW,
+    LLVMPredicate.ULE: CCODE.FLOAT_UNORDERED_BELOW_EQUAL,
+    LLVMPredicate.UGE: CCODE.FLOAT_UNORDERED_BELOW_EQUAL,
+    LLVMPredicate.ORD: CCODE.FLOAT_ORDERED,
+    LLVMPredicate.UNO: CCODE.FLOAT_UNORDERED,
 }
 _FCMP_SWAPPED = frozenset(
     (LLVMPredicate.OLT, LLVMPredicate.OLE, LLVMPredicate.UGT, LLVMPredicate.UGE)
@@ -2574,19 +2591,7 @@ def _isel_fcmp(ctx: ISelContext, instruction: LLVMFCmp) -> Value:
         return _isel_constant(ctx, int(pred is LLVMPredicate.FCMP_TRUE), 32)
     block = isel_parent(ctx, instruction)
     flags = _isel_fcmp_flags(ctx, instruction)
-    result = _setcc(ctx, block, flags, _FCMP_CONDITIONS[pred])
-    if pred in (LLVMPredicate.OEQ, LLVMPredicate.UNE):
-        ordered = pred is LLVMPredicate.OEQ
-        parity = _setcc(
-            ctx, block, flags, CCODE.NOT_PARITY if ordered else CCODE.PARITY
-        )
-        op = I_AND32rr if ordered else I_OR32rr
-        combine = new_mi_operation(op, block)
-        add_reg_op(combine, op.OP_src1, result)
-        add_reg_op(combine, op.OP_src2, parity)
-        result = add_reg_res(combine, op.RES_dst)
-        add_reg_res(combine, op.RES_EFLAGS)
-    return result
+    return _setcc(ctx, block, flags, _FCMP_CONDITIONS[pred])
 
 
 def _isel_add(ctx: ISelContext, llvm_add: LLVMAdd) -> Value:
@@ -3711,6 +3716,22 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     return result_state
 
 
+def _cmov(
+    op: MIOperationName,
+    block: Block,
+    flags: Value,
+    condition: CCODE,
+    otherwise: Value,
+    value: Value,
+) -> Value:
+    """`value` where `condition` holds, `otherwise` elsewhere."""
+    operation = new_mi_operation(op, block, op.properties_type(cond=condition))
+    add_reg_op(operation, op.OP_EFLAGS, flags)
+    add_reg_op(operation, op.OP_src1, otherwise)
+    add_reg_op(operation, op.OP_src2, value)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
     llvm_operands = llvm_select.operands
     llvm_cond = llvm_operands[LLVMSelect.OP_cond]
@@ -3728,17 +3749,29 @@ def _isel_select(ctx: ISelContext, llvm_select: LLVMSelect) -> Value:
         to_int = I_MOVPDI2DIrr if bits == 32 else I_MOVPQIto64rr
         false_bits = _register_move(ctx, block, to_int, llvm_false)
         true_bits = _register_move(ctx, block, to_int, llvm_true)
-    properties = op.properties_type(cond=ccode)
-    operation = new_mi_operation(op, block, properties)
-    add_reg_op(operation, op.OP_EFLAGS, eflags)
-    if floating:
-        add_reg_op(operation, op.OP_src1, false_bits)
-        add_reg_op(operation, op.OP_src2, true_bits)
+    if ccode_needs_parity(ccode):
+        # Move on the other flags, then once more for an unordered pair: to
+        # the false value where the condition wants PF=0, to the true one
+        # where PF=1 is enough.
+        if not floating:
+            false_bits = _isel_value_now(ctx, llvm_false)
+            true_bits = _isel_value_now(ctx, llvm_true)
+            assert false_bits is not None and true_bits is not None
+        rest, _parity, both = _parity_parts(ccode)
+        first = _cmov(op, block, eflags, rest, false_bits, true_bits)
+        unordered = false_bits if both else true_bits
+        result = _cmov(op, block, eflags, CCODE.FLOAT_UNORDERED, first, unordered)
     else:
-        _isel_reg_op(ctx, operation, op.OP_src1, llvm_false)
-        _isel_reg_op(ctx, operation, op.OP_src2, llvm_true)
-
-    result = add_reg_res(operation, op.RES_dst)
+        properties = op.properties_type(cond=ccode)
+        operation = new_mi_operation(op, block, properties)
+        add_reg_op(operation, op.OP_EFLAGS, eflags)
+        if floating:
+            add_reg_op(operation, op.OP_src1, false_bits)
+            add_reg_op(operation, op.OP_src2, true_bits)
+        else:
+            _isel_reg_op(ctx, operation, op.OP_src1, llvm_false)
+            _isel_reg_op(ctx, operation, op.OP_src2, llvm_true)
+        result = add_reg_res(operation, op.RES_dst)
     if floating:
         to_fp = I_MOVDI2PDIrr if bits == 32 else I_MOV64toPQIrr
         return _register_move(ctx, block, to_fp, result)

@@ -52,6 +52,8 @@ from .encoding import (
     ConstantAddress,
     ImmediateOperand,
     RelocationType,
+    ccode_hardware,
+    ccode_needs_parity,
 )
 from .gen.instructions import I_MOV32r0
 
@@ -337,7 +339,9 @@ def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
     assert isinstance(value, CCODE)
-    asmname = CCODE_ASMNAME.get(value)
+    # Only a branch can test the parity flag besides (_emit_conditional()).
+    assert not ccode_needs_parity(value), f"{operation.name.name} on {value.name}"
+    asmname = CCODE_ASMNAME.get(ccode_hardware(value))
     assert asmname is not None
     return asmname
 
@@ -509,7 +513,22 @@ def _emit_conditional(
     if taken is next_block:
         condition = CCODE(condition.value ^ CCODE.NEGATED.value)
         taken, not_taken = not_taken, taken
-    out.write(f"\tj{CCODE_ASMNAME[condition]}\t{_block_label(ctx, taken)}\n")
+    hardware = CCODE_ASMNAME[ccode_hardware(condition)]
+    if not ccode_needs_parity(condition):
+        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
+    elif condition.value & CCODE.NEGATED.value:
+        # Taken for an unordered pair as well: PF=1 or the rest.
+        out.write(f"\tjp\t{_block_label(ctx, taken)}\n")
+        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
+    elif not_taken is next_block:
+        # Not taken for an unordered pair, and that target comes next and may
+        # have no label: skip the second jump with a local one.
+        out.write("\tjp\t1f\n")
+        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
+        out.write("1:\n")
+    else:
+        out.write(f"\tjp\t{_block_label(ctx, not_taken)}\n")
+        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
     if not_taken is not next_block:
         out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
 
