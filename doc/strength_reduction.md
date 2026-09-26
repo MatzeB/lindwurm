@@ -198,7 +198,7 @@ features the analysis lacks:
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
 
-### Stage 4: expansion and cleanup (done, but for exit values)
+### Stage 4: expansion and cleanup (done)
 
 `isel_preparation()` runs `strength_reduce()` when the target passes its
 policy, as x86 does; it replaces `count_down_to_exits()` and
@@ -222,8 +222,10 @@ instructions and dead phi cycles, moving reused counters' increments to the
 increment position, and merging congruent phis. The LCSSA phis added for the
 analysis are folded back.
 
-Not yet: `rewriteLoopExitValues()`, which computes a value used after the
-loop from the trip count instead of carrying it through the loop.
+`rewriteLoopExitValues()` in LSR's mode follows: an exit phi reading a
+counter that the loop uses for nothing but its own update gets the value
+computed from the exit count instead, where that is cheap, and the counter
+dies. Exact exit counts are those of `eq`/`ne` exits with a step of 1 or -1.
 
 Checks: `test/unit/test_strength_reduction.py` compares decisions and
 rewritten loops with LLVM's; every program of the benchmark corpus is run
@@ -234,7 +236,8 @@ our backend compiles are checked against their reference outputs.
 
 In order of expected use:
 
-- `rewriteLoopExitValues()`, with the trip counts it needs.
+- Exact exit counts of relational exits and of steps other than 1 and -1,
+  for `rewriteLoopExitValues()`.
 - `OptimizeMax`, for the trip counts rotated loops compute with `smax`/`umax`.
 - The SCEV features listed under stage 3.
 - Other exit tests: `select`, `switch`, compares combined with `and`/`or`.

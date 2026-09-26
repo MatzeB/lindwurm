@@ -80,8 +80,8 @@ width, since the instruction takes the count modulo that width itself.
   \tsubl\t%esi, %edi (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_dec:
-  \taddl\t$3, %eax (esc)
-  \tdecl\t%edi (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tdecl\t%eax (esc)
   \tjne\t.LBB15_1 (esc)
   _flags_and_signed:
   \tmovl\t$7, %eax (esc)
@@ -137,12 +137,12 @@ still form DEC for the counter without reusing its flags.
   $ cg_test.py --no-flag-reuse -o no_reuse.s ${TESTDIR}/isel_compare.ll
   $ rg -A6 '^_flags_(dec|sub_equal):' no_reuse.s
   _flags_dec:
-  \txorl\t%eax, %eax (esc)
+  \tmovq\t%rdi, %rax (esc)
   \t.p2align\t4 (esc)
   .LBB15_1:
-  \taddl\t$3, %eax (esc)
-  \tdecl\t%edi (esc)
-  \ttestl\t%edi, %edi (esc)
+  \tdecl\t%eax (esc)
+  \ttestl\t%eax, %eax (esc)
+  \tjne\t.LBB15_1 (esc)
   --
   _flags_sub_equal:
   \tmovq\t%rdi, %rax (esc)

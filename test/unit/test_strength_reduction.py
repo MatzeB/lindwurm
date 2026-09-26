@@ -374,3 +374,29 @@ done:
 """
     text = _reduced(source)
     assert "ret i64 %next" in text
+
+
+def test_exit_value_from_trip_count() -> None:
+    # %j lives only for its value after the loop: that becomes 3 * n + 7,
+    # computed before the loop, and %j goes away, as LLVM does.
+    source = """
+define i64 @f(ptr %p, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %j = phi i64 [ 7, %entry ], [ %j.next, %loop ]
+  %a = getelementptr i64, ptr %p, i64 %i
+  store i64 %i, ptr %a
+  %j.next = add i64 %j, 3
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i64 %j.next
+}
+"""
+    text = _reduced(source)
+    assert "%j" not in text
+    entry = text[text.index("entry:") : text.index("loop:")]
+    assert "mul i64 %n, 3" in entry and "add i64 %lsr.mul, 7" in entry

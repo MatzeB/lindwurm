@@ -2356,7 +2356,132 @@ class _Instance:
         _delete_dead_phis(header)
         self._replace_congruent_phis()
         _delete_dead_phis(header)
+        if self._rewrite_exit_values():
+            _delete_dead_phis(header)
         remove_trivial_phis(self.lcssa_phis)
+
+    # Exit values: rewriteLoopExitValues in its UnusedIndVarInLoop mode.
+
+    def _exact_exit_count(self, exiting: BasicBlock) -> Linear | None:
+        """How often the back edge is taken before the loop leaves through
+        `exiting`, where its test compares a counter with an invariant for
+        equality: `(bound - start) * step` for a step of 1 or -1, which
+        cannot pass the bound, as SCEV's `howFarToZero` has it."""
+        branch = exiting.terminator()
+        if not isinstance(branch, Br) or len(branch.operands) != 3:
+            return None
+        condition, if_true, if_false = branch.operands
+        if not isinstance(condition, ICmp):
+            return None
+        blocks = self.blocks
+        leaves_on_equal = (
+            condition.pred is Predicate.EQ
+            and if_true not in blocks
+            and if_false in blocks
+        ) or (
+            condition.pred is Predicate.NE
+            and if_false not in blocks
+            and if_true in blocks
+        )
+        if not leaves_on_equal:
+            return None
+        counter = self.recurrences.describe(condition.operands[0])
+        bound = self.recurrences.describe(condition.operands[1])
+        if counter is None or bound is None:
+            return None
+        if counter.is_invariant():
+            counter, bound = bound, counter
+        if counter.is_invariant() or not bound.is_invariant():
+            return None
+        if counter.step.terms or counter.step.constant not in (1, -1):
+            return None
+        if counter.base is not bound.base:
+            return None
+        distance = self.recurrences.add(bound.start, counter.start, -1)
+        return self.recurrences.scale(distance, counter.step.constant)
+
+    def _rewrite_exit_values(self) -> bool:
+        """An exit phi reading a counter that the loop uses for nothing else
+        but its own update gets the counter's value at the exit instead,
+        computed from the exit count where that is cheap; the counter then
+        dies."""
+        blocks = self.blocks
+        exits = {
+            successor
+            for block in blocks
+            for successor in block.successors()
+            if successor not in blocks
+        }
+        if len(exits) != 1:
+            return False
+        (exit_block,) = exits
+        changed = False
+        for phi in [inst for inst in exit_block.instructions if isinstance(inst, Phi)]:
+            if not phi.uses or type_bits(phi.type) is None:
+                continue
+            for index in range(0, len(phi.operands), 2):
+                value = phi.operands[index]
+                exiting = phi.operands[index + 1]
+                assert isinstance(exiting, BasicBlock)
+                if not isinstance(value, Instruction) or value.parent not in blocks:
+                    continue
+                if not self._only_counts(value, phi):
+                    continue
+                described = self.recurrences.describe(value)
+                if described is None or described.is_invariant():
+                    continue
+                if described.step.terms:
+                    continue
+                count = self._exact_exit_count(exiting)
+                if count is None or count.bits != described.start.bits:
+                    continue
+                final = self.recurrences.add(
+                    described.start, count, described.step.constant
+                )
+                exit_value = Expression(
+                    described.type,
+                    final,
+                    self.recurrences.linear(final.bits),
+                    described.base,
+                )
+                if _expansion_cost(exit_value) > 4:
+                    continue
+                before = (
+                    self.expander._first_insertion(value.parent)
+                    if isinstance(value, Phi)
+                    else value
+                )
+                expanded = self.expander.expand(
+                    node_of(exit_value, self.loop.header), before
+                )
+                expanded = self.expander.convert(expanded, phi.type, before)
+                set_operand(phi, index, expanded)
+                changed = True
+        return changed
+
+    def _only_counts(self, value: Instruction, exit_phi: Phi) -> bool:
+        """Whether `value` is a counter's phi or update that nothing in the
+        loop uses but the other of the two, `checkIsIndPhi` and the rest of
+        the UnusedIndVarInLoop test."""
+        header = self.loop.header
+        if isinstance(value, Phi):
+            if value.parent is not header:
+                return False
+            update = value.operands[value.operands.index(self.latch) - 1]
+            # Only phis and the counter's update use it.
+            return all(
+                isinstance(use.user, Phi) or use.user is update for use in value.uses
+            )
+        if not isinstance(value, (Add, Sub, PtrAdd)):
+            return False
+        phis = [
+            use.user
+            for use in value.uses
+            if isinstance(use.user, Phi) and use.user.parent is header
+        ]
+        if len(phis) != 1 or value.operands[0] is not phis[0]:
+            return False
+        return all(use.user is exit_phi or use.user is phis[0] for use in value.uses)
 
     def _formula_type(self, formula: Formula, operand_type: Type) -> Type:
         """LLVM's `Ty` in `Expand()`: the formula's type, or the operand's
@@ -2888,6 +3013,19 @@ def _dead_cycle(phi: Phi) -> list[Instruction] | None:
                 seen.add(user)
                 members.append(user)
     return members
+
+
+def _expansion_cost(expression: Expression) -> int:
+    """About how many instructions an invariant expression takes, for
+    LLVM's `SCEVCheapExpansionBudget`."""
+    cost = 0
+    for term, factor in expression.start.terms:
+        cost += 1 + (factor != 1)
+        if isinstance(term, (Quotient, Rec)):
+            cost += 2
+    if expression.start.constant:
+        cost += 1
+    return max(cost - 1, 0)
 
 
 def _complexity(term: object, factor: int) -> int:
