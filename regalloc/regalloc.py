@@ -134,10 +134,18 @@ class SpillPoint:
 
     def insertion_point(self) -> Operation:
         operations = self.block.operations
-        if self.after is None or self.after.has_trait(UNSCHEDULED):
-            # Frame setup may have been inserted since this point was saved.
+        if self.after is None:
             return _top_of(self.block)
-        return operations[operations.index(self.after) + 1]
+        index = operations.index(self.after)
+        if all(
+            operation.has_trait(UNSCHEDULED) for operation in operations[: index + 1]
+        ):
+            # Among the unscheduled operations at the top, behind which frame
+            # setup may have been inserted since this point was saved. A copy
+            # of an IMPLICIT_DEF further down is unscheduled too, but is where
+            # it is.
+            return _top_of(self.block)
+        return operations[index + 1]
 
 
 def _top_of(block: Block) -> Operation:

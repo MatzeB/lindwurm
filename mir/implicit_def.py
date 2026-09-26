@@ -5,9 +5,10 @@ LLVM's pseudo of the same name. Instruction selection uses it for `undef` and
 fixed-register arguments the unwinder sets. It emits no code.
 
 There is one per register class, in the start block: KEEP keeps it there
-when nothing reads it and away from CSE, CONSTANT keeps placement from moving
-it. The result carries its class in its own type; the class is a property too,
-so the definitions of different classes print apart.
+when nothing reads it and away from CSE, and as UNSCHEDULED it has no
+position of its own, which also keeps placement from moving it. The result
+carries its class in its own type; the class is a property too, so the
+definitions of different classes print apart.
 
 It is never live, which is what makes one definition for the whole function
 free. Liveness and the allocator's next uses ignore its reads. The register
@@ -26,7 +27,7 @@ from ir.ir import KEEP, OpResult, Value
 from target.registers import RegisterClass
 
 from .mioperation import MIOperationProperties, mioperation_name
-from .traits import CONSTANT
+from .traits import UNSCHEDULED
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -35,7 +36,7 @@ class ImplicitDefProperties(MIOperationProperties):
 
 
 IMPLICIT_DEF = mioperation_name(
-    "IMPLICIT_DEF", "", ImplicitDefProperties, (KEEP, CONSTANT)
+    "IMPLICIT_DEF", "", ImplicitDefProperties, (KEEP, UNSCHEDULED)
 )
 
 
