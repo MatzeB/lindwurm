@@ -23,7 +23,10 @@ exact for every input without reasoning about overflow. The analysis opens:
   `select`s of compares, as `MinMax` terms;
 - `mul` of an invariant with anything: a recurrence takes the invariant
   into its start and step, and a product of invariants is a `Product` term,
-  a sum among its factors staying whole, the way SCEV builds them;
+  a sum among its factors staying whole, the way SCEV builds them; sums
+  take common factors out of products as SCEV's do;
+- a phi that is no header phi, where all its incoming values have the
+  same description;
 - `trunc` and `ptrtoint`; `xor` with -1 as a negation;
 - `udiv` and `lshr` by a constant and `and` with a run of ones, of
   invariants, as `Quotient` terms the way SCEV builds them;
@@ -547,6 +550,36 @@ def _min_max(value: Instruction) -> tuple[str, Value, Value] | None:
     return None
 
 
+def _mentions(linear: Linear, wanted: Term | Value) -> bool:
+    """Whether `wanted` occurs in `linear`, nested in other terms too."""
+    for term, _ in linear.terms:
+        if term == wanted:
+            return True
+        inner: list[Linear] = []
+        if isinstance(term, Rec):
+            inner = [term.start, term.step]
+        elif isinstance(term, Quotient):
+            inner = [term.numerator]
+        elif isinstance(term, MinMax):
+            inner = list(term.operands)
+        elif isinstance(term, Extended):
+            if isinstance(term.value, Linear):
+                inner = [term.value]
+            elif term.value == wanted:
+                return True
+        elif isinstance(term, Product):
+            for factor in term.factors:
+                if isinstance(factor, Linear):
+                    inner.append(factor)
+                elif factor == wanted:
+                    return True
+                elif isinstance(factor, (Extended, Quotient, MinMax)):
+                    inner.append(Linear(linear.bits, 0, ((factor, 1),)))
+        if any(_mentions(nested, wanted) for nested in inner):
+            return True
+    return False
+
+
 def _term_width(term: Term) -> int:
     """The width a term is computed in, before a form truncates it."""
     if isinstance(term, Extended):
@@ -913,6 +946,8 @@ class LoopRecurrences:
                 recs[term.header] = (start, step)
                 continue
             factors[term] = factors.get(term, 0) + factor
+        if any(isinstance(term, Product) for term in factors):
+            factors = self._factorize(bits, factors)
         # A recurrence whose steps cancelled is its start.
         cancelled = [header for header, (_, step) in recs.items() if step.is_zero()]
         if cancelled:
@@ -955,6 +990,66 @@ class LoopRecurrences:
             key=lambda item: self.rank(item[0]),
         )
         return Linear(bits, wrap(constant, bits), tuple(normalized))
+
+    def _factorize(self, bits: int, factors: dict[Term, int]) -> dict[Term, int]:
+        """SCEV's folds of products in a sum: `x + x*y` is `x*(1 + y)`, and
+        `a*b + a*c` is `a*(b + c)`, a common factor taken out."""
+        factors = {term: f for term, f in factors.items() if wrap(f, bits)}
+        while True:
+            products = [
+                (term, f)
+                for term, f in factors.items()
+                if isinstance(term, Product) and term.bits == bits
+            ]
+            folded = None
+            for product, coefficient in products:
+                for common in dict.fromkeys(product.factors):
+                    if isinstance(common, Linear):
+                        continue
+                    rest = self._without(product, common)
+                    if common in factors and not isinstance(common, Product):
+                        others = [(common, self.linear(bits, 1))]
+                    else:
+                        others = [
+                            (other, self._without(other, common))
+                            for other, _ in products
+                            if other != product and common in other.factors
+                        ][:1]
+                    if not others:
+                        continue
+                    other, other_rest = others[0]
+                    inner = self.add(
+                        self.scale(rest, coefficient),
+                        self.scale(other_rest, factors[other]),
+                    )
+                    if any(isinstance(term, Rec) for term, _ in inner.terms):
+                        continue
+                    folded = (product, other, common, inner)
+                    break
+                if folded is not None:
+                    break
+            if folded is None:
+                return factors
+            product, other, common, inner = folded
+            del factors[product]
+            del factors[other]
+            single = self.linear(bits, 0, [(common, 1)])
+            result = self.multiply(single, inner)
+            for term, f in result.terms:
+                factors[term] = factors.get(term, 0) + f
+            factors = {term: f for term, f in factors.items() if wrap(f, bits)}
+
+    def _without(self, product: Product, factor: Factor) -> Linear:
+        """`product` with one `factor` taken out, as a form."""
+        rest = list(product.factors)
+        rest.remove(factor)
+        bits = product.bits
+        if len(rest) == 1:
+            (only,) = rest
+            if isinstance(only, Linear):
+                return only
+            return self.linear(bits, 0, [(only, 1)])
+        return self.linear(bits, 0, [(Product(bits, tuple(rest)), 1)])
 
     def add(self, a: Linear, b: Linear, factor: int = 1) -> Linear:
         """`a + factor * b`."""
@@ -1166,6 +1261,9 @@ class Recurrences:
                 outer = self._enclosing_recurrence(value, None)
                 if outer is not None:
                     return outer
+                merged = self._merge(value, None)
+                if merged is not None:
+                    return merged
             if isinstance(value, Instruction) and not isinstance(value, Phi):
                 # As SCEV, arithmetic outside the loop is described by its
                 # operands: before the loop that folds invariants, after it
@@ -1560,9 +1658,10 @@ class Recurrences:
 
     def _phi(self, phi: Phi, extension: _Extension | None) -> Expression | None:
         """A header phi `{start,+,step}`: the values on entry agree, and each
-        back edge adds the same invariant `step`."""
+        back edge adds the same invariant `step`. Another phi is what all its
+        incoming values are."""
         if phi.parent is not self.header:
-            return None
+            return self._merge(phi, extension)
         type = phi.type if extension is None else IntegerType(extension.bits)
         operands = phi.operands
         entry: list[Value] = []
@@ -1626,6 +1725,45 @@ class Recurrences:
             return shifted
         assert step is not None
         return Expression(type, start.start, step, start.base)
+
+    def _merge(self, phi: Phi, extension: _Extension | None) -> Expression | None:
+        """A phi that is no header phi of this loop, where its incoming
+        values all have the same description, as SCEV describes a phi of
+        identical instructions (`createNodeForPHIWithIdenticalOperands`).
+        Descriptions that go through the phi itself, as those of another
+        loop's header phi do, do not count."""
+        if phi.parent in self.manager.loops:
+            # The header phi of another loop.
+            return None
+        incoming = [value for value in phi.operands[0::2] if value is not phi]
+        if not incoming:
+            return None
+        key = (phi, extension)
+        itself = self._term_expression(phi, extension)
+        self._pending[key] = (
+            phi if itself.base is not None else itself.start.terms[0][0]
+        )
+        outer_provisional = self._provisional
+        self._provisional = []
+        try:
+            first: Expression | None = None
+            for value in incoming:
+                described = self._describe(value, extension)
+                if described is None or (first is not None and described != first):
+                    return None
+                own = self._pending[key]
+                if described.base is own or any(
+                    _mentions(linear, own)
+                    for linear in (described.start, described.step)
+                ):
+                    return None
+                first = described
+        finally:
+            del self._pending[key]
+            for provisional in self._provisional:
+                self._cache.pop(provisional, None)
+            self._provisional = outer_provisional
+        return first
 
     def _shifted(
         self, type: Type, start: Expression, update: Expression

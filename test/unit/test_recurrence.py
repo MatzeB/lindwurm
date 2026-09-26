@@ -589,3 +589,57 @@ exit:
     assert result["j"] == "{%s,+,%s}"
     assert result["prev"] == "{0,+,%s}"
     assert result["wrong"] == "-"
+
+
+def test_phi_of_equal_values() -> None:
+    source = """
+define void @f(i64 %a, i1 %c) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %latch ]
+  br i1 %c, label %left, label %right
+left:
+  %l = add i64 %i, 1
+  br label %latch
+right:
+  %r = add i64 %i, 1
+  br label %latch
+latch:
+  %i.next = phi i64 [ %l, %left ], [ %r, %right ]
+  %other = phi i64 [ %l, %left ], [ %a, %right ]
+  %stop = icmp eq i64 %i.next, 10
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop", "left", "right", "latch"})
+    # As SCEV, a phi of identical values is that value, so %i counts.
+    assert result["i.next"] == "{1,+,1}"
+    assert result["i"] == "{0,+,1}"
+    assert result["other"] == "-"
+
+
+def test_common_factors() -> None:
+    source = """
+define void @f(i64 %a, i64 %b, i64 %c) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %ab = mul i64 %a, %b
+  %sum = add i64 %ab, %b
+  %ac = mul i64 %a, %c
+  %both = add i64 %ab, %ac
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, 10
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    # As SCEV's getAddExpr: x*y + y is (x + 1)*y, a*b + a*c is a*(b + c).
+    assert result["sum"] == "((%a + 1) * %b)"
+    assert result["both"] == "((%b + %c) * %a)"
