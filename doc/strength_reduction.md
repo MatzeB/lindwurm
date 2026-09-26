@@ -128,8 +128,7 @@ What that leaves out, by component:
 
 The plan follows LLVM's structure closely enough that a loop can be compared
 with LLVM's `-debug-only=loop-reduce` output step by step, but uses a much
-smaller analysis than ScalarEvolution. Stages 1 to 3 exist; nothing rewrites
-loops yet, so none of it changes generated code.
+smaller analysis than ScalarEvolution. Stages 1 to 4 exist.
 
 ### Stage 1: recurrence analysis (done)
 
@@ -184,9 +183,9 @@ features the analysis lacks:
   where poison would be undefined behaviour, from value ranges and from trip
   counts. LSR needs them to scale an exit test by an even factor (comparing
   an address offset against `56 * n`), and SCEV to extend a counter that
-  counts down. We scale exit tests by odd factors only, which are exact
-  modulo `2^width`; GEP lowering drops the `inbounds` guarantees that such
-  flags would come from.
+  counts down. Without flags we scale exit tests only by -1 and constants,
+  as LLVM does in their absence; GEP lowering drops the `inbounds`
+  guarantees that such flags would come from.
 - **Loop guards.** SCEV narrows the range of a bound with the conditions
   that guard the loop, such as the vectorizer's minimum iteration check, and
   so proves counters non-negative.
@@ -198,30 +197,43 @@ features the analysis lacks:
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
 
-### Stage 4: expansion and cleanup
+### Stage 4: expansion and cleanup (done, but for exit values)
 
-A small expander for `Linear` and `Recurrence`: invariant parts in the
-preheader, one new phi per chosen recurrence register, reuse of an existing
-instruction that computes the same expression. Then dead-code deletion,
-removal of dead phis, merging of congruent phis, exit values computed from
-the final counter, the IV chains' increments, and folding the LCSSA phis
-back.
+`isel_preparation()` runs `strength_reduce()` when the target passes its
+policy, as x86 does; it replaces `count_down_to_exits()` and
+`rotate_induction_updates()`, which stay for preparation without a policy.
+Every loop gets LoopSimplify form first, as `llc` gives it.
 
-At this point `count_down_to_exits()` and `rotate_induction_updates()` become
-two consequences of the general pass (an ICmpZero use and a post-increment
-use) and are removed, their tests kept as tests of the pass.
+`isel/lsr_expand.py` is SCEVExpander in LSR mode, over a tree of nodes built
+from our expressions: a recurrence reuses a header phi that computes it with
+a plain increment or becomes a new `lsr.iv` phi, invariants hoist to the
+outermost preheader where they are invariant, pointer sums become PtrAdds,
+expansions and nearby identical instructions are reused. One deliberate
+difference: LLVM hoists each fixup's expansion as far as its inputs allow and
+relies on CodeGenPrepare to sink address computations back to their users;
+our selector folds an address only if it is computed in its user's block, so
+expansions go right before the user.
 
-Tests: execution tests in `test/` that run loops through our backend and
-compare their output with the values the program must print, including the
-wrap-around cases of `test/induction.ll` and `test/narrow_arith.ll`: narrow
-counters, counters crossing zero, steps other than one, negative steps,
-pointer counters, loops that run zero times and loops whose exit value is
-used.
+`_Instance.implement()` follows `ImplementSolution()` and the cleanup of
+`ReduceLoopStrength()`: `Expand`/`Rewrite`/`RewriteForPHI` (which splits a
+critical edge where needed), `GenerateIVChain`, deletion of dead
+instructions and dead phi cycles, moving reused counters' increments to the
+increment position, and merging congruent phis. The LCSSA phis added for the
+analysis are folded back.
+
+Not yet: `rewriteLoopExitValues()`, which computes a value used after the
+loop from the trip count instead of carrying it through the loop.
+
+Checks: `test/unit/test_strength_reduction.py` compares decisions and
+rewritten loops with LLVM's; every program of the benchmark corpus is run
+under `lli` before and after the rewrite, and the benchmark programs that
+our backend compiles are checked against their reference outputs.
 
 ### Stage 5: the rest
 
 In order of expected use:
 
+- `rewriteLoopExitValues()`, with the trip counts it needs.
 - `OptimizeMax`, for the trip counts rotated loops compute with `smax`/`umax`.
 - The SCEV features listed under stage 3.
 - Other exit tests: `select`, `switch`, compares combined with `and`/`or`.

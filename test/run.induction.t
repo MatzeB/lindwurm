@@ -20,8 +20,8 @@ top, and the preheader falls into it.
   $ sed -n '/^fib:/,/^\.Lfunc_end/p' induction.s | grep -A6 'p2align'
   \t.p2align\t4 (esc)
   .LBB0_2:
-  \tdecq\t%r15 (esc)
-  \tleaq\t-2(%r15), %rdi (esc)
+  \tleaq\t-3(%r15), %rdi (esc)
   \tcallq\tfib@PLT (esc)
   \taddq\t%rax, %r14 (esc)
+  \tdecq\t%r15 (esc)
   \tcmpq\t$3, %r15 (esc)

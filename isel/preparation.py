@@ -1,7 +1,8 @@
 """Normalize LLVM IR for selection without introducing machine operations.
 
-`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then rotates loop
-counter updates (`isel/induction.py`). Both steps are target independent,
+`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then reduces the
+strength of loop counters (`isel/strength_reduction.py`) or, without a target
+policy, rotates their updates (`isel/induction.py`). Both steps are target independent,
 deterministic and idempotent.
 """
 
@@ -10,6 +11,8 @@ from __future__ import annotations
 from copy import copy
 
 from isel.induction import count_down_to_exits, rotate_induction_updates
+from isel.lsr_formula import StrengthReductionPolicy
+from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -75,13 +78,23 @@ def _metadata_values(function: Function) -> list[ValueAsMetadata]:
     return values
 
 
-def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
+def isel_preparation(
+    function: Function,
+    data_layout: DataLayout,
+    strength_reduction: StrengthReductionPolicy | None = None,
+) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
     GEPs are lowered first, so that the arithmetic of an array index is plain
-    integer code that uses the loop counter like any other user.
+    integer code that uses the loop counter like any other user. With a
+    target's `strength_reduction` policy, loop strength reduction follows
+    (`isel/strength_reduction.py`); without, the two fixed rewrites of
+    `isel/induction.py`.
     """
     lowered = lower_geps(function, data_layout)
+    if strength_reduction is not None:
+        reduced = strength_reduce(function, strength_reduction)
+        return lowered or reduced
     # Counting down first: a loop whose exit test then reads the new counter
     # has nothing left for the rotation to do.
     counted = count_down_to_exits(function)

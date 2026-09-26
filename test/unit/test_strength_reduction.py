@@ -7,7 +7,7 @@ from __future__ import annotations
 from io import StringIO
 
 from isel.preparation import lower_geps
-from isel.strength_reduction import collect_uses, plan_loop
+from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import Recurrences, format_expression
 from llvm_ir.constants import ConstantInt
@@ -16,6 +16,7 @@ from llvm_ir.function import Function
 from llvm_ir.names import Namer
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
+from llvm_print.print import print_context, print_module
 from x86.gen.features import CPUS
 from x86.policy import X86Policy
 from x86.strength_reduction import X86StrengthReductionPolicy
@@ -312,3 +313,64 @@ exit:
     assert plan.format().splitlines()[1:] == [
         "icmp_zero (stop.post): reg({99,+,-1})",
     ]
+
+
+def _reduced(source: str) -> str:
+    function = _function(source)
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    strength_reduce(function, policy)
+    stream = StringIO()
+    print_module(print_context(stream, function.parent), function.parent)
+    return stream.getvalue()
+
+
+def test_rewrite_counts_down() -> None:
+    source = """
+declare void @g(i64)
+define void @f(i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %d = sub i64 %n, %i
+  call void @g(i64 %d)
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    # As LLVM: one counter from %n down, compared with zero after its
+    # decrement; %i and %d are gone.
+    text = _reduced(source)
+    body = text[text.index("loop:") : text.index("exit:")]
+    assert body.split("\n")[1:-1] == [
+        "  %lsr.iv = phi i64 [%lsr.iv.next, %loop], [%n, %entry]",
+        "  call void @g(i64 %lsr.iv)",
+        "  %lsr.iv.next = add i64 %lsr.iv, -1",
+        "  %stop = icmp eq i64 %lsr.iv.next, 0",
+        "  br i1 %stop, label %exit, label %loop",
+        "",
+    ]
+
+
+def test_rewrite_exit_value_after_increment() -> None:
+    # The exit value is the counter after its update: a post-increment use
+    # expanded where the loop's other use of the counter expands the value
+    # before it must not share that expansion.
+    source = """
+define i64 @f(i64 %n) {
+entry:
+  br label %header
+header:
+  %i = phi i64 [ %n, %entry ], [ %next, %header ]
+  %next = sub i64 %i, 1
+  switch i64 %i, label %header [ i64 0, label %done ]
+done:
+  ret i64 %next
+}
+"""
+    text = _reduced(source)
+    assert "ret i64 %next" in text

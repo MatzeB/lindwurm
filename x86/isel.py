@@ -127,6 +127,8 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from target.registers import RegisterClass
+from x86.policy import X86Policy
+from x86.strength_reduction import X86StrengthReductionPolicy
 
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
@@ -3782,8 +3784,11 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     return None
 
 
-def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
-    """Select a function, normalizing its LLVM IR in place first."""
+def x86_select_instructions(
+    ir_function: LLVMFunction, policy: X86Policy | None = None
+) -> MIFunction:
+    """Select a function, normalizing its LLVM IR in place first. `policy`
+    tunes the loop strength reduction of the preparation."""
     function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
     # LLVM's empty-layout defaults are not the x86-64 SysV ABI defaults.
@@ -3799,7 +3804,8 @@ def x86_select_instructions(ir_function: LLVMFunction) -> MIFunction:
         raise ValueError(
             "X86 ISel requires little-endian data and 64-bit pointers/indices"
         )
-    isel_preparation(ir_function, data_layout)
+    reduction = X86StrengthReductionPolicy(policy or X86Policy())
+    isel_preparation(ir_function, data_layout, reduction)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,

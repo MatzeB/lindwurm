@@ -31,7 +31,16 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from graph.dominance import DominatorTree, compute_dominator_tree
-from isel.loop_simplify import form_lcssa, simplify_loop
+from isel.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
+from isel.lsr_expand import (
+    AddNode,
+    ConstantNode,
+    Expander,
+    MulNode,
+    Node,
+    UnknownNode,
+    node_of,
+)
 from isel.lsr_formula import (
     Cost,
     Formula,
@@ -99,6 +108,7 @@ from llvm_ir.instructions import (
     Xor,
     ZExt,
 )
+from llvm_ir.names import Namer
 from llvm_ir.transform import (
     erase_instruction,
     insert_before,
@@ -477,6 +487,7 @@ class _Instance:
         self.increment_position: Instruction = latch.terminator()
         self.chains: list[Chain] = []
         self.chained: set[tuple[Instruction, Instruction]] = set()
+        self.lcssa_phis: list[Phi] = []
 
     # Dominance of instructions.
 
@@ -1424,13 +1435,21 @@ class _Instance:
         self._insert_formula(use, index, formula)
 
     def _scalable_compare(self, register: Register, factor: int) -> Register | None:
-        """`register * factor`, if a compare with zero of it is one of
-        `register`: always for an odd factor, which is invertible modulo
-        2^bits. LLVM also scales by even factors where SCEV proves that the
-        product does not overflow; we do not."""
-        if factor % 2 == 0:
+        """`register * factor` where LLVM's round trip through
+        `getExactSDiv` proves the product exact: -1 always; a constant where
+        the product fits. A recurrence would need SCEV's no-wrap flags, which
+        the analysis does not have; opaque values and products never pass."""
+        registers = self.registers
+        if factor == -1:
+            return registers.multiply(register, factor)
+        constant = registers.constant_value(register)
+        if constant is None:
             return None
-        return self.registers.multiply(register, factor)
+        bits = registers.bits(register)
+        product = constant * factor
+        if wrap(product, bits) != product:
+            return None
+        return registers.constant(bits, product)
 
     def _generate_icmp_zero_scales(
         self, use: LSRUse, index: int, base: Formula
@@ -2291,10 +2310,557 @@ class _Instance:
             self.chains,
         )
 
+    # Rewriting: ImplementSolution.
+
+    def implement(self, plan: LSRPlan) -> None:
+        """`ImplementSolution()` and the cleanup of `ReduceLoopStrength()`:
+        rewrite every fixup with its use's formula, materialize the chains,
+        and remove what became dead."""
+        header = self.loop.header
+        expander = Expander(self.recurrences.manager, self.dominators, self.fresh_name)
+        expander.increment_positions[header] = self.increment_position
+        self.expander = expander
+        dead: list[Value] = []
+        for use, formula in zip(self.uses, plan.solution, strict=True):
+            for fixup in use.fixups:
+                self._rewrite(use, fixup, formula, dead)
+        for chain in self.chains:
+            self._generate_chain(chain, dead)
+        _delete_dead(dead)
+        self._move_increments()
+        _delete_dead_phis(header)
+        self._replace_congruent_phis()
+        _delete_dead_phis(header)
+        remove_trivial_phis(self.lcssa_phis)
+
+    def _formula_type(self, formula: Formula, operand_type: Type) -> Type:
+        """LLVM's `Ty` in `Expand()`: the formula's type, or the operand's
+        where they have the same width."""
+        type = formula.type()
+        if type is None:
+            return operand_type
+        if type_bits(type) == type_bits(operand_type):
+            return operand_type
+        return type
+
+    def _expand_fixup(
+        self, use: LSRUse, fixup: Fixup, formula: Formula, before: Instruction
+    ) -> Value:
+        """`Expand()`: materialize `formula` plus the fixup's offset right
+        before `before`; for an ICmpZero use also set the compare's other
+        operand."""
+        expander = self.expander
+        header = self.loop.header
+        operand_type = fixup.operand.type
+        type = self._formula_type(formula, operand_type)
+        bits = type_bits(type)
+        assert bits is not None
+        integer = IntegerType(bits)
+        if use.kind is UseKind.ICMP_ZERO and isinstance(operand_type, PointerType):
+            operand_type = integer
+            type = integer
+        expander.post_increment = {header} if fixup.post_increment else set()
+
+        def unknown(value: Value) -> Node:
+            return UnknownNode(value.type, value)
+
+        def total(nodes: list[Node], as_type: Type) -> Node:
+            if len(nodes) == 1:
+                return nodes[0]
+            pointer = next(
+                (n.type for n in nodes if isinstance(n.type, PointerType)), None
+            )
+            return AddNode(pointer or as_type, tuple(nodes))
+
+        operands: list[Node] = []
+        for reg in formula.base_regs:
+            operands.append(unknown(expander.expand(node_of(reg, header), before)))
+        compare_scaled: Value | None = None
+        if formula.scale:
+            scaled_reg = formula.scaled_reg
+            assert scaled_reg is not None
+            scaled = expander.expand(node_of(scaled_reg, header), before)
+            if use.kind is UseKind.ICMP_ZERO:
+                if formula.scale == 1:
+                    operands.append(unknown(scaled))
+                else:
+                    assert formula.scale == -1
+                    compare_scaled = scaled
+            else:
+                if (
+                    operands
+                    and use.kind is UseKind.ADDRESS
+                    and self._completely_folded(use, formula)
+                ):
+                    flushed = expander.expand(total(operands, type), before)
+                    operands = [unknown(flushed)]
+                scaled_node: Node = unknown(scaled)
+                if formula.scale != 1:
+                    scaled_bits = type_bits(scaled.type)
+                    assert scaled_bits is not None
+                    scaled_node = MulNode(scaled.type, formula.scale, scaled_node)
+                operands.append(scaled_node)
+        if formula.base_global is not None:
+            if operands:
+                flushed = expander.expand(total(operands, integer), before)
+                operands = [unknown(expander.convert(flushed, integer, before))]
+            operands.append(unknown(formula.base_global))
+        if operands:
+            flushed = expander.expand(total(operands, type), before)
+            operands = [unknown(flushed)]
+        offset = i64(formula.base_offset + fixup.offset)
+        if offset:
+            if use.kind is UseKind.ICMP_ZERO:
+                # A negated immediate on the compare's other side.
+                if compare_scaled is None:
+                    compare_scaled = ConstantInt(
+                        type=integer, value=wrap(-offset, bits)
+                    )
+                else:
+                    operands.append(unknown(compare_scaled))
+                    compare_scaled = ConstantInt(type=integer, value=wrap(offset, bits))
+            else:
+                operands.append(ConstantNode(integer, wrap(offset, bits)))
+        if formula.unfolded_offset:
+            operands.append(ConstantNode(integer, wrap(formula.unfolded_offset, bits)))
+        if not operands:
+            operands.append(ConstantNode(integer, 0))
+        full = expander.expand(total(operands, type), before)
+        full = expander.convert(full, type, before)
+        expander.post_increment = set()
+        if use.kind is UseKind.ICMP_ZERO:
+            compare = fixup.user
+            assert isinstance(compare, ICmp)
+            other = 1 if compare.operands[0] is fixup.operand else 0
+            if formula.scale == -1:
+                assert compare_scaled is not None
+                value = expander.convert(compare_scaled, operand_type, before)
+            else:
+                constant = ConstantInt(type=integer, value=wrap(-offset, bits))
+                value = expander.convert(constant, operand_type, before)
+            set_operand(compare, other, value)
+        return full
+
+    def _rewrite(
+        self, use: LSRUse, fixup: Fixup, formula: Formula, dead: list[Value]
+    ) -> None:
+        """`Rewrite()`."""
+        user = fixup.user
+        if isinstance(user, Phi):
+            self._rewrite_phi(use, fixup, formula)
+        else:
+            compare_side = None
+            if use.kind is UseKind.ICMP_ZERO:
+                compare_side = 0 if user.operands[0] is fixup.operand else 1
+            value = self._expand_fixup(use, fixup, formula, user)
+            operand_type = fixup.operand.type
+            if value.type != operand_type and not (
+                use.kind is UseKind.ICMP_ZERO and isinstance(operand_type, PointerType)
+            ):
+                value = self.expander.convert(value, operand_type, user)
+            if compare_side is not None:
+                set_operand(user, compare_side, value)
+            else:
+                for index, operand in enumerate(user.operands):
+                    if operand is fixup.operand:
+                        set_operand(user, index, value)
+        dead.append(fixup.operand)
+
+    def _rewrite_phi(self, use: LSRUse, fixup: Fixup, formula: Formula) -> None:
+        """`RewriteForPHI()`: expand at the end of each incoming block, once
+        per block, splitting a critical edge first."""
+        phi = fixup.user
+        assert isinstance(phi, Phi)
+        inserted: dict[BasicBlock, Value] = {}
+        index = 0
+        while index < len(phi.operands):
+            if phi.operands[index] is not fixup.operand:
+                index += 2
+                continue
+            block = phi.operands[index + 1]
+            assert isinstance(block, BasicBlock)
+            incoming = len(phi.operands) // 2
+            phi_header = phi.parent in self.recurrences.manager.loops
+            if incoming != 1 and len(set(block.successors())) > 1 and not phi_header:
+                block = self._split_edge(block, phi.parent)
+                index = phi.operands.index(block) - 1
+            value = inserted.get(block)
+            if value is None:
+                terminator = block.terminator()
+                value = self._expand_fixup(use, fixup, formula, terminator)
+                if value.type != fixup.operand.type:
+                    value = self.expander.convert(value, fixup.operand.type, terminator)
+                inserted[block] = value
+            set_operand(phi, index, value)
+            index += 2
+
+    def _split_edge(self, source: BasicBlock, target: BasicBlock) -> BasicBlock:
+        """A block on the edges from `source` to `target`, merged into one."""
+        function = target.parent
+        block = BasicBlock()
+        block.name = self.fresh_name(f"{source.name}.{target.name}_crit_edge")
+        block._parent = function
+        function.basic_blocks.insert(function.basic_blocks.index(target), block)
+        terminator = source.terminator()
+        for index, operand in enumerate(terminator.operands):
+            if operand is target:
+                set_operand(terminator, index, block)
+        block.instructions.append(Br(block, [target]))
+        for phi in [inst for inst in target.instructions if isinstance(inst, Phi)]:
+            operands = list(phi.operands)
+            kept: list[Value] = []
+            moved: Value | None = None
+            for position in range(0, len(operands), 2):
+                if operands[position + 1] is source:
+                    moved = operands[position]
+                else:
+                    kept += [operands[position], operands[position + 1]]
+            assert moved is not None
+            for position, operand in enumerate(phi.operands):
+                operand.uses[:] = [
+                    u
+                    for u in operand.uses
+                    if not (u.user is phi and u.index == position)
+                ]
+            phi.operands = [*kept, moved, block]
+            phi.__post_init__()
+        manager = self.recurrences.manager
+        for loop in manager.loops.values():
+            if source in loop.blocks and target in loop.blocks:
+                loop.blocks.add(block)
+        self.dominators = dominator_tree(function)
+        self.expander.dominators = self.dominators
+        return block
+
+    # IV chains: GenerateIVChain.
+
+    def _can_fold_increment(
+        self, increment: Expression, user: Instruction, operand: Value
+    ) -> bool:
+        constant = self.registers.constant_value(increment)
+        if constant is None or significant_bits(constant) > 64:
+            return False
+        access = _access_type(user, operand)
+        if access is None:
+            return False
+        return always_foldable(
+            self.policy, UseKind.ADDRESS, access, None, i64(constant), False
+        )
+
+    def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
+        expander = self.expander
+        header = self.loop.header
+        head = chain.increments[0]
+        source: Value | None = None
+        for operand in head.user.operands:
+            if not isinstance(operand, Instruction):
+                continue
+            described = self.recurrences.describe(operand)
+            if described is None or described.is_invariant():
+                continue
+            wide = _wide_operand(operand)
+            if (
+                described == head.increment
+                or self.recurrences.describe(wide) == head.increment
+            ):
+                source = wide
+                break
+        if source is None:
+            return
+        source_type = source.type
+        bits = type_bits(source_type)
+        assert bits is not None
+        integer = IntegerType(bits)
+        zero = self.recurrences.linear(bits)
+        accumulated = Expression(integer, zero, zero)
+        left_over: Expression | None = None
+        bases: list[tuple[Expression, Value]] = [(accumulated, source)]
+        expander.post_increment = set()
+
+        def as_node(expression: Expression) -> Node:
+            return node_of(expression, header)
+
+        for link in chain.increments[1:]:
+            before = link.user
+            if isinstance(before, Phi):
+                before = self.latch.terminator()
+            operand_value: Value = source
+            increment = self._widen(link.increment, bits)
+            if not self.registers.is_zero(increment):
+                total = self.registers.add(accumulated, increment)
+                assert total is not None
+                accumulated = total
+                if left_over is None:
+                    left_over = increment
+                else:
+                    summed = self.registers.add(left_over, increment)
+                    assert summed is not None
+                    left_over = summed
+            found = False
+            for base_expression, base_value in reversed(bases):
+                remainder = self.registers.add(accumulated, base_expression, -1)
+                assert remainder is not None
+                if self._can_fold_increment(remainder, link.user, link.operand):
+                    if not self.registers.is_zero(remainder):
+                        step = expander.expand(as_node(remainder), before)
+                        combined = AddNode(
+                            source_type,
+                            (
+                                UnknownNode(base_value.type, base_value),
+                                UnknownNode(step.type, step),
+                            ),
+                        )
+                        operand_value = expander.expand(combined, before)
+                    else:
+                        operand_value = base_value
+                    found = True
+                    break
+            if (
+                not found
+                and left_over is not None
+                and not self.registers.is_zero(left_over)
+            ):
+                step = expander.expand(as_node(left_over), before)
+                combined = AddNode(
+                    source_type,
+                    (UnknownNode(source.type, source), UnknownNode(step.type, step)),
+                )
+                operand_value = expander.expand(combined, before)
+                if not self._can_fold_increment(left_over, link.user, link.operand):
+                    bases.append((accumulated, operand_value))
+                    source = operand_value
+                    left_over = None
+            if operand_value.type != link.operand.type:
+                operand_value = expander.convert(
+                    operand_value, link.operand.type, before
+                )
+            for index, operand in enumerate(link.user.operands):
+                if operand is link.operand:
+                    set_operand(link.user, index, operand_value)
+            dead.append(link.operand)
+        tail = chain.increments[-1].user
+        if isinstance(tail, Phi):
+            described_source = self.recurrences.describe(source)
+            for phi in header.instructions:
+                if not isinstance(phi, Phi):
+                    break
+                if phi.type != source.type:
+                    continue
+                position = phi.operands.index(self.latch) - 1
+                post = phi.operands[position]
+                if not isinstance(post, Instruction) or post is source:
+                    continue
+                if self.recurrences.describe(post) != described_source:
+                    continue
+                set_operand(phi, position, source)
+                dead.append(post)
+
+    def _widen(self, expression: Expression, bits: int) -> Expression:
+        """A chain increment at `bits`: increments are differences, so they
+        extend signed."""
+        own = expression.start.bits
+        if own == bits:
+            return expression
+        constant = self.registers.constant_value(expression)
+        assert constant is not None, "variable chain increments of other widths"
+        return self.registers.constant(bits, constant)
+
+    # Cleanup.
+
+    def _move_increments(self) -> None:
+        """Increments of reused counters move to the increment position, as
+        the cost assumed; only across blocks."""
+        position = self.increment_position
+        for phi in self.loop.header.instructions:
+            if not isinstance(phi, Phi) or len(phi.operands) != 4:
+                continue
+            latch_index = phi.operands.index(self.latch) - 1
+            increment = phi.operands[latch_index]
+            if not isinstance(increment, (Add, Sub)):
+                continue
+            if increment.operands[0] is not phi and not (
+                isinstance(increment, Add) and increment.operands[1] is phi
+            ):
+                continue
+            step = (
+                increment.operands[1]
+                if increment.operands[0] is phi
+                else increment.operands[0]
+            )
+            if not isinstance(step, ConstantInt):
+                continue
+            if increment.parent is position.parent:
+                continue
+            if not all(
+                self._use_dominated(position, use.user, use.index)
+                for use in increment.uses
+            ):
+                continue
+            increment.parent.instructions.remove(increment)
+            increment._parent = None
+            insert_before(position, increment)
+
+    def _use_dominated(self, position: Instruction, user: Value, index: int) -> bool:
+        if not isinstance(user, Instruction):
+            return False
+        if isinstance(user, Phi):
+            incoming = user.operands[index + 1]
+            assert isinstance(incoming, BasicBlock)
+            return self.dominators.dominates(position.parent, incoming)
+        return self.expander.dominates(position, user) or position is user
+
+    def _replace_congruent_phis(self) -> None:
+        """`replaceCongruentIVs()`: header phis that compute the same
+        recurrence become one, wide before narrow, pointers last."""
+        header = self.loop.header
+        phis = [inst for inst in header.instructions if isinstance(inst, Phi)]
+
+        def width(phi: Phi) -> tuple[int, int]:
+            bits = type_bits(phi.type) or 0
+            return (isinstance(phi.type, PointerType), -bits)
+
+        phis.sort(key=width)
+        analysis = self.recurrences
+        seen: dict[Expression, Phi] = {}
+        for phi in phis:
+            if phi._parent is None:
+                continue
+            described = analysis.describe(phi)
+            if described is None:
+                continue
+            if described.is_constant() and not isinstance(phi.type, PointerType):
+                constant = self.registers.constant_value(described)
+                assert constant is not None
+                replace_all_uses_with(phi, ConstantInt(type=phi.type, value=constant))
+                continue
+            original = seen.get(described)
+            if original is None:
+                seen[described] = phi
+                continue
+            if original.type != phi.type:
+                continue
+            self._replace_congruent_increment(phi, original)
+            replace_all_uses_with(phi, original)
+
+    def _replace_congruent_increment(self, phi: Phi, original: Phi) -> None:
+        latch = self.latch
+        increment = phi.operands[phi.operands.index(latch) - 1]
+        original_increment = original.operands[original.operands.index(latch) - 1]
+        if not isinstance(increment, Instruction) or not isinstance(
+            original_increment, Instruction
+        ):
+            return
+        if increment is original_increment:
+            return
+        analysis = self.recurrences
+        if analysis.describe(increment) != analysis.describe(original_increment):
+            return
+        if not self.expander.dominates(original_increment, increment):
+            # Hoist the original increment above the other, if its step
+            # allows.
+            step = original_increment.operands[1]
+            if not isinstance(original_increment, (Add, Sub, PtrAdd)):
+                return
+            if original_increment.operands[0] is not original:
+                return
+            if isinstance(step, Instruction) and not self.expander.dominates(
+                step, increment
+            ):
+                return
+            original_increment.parent.instructions.remove(original_increment)
+            original_increment._parent = None
+            insert_before(increment, original_increment)
+        replace_all_uses_with(increment, original_increment)
+
 
 def _float_constant(fmt: FloatFormat, type: Type, value: int) -> ConstantFP:
     encoded, _ = float_encode(fmt, value < 0, Fraction(abs(value)))
     return ConstantFP(type=type, bits=encoded)
+
+
+_REMOVABLE = (
+    Add,
+    Sub,
+    Mul,
+    Shl,
+    LShr,
+    AShr,
+    And,
+    Or,
+    Xor,
+    UDiv,
+    Trunc,
+    SExt,
+    ZExt,
+    PtrToInt,
+    BitCast,
+    PtrAdd,
+    GetElementPtr,
+    ICmp,
+    Phi,
+)
+
+
+def _delete_dead(values: list[Value]) -> None:
+    """`RecursivelyDeleteTriviallyDeadInstructions`: instructions without
+    uses and side effects, then their operands that became so."""
+    worklist = [v for v in values if isinstance(v, Instruction)]
+    while worklist:
+        instruction = worklist.pop()
+        if instruction._parent is None or instruction.uses:
+            continue
+        if not isinstance(instruction, _REMOVABLE):
+            continue
+        operands = [op for op in instruction.operands if isinstance(op, Instruction)]
+        erase_instruction(instruction)
+        worklist.extend(operands)
+
+
+def _delete_dead_phis(header: BasicBlock) -> None:
+    """`DeleteDeadPHIs`: phis nothing uses but themselves and a chain of
+    increments back to them."""
+    changed = True
+    while changed:
+        changed = False
+        for phi in [inst for inst in header.instructions if isinstance(inst, Phi)]:
+            cycle = _dead_cycle(phi)
+            if cycle is None:
+                continue
+            for instruction in cycle:
+                for index in range(len(instruction.operands)):
+                    operand = instruction.operands[index]
+                    operand.uses[:] = [
+                        u
+                        for u in operand.uses
+                        if not (u.user is instruction and u.index == index)
+                    ]
+                instruction.operands = []
+            for instruction in cycle:
+                instruction.uses.clear()
+                instruction.parent.instructions.remove(instruction)
+                instruction._parent = None
+            changed = True
+
+
+def _dead_cycle(phi: Phi) -> list[Instruction] | None:
+    """The phi and the side-effect free instructions that only feed each
+    other and it, if nothing else uses any of them."""
+    members: list[Instruction] = [phi]
+    seen: set[Instruction] = {phi}
+    index = 0
+    while index < len(members):
+        current = members[index]
+        index += 1
+        for use in current.uses:
+            user = use.user
+            if not isinstance(user, Instruction) or not isinstance(user, _REMOVABLE):
+                return None
+            if user not in seen:
+                if len(seen) > 16:
+                    return None
+                seen.add(user)
+                members.append(user)
+    return members
 
 
 def _complexity(term: object, factor: int) -> int:
@@ -2368,17 +2934,13 @@ def _is_lifetime_marker(user: Instruction) -> bool:
     return isinstance(name, str) and name.startswith("llvm.lifetime.")
 
 
-def plan_loop(
+def _prepare(
     function: Function,
     loop: LoopBlocks,
     policy: StrengthReductionPolicy,
     fresh_name: Callable[[str], str],
-    dominators: DominatorTree[BasicBlock] | None = None,
-) -> LSRPlan | None:
-    """Decide the strength reduction of `loop`, an innermost loop of
-    `function`; None where there is nothing to do. The loop gets LoopSimplify
-    form and LCSSA phis, and the compare of the exit test may move next to
-    its branch. `dominators`, if given, must be of the simplified loop."""
+) -> _Instance | None:
+    """LoopSimplify form, LCSSA phis and the analyses for `loop`."""
     if not loop.innermost:
         return None
     # llc runs LoopSimplify and LCSSA before LSR.
@@ -2387,12 +2949,57 @@ def plan_loop(
     simplified = _loop_simplified(loop)
     assert simplified is not None
     preheader, latch = simplified
-    if dominators is None:
-        dominators = dominator_tree(function)
-    if form_lcssa(loop, dominators, fresh_name) is None:
+    dominators = dominator_tree(function)
+    lcssa = form_lcssa(loop, dominators, fresh_name)
+    if lcssa is None:
         return None
     manager = LoopRecurrences(function_loops(function))
     instance = _Instance(
         loop, preheader, latch, dominators, policy, fresh_name, manager
     )
+    instance.lcssa_phis = lcssa
+    return instance
+
+
+def plan_loop(
+    function: Function,
+    loop: LoopBlocks,
+    policy: StrengthReductionPolicy,
+    fresh_name: Callable[[str], str],
+) -> LSRPlan | None:
+    """Decide the strength reduction of `loop`, an innermost loop of
+    `function`; None where there is nothing to do. The loop gets LoopSimplify
+    form and LCSSA phis, and the compare of the exit test may move next to
+    its branch."""
+    instance = _prepare(function, loop, policy, fresh_name)
+    if instance is None:
+        return None
     return instance.plan()
+
+
+def strength_reduce(function: Function, policy: StrengthReductionPolicy) -> bool:
+    """Strength-reduce the innermost loops of `function`; return whether the
+    IR changed."""
+    if not function.basic_blocks:
+        return False
+    fresh_name = Namer(function)
+    headers = [loop.header for loop in function_loops(function) if loop.innermost]
+    changed = False
+    for header in headers:
+        loops = {loop.header: loop for loop in function_loops(function)}
+        loop = loops.get(header)
+        if loop is None or not loop.innermost:
+            continue
+        instance = _prepare(function, loop, policy, fresh_name)
+        if instance is None:
+            continue
+        changed = True
+        plan = instance.plan()
+        if plan is None:
+            remove_trivial_phis(instance.lcssa_phis)
+            continue
+        if DEBUG:
+            print(f"LSR {function.name} %{header.name}:")
+            print(plan.format())
+        instance.implement(plan)
+    return changed

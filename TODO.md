@@ -548,6 +548,9 @@ BenchmarkGame/recursive.c:
 
 ## Smaller items
 
+- Have `make generated` run `ruff format` on what the generators write
+  (`x86/gen/`, `asm2mir/gen/`), so that formatting the tree does not change
+  generated files and they come out the same way every time.
 - Let targets register their MIR printers and have `mir/print.py` select one
   through a target reference on each `MIFunction` or a future `MIModule`.
   Functions for different targets should coexist and print correctly without

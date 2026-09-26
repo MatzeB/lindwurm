@@ -163,7 +163,9 @@ def cg_function(
     run_ctx = ctx.pass_context
     policy = x86_policy(llvm_function)
     try:
-        function = run_pass_transform(run_ctx, x86_select_instructions, llvm_function)
+        function = run_pass_transform(
+            run_ctx, x86_select_instructions, llvm_function, policy
+        )
         run_pass(run_ctx, x86_combine, function)
         for pass_function in (
             x86_split_critical_edges,

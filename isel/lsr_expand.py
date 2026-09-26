@@ -1,0 +1,638 @@
+"""Code for strength reduction's registers and formulas, after LLVM's
+SCEVExpander in its LSR mode.
+
+`Expander.expand(node, before)` materializes an expression, given as a tree
+of `Node`s that mirrors SCEV's (sums, constant products, recurrences,
+extensions, quotients, opaque values), as LLVM IR instructions and returns
+the value. `node_of()` builds the tree of an `Expression`.
+
+- A recurrence of a loop reuses a header phi that computes it and increments
+  itself with a plain add, sub or byte PtrAdd; otherwise it becomes a new
+  phi, `lsr.iv`, with its start expanded in the preheader and its increment
+  `lsr.iv.next` placed at the increment position. A post-increment use reads
+  the increment.
+- Everything else hoists as far out of the loop nest as its operands allow:
+  invariants go to the preheader. Sums with a pointer become PtrAdds of the
+  pointer, constant products `shl` for powers of two and `mul` otherwise,
+  quotients `lshr` or `udiv`, negated summands a `sub`.
+- An expansion at one place is remembered and reused, and so are identical
+  instructions among the six before the insertion point.
+- Values that a description of the loop matches are reused where they
+  dominate, as SCEVExpander reuses values with the same SCEV; not for
+  recurrences, which LSR mode expands literally.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from graph.dominance import DominatorTree
+from llvm_analysis.recurrence import (
+    Expression,
+    Extended,
+    Linear,
+    LoopRecurrences,
+    Quotient,
+    Rec,
+    Term,
+    type_bits,
+    wrap,
+)
+from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.instructions import (
+    Add,
+    IntToPtr,
+    LShr,
+    Mul,
+    Phi,
+    PtrAdd,
+    PtrToInt,
+    SExt,
+    Shl,
+    Sub,
+    Trunc,
+    UDiv,
+    ZExt,
+)
+from llvm_ir.transform import insert_before
+from llvm_ir.types import IntegerType, PointerType, Type
+from llvm_ir.values import Value
+
+# ------------------------------------------------------------------- nodes
+
+
+@dataclass(slots=True, frozen=True)
+class Node:
+    type: Type
+
+
+@dataclass(slots=True, frozen=True)
+class ConstantNode(Node):
+    value: int
+
+
+@dataclass(slots=True, frozen=True)
+class UnknownNode(Node):
+    value: Value
+
+
+@dataclass(slots=True, frozen=True)
+class AddNode(Node):
+    operands: tuple[Node, ...]
+
+
+@dataclass(slots=True, frozen=True)
+class MulNode(Node):
+    """`factor * operand`."""
+
+    factor: int
+    operand: Node
+
+
+@dataclass(slots=True, frozen=True)
+class AddRecNode(Node):
+    header: BasicBlock
+    start: Node
+    step: Node
+
+
+@dataclass(slots=True, frozen=True)
+class ExtendNode(Node):
+    signed: bool
+    operand: Node
+
+
+@dataclass(slots=True, frozen=True)
+class TruncNode(Node):
+    operand: Node
+
+
+@dataclass(slots=True, frozen=True)
+class UDivNode(Node):
+    operand: Node
+    divisor: int
+
+
+@dataclass(slots=True, frozen=True)
+class PtrToIntNode(Node):
+    operand: Node
+
+
+def _integer(bits: int) -> IntegerType:
+    return IntegerType(bits)
+
+
+def _cast_to_bits(node: Node, bits: int) -> Node:
+    """`node` read at `bits`: pointers as integers, wider values truncated."""
+    if isinstance(node.type, PointerType):
+        node = PtrToIntNode(_integer(64), node)
+    own = type_bits(node.type)
+    assert own is not None
+    if own > bits:
+        node = TruncNode(_integer(bits), node)
+    return node
+
+
+def _term_node(term: Term, bits: int) -> Node:
+    if isinstance(term, Rec):
+        start = _linear_node(term.start, None, _integer(term.start.bits))
+        step = _linear_node(term.step, None, _integer(term.step.bits))
+        return AddRecNode(_integer(bits), term.header, start, step)
+    if isinstance(term, Quotient):
+        numerator = _linear_node(term.numerator, None, _integer(term.numerator.bits))
+        node: Node = UDivNode(numerator.type, numerator, term.divisor)
+        return _cast_to_bits(node, bits)
+    if isinstance(term, Extended):
+        value = term.value
+        if isinstance(value, Linear):
+            inner = _linear_node(value, None, _integer(value.bits))
+        else:
+            inner = UnknownNode(value.type, value)
+        extended = ExtendNode(_integer(term.bits), term.signed, inner)
+        return _cast_to_bits(extended, bits)
+    return _cast_to_bits(UnknownNode(term.type, term), bits)
+
+
+def _linear_node(linear: Linear, base: Value | None, type: Type) -> Node:
+    bits = linear.bits
+    operands: list[Node] = []
+    if base is not None:
+        operands.append(UnknownNode(base.type, base))
+    for term, factor in linear.terms:
+        if isinstance(term, Rec) and factor == 1 and base is not None:
+            # A pointer recurrence of an enclosing loop: the base belongs
+            # to its start, as in SCEV.
+            start = _linear_node(term.start, base, type)
+            step = _linear_node(term.step, None, _integer(bits))
+            operands.remove(UnknownNode(base.type, base))
+            base = None
+            operands.append(AddRecNode(type, term.header, start, step))
+            continue
+        node = _term_node(term, bits)
+        operands.append(
+            node if factor == 1 else MulNode(node.type, wrap(factor, bits), node)
+        )
+    if linear.constant or not operands:
+        if isinstance(type, PointerType) and not operands:
+            return ConstantNode(type, linear.constant)
+        operands.append(ConstantNode(_integer(bits), linear.constant))
+    if len(operands) == 1:
+        return operands[0]
+    return AddNode(type, tuple(operands))
+
+
+def node_of(expression: Expression, header: BasicBlock) -> Node:
+    """The tree of an expression of the loop with header `header`."""
+    type = expression.type
+    start = _linear_node(expression.start, expression.base, type)
+    if expression.step.is_zero():
+        return start
+    step = _linear_node(expression.step, None, _integer(expression.step.bits))
+    return AddRecNode(type, header, start, step)
+
+
+def _is_negative(node: Node) -> bool:
+    """SCEV's `isNonConstantNegative`: a product by a negative constant."""
+    return isinstance(node, MulNode) and node.factor < 0
+
+
+def _negate(node: MulNode) -> Node:
+    if node.factor == -1:
+        return node.operand
+    return MulNode(node.type, -node.factor, node.operand)
+
+
+# ---------------------------------------------------------------- expander
+
+
+class Expander:
+    """Materializes nodes for the loops of one function."""
+
+    def __init__(
+        self,
+        manager: LoopRecurrences,
+        dominators: DominatorTree[BasicBlock],
+        fresh_name: Callable[[str], str],
+    ) -> None:
+        self.manager = manager
+        self.dominators = dominators
+        self.fresh_name = fresh_name
+        self.inserted: set[Instruction] = set()
+        self._expanded: dict[tuple[Node, int, frozenset[BasicBlock]], Value] = {}
+        # Where the increments of new phis of a loop go.
+        self.increment_positions: dict[BasicBlock, Instruction] = {}
+        # Loops whose recurrences post-increment uses read incremented.
+        self.post_increment: set[BasicBlock] = set()
+        self.new_phis: list[Phi] = []
+
+    # Loops.
+
+    def _preheader(self, header: BasicBlock) -> BasicBlock:
+        blocks = self.manager.loops[header].blocks
+        (preheader,) = [p for p in header.predecessors() if p not in blocks]
+        return preheader
+
+    def _latch(self, header: BasicBlock) -> BasicBlock:
+        blocks = self.manager.loops[header].blocks
+        (latch,) = [p for p in dict.fromkeys(header.predecessors()) if p in blocks]
+        return latch
+
+    def _loops_of(self, block: BasicBlock) -> list[BasicBlock]:
+        """The headers of the loops containing `block`, innermost first."""
+        headers = [
+            header
+            for header, loop in self.manager.loops.items()
+            if block in loop.blocks
+        ]
+        headers.sort(key=lambda header: len(self.manager.loops[header].blocks))
+        return headers
+
+    def invariant(self, node: Node, header: BasicBlock) -> bool:
+        blocks = self.manager.loops[header].blocks
+        if isinstance(node, ConstantNode):
+            return True
+        if isinstance(node, UnknownNode):
+            value = node.value
+            return not (isinstance(value, Instruction) and value.parent in blocks)
+        if isinstance(node, AddRecNode):
+            if node.header is header or self.manager.encloses(header, node.header):
+                return False
+            return self.invariant(node.start, header) and self.invariant(
+                node.step, header
+            )
+        if isinstance(node, AddNode):
+            return all(self.invariant(op, header) for op in node.operands)
+        assert isinstance(
+            node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
+        )
+        return self.invariant(node.operand, header)
+
+    # Dominance of instructions.
+
+    def dominates(self, value: Value, before: Instruction) -> bool:
+        """Whether `value` is available right before `before`."""
+        if not isinstance(value, Instruction):
+            return True
+        block = value.parent
+        if block is before.parent:
+            instructions = block.instructions
+            return instructions.index(value) < instructions.index(before)
+        return self.dominators.dominates(block, before.parent)
+
+    # Emitting.
+
+    def _emit(
+        self, instruction: Instruction, before: Instruction, name: str
+    ) -> Instruction:
+        instruction.name = self.fresh_name(name)
+        insert_before(before, instruction)
+        self.inserted.add(instruction)
+        return instruction
+
+    def _first_insertion(self, block: BasicBlock) -> Instruction:
+        return next(inst for inst in block.instructions if not isinstance(inst, Phi))
+
+    def _hoisted(self, before: Instruction, *operands: Value) -> Instruction:
+        """Out of as many loops as the operands allow."""
+        for header in self._loops_of(before.parent):
+            blocks = self.manager.loops[header].blocks
+            if any(
+                isinstance(op, Instruction) and op.parent in blocks for op in operands
+            ):
+                break
+            before = self._preheader(header).terminator()
+        return before
+
+    def _binop(
+        self, kind: type, lhs: Value, rhs: Value, before: Instruction, name: str
+    ) -> Value:
+        """`InsertBinop`: fold constants, reuse an identical instruction
+        just before, or insert one as far out of loops as possible."""
+        if isinstance(lhs, ConstantInt) and isinstance(rhs, ConstantInt):
+            bits = type_bits(lhs.type)
+            assert bits is not None
+            folded = _fold(kind, lhs.value, rhs.value, bits)
+            if folded is not None:
+                return ConstantInt(type=lhs.type, value=folded)
+        found = self._scan(before, kind, lhs, rhs)
+        if found is not None:
+            return found
+        before = self._hoisted(before, lhs, rhs)
+        if kind is PtrAdd:
+            return self._emit(PtrAdd(None, lhs, rhs), before, name)
+        return self._emit(kind(None, lhs.type, lhs, rhs), before, name)
+
+    def _scan(
+        self, before: Instruction, kind: type, lhs: Value, rhs: Value
+    ) -> Instruction | None:
+        instructions = before.parent.instructions
+        index = instructions.index(before)
+        for candidate in reversed(instructions[max(0, index - 6) : index]):
+            if (
+                type(candidate) is kind
+                and candidate.operands[0] is lhs
+                and candidate.operands[1] is rhs
+                and not candidate.flags
+            ):
+                return candidate
+        return None
+
+    def _cast(self, kind: type, value: Value, type: Type, before: Instruction) -> Value:
+        if isinstance(value, ConstantInt) and isinstance(type, IntegerType):
+            bits = type.bits
+            source = type_bits(value.type)
+            assert source is not None
+            number = value.value
+            if kind is ZExt:
+                number %= 1 << source
+            return ConstantInt(type=type, value=wrap(number, bits))
+        before = self._hoisted(before, value)
+        return self._emit(kind(type, None, value), before, "lsr.cast")
+
+    def convert(self, value: Value, type: Type, before: Instruction) -> Value:
+        """`value` as `type` of the same or a smaller width: a no-op cast or a
+        truncation."""
+        if value.type == type:
+            return value
+        if isinstance(type, PointerType):
+            if isinstance(value, ConstantInt) and value.value == 0:
+                return ConstantPointerNull(type=type)
+            return self._cast(IntToPtr, value, type, before)
+        if isinstance(value.type, PointerType):
+            value = self._cast(PtrToInt, value, _integer(64), before)
+        bits = type_bits(type)
+        own = type_bits(value.type)
+        assert bits is not None and own is not None
+        if own > bits:
+            value = self._cast(Trunc, value, type, before)
+        assert value.type == type
+        return value
+
+    # Expansion.
+
+    def _insertion_point(self, node: Node, before: Instruction) -> Instruction:
+        """SCEVExpander's `expand()`: out of the loops the expression does not
+        vary in; a recurrence of the loop it is in goes to that loop's header,
+        unless used after its increment."""
+        for header in self._loops_of(before.parent):
+            if self.invariant(node, header):
+                before = self._preheader(header).terminator()
+                continue
+            if (
+                isinstance(node, AddRecNode)
+                and node.header is header
+                and header not in self.post_increment
+            ):
+                first = self._first_insertion(header)
+                if before.parent is not header or not self.dominates(first, before):
+                    before = first
+            break
+        return before
+
+    def expand(self, node: Node, before: Instruction) -> Value:
+        before = self._insertion_point(node, before)
+        # A post-increment expansion of a recurrence is another value.
+        key = (node, id(before), frozenset(self.post_increment))
+        known = self._expanded.get(key)
+        if known is not None:
+            return known
+        value = self._visit(node, before)
+        self._expanded[key] = value
+        return value
+
+    def _visit(self, node: Node, before: Instruction) -> Value:
+        if isinstance(node, ConstantNode):
+            if isinstance(node.type, PointerType):
+                assert node.value == 0
+                return ConstantPointerNull(type=node.type)
+            return ConstantInt(type=node.type, value=node.value)
+        if isinstance(node, UnknownNode):
+            return node.value
+        if isinstance(node, AddRecNode):
+            return self._add_rec(node, before)
+        if isinstance(node, AddNode):
+            return self._add(node, before)
+        if isinstance(node, MulNode):
+            return self._mul(node, before)
+        if isinstance(node, ExtendNode):
+            operand = self.expand(node.operand, before)
+            return self._cast(SExt if node.signed else ZExt, operand, node.type, before)
+        if isinstance(node, TruncNode):
+            operand = self.expand(node.operand, before)
+            return self._cast(Trunc, operand, node.type, before)
+        if isinstance(node, PtrToIntNode):
+            operand = self.expand(node.operand, before)
+            return self._cast(PtrToInt, operand, node.type, before)
+        assert isinstance(node, UDivNode)
+        operand = self.expand(node.operand, before)
+        divisor = node.divisor
+        if divisor & (divisor - 1) == 0:
+            shift = ConstantInt(type=node.type, value=divisor.bit_length() - 1)
+            return self._binop(LShr, operand, shift, before, "lsr.udiv")
+        return self._binop(
+            UDiv,
+            operand,
+            ConstantInt(type=node.type, value=divisor),
+            before,
+            "lsr.udiv",
+        )
+
+    def _relevant_depth(self, node: Node) -> int:
+        """How deep in the loop nest the node varies, for ordering sums."""
+        if isinstance(node, ConstantNode):
+            return -1
+        if isinstance(node, UnknownNode):
+            value = node.value
+            if not isinstance(value, Instruction):
+                return -1
+            loops = self._loops_of(value.parent)
+            return len(loops)
+        if isinstance(node, AddRecNode):
+            own = len(self._loops_of(node.header))
+            return max(
+                own, self._relevant_depth(node.start), self._relevant_depth(node.step)
+            )
+        if isinstance(node, AddNode):
+            return max(self._relevant_depth(op) for op in node.operands)
+        assert isinstance(
+            node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
+        )
+        return self._relevant_depth(node.operand)
+
+    def _add(self, node: AddNode, before: Instruction) -> Value:
+        """`visitAddExpr`: pointers first, then outer loops before inner ones,
+        negated summands last, constants last; a pointer takes the rest of
+        its loop level as one byte offset."""
+        operands = list(reversed(node.operands))
+        operands.sort(
+            key=lambda op: (
+                not isinstance(op.type, PointerType),
+                self._relevant_depth(op),
+                _is_negative(op),
+            )
+        )
+        total: Value | None = None
+        index = 0
+        while index < len(operands):
+            operand = operands[index]
+            if total is None:
+                total = self.expand(operand, before)
+                index += 1
+                continue
+            if isinstance(total.type, PointerType):
+                depth = self._relevant_depth(operand)
+                group: list[Node] = []
+                while (
+                    index < len(operands)
+                    and self._relevant_depth(operands[index]) == depth
+                ):
+                    group.append(operands[index])
+                    index += 1
+                offset_type = _integer(64)
+                offset_node = (
+                    group[0] if len(group) == 1 else AddNode(offset_type, tuple(group))
+                )
+                offset = self.convert(
+                    self.expand(offset_node, before), offset_type, before
+                )
+                total = self._binop(PtrAdd, total, offset, before, "scevgep")
+                continue
+            if isinstance(operand, MulNode) and _is_negative(operand):
+                negated = self.expand(_negate(operand), before)
+                total = self._binop(Sub, total, negated, before, "lsr.sub")
+            else:
+                value = self.expand(operand, before)
+                if isinstance(total, ConstantInt):
+                    total, value = value, total
+                total = self._binop(Add, total, value, before, "lsr.add")
+            index += 1
+        assert total is not None
+        return total
+
+    def _mul(self, node: MulNode, before: Instruction) -> Value:
+        operand = self.expand(node.operand, before)
+        factor = node.factor
+        bits = type_bits(node.type)
+        assert bits is not None
+        if factor == -1:
+            zero = ConstantInt(type=node.type, value=0)
+            return self._binop(Sub, zero, operand, before, "lsr.neg")
+        unsigned = factor % (1 << bits)
+        if unsigned & (unsigned - 1) == 0:
+            shift = ConstantInt(type=node.type, value=unsigned.bit_length() - 1)
+            return self._binop(Shl, operand, shift, before, "lsr.shl")
+        constant = ConstantInt(type=node.type, value=factor)
+        return self._binop(Mul, operand, constant, before, "lsr.mul")
+
+    # Recurrences.
+
+    def _reusable_phi(self, node: AddRecNode) -> Phi | None:
+        """`getAddRecExprPHILiterally`'s reuse: a header phi with this very
+        recurrence whose increment is a plain step, `isExpandedAddRecExprPHI`."""
+        header = node.header
+        latch = self._latch(header)
+        analysis = self.manager.of(header)
+        preheader_end = self._preheader(header).terminator()
+        for phi in header.instructions:
+            if not isinstance(phi, Phi):
+                break
+            described = analysis.describe(phi)
+            if described is None or node_of(described, header) != node:
+                continue
+            increment = phi.operands[phi.operands.index(latch) - 1]
+            if self._plain_increment_of(phi, increment, preheader_end):
+                return phi
+        return None
+
+    def _plain_increment_of(
+        self, phi: Phi, increment: Value, preheader_end: Instruction
+    ) -> bool:
+        current: Value = increment
+        for _ in range(8):
+            if not isinstance(current, (Add, Sub, PtrAdd)):
+                return False
+            step = current.operands[1]
+            if not self.dominates(step, preheader_end) and not (
+                isinstance(step, Instruction)
+                and step.parent not in self.manager.loops[phi.parent].blocks
+            ):
+                return False
+            current = current.operands[0]
+            if current is phi:
+                return True
+        return False
+
+    def phi_for(self, node: AddRecNode) -> Phi:
+        """The phi of a recurrence: reused or new."""
+        reused = self._reusable_phi(node)
+        if reused is not None:
+            return reused
+        header = node.header
+        preheader = self._preheader(header)
+        latch = self._latch(header)
+        start = self.expand(node.start, preheader.terminator())
+        start = self.convert(start, node.type, preheader.terminator())
+        step_node = node.step
+        subtract = not isinstance(node.type, PointerType) and _is_negative(step_node)
+        if subtract:
+            assert isinstance(step_node, MulNode)
+            step_node = _negate(step_node)
+        step = self.expand(step_node, self._first_insertion(header))
+        phi = Phi(None, node.type, [])
+        phi.name = self.fresh_name("lsr.iv")
+        phi._parent = header
+        header.instructions.insert(0, phi)
+        self.inserted.add(phi)
+        self.new_phis.append(phi)
+        position = self.increment_positions.get(header, latch.terminator())
+        if isinstance(node.type, PointerType):
+            step = self.convert(step, _integer(64), position)
+            increment = self._emit(PtrAdd(None, phi, step), position, "scevgep")
+        elif subtract:
+            increment = self._emit(
+                Sub(None, node.type, phi, step), position, "lsr.iv.next"
+            )
+        else:
+            increment = self._emit(
+                Add(None, node.type, phi, step), position, "lsr.iv.next"
+            )
+        operands: list[Value] = []
+        for predecessor in header.predecessors():
+            operands += [increment if predecessor is latch else start, predecessor]
+        phi.operands = operands
+        phi.__post_init__()
+        return phi
+
+    def _add_rec(self, node: AddRecNode, before: Instruction) -> Value:
+        phi = self.phi_for(node)
+        if node.header not in self.post_increment:
+            return phi
+        latch = self._latch(node.header)
+        increment = phi.operands[phi.operands.index(latch) - 1]
+        if self.dominates(increment, before):
+            return increment
+        # The increment does not reach this use: increment once more here.
+        step = self.expand(node.step, self._first_insertion(node.header))
+        if isinstance(node.type, PointerType):
+            step = self.convert(step, _integer(64), before)
+            return self._emit(PtrAdd(None, phi, step), before, "scevgep")
+        return self._emit(Add(None, node.type, phi, step), before, "lsr.iv.next")
+
+
+def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
+    unsigned = (1 << bits) - 1
+    if kind is Add:
+        return wrap(lhs + rhs, bits)
+    if kind is Sub:
+        return wrap(lhs - rhs, bits)
+    if kind is Mul:
+        return wrap(lhs * rhs, bits)
+    if kind is Shl:
+        return wrap(lhs << rhs, bits) if 0 <= rhs < bits else None
+    if kind is LShr:
+        return wrap((lhs & unsigned) >> rhs, bits) if 0 <= rhs < bits else None
+    if kind is UDiv:
+        return wrap((lhs & unsigned) // (rhs & unsigned), bits) if rhs else None
+    return None

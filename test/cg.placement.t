@@ -73,24 +73,24 @@ loops. What orders against the state stays where it is.
       JMP_1
     body: v.13, v.10, v.10
     }
-    body(v.15:state, v.16:GR64, v.17:GR64) {
-      v.18:%EFLAGS = CMP32rr v.19:GR64@sub_32bit, v.0:GR64@sub_32bit
-      v.19:GR64@sub_32bit = LEA64_32r 1(#0) | v.16:GR64
-      v.20:state, v.21:GR64@sub_32bit, v.22:%EFLAGS = ADD32rm (#2,#3,4) | v.15:state, v.17:GR64@sub_32bit, v.14:GR64, v.23:GR64
-      v.23:GR64@sub_32bit, v.24:%EFLAGS = AND32ri 15 | v.16:GR64@sub_32bit
-      JCC_1 EQUAL | v.18:%EFLAGS
-    body_exit.0: 
+    body.loopexit(v.15:state) {
+      JMP_1
+    exit.0: v.15, v.16
+    }
+    body(v.17:state, v.18:GR64, v.19:GR64) {
+      v.20:%EFLAGS = CMP32rr v.0:GR64@sub_32bit, v.21:GR64@sub_32bit
+      v.22:state, v.16:GR64@sub_32bit, v.23:%EFLAGS = ADD32rm (#2,#3,4) | v.17:state, v.19:GR64@sub_32bit, v.14:GR64, v.24:GR64
+      v.21:GR64@sub_32bit = LEA64_32r 1(#0) | v.18:GR64
+      v.24:GR64@sub_32bit, v.25:%EFLAGS = AND32ri 15 | v.18:GR64@sub_32bit
+      JCC_1 EQUAL | v.20:%EFLAGS
+    body.loopexit: v.22
     body_body: 
     }
     body_body {
       JMP_1
-    body: v.20, v.19, v.21
+    body: v.22, v.21, v.16
     }
-    body_exit.0 {
-      JMP_1
-    exit.0: v.20, v.21
-    }
-    exit(v.25:state, v.26:%RAX, v.27:%RSP, v.28:%RBX, v.29:%RBP, v.30:%R12, v.31:%R13, v.32:%R14, v.33:%R15) {
+    exit(v.26:state, v.27:%RAX, v.28:%RSP, v.29:%RBX, v.30:%RBP, v.31:%R12, v.32:%R13, v.33:%R14, v.34:%R15) {
     }
   }
   mi_function guarded {

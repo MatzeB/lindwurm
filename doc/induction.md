@@ -1,5 +1,11 @@
 # Loop counters before selection
 
+x86 now runs loop strength reduction instead (`doc/strength_reduction.md`),
+which makes both decisions described here as consequences of its cost model:
+the rotation is its post-increment exit test, counting down one of its
+ICmpZero formulas. The two rewrites remain for preparation without a target
+policy, and this document for the reasoning behind them.
+
 `rotate_induction_updates()` (`isel/induction.py`) runs as part of
 `isel_preparation()`, after GEPs are lowered and before selection. It
 rewrites a loop counter whose exit test reads the value from before its
