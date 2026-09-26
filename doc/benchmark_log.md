@@ -32,6 +32,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: the three benchmarks where llc is slower
+
+`ec7a144`, CPU 7, `perf stat` per binary of the timing run above. None of
+the three is better code of ours; we execute more instructions in all.
+
+- **Shootout-C++/ackermann** (llc 1.44 of our cycles) is front-end bound in
+  llc's build, at the same branch misses: 1.79G taken branches against our
+  1.07G, five per call against three, at about 0.65 taken branches per
+  cycle either way. Nearly every call runs its loop over `m` once (`m ==
+  1`). llc rotates the loop, so the back edge falls through and the exit is
+  a taken jump, and every call jumps to the loop head and to the exit. Our
+  layout keeps the taken back edge and falls through to the exit, which is
+  the path this program takes. Both follow the static assumption that loops
+  iterate; ours happens to fit.
+- **BenchmarkGame/recursive** (1.09): its `ack` is the same code with the
+  same two extra taken branches in llc's build, and accounts for most of
+  the difference; `tak` and `fibFP` differ by 5-10%.
+- **Shootout/methcall** (1.17) is code placement. llc's build mispredicts
+  the `jl` in `nth_toggle_activate`, which toggles every third call, 98M
+  times at offset 0 and at most 81K times at 16, 32 and 48; ours predicts
+  it at every offset. Cycles by offset, llc against ours: 10.9G/8.0G,
+  9.3G/7.9G, 8.7G/8.7G, 9.0G/7.9G. Our loop reloads the object pointer
+  from the stack twice per iteration, which llc keeps in a callee-saved
+  register: 16.8G instructions against 14.0G.
+
 ## 2026-09-26: heapsort, fcmp branches and edge cycles
 
 `d815707` (branch and select on the flags of an fcmp) with `a852d36` (a
