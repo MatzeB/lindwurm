@@ -330,8 +330,10 @@ choice between LEA and `add` for other uses does.
   the call throws, nothing behind it runs. The result exists on the normal
   edge only. Where the normal destination has no other predecessor, the
   result reaches it through an argument with the result's fixed register,
-  which the allocator can spill like any argument; otherwise it can only
-  feed phis on that edge, and critical-edge splitting gives the edge a block.
+  which the allocator can spill like any argument. Otherwise
+  critical-edge splitting gives the edge a block, and the result serves
+  whatever the normal edge dominates; a spill of it goes at the top of that
+  block, as nothing follows the call in its own.
 - **Landing pads**: each invoke gets a block of its own, marked `landing_pad`
   in its `MIBlockProperties`. The unwinder lands there with the exception
   pointer in `rax` and the selector in `rdx`: the block's arguments with those

@@ -1874,18 +1874,25 @@ def _after_definition(value: Value) -> Operation:
 
     A block argument is defined by the block itself, so its store goes at the
     top; anything else is defined by an operation and goes right behind it.
+    Behind a terminator, which defines results only for its first edge, such
+    as the call of an invoke, is the top of that edge's block: split critical
+    edges make it the only way in.
     """
     if isinstance(value, BlockArgument):
         return _top_of(value.owner)
     assert isinstance(value, OpResult)
     operation = value.owner
-    operations = operation.block.operations
+    block = operation.block
+    operations = block.operations
     index = operations.index(operation) + 1
-    assert index < len(operations), (
-        f"{get_value_name(value)} is defined by the last operation of "
-        f"{operation.block.name}, so its spill has nowhere to go"
+    if index < len(operations):
+        return operations[index]
+    successor = block.outs[0].dest
+    assert len(successor.ins) == 1, (
+        f"{get_value_name(value)} is defined by the terminator of {block.name}, "
+        f"and {successor.name} has other predecessors"
     )
-    return operations[index]
+    return _top_of(successor)
 
 
 def _emit_deferred_spills(ctx: RegAllocContext) -> None:

@@ -13,10 +13,10 @@ table its own label, and keeps the unwind edge from being critical.
 
 The invoke's result exists only on the normal edge. Where the normal
 destination has no other predecessor, the result goes through an argument of
-it with the same fixed register, which the allocator can spill like any
-argument; a result defined by the last operation of a block could not be.
-Otherwise the result can only feed phis for this edge, and critical edge
-splitting gives the edge a block of its own.
+it with the same fixed register. Otherwise critical edge splitting gives the
+edge a block of its own, and the result serves every use the normal edge
+dominates, not only phis; the allocator puts its spill, which has no room
+behind the call, at the top of that block.
 
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
 the landing pad's `{ptr, i32}`, phis of it, and what `insertvalue` builds;
