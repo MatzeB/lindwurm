@@ -1436,20 +1436,45 @@ class _Instance:
 
     def _scalable_compare(self, register: Register, factor: int) -> Register | None:
         """`register * factor` where LLVM's round trip through
-        `getExactSDiv` proves the product exact: -1 always; a constant where
-        the product fits. A recurrence would need SCEV's no-wrap flags, which
-        the analysis does not have; opaque values and products never pass."""
+        `getExactSDiv` proves the product exact, so that comparing it with
+        zero is comparing `register`: -1 always; otherwise where the product
+        is a constant that fits, or its values over the trip count (one more
+        for post-increment reads) fit its type, which is what SCEV's no-wrap
+        flags of the recurrence say. Opaque values and products never pass."""
         registers = self.registers
         if factor == -1:
             return registers.multiply(register, factor)
-        constant = registers.constant_value(register)
-        if constant is None:
+        if registers.is_pointer(register):
+            return None
+        product = registers.multiply(register, factor)
+        if product is None:
             return None
         bits = registers.bits(register)
-        product = constant * factor
-        if wrap(product, bits) != product:
+        constant = registers.constant_value(register)
+        if constant is not None:
+            value = constant * factor
+            return (
+                registers.constant(bits, value) if wrap(value, bits) == value else None
+            )
+        if registers.unknown_value(register) is not None:
             return None
-        return registers.constant(bits, product)
+        manager = self.recurrences.manager
+        start = manager.value_range(product.start, True)
+        if start is None:
+            return None
+        if not registers.is_addrec(product):
+            return product
+        if product.step.terms:
+            return None
+        count = manager.max_backedge_count(self.loop.header)
+        if count is None:
+            return None
+        step = product.step.constant
+        last = [start[0] + step * (count + 1), start[1] + step * (count + 1)]
+        low, high = min(start[0], *last), max(start[1], *last)
+        if not (-(1 << (bits - 1)) <= low and high < 1 << (bits - 1)):
+            return None
+        return product
 
     def _generate_icmp_zero_scales(
         self, use: LSRUse, index: int, base: Formula

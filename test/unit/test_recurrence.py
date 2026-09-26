@@ -387,3 +387,45 @@ exit:
     assert show("a") == "{%p + {0,+,80}<%outer>,+,4}"
     assert show("x") == "{{0,+,1}<%outer>,+,1}"
     assert show("y") == "{5,+,80}<%outer>"
+
+
+def test_trip_count_extends_counters() -> None:
+    # No nsw on the shift: the loop running 64 times keeps 128 * i and
+    # 8192 * j below the sign bit, so their sign extensions distribute, as
+    # SCEV proves with the maximum backedge-taken count.
+    source = """
+define void @f(ptr %p) {
+entry:
+  br label %outer
+outer:
+  %j = phi i32 [ 0, %entry ], [ %j.next, %outer.latch ]
+  %row = shl i32 %j, 13
+  br label %inner
+inner:
+  %i = phi i32 [ 0, %outer ], [ %i.next, %inner ]
+  %col = shl i32 %i, 7
+  %index = add nuw nsw i32 %col, %row
+  %wide = sext i32 %index to i64
+  %i.next = add nuw nsw i32 %i, 1
+  %stop = icmp eq i32 %i.next, 64
+  br i1 %stop, label %outer.latch, label %inner
+outer.latch:
+  %j.next = add nuw nsw i32 %j, 1
+  %done = icmp eq i32 %j.next, 64
+  br i1 %done, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    manager = LoopRecurrences(function_loops(function))
+    blocks = {block.name: block for block in function}
+    assert manager.max_backedge_count(blocks["inner"]) == 63
+    assert manager.max_backedge_count(blocks["outer"]) == 63
+    values = {inst.name: inst for block in function for inst in block}
+    described = manager.of(blocks["inner"]).describe(values["wide"])
+    assert described is not None
+    assert format_expression(described, _name) == "{{0,+,8192}<%outer>,+,128}"

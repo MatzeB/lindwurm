@@ -145,8 +145,8 @@ It mirrors the parts of SCEV that LSR relies on:
 - `add`, `sub`, `or disjoint`, `PtrAdd`, `mul`/`shl` by a constant, `trunc`,
   `ptrtoint`, `xor -1`;
 - `sext`/`zext` where `nsw`/`nuw` rule out wrapping (a wrapped value is
-  poison, and anything may replace poison), or where the exit test keeps a
-  counter below the sign bit;
+  poison, and anything may replace poison), or where the value's range over
+  the loop's constant maximum trip count fits the narrow type;
 - `udiv`/`lshr` by a constant and `and` with a run of ones, of invariants,
   as SCEV builds them (`Quotient` terms);
 - a pointer's `base`, kept apart as SCEV's pointer base;
@@ -181,11 +181,12 @@ features the analysis lacks:
 
 - **No-wrap flags.** SCEV derives `nsw`/`nuw` of recurrences from IR flags
   where poison would be undefined behaviour, from value ranges and from trip
-  counts. LSR needs them to scale an exit test by an even factor (comparing
-  an address offset against `56 * n`), and SCEV to extend a counter that
-  counts down. Without flags we scale exit tests only by -1 and constants,
-  as LLVM does in their absence; GEP lowering drops the `inbounds`
-  guarantees that such flags would come from.
+  counts. We have the ranges and constant maximum trip counts: an extended
+  counter distributes where its values over the trip count fit its type, and
+  an exit test scales by a factor where the scaled registers provably do not
+  overflow (`max_backedge_count()`, `value_range()`). IR flags only help an
+  extension through `nsw`/`nuw` arithmetic; GEP lowering drops the `inbounds`
+  guarantees, and nothing reasons about poison beyond that.
 - **Loop guards.** SCEV narrows the range of a bound with the conditions
   that guard the loop, such as the vectorizer's minimum iteration check, and
   so proves counters non-negative.

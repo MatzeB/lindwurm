@@ -193,6 +193,141 @@ def _unsigned_maximum(value: Value, depth: int = 0) -> int | None:
     return None
 
 
+def _fits(low: int, high: int, bits: int, signed: bool) -> bool:
+    if signed:
+        return -(1 << (bits - 1)) <= low and high < 1 << (bits - 1)
+    return low >= 0 and high < 1 << bits
+
+
+def _full_range(bits: int, signed: bool) -> tuple[int, int]:
+    if signed:
+        return -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    return 0, (1 << bits) - 1
+
+
+def _own_range(value: Value, signed: bool) -> tuple[int, int] | None:
+    """The values an opaque value can have, as its own type, where the
+    instruction computing it narrows them."""
+    bits = type_bits(value.type)
+    if bits is None or isinstance(value.type, PointerType):
+        return None
+    if isinstance(value, ConstantInt):
+        number = value.value if signed else value.value % (1 << bits)
+        return number, number
+    maximum = _unsigned_maximum(value)
+    if maximum is not None and maximum < 1 << (bits - 1):
+        return 0, maximum
+    if isinstance(value, SExt):
+        inner = type_bits(value.operands[0].type)
+        assert inner is not None
+        if signed:
+            return _full_range(inner, True)
+    return _full_range(bits, signed)
+
+
+def _exit_count(
+    analysis: Recurrences, block: BasicBlock, blocks: set[BasicBlock]
+) -> int | None:
+    """How often the loop can go on before the exit test of `block` leaves
+    it, where the test compares a counter with a constant step against a
+    bound of known range."""
+    branch = block.terminator()
+    if len(branch.operands) != 3:
+        return None
+    condition, if_true, if_false = branch.operands
+    if not isinstance(condition, ICmp):
+        return None
+    exits_if_true = if_true not in blocks
+    if exits_if_true == (if_false not in blocks):
+        return None
+    lhs, rhs = condition.operands
+    predicate = condition.pred
+    left = analysis.describe(lhs)
+    right = analysis.describe(rhs)
+    if left is None or right is None:
+        return None
+    if left.is_invariant() and not right.is_invariant():
+        left, right = right, left
+        predicate = _SWAPPED[predicate]
+    if left.is_invariant() or not right.is_invariant():
+        return None
+    if left.base is not None or right.base is not None:
+        return None
+    if left.start.terms or left.step.terms:
+        return None
+    # The condition under which the loop goes on.
+    if exits_if_true:
+        predicate = _INVERSE[predicate]
+    bits = left.start.bits
+    signed = predicate in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE)
+    manager = analysis.manager
+    bound = manager.value_range(right.start, signed)
+    if bound is None:
+        return None
+    start = left.start.constant
+    step = left.step.constant
+    if not signed:
+        start %= 1 << bits
+    if predicate is Predicate.NE:
+        # Goes on until the counter meets the bound; exact only with unit
+        # steps, which cannot pass it.
+        if step not in (1, -1):
+            if bound[0] != bound[1] or (bound[0] - start) % step:
+                return None
+            count = (bound[0] - start) // step
+            return count if count >= 0 else None
+        distances = [(b - start) * step for b in bound]
+        if min(distances) < 0:
+            return None
+        return max(distances)
+    rising = predicate in (Predicate.SLT, Predicate.SLE, Predicate.ULT, Predicate.ULE)
+    falling = predicate in (Predicate.SGT, Predicate.SGE, Predicate.UGT, Predicate.UGE)
+    inclusive = predicate in (
+        Predicate.SLE,
+        Predicate.ULE,
+        Predicate.SGE,
+        Predicate.UGE,
+    )
+    if rising and step > 0:
+        limit = bound[1] + (1 if inclusive else 0)
+        count = -((start - limit) // step)
+    elif falling and step < 0:
+        limit = bound[0] - (1 if inclusive else 0)
+        count = -((limit - start) // -step)
+    else:
+        return None
+    # The counter must not wrap on the way to its bound.
+    if not _fits(min(start, limit), max(start, limit), bits, signed):
+        return None
+    return max(count, 0)
+
+
+_SWAPPED = {
+    Predicate.EQ: Predicate.EQ,
+    Predicate.NE: Predicate.NE,
+    Predicate.SLT: Predicate.SGT,
+    Predicate.SGT: Predicate.SLT,
+    Predicate.SLE: Predicate.SGE,
+    Predicate.SGE: Predicate.SLE,
+    Predicate.ULT: Predicate.UGT,
+    Predicate.UGT: Predicate.ULT,
+    Predicate.ULE: Predicate.UGE,
+    Predicate.UGE: Predicate.ULE,
+}
+_INVERSE = {
+    Predicate.EQ: Predicate.NE,
+    Predicate.NE: Predicate.EQ,
+    Predicate.SLT: Predicate.SGE,
+    Predicate.SGE: Predicate.SLT,
+    Predicate.SGT: Predicate.SLE,
+    Predicate.SLE: Predicate.SGT,
+    Predicate.ULT: Predicate.UGE,
+    Predicate.UGE: Predicate.ULT,
+    Predicate.UGT: Predicate.ULE,
+    Predicate.ULE: Predicate.UGT,
+}
+
+
 def type_bits(type: Type) -> int | None:
     if isinstance(type, IntegerType):
         return type.bits
@@ -256,6 +391,7 @@ class LoopRecurrences:
         self.loops: dict[BasicBlock, LoopBlocks] = {loop.header: loop for loop in loops}
         self._ranks: dict[Term, int] = {}
         self._analyses: dict[BasicBlock, Recurrences] = {}
+        self._counts: dict[BasicBlock, int | None] = {}
 
     def of(self, header: BasicBlock) -> Recurrences:
         analysis = self._analyses.get(header)
@@ -290,6 +426,92 @@ class LoopRecurrences:
                 return all(self.invariant_in(t, header) for t, _ in value.terms)
             term = value
         return not (isinstance(term, Instruction) and term.parent in loop.blocks)
+
+    def max_backedge_count(self, header: BasicBlock) -> int | None:
+        """The most times the loop can take its back edge, where an exit test
+        at its header or latch compares a counter with a constant step with
+        a bound of known range, as SCEV's `getConstantMaxBackedgeTakenCount`
+        finds it for such loops; the smallest over those exits."""
+        if header in self._counts:
+            return self._counts[header]
+        self._counts[header] = None
+        loop = self.loops[header]
+        analysis = self.of(header)
+        latches = [p for p in header.predecessors() if p in loop.blocks]
+        best: int | None = None
+        for block in dict.fromkeys([header, *latches]):
+            count = _exit_count(analysis, block, loop.blocks)
+            if count is not None and (best is None or count < best):
+                best = count
+        self._counts[header] = best
+        return best
+
+    def value_range(self, linear: Linear, signed: bool) -> tuple[int, int] | None:
+        """The values `linear` takes, read signed or unsigned, where they are
+        known and do not wrap its width."""
+        bits = linear.bits
+        low = high = linear.constant if signed else linear.constant % (1 << bits)
+        if linear.terms and not signed:
+            low = high = wrap(linear.constant, bits)
+        for term, factor in linear.terms:
+            term_range = self._term_range(term, signed)
+            if term_range is None:
+                return None
+            a, b = term_range[0] * factor, term_range[1] * factor
+            low += min(a, b)
+            high += max(a, b)
+        if not _fits(low, high, bits, signed):
+            return None
+        return low, high
+
+    def _term_range(self, term: Term, signed: bool) -> tuple[int, int] | None:
+        if isinstance(term, Rec):
+            count = self.max_backedge_count(term.header)
+            start = self.value_range(term.start, signed)
+            step = self.value_range(term.step, True)
+            if count is None or start is None or step is None:
+                return None
+            ends = [start[0], start[1], start[0] + step[0] * count]
+            ends += [start[1] + step[1] * count]
+            return min(ends), max(ends)
+        if isinstance(term, Extended):
+            value = term.value
+            if isinstance(value, Linear):
+                inner = self.value_range(value, term.signed)
+                width = value.bits
+            else:
+                inner = _own_range(value, term.signed)
+                bits = type_bits(value.type)
+                assert bits is not None
+                width = bits
+            if inner is None:
+                return _full_range(width, term.signed)
+            return inner
+        if isinstance(term, Quotient):
+            numerator = self.value_range(term.numerator, False)
+            if numerator is None:
+                numerator = _full_range(term.numerator.bits, False)
+            return numerator[0] // term.divisor, numerator[1] // term.divisor
+        return _own_range(term, signed)
+
+    def extend_linear(self, linear: Linear, signed: bool, bits: int) -> Linear:
+        """`linear`, which does not wrap as `signed` says, extended to `bits`:
+        a constant or single term extends itself, a recurrence of an
+        enclosing loop its start and step, anything else as a whole."""
+        if not linear.terms:
+            number = linear.constant if signed else linear.constant % (1 << linear.bits)
+            return self.linear(bits, number)
+        if not linear.constant and len(linear.terms) == 1 and linear.terms[0][1] == 1:
+            term = linear.terms[0][0]
+            if isinstance(term, Rec):
+                step_range = self.value_range(term.step, True)
+                if step_range is not None and (signed or step_range[0] >= 0):
+                    start = self.extend_linear(term.start, signed, bits)
+                    step = self.extend_linear(term.step, True, bits)
+                    return self.linear(bits, 0, [(Rec(term.header, start, step), 1)])
+            elif isinstance(term, Value) and not isinstance(term.type, PointerType):
+                return self.linear(bits, 0, [(Extended(term, signed, bits), 1)])
+        return self.linear(bits, 0, [(Extended(linear, signed, bits), 1)])
 
     def rank(self, term: Term) -> int:
         rank = self._ranks.get(term)
@@ -627,14 +849,75 @@ class Recurrences:
                 extended = self._arithmetic(value, extension)
                 if extended is not None:
                     return extended
+            ranged = self._invariant_extended_by_range(value, extension)
+            if ranged is not None:
+                return ranged
             return self._term_expression(value, extension)
         assert isinstance(value, Instruction)
         result = self._extended_in_loop(value, extension)
+        if result is None:
+            result = self._extended_by_range(value, extension)
         if result is None and extension.signed and self._known_non_negative(value):
             # As SCEV: the sign extension of a value known not to be
             # negative is its zero extension.
             return self._describe(value, _Extension(False, bits))
         return result
+
+    def _invariant_extended_by_range(
+        self, value: Value, extension: _Extension
+    ) -> Expression | None:
+        """An invariant whose range fits its type extends into its form,
+        as a recurrence of an enclosing loop does by its trip count."""
+        described = self.describe(value)
+        if described is None or described.base is not None:
+            return None
+        if not described.is_invariant() or not described.start.terms:
+            return None
+        if self.manager.value_range(described.start, extension.signed) is None:
+            return None
+        start = self.manager.extend_linear(
+            described.start, extension.signed, extension.bits
+        )
+        return Expression(
+            IntegerType(extension.bits), start, self.linear(extension.bits)
+        )
+
+    def _extended_by_range(
+        self, value: Instruction, extension: _Extension
+    ) -> Expression | None:
+        """A counter extended where its range over the loop's trip count
+        fits the narrow type, SCEV's proof by the maximum backedge-taken
+        count: then the extension of start + k * step is ext(start) + k *
+        ext(step)."""
+        described = self.describe(value)
+        if described is None or described.base is not None:
+            return None
+        if described.is_invariant() or described.step.terms:
+            return None
+        count = self.manager.max_backedge_count(self.header)
+        if count is None:
+            return None
+        signed = extension.signed
+        start_range = self.manager.value_range(described.start, signed)
+        if start_range is None:
+            return None
+        bits = described.start.bits
+        step = described.step.constant
+        if not signed:
+            step = step % (1 << bits) if step >= 0 else step
+        low, high = start_range
+        last_low, last_high = low + step * count, high + step * count
+        lowest, highest = min(low, last_low), max(high, last_high)
+        if not _fits(lowest, highest, bits, signed):
+            return None
+        wide = extension.bits
+        start = self.manager.extend_linear(described.start, signed, wide)
+        step_value = described.step.constant
+        if not signed:
+            step_value %= 1 << bits
+            if described.step.constant < 0:
+                return None
+        return Expression(IntegerType(wide), start, self.linear(wide, step_value))
 
     def _extended_in_loop(
         self, value: Instruction, extension: _Extension
