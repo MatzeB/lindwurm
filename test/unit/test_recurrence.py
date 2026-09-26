@@ -501,3 +501,34 @@ exit:
     assert result["twice"] == "2 * (%a * %b)"
     assert result["iab"] == "{0,+,(%a * %b)}"
     assert result["sq"] == "-"
+
+
+def test_minimum_and_maximum() -> None:
+    source = """
+define void @f(i32 %a, i32 %b) {
+entry:
+  %a1 = add i32 %a, 1
+  %max = call i32 @llvm.smax.i32(i32 %a1, i32 2)
+  %cmp = icmp ult i32 %a, %b
+  %min = select i1 %cmp, i32 %a, i32 %b
+  %nested = call i32 @llvm.smax.i32(i32 %max, i32 5)
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
+  %wide = zext i32 %max to i64
+  %i.next = add i32 %i, 1
+  %stop = icmp eq i32 %i.next, %max
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+
+declare i32 @llvm.smax.i32(i32, i32)
+"""
+    result = _describe(source, {"loop"})
+    # As SCEV: constants first and combined, nested ones flattened; the
+    # range of the maximum lets the zero extension through, into the whole.
+    assert result["max"] == "(2 smax (%a + 1))"
+    assert result["min"] == "(%a umin %b)"
+    assert result["nested"] == "(5 smax (%a + 1))"
+    assert result["wide"] == "(zext ((2 smax (%a + 1))) to i64)"

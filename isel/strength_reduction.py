@@ -62,6 +62,7 @@ from llvm_analysis.recurrence import (
     Extended,
     Linear,
     LoopRecurrences,
+    MinMax,
     Product,
     Quotient,
     Rec,
@@ -1019,7 +1020,11 @@ class _Instance:
         result: list[Register | Value] = []
         if factor != 1:
             result.append(registers.constant(bits, factor))
-        if isinstance(term, Product):
+        if isinstance(term, MinMax):
+            zero = rec.linear(term.bits)
+            for operand in term.operands:
+                result.append(Expression(IntegerType(term.bits), operand, zero))
+        elif isinstance(term, Product):
             for operand in term.factors:
                 if isinstance(operand, Linear):
                     zero = rec.linear(operand.bits)
@@ -3262,6 +3267,8 @@ def _expansion_cost(expression: Expression) -> int:
             cost += 2
         elif isinstance(term, Product):
             cost += len(term.factors) - 1
+        elif isinstance(term, MinMax):
+            cost += 2 * (len(term.operands) - 1)
     if expression.start.constant:
         cost += 1
     return max(cost - 1, 0)
@@ -3275,7 +3282,7 @@ def _complexity(term: object, factor: int) -> int:
         return 1
     if isinstance(term, Quotient):
         return 3
-    if isinstance(term, Rec):
+    if isinstance(term, (Rec, MinMax)):
         return 4
     return 5
 

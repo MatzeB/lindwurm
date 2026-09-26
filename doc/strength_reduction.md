@@ -207,9 +207,10 @@ features the analysis lacks:
 - **Sums with opaque values of the loop.** SCEV describes `x + {0,+,1}`
   with `x` computed in the loop, and IVUsers counts it as a use of the
   counter; we stop at such values.
-- **Setup costs.** SCEV sees through more invariant arithmetic (`smax`,
-  `sdiv`, nested extensions), which changes the last tie-breaker of the cost.
-  It also keeps a constant times a sum without a constant as a product,
+- **Setup costs.** SCEV sees through more invariant arithmetic (`sdiv`,
+  nested extensions), which changes the last tie-breaker of the cost. Minima
+  and maxima we have (`MinMax` terms). SCEV also keeps a constant times a
+  sum without a constant as a product,
   where our linear forms always multiply it out. Products of invariants we
   have (`Product` terms), and a recurrence of an enclosing loop takes an
   invariant factor into its start and step as SCEV's does, so its value can

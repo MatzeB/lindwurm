@@ -33,6 +33,7 @@ from llvm_analysis.recurrence import (
     Expression,
     Extended,
     Linear,
+    MinMax,
     Product,
     Quotient,
     Rec,
@@ -174,7 +175,7 @@ class Registers:
         if start.constant or len(start.terms) != 1:
             return None
         term, factor = start.terms[0]
-        if factor != 1 or isinstance(term, (Extended, Rec, Quotient, Product)):
+        if factor != 1 or isinstance(term, (Extended, Rec, Quotient, Product, MinMax)):
             return None
         return term
 
@@ -226,6 +227,8 @@ class Registers:
                 rank = 1
             elif isinstance(term, (Quotient, Product)):
                 rank = 2
+            elif isinstance(term, MinMax):
+                rank = 3
             else:
                 rank = 4
             parts.append((rank, self._single(bits, term, factor)))
@@ -394,7 +397,7 @@ class Registers:
             if _term_bits(term) < bits:
                 if isinstance(term, Extended):
                     term = Extended(term.value, term.signed, bits)
-                elif isinstance(term, (Quotient, Product)):
+                elif isinstance(term, (Quotient, Product, MinMax)):
                     term = Extended(linear, False, bits)
                 else:
                     term = Extended(term, False, bits)
@@ -478,6 +481,10 @@ class Registers:
             elif isinstance(term, Extended) and isinstance(term.value, Linear):
                 cost += self._setup(term.value, None, policy)
                 cost += 0 if factor == 1 else 1
+            elif isinstance(term, MinMax):
+                for operand in term.operands:
+                    cost += self._setup(operand, None, policy)
+                cost += 0 if factor == 1 else 1
             elif isinstance(term, Product):
                 # The operands of the product, the constant among them.
                 for operand in term.factors:
@@ -517,7 +524,7 @@ def _term_bits(term: Term) -> int:
         return term.start.bits
     if isinstance(term, Quotient):
         return term.numerator.bits
-    if isinstance(term, Product):
+    if isinstance(term, (Product, MinMax)):
         return term.bits
     type = term.type
     if isinstance(type, IntegerType):

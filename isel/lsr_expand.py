@@ -14,7 +14,8 @@ the value. `node_of()` builds the tree of an `Expression`.
 - Everything else hoists as far out of the loop nest as its operands allow:
   invariants go to the preheader. Sums with a pointer become PtrAdds of the
   pointer, constant products `shl` for powers of two and `mul` otherwise,
-  other products `mul`s of their factors,
+  other products `mul`s of their factors, a minimum or maximum a compare
+  and a `select` for each operand after the first,
   quotients `lshr` or `udiv`, negated summands a `sub`.
 - An expansion at one place is remembered and reused, and so are identical
   instructions among the six before the insertion point.
@@ -34,6 +35,7 @@ from llvm_analysis.recurrence import (
     Extended,
     Linear,
     LoopRecurrences,
+    MinMax,
     Product,
     Quotient,
     Rec,
@@ -45,12 +47,15 @@ from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt, ConstantPointerNull
 from llvm_ir.instructions import (
     Add,
+    ICmp,
     IntToPtr,
     LShr,
     Mul,
     Phi,
+    Predicate,
     PtrAdd,
     PtrToInt,
+    Select,
     SExt,
     Shl,
     Sub,
@@ -63,6 +68,13 @@ from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
 
 # ------------------------------------------------------------------- nodes
+
+_MIN_MAX_PREDICATES = {
+    "smax": Predicate.SGT,
+    "umax": Predicate.UGT,
+    "smin": Predicate.SLT,
+    "umin": Predicate.ULT,
+}
 
 
 @dataclass(slots=True, frozen=True)
@@ -95,6 +107,12 @@ class MulNode(Node):
 
 @dataclass(slots=True, frozen=True)
 class ProductNode(Node):
+    operands: tuple[Node, ...]
+
+
+@dataclass(slots=True, frozen=True)
+class MinMaxNode(Node):
+    kind: str
     operands: tuple[Node, ...]
 
 
@@ -147,6 +165,12 @@ def _term_node(term: Term, bits: int) -> Node:
         start = _linear_node(term.start, None, _integer(term.start.bits))
         step = _linear_node(term.step, None, _integer(term.step.bits))
         return AddRecNode(_integer(bits), term.header, start, step)
+    if isinstance(term, MinMax):
+        own_type = _integer(term.bits)
+        operands = tuple(
+            _linear_node(operand, None, own_type) for operand in term.operands
+        )
+        return _cast_to_bits(MinMaxNode(own_type, term.kind, operands), bits)
     if isinstance(term, Product):
         product_type = _integer(term.bits)
         operands = tuple(
@@ -278,7 +302,7 @@ class Expander:
             return self.invariant(node.start, header) and self.invariant(
                 node.step, header
             )
-        if isinstance(node, (AddNode, ProductNode)):
+        if isinstance(node, (AddNode, ProductNode, MinMaxNode)):
             return all(self.invariant(op, header) for op in node.operands)
         assert isinstance(
             node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
@@ -434,6 +458,8 @@ class Expander:
             return self._mul(node, before)
         if isinstance(node, ProductNode):
             return self._product(node, before)
+        if isinstance(node, MinMaxNode):
+            return self._min_max(node, before)
         if isinstance(node, ExtendNode):
             operand = self.expand(node.operand, before)
             return self._cast(SExt if node.signed else ZExt, operand, node.type, before)
@@ -472,7 +498,7 @@ class Expander:
             return max(
                 own, self._relevant_depth(node.start), self._relevant_depth(node.step)
             )
-        if isinstance(node, (AddNode, ProductNode)):
+        if isinstance(node, (AddNode, ProductNode, MinMaxNode)):
             return max(self._relevant_depth(op) for op in node.operands)
         assert isinstance(
             node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
@@ -551,6 +577,18 @@ class Expander:
         for operand in operands[1:]:
             value = self.expand(operand, before)
             total = self._binop(Mul, total, value, before, "lsr.mul")
+        return total
+
+    def _min_max(self, node: MinMaxNode, before: Instruction) -> Value:
+        """`visitSMaxExpr` and the like, from the last operand to the first,
+        as a compare and a select each."""
+        predicate = _MIN_MAX_PREDICATES[node.kind]
+        total = self.expand(node.operands[-1], before)
+        for operand in reversed(node.operands[:-1]):
+            value = self.expand(operand, before)
+            at = self._hoisted(before, total, value)
+            compare = self._emit(ICmp(None, predicate, total, value), at, node.kind)
+            total = self._emit(Select(None, compare, total, value), at, node.kind)
         return total
 
     # Recurrences.

@@ -18,6 +18,8 @@ exact for every input without reasoning about overflow. The analysis opens:
 - header phis whose values on entry agree and whose back-edge values add an
   invariant to the phi;
 - `add`, `sub`, `or disjoint`, `PtrAdd`, and `mul`/`shl` by a constant;
+- `smax`/`umax`/`smin`/`umin` of invariants, from the intrinsics and from
+  `select`s of compares, as `MinMax` terms;
 - `mul` of an invariant with anything: a recurrence takes the invariant
   into its start and step, and a product of invariants is a `Product` term,
   a sum among its factors staying whole, the way SCEV builds them;
@@ -60,6 +62,7 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     Add,
     And,
+    Call,
     ICmp,
     LShr,
     Mul,
@@ -68,6 +71,7 @@ from llvm_ir.instructions import (
     Predicate,
     PtrAdd,
     PtrToInt,
+    Select,
     SExt,
     Shl,
     Sub,
@@ -120,6 +124,20 @@ class Quotient:
 
 
 @dataclass(slots=True, frozen=True)
+class MinMax:
+    """The maximum or minimum of two or more invariant `operands` of width
+    `bits`: `kind` is "smax", "umax", "smin" or "umin", SCEV's
+    `SCEVMinMaxExpr`, from the intrinsics and from `select`s of compares."""
+
+    kind: str
+    bits: int
+    operands: tuple[Linear, ...]
+
+
+type Factor = Value | Extended | Quotient | MinMax | Linear
+
+
+@dataclass(slots=True, frozen=True)
 class Product:
     """The product of two or more `factors` of width `bits`, none of them a
     constant: SCEV's `SCEVMulExpr` of opaque operands. A sum stays one
@@ -127,10 +145,10 @@ class Product:
     another width is a one-term `Linear` of this one."""
 
     bits: int
-    factors: tuple[Value | Extended | Quotient | Linear, ...]
+    factors: tuple[Factor, ...]
 
 
-type Term = Value | Extended | Rec | Quotient | Product
+type Term = Value | Extended | Rec | Quotient | Product | MinMax
 
 
 @dataclass(slots=True, frozen=True)
@@ -471,7 +489,7 @@ def type_bits(type: Type) -> int | None:
     return None
 
 
-def _factor_order(factor: Value | Extended | Quotient | Linear) -> int:
+def _factor_order(factor: Factor) -> int:
     """SCEV's order of complexity among the operands of a product:
     extensions, sums, quotients, recurrences, opaque values."""
     if isinstance(factor, Extended):
@@ -483,6 +501,46 @@ def _factor_order(factor: Value | Extended | Quotient | Linear) -> int:
     return 4
 
 
+_MIN_MAX_INTRINSICS = ("llvm.smax.", "llvm.umax.", "llvm.smin.", "llvm.umin.")
+
+_MIN_MAX_PREDICATES = {
+    Predicate.SGT: "smax",
+    Predicate.SGE: "smax",
+    Predicate.UGT: "umax",
+    Predicate.UGE: "umax",
+    Predicate.SLT: "smin",
+    Predicate.SLE: "smin",
+    Predicate.ULT: "umin",
+    Predicate.ULE: "umin",
+}
+
+_OPPOSITE = {"smax": "smin", "smin": "smax", "umax": "umin", "umin": "umax"}
+
+
+def _min_max(value: Instruction) -> tuple[str, Value, Value] | None:
+    """A minimum or maximum: a call of the intrinsics, or `select` of a
+    compare of the two values, as SCEV recognizes them."""
+    if isinstance(value, Call) and len(value.operands) == 3:
+        name = getattr(value.operands[0], "name", None)
+        if isinstance(name, str) and name.startswith(_MIN_MAX_INTRINSICS):
+            return name[5:9], value.operands[1], value.operands[2]
+        return None
+    if not isinstance(value, Select):
+        return None
+    compare, if_true, if_false = value.operands
+    if not isinstance(compare, ICmp):
+        return None
+    kind = _MIN_MAX_PREDICATES.get(compare.pred)
+    if kind is None:
+        return None
+    lhs, rhs = compare.operands
+    if if_true is lhs and if_false is rhs:
+        return kind, lhs, rhs
+    if if_true is rhs and if_false is lhs:
+        return _OPPOSITE[kind], lhs, rhs
+    return None
+
+
 def _term_width(term: Term) -> int:
     """The width a term is computed in, before a form truncates it."""
     if isinstance(term, Extended):
@@ -491,7 +549,7 @@ def _term_width(term: Term) -> int:
         return term.start.bits
     if isinstance(term, Quotient):
         return term.numerator.bits
-    if isinstance(term, Product):
+    if isinstance(term, (Product, MinMax)):
         return term.bits
     bits = type_bits(term.type)
     assert bits is not None
@@ -499,6 +557,14 @@ def _term_width(term: Term) -> int:
 
 
 def _format_term(term: Term, name: Callable[[Value], str]) -> str:
+    if isinstance(term, MinMax):
+        joined = f" {term.kind} ".join(
+            f"({format_linear(operand, name)})"
+            if len(operand.terms) + bool(operand.constant) > 1
+            else format_linear(operand, name)
+            for operand in term.operands
+        )
+        return f"({joined})"
     if isinstance(term, Product):
         return (
             "("
@@ -594,6 +660,12 @@ class LoopRecurrences:
             return self.encloses(term.header, header)
         if isinstance(term, Quotient):
             return all(self.invariant_in(t, header) for t, _ in term.numerator.terms)
+        if isinstance(term, MinMax):
+            return all(
+                self.invariant_in(t, header)
+                for operand in term.operands
+                for t, _ in operand.terms
+            )
         if isinstance(term, Product):
             return all(
                 all(self.invariant_in(t, header) for t, _ in factor.terms)
@@ -712,6 +784,8 @@ class LoopRecurrences:
             if inner is None:
                 return _full_range(width, term.signed)
             return inner
+        if isinstance(term, MinMax):
+            return self._min_max_range(term, signed, guards)
         if isinstance(term, Product):
             low = high = 1
             for factor in term.factors:
@@ -734,6 +808,56 @@ class LoopRecurrences:
                 numerator = _full_range(term.numerator.bits, False)
             return numerator[0] // term.divisor, numerator[1] // term.divisor
         return _own_range(term, signed, guards)
+
+    def _min_max_range(
+        self, term: MinMax, signed: bool, guards: Guards | None
+    ) -> tuple[int, int] | None:
+        """The range of a minimum or maximum, from its operands' ranges in
+        its own signedness; read the other way where it cannot be negative."""
+        own = term.kind[0] == "s"
+        ranges = [
+            self._range(operand, own, guards) or _full_range(term.bits, own)
+            for operand in term.operands
+        ]
+        pick = max if term.kind.endswith("max") else min
+        low = pick(known[0] for known in ranges)
+        high = pick(known[1] for known in ranges)
+        if own == signed or (low >= 0 and high < 1 << (term.bits - 1)):
+            return low, high
+        return None
+
+    def min_max(self, kind: str, bits: int, operands: Iterable[Linear]) -> Linear:
+        """The maximum or minimum of `operands`, as SCEV folds it: nested ones
+        of the same kind flatten, constants combine, duplicates go."""
+        signed = kind[0] == "s"
+        pick = max if kind.endswith("max") else min
+        flat: list[Linear] = []
+        constant: int | None = None
+        for operand in operands:
+            nested = operand.terms[0][0] if len(operand.terms) == 1 else None
+            if (
+                isinstance(nested, MinMax)
+                and nested.kind == kind
+                and not operand.constant
+                and operand.terms[0][1] == 1
+            ):
+                pending = list(nested.operands)
+            else:
+                pending = [operand]
+            for item in pending:
+                if item.terms:
+                    if item not in flat:
+                        flat.append(item)
+                    continue
+                number = item.constant if signed else item.constant % (1 << bits)
+                constant = number if constant is None else pick(constant, number)
+        if constant is not None:
+            flat.insert(0, self.linear(bits, constant))
+        if len(flat) == 1:
+            return flat[0]
+        ordered = flat[:1] if constant is not None else []
+        ordered += sorted(flat[len(ordered) :], key=self.rank)
+        return self.linear(bits, 0, [(MinMax(kind, bits, tuple(ordered)), 1)])
 
     def extend_linear(self, linear: Linear, signed: bool, bits: int) -> Linear:
         """`linear`, which does not wrap as `signed` says, extended to `bits`:
@@ -872,9 +996,7 @@ class LoopRecurrences:
         product = Product(bits, tuple(factors))
         return self.linear(bits, 0, [(product, coefficient_a * coefficient_b)])
 
-    def _factors(
-        self, linear: Linear
-    ) -> tuple[int, list[Value | Extended | Quotient | Linear]]:
+    def _factors(self, linear: Linear) -> tuple[int, list[Factor]]:
         """`linear` as a constant times factors of a `Product`."""
         if linear.constant or len(linear.terms) != 1:
             return 1, [linear]
@@ -1103,6 +1225,17 @@ class Recurrences:
             return self._describe(
                 value.operands[0], _Extension(isinstance(value, SExt), bits)
             )
+        min_max = _min_max(value)
+        if min_max is not None:
+            kind, lhs, rhs = min_max
+            a = self.describe(lhs)
+            b = self.describe(rhs)
+            if a is None or b is None or a.base is not None or b.base is not None:
+                return None
+            if not a.is_invariant() or not b.is_invariant():
+                return None
+            linear = self.manager.min_max(kind, bits, [a.start, b.start])
+            return Expression(value.type, linear, self.linear(bits))
         return self._arithmetic(value, None)
 
     def _compute_extended(
