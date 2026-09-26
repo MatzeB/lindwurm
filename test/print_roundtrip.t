@@ -32,6 +32,7 @@
   Files instruction_flags_parse1.ll and instruction_flags_parse2.ll are identical
   Files instruction_types_parse1.ll and instruction_types_parse2.ll are identical
   Files invoke_parse1.ll and invoke_parse2.ll are identical
+  Files invoke_lea_flags_parse1.ll and invoke_lea_flags_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical
   Files isel_alloca_parse1.ll and isel_alloca_parse2.ll are identical

@@ -1908,8 +1908,14 @@ def _reuse_flags(
         converted = _lea_to_add(producer, bits)
         if converted is None:
             return None
+        replaced = value
         producer = converted
         value = producer.results[0]
+        # Uses selected later look the LLVM value up: they have to find the
+        # `add`, not the LEA it replaced.
+        for key, mapped in ctx.value_map.items():
+            if mapped is replaced:
+                ctx.value_map[key] = value
     kind = FLAG_PRODUCERS.get(producer.name)
     if kind is None or value is not flag_producer_result(producer):
         return None
