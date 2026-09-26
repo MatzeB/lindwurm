@@ -65,8 +65,12 @@ Implemented operations:
   uses byte shifts, masks and ORs. This is complete for the supported widths but
   can be expensive for byte/word permutations.
 - Equal-size vector-to-vector bitcasts.
+- `sitofp` and `uitofp nneg` from `<2 x i32>` to `<2 x double>` use SSE2
+  CVTDQ2PD. Signed i32 values convert exactly; the `nneg` promise permits the
+  same signed conversion for unsigned inputs. Unsigned conversion without
+  that promise remains unsupported.
 
-Dynamic lane indices, vector comparisons/selects/casts, reductions, scalable
+Dynamic lane indices, vector comparisons/selects, other casts, reductions, scalable
 vectors, pointer/mask element types, vector-scalar bitcasts and vector ABI
 arguments/results remain unsupported. Selection diagnoses unsupported shapes
 and operations rather than silently taking a scalar pattern.

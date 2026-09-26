@@ -284,6 +284,19 @@ def select_value(ctx: ISelContext, value: LLVMValue) -> Value | Forward | None:
         return _insert(ctx, value)
     if isinstance(value, llvm.ShuffleVector):
         return _shuffle(ctx, value)
+    if isinstance(value, (llvm.SIToFP, llvm.UIToFP)):
+        source = value.operands[0]
+        if source.type != VectorType(IntegerType(32), 2) or typ != VectorType(
+            typ_double, 2
+        ):
+            raise ValueError("Unsupported X86 vector integer-to-float conversion")
+        if isinstance(value, llvm.UIToFP) and not value.flags & llvm.FLAG_NNEG:
+            raise ValueError("X86 vector uitofp currently requires nneg")
+        # Every signed i32 is exactly representable in double. The nneg promise
+        # makes unsigned conversion equivalent on its non-poison inputs.
+        return isel._register_move(
+            ctx, isel_parent(ctx, value), ins.I_CVTDQ2PDrr, source
+        )
     if isinstance(value, llvm.BitCast):
         source = value.operands[0]
         if isinstance(source.type, VectorType) and vector_bits(
