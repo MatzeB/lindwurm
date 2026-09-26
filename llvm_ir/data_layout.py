@@ -204,6 +204,11 @@ class DataLayout:
         """Width used for GEP address calculations in this address space."""
         return self._pointer_layout(address_space).index_bits
 
+    def size_in_bits(self, type: Type) -> int:
+        """Bits the value occupies, without padding: 1 for `i1`."""
+        bits, _alignment = self._type_layout(type, frozenset())
+        return bits
+
     def store_size(self, type: Type) -> int:
         """Bytes a store may overwrite, including padding inside aggregates."""
         bits, _alignment = self._type_layout(type, frozenset())

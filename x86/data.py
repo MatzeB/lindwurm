@@ -187,10 +187,22 @@ class _DataWriter:
                 self.zeros(start + offset - self.written)
                 self.constant(field, field_type)
         elif isinstance(type, VectorType):
-            # Elements lie at the store size of their type, without the
-            # padding the allocation size would add.
-            for element in self._elements(constant, type):
-                self.scalar(element, type.element_type)
+            # Elements are packed at their bit width, without the padding the
+            # allocation size would add: `<9 x i1>` takes two bytes.
+            elements = self._elements(constant, type)
+            width = layout.size_in_bits(type.element_type)
+            if width == 8 * layout.store_size(type.element_type):
+                for element in elements:
+                    self.scalar(element, type.element_type)
+            else:
+                bits = 0
+                for index, element in enumerate(elements):
+                    if element.symbolic:
+                        raise ValueError(
+                            f"No relocation for an address in {width} bits"
+                        )
+                    bits |= (element.offset & ((1 << width) - 1)) << (index * width)
+                self.integer(bits, layout.store_size(type))
         else:
             self.scalar(self._evaluate(constant), type)
         # Padding up to the allocation size: an x86_fp80's six bytes, a

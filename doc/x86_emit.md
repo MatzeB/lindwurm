@@ -41,7 +41,8 @@ assembler produces the Mach-O object file.
 data layout (`llvm_ir.data_layout`), not the size a type would have on its
 own: a constant takes exactly its type's allocation size, struct fields sit
 at the layout's offsets with zeros between them, and an `x86_fp80` is ten
-bytes padded to sixteen. Getting that from one place is what makes the data
+bytes padded to sixteen. Vector elements are packed at their bit width,
+so a `<9 x i1>` takes two bytes. Getting that from one place is what makes the data
 agree with the code's loads and GEP offsets.
 
 Each scalar evaluates to a relocatable value: a number, or an address plus
