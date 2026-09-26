@@ -190,8 +190,11 @@ features the analysis lacks:
   extension through `nsw`/`nuw` arithmetic; GEP lowering drops the `inbounds`
   guarantees, and nothing reasons about poison beyond that.
 - **Loop guards.** SCEV narrows the range of a bound with the conditions
-  that guard the loop, such as the vectorizer's minimum iteration check, and
-  so proves counters non-negative.
+  that guard the loop, such as the vectorizer's minimum iteration check. We
+  follow the chain of single predecessors up from the preheader and narrow
+  opaque values by compares of `value + c` with constants
+  (`LoopRecurrences.guards()`); SCEV also uses dominating conditions further
+  up and more forms of compares.
 - **Sums with opaque values of the loop.** SCEV describes `x + {0,+,1}`
   with `x` computed in the loop, and IVUsers counts it as a use of the
   counter; we stop at such values.

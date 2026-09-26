@@ -156,14 +156,27 @@ def _all_ones(value: Value) -> bool:
     return isinstance(value, ConstantInt) and value.value == -1
 
 
-def _unsigned_maximum(value: Value, depth: int = 0) -> int | None:
+type Guards = dict[Value, tuple[int, int]]
+
+
+def _unsigned_maximum(
+    value: Value, guards: Guards | None = None, depth: int = 0
+) -> int | None:
     """An upper bound of `value` read as unsigned, where the instructions
-    computing it say so: a constant, a mask, a zero extension, a shift or
-    quotient to the right."""
+    computing it say so (a constant, a mask, a zero extension, a shift or
+    quotient to the right) or `guards` do."""
     if isinstance(value, ConstantInt):
         bits = type_bits(value.type)
         assert bits is not None
         return value.value % (1 << bits)
+    guarded = guards.get(value) if guards else None
+    own = _instruction_maximum(value, guards, depth)
+    if guarded is None:
+        return own
+    return guarded[1] if own is None else min(own, guarded[1])
+
+
+def _instruction_maximum(value: Value, guards: Guards | None, depth: int) -> int | None:
     if depth > 8 or not isinstance(value, Instruction):
         return None
     bits = type_bits(value.type)
@@ -174,7 +187,7 @@ def _unsigned_maximum(value: Value, depth: int = 0) -> int | None:
         assert inner is not None
         return (1 << inner) - 1
     if isinstance(value, And):
-        bounds = [_unsigned_maximum(op, depth + 1) for op in value.operands]
+        bounds = [_unsigned_maximum(op, guards, depth + 1) for op in value.operands]
         known = [bound for bound in bounds if bound is not None]
         return min(known) if known else None
     rhs = value.operands[1] if len(value.operands) == 2 else None
@@ -186,7 +199,7 @@ def _unsigned_maximum(value: Value, depth: int = 0) -> int | None:
             divisor = 1 << divisor
         if divisor == 0:
             return None
-        inner_maximum = _unsigned_maximum(value.operands[0], depth + 1)
+        inner_maximum = _unsigned_maximum(value.operands[0], guards, depth + 1)
         if inner_maximum is None:
             inner_maximum = (1 << bits) - 1
         return inner_maximum // divisor
@@ -205,24 +218,78 @@ def _full_range(bits: int, signed: bool) -> tuple[int, int]:
     return 0, (1 << bits) - 1
 
 
-def _own_range(value: Value, signed: bool) -> tuple[int, int] | None:
+def _own_range(
+    value: Value, signed: bool, guards: Guards | None = None
+) -> tuple[int, int] | None:
     """The values an opaque value can have, as its own type, where the
-    instruction computing it narrows them."""
+    instruction computing it or `guards` narrow them."""
     bits = type_bits(value.type)
     if bits is None or isinstance(value.type, PointerType):
         return None
     if isinstance(value, ConstantInt):
         number = value.value if signed else value.value % (1 << bits)
         return number, number
-    maximum = _unsigned_maximum(value)
+    guarded = guards.get(value) if guards else None
+    maximum = _unsigned_maximum(value, guards)
     if maximum is not None and maximum < 1 << (bits - 1):
-        return 0, maximum
+        return (guarded[0] if guarded else 0), maximum
+    if guarded is not None and not signed:
+        return guarded
     if isinstance(value, SExt):
         inner = type_bits(value.operands[0].type)
         assert inner is not None
         if signed:
             return _full_range(inner, True)
     return _full_range(bits, signed)
+
+
+def _apply_guard(guards: Guards, condition: ICmp, holds: bool) -> None:
+    """Narrow `guards` by `condition`, which holds or not: a compare of an
+    opaque value plus a constant with a constant."""
+    predicate = condition.pred if holds else _INVERSE[condition.pred]
+    lhs, rhs = condition.operands
+    if isinstance(lhs, ConstantInt) and not isinstance(rhs, ConstantInt):
+        lhs, rhs = rhs, lhs
+        predicate = _SWAPPED[predicate]
+    if not isinstance(rhs, ConstantInt) or isinstance(lhs, ConstantInt):
+        return
+    bits = type_bits(lhs.type)
+    if bits is None or isinstance(lhs.type, PointerType):
+        return
+    offset = 0
+    value = lhs
+    if isinstance(value, Add) and isinstance(value.operands[1], ConstantInt):
+        offset = value.operands[1].value
+        value = value.operands[0]
+    modulus = 1 << bits
+    signed = predicate in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE)
+    bound = rhs.value if signed else rhs.value % modulus
+    low, high = _full_range(bits, signed)
+    if predicate in (Predicate.ULT, Predicate.SLT):
+        high = bound - 1
+    elif predicate in (Predicate.ULE, Predicate.SLE):
+        high = bound
+    elif predicate in (Predicate.UGT, Predicate.SGT):
+        low = bound + 1
+    elif predicate in (Predicate.UGE, Predicate.SGE):
+        low = bound
+    elif predicate is Predicate.EQ:
+        low = high = bound
+    else:
+        return
+    if low > high:
+        return
+    # The interval of `value + offset`, shifted back, as unsigned.
+    first = (low - offset) % modulus
+    last = (high - offset) % modulus
+    if high - low >= modulus - 1 or first > last:
+        return
+    known = guards.get(value)
+    if known is not None:
+        first, last = max(first, known[0]), min(last, known[1])
+        if first > last:
+            return
+    guards[value] = (first, last)
 
 
 def _exit_count(
@@ -261,7 +328,7 @@ def _exit_count(
     bits = left.start.bits
     signed = predicate in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE)
     manager = analysis.manager
-    bound = manager.value_range(right.start, signed)
+    bound = manager.value_range(right.start, signed, analysis.header)
     if bound is None:
         return None
     start = left.start.constant
@@ -392,6 +459,7 @@ class LoopRecurrences:
         self._ranks: dict[Term, int] = {}
         self._analyses: dict[BasicBlock, Recurrences] = {}
         self._counts: dict[BasicBlock, int | None] = {}
+        self._guards: dict[BasicBlock, Guards] = {}
 
     def of(self, header: BasicBlock) -> Recurrences:
         analysis = self._analyses.get(header)
@@ -446,15 +514,57 @@ class LoopRecurrences:
         self._counts[header] = best
         return best
 
-    def value_range(self, linear: Linear, signed: bool) -> tuple[int, int] | None:
+    def guards(self, header: BasicBlock) -> Guards:
+        """What the conditions on the way into the loop say about opaque
+        values, SCEV's `applyLoopGuards` for single predecessors: going up
+        from the preheader while a block has one predecessor, each compare of
+        `value + c` with a constant that the branch into the block decided
+        bounds `value` as an unsigned interval."""
+        known = self._guards.get(header)
+        if known is not None:
+            return known
+        guards: Guards = {}
+        loop = self.loops[header]
+        outside = [
+            p for p in dict.fromkeys(header.predecessors()) if p not in loop.blocks
+        ]
+        block = outside[0] if len(outside) == 1 else None
+        for _ in range(32):
+            if block is None:
+                break
+            predecessors = list(dict.fromkeys(block.predecessors()))
+            if len(predecessors) != 1:
+                break
+            (predecessor,) = predecessors
+            branch = predecessor.terminator()
+            if len(branch.operands) == 3:
+                condition, if_true, if_false = branch.operands
+                if isinstance(condition, ICmp) and (if_true is block) != (
+                    if_false is block
+                ):
+                    _apply_guard(guards, condition, if_true is block)
+            block = predecessor
+        self._guards[header] = guards
+        return guards
+
+    def value_range(
+        self, linear: Linear, signed: bool, header: BasicBlock | None = None
+    ) -> tuple[int, int] | None:
         """The values `linear` takes, read signed or unsigned, where they are
-        known and do not wrap its width."""
+        known and do not wrap its width; within the loop of `header`, whose
+        guards narrow opaque values."""
+        guards = self.guards(header) if header is not None else None
+        return self._range(linear, signed, guards)
+
+    def _range(
+        self, linear: Linear, signed: bool, guards: Guards | None
+    ) -> tuple[int, int] | None:
         bits = linear.bits
         low = high = linear.constant if signed else linear.constant % (1 << bits)
         if linear.terms and not signed:
             low = high = wrap(linear.constant, bits)
         for term, factor in linear.terms:
-            term_range = self._term_range(term, signed)
+            term_range = self._term_range(term, signed, guards)
             if term_range is None:
                 return None
             a, b = term_range[0] * factor, term_range[1] * factor
@@ -464,11 +574,13 @@ class LoopRecurrences:
             return None
         return low, high
 
-    def _term_range(self, term: Term, signed: bool) -> tuple[int, int] | None:
+    def _term_range(
+        self, term: Term, signed: bool, guards: Guards | None
+    ) -> tuple[int, int] | None:
         if isinstance(term, Rec):
             count = self.max_backedge_count(term.header)
-            start = self.value_range(term.start, signed)
-            step = self.value_range(term.step, True)
+            start = self._range(term.start, signed, guards)
+            step = self._range(term.step, True, guards)
             if count is None or start is None or step is None:
                 return None
             ends = [start[0], start[1], start[0] + step[0] * count]
@@ -477,10 +589,10 @@ class LoopRecurrences:
         if isinstance(term, Extended):
             value = term.value
             if isinstance(value, Linear):
-                inner = self.value_range(value, term.signed)
+                inner = self._range(value, term.signed, guards)
                 width = value.bits
             else:
-                inner = _own_range(value, term.signed)
+                inner = _own_range(value, term.signed, guards)
                 bits = type_bits(value.type)
                 assert bits is not None
                 width = bits
@@ -488,11 +600,11 @@ class LoopRecurrences:
                 return _full_range(width, term.signed)
             return inner
         if isinstance(term, Quotient):
-            numerator = self.value_range(term.numerator, False)
+            numerator = self._range(term.numerator, False, guards)
             if numerator is None:
                 numerator = _full_range(term.numerator.bits, False)
             return numerator[0] // term.divisor, numerator[1] // term.divisor
-        return _own_range(term, signed)
+        return _own_range(term, signed, guards)
 
     def extend_linear(self, linear: Linear, signed: bool, bits: int) -> Linear:
         """`linear`, which does not wrap as `signed` says, extended to `bits`:
@@ -873,7 +985,10 @@ class Recurrences:
             return None
         if not described.is_invariant() or not described.start.terms:
             return None
-        if self.manager.value_range(described.start, extension.signed) is None:
+        if (
+            self.manager.value_range(described.start, extension.signed, self.header)
+            is None
+        ):
             return None
         start = self.manager.extend_linear(
             described.start, extension.signed, extension.bits
@@ -898,7 +1013,7 @@ class Recurrences:
         if count is None:
             return None
         signed = extension.signed
-        start_range = self.manager.value_range(described.start, signed)
+        start_range = self.manager.value_range(described.start, signed, self.header)
         if start_range is None:
             return None
         bits = described.start.bits
@@ -969,7 +1084,7 @@ class Recurrences:
                     or self._describe(counter, _Extension(False, 2 * bits)) is None
                 ):
                     continue
-                maximum = _unsigned_maximum(bound)
+                maximum = _unsigned_maximum(bound, self.manager.guards(self.header))
                 if maximum is None:
                     continue
                 # The counter reaches at most the bound; this value differs

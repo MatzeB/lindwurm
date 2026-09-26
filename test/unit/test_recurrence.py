@@ -429,3 +429,39 @@ exit:
     described = manager.of(blocks["inner"]).describe(values["wide"])
     assert described is not None
     assert format_expression(described, _name) == "{{0,+,8192}<%outer>,+,128}"
+
+
+def test_loop_guards_bound_values() -> None:
+    # The vectorizer's minimum iteration check: past it, %n lies in
+    # [8, 2^31], so the rounded-down bound keeps the counter below the sign
+    # bit and its sign extension is its zero extension.
+    source = """
+define void @f(ptr %p, i32 %n) {
+entry:
+  %biased = add i32 %n, 2147483647
+  %small = icmp ult i32 %biased, -2147483641
+  br i1 %small, label %exit, label %vector
+vector:
+  %rounded = and i32 %n, -8
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %vector ], [ %i.next, %loop ]
+  %wide = sext i32 %i to i64
+  %i.next = add nuw i32 %i, 8
+  %stop = icmp eq i32 %i.next, %rounded
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    manager = LoopRecurrences(function_loops(function))
+    blocks = {block.name: block for block in function}
+    values = {inst.name: inst for block in function for inst in block}
+    assert manager.guards(blocks["loop"]) == {function.arguments[1]: (8, 1 << 31)}
+    described = manager.of(blocks["loop"]).describe(values["wide"])
+    assert described is not None
+    assert format_expression(described, _name) == "{0,+,8}"

@@ -1522,7 +1522,7 @@ class _Instance:
         if registers.unknown_value(register) is not None:
             return None
         manager = self.recurrences.manager
-        start = manager.value_range(product.start, True)
+        start = manager.value_range(product.start, True, self.loop.header)
         if start is None:
             return None
         if not registers.is_addrec(product):
