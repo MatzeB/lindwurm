@@ -39,7 +39,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation
 from ir_opt.cse import CSEPolicy, cse_function
-from mir.mifunction import MIFunction, get_value_name
+from mir.mifunction import MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import FixedRegisterResult, is_mi_operation
 from mir.mistate import AntiDependencyType, StateType
 from target.registers import Register
@@ -300,7 +300,9 @@ def place_operations(
     cse_function(function, cse_policy, tree)
 
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    probabilities = compute_branch_probabilities(
+        loops, successor_blocks, target_weight=edge_target_weight
+    )
     frequencies = compute_block_frequencies(loops, probabilities)
     _sink(tree, frequencies, unspillable_registers)
     for block, operations in original.items():

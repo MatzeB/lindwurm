@@ -227,6 +227,12 @@ does not come to an end. A new field that links back or sideways needs
   operations. Isel maps each LLVM `Phi` to a `Block.arguments` entry, fed by
   operands on incoming block edges (see `_add_block_arguments` in
   `x86/isel.py`).
+- **Invokes and landing pads**: an `invoke` is its call as terminator with
+  the `INVOKE` shape (`outs[0]` normal, `outs[1]` landing pad). A landing-pad
+  block (`MIBlockProperties.landing_pad`) has that edge as its only in-edge,
+  and its register arguments arrive in fixed registers from the unwinder: the
+  edge feeds them `IMPLICIT_DEF`s (`mir/implicit_def.py`), and an edge
+  operand of an `IMPLICIT_DEF` is never transferred. See doc/x86_isel.md.
 - **Flag-register lifetimes must not overlap**: a flag register such as EFLAGS
   has a single physical instance and cannot reasonably be copied or spilled by
   the allocator. The scheduler moves a flag-defining operation closer to its

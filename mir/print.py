@@ -23,6 +23,7 @@ from .mifunction import (
     block_alignment,
     get_stack_object_name,
     get_value_name,
+    is_landing_pad,
 )
 from .mioperation import (
     FixedRegisterOperand,
@@ -89,10 +90,13 @@ def print_type(out: PrintContext, type: Type) -> None:
 
 
 def print_block_attributes(out: PrintContext, block: Block) -> None:
-    """`align=16` after the block arguments, when layout aligned the block."""
+    """`align=16` after the block arguments, when layout aligned the block, and
+    `landing_pad` for a block the unwinder lands in."""
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
+    if is_landing_pad(block):
+        out.write(" landing_pad")
 
 
 def print_context(out: TextIO) -> PrintContext:

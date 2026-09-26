@@ -394,6 +394,7 @@ def _block_targets(operation: Operation) -> list[Block]:
         ControlFlowShape.JUMP,
         ControlFlowShape.CONDITIONAL,
         ControlFlowShape.CONDITIONAL_FIXED,
+        ControlFlowShape.INVOKE,
     ):
         return []
     return [edge.dest for edge in operation.block.outs]
@@ -460,6 +461,11 @@ def _emit_operation(
     out.write(asmstring)
     out.write("\n")
 
+    # An invoke continues at its normal successor; nothing jumps to the
+    # landing pad, the unwinder lands there.
+    if shape is ControlFlowShape.INVOKE and targets[0] is not next_block:
+        out.write(f"\tjmp\t{_block_label(ctx, targets[0])}\n")
+
     # Conditional branches encode the taken target; the other edge falls through.
     if shape is ControlFlowShape.CONDITIONAL_FIXED:
         false_target = targets[1]
@@ -524,6 +530,9 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
             # Branches such as JRCXZ retain their explicit taken target even
             # when it comes next: _emit_operation() cannot invert them.
             referenced.add(targets[0])
+        if name.control_flow is ControlFlowShape.INVOKE:
+            # The call-site table names the landing pad wherever it is.
+            referenced.add(targets[1])
         # Every target that does not fall through also needs a label. Ordinary
         # conditionals become a plain jump when both targets coincide, see
         # _emit_conditional(); fixed conditionals retain the instruction above.

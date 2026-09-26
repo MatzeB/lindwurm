@@ -72,6 +72,8 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     block_alignment,
+    edge_target_weight,
+    is_landing_pad,
     set_block_alignment,
 )
 from mir.mioperation import ControlFlowShape, MIOperationName
@@ -102,6 +104,9 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
     jumps: dict[Block, Block] = {}
     for block in function.blocks:
         if block is entry or len(block.outs) != 1 or not block.operations:
+            continue
+        # The unwinder lands there, whatever it holds.
+        if is_landing_pad(block):
             continue
         terminator = block.terminator()
         name = terminator.name
@@ -151,10 +156,11 @@ def _ancestors(loop: Loop[Block] | None) -> list[Loop[Block]]:
 def _can_fall_through(block: Block, index: int) -> bool:
     name = block.terminator().name
     assert isinstance(name, MIOperationName)
-    return name.control_flow in (
-        ControlFlowShape.JUMP,
-        ControlFlowShape.CONDITIONAL,
-    ) or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
+    return (
+        name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
+        or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
+        or (name.control_flow is ControlFlowShape.INVOKE and index == 0)
+    )
 
 
 # A block runs less than this share of the entry or of its loop's header is
@@ -218,7 +224,9 @@ def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
     forward = forwarding_blocks(function)
 
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    probabilities = compute_branch_probabilities(
+        loops, successor_blocks, target_weight=edge_target_weight
+    )
     frequencies = compute_block_frequencies(loops, probabilities)
 
     order = postorder((entry,), successors=successor_blocks)

@@ -134,6 +134,11 @@ class ISelContext:
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
     switch_plans: dict[LLVMSwitch, SwitchPlan] = field(default_factory=dict, repr=False)
+    # The members of struct values, which select to one value each: a
+    # landing pad's exception pointer and selector, and phis of them.
+    aggregate_parts: dict[LLVMValue, tuple[Value, ...]] = field(
+        default_factory=dict, repr=False
+    )
     predecessor_map: dict[LLVMBasicBlock, tuple[LLVMBasicBlock, ...]] | None = field(
         default=None, repr=False
     )

@@ -32,7 +32,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_block_argument
 from mir.implicit_def import is_implicit_def
-from mir.mifunction import SCHEDULED, MIFunction, get_value_name
+from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterOperand,
@@ -2097,7 +2097,10 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
 
     loop_info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     ctx.frequencies = compute_block_frequencies(
-        loop_info, compute_branch_probabilities(loop_info, successor_blocks)
+        loop_info,
+        compute_branch_probabilities(
+            loop_info, successor_blocks, target_weight=edge_target_weight
+        ),
     )
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)

@@ -11,6 +11,7 @@ from .mifunction import (
     MIFunction,
     register_stack_object,
     set_block_alignment,
+    set_landing_pad,
     set_value_name,
 )
 from .mioperation import (
@@ -317,6 +318,8 @@ class Parser:
             if alignment <= 0 or alignment & (alignment - 1):
                 raise self.fail(f"block alignment {alignment} is not a power of 2")
             set_block_alignment(block, alignment)
+        if self.maybe_name("landing_pad"):
+            set_landing_pad(block)
 
         self.expect(LBRACE)
         self.skip_newlines()

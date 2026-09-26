@@ -300,6 +300,27 @@ choice between LEA and `add` for other uses does.
   clobbers and frame setup, using the intrinsic's original state position.
   The unused pointer return is discarded. Volatile, inline and atomic variants
   and lengths wider than `size_t` require other lowering and are rejected.
+- **Invokes** (`x86/_isel_eh.py`): the call becomes the terminator of its
+  block (`INVOKE_CALL64pcrel32` and friends, `x86/invoke.py`), with the
+  `INVOKE` control-flow shape: `outs[0]` to the normal destination, `outs[1]`
+  to a landing pad. As every edge copy goes in front of the terminator, all
+  of them happen before the call, which is what the landing pad needs: when
+  the call throws, nothing behind it runs. The result exists on the normal
+  edge only. Where the normal destination has no other predecessor, the
+  result reaches it through an argument with the result's fixed register,
+  which the allocator can spill like any argument; otherwise it can only
+  feed phis on that edge, and critical-edge splitting gives the edge a block.
+- **Landing pads**: each invoke gets a block of its own, marked `landing_pad`
+  in its `MIBlockProperties`. The unwinder lands there with the exception
+  pointer in `rax` and the selector in `rdx`: the block's arguments with those
+  fixed registers, fed on the edge by `IMPLICIT_DEF`s, which the allocator
+  does not transfer. The block jumps on to the IR's landing block, which
+  several invokes may share, with the two values and the phi inputs of the
+  invoke's edge. Block layout never removes a landing pad or lets the unwind
+  edge fall through, and treats it as taken one time in a million. The
+  landingpad's `{ptr, i32}`, phis of it, `insertvalue` and `extractvalue`
+  select member by member; `resume` calls `_Unwind_Resume`. No unwind
+  information is emitted yet, so no landing pad is ever reached (TODO.md).
 - **Variadic functions**: when a function calls `llvm.va_start`, its entry
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the
@@ -394,7 +415,10 @@ Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 
 ## Not supported
 
-Raises: operand bundles, unhandled intrinsics, volatile memory intrinsics,
+Raises: operand bundles (except on the intrinsics that select to nothing,
+such as `llvm.assume`), unhandled intrinsics, invokes of intrinsics, structs
+other than those of scalars that exception handling passes around, volatile
+memory intrinsics,
 `i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
 value, non-zero address spaces for `PtrAdd`, and data layouts other than

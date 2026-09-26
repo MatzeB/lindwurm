@@ -25,6 +25,7 @@ from target.registers import Register, RegisterClass
 from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
+from .invoke import INVOKES
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -40,7 +41,7 @@ def _operation_names() -> dict[str, OperationName]:
         FRAME_SETUP.name: FRAME_SETUP,
         IMPLICIT_DEF.name: IMPLICIT_DEF,
     }
-    for value in vars(instructions).values():
+    for value in (*vars(instructions).values(), *INVOKES.values()):
         if isinstance(value, MIOperationName):
             result[value.name] = value
     return result

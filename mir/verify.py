@@ -47,6 +47,7 @@ from .mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
+    is_landing_pad,
 )
 from .mioperation import (
     MI_CLOBBERS,
@@ -409,6 +410,7 @@ EDGE_COUNTS = {
     ControlFlowShape.CONDITIONAL_FIXED: 2,
     ControlFlowShape.EXIT: 1,
     ControlFlowShape.NORETURN: 0,
+    ControlFlowShape.INVOKE: 2,
 }
 
 
@@ -441,6 +443,29 @@ def _check_control_flow(
         # branch has nothing there to jump to.
         if any(edge.dest is exit_block for edge in block.outs):
             ctx.error(f"{shape.name} edge must not target the function's exit block")
+        landing_pads = [is_landing_pad(edge.dest) for edge in block.outs]
+        if shape is ControlFlowShape.INVOKE:
+            if landing_pads != [False, True]:
+                ctx.error("INVOKE needs a normal successor, then a landing pad")
+        elif any(landing_pads):
+            ctx.error(f"{shape.name} edge must not target a landing pad")
+
+
+def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
+    """The unwinder lands here from the invoke ending the only predecessor,
+    with the register arguments already in their fixed registers: the edge
+    feeds them nothing but IMPLICIT_DEFs."""
+    if len(block.ins) != 1:
+        ctx.error("A landing pad has exactly one predecessor, its invoke")
+        return
+    edge = block.ins[0]
+    for argument, operand in zip(block.arguments, edge.operands, strict=False):
+        if isinstance(argument.type, StateType):
+            continue
+        if not isinstance(argument.type, FixedRegisterResult):
+            ctx.error("A landing pad's register arguments have fixed registers")
+        if not is_implicit_def(operand._value):
+            ctx.error("A landing pad's register arguments are set by the unwinder")
 
 
 def _check_block(
@@ -464,6 +489,8 @@ def _check_block(
                 operand = edge_operands[index]
                 _check_block_edge_operand(ctx, argument, operand)
 
+        if is_landing_pad(block):
+            _check_landing_pad(ctx, block)
         if not check_block_structure(ctx, function, block, is_end):
             return
 
@@ -506,6 +533,17 @@ def _check_register_definitions(
                         ctx.error(message)
 
 
+def _is_invoke_result(value: object) -> bool:
+    """A register result of an invoke: only the normal edge has it."""
+    if not isinstance(value, OpResult) or isinstance(value.type, StateType):
+        return False
+    name = value.owner.name
+    return (
+        isinstance(name, MIOperationName)
+        and name.control_flow is ControlFlowShape.INVOKE
+    )
+
+
 def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     """Every use has to be dominated by its definition.
 
@@ -522,6 +560,12 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     def check(value: object, block: Block, position: int) -> None:
         if isinstance(value, OpResult):
             definition_block = value.owner.block
+            if (
+                _is_invoke_result(value)
+                and definition_block is not block
+                and not tree.dominates(definition_block.outs[0].dest, block)
+            ):
+                ctx.error("An invoke's results exist only on its normal edge")
         elif isinstance(value, BlockArgument):
             definition_block = value.owner
         else:
@@ -553,10 +597,15 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
                     for operand in operation.operands:
                         with context_op_operand(ctx, operand):
                             check(operand.value, block, position)
-            for edge in block.outs:
+            for index, edge in enumerate(block.outs):
                 for edge_operand in edge.operands:
                     with context_block_edge_operand(ctx, edge_operand):
-                        check(edge_operand.value, block, len(block.operations))
+                        value = edge_operand.value
+                        check(value, block, len(block.operations))
+                        if index != 0 and _is_invoke_result(value):
+                            ctx.error(
+                                "An invoke's results exist only on its normal edge"
+                            )
 
 
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:

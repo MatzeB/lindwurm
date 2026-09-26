@@ -43,6 +43,10 @@ class MIBlockProperties:
     # Bytes the block's first instruction is aligned to; block layout sets it
     # for loop blocks worth padding (doc/block_layout.md).
     alignment: int = 1
+    # Where the unwinder lands when the invoke ending the only predecessor
+    # throws. Its register arguments arrive in fixed registers, set by the
+    # unwinder: the edge feeds them IMPLICIT_DEFs, which transfer nothing.
+    landing_pad: bool = False
 
 
 def block_alignment(block: Block) -> int:
@@ -51,6 +55,30 @@ def block_alignment(block: Block) -> int:
         return 1
     assert isinstance(properties, MIBlockProperties)
     return properties.alignment
+
+
+# LLVM's branch probability of an unwind edge: about one in a million.
+LANDING_PAD_WEIGHT = 1 / (1 << 20)
+
+
+def edge_target_weight(block: Block) -> float:
+    """The `target_weight` of branch probabilities for MIR: exceptions are
+    rare, so an edge into a landing pad almost never runs."""
+    return LANDING_PAD_WEIGHT if is_landing_pad(block) else 1.0
+
+
+def is_landing_pad(block: Block) -> bool:
+    properties = block.properties
+    return isinstance(properties, MIBlockProperties) and properties.landing_pad
+
+
+def set_landing_pad(block: Block) -> None:
+    properties = block.properties
+    if properties is None:
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.landing_pad = True
 
 
 def set_block_alignment(block: Block, alignment: int) -> None:

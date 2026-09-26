@@ -605,6 +605,11 @@ no frame description and calls `std::terminate`. Code for `invoke`,
 `landingpad` and `resume` can be selected without this, but a landing pad
 is only ever reached once all of the following exist:
 
+- Callee-saved values have to stay recoverable at every call that may throw,
+  not only up to the returns. The allocator treats them as dead on paths
+  that end without a return, so a landing pad ending in `resume`
+  (`_Unwind_Resume`) or a call to `__cxa_throw` may overwrite RBX and
+  friends, which the unwinder has to hand back to the caller.
 - CFI for every function, not only those with landing pads. RSP is constant
   in the body, so the CFA is simple; callee-saved registers are not. They
   are SSA values the allocator keeps in any register or slot, so every call

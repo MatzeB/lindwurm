@@ -53,8 +53,12 @@ def compute_branch_probabilities[NodeT](
     successors: Callable[[NodeT], Iterable[NodeT]],
     *,
     loop_exit_weight: float = 0.1,
+    target_weight: Callable[[NodeT], float] | None = None,
 ) -> BranchProbabilityInfo[NodeT]:
     """Normalize ordinary weight 1 and loop-exit weight 0.1 at each node.
+    `target_weight` scales the weight of the edges into a node, for edges
+    that are rarely taken whatever else holds, such as those into landing
+    pads.
 
     An edge is an exit if its destination is outside the source's innermost
     loop (including that loop's descendants). Leaving several loops incurs
@@ -74,7 +78,10 @@ def compute_branch_probabilities[NodeT](
                 assert target_loop.parent is not None
                 target_loop = target_loop.parent
             exits = source_loop.depth > 0 and target_loop is not source_loop
-            weights.append(loop_exit_weight if exits else 1.0)
+            weight = loop_exit_weight if exits else 1.0
+            if target_weight is not None:
+                weight *= target_weight(target)
+            weights.append(weight)
         total = fsum(weights)
         probabilities[node] = tuple(weight / total for weight in weights)
     return BranchProbabilityInfo(edges, probabilities)

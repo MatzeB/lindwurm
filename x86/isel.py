@@ -59,6 +59,7 @@ from llvm_ir.instructions import BitCast as LLVMBitCast
 from llvm_ir.instructions import Br as LLVMBr
 from llvm_ir.instructions import Call as LLVMCall
 from llvm_ir.instructions import CastInst as LLVMCastInst
+from llvm_ir.instructions import ExtractValue as LLVMExtractValue
 from llvm_ir.instructions import FAdd as LLVMFAdd
 from llvm_ir.instructions import FCmp as LLVMFCmp
 from llvm_ir.instructions import FDiv as LLVMFDiv
@@ -72,6 +73,7 @@ from llvm_ir.instructions import Freeze as LLVMFreeze
 from llvm_ir.instructions import FSub as LLVMFSub
 from llvm_ir.instructions import ICmp as LLVMICmp
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
+from llvm_ir.instructions import Invoke as LLVMInvoke
 from llvm_ir.instructions import Load as LLVMLoad
 from llvm_ir.instructions import LShr as LLVMLShr
 from llvm_ir.instructions import Mul as LLVMMul
@@ -80,6 +82,7 @@ from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.instructions import PtrAdd as LLVMPtrAdd
 from llvm_ir.instructions import PtrToInt as LLVMPtrToInt
+from llvm_ir.instructions import Resume as LLVMResume
 from llvm_ir.instructions import Return as LLVMReturn
 from llvm_ir.instructions import SDiv as LLVMSDiv
 from llvm_ir.instructions import Select as LLVMSelect
@@ -131,6 +134,7 @@ from target.registers import RegisterClass
 from x86.policy import X86Policy
 from x86.strength_reduction import X86StrengthReductionPolicy
 
+from . import _isel_eh
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -360,6 +364,7 @@ from .gen.registers import (
     R_RCX,
     X86SubReg,
 )
+from .invoke import INVOKES
 
 
 def _adjust_regop_constraint(type: OperandConstraintType) -> None:
@@ -626,11 +631,7 @@ def _isel_jumptarget(
     else:
         state_operand.set(state)
     if values is None:
-        values = tuple(
-            phi.get_operand_for(llvm_block)
-            for phi in llvm_dest.instructions
-            if isinstance(phi, LLVMPhi)
-        )
+        values = tuple(_isel_eh.edge_values(ctx, llvm_block, llvm_dest))
     assert len(values) + 1 == len(dest.arguments)
     for value in values:
         operand = edge.add_operand()
@@ -664,10 +665,7 @@ def _add_block_arguments(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> Value:
     for ir_phi in llvm_block.instructions:
         if not isinstance(ir_phi, LLVMPhi):
             break
-        register_class = _register_class_for_type(ir_phi.type)
-        constraint = RegisterClassResult(register_class)
-        argument = block.add_argument(constraint)
-        isel_map_value(ctx, ir_phi, argument)
+        _isel_eh.phi_block_arguments(ctx, block, ir_phi)
     return state_argument
 
 
@@ -1489,11 +1487,14 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
 
 def _isel_call(
     ctx: ISelContext,
-    llvm_call: LLVMCall,
+    llvm_call: LLVMCall | LLVMInvoke,
     *,
     tail: bool = False,
-    state_anchor: LLVMCall | None = None,
+    invoke: bool = False,
+    state_anchor: LLVMInstruction | None = None,
 ) -> tuple[Value | Forward, Value | None]:
+    """A call, a tail call, or with `invoke` the call as terminator of its
+    block (`x86/_isel_eh.py` adds the edges and maps the result)."""
     # Temporary replacement calls have no position in the input state chain.
     anchor = llvm_call if state_anchor is None else state_anchor
     llvm_operands = llvm_call.operands
@@ -1510,6 +1511,8 @@ def _isel_call(
     if isinstance(llvm_target, LLVMGlobalValue):
         target_name = llvm_target.name
         if target_name.startswith("llvm."):
+            if not isinstance(llvm_call, LLVMCall):
+                raise Exception(f"TODO: invoke of the intrinsic {target_name}")
             return _isel_builtin(ctx, llvm_call)
 
     llvm_function_type = llvm_call.function_type
@@ -1518,7 +1521,7 @@ def _isel_call(
     calling_convention = decide_calling_conv(
         llvm_function_type,
         for_call=True,
-        argument_types=[operand.type for operand in llvm_operands[1:]],
+        argument_types=[argument.type for argument in llvm_call.arguments],
     )
     block = isel_parent(ctx, llvm_call)
     llvm_state_pred = _state_pred(anchor)
@@ -1575,6 +1578,8 @@ def _isel_call(
         properties = op.properties_type(
             clobbers=calling_convention.clobbers,
         )
+    if invoke:
+        op = INVOKES[op]
     operation = new_mi_operation(op, block, properties)
     llvm_block = anchor.parent
     if stack_access.state is not None:
@@ -1619,7 +1624,8 @@ def _isel_call(
             raise Exception("Multiple results not implemented")
         result_constraint = FixedRegisterResult(return_value_register)
         result_value = add_reg_res_direct(operation, result_constraint)
-        isel_map_value(ctx, llvm_call, result_value)
+        if not invoke:
+            isel_map_value(ctx, llvm_call, result_value)
 
     return result_state, result_value
 
@@ -3706,6 +3712,10 @@ def _isel_state(
         return state
     if isinstance(llvm_instruction, LLVMCall):
         return _isel_call_state(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMInvoke):
+        return _isel_eh.select_invoke(ctx, llvm_instruction)
+    if isinstance(llvm_instruction, LLVMResume):
+        return _isel_eh.select_resume(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMBr):
         return _isel_br(ctx, llvm_instruction)
     if isinstance(llvm_instruction, LLVMSwitch):
@@ -3797,6 +3807,13 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
         return _isel_load_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMCall):
         return _isel_call_value(ctx, llvm_value)
+    if isinstance(llvm_value, LLVMInvoke):
+        _isel_eh.select_invoke(ctx, llvm_value)
+        mapped = ctx.value_map[llvm_value]
+        assert isinstance(mapped, Value)
+        return mapped
+    if isinstance(llvm_value, LLVMExtractValue):
+        return _isel_eh.extract_value(ctx, llvm_value)
     if isinstance(llvm_value, LLVMSelect):
         return _isel_select(ctx, llvm_value)
     if isinstance(llvm_value, LLVMShl):
