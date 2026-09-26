@@ -216,6 +216,10 @@ class RegAllocContext:
     # definition, which dominates every edge, so no edge has to emit one -- and
     # an edge is a bad place for it, being inside whatever loop it closes.
     displaced: ValueSet = field(default_factory=set)
+    # Where the edges into a boundary that displaced a value leave the
+    # value's register: the places its slot has to be filled by, and so
+    # where its store can go instead of the definition.
+    displaced_edges: dict[Value, list[SpillPoint]] = field(default_factory=dict)
     flow: FlowInfo | None = field(default=None, repr=False)
     frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
     # Position of each value in the function, to break ties by. Values are
@@ -1328,6 +1332,19 @@ def reconcile_edge(
                 # The same slot is already filled -- by this point, or from the
                 # definition for a value some boundary displaced -- or the
                 # successor can recreate the same SSA value whenever it needs it.
+                if (
+                    transfer.source in ctx.displaced
+                    and source_register is not None
+                    and transfer.source not in source.in_memory
+                    and not _is_rematerializable(transfer.source)
+                ):
+                    # The edge leaves the register here, ahead of whatever it
+                    # still emits: _emit_deferred_spills() may store it here.
+                    operations = at.block.operations
+                    index = operations.index(at)
+                    ctx.displaced_edges.setdefault(transfer.source, []).append(
+                        SpillPoint(at.block, operations[index - 1] if index else None)
+                    )
                 continue
             if source_register is not None:
                 stores.append(transfer)
@@ -2045,8 +2062,16 @@ def _emit_deferred_spills(ctx: RegAllocContext) -> None:
       serves all of them with one store rather than one store each.
 
     For a single eviction choose the less frequent of these two safe points,
-    preferring the later store on ties. Multiple evictions or boundary
-    displacement still require the dominating definition.
+    preferring the later store on ties. Multiple evictions still require the
+    dominating definition.
+
+    A value a boundary displaced, and nothing evicted, goes into memory on the
+    edges into that boundary that still had it in its register, which
+    reconcile_edge() recorded. Every path to where it is expected in memory
+    crosses one of them: back edges have it in memory already. A store on
+    each of them serves when together they run less often than the
+    definition -- the entry of a loop only some calls reach, for a callee-saved
+    register the loop needs.
     """
     for value, points in ctx.spill_points.items():
         at = (
@@ -2061,8 +2086,16 @@ def _emit_deferred_spills(ctx: RegAllocContext) -> None:
     # emit these in a different order from one run to the next.
     for value in sorted(ctx.displaced, key=lambda value: ctx.value_order[value]):
         # Turned out at a boundary and nowhere else, so it has no eviction point
-        # of its own; the definition is where its slot gets filled.
-        if value not in ctx.spill_points:
+        # of its own.
+        if value in ctx.spill_points:
+            continue
+        edges = ctx.displaced_edges.get(value, [])
+        if edges and sum(_weight(ctx, edge.block) for edge in edges) < _weight(
+            ctx, _definition_block(value)
+        ):
+            for edge in edges:
+                ctx.spill(edge.insertion_point(), value, ctx.spill_infos[value])
+        else:
             ctx.spill(_after_definition(value), value, ctx.spill_infos[value])
 
 
