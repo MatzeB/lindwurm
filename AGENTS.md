@@ -52,6 +52,7 @@ shaped the way they are, and what is left:
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
 | `doc/demand_placement.md` | Shared demand placement: convex hulls, SCCs, budgets, and frequency costs |
+| `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |
 | `doc/cse.md` | Function-wide CSE and target policies |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
@@ -90,10 +91,12 @@ The surrounding passes and callee-save value model make allocation tractable:
   `split_edge()` is usable on a single edge.
 - **Code placement** decides the block of every operation that is free to
   move: up to the deepest definition among its operands, CSE over the whole
-  function, then down to the cheapest block above all uses. Instruction
-  selection therefore need not care where it puts a constant. Whatever
-  threads state is pinned. CSE runs nowhere else; a target can pass a
-  `CSEPolicy` that says which different instructions compute the same.
+  function, then down to the cheapest block above all uses. Optional bounded
+  demand placement (disabled by default) may make copies on alternative paths
+  when that reduces execution frequency, with the single-definition result as
+  fallback. Instruction selection therefore need not care where it puts a
+  constant. Whatever threads state is pinned. CSE runs nowhere else; a target
+  can pass a `CSEPolicy` that says which different instructions compute the same.
 - **Scheduling** orders each block for low register pressure with libfirm's
   Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
   block argument before computing the next one, and repairs flag lifetimes.

@@ -3,8 +3,8 @@
 `ir/ssa_construction.py` constructs SSA lazily for logical variables identified
 by nonnegative integer indices. It adapts the helper from
 `pycompile/ir/ssa_construction.py` to this repository's explicit block edges.
-It is a reusable utility; existing allocation and placement passes are not
-changed to use it yet.
+Experimental [demand placement](placement.md) uses this utility to merge
+definitions copied onto alternative CFG paths.
 
 The interface keeps the original builder operations:
 

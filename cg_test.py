@@ -79,6 +79,7 @@ class CGContext:
     # Optional numeric snapshots for tools that compare costs without parsing
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
+    demand_placement: bool = False
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
@@ -174,12 +175,9 @@ def cg_function(
             run_ctx, x86_select_instructions, llvm_function, policy
         )
         run_pass(run_ctx, x86_combine, function)
-        for pass_function in (
-            x86_split_critical_edges,
-            x86_place_operations,
-            x86_schedule,
-        ):
-            run_pass(run_ctx, pass_function, function)
+        run_pass(run_ctx, x86_split_critical_edges, function)
+        run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
+        run_pass(run_ctx, x86_schedule, function)
         run_pass(run_ctx, x86_allocate_registers, function, policy)
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
@@ -249,6 +247,12 @@ def _main() -> None:
         help="report estimated instruction costs before/after regalloc to stderr",
     )
     parser.add_argument(
+        "--demand-placement",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="enable experimental code splitting with demand placement (default: off)",
+    )
+    parser.add_argument(
         "--no-flag-reuse",
         action="store_true",
         help="compare against zero with `test` even where the instruction "
@@ -297,6 +301,7 @@ def _main() -> None:
             asm_out,
             symbol_names,
             object_format,
+            demand_placement=args.demand_placement,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after

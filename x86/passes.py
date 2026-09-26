@@ -1,4 +1,4 @@
-"""Unary x86 pass adapters with the target policies needed by generic passes."""
+"""x86 pass adapters with the target policies needed by generic passes."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from scheduler.schedule import schedule_function
 from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.mutate import make_jump
+from x86.placement import clone_properties
 from x86.regalloc import UNSPILLABLE_REGISTERS
 
 
@@ -17,8 +18,14 @@ def x86_split_critical_edges(function: MIFunction) -> None:
         make_jump(block)
 
 
-def x86_place_operations(function: MIFunction) -> None:
-    place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
+def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
+    place_operations(
+        function,
+        UNSPILLABLE_REGISTERS,
+        X86CSE(),
+        demand_placement=demand_placement,
+        clone_properties=clone_properties,
+    )
 
 
 def x86_schedule(function: MIFunction) -> None:

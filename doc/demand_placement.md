@@ -1,8 +1,7 @@
 # Demand-driven placement
 
 Research and design, with the bounded convex-hull core now implemented in
-`graph/demand_placement.py`. Integration with [code placement](placement.md)
-is the next step.
+`graph/demand_placement.py` and used by [code placement](placement.md).
 Spill placement and frame setup are proposed clients; their existing passes
 remain unchanged. The implementation section below distinguishes what is
 available from further possibilities discussed in this document.
@@ -663,7 +662,7 @@ consume substantially more work without defeating the usefulness of fallback.
 `DemandPlacementIndex.build(loops, successors)` takes an existing `LoopInfo`,
 contracts its maximal cyclic regions, and snapshots original and condensed
 adjacency in `O(V + E)` additional time and space. This cost is paid once per
-unchanged CFG, separately from query fuel. The index contains no instruction
+placement pass, separately from query fuel. The index contains no instruction
 or demand information and is reusable while the CFG is unchanged. It is not
 yet retained across compiler passes.
 
@@ -682,14 +681,35 @@ entry. If any boundary cannot be represented this way, the whole plan is
 declined. Existing critical-edge blocks usually provide the needed sites.
 No CFG changes, loop-local insertions or speculative boundary repairs occur.
 
-Client integration is the next step. Code placement can compute its existing
-single-site candidate, validate and cost the graph plan, and use the SSA helper
-to merge copied definitions. A target must provide instruction legality and
-safe property copying. The graph helper alone neither reconstructs values nor
-establishes register, stack-slot, or state availability.
+Code placement computes its old single-site candidate first and then queries
+the helper. It checks that the earliest definition dominates every site,
+rejects unsupported result kinds and loop-local availability scopes, and
+accepts only a strict frequency improvement. Block frequencies come from the
+existing prediction analysis. The helper itself needs no frequencies; callers
+could cost its sites with profile frequencies too. There is no new profile
+input facility in this implementation.
 
-Frame setup, spill stores, iteration scopes, invalidations, reachability caches,
-and enlargement to legal boundaries remain future work.
+Before mutation, code placement checks all original uses and the region's
+predecessors, reserves materialization work, and prepares property copies.
+Targets may decline unsupported properties. Materialization reserves its
+estimated region/input/use/copy work separately, capped by `per_query` and
+charged to the same shared budget. This bounds accepted output growth; it is
+not an exact bound on SSA simplification or Python execution time. SSA details
+remain in the separate [SSA construction](ssa_construction.md) document.
+
+The additional graph analysis costs one linear structural build plus the
+shared traversal budget. Candidate discovery and the original sink analysis
+retain their existing costs. Client legality scans are bounded by the
+completed query region and the operation's uses; there is no independent
+hard memory cap beyond linear index storage and query/copy limits. This is a
+smaller implementation than the full budgeting framework proposed above.
+
+The public code-placement option is disabled by default: joins of copied
+constants can hide rematerialization information from the allocator.
+`demand_placement=True` and `cg_test.py --demand-placement` enable the experiment;
+`--no-demand-placement` explicitly selects the baseline. Frame setup, spill
+stores, iteration scopes, invalidations,
+reachability caches, and enlargement to legal boundaries are future work.
 
 ## Validation and further work
 

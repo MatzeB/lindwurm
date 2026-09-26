@@ -8,7 +8,8 @@ though: anywhere on the path of the dominator tree from the deepest definition
 among its operands down to the nearest common dominator of its uses. This is
 the global code motion of Click's "Global Code Motion / Global Value
 Numbering": hoist everything as far as it goes, then sink it to the best block
-that is still above all uses. Nothing is duplicated.
+that is still above all uses. When enabled, bounded demand placement may instead
+make copies on exclusive paths, when this reduces estimated execution count.
 
 `schedule_function()` orders the operations within their blocks afterwards.
 The reasons, what is pinned and what is left to do are in doc/placement.md.
@@ -16,20 +17,26 @@ The reasons, what is pinned and what is left to do are in doc/placement.md.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from copy import copy
+from dataclasses import fields
+from enum import Enum
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
+from graph.demand_placement import DemandPlacementIndex, PlacementBudget
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import (
+    KEEP,
     TERMINATOR,
     Block,
     BlockArgument,
     BlockEdgeOperand,
+    IROperand,
     Operation,
     OpOperand,
     OpResult,
@@ -38,14 +45,51 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
 from ir_opt.cse import CSEPolicy, cse_function
 from mir.mifunction import MIFunction, edge_target_weight, get_value_name
-from mir.mioperation import FixedRegisterResult, is_mi_operation
+from mir.mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterResult,
+    MIOperationProperties,
+    RegisterClassResult,
+    add_mi_operand,
+    is_mi_operation,
+    operand_constraints,
+)
 from mir.mistate import AntiDependencyType, StateType
 from mir.traits import UNSCHEDULED
 from target.registers import Register
 
 DEBUG = False
+
+type CloneProperties = Callable[[Operation], MIOperationProperties | None]
+
+
+def clone_scalar_properties(operation: Operation) -> MIOperationProperties | None:
+    """Copy scalar properties; targets supply a hook for richer properties.
+
+    Returning None declines duplication. The hook must not mutate the original;
+    the caller replaces operand_constraints with independent copies afterwards.
+    """
+    properties = operation.properties
+    if not isinstance(properties, MIOperationProperties):
+        return None
+    if any(
+        field.name != "operand_constraints"
+        and not isinstance(
+            getattr(properties, field.name), (int, float, str, bool, Enum, type(None))
+        )
+        for field in fields(properties)
+    ):
+        return None
+    return copy(properties)
 
 
 def _is_unspillable(value_type: object, registers: frozenset[Register]) -> bool:
@@ -92,6 +136,13 @@ def _definition_block(value: Value) -> Block:
         return value.owner.block
     assert isinstance(value, BlockArgument)
     return value.owner
+
+
+def _use_block(use: IROperand) -> Block:
+    if isinstance(use, BlockEdgeOperand):
+        return use.owner.source
+    assert isinstance(use, OpOperand)
+    return use.owner.block
 
 
 def _move(operation: Operation, block: Block) -> None:
@@ -200,6 +251,9 @@ def _sink(
     tree: DominatorTree[Block],
     frequencies: BlockFrequencyInfo[Block],
     registers: frozenset[Register],
+    demand_index: DemandPlacementIndex[Block] | None,
+    budget: PlacementBudget,
+    clone_properties: CloneProperties,
 ) -> None:
     """Move every operation down towards its uses, and out of loops.
 
@@ -229,6 +283,8 @@ def _sink(
                         stack.append((user, _using_operations(user)))
                     continue
                 stack.pop()
+                if operation._block is None:
+                    continue
                 if not tree.is_reachable(operation.block):
                     continue
                 if _is_pinned(operation, registers):
@@ -263,12 +319,146 @@ def _sink(
                         block = dominator
                         if frequencies.frequency(block) < frequencies.frequency(best):
                             best = block
+                if demand_index is not None:
+                    copies = _place_demands(
+                        operation,
+                        use_blocks,
+                        best,
+                        tree,
+                        frequencies,
+                        demand_index,
+                        budget,
+                        clone_properties,
+                    )
+                    if copies is not None:
+                        visited.update(copies)
+                        continue
                 if best is not early:
                     if DEBUG:
                         print(
                             f"Sink {_describe(operation)}: {early.name} -> {best.name}"
                         )
                     _move(operation, best)
+
+
+def _place_demands(
+    operation: Operation,
+    demands: list[Block],
+    baseline: Block,
+    tree: DominatorTree[Block],
+    frequencies: BlockFrequencyInfo[Block],
+    index: DemandPlacementIndex[Block],
+    budget: PlacementBudget,
+    clone_properties: CloneProperties,
+) -> list[Operation] | None:
+    """Validate and cost a complete plan before mutating any IR.
+
+    Movable computations with ordinary virtual-register results are eligible.
+    Live fixed-register results, clobbers and KEEP operations remain with the
+    baseline. An early definition inside a loop also uses the baseline: this
+    implementation models a single function invocation, not iteration scopes.
+    """
+    if (
+        budget.remaining <= 0
+        or baseline in demands
+        or index.component[operation.block] in index.cyclic
+        or operation.has_trait(KEEP)
+        or operation.has_trait(MI_CLOBBERS)
+        or any(
+            result.uses and not isinstance(result.type, RegisterClassResult)
+            for result in operation.results
+        )
+    ):
+        return None
+    plan = index.plan(demands, budget)
+    if plan is None:
+        return None
+    if any(not tree.dominates(operation.block, site) for site in plan.sites):
+        return None
+    old_cost = frequencies.frequency(baseline)
+    new_cost = sum(frequencies.frequency(site) for site in plan.sites)
+    # Strict benefit avoids duplicating work that already runs on every path,
+    # and a tolerance makes that decision insensitive to floating-point noise.
+    if not new_cost < old_cost * (1.0 - 1e-9):
+        return None
+
+    sites = set(plan.sites)
+    region = set(plan.covered) | sites
+    # The index covers reachable edges only. Reject a region whose SSA reads
+    # could escape through an unreachable predecessor with no definition.
+    if any(
+        edge.source not in region
+        for block in plan.covered
+        if block not in sites
+        for edge in block.ins
+    ):
+        return None
+    uses = [(result, list(result.uses)) for result in operation.results if result.uses]
+    if any(
+        _use_block(use) not in region for _, result_uses in uses for use in result_uses
+    ):
+        return None
+    # Also bound materialization work. SSA simplification is separate from the
+    # graph-query budget, but reserve for its region, inputs, results and uses.
+    work = (
+        sum(1 + len(block.ins) for block in region) * len(uses)
+        + sum(len(result_uses) for _, result_uses in uses)
+        + len(sites) * (1 + len(operation.operands) + len(operation.results))
+    )
+    if work > min(budget.remaining, budget.per_query):
+        budget.remaining -= min(work, budget.remaining)
+        return None
+    budget.remaining -= work
+
+    properties_copies = [clone_properties(operation) for _ in plan.sites]
+    if any(properties is None for properties in properties_copies):
+        return None
+
+    construct = SSAConstruct()
+    old_arguments = {block: len(block.arguments) for block in region}
+    copies: list[Operation] = []
+    for block, properties in zip(plan.sites, properties_copies, strict=True):
+        assert isinstance(properties, MIOperationProperties)
+        properties.operand_constraints = []
+        clone = Operation(name=operation.name, block=block, properties=properties)
+        for operand, constraint in zip(
+            operation.operands, operand_constraints(operation), strict=True
+        ):
+            assert constraint is not None
+            add_mi_operand(clone, copy(constraint), operand.value)
+        for result in operation.results:
+            clone.add_result(copy(result.type))
+        # Operation construction sets its block but does not insert it.
+        block.operations.append(clone)
+        _move(clone, block)
+        copies.append(clone)
+        values = ssa_values(construct, block)
+        for variable, (result, _) in enumerate(uses):
+            ssa_write(values, variable, clone.results[result.number])
+    for block in region:
+        ssa_seal_predecessors(ssa_values(construct, block))
+    for variable, (result, result_uses) in enumerate(uses):
+        assert isinstance(result.type, RegisterClassResult)
+        for use in result_uses:
+            block = _use_block(use)
+            value = ssa_read(
+                ssa_values(construct, block),
+                variable,
+                RegisterClassResult(result.type.register_class),
+            )
+            use.set(value)
+    # SSA construction shares the supplied type while discovering arguments.
+    # Register assignment later mutates each result type independently.
+    for block, count in old_arguments.items():
+        for argument in block.arguments[count:]:
+            argument.type = copy(argument.type)
+    if DEBUG:
+        print(
+            f"Demand place {_describe(operation)}: "
+            + ", ".join(block.name or "<unnamed>" for block in plan.sites)
+        )
+    invalidate_operation(operation)
+    return copies
 
 
 def _restore_order(block: Block, original: list[Operation]) -> None:
@@ -292,6 +482,10 @@ def place_operations(
     function: MIFunction,
     unspillable_registers: frozenset[Register] = frozenset(),
     cse_policy: CSEPolicy | None = None,
+    *,
+    demand_placement: bool = False,
+    placement_budget: PlacementBudget | None = None,
+    clone_properties: CloneProperties = clone_scalar_properties,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
@@ -299,6 +493,9 @@ def place_operations(
     of the same opcode, properties and operands have been hoisted into the same
     block, wherever they came from, so CSE finds them all. This is the only
     place CSE runs; `cse_policy` decides what is equal, see `ir_opt/cse.py`.
+    The default is single-definition sinking; `demand_placement=True` enables
+    experimental splitting into copies on alternative paths.
+    A caller may supply a shared `placement_budget` to cap additional work.
     """
     entry = function.entry()
     original = {block: list(block.operations) for block in function.blocks}
@@ -311,6 +508,12 @@ def place_operations(
         loops, successor_blocks, target_weight=edge_target_weight
     )
     frequencies = compute_block_frequencies(loops, probabilities)
-    _sink(tree, frequencies, unspillable_registers)
+    index = (
+        DemandPlacementIndex.build(loops, successor_blocks)
+        if demand_placement
+        else None
+    )
+    budget = placement_budget if placement_budget is not None else PlacementBudget()
+    _sink(tree, frequencies, unspillable_registers, index, budget, clone_properties)
     for block, operations in original.items():
         _restore_order(block, operations)

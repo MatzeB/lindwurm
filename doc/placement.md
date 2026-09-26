@@ -26,7 +26,9 @@ nearest common dominator of its uses.
 
 This is the global code motion of Click's "Global Code Motion / Global Value
 Numbering" (PLDI 1995): hoist everything as far as it goes, then sink it to the
-best block that is still above all uses. Nothing is duplicated.
+best block that is still above all uses. This is the default and the fallback.
+Experimental demand placement can make copies on alternative paths when that
+saves execution; it never introduces repeated execution on one path.
 
 1. **Hoist** (`_hoist()`). Every operation that is not pinned moves to the
    deepest block, in the dominator tree, among the blocks defining its
@@ -47,6 +49,42 @@ best block that is still above all uses. Nothing is duplicated.
    to that one is legal; it goes to the one with the lowest block frequency
    (`analysis/block_frequency.py`), the lowest one on a tie. An operation
    nothing uses is removed.
+
+4. **Optional demand placement**, within the users-first sink traversal. For
+   eligible computations, use the convex hull of demand blocks on the CFG with
+   maximal cyclic SCCs contracted. Place copies at the hull's incoming boundary,
+   using existing blocks outside loops. A plan is accepted only when all sites are
+   legal and the sum of their execution frequencies is strictly below that of
+   the single-site candidate. Equal cost keeps the single definition. Feed
+   merged definitions through block arguments using
+   [SSA construction](ssa_construction.md).
+
+Splitting is disabled by default because joins can hide rematerialization
+information from register allocation (see the profitability discussion below).
+`place_operations(..., demand_placement=True)` or `cg_test.py --demand-placement`
+enables it; `--no-demand-placement` explicitly selects the default. The optional
+`placement_budget` argument accepts a `graph.demand_placement.PlacementBudget`:
+100,000 shared work units, 8,192 per graph query, and at most eight sites by
+default. Materialization also reserves work against the shared budget.
+Exhausted or unsupported queries use the single-site candidate.
+
+Only movable operations with virtual-register live results are currently
+eligible. Live fixed-register results, `KEEP`, clobbers, and definitions whose
+earliest block is inside a loop keep the baseline. The default property-copy
+hook supports scalar properties; targets can supply `clone_properties` for
+richer properties or decline individual operations. Copies have independent
+operand constraints and result types.
+
+The shared graph index is built once from the existing loop analysis and stays
+valid throughout placement: the pass adds arguments and instructions, but
+changes no blocks or edges. It uses sparse, bounded traversals rather than
+all-pairs reachability. See [demand-driven placement](demand_placement.md) for
+the proof, costs, and remaining restrictions.
+
+These execution guarantees describe the placement pass's output. Later passes
+have their own cost models: in particular, `hoist_edge_moves` may hoist a cheap
+computation from an edge block to remove a jump, executing it on an additional
+path. Preserving demand placement through that tradeoff is separate work.
 
 Critical edges are split before placement, so an edge from a block with
 several successors to one with several predecessors starts in a block of its
@@ -111,9 +149,16 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   preheader had at its end. Restoring once in front of the loop needs a new
   definition fed through a block argument and a heuristic over frequencies and
   pressure.
-- **Duplication.** Something rematerializable could be copied into each
-  branch instead of sinking only to their common dominator, where it is dead
-  on the other paths.
+- **More demand-placement scopes.** Loop-variant computations need scopes per
+  iteration; general invalidations and boundary repairs need further analysis.
+  Spill placement and frame setup do not yet use the shared helper.
+- **Profitability after allocation.** The current cost compares executions of
+  the placed operation; it does not price new block arguments, edge copies,
+  register pressure, or lost rematerialization. In particular, the allocator
+  recognizes operand-free operation results as rematerializable, but a block
+  argument joining equivalent constant copies loses that knowledge. Accounting
+  for this cost, or preserving rematerialization recipes through such joins,
+  is needed before assuming every accepted plan improves final machine code.
 - **Constants where they are used.** Instruction selection still makes
   constants and addresses in the entry block; it no longer has to for CSE.
 - **`AnyState` operations.** A load whose only tie to the state is `AnyState`
@@ -128,3 +173,9 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   division that must stay put.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
+- `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and
+  no-repetition checks, SCC entries, parallel edges and budgets.
+- `test/unit/test_placement_demands.py` with `test/demand_placement.ll`: copies,
+  merged definitions, loop preheaders, CFG preservation, fallback and allocation.
+- `test/cg.demand_placement.t`: full compilation and native execution of both
+  modes across branch choices and loop trip counts.
