@@ -4,7 +4,10 @@
     LSR_OPT=/path/to/opt python scripts/lsr_compare.py FILE.ll... [-v]
 
 `LSR_OPT` must be an `opt` built with assertions, which prints what LSR
-decides with `-debug-only=loop-reduce`. For every loop both consider, in
+decides with `-debug-only=loop-reduce`. Loops pair by function and header
+name, so the files should name every value (`opt -passes=instnamer`):
+LLVM prints names as they are when it gets to a loop, after rewriting the
+loops before it. For every loop both consider, in
 module order, this prints the cost of LLVM's solution and of ours, and the
 formulas each chose where the costs differ (with -v always). The x86 policy
 is that of `-mcpu=generic`, as for opt.
@@ -159,6 +162,9 @@ def main() -> int:
     for path in paths:
         theirs = llvm_decisions(opt, path)
         ours = our_decisions(path)
+        # Pair loops by function and header name. LLVM prints the names as
+        # they are when it gets to a loop, and rewriting earlier loops
+        # renumbers unnamed values: name them first (opt -passes=instnamer).
         remaining = list(theirs)
         for decision in ours:
             match = next((d for d in remaining if d.header == decision.header), None)

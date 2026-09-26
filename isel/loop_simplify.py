@@ -94,7 +94,7 @@ def form_lcssa(
                 for predecessor in exit_block.predecessors():
                     operands += [instruction, predecessor]
                 phi = Phi(None, instruction.type, operands)
-                phi.name = fresh_name(f"{instruction.name}.lcssa")
+                phi.name = fresh_name(f"{instruction.name or ''}.lcssa")
                 phi._parent = exit_block
                 exit_block.instructions.insert(0, phi)
                 phis[exit_block] = phi
@@ -189,14 +189,14 @@ def simplify_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool:
             return False
         position = function.basic_blocks.index(header)
         _split_predecessors(
-            header, outside, f"{header.name}.preheader", position, fresh_name
+            header, outside, f"{header.name or ''}.preheader", position, fresh_name
         )
     if len(inside) > 1:
         if not _movable(inside):
             return False
         position = max(function.basic_blocks.index(p) for p in inside) + 1
         backedge = _split_predecessors(
-            header, inside, f"{header.name}.backedge", position, fresh_name
+            header, inside, f"{header.name or ''}.backedge", position, fresh_name
         )
         blocks.add(backedge)
     ordered = [block for block in function.basic_blocks if block in blocks]
@@ -214,6 +214,6 @@ def simplify_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool:
             return False
         position = function.basic_blocks.index(exit_block)
         _split_predecessors(
-            exit_block, from_loop, f"{header.name}.loopexit", position, fresh_name
+            exit_block, from_loop, f"{header.name or ''}.loopexit", position, fresh_name
         )
     return True

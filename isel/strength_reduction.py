@@ -686,7 +686,7 @@ class _Instance:
                             condition.operands[1],
                         )
                         clone.name = self.fresh_name(
-                            f"{self.loop.header.name}.termcond"
+                            f"{self.loop.header.name or ''}.termcond"
                         )
                         insert_before(branch, clone)
                         set_operand(branch, 0, clone)
@@ -2498,7 +2498,9 @@ class _Instance:
         """A block on the edges from `source` to `target`, merged into one."""
         function = target.parent
         block = BasicBlock()
-        block.name = self.fresh_name(f"{source.name}.{target.name}_crit_edge")
+        block.name = self.fresh_name(
+            f"{source.name or ''}.{target.name or ''}_crit_edge"
+        )
         block._parent = function
         function.basic_blocks.insert(function.basic_blocks.index(target), block)
         terminator = source.terminator()
