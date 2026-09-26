@@ -31,6 +31,9 @@ class FramePointerKind(Enum):
 
 
 NO_FEATURES = X86Feature(0)
+# This backend emits 64-bit code. The table's generic CPU describes tuning,
+# while the architectural default ISA is x86-64, including SSE and SSE2.
+BASELINE_FEATURES = CPUS["x86-64"][0]
 
 
 @dataclass(slots=True, frozen=True)
@@ -44,7 +47,7 @@ class X86Policy:
     # (subtarget_features()): ISA features and tuning flags in one set.
     target_cpu: str = "generic"
     tune_cpu: str = "generic"
-    features: X86Feature = NO_FEATURES
+    features: X86Feature = BASELINE_FEATURES
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -56,7 +59,9 @@ class UnsupportedAttributeError(Exception):
 
 
 # Function attributes the policy acts on.
-_HANDLED = frozenset(("frame-pointer", "target-cpu", "tune-cpu", "optsize", "minsize"))
+_HANDLED = frozenset(
+    ("frame-pointer", "target-cpu", "tune-cpu", "target-features", "optsize", "minsize")
+)
 # Function attributes that are facts about the function or permissions to
 # optimize more: code that ignores them is still correct.
 _NO_EFFECT = frozenset(
@@ -88,12 +93,10 @@ _NO_EFFECT = frozenset(
         "approx-func-fp-math",
         "unsafe-fp-math",
         "less-precise-fpmad",
-        # Vector width the ABI of vector arguments needs; we select no vectors.
+        # A width hint; internal vectors use SSE2, vector ABI types are rejected.
         "min-legal-vector-width",
         # Only takes effect together with a stack protector, which is rejected.
         "stack-protector-buffer-size",
-        # Features the CPU has: baseline x86-64 code runs on all of them.
-        "target-features",
     )
 )
 # Accepted although we do not honor them, because every function clang
@@ -154,6 +157,8 @@ def subtarget_features(
     feature enables what it implies; disabling one disables what implies it.
     """
     features = _cpu(target_cpu)[0] | _cpu(tune_cpu)[1]
+    if target_cpu == "generic":
+        features |= BASELINE_FEATURES
     for flag in filter(None, feature_string.split(",")):
         sign, name = flag[0], flag[1:]
         member = FEATURE_NAMES.get(name)

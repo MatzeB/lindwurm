@@ -41,6 +41,13 @@ function names, which outlive line numbers.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
 
+## Fixed vectors
+
+Fixed vectors use XMM registers, with SSE2 selection in `_isel_vectors.py` and
+wide memory legalization in `vector.py`. See [x86_vectors.md](x86_vectors.md)
+for supported operations, representation, benchmark priorities and the remaining
+legalization/ABI work.
+
 ## Switches
 
 `_isel_switch.py` consumes the target-independent plans described in

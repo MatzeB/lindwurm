@@ -111,3 +111,12 @@ def test_unknown_cpu_or_feature_is_refused() -> None:
         _features('"target-features"="+warp-drive"')
     # Turning off a feature newer than our tables changes nothing.
     assert _features('"target-features"="-warp-drive"').use_inc_dec
+
+
+def test_generic_64_bit_feature_baseline() -> None:
+    baseline = X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
+    assert baseline in X86Policy().features
+    assert baseline in x86_policy(_function("")).features
+    disabled = _features('"target-features"="-sse2"')
+    assert X86Feature.FeatureSSE2 not in disabled.features
+    assert X86Feature.FeatureSSE1 in disabled.features

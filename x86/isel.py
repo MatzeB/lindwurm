@@ -105,6 +105,7 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
+from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
@@ -131,10 +132,10 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from target.registers import RegisterClass
-from x86.policy import X86Policy
+from x86.policy import X86Policy, x86_policy
 from x86.strength_reduction import X86StrengthReductionPolicy
 
-from . import _isel_eh, _isel_intrinsics
+from . import _isel_eh, _isel_intrinsics, _isel_vectors
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -366,6 +367,7 @@ from .gen.registers import (
     X86SubReg,
 )
 from .invoke import INVOKES
+from .vector import lower_wide_vector_memory, require_vector_features, vector_bits
 
 
 def _adjust_regop_constraint(type: OperandConstraintType) -> None:
@@ -599,6 +601,9 @@ def _isel_state_op(
 
 
 def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
+    if isinstance(ir_type, LLVMVectorType):
+        vector_bits(ir_type)
+        return CLS_VR128
     if ir_type in (typ_float, typ_double):
         return CLS_VR128
     if isinstance(ir_type, LLVMIntegerType):
@@ -1307,6 +1312,11 @@ def _isel_builtin(
     llvm_operands = llvm_call.operands
     llvm_target = llvm_operands[LLVMCall.OP_target]
     target_name = llvm_target.name
+    if target_name is not None:
+        vector_result = _isel_vectors.select_intrinsic(ctx, llvm_call, target_name)
+        if vector_result is not None:
+            isel_map_value(ctx, llvm_call, vector_result)
+            return _isel_builtin_state(ctx, llvm_call), vector_result
     if target_name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64"):
         expected = typ_float if target_name.endswith("f32") else typ_double
         if (
@@ -3605,7 +3615,11 @@ def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_type = llvm_load.type
     address = match_address(llvm_ptr, ctx.data_layout)
 
-    if llvm_type in (typ_float, typ_double):
+    if isinstance(llvm_type, LLVMVectorType):
+        if llvm_load.ordering is not None or llvm_load.elementwise:
+            raise ValueError("Atomic vector loads are not implemented")
+        bits = vector_bits(llvm_type)
+    elif llvm_type in (typ_float, typ_double):
         if llvm_load.ordering is not None:
             raise ValueError("Atomic floating-point loads are not implemented")
         bits = _float_bits(llvm_type)
@@ -3616,7 +3630,9 @@ def _isel_load(ctx: ISelContext, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     else:
         raise Exception("TODO: load non-integer type")
 
-    if llvm_type is typ_float:
+    if isinstance(llvm_type, LLVMVectorType):
+        op = {32: I_MOVSSrm, 64: I_MOVSDrm, 128: x86_instructions.I_MOVUPSrm}[bits]
+    elif llvm_type is typ_float:
         op = I_MOVSSrm
     elif llvm_type is typ_double:
         op = I_MOVSDrm
@@ -3664,10 +3680,17 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     address = match_address(llvm_ptr, ctx.data_layout)
 
     floating = llvm_type in (typ_float, typ_double)
-    if floating and llvm_store.ordering is not None:
-        raise ValueError("Atomic floating-point stores are not implemented")
-    bits = _float_bits(llvm_type) if floating else _gpr_bits(llvm_type)
-    mi = None if floating else _match_arithmetic_immediate(llvm_store_value)
+    vector = isinstance(llvm_type, LLVMVectorType)
+    if (floating or vector) and llvm_store.ordering is not None:
+        raise ValueError("Atomic floating-point/vector stores are not implemented")
+    bits = (
+        vector_bits(llvm_type)
+        if vector
+        else _float_bits(llvm_type)
+        if floating
+        else _gpr_bits(llvm_type)
+    )
+    mi = None if floating or vector else _match_arithmetic_immediate(llvm_store_value)
     if mi is not None:
         if bits == 64:
             op = I_MOV64mi32
@@ -3689,7 +3712,9 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
         result_state = add_state_res(operation, op.RES_state)
         return result_state
 
-    if llvm_type is typ_float:
+    if vector:
+        op = {32: I_MOVSSmr, 64: I_MOVSDmr, 128: x86_instructions.I_MOVUPSmr}[bits]
+    elif llvm_type is typ_float:
         op = I_MOVSSmr
     elif llvm_type is typ_double:
         op = I_MOVSDmr
@@ -3813,6 +3838,9 @@ def _isel_state(
 
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
+    vector_result = _isel_vectors.select_value(ctx, llvm_value)
+    if vector_result is not None:
+        return vector_result
     if isinstance(llvm_value, LLVMFreeze):
         operand = llvm_value.operands[0]
         if isinstance(operand, LLVMUndefValue):
@@ -3930,8 +3958,12 @@ def x86_select_instructions(
         raise ValueError(
             "X86 ISel requires little-endian data and 64-bit pointers/indices"
         )
-    reduction = X86StrengthReductionPolicy(policy or X86Policy())
+    if policy is None:
+        policy = x86_policy(ir_function)
+    require_vector_features(ir_function, policy)
+    reduction = X86StrengthReductionPolicy(policy)
     isel_preparation(ir_function, data_layout, reduction)
+    lower_wide_vector_memory(ir_function)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,

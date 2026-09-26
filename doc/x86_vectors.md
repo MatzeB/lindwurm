@@ -1,0 +1,123 @@
+# Fixed vectors on x86-64
+
+## Plan and first implementation
+
+Start with baseline SSE2 and the existing XMM register class. This gives real
+packed arithmetic without changing register allocation, copies, spills, or stack
+alignment. Keep width legalization separate from instruction selection so AVX
+can later change the legal widths without changing LLVM vector semantics.
+
+Selection checks the resolved per-function target policy before legalizing any
+vector operation. SSE and SSE2 must both be enabled: even float-only vector
+code may use SSE2 for constants and shuffles. Missing features cause a diagnostic,
+including when calling the selector directly. The generic 64-bit target defaults
+to the x86-64 ISA baseline; explicit CPU choices and ordered feature overrides
+can remove it. `tune-cpu` does not grant ISA features. Higher extensions are not
+needed by this implementation. Tests exercise the whole subset with SSE3,
+SSSE3, SSE4, AVX and FMA disabled, plus CPU selection, attribute groups, feature
+implications and explicit disabling/re-enabling of SSE2.
+
+The initial benchmark targets are n-body (packed double arithmetic, square root,
+constant insertion and shuffles), spectral-norm (wide constant stores), and
+salsa20 (wide integer constant stores). Native clang sometimes produces odd
+widths such as `<14 x double>` for SLP loads: supporting just 128-bit LLVM types
+would miss these even though the useful computations fit XMM registers.
+
+| Stage | Work | Status |
+| --- | --- | --- |
+| 1 | Fixed XMM values, memory, constants, arithmetic, lane operations, phis | Implemented below |
+| 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
+| 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | Planned |
+| 2 | Comparisons, masks, selects, reductions, casts and integer multiplication | Planned |
+| 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
+| 3 | Feature-aware SSE3/SSSE3/SSE4 and AVX selection and shuffle costing | Planned |
+| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Planned |
+
+Matrix's native IR needs vector pointers, masked gathers and reductions.
+Linpack additionally needs wide arithmetic and casts. These are separate steps;
+they are not supported by the initial memory splitting pass.
+Spectral-norm now passes vector selection but still requires dynamic stack
+allocation. N-body and salsa20 are in the default benchmark set. N-body also
+requires the numeric aggregate global emission described in `x86_emit.md`.
+
+## Representation and selected operations
+
+`x86/_isel_vectors.py` selects fixed vectors with 8/16/32/64-bit integer lanes
+or float/double lanes and a total width of 32, 64, or 128 bits. Lane zero is in
+the least significant bits of one VR128 value. Unused upper bits of short
+vectors are unspecified. Existing XMM copies and 16-byte spills preserve all
+lanes, including across calls. Phis use ordinary MIR block arguments.
+
+Implemented operations:
+
+- Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
+  accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
+- Constant vectors, splats and zero/undef/poison constants. Constants are built
+  with GPR-to-XMM moves and unpacking, without a constant pool. Undefined lanes
+  choose zero; `freeze` forwards this stable materialization.
+- Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, and
+  `llvm.fmuladd`. The latter uses separate multiply/add, which its contract
+  allows; `llvm.fma` is not treated as fmuladd.
+- Packed integer add/subtract, and/or/xor, and 16-bit multiply. SSE2 has no
+  direct packed low-32-bit multiplication; that needs an expansion or SSE4.1.
+- Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
+  use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible. The fallback
+  uses byte shifts, masks and ORs. This is complete for the supported widths but
+  can be expensive for byte/word permutations.
+- Equal-size vector-to-vector bitcasts.
+
+Dynamic lane indices, vector comparisons/selects/casts, reductions, scalable
+vectors, pointer/mask element types, vector-scalar bitcasts and vector ABI
+arguments/results remain unsupported. Selection diagnoses unsupported shapes
+and operations rather than silently taking a scalar pattern.
+
+## Wide memory legalization
+
+`x86/vector.py::lower_wide_vector_memory()` runs after generic LLVM preparation
+and before selection builds state chains. It preserves the CFG. A wide load can
+feed constant-index extracts, shuffles whose results fit one XMM register, or
+wide stores. Stores can also consume wide constant vectors. Other wide producers
+and consumers are rejected. Pieces are 128 bits with a final 32/64-bit piece if
+needed; other tails require a later legalization step.
+
+Pieces of a load are created on demand at the original load's position and
+shared among its users. An unused piece of an ordinary load can be discarded;
+no retained piece reaches outside the original access. This matters both for
+page boundaries and for interleaved writes. Wide stores emit exact-size pieces
+at the original store's position. Conservative piece alignment follows the
+original alignment and byte offset. Subsequent selection threads every retained
+access through the ordinary state chain.
+
+Splitting volatile/atomic memory is explicitly rejected: the initial pass does
+not claim to preserve the access-count or atomicity requirements. Narrow volatile
+accesses retain one access. For future general legalization, precreate pieces
+for phis, then fill their incoming operands to handle cycles; preserve lane order
+across differently shaped bitcasts, and keep ABI legalization separate.
+
+The pass scans instruction operands once, memoizes `(value, piece)` results and
+emits at most one load per demanded piece. Shuffle fallback is linear in output
+lanes. Current LLVM list insertion can still be quadratic in the length of a
+large basic block; a future general legalizer should build replacement block
+lists in batches. SIMD instruction selection itself is bounded by lane count.
+
+## Validation and future quality work
+
+Execution tests exercise arithmetic, bit-preserving lane operations, short and
+wide memory accesses, loop phis and XMM values surviving calls. The benchmark
+runner checks the real native-optimized LLVM inputs against their reference
+outputs; measurements belong in `doc/benchmark_log.md`.
+
+Next quality improvements are a constant pool, packed-load folding, shuffle
+recognition (unpacks and broadcasts), feature-gated packed FMA, and preserving
+rematerialization information across vector construction. AVX needs explicit
+register-width and call-clobber modeling; simply selecting YMM opcodes while
+keeping 16-byte spill slots would be incorrect.
+
+## References
+
+- [LLVM LangRef](https://llvm.org/docs/LangRef.html): vector layout, lane
+  operations, poison/freeze, volatile memory, and fmuladd versus fma.
+- [LLVM code generator design](https://llvm.org/docs/CodeGenerator.html): type
+  legalization and operation legalization as distinct concerns.
+- [Intel instruction reference](https://cdrdv2-public.intel.com/774492/325383-sdm-vol-2abcd.pdf):
+  SSE2 move, shuffle, packed arithmetic and logical instruction semantics.
