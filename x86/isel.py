@@ -2134,6 +2134,14 @@ def _isel_condition(
 ) -> tuple[CCODE, Value]:
     if isinstance(llvm_conv, LLVMICmp):
         return _isel_icmp_flags(ctx, llvm_conv)
+    if (
+        isinstance(llvm_conv, LLVMFCmp)
+        and llvm_conv.pred in _FCMP_CONDITIONS
+        and llvm_conv.pred not in (LLVMPredicate.OEQ, LLVMPredicate.UNE)
+    ):
+        # One condition code decides it: branch or move on the flags rather
+        # than on a byte made of them.
+        return _FCMP_CONDITIONS[llvm_conv.pred], _isel_fcmp_flags(ctx, llvm_conv)
     if llvm_conv.type != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
     operation = new_mi_operation(I_TEST8rr, block)
@@ -2520,42 +2528,53 @@ def _setcc(ctx: ISelContext, block: Block, flags: Value, condition: CCODE) -> Va
     return _register_move(ctx, block, I_MOVZX32rr8, byte)
 
 
-def _isel_fcmp(ctx: ISelContext, instruction: LLVMFCmp) -> Value:
+# The condition after `ucomiss`/`ucomisd` for each predicate, the operands
+# swapped for those in _FCMP_SWAPPED. `oeq` and `une` also have to look at the
+# parity flag, which is set for an unordered pair: no single condition code
+# decides them.
+_FCMP_CONDITIONS = {
+    LLVMPredicate.OEQ: CCODE.EQUAL,
+    LLVMPredicate.UEQ: CCODE.EQUAL,
+    LLVMPredicate.ONE: CCODE.NOT_EQUAL,
+    LLVMPredicate.UNE: CCODE.NOT_EQUAL,
+    LLVMPredicate.OGT: CCODE.ABOVE,
+    LLVMPredicate.OLT: CCODE.ABOVE,
+    LLVMPredicate.OGE: CCODE.ABOVE_EQUAL,
+    LLVMPredicate.OLE: CCODE.ABOVE_EQUAL,
+    LLVMPredicate.ULT: CCODE.BELOW,
+    LLVMPredicate.UGT: CCODE.BELOW,
+    LLVMPredicate.ULE: CCODE.BELOW_EQUAL,
+    LLVMPredicate.UGE: CCODE.BELOW_EQUAL,
+    LLVMPredicate.ORD: CCODE.NOT_PARITY,
+    LLVMPredicate.UNO: CCODE.PARITY,
+}
+_FCMP_SWAPPED = frozenset(
+    (LLVMPredicate.OLT, LLVMPredicate.OLE, LLVMPredicate.UGT, LLVMPredicate.UGE)
+)
+
+
+def _isel_fcmp_flags(ctx: ISelContext, instruction: LLVMFCmp) -> Value:
+    """The flags of `ucomiss`/`ucomisd` for `instruction`; _FCMP_CONDITIONS
+    has the condition to test."""
     width = _float_bits(instruction.operands[0].type)
-    pred = instruction.pred
-    if pred in (LLVMPredicate.FCMP_FALSE, LLVMPredicate.FCMP_TRUE):
-        return _isel_constant(ctx, int(pred is LLVMPredicate.FCMP_TRUE), 32)
     block = isel_parent(ctx, instruction)
     lhs, rhs = instruction.operands
-    if pred in (
-        LLVMPredicate.OLT,
-        LLVMPredicate.OLE,
-        LLVMPredicate.UGT,
-        LLVMPredicate.UGE,
-    ):
+    if instruction.pred in _FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
     op = I_UCOMISSrr if width == 32 else I_UCOMISDrr
     operation = new_mi_operation(op, block)
     _isel_reg_op(ctx, operation, op.OP_src1, lhs)
     _isel_reg_op(ctx, operation, op.OP_src2, rhs)
-    flags = add_reg_res(operation, op.RES_EFLAGS)
-    conditions = {
-        LLVMPredicate.OEQ: CCODE.EQUAL,
-        LLVMPredicate.UEQ: CCODE.EQUAL,
-        LLVMPredicate.ONE: CCODE.NOT_EQUAL,
-        LLVMPredicate.UNE: CCODE.NOT_EQUAL,
-        LLVMPredicate.OGT: CCODE.ABOVE,
-        LLVMPredicate.OLT: CCODE.ABOVE,
-        LLVMPredicate.OGE: CCODE.ABOVE_EQUAL,
-        LLVMPredicate.OLE: CCODE.ABOVE_EQUAL,
-        LLVMPredicate.ULT: CCODE.BELOW,
-        LLVMPredicate.UGT: CCODE.BELOW,
-        LLVMPredicate.ULE: CCODE.BELOW_EQUAL,
-        LLVMPredicate.UGE: CCODE.BELOW_EQUAL,
-        LLVMPredicate.ORD: CCODE.NOT_PARITY,
-        LLVMPredicate.UNO: CCODE.PARITY,
-    }
-    result = _setcc(ctx, block, flags, conditions[pred])
+    return add_reg_res(operation, op.RES_EFLAGS)
+
+
+def _isel_fcmp(ctx: ISelContext, instruction: LLVMFCmp) -> Value:
+    pred = instruction.pred
+    if pred in (LLVMPredicate.FCMP_FALSE, LLVMPredicate.FCMP_TRUE):
+        return _isel_constant(ctx, int(pred is LLVMPredicate.FCMP_TRUE), 32)
+    block = isel_parent(ctx, instruction)
+    flags = _isel_fcmp_flags(ctx, instruction)
+    result = _setcc(ctx, block, flags, _FCMP_CONDITIONS[pred])
     if pred in (LLVMPredicate.OEQ, LLVMPredicate.UNE):
         ordered = pred is LLVMPredicate.OEQ
         parity = _setcc(

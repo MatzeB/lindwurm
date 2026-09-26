@@ -261,8 +261,11 @@ Further rules:
   sign tests `js`/`jns`; `x > -1` is how LLVM writes `x >= 0`.
 - A comparison next to a `sub` of the same operands shares the `sub`'s flags
   through CSE (`doc/x86_cse.md`); selection always emits the `cmp`.
-- `fcmp` produces a byte value with `ucomis` and `setcc` (two of them, combined,
-  for ordered-equal and unordered-not-equal); a branch on it tests that byte.
+- `fcmp` is `ucomis`, the operands swapped for `olt`, `ole`, `ugt` and `uge`
+  so that one condition code decides each predicate. A branch or `select`
+  uses those flags directly. Ordered-equal and unordered-not-equal also need
+  the parity flag: they become a byte value, `setcc` twice and combined, and
+  a branch tests that byte.
 
 ### Flag reuse
 
