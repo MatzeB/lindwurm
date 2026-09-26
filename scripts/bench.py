@@ -9,7 +9,8 @@
 Benchmarks are llvm-test-suite programs, named by their path under
 SingleSource/Benchmarks or any unique part of it, or local `.ll` files with
 optional arguments after a colon. Without names, the set in
-scripts/benchmarks.toml runs.
+scripts/benchmarks.toml runs, less the entries it marks `skipped`; naming
+one runs it all the same.
 
 Each benchmark becomes one LLVM IR file, `clang -O3 -march=native` (see
 --march) with Nix's hardening off, and every configuration (`-c`, repeatable,
@@ -104,6 +105,8 @@ class Benchmark:
     numbers: int = 0
     # Build and check only: too short to time, or kept for its reference.
     timed: bool = True
+    # Why the default set leaves it out; it still runs when named.
+    skipped: str | None = None
 
     @property
     def is_cxx(self) -> bool:
@@ -142,14 +145,15 @@ def fail(message: str) -> NoReturn:
 # ------------------------------------------------------------ benchmark set
 
 
-ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags"}
+ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags", "skipped"}
 
 
 def suite_benchmark(
     suite: Path, relative: str, entry: dict[str, object] | None = None
 ) -> Benchmark:
     """A test-suite program, with the options of its scripts/benchmarks.toml
-    entry: `args`, `stdin = { numbers = N }`, `timed` and `flags`."""
+    entry: `args`, `stdin = { numbers = N }`, `timed`, `flags` and
+    `skipped`."""
     entry = entry or {}
     unknown = set(entry) - ENTRY_KEYS
     if unknown:
@@ -168,6 +172,9 @@ def suite_benchmark(
         fail(f"{relative}: stdin is {{ numbers = N }}")
     if not isinstance(timed, bool):
         fail(f"{relative}: timed is true or false")
+    skipped = entry.get("skipped")
+    if skipped is not None and not isinstance(skipped, str):
+        fail(f"{relative}: skipped is the reason, a string")
     numbers = stdin.get("numbers", 0)
     if not isinstance(numbers, int):
         fail(f"{relative}: stdin numbers is a count")
@@ -182,6 +189,7 @@ def suite_benchmark(
         args=tuple(str(arg) for arg in args),
         numbers=numbers,
         timed=timed,
+        skipped=skipped,
     )
     base = source.with_suffix("")
     input_file = base.with_name(base.name + ".reference_input")
@@ -216,7 +224,7 @@ def select(
     specs: list[str], suite: Path, listing: Path | None = None
 ) -> list[Benchmark]:
     if not specs:
-        return default_set(suite, listing)
+        return [b for b in default_set(suite, listing) if b.skipped is None]
     known: list[Benchmark] | None = None
     result = []
     for spec in specs:

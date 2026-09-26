@@ -19,7 +19,9 @@ of the pinned core was busy. Unless an entry says otherwise:
   `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,
   `fibo`, `hello`, `nestedloop`, `random`, `sumcol`); since then the
   toml times larger variants of the short ones and only checks the
-  shortest, and it has 29 programs.
+  shortest, and it has 29 programs. Later on 2026-09-26 the larger strcats
+  and sumcol became `skipped`: they spend 67-94% of their cycles in libc
+  and libstdc++, and the set times 20 entries.
 - **Counters**: `perf stat` of user-space cycles, instructions and branch
   misses, pinned with `taskset` to one performance core of an i5-1340P
   (CPU 6 before 2026-09-26, CPU 3 since).
