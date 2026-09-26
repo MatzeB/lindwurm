@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from ir.ir import Block, Value, predecessor_blocks
-from mir.implicit_def import is_implicit_def
+from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
 from target.registers import Register
@@ -36,9 +36,8 @@ def liveness_step_backward(
         live_values.pop(result, None)
     for operand in operation.operands:
         value = operand.value
-        # An IMPLICIT_DEF is never live: each read of it gets a copy of its
-        # own in front of the reader (mir/implicit_def.py).
-        if isinstance(value, Value) and not is_implicit_def(value):
+        # An ARBITRARY value is never live (mir/arbitrary.py).
+        if isinstance(value, Value) and not is_arbitrary(value):
             value_type = value.type
             if (
                 isinstance(value_type, FixedRegisterOperand)
@@ -67,7 +66,7 @@ def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> LiveValues:
         # An edge operand without defined bits transfers nothing and keeps
         # nothing alive.
         for operand in edge.operands:
-            if not is_implicit_def(operand.value):
+            if not is_arbitrary(operand.value):
                 result[operand.value] = None
         info = liveness.get(edge.dest)
         if info is None:

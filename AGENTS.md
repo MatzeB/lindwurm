@@ -231,8 +231,8 @@ does not come to an end. A new field that links back or sideways needs
   the `INVOKE` shape (`outs[0]` normal, `outs[1]` landing pad). A landing-pad
   block (`MIBlockProperties.landing_pad`) has that edge as its only in-edge,
   and its fixed-register arguments arrive from the unwinder: the edge feeds
-  them `IMPLICIT_DEF`s (`mir/implicit_def.py`), and an edge operand of an
-  `IMPLICIT_DEF` is never transferred. Other arguments are ordinary ones,
+  them ARBITRARY values (`mir/arbitrary.py`), and an edge operand of an
+  ARBITRARY value is never transferred. Other arguments are ordinary ones,
   such as those the allocator adds for values kept in callee-saved registers
   across the call. See doc/x86_isel.md.
 - **Flag-register lifetimes must not overlap**: a flag register such as EFLAGS

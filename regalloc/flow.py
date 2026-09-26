@@ -26,7 +26,7 @@ from enum import Enum, auto
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.loops import LoopInfo
 from ir.ir import Block, Operation, OpResult, Value, predecessor_blocks
-from mir.implicit_def import is_implicit_def
+from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -197,9 +197,9 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
             operation.operands, operand_constraints(operation), strict=True
         ):
             value = operand.value
-            if not _units(value) or is_implicit_def(value):
-                # A read of an IMPLICIT_DEF gets a copy of its own, made in
-                # front of the reader in whatever register is free.
+            if not _units(value) or is_arbitrary(value):
+                # A read of an ARBITRARY value is not a use: it is never live
+                # (mir/arbitrary.py).
                 continue
             add(value)
             fixed = None
@@ -228,7 +228,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
                 for operand, argument in zip(
                     edge.operands, edge.dest.arguments, strict=True
                 )
-                if _units(argument) and not is_implicit_def(operand.value)
+                if _units(argument) and not is_arbitrary(operand.value)
             ),
         )
         for edge in block.outs

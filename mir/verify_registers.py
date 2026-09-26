@@ -20,7 +20,7 @@ from ir.verify import VerifyContext, context_block, context_operation
 from target.registers import Register
 from target.registers import assigned_register as assigned_register
 
-from .implicit_def import is_implicit_def
+from .arbitrary import is_arbitrary
 from .mifunction import MIFunction, get_value_name
 from .mioperation import MI_CLOBBERS
 
@@ -52,7 +52,7 @@ def _live_outs(
                 if (
                     value in registers
                     and value not in defined
-                    and not is_implicit_def(value)
+                    and not is_arbitrary(value)
                 ):
                     used.add(value)
         uses[block] = used
@@ -69,7 +69,7 @@ def _live_outs(
             operand.value
             for edge in block.outs
             for operand in edge.operands
-            if operand.value in registers and not is_implicit_def(operand.value)
+            if operand.value in registers and not is_arbitrary(operand.value)
         }
         for successor in successors[block]:
             outgoing.update(live_in[successor])

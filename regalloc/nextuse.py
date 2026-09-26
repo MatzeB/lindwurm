@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from graph.loops import LoopInfo
 from ir.ir import Block, Value, predecessor_blocks
-from mir.implicit_def import is_implicit_def
+from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 
 # Stands in for "never used again". Distances saturate here rather than growing
@@ -49,7 +49,7 @@ def distances_at_exit(next_uses: NextUseInfo, block: Block) -> NextUseDistances:
     loop = loop_info.node2loop.get(block, loop_info.root)
     for edge in block.outs:
         for operand in edge.operands:
-            if not is_implicit_def(operand.value):
+            if not is_arbitrary(operand.value):
                 result[operand.value] = 0
         successor = edge.dest
         successor_loop = loop_info.node2loop.get(successor, loop_info.root)
@@ -85,7 +85,7 @@ def _compute_block_entry(block: Block, at_exit: NextUseDistances) -> NextUseDist
             distances.pop(result, None)
         for operand in operation.operands:
             value = operand.value
-            if isinstance(value, Value) and not is_implicit_def(value):
+            if isinstance(value, Value) and not is_arbitrary(value):
                 distances[value] = index
     for argument in block.arguments:
         distances.pop(argument, None)

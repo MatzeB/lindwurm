@@ -31,7 +31,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument
-from mir.implicit_def import IMPLICIT_DEF, is_implicit_def
+from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -134,18 +134,10 @@ class SpillPoint:
 
     def insertion_point(self) -> Operation:
         operations = self.block.operations
-        if self.after is None:
+        if self.after is None or self.after.has_trait(UNSCHEDULED):
+            # Frame setup may have been inserted since this point was saved.
             return _top_of(self.block)
-        index = operations.index(self.after)
-        if all(
-            operation.has_trait(UNSCHEDULED) for operation in operations[: index + 1]
-        ):
-            # Among the unscheduled operations at the top, behind which frame
-            # setup may have been inserted since this point was saved. A copy
-            # of an IMPLICIT_DEF further down is unscheduled too, but is where
-            # it is.
-            return _top_of(self.block)
-        return operations[index + 1]
+        return operations[operations.index(self.after) + 1]
 
 
 def _top_of(block: Block) -> Operation:
@@ -328,11 +320,6 @@ def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
             if value not in seen and isinstance(value, Value):
                 seen.add(value)
                 last_uses.add(operand)
-        # Every operation that reads an IMPLICIT_DEF is its last use: the copy
-        # made for it is not kept for the next one.
-        for operand in operation.operands:
-            if is_implicit_def(operand.value):
-                seen.discard(operand.value)
     return last_uses
 
 
@@ -803,6 +790,9 @@ def _pin_fixed_and_tied(
         if isinstance(constraint, StateType):
             continue
         operand_value = operand.value
+        if is_arbitrary(operand_value):
+            # Left to pass 2, which places a tied result.
+            continue
         current_value, current_register = _remap_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
@@ -958,6 +948,36 @@ def _pin_fixed_and_tied(
             continue
 
 
+def _place_arbitrary_tie(
+    state: RegAllocState, operation: MIOperation, result: OpResult, pinned: ValueSet
+) -> None:
+    """Place the result tied to an operand that reads an ARBITRARY value.
+
+    The operand has no register (mir/arbitrary.py); it reads whatever the
+    result's register holds, so the result is placed as if the operation made
+    it from nothing.
+    """
+    constraint = result.type
+    assert isinstance(constraint, RegisterClassResult)
+    avoid_units = _avoid_units(state, result)
+    register = _desired_register(state, result)
+    if (
+        register is None
+        or _clobbered(avoid_units, register)
+        or not _available(state.assigned_units, register)
+    ):
+        register = _take_register(
+            state,
+            constraint.register_class,
+            operation,
+            pinned,
+            avoid_units,
+            _next_use_distance(state.next_uses, result),
+        )
+    _assign_register(state, result, register)
+    pinned.add(result)
+
+
 def _resolve_operands(
     state: RegAllocState,
     operation: MIOperation,
@@ -985,6 +1005,14 @@ def _resolve_operands(
         operand = operands[index]
         constraint = constraints[index]
         operand_value = operand.value
+        if is_arbitrary(operand_value):
+            if isinstance(constraint, RegisterClassOperand) and (
+                constraint.tied_to is not None
+            ):
+                _place_arbitrary_tie(
+                    state, operation, results[constraint.tied_to], pinned
+                )
+            continue
         current_value, current_register = _remap_operand(state, operand)
 
         if isinstance(constraint, FixedRegisterOperand):
@@ -1132,10 +1160,8 @@ def _allocate_operation(
 
     if DEBUG:
         print(f" Allocating: {operation.name.name}")
-    if operation.name is IMPLICIT_DEF:
-        # The start block's definition gets no register: every reader
-        # rematerializes it (mir/implicit_def.py). Copies made that way go in
-        # front of the reader being allocated and never come by here.
+    if operation.name is ARBITRARY:
+        # Never live, so it gets no register (mir/arbitrary.py).
         return
 
     # Values this operation reads or defines, whose registers must survive until
@@ -1410,7 +1436,7 @@ def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
         operand = edge.operands[argument.index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
-        if is_implicit_def(operand_value):
+        if is_arbitrary(operand_value):
             # Any bits will do: the argument keeps what its register holds.
             continue
         transfers.append(Transfer(operand_value, argument, operand))
@@ -1426,11 +1452,13 @@ def _reserved_registers(ctx: RegAllocContext, edge: BlockEdge) -> set[Register]:
     """
     predecessor = edge.source
     terminator = predecessor.terminator()
+    # A read of an ARBITRARY value takes any bits, those of an edge move too.
     direct = {
         get_register(operand.value)
         for operand in terminator.operands
         if isinstance(operand, OpOperand)
         and isinstance(operand.value.type, (FixedRegisterResult, RegisterClassResult))
+        and not is_arbitrary(operand.value)
     }
     if len(predecessor.outs) <= 1:
         return direct
@@ -1485,7 +1513,7 @@ def _demote_argument(
         operand = edge.operands[index]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
-        if is_implicit_def(operand_value):
+        if is_arbitrary(operand_value):
             continue
         ctx.pending_transfers.setdefault(edge, []).append(
             Transfer(operand_value, argument)

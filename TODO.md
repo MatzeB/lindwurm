@@ -633,23 +633,13 @@ stepanov_container, reversefile, wordfreq, spellcheck) need checking.
 ## `poison` and `undef`: what is left
 
 Instruction selection turns a register use of `undef` or `poison` into the
-function's one `IMPLICIT_DEF` of that register class, in the start block
-(`mir/implicit_def.py`), which emits nothing; `freeze` of one takes zero, as
-it promises a single value. It is never live: liveness, next uses and edge
-transfers ignore its reads, and an edge operand of it transfers nothing, so
-the block argument takes what its register holds. Exception landing pads
-rely on this: their exception pointer and selector arrive in RAX and RDX from
-the unwinder, over an edge whose invoke clobbers both. The definition holds
-no register; every operation reading it gets a copy of its own in front, in a
-register free there, released behind it.
-
-What remains is that copy's register. Taking a free one can still evict a
-value when none is free, and a fixed-register operand (a call argument)
-turns out whatever occupies its register, although reading garbage from any
-register would do: an untied operand could take any register of its class,
-a fixed one its register as it is, and a tied one the result's register.
-The register verifier would then have to ignore these reads, which write
-nothing and whose bits mean nothing.
+function's one ARBITRARY value of that register class, never live and without
+a register (`mir/arbitrary.py`); `freeze` of one takes zero, as it
+promises a single value. Emission names the first register of the class for
+an untied read, which can make the instruction wait for whatever last wrote
+that register. A register the instruction writes anyway, or one not written
+nearby, would avoid that, as would a zeroing idiom where the read matters to
+the pipeline.
 
 ## LLVM IR parser and printer: state and what is left
 

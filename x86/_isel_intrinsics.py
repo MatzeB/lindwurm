@@ -20,7 +20,7 @@ yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
 
-Where zero is poison for `ctlz` or `cttz`, the fallback is an IMPLICIT_DEF.
+Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 """
 
 from __future__ import annotations
@@ -134,11 +134,11 @@ def _bit_scan(
     source: Value | LLVMValue,
     fallback: int | None,
 ) -> Value:
-    """BSR or BSF of `source`, giving `fallback` for zero: an IMPLICIT_DEF
+    """BSR or BSF of `source`, giving `fallback` for zero: an ARBITRARY value
     when None."""
     operation = new_mi_operation(op, block)
     fallback_value = (
-        isel.isel_implicit_def(ctx, CLS_GR64)
+        isel.isel_undef_value(ctx, CLS_GR64)
         if fallback is None
         else isel._isel_constant(ctx, fallback, 32)
     )
@@ -285,7 +285,7 @@ def select_intrinsic(
             raise ValueError("llvm.trap is only supported before unreachable")
         return isel._isel_builtin_state(ctx, llvm_call), None
     elif base == "invariant" and parts[2:3] == ["start"]:
-        result = isel.isel_implicit_def(ctx, CLS_GR64)
+        result = isel.isel_undef_value(ctx, CLS_GR64)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)

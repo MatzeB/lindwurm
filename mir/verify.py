@@ -40,7 +40,7 @@ from target.registers import (
     get_recursive_sub_register,
 )
 
-from .implicit_def import IMPLICIT_DEF, is_implicit_def
+from .arbitrary import ARBITRARY, is_arbitrary
 from .mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -135,7 +135,13 @@ def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None
     if isinstance(value_type, FixedRegisterResult):
         return value_type.register
     if isinstance(value_type, RegisterClassResult):
-        if value_type._register is None and ctx.registers_assigned:
+        if (
+            value_type._register is None
+            and ctx.registers_assigned
+            and not is_arbitrary(value)
+        ):
+            # An ARBITRARY value has none: emission reads any register the
+            # operand allows (mir/arbitrary.py).
             ctx.error("No register assigned to operand value")
         return value_type._register
     ctx.error("value is not a register value")
@@ -268,12 +274,11 @@ def _check_result(
             if use.value is not result:
                 ctx.error("Operand in use has wrong value")
         if (
-            operation.name is IMPLICIT_DEF
+            operation.name is ARBITRARY
             and isinstance(constraint, RegisterClassResult)
             and constraint._register is None
         ):
-            # The start block's IMPLICIT_DEF keeps no register; each reader
-            # has a copy of its own (mir/implicit_def.py).
+            # Never live, so no register (mir/arbitrary.py).
             return
         _check_result_constraint(ctx, constraint)
         _check_result_tie(ctx, operation, constraint)
@@ -300,7 +305,7 @@ def _check_block_edge_operand(
         operand_value = operand._value
         if not isinstance(operand_value, Value):
             return
-        if is_implicit_def(operand_value):
+        if is_arbitrary(operand_value):
             # Nothing is transferred: the argument takes what its register
             # holds, so there is no register to compare.
             return
@@ -462,8 +467,8 @@ def _check_control_flow(
 def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     """The unwinder lands here from the invoke ending the only predecessor,
     with the fixed-register arguments already in their registers: the edge
-    feeds exactly those IMPLICIT_DEFs. Other arguments are ordinary ones, such
-    as a value the allocator keeps in a callee-saved register across the
+    feeds exactly those ARBITRARY values. Other arguments are ordinary ones,
+    such as a value the allocator keeps in a callee-saved register across the
     call."""
     if len(block.ins) != 1:
         ctx.error("A landing pad has exactly one predecessor, its invoke")
@@ -471,7 +476,7 @@ def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     edge = block.ins[0]
     for argument, operand in zip(block.arguments, edge.operands, strict=False):
         fixed = isinstance(argument.type, FixedRegisterResult)
-        if fixed != is_implicit_def(operand._value):
+        if fixed != is_arbitrary(operand._value):
             ctx.error(
                 "A landing pad's fixed-register arguments, and only those, are "
                 "set by the unwinder"

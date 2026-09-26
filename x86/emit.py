@@ -17,7 +17,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
-from mir.implicit_def import IMPLICIT_DEF
+from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
@@ -219,6 +219,21 @@ def _att_register(register: Register) -> str:
     return f"%{register.asmname}"
 
 
+def _arbitrary_register(
+    operation: MIOperation, constraint: FixedRegisterOperand | RegisterClassOperand
+) -> Register:
+    """The register an operand reading an ARBITRARY value names: any the operand
+    allows, as its bits do not matter (mir/arbitrary.py). A tied operand
+    reads the result's register, which the instruction overwrites."""
+    if isinstance(constraint, FixedRegisterOperand):
+        return constraint.expected_register
+    if constraint.tied_to is not None:
+        result_type = operation.results[constraint.tied_to].type
+        assert isinstance(result_type, RegisterClassResult)
+        return result_type.register
+    return next(iter(constraint.register_class))
+
+
 def _operand_register(operation: MIOperation, operand_index: int) -> str:
     operands = operation.operands
     constraints = operand_constraints(operation)
@@ -227,10 +242,12 @@ def _operand_register(operation: MIOperation, operand_index: int) -> str:
     assert isinstance(value, Value)
     value_type = value.type
     assert isinstance(value_type, (FixedRegisterResult, RegisterClassResult))
-    register = value_type.register
-    assert register is not None
     constraint = constraints[operand_index]
     assert isinstance(constraint, (FixedRegisterOperand, RegisterClassOperand))
+    if is_arbitrary(value):
+        register = _arbitrary_register(operation, constraint)
+    else:
+        register = value_type.register
     subregister_index = constraint.subregister_index
     if subregister_index is not None:
         sub_register = get_recursive_sub_register(register, subregister_index)
@@ -414,7 +431,7 @@ def _emit_operation(
 ) -> None:
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
-    if not is_mi_operation(operation) or operation.name is IMPLICIT_DEF:
+    if not is_mi_operation(operation) or operation.name is ARBITRARY:
         return
 
     operation_name = operation.name

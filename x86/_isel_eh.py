@@ -5,7 +5,7 @@ An invoke becomes the call as terminator with the INVOKE shape
 (`x86/invoke.py`): `outs[0]` goes to the normal destination, `outs[1]` to a
 landing-pad block of its own. The unwinder lands there with the exception
 pointer in RAX and the selector in RDX: the block's arguments with those fixed
-registers, fed by IMPLICIT_DEFs on the edge, which transfer nothing. The block
+registers, fed by ARBITRARY values on the edge, which transfer nothing. The block
 jumps on to the IR's landing block, which may be shared by several invokes,
 with the two values and the phi inputs for the invoke's edge. Each invoke
 having its own landing pad also gives each call-site entry of the exception
@@ -67,8 +67,8 @@ def struct_members(llvm_type: LLVMType) -> tuple[LLVMType, ...] | None:
     return llvm_type.contained_types
 
 
-def _implicit_def(ctx: ISelContext, llvm_type: LLVMType) -> Value:
-    return isel.isel_implicit_def(ctx, isel._register_class_for_type(llvm_type))
+def _undef_value(ctx: ISelContext, llvm_type: LLVMType) -> Value:
+    return isel.isel_undef_value(ctx, isel._register_class_for_type(llvm_type))
 
 
 def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...]:
@@ -89,7 +89,7 @@ def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...
         isel._add_block_arguments(ctx, parent)
         parts = ctx.aggregate_parts[llvm_value]
     elif isinstance(llvm_value, LLVMUndefValue):
-        parts = tuple(_implicit_def(ctx, member) for member in members)
+        parts = tuple(_undef_value(ctx, member) for member in members)
     elif isinstance(llvm_value, LLVMCall):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, llvm_value)
@@ -229,7 +229,7 @@ def select_invoke(ctx: ISelContext, llvm_invoke: LLVMInvoke) -> Value:
     edge = block.add_successor(pad)
     edge.add_operand(state)
     for _register in (R_RAX, R_RDX):
-        edge.add_operand(_implicit_def(ctx, PointerType(0)))
+        edge.add_operand(_undef_value(ctx, PointerType(0)))
     landing_block_arguments(ctx, unwind)
     values = [*edge_values(ctx, llvm_block, unwind), exception, selector]
     isel._isel_jumptarget(

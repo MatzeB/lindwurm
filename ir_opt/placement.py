@@ -64,7 +64,7 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
     paths it was not on. An operation reading an unspillable register stays
     because that value cannot follow it across a block boundary; its definition
     is brought to it instead, see _sink(). An UNSCHEDULED operation has no
-    position to move: IMPLICIT_DEF, which is never live, stays in the start
+    position to move: ARBITRARY, which is never live, stays in the start
     block.
     """
     if (

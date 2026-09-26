@@ -11,6 +11,7 @@ value.
   _poison_phi:
   _poison_return:
   _undef_operand:
+  \tleal\t(%rdi,%rax), %eax (esc)
   _poison_store:
   \tmovw\t$0, (%rdi) (esc)
   _poison_narrow:

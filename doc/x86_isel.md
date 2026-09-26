@@ -181,7 +181,7 @@ of narrow values take one of their own width.
   the count. `bsr` leaves its destination alone for a zero source, which the
   tables model as a tied `fallback` operand: a fallback of 2*width-1 comes out
   of the `xor` as the width, and where zero is poison the fallback is an
-  IMPLICIT_DEF. An `i8` is zero-extended and counted in 32 bits, since
+  ARBITRARY value. An `i8` is zero-extended and counted in 32 bits, since
   whatever lies above its bits would be found first. `llvm.cttz` is `bsf`
   with the width as fallback; for `i8` and `i16`, an `or` of the bit just
   above the width stops the search there, and bits above it do not matter.
@@ -337,7 +337,7 @@ choice between LEA and `add` for other uses does.
 - **Landing pads**: each invoke gets a block of its own, marked `landing_pad`
   in its `MIBlockProperties`. The unwinder lands there with the exception
   pointer in `rax` and the selector in `rdx`: the block's arguments with those
-  fixed registers, fed on the edge by `IMPLICIT_DEF`s, which the allocator
+  fixed registers, fed on the edge by ARBITRARY values, which the allocator
   does not transfer. Register allocation may add ordinary arguments, such as
   a value it keeps in a callee-saved register across the call; only the
   fixed-register ones come from the unwinder. The block jumps on to the IR's
@@ -440,7 +440,7 @@ setup onto only the paths that need it (shrink-wrapping) are future work.
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
 right before an `unreachable`, which provides its `ud2`. `llvm.invariant.start`
-gives an IMPLICIT_DEF pointer, and `llvm.invariant.end` is discarded.
+gives an ARBITRARY pointer, and `llvm.invariant.end` is discarded.
 
 ## Not supported
 

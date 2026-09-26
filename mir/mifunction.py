@@ -45,7 +45,7 @@ class MIBlockProperties:
     alignment: int = 1
     # Where the unwinder lands when the invoke ending the only predecessor
     # throws. Its register arguments arrive in fixed registers, set by the
-    # unwinder: the edge feeds them IMPLICIT_DEFs, which transfer nothing.
+    # unwinder: the edge feeds them ARBITRARY values, which transfer nothing.
     landing_pad: bool = False
 
 

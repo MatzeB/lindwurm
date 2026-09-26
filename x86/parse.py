@@ -4,7 +4,7 @@ from dataclasses import Field, fields
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
-from mir.implicit_def import IMPLICIT_DEF
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -39,7 +39,7 @@ def _operation_names() -> dict[str, OperationName]:
     result: dict[str, OperationName] = {
         ANY_STATE_OP.name: ANY_STATE_OP,
         FRAME_SETUP.name: FRAME_SETUP,
-        IMPLICIT_DEF.name: IMPLICIT_DEF,
+        ARBITRARY.name: ARBITRARY,
     }
     for value in (*vars(instructions).values(), *INVOKES.values()):
         if isinstance(value, MIOperationName):

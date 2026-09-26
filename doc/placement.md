@@ -79,7 +79,7 @@ a choice, and placement should show only where it changed a block.
 - it reads an unspillable register, such as a flags register. That value
   cannot follow it across a block boundary;
 - it is `UNSCHEDULED` (`mir/traits.py`), without a position of its own:
-  frame setup, and `IMPLICIT_DEF`, one per register class in the start
+  frame setup, and `ARBITRARY`, one per register class in the start
   block. That is never live, so it costs nothing there, and sinking it would
   only make copies of it.
 

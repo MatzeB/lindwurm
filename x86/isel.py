@@ -108,7 +108,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
-from mir.implicit_def import IMPLICIT_DEF, ImplicitDefProperties
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
@@ -963,16 +963,17 @@ def _is_discarded_intrinsic(name: str) -> bool:
     )
 
 
-def isel_implicit_def(ctx: ISelContext, register_class: RegisterClass) -> Value:
-    """A register of `register_class` whose contents nobody may rely on: the
-    function's one IMPLICIT_DEF of that class, in the start block."""
-    value = ctx.implicit_defs.get(register_class)
+def isel_undef_value(ctx: ISelContext, register_class: RegisterClass) -> Value:
+    """An LLVM `undef` or `poison` value of `register_class`, or bits nobody
+    may rely on otherwise: the function's one ARBITRARY value of that class,
+    in the start block."""
+    value = ctx.arbitrary.get(register_class)
     if value is None:
         operation = new_mi_operation(
-            IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
+            ARBITRARY, ctx.entry, ArbitraryProperties(register_class)
         )
         value = add_reg_res_direct(operation, RegisterClassResult(register_class))
-        ctx.implicit_defs[register_class] = value
+        ctx.arbitrary[register_class] = value
     return value
 
 
@@ -3763,7 +3764,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     if isinstance(llvm_value, LLVMFreeze):
         operand = llvm_value.operands[0]
         if isinstance(operand, LLVMUndefValue):
-            # `undef` selects to an IMPLICIT_DEF, which each use may see in
+            # `undef` selects to an ARBITRARY value, which each use may see in
             # another register; `freeze` promises one value, so take zero.
             if llvm_value.type in (typ_float, typ_double):
                 return _fp_bits_constant(ctx, 0, llvm_value.type)
@@ -3802,7 +3803,7 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     if isinstance(llvm_value, LLVMUndefValue):
         # `undef` and `poison`: any bits are correct ones, so take a register
         # without writing it.
-        return isel_implicit_def(ctx, _register_class_for_type(llvm_value.type))
+        return isel_undef_value(ctx, _register_class_for_type(llvm_value.type))
     if isinstance(llvm_value, (LLVMPtrAdd, LLVMPtrAddConstantExpr)):
         return _isel_ptradd(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAlloca):
