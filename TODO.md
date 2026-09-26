@@ -476,6 +476,14 @@ Still to do from the list of comparison patterns:
   whose operands were still pending, which keeps its `test`.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
   the byte the mask lies in.
+- A branch on a floating-point condition that needs the parity flag
+  (`oeq`, `une`; `doc/x86_flags.md`) is emitted as two jumps, but block
+  layout and `X86CostModel` price it as one conditional branch. Layout
+  loses no fall-through by it, as every order needs the `jp`, but the cost
+  estimates it compares, and those `--emit-cost` reports, are one
+  instruction short per such branch. `X86CostModel.__call__` could add a
+  jump where `ccode_needs_parity()` holds; layout would then see the real
+  price of the block, if not a different best order.
 
 ## Code placement makes timings unreliable
 

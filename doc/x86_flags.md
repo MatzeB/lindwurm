@@ -106,3 +106,6 @@ test of an ordered greater into ordered less, which needs two.
   (`ucomisd (%rsi,%r9,8), %xmm1` in heapsort).
 - The byte of `oeq` zero-extends both `setcc` results before combining
   them; llc combines the bytes and extends once.
+- Block layout (`scheduler/block_layout.py`) and `X86CostModel` count a
+  branch as one instruction, less its fall-through; the `jp` in front of a
+  two-test branch is in neither (TODO.md, "Comparisons: what is left").
