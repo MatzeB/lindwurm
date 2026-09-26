@@ -588,29 +588,23 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
   `gep` inputs do not compile yet. Fixed entry allocas use distinct frame slots;
   lifetime markers currently do not enable slot reuse.
 
-## Emit the global variables the parser now accepts
+## Global data: what is left
 
-`llvm_parse` reads every form of global variable, initializer and constant
-expression (see `test/globals.ll`), but `x86/emit.py:_emit_global()` still only
-writes integers of 1/2/4/8 bytes, `c"..."` strings and zero fill, and raises for
-everything else. Open, roughly in the order real programs need it:
+`x86/data.py` writes every global variable the SingleSource benchmarks have
+(`doc/x86_emit.md`); of the forms `test/globals.ll` has, these remain:
 
-- Symbol references (`ptr @x` -> `.quad x`), and `getelementptr`, `ptrtoint`,
-  `add`/`sub` constant expressions as `symbol + offset` relocations. Use the
-  new DataLayout API for GEP offsets and padded sizes; global emission still
-  uses the legacy `Type.size_bytes()` approximation.
-- Arrays, structs (with padding) and vectors, recursively; `ConstantFP` (the
-  bits are ready to be written); `undef`/`poison` as zeros.
-- `section`, `comdat`, `thread_local` (`.tdata`/`.tbss`), `common` (`.comm`),
-  weak and linkonce linkage (`.weak`), `align` on anything but variables.
-- Unnamed (`@0`) and quoted (`@"two words"`) globals: `x86_symbol_names()` is
-  keyed by name and writes names unquoted, so these come out as broken
-  assembly rather than an error. LLVM calls the unnamed ones `__unnamed_N`.
-- `blockaddress`, aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
+- Thread-local variables: `.tdata`/`.tbss` and `@tpoff`/`__tls_get_addr`
+  access in instruction selection, per TLS model.
+- `blockaddress`, together with `indirectbr` in instruction selection:
+  address-taken blocks need labels that survive block layout (evalloop).
+- A vector `getelementptr` in an initializer, element by element.
+- Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
+- Functions in comdats: data goes into its section group, functions still
+  only become `.weak`.
 
-The parser now carries function attributes, sections, comdats, GC names,
-prefix/prologue data, personality functions and metadata attachments. Parsing
-and round-tripping these annotations does not provide their backend lowering.
+The parser also carries GC names, prefix/prologue data, personality
+functions and metadata attachments; parsing and round-tripping them does not
+provide their backend lowering.
 
 ## Unwind information
 

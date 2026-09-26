@@ -34,3 +34,45 @@ backend is x86-64-only. An explicit option such as
 `--target=x86_64-apple-macos11` overrides that default. The resulting LLVM
 target triple makes `cg_test.py` emit Mach-O syntax, and clang's integrated
 assembler produces the Mach-O object file.
+
+## Global data
+
+`x86/data.py` writes the global variables. Everything follows the module's
+data layout (`llvm_ir.data_layout`), not the size a type would have on its
+own: a constant takes exactly its type's allocation size, struct fields sit
+at the layout's offsets with zeros between them, and an `x86_fp80` is ten
+bytes padded to sixteen. Getting that from one place is what makes the data
+agree with the code's loads and GEP offsets.
+
+Each scalar evaluates to a relocatable value: a number, or an address plus
+an offset, or a difference of two addresses (`sub` of two `ptrtoint`s, the
+relative tables of C++ vtables), which the assembler and linker finish.
+`getelementptr` expressions become offsets through `decompose_gep()`, casts
+pass the value through, and `trunc` of an address writes a narrower
+relocation, which the linker checks. `xor` of an address has no relocation
+and is refused, as by LLVM.
+
+Where data goes depends on what it holds, as in LLVM:
+
+- writable data in `.data`, or in `.bss` when it is all zeros;
+- read-only data in `.rodata`, or in `.data.rel.ro` when it holds addresses:
+  a position-independent executable relocates those at load time, so they
+  cannot sit in a read-only segment;
+- an explicit `section` wins; a comdat member goes into its section group
+  (ELF), so that the linker keeps one copy of a vtable or typeinfo that
+  several objects define. Mach-O has no groups and relies on
+  `.weak_definition`.
+
+Symbols take the same directives as functions (`symbol_directives()`):
+`.weak` for linkonce and weak linkage, `.hidden` and `.protected`, `.comm`
+for common symbols. Names that are not plain identifiers are quoted, a
+leading `\01` means "use as is", and unnamed globals (`@0`) are named
+`__unnamed_N` before compilation, since code and data refer to globals by
+name. `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
+`.fini_array` entries (Mach-O `__mod_init_func`), with the priority in the
+section name; `llvm.used` and the `llvm.metadata` section emit nothing.
+
+Not supported: thread-local variables, which also need TLS access in
+instruction selection; `blockaddress`, which needs `indirectbr`; vectors of
+addresses from a vector `getelementptr`; pointer authentication, which x86
+does not have; aliases and ifuncs.

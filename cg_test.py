@@ -29,6 +29,7 @@ from analysis.function_cost import (
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_parse.parser import parse
@@ -47,11 +48,8 @@ from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
-from x86.emit import (
-    x86_emit_function,
-    x86_emit_globals,
-    x86_symbol_names,
-)
+from x86.data import DEFAULT_DATA_LAYOUT, x86_emit_globals
+from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
 from x86.frame import x86_layout_frame
 from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
@@ -200,6 +198,7 @@ def cg_function(
         symbol_names=ctx.symbol_names,
         alignment=policy.function_alignment,
         object_format=ctx.object_format,
+        visibility=llvm_function.visibility,
     )
 
 
@@ -296,6 +295,7 @@ def _main() -> None:
             if args.object_format == "auto"
             else ObjectFormat(args.object_format)
         )
+        name_unnamed_globals(llvm_module.globals)
         symbol_names = x86_symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,
@@ -342,6 +342,7 @@ def _main() -> None:
                 llvm_module.globals,
                 symbol_names,
                 object_format=object_format,
+                data_layout=DataLayout(llvm_module.data_layout or DEFAULT_DATA_LAYOUT),
             )
 
 

@@ -1,0 +1,544 @@
+"""Emit the global variables of a module as assembler data.
+
+`x86_emit_globals()` writes every defined global variable with its
+initializer, in the data layout of the module: each constant takes exactly
+the allocation size of its type, struct fields sit at their offsets with the
+padding between them written as zeros, and an object is followed by zeros up
+to the size of its type.
+
+- Integers and floating-point constants are their little-endian bytes, the
+  latter from the encoding the parser keeps (`ConstantFP.bits`); `x86_fp80`
+  is ten bytes, padded to its allocation size.
+- A pointer is the address of a global or function, or of an offset into
+  one (`getelementptr` constant expressions with constant indices), written
+  as `sym+offset` for the assembler and linker to relocate.
+- `zeroinitializer`, `null`, `undef` and `poison` are zeros.
+
+Where the data goes: writable data in `.data`, or `.bss` when all of it is
+zero; read-only data in the constant section, or, when it holds addresses,
+which a position-independent executable relocates at load time, in
+`.data.rel.ro`. `common` symbols are `.comm`. Linkage and visibility take
+the same directives as functions (`symbol_directives()`).
+
+`llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
+`.fini_array` entries, which the C runtime runs before and after `main`;
+`llvm.used`, `llvm.compiler.used` and globals in the `llvm.metadata` section
+only tell LLVM what to keep and emit nothing.
+
+Not supported: thread-local variables, `blockaddress`, and constant
+expressions other than address offsets.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import TextIO
+
+from llvm_ir.constants import (
+    CAST_OPCODES,
+    BlockAddress,
+    ConstantAggregateZero,
+    ConstantArray,
+    ConstantByte,
+    ConstantDataSequential,
+    ConstantExpr,
+    ConstantExprOpcode,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantStruct,
+    ConstantVector,
+    DSOLocalEquivalent,
+    GetElementPtrConstantExpr,
+    NoCFIValue,
+    PtrAddConstantExpr,
+    UndefValue,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.gep import decompose_gep, signed_index
+from llvm_ir.globals import ComdatSelectionKind, GlobalValue, GlobalVariable
+from llvm_ir.linkage import Linkage
+from llvm_ir.target import ObjectFormat
+from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
+from llvm_ir.values import Value
+
+from .emit import (
+    _assembly_format,
+    _AssemblyFormat,
+    _quoted,
+    symbol_directives,
+    x86_symbol_names,
+)
+
+# The layout LLVM assumes for x86-64 SysV when a module names none.
+DEFAULT_DATA_LAYOUT = (
+    b"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+)
+
+_ASCII_ESCAPES = {
+    ord("\\"): "\\\\",
+    ord('"'): '\\"',
+    ord("\n"): "\\n",
+    ord("\t"): "\\t",
+    ord("\r"): "\\r",
+}
+
+# Directives for little-endian integers of each size.
+_DIRECTIVES = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}
+
+# Constants that are all zero whatever their type.
+_ZEROS = (ConstantAggregateZero, ConstantPointerNull, UndefValue)
+
+# Names LLVM gives globals that are instructions to itself, not data.
+_LLVM_ONLY = frozenset(("llvm.used", "llvm.compiler.used"))
+
+
+def _asm_string(data: bytes) -> str:
+    out = []
+    for byte in data:
+        escape = _ASCII_ESCAPES.get(byte)
+        if escape is not None:
+            out.append(escape)
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\{byte:03o}")
+    return "".join(out)
+
+
+class _DataWriter:
+    """Writes constants as directives, keeping count of the bytes, and runs
+    of zeros as one `.zero`."""
+
+    def __init__(
+        self,
+        out: TextIO,
+        layout: DataLayout,
+        symbol_names: Mapping[str, str],
+        format: _AssemblyFormat,
+    ) -> None:
+        self.out = out
+        self.layout = layout
+        self.symbol_names = symbol_names
+        self.format = format
+        self.written = 0
+        self._zeros = 0
+
+    def zeros(self, count: int) -> None:
+        assert count >= 0
+        self._zeros += count
+        self.written += count
+
+    def _flush(self) -> None:
+        if self._zeros:
+            self.out.write(f"\t.zero\t{self._zeros}\n")
+            self._zeros = 0
+
+    def directive(self, text: str, size: int) -> None:
+        self._flush()
+        self.out.write(f"\t{text}\n")
+        self.written += size
+
+    def finish(self) -> None:
+        self._flush()
+
+    def integer(self, value: int, size: int) -> None:
+        """`size` little-endian bytes of `value`, in the widest directives."""
+        value &= (1 << (8 * size)) - 1
+        if value == 0:
+            self.zeros(size)
+            return
+        directive = _DIRECTIVES.get(size)
+        if directive is not None:
+            self.directive(f"{directive}\t{value}", size)
+            return
+        offset = 0
+        for chunk in (8, 4, 2, 1):
+            while size - offset >= chunk:
+                self.integer(value >> (8 * offset) & ((1 << (8 * chunk)) - 1), chunk)
+                offset += chunk
+
+    def constant(self, constant: Value, type: Type) -> None:
+        """`constant`, taking exactly the allocation size of `type`."""
+        layout = self.layout
+        size = layout.alloc_size(type)
+        start = self.written
+        if isinstance(constant, _ZEROS):
+            self.zeros(size)
+        elif isinstance(constant, ConstantDataSequential):
+            data = constant.data_elements
+            if not data.strip(b"\0"):
+                self.zeros(len(data))
+            elif data.endswith(b"\0") and b"\0" not in data[:-1]:
+                self.directive(f'.asciz\t"{_asm_string(data[:-1])}"', len(data))
+            else:
+                self.directive(f'.ascii\t"{_asm_string(data)}"', len(data))
+        elif isinstance(type, ArrayType):
+            assert isinstance(constant, ConstantArray)
+            for element in constant.operands:
+                self.constant(element, type.element_type)
+        elif isinstance(type, StructType):
+            assert isinstance(constant, ConstantStruct)
+            struct = layout.struct_layout(type)
+            for field, offset, field_type in zip(
+                constant.operands, struct.field_offsets, type.element_types, strict=True
+            ):
+                self.zeros(start + offset - self.written)
+                self.constant(field, field_type)
+        elif isinstance(type, VectorType):
+            # Elements lie at the store size of their type, without the
+            # padding the allocation size would add.
+            for element in self._elements(constant, type):
+                self.scalar(element, type.element_type)
+        else:
+            self.scalar(self._evaluate(constant), type)
+        # Padding up to the allocation size: an x86_fp80's six bytes, a
+        # struct's tail.
+        self.zeros(start + size - self.written)
+
+    def scalar(self, value: _Relocatable, type: Type) -> None:
+        """An integer, floating-point or pointer value, in its store size."""
+        size = self.layout.store_size(type)
+        if value.plus is None and value.minus is None:
+            self.integer(value.offset, size)
+            return
+        directive = _DIRECTIVES.get(size)
+        if directive is None or size < 4:
+            raise ValueError(f"No relocation for an address in {size} bytes")
+        self.directive(f"{directive}\t{value}", size)
+
+    def _evaluate(self, constant: Value) -> _Relocatable:
+        """What an integer, floating-point or pointer constant comes to: a
+        number, or an address and an offset, or a difference of addresses,
+        which the assembler and linker work out."""
+        if isinstance(constant, _ZEROS):
+            return _Relocatable()
+        if isinstance(constant, (ConstantInt, ConstantByte)):
+            return _Relocatable(offset=constant.value)
+        if isinstance(constant, ConstantFP):
+            return _Relocatable(offset=constant.bits)
+        if isinstance(constant, GlobalValue):
+            return _Relocatable(plus=self._symbol(constant))
+        if isinstance(constant, (DSOLocalEquivalent, NoCFIValue)):
+            return self._evaluate(constant.operands[0])
+        if isinstance(constant, GetElementPtrConstantExpr):
+            gep = decompose_gep(constant, self.layout)
+            if gep.terms:
+                raise ValueError("getelementptr with variable indices in data")
+            return self._evaluate(constant.operands[0]).add(gep.constant)
+        if isinstance(constant, PtrAddConstantExpr):
+            base, amount = constant.operands
+            assert isinstance(amount, ConstantInt)
+            assert isinstance(amount.type, IntegerType)
+            offset = signed_index(amount.value, amount.type.bits)
+            return self._evaluate(base).add(offset)
+        if isinstance(constant, ConstantExpr):
+            return self._evaluate_expression(constant)
+        if isinstance(constant, BlockAddress):
+            raise ValueError("blockaddress in data is not supported")
+        raise ValueError(f"Cannot emit initializer {type(constant).__name__}")
+
+    def _evaluate_expression(self, expression: ConstantExpr) -> _Relocatable:
+        opcode = expression.opcode
+        operands = expression.operands
+        if opcode is ConstantExprOpcode.TRUNC:
+            value = self._evaluate(operands[0])
+            if value.plus is None and value.minus is None:
+                bits = self.layout.store_size(expression.type) * 8
+                return _Relocatable(offset=value.offset & ((1 << bits) - 1))
+            # The narrower relocation checks that the address fits.
+            return value
+        if opcode in CAST_OPCODES:
+            return self._evaluate(operands[0])
+        if opcode is ConstantExprOpcode.ADD:
+            return self._evaluate(operands[0]).combine(self._evaluate(operands[1]), 1)
+        if opcode is ConstantExprOpcode.SUB:
+            return self._evaluate(operands[0]).combine(self._evaluate(operands[1]), -1)
+        if opcode is ConstantExprOpcode.XOR:
+            left, right = self._evaluate(operands[0]), self._evaluate(operands[1])
+            if left.symbolic or right.symbolic:
+                raise ValueError("xor of an address is not relocatable")
+            return _Relocatable(offset=left.offset ^ right.offset)
+        if opcode is ConstantExprOpcode.EXTRACTELEMENT:
+            vector, index = operands
+            vector_type = vector.type
+            assert isinstance(vector_type, VectorType)
+            assert isinstance(index, ConstantInt)
+            return self._elements(vector, vector_type)[index.value]
+        raise ValueError(f"Cannot emit a {opcode.value} expression")
+
+    def _elements(self, constant: Value, type: VectorType) -> list[_Relocatable]:
+        """The elements of a vector constant."""
+        if isinstance(constant, _ZEROS):
+            return [_Relocatable()] * type.num_elements
+        if isinstance(constant, ConstantVector):
+            return [self._evaluate(element) for element in constant.operands]
+        if isinstance(constant, ConstantExpr):
+            opcode = constant.opcode
+            operands = constant.operands
+            if opcode is ConstantExprOpcode.INSERTELEMENT:
+                vector, element, index = operands
+                assert isinstance(index, ConstantInt)
+                elements = list(self._elements(vector, type))
+                elements[index.value] = self._evaluate(element)
+                return elements
+            if opcode is ConstantExprOpcode.SHUFFLEVECTOR:
+                first, second, mask = operands
+                first_type = first.type
+                assert isinstance(first_type, VectorType)
+                inputs = self._elements(first, first_type) + self._elements(
+                    second, first_type
+                )
+                mask_type = mask.type
+                assert isinstance(mask_type, VectorType)
+                picks = self._elements(mask, mask_type)
+                return [
+                    _Relocatable()
+                    if isinstance(mask, UndefValue) or pick.offset < 0
+                    else inputs[pick.offset]
+                    for pick in picks
+                ]
+            if opcode in CAST_OPCODES:
+                operand_type = constant.operands[0].type
+                if isinstance(operand_type, VectorType):
+                    return self._elements(constant.operands[0], operand_type)
+        raise ValueError(f"Cannot emit vector {constant.__class__.__name__}")
+
+    def _symbol(self, global_value: GlobalValue) -> str:
+        name = global_value.name
+        return self.symbol_names.get(
+            name, self.format.symbol_name(name, global_value.linkage)
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class _Relocatable:
+    """`plus - minus + offset`, what a relocation can express."""
+
+    plus: str | None = None
+    minus: str | None = None
+    offset: int = 0
+
+    @property
+    def symbolic(self) -> bool:
+        return self.plus is not None or self.minus is not None
+
+    def add(self, offset: int) -> _Relocatable:
+        return _Relocatable(self.plus, self.minus, self.offset + offset)
+
+    def combine(self, other: _Relocatable, sign: int) -> _Relocatable:
+        """`self + other` or, with `sign` -1, `self - other`."""
+        plus = [self.plus, other.plus if sign > 0 else other.minus]
+        minus = [self.minus, other.minus if sign > 0 else other.plus]
+        plus_symbols = [symbol for symbol in plus if symbol is not None]
+        minus_symbols = [symbol for symbol in minus if symbol is not None]
+        # a - a cancels out.
+        for symbol in list(plus_symbols):
+            if symbol in minus_symbols:
+                plus_symbols.remove(symbol)
+                minus_symbols.remove(symbol)
+        if len(plus_symbols) > 1 or len(minus_symbols) > 1:
+            raise ValueError("more than one address in a relocation")
+        return _Relocatable(
+            plus_symbols[0] if plus_symbols else None,
+            minus_symbols[0] if minus_symbols else None,
+            self.offset + sign * other.offset,
+        )
+
+    def __str__(self) -> str:
+        text = self.plus or "0"
+        if self.minus is not None:
+            text += f"-{self.minus}"
+        if self.offset > 0:
+            text += f"+{self.offset}"
+        elif self.offset < 0:
+            text += f"{self.offset}"
+        return text
+
+
+def _holds_addresses(constant: Value) -> bool:
+    if isinstance(
+        constant,
+        (
+            GlobalValue,
+            DSOLocalEquivalent,
+            GetElementPtrConstantExpr,
+            PtrAddConstantExpr,
+            BlockAddress,
+        ),
+    ):
+        return True
+    if isinstance(constant, (ConstantArray, ConstantStruct, ConstantVector)):
+        return any(_holds_addresses(operand) for operand in constant.operands)
+    return False
+
+
+def _all_zero(constant: Value) -> bool:
+    if isinstance(constant, _ZEROS):
+        return True
+    if isinstance(constant, ConstantInt):
+        return constant.value == 0
+    if isinstance(constant, ConstantFP):
+        return constant.bits == 0
+    if isinstance(constant, ConstantDataSequential):
+        return not constant.data_elements.strip(b"\0")
+    if isinstance(constant, (ConstantArray, ConstantStruct, ConstantVector)):
+        return all(_all_zero(operand) for operand in constant.operands)
+    return False
+
+
+def _alignment(global_variable: GlobalVariable, layout: DataLayout) -> int:
+    return global_variable.alignment or layout.abi_alignment(global_variable.value_type)
+
+
+def _emit_structors(
+    out: TextIO,
+    global_variable: GlobalVariable,
+    writer: _DataWriter,
+    format: _AssemblyFormat,
+) -> None:
+    """`llvm.global_ctors` and `llvm.global_dtors`: an array of `{ priority,
+    function, data }`, the data ignored, as the C runtime has no use for it."""
+    initializer = global_variable.operands[0]
+    if not isinstance(initializer, ConstantArray):
+        return
+    constructors = global_variable.name == "llvm.global_ctors"
+    default = format.constructors if constructors else format.destructors
+    prioritized = (
+        format.constructors_priority if constructors else format.destructors_priority
+    )
+    for entry in initializer.operands:
+        assert isinstance(entry, ConstantStruct)
+        priority, function = entry.operands[0], entry.operands[1]
+        assert isinstance(priority, ConstantInt)
+        if priority.value == 65535 or prioritized is None:
+            section = default
+        else:
+            section = prioritized.format(priority=priority.value)
+        if section is None:
+            raise ValueError(f"{global_variable.name} has no section in this format")
+        out.write(f"{section}\n.p2align\t3\n")
+        out.write(f"\t.quad\t{writer._evaluate(function)}\n")
+
+
+# The ELF sections of each kind of data: name, flags and type, for naming
+# them again with a comdat group.
+_ELF_SECTIONS = {
+    "constant": (".rodata", "a", "progbits"),
+    "relro": (".data.rel.ro", "aw", "progbits"),
+    "bss": (".bss", "aw", "nobits"),
+    "data": (".data", "aw", "progbits"),
+}
+
+
+def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
+    """The section directive for a global: its own `section` if it names
+    one, else by kind; in the global's comdat group where the format has
+    them."""
+    initializer = global_variable.operands[0]
+    if global_variable.constant:
+        kind = "relro" if _holds_addresses(initializer) else "constant"
+    elif _all_zero(initializer) and format.bss_section is not None:
+        kind = "bss"
+    else:
+        kind = "data"
+    comdat = global_variable.comdat
+    group = (
+        comdat.name
+        if comdat is not None
+        and format.comdat_groups
+        and comdat.selection_kind is not ComdatSelectionKind.NO_DEDUPLICATE
+        else None
+    )
+    explicit = global_variable.section
+    if explicit is not None:
+        name = explicit.decode(errors="replace")
+        if not format.comdat_groups:
+            return f".section\t{name}"
+        flags, type = ("a", "progbits") if kind == "constant" else ("aw", "progbits")
+    elif group is not None:
+        name, flags, type = _ELF_SECTIONS[kind]
+    else:
+        return {
+            "constant": format.constant_section,
+            "relro": format.relro_section,
+            "bss": format.bss_section or format.data_section,
+            "data": format.data_section,
+        }[kind]
+    if group is None:
+        return f'.section\t{name},"{flags}",@{type}'
+    return f'.section\t{name},"{flags}G",@{type},{_quoted(group)},comdat'
+
+
+def _emit_global(
+    out: TextIO,
+    global_variable: GlobalVariable,
+    symbol_names: Mapping[str, str],
+    format: _AssemblyFormat,
+    layout: DataLayout,
+) -> None:
+    name = global_variable.name
+    linkage = global_variable.linkage
+    if name in _LLVM_ONLY or global_variable.section == b"llvm.metadata":
+        return
+    writer = _DataWriter(out, layout, symbol_names, format)
+    if linkage is Linkage.APPENDING:
+        if name in ("llvm.global_ctors", "llvm.global_dtors"):
+            _emit_structors(out, global_variable, writer, format)
+            return
+        raise ValueError(f"Cannot emit appending global {name}")
+    symbol = symbol_names.get(name, format.symbol_name(name, linkage))
+    operands = global_variable.operands
+    if not operands:
+        # Declared elsewhere: only a weak reference needs saying.
+        if linkage is Linkage.EXTERNAL_WEAK:
+            out.write(format.weak_reference.format(name=symbol))
+        return
+    if linkage is Linkage.AVAILABLE_EXTERNALLY:
+        # Another object defines it; this copy only served optimization.
+        return
+    if global_variable.thread_local_mode is not None:
+        raise ValueError(f"Thread-local variable {name} is not supported")
+
+    initializer = operands[0]
+    value_type = global_variable.value_type
+    size = layout.alloc_size(value_type)
+    alignment = _alignment(global_variable, layout)
+    if linkage is Linkage.COMMON:
+        if format.global_prefix:
+            out.write(f".comm\t{symbol},{size},{alignment.bit_length() - 1}\n")
+        else:
+            out.write(f".comm\t{symbol},{size},{alignment}\n")
+        return
+
+    out.write(f"{_section(global_variable, format)}\n")
+    if alignment > 1:
+        out.write(f".p2align\t{alignment.bit_length() - 1}\n")
+    out.write(symbol_directives(format, symbol, linkage, global_variable.visibility))
+    out.write(format.object_type.format(name=symbol))
+    out.write(f"{symbol}:\n")
+    writer.constant(initializer, value_type)
+    writer.finish()
+    assert writer.written == size
+    out.write(format.object_size.format(name=symbol, size=size))
+
+
+def x86_emit_globals(
+    out: TextIO,
+    globals_: Iterable[GlobalValue],
+    symbol_names: Mapping[str, str] | None = None,
+    *,
+    object_format: ObjectFormat = ObjectFormat.ELF,
+    data_layout: DataLayout | None = None,
+) -> None:
+    format = _assembly_format(object_format)
+    layout = data_layout or DataLayout(DEFAULT_DATA_LAYOUT)
+    global_values = list(globals_)
+    if symbol_names is None:
+        symbol_names = x86_symbol_names(global_values, object_format)
+    for global_value in global_values:
+        if isinstance(global_value, GlobalVariable):
+            _emit_global(out, global_value, symbol_names, format, layout)
+
+    out.write(format.module_footer)

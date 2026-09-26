@@ -49,12 +49,14 @@
   .Lfunc_end4:
   .size\t_get_local, .Lfunc_end4-_get_local (esc)
   .data
+  .p2align\t2 (esc)
   .globl\t_g_var (esc)
   .type\t_g_var,@object (esc)
   _g_var:
   \t.long\t42 (esc)
   .size\t_g_var, 4 (esc)
   .data
+  .p2align\t2 (esc)
   .globl\t_g_local (esc)
   .type\t_g_local,@object (esc)
   _g_local:

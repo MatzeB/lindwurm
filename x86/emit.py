@@ -15,14 +15,10 @@ from ir.ir import (
     Operation,
     Value,
 )
-from llvm_ir.constants import (
-    ConstantAggregateZero,
-    ConstantDataSequential,
-    ConstantInt,
-)
-from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
+from llvm_ir.globals import GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
+from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -75,15 +71,53 @@ class _AssemblyFormat:
     object_size: str
     plt_suffix: str
     module_footer: str
+    # Read-only data holding addresses, which a position-independent
+    # executable relocates at load time, so it cannot sit in `.rodata`.
+    relro_section: str
+    data_section: str
+    # Zero-initialized writable data, or None to write the zeros to
+    # `data_section`.
+    bss_section: str | None
+    # A definition another object's may replace (linkonce, weak), and a
+    # reference that may stay unresolved (extern_weak).
+    weak_definition: str
+    weak_reference: str
+    hidden: str
+    protected: str | None
+    # Where global constructors and destructors go, `{priority}` for a
+    # nondefault priority, as ELF names such sections; None where the format
+    # has none.
+    # ELF's section groups, which let the linker keep one of the copies of
+    # a comdat that several objects define. Mach-O relies on weak definitions.
+    comdat_groups: bool
+    constructors: str
+    constructors_priority: str | None
+    destructors: str | None
+    destructors_priority: str | None
 
     def private_label(self, name: str) -> str:
         """Name a temporary label omitted from the object symbol table."""
         return f"{self.private_label_prefix}{name}"
 
     def symbol_name(self, name: str, linkage: Linkage) -> str:
+        # A leading \x01 asks for the rest of the name as it is, without the
+        # format's decoration.
+        if name.startswith("\x01"):
+            return _quoted(name[1:])
         if linkage is Linkage.PRIVATE:
-            return self.private_label(name)
-        return f"{self.global_prefix}{name}"
+            return _quoted(self.private_label(name))
+        return _quoted(f"{self.global_prefix}{name}")
+
+
+_PLAIN_SYMBOL = re.compile(r"[A-Za-z_.$][A-Za-z0-9_.$]*")
+
+
+def _quoted(symbol: str) -> str:
+    """`symbol` as the assembler reads it: in quotes unless it is plain."""
+    if _PLAIN_SYMBOL.fullmatch(symbol):
+        return symbol
+    escaped = symbol.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 _ASSEMBLY_FORMATS = {
@@ -97,6 +131,18 @@ _ASSEMBLY_FORMATS = {
         object_size=".size\t{name}, {size}\n",
         plt_suffix="@PLT",
         module_footer='.section\t.note.GNU-stack,"",@progbits\n',
+        relro_section='.section\t.data.rel.ro,"aw",@progbits',
+        data_section=".data",
+        bss_section=".bss",
+        weak_definition=".weak\t{name}\n",
+        weak_reference=".weak\t{name}\n",
+        hidden=".hidden\t{name}\n",
+        protected=".protected\t{name}\n",
+        comdat_groups=True,
+        constructors='.section\t.init_array,"aw",@init_array',
+        constructors_priority='.section\t.init_array.{priority:05d},"aw",@init_array',
+        destructors='.section\t.fini_array,"aw",@fini_array',
+        destructors_priority='.section\t.fini_array.{priority:05d},"aw",@fini_array',
     ),
     ObjectFormat.MACHO: _AssemblyFormat(
         global_prefix="_",
@@ -108,6 +154,18 @@ _ASSEMBLY_FORMATS = {
         object_size="",
         plt_suffix="",
         module_footer=".subsections_via_symbols\n",
+        relro_section=".section\t__DATA,__const",
+        data_section=".data",
+        bss_section=None,
+        weak_definition=".globl\t{name}\n.weak_definition\t{name}\n",
+        weak_reference=".weak_reference\t{name}\n",
+        hidden=".private_extern\t{name}\n",
+        protected=None,
+        comdat_groups=False,
+        constructors=".section\t__DATA,__mod_init_func,mod_init_funcs",
+        constructors_priority=None,
+        destructors=None,
+        destructors_priority=None,
     ),
 }
 
@@ -119,6 +177,21 @@ def _assembly_format(object_format: ObjectFormat) -> _AssemblyFormat:
         raise ValueError(
             f"x86 emission does not support {object_format.value}"
         ) from None
+
+
+def name_unnamed_globals(globals_: Iterable[GlobalValue]) -> None:
+    """Name the globals that have none (`@0`) as LLVM does, `__unnamed_N`
+    in module order from 1: code and data refer to globals by name."""
+    values = list(globals_)
+    taken = {value.name for value in values}
+    number = 1
+    for value in values:
+        if value.name:
+            continue
+        while f"__unnamed_{number}" in taken:
+            number += 1
+        value.name = f"__unnamed_{number}"
+        number += 1
 
 
 def x86_symbol_names(
@@ -151,14 +224,42 @@ def _block_label(ctx: _EmitContext, block: Block) -> str:
     return ctx.block_labels[block]
 
 
+# Linkages whose definition another object's may replace at link time.
+_WEAK_LINKAGES = frozenset(
+    (Linkage.WEAK_ANY, Linkage.WEAK_ODR, Linkage.LINKONCE_ANY, Linkage.LINKONCE_ODR)
+)
+
+
+def symbol_directives(
+    format: _AssemblyFormat,
+    name: str,
+    linkage: Linkage,
+    visibility: Visibility = Visibility.DEFAULT,
+) -> str:
+    """How a definition's symbol is visible: global, weak or local, and to
+    whom outside its object."""
+    if is_local_linkage(linkage):
+        return ""
+    if linkage in _WEAK_LINKAGES:
+        directives = format.weak_definition.format(name=name)
+    else:
+        directives = f".globl\t{name}\n"
+    if visibility is Visibility.HIDDEN:
+        directives += format.hidden.format(name=name)
+    elif visibility is Visibility.PROTECTED and format.protected is not None:
+        directives += format.protected.format(name=name)
+    return directives
+
+
 def _begin_function(
     out: TextIO,
     name: str,
     linkage: Linkage,
     alignment: int,
     format: _AssemblyFormat,
+    visibility: Visibility = Visibility.DEFAULT,
 ) -> None:
-    global_directive = "" if is_local_linkage(linkage) else f".globl\t{name}\n"
+    global_directive = symbol_directives(format, name, linkage, visibility)
     # Nothing executes the padding in front of a function, so its fill byte
     # does not matter.
     align_directive = (
@@ -174,106 +275,6 @@ def _begin_function(
 {name}:
 """
     )
-
-
-_ASCII_ESCAPES = {
-    ord("\\"): "\\\\",
-    ord('"'): '\\"',
-    ord("\n"): "\\n",
-    ord("\t"): "\\t",
-    ord("\r"): "\\r",
-}
-
-
-def _asm_string(data: bytes) -> str:
-    out = []
-    for byte in data:
-        escape = _ASCII_ESCAPES.get(byte)
-        if escape is not None:
-            out.append(escape)
-        elif 0x20 <= byte < 0x7F:
-            out.append(chr(byte))
-        else:
-            out.append(f"\\{byte:03o}")
-    return "".join(out)
-
-
-def _emit_global(
-    out: TextIO,
-    global_variable: GlobalVariable,
-    symbol_names: Mapping[str, str],
-    format: _AssemblyFormat,
-) -> None:
-    operands = global_variable.operands
-    if not operands:
-        # Declared elsewhere, nothing to define.
-        return
-
-    if global_variable.constant:
-        section = format.constant_section
-    else:
-        section = ".data"
-    out.write(f"{section}\n")
-
-    name = symbol_names.get(
-        global_variable.name,
-        format.symbol_name(global_variable.name, global_variable.linkage),
-    )
-    alignment = global_variable.alignment
-    if alignment > 1:
-        out.write(f".p2align\t{alignment.bit_length() - 1}\n")
-    if not is_local_linkage(global_variable.linkage):
-        out.write(f".globl\t{name}\n")
-    out.write(format.object_type.format(name=name))
-    out.write(f"{name}:\n")
-
-    initializer = operands[0]
-    total_size = global_variable.value_type.size_bytes()
-    if isinstance(initializer, ConstantAggregateZero):
-        # The type decides how much space the object takes, see below.
-        written = 0
-    elif isinstance(initializer, ConstantDataSequential):
-        data = initializer.data_elements
-        if data:
-            if data.endswith(b"\0"):
-                out.write(f'\t.asciz\t"{_asm_string(data[:-1])}"\n')
-            else:
-                out.write(f'\t.ascii\t"{_asm_string(data)}"\n')
-        written = len(data)
-    elif isinstance(initializer, ConstantInt):
-        size = initializer.type.size_bytes()
-        directive = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}.get(size)
-        if size is None or directive is None:
-            raise Exception(f"No directive for {size} byte integer {name}")
-        out.write(f"\t{directive}\t{initializer.value}\n")
-        written = size
-    else:
-        raise Exception(
-            f"Cannot emit initializer {type(initializer).__name__} of {name}"
-        )
-
-    if total_size is not None and total_size > written:
-        out.write(f"\t.zero\t{total_size - written}\n")
-    size = total_size if total_size is not None else f".-{name}"
-    out.write(format.object_size.format(name=name, size=size))
-
-
-def x86_emit_globals(
-    out: TextIO,
-    globals_: Iterable[GlobalValue],
-    symbol_names: Mapping[str, str] | None = None,
-    *,
-    object_format: ObjectFormat = ObjectFormat.ELF,
-) -> None:
-    format = _assembly_format(object_format)
-    global_values = list(globals_)
-    if symbol_names is None:
-        symbol_names = x86_symbol_names(global_values, object_format)
-    for global_value in global_values:
-        if isinstance(global_value, GlobalVariable):
-            _emit_global(out, global_value, symbol_names, format)
-
-    out.write(format.module_footer)
 
 
 ASSEMBLER_VARIANTS = re.compile(r"{(?P<variants>[^}]*)}")
@@ -658,6 +659,7 @@ def x86_emit_function(
     symbol_names: Mapping[str, str] | None = None,
     alignment: int = 16,
     object_format: ObjectFormat = ObjectFormat.ELF,
+    visibility: Visibility = Visibility.DEFAULT,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
 
@@ -673,7 +675,7 @@ def x86_emit_function(
     if symbol_names is None:
         symbol_names = {}
     emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
-    _begin_function(out, emitted_name, linkage, alignment, format)
+    _begin_function(out, emitted_name, linkage, alignment, format, visibility)
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)

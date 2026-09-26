@@ -93,11 +93,13 @@
   .Lfunc_end9:
   .size\t_l23, .Lfunc_end9-_l23 (esc)
   .data
+  .p2align\t2 (esc)
   .type\tg,@object (esc)
   g:
   \t.long\t42 (esc)
   .size\tg, 4 (esc)
-  .data
+  .bss
+  .p2align\t2 (esc)
   .type\tarr,@object (esc)
   arr:
   \t.zero\t40 (esc)

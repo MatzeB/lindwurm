@@ -28,6 +28,8 @@
   Files fib_parse1.ll and fib_parse2.ll are identical
   Files function_headers_parse1.ll and function_headers_parse2.ll are identical
   Files gep_parse1.ll and gep_parse2.ll are identical
+  Files global_data_parse1.ll and global_data_parse2.ll are identical
+  Files global_data_check_parse1.ll and global_data_check_parse2.ll are identical
   Files globals_parse1.ll and globals_parse2.ll are identical
   Files heapsort_parse1.ll and heapsort_parse2.ll are identical
   Files i_parse1.ll and i_parse2.ll are identical
