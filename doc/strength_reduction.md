@@ -203,7 +203,10 @@ choice depends on:
   follow the chain of single predecessors up from the preheader and narrow
   opaque values, phis among them, by compares of `value + c` with constants
   (`LoopRecurrences.guards()`); SCEV also uses dominating conditions further
-  up and more forms of compares.
+  up and more forms of compares. A guard holds for a value as it is where
+  the loop is entered, so it narrows a phi but not the phi's incoming
+  values, which may be those of an earlier iteration of the loop the phi
+  heads.
 - **Invariant arithmetic.** Products of invariants are `Product` terms, with
   common factors taken out of sums as SCEV's `getAddExpr` does; minima and
   maxima are `MinMax` terms; a recurrence of an enclosing loop takes an

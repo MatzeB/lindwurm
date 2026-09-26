@@ -280,8 +280,11 @@ def _own_range(
         number = value.value if signed else value.value % (1 << bits)
         return number, number
     if isinstance(value, Phi) and depth < 4 and value.operands:
+        # Guards hold for values as they are where the loop is entered; an
+        # incoming value may be one of an earlier iteration of a loop the
+        # phi heads, which they say nothing about.
         ranges = [
-            _own_range(incoming, signed, guards, depth + 1)
+            _own_range(incoming, signed, None, depth + 1)
             for incoming in value.operands[0::2]
             if incoming is not value
         ]

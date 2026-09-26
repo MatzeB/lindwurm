@@ -504,6 +504,47 @@ exit:
     assert manager.max_backedge_count(loop) == (1 << 31) - 3
 
 
+def test_guards_do_not_hold_for_earlier_iterations() -> None:
+    # The guard bounds this iteration's %w; the phi %v took the %w of the
+    # iteration before, which the guard says nothing about: %v = 2^30 + 1
+    # makes %w = 2^31 + 2, which fails the guard, and the next %v = 2^31 + 2
+    # makes %w = 4, which passes it.
+    source = """
+define void @f(i32 %n) {
+entry:
+  br label %outer
+outer:
+  %v = phi i32 [ 1, %entry ], [ %w, %outer.latch ]
+  %w = shl i32 %v, 1
+  %ok = icmp sgt i32 %w, 1
+  br i1 %ok, label %pre, label %outer.latch
+pre:
+  %wide = zext i32 %v to i64
+  br label %inner
+inner:
+  %i = phi i64 [ 0, %pre ], [ %i.next, %inner ]
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %wide
+  br i1 %stop, label %outer.latch, label %inner
+outer.latch:
+  %again = icmp ult i32 %v, %n
+  br i1 %again, label %outer, label %exit
+exit:
+  ret void
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    manager = LoopRecurrences(function_loops(function))
+    inner = next(block for block in function if block.name == "inner")
+    values = {inst.name: inst for block in function for inst in block}
+    v = manager.linear(32, 0, [(values["v"], 1)])
+    known = manager.value_range(v, False, inner)
+    assert known is None or known[1] >= (1 << 31) + 2
+
+
 def test_products_of_invariants() -> None:
     source = """
 define void @f(i64 %a, i64 %b) {
