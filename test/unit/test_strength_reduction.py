@@ -10,7 +10,7 @@ from isel.lsr_formula import Registers
 from isel.preparation import lower_geps
 from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
 from llvm_analysis.loops import function_loops
-from llvm_analysis.recurrence import Recurrences, format_expression
+from llvm_analysis.recurrence import LoopRecurrences, Recurrences, format_expression
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -466,3 +466,53 @@ exit:
     text = _reduced(source)
     assert "select" not in text
     assert "%scmp = icmp sge i64 %i.next, %n" in text
+
+
+def test_subexpressions_keep_nested_recurrences() -> None:
+    source = """
+define void @f(i64 %a, i64 %b, i64 %c) {
+entry:
+  br label %outer
+outer:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %outer.latch ]
+  br label %middle
+middle:
+  %j = phi i64 [ 0, %outer ], [ %j.next, %middle.latch ]
+  br label %inner
+inner:
+  %k = phi i64 [ 0, %middle ], [ %k.next, %inner ]
+  %ib = mul i64 %i, %b
+  %jc = mul i64 %j, %c
+  %sum = add i64 %ib, %jc
+  %sum2 = add i64 %sum, %k
+  %value = add i64 %sum2, %a
+  %k.next = add i64 %k, 1
+  %k.stop = icmp eq i64 %k.next, 10
+  br i1 %k.stop, label %middle.latch, label %inner
+middle.latch:
+  %j.next = add i64 %j, 1
+  %j.stop = icmp eq i64 %j.next, 10
+  br i1 %j.stop, label %outer.latch, label %middle
+outer.latch:
+  %i.next = add i64 %i, 1
+  %i.stop = icmp eq i64 %i.next, 10
+  br i1 %i.stop, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    function = _function(source)
+    loops = function_loops(function)
+    (loop,) = [loop for loop in loops if loop.innermost]
+    recurrences = LoopRecurrences(loops).of(loop.header)
+    registers = Registers(recurrences)
+    value = next(
+        v for b in function.basic_blocks for v in b.instructions if v.name == "value"
+    )
+    described = recurrences.describe(value)
+    assert described is not None
+    # As CollectSubexprs: the start of the outermost recurrence comes out,
+    # the middle loop's recurrence keeps what remains of the outer one.
+    assert [
+        format_expression(part, _name) for part in registers.subexpressions(described)
+    ] == ["%a", "{{0,+,%b}<%outer>,+,%c}<%middle>", "{0,+,1}"]
