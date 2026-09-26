@@ -21,7 +21,9 @@ class Token:
 
 @dataclass(slots=True, frozen=True, repr=False)
 class Name(Token):
-    """An identifier: an opcode, a value name, a register, a keyword."""
+    """An identifier: an opcode, a value name, a register, a keyword. A
+    symbol that is not one, such as LLVM's `@"two words"`, is quoted
+    (`quote_name()`), and scans as the name inside the quotes."""
 
 
 @dataclass(slots=True, frozen=True, repr=False)
@@ -161,6 +163,8 @@ class Scanner:
             return EOS
         if c in IDENTIFIER_START:
             return Name(self._scan_identifier())
+        if c == '"':
+            return self._scan_quoted()
         if c in DIGITS:
             return self._scan_number(negative=False)
         if c in "+-":
@@ -182,6 +186,22 @@ class Scanner:
             chars += c
             self._next()
         return chars
+
+    def _scan_quoted(self) -> Token:
+        self._next()
+        chars = ""
+        while (c := self._c) != '"':
+            if c in ("", "\n"):
+                return self._error("unterminated quoted name")
+            if c == "\\":
+                self._next()
+                c = self._c
+                if c not in ('"', "\\"):
+                    return self._error(f"unknown escape '\\{c}' in a quoted name")
+            chars += c
+            self._next()
+        self._next()
+        return Name(chars)
 
     def _scan_operand_index(self) -> Token:
         number = self._scan_number(negative=False)
@@ -213,6 +233,15 @@ class Scanner:
             value = -value
             chars = f"-{chars}"
         return Number(chars, value)
+
+
+def quote_name(name: str) -> str:
+    """`name` as the scanner reads it back: as it is if it is an identifier,
+    in quotes otherwise."""
+    if name and name[0] in IDENTIFIER_START and all(c in IDENTIFIER_REST for c in name):
+        return name
+    escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def scan_all(istream: TextIO) -> list[Token]:

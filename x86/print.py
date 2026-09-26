@@ -8,6 +8,7 @@ from ir.print import PrintContext
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mistack import StackObject
 from mir.print import print_context as mir_print_context
+from mir.scan import quote_name
 from target.registers import RegisterClass
 
 from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
@@ -30,7 +31,7 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
         # nothing. Any other relocation on one is a bug worth seeing.
         show_relocation = relocation is not RelocationType.STACK_ADDRESS
     elif isinstance(symbol, str):
-        result = symbol
+        result = quote_name(symbol)
     else:
         result = ""
 
