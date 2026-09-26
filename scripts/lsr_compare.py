@@ -7,10 +7,11 @@
 decides with `-debug-only=loop-reduce`. Loops pair by function and header
 name, so the files should name every value (`opt -passes=instnamer`):
 LLVM prints names as they are when it gets to a loop, after rewriting the
-loops before it. For every loop both consider, in
-module order, this prints the cost of LLVM's solution and of ours, and the
-formulas each chose where the costs differ (with -v always). The x86 policy
-is that of `-mcpu=generic`, as for opt.
+loops before it. We rewrite them too, so that a loop sees the phis that
+expanding the loops before it added to an enclosing loop. For every loop
+both consider, in module order, this prints the cost of LLVM's solution and
+of ours, and the formulas each chose where the costs differ (with -v
+always). The x86 policy is that of `-mcpu=generic`, as for opt.
 """
 
 from __future__ import annotations
@@ -25,11 +26,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from isel.preparation import lower_geps
-from isel.strength_reduction import plan_loop
-from llvm_analysis.loops import function_loops
+from isel.strength_reduction import LSRPlan, strength_reduce
+from llvm_ir.basic_block import BasicBlock
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.names import Namer
 from llvm_ir.types import typ_void
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
@@ -130,24 +130,23 @@ def our_decisions(path: Path) -> list[Decision]:
             continue
         _name_unnamed(function)
         lower_geps(function, DataLayout())
-        for loop in function_loops(function):
-            if not loop.innermost:
-                continue
-            header = loop.header.name
-            plan = plan_loop(function, loop, policy, Namer(function))
+
+        def record(
+            header: BasicBlock, plan: LSRPlan | None, function: Function = function
+        ) -> None:
+            name = f"{function.name}:%{header.name}"
             if plan is None:
-                decisions.append(Decision(f"{function.name}:%{header}", None))
-                continue
+                decisions.append(Decision(name, None))
+                return
             lines = plan.format().splitlines()
             operands = [str(use.operand.name) for use in plan.fixup_uses()]
             decisions.append(
-                Decision(
-                    f"{function.name}:%{header}",
-                    lines[0].removeprefix("cost "),
-                    lines[1:],
-                    operands,
-                )
+                Decision(name, lines[0].removeprefix("cost "), lines[1:], operands)
             )
+
+        # As LLVM, each loop sees the rewrites of the loops before it, such
+        # as a phi that expanding a recurrence of an enclosing loop added.
+        strength_reduce(function, policy, record)
     return decisions
 
 

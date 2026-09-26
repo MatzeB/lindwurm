@@ -3364,9 +3364,14 @@ def plan_loop(
     return instance.plan()
 
 
-def strength_reduce(function: Function, policy: StrengthReductionPolicy) -> bool:
+def strength_reduce(
+    function: Function,
+    policy: StrengthReductionPolicy,
+    on_plan: Callable[[BasicBlock, LSRPlan | None], None] | None = None,
+) -> bool:
     """Strength-reduce the innermost loops of `function`; return whether the
-    IR changed."""
+    IR changed. `on_plan` sees the decision for each loop header before it
+    is carried out, None where there is nothing to do."""
     if not function.basic_blocks:
         return False
     fresh_name = Namer(function)
@@ -3379,9 +3384,13 @@ def strength_reduce(function: Function, policy: StrengthReductionPolicy) -> bool
             continue
         instance = _prepare(function, loop, policy, fresh_name)
         if instance is None:
+            if on_plan is not None:
+                on_plan(header, None)
             continue
         changed = True
         plan = instance.plan()
+        if on_plan is not None:
+            on_plan(header, plan)
         if plan is None:
             remove_trivial_phis(instance.lcssa_phis)
             continue

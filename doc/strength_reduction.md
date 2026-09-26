@@ -177,7 +177,9 @@ filtering and narrowing heuristics x86 enables, and the pruned search.
 
 `scripts/lsr_compare.py` checks the decisions: it runs an `opt` built with
 assertions under `-debug-only=loop-reduce` and compares, loop by loop, the
-cost of LLVM's solution and the uses it examines with ours. Most loops of the
+cost of LLVM's solution and the uses it examines with ours. Both rewrite the
+loops of a function one after the other, so a later loop sees the phis that
+earlier ones added to an enclosing loop. Most loops of the
 benchmark programs come out alike. Where they do not, the causes are SCEV
 features the analysis lacks:
 
