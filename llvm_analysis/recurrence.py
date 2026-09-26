@@ -275,6 +275,22 @@ def _apply_guard(guards: Guards, condition: ICmp, holds: bool) -> None:
         low = bound
     elif predicate is Predicate.EQ:
         low = high = bound
+    elif predicate is Predicate.NE and offset == 0 and not signed:
+        # Only narrows an interval that ends at the constant.
+        known = guards.get(value)
+        if known is None:
+            maximum = _unsigned_maximum(value)
+            if maximum is None:
+                return
+            known = (0, maximum)
+        first, last = known
+        if bound == first:
+            first += 1
+        elif bound == last:
+            last -= 1
+        if first <= last:
+            guards[value] = (first, last)
+        return
     else:
         return
     if low > high:
@@ -315,6 +331,7 @@ def _exit_count(
         return None
     if left.is_invariant() and not right.is_invariant():
         left, right = right, left
+        lhs, rhs = rhs, lhs
         predicate = _SWAPPED[predicate]
     if left.is_invariant() or not right.is_invariant():
         return None
@@ -329,7 +346,14 @@ def _exit_count(
     signed = predicate in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE)
     manager = analysis.manager
     bound = manager.value_range(right.start, signed, analysis.header)
-    if bound is None:
+    # A guard on the bound itself narrows it further.
+    guarded = manager.guards(analysis.header).get(rhs)
+    if guarded is not None and not signed:
+        if bound is None:
+            bound = guarded
+        else:
+            bound = (max(bound[0], guarded[0]), min(bound[1], guarded[1]))
+    if bound is None or bound[0] > bound[1]:
         return None
     start = left.start.constant
     step = left.step.constant
