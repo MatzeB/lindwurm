@@ -22,22 +22,54 @@ path = "BenchmarkGame/nsieve-bits.c"
 path = "BenchmarkGame/recursive.c"
 
 [[benchmark]]
+path = "CoyoteBench/huffbench.c"
+
+[[benchmark]]
+path = "Misc-C++/mandel-text.cpp"
+flags = ["-std=gnu++14"]
+
+[[benchmark]]
+path = "Misc/pi.c"
+
+[[benchmark]]
 path = "Shootout-C++/ackermann.cpp"
 
 [[benchmark]]
 path = "Shootout-C++/fibo.cpp"
 
 [[benchmark]]
+path = "Shootout-C++/heapsort.cpp"
+
+[[benchmark]]
+path = "Shootout-C++/lists.cpp"
+
+[[benchmark]]
 path = "Shootout-C++/random.cpp"
+
+[[benchmark]]
+path = "Shootout-C++/sieve.cpp"
 
 [[benchmark]]
 path = "Shootout/fib2.c"
 
 [[benchmark]]
+path = "Shootout/heapsort.c"
+
+[[benchmark]]
+path = "Shootout/lists.c"
+
+[[benchmark]]
+path = "Shootout/methcall.c"
+flags = ["-std=gnu17"]
+
+[[benchmark]]
+path = "Shootout/random.c"
+
+[[benchmark]]
 path = "Shootout/sieve.c"
 
-# Too short by default: checked as the suite runs them, timed larger. sumcol
-# and strcat spend most of their time in the C and C++ libraries.
+# Too short by default: checked as the suite runs them, timed larger. sumcol,
+# wc and both strcats spend most of their time in the C and C++ libraries.
 
 [[benchmark]]
 path = "Shootout/ackermann.c"
@@ -56,6 +88,22 @@ path = "Shootout/strcat.c"
 args = ["30000000"]
 
 [[benchmark]]
+path = "Shootout-C++/lists1.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/lists1.cpp"
+args = ["3000000"]
+
+[[benchmark]]
+path = "Shootout-C++/strcat.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/strcat.cpp"
+args = ["50000000"]
+
+[[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
 timed = false
 
@@ -63,7 +111,20 @@ timed = false
 path = "Shootout-C++/sumcol.cpp"
 stdin = { numbers = 5000000 }
 
-# Start-up only, or folded to a constant by clang (nestedloop): checked only.
+[[benchmark]]
+path = "Shootout-C++/wc.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/wc.cpp"
+stdin = { numbers = 20000000 }
+
+# Start-up only, or folded to a constant by clang (lowercase, nestedloop,
+# objinst): checked only.
+
+[[benchmark]]
+path = "Misc/lowercase.c"
+timed = false
 
 [[benchmark]]
 path = "Shootout-C++/hello.cpp"
@@ -79,4 +140,9 @@ timed = false
 
 [[benchmark]]
 path = "Shootout/nestedloop.c"
+timed = false
+
+[[benchmark]]
+path = "Shootout/objinst.c"
+flags = ["-std=gnu17"]
 timed = false

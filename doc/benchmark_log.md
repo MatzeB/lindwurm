@@ -10,14 +10,16 @@ averaged numbers, `-c NAME=llpc:PATH` to compare checkouts, and the list in
 `scripts/benchmarks.toml`. It flags runs during which another hardware thread
 of the pinned core was busy. Unless an entry says otherwise:
 
-- **Benchmarks**: the 14 llvm-test-suite programs the backend compiles
-  completely (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`,
-  `fib2`, `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,
-  `fibo`, `hello`, `nestedloop`, `random`, `sumcol`), compiled to `.ll` with
-  `clang -O3 -DNDEBUG -w -fomit-frame-pointer`, then by `cg_test.py` and by
-  `llc -O2 -relocation-model=pic`. All produce the suite's reference output.
-  Since 2026-09-26 `scripts/benchmarks.toml` times larger variants of the
-  short ones and only checks the shortest.
+- **Benchmarks**: the llvm-test-suite programs the backend compiles
+  completely, as `scripts/benchmarks.toml` lists them, compiled to `.ll` with
+  `clang -O3 -DNDEBUG -w -fomit-frame-pointer` and the flags the suite adds
+  for some, then by `cg_test.py` and by `llc -O2 -relocation-model=pic`. All
+  produce the suite's reference output. Until 2026-09-26 these were 14
+  (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`, `fib2`,
+  `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,
+  `fibo`, `hello`, `nestedloop`, `random`, `sumcol`); since then the
+  toml times larger variants of the short ones and only checks the
+  shortest, and it has 29 programs.
 - **Counters**: `perf stat` of user-space cycles, instructions and branch
   misses, pinned with `taskset` to one performance core of an i5-1340P
   (CPU 6 before 2026-09-26, CPU 3 since).
@@ -29,6 +31,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   several times the usual branch misses with the same code; the median keeps
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
+
+## 2026-09-26: 15 more benchmarks
+
+`1b75b76`, averaged over positions, CPU 7. The set now holds all 29
+SingleSource programs that compile and pass the suite's checks: huffbench,
+mandel-text, pi, heapsort, lists, sieve, methcall and Shootout random run
+long enough as they are, lists1, the C++ strcat and wc are timed larger,
+lowercase and objinst only checked (clang folds their work away). llpc's
+cycles, and llc's cycles and instructions relative to them:
+
+| | llpc cycles | llc cycles | llc instructions |
+|---|---|---|---|
+| BenchmarkGame/nsieve-bits * | 1.37G | 0.84 | 0.82 |
+| BenchmarkGame/recursive * | 1.60G | 1.09 | 0.81 |
+| CoyoteBench/huffbench | 28.25G | 0.96 | 0.83 |
+| Misc-C++/mandel-text | 3.20G | 0.95 | 0.57 |
+| Misc/pi | 1.39G | 1.00 | 0.44 |
+| Shootout-C++/ackermann | 1.84G | 1.44 | 0.85 |
+| Shootout-C++/fibo | 5.03G | 0.85 | 1.09 |
+| Shootout-C++/heapsort | 7.61G | 0.78 | 0.70 |
+| Shootout-C++/lists | 6.95G | 0.98 | 0.97 |
+| Shootout-C++/random | 6.00G | 0.99 | 0.90 |
+| Shootout-C++/sieve | 2.87G | 0.99 | 0.86 |
+| Shootout/fib2 | 5.00G | 0.82 | 1.09 |
+| Shootout/heapsort | 7.60G | 0.78 | 0.70 |
+| Shootout/lists | 9.99G | 1.00 | 0.85 |
+| Shootout/methcall | 8.09G | 1.17 | 0.83 |
+| Shootout/random | 5.20G | 0.93 | 0.75 |
+| Shootout/sieve | 6.09G | 0.90 | 0.76 |
+| Shootout/ackermann 12 | 1.85G | 0.95 | 0.94 |
+| Shootout/strcat 30000000 * | 1.04G | 1.00 | 0.49 |
+| Shootout-C++/lists1 3000000 | 1.06G | 0.99 | 0.98 |
+| Shootout-C++/strcat 50000000 * | 1.19G | 1.01 | 0.92 |
+| Shootout-C++/sumcol, 5000000 lines * | 1.36G | 1.01 | 1.00 |
+| Shootout-C++/wc, 20000000 lines | 1.43G | 0.96 | 0.83 |
+| total | 116.0G | 0.95 | |
+
+Rows marked * ran while the other thread of the core was busy, up to 9% of
+a run. Reruns of those four on CPU 7 and on CPU 3 were flagged the same way
+and came within 1% of these numbers, so the disturbance comes with the
+programs (bench.py feeding sumcol's input, large allocations) rather than
+other work. The largest gap is heapsort, where llc runs 30% fewer
+instructions; in pi and mandel-text llc needs about half the instructions
+for the same cycles.
 
 ## 2026-09-26: counting down to the exit
 
