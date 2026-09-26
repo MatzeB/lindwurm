@@ -251,9 +251,11 @@ def test_extension_of_invariants() -> None:
     source = """
 define void @f(i32 %a, i32 %n) {
 entry:
+  %before = add i32 %a, -1
   br label %loop
 loop:
   %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %before.sext = sext i32 %before to i64
   %sum = add i32 %a, 1
   %sum.sext = sext i32 %sum to i64
   %flagged = add nsw i32 %a, 1
@@ -274,6 +276,8 @@ exit:
     assert result["flagged.sext"] == "(sext %a to i64) + 1"
     assert result["a.zext"] == "(zext %a to i64)"
     assert result["a.zext.sext"] == "(zext %a to i128)"
+    # Before the loop, as SCEV, the extension of the sum.
+    assert result["before.sext"] == "(sext (%a + -1) to i64)"
 
 
 def test_outer_loop_values_are_terms() -> None:

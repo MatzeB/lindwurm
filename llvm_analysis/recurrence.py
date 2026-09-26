@@ -1010,6 +1010,19 @@ class Recurrences:
             ranged = self._invariant_extended_by_range(value, extension)
             if ranged is not None:
                 return ranged
+            described = self.describe(value)
+            if (
+                described is not None
+                and described.base is None
+                and described.is_invariant()
+                and len(described.start.terms) + bool(described.start.constant) > 1
+                and not any(isinstance(t, Rec) for t, _ in described.start.terms)
+            ):
+                # As SCEV, the extension of what the value computes.
+                term = Extended(described.start, extension.signed, bits)
+                return Expression(
+                    type, self.linear(bits, 0, [(term, 1)]), self.linear(bits)
+                )
             return self._term_expression(value, extension)
         assert isinstance(value, Instruction)
         result = self._extended_in_loop(value, extension)
