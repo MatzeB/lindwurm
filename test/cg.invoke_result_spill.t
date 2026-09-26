@@ -9,9 +9,9 @@
   \tsubq\t$24, %rsp (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \txorl\t%edi, %edi (esc)
-  \tmovq\t(%rsp), %rcx (esc)
+  \tmovq\t(%rsp), %rax (esc)
   \tmovq\t%rsi, 8(%rsp) (esc)
-  \tcallq\t*%rcx (esc)
+  \tcallq\t*%rax (esc)
   \tmovq\t%rax, 16(%rsp) (esc)
   \tjmp\t.LBB0_5 (esc)
   .LBB0_2:

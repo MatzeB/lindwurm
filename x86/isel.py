@@ -964,11 +964,16 @@ def _is_discarded_intrinsic(name: str) -> bool:
 
 
 def isel_implicit_def(ctx: ISelContext, register_class: RegisterClass) -> Value:
-    """A register of `register_class` whose contents nobody may rely on."""
-    operation = new_mi_operation(
-        IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
-    )
-    return add_reg_res_direct(operation, RegisterClassResult(register_class))
+    """A register of `register_class` whose contents nobody may rely on: the
+    function's one IMPLICIT_DEF of that class, in the start block."""
+    value = ctx.implicit_defs.get(register_class)
+    if value is None:
+        operation = new_mi_operation(
+            IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
+        )
+        value = add_reg_res_direct(operation, RegisterClassResult(register_class))
+        ctx.implicit_defs[register_class] = value
+    return value
 
 
 def _isel_builtin_state(

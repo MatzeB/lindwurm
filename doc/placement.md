@@ -77,7 +77,10 @@ a choice, and placement should show only where it changed a block.
   orders against memory, may trap (integer division threads state) or has an
   effect must not run on paths it was not on;
 - it reads an unspillable register, such as a flags register. That value
-  cannot follow it across a block boundary.
+  cannot follow it across a block boundary;
+- it has the `CONSTANT` trait (`mir/traits.py`): `IMPLICIT_DEF`, one per
+  register class in the start block. It is never live, so it costs nothing
+  there, and sinking it would only make copies of it.
 
 An operation that *defines* an unspillable register its users read goes to
 the nearest common dominator of all its uses, whatever that block costs: its

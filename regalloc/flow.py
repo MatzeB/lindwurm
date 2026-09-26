@@ -197,7 +197,9 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
             operation.operands, operand_constraints(operation), strict=True
         ):
             value = operand.value
-            if not _units(value):
+            if not _units(value) or is_implicit_def(value):
+                # A read of an IMPLICIT_DEF gets a copy of its own, made in
+                # front of the reader in whatever register is free.
                 continue
             add(value)
             fixed = None

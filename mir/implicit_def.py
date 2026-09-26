@@ -1,25 +1,32 @@
 """`IMPLICIT_DEF`: a register whose contents nobody may rely on.
 
 LLVM's pseudo of the same name. Instruction selection uses it for `undef` and
-`poison`, where any bits are correct, and it emits no code. The result carries
-its register class in its own type, so one operation serves every class.
+`poison`, where any bits are correct, and on edges into a landing pad, whose
+fixed-register arguments the unwinder sets. It emits no code.
 
-The class is also a property, so that CSE, which compares opcode, operands
-and properties, never merges definitions of different classes.
+There is one per register class, in the start block: KEEP keeps it there
+when nothing reads it and away from CSE, CONSTANT keeps placement from moving
+it. The result carries its class in its own type; the class is a property too,
+so the definitions of different classes print apart.
 
-The register allocator needs nothing special for it: the definition has one
-result and no operands, so it is rematerialized rather than spilled, and a use
-far from it gets a fresh copy. What it costs is a register while live.
+It is never live, which is what makes one definition for the whole function
+free. Liveness and the allocator's next uses ignore its reads. The register
+allocator gives the definition no register and treats every operation that
+reads it as the last use: the operand gets a fresh copy in front of that
+operation, in a register free there, which is gone again behind it (LLVM
+marks such reads `undef` instead). An edge operand of it transfers nothing:
+the block argument takes whatever its register holds.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import OpResult, Value
+from ir.ir import KEEP, OpResult, Value
 from target.registers import RegisterClass
 
 from .mioperation import MIOperationProperties, mioperation_name
+from .traits import CONSTANT
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -27,7 +34,9 @@ class ImplicitDefProperties(MIOperationProperties):
     register_class: RegisterClass | None = None
 
 
-IMPLICIT_DEF = mioperation_name("IMPLICIT_DEF", "", ImplicitDefProperties, ())
+IMPLICIT_DEF = mioperation_name(
+    "IMPLICIT_DEF", "", ImplicitDefProperties, (KEEP, CONSTANT)
+)
 
 
 def is_implicit_def(value: Value | None) -> bool:

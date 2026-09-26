@@ -42,6 +42,7 @@ from ir_opt.cse import CSEPolicy, cse_function
 from mir.mifunction import MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import FixedRegisterResult, is_mi_operation
 from mir.mistate import AntiDependencyType, StateType
+from mir.traits import CONSTANT
 from target.registers import Register
 
 DEBUG = False
@@ -62,9 +63,14 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
     and what orders against memory, may trap or has an effect must not run on
     paths it was not on. An operation reading an unspillable register stays
     because that value cannot follow it across a block boundary; its definition
-    is brought to it instead, see _sink().
+    is brought to it instead, see _sink(). A CONSTANT operation stays where it
+    was selected, in the start block, as it costs nothing there.
     """
-    if not is_mi_operation(operation) or operation.has_trait(TERMINATOR):
+    if (
+        not is_mi_operation(operation)
+        or operation.has_trait(TERMINATOR)
+        or operation.has_trait(CONSTANT)
+    ):
         return True
     for operand in operation.operands:
         value = operand.value

@@ -40,7 +40,7 @@ from target.registers import (
     get_recursive_sub_register,
 )
 
-from .implicit_def import is_implicit_def
+from .implicit_def import IMPLICIT_DEF, is_implicit_def
 from .mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -267,6 +267,14 @@ def _check_result(
         for use in result.uses:
             if use.value is not result:
                 ctx.error("Operand in use has wrong value")
+        if (
+            operation.name is IMPLICIT_DEF
+            and isinstance(constraint, RegisterClassResult)
+            and constraint._register is None
+        ):
+            # The start block's IMPLICIT_DEF keeps no register; each reader
+            # has a copy of its own (mir/implicit_def.py).
+            return
         _check_result_constraint(ctx, constraint)
         _check_result_tie(ctx, operation, constraint)
 

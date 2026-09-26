@@ -16,14 +16,14 @@
   undef_on_an_edge:
   \tsubq\t$8, %rsp (esc)
   \ttestb\t%dil, %dil (esc)
-  \tjne\t.LBB1_3 (esc)
-  .LBB1_2:
+  \tjne\t.LBB1_2 (esc)
+  .LBB1_1:
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
-  .LBB1_3:
+  .LBB1_2:
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tuse@PLT (esc)
-  \tjmp\t.LBB1_2 (esc)
+  \tjmp\t.LBB1_1 (esc)
   .Lfunc_end1:
   .size\tundef_on_an_edge, .Lfunc_end1-undef_on_an_edge (esc)
   .text

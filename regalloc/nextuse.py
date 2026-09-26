@@ -85,7 +85,7 @@ def _compute_block_entry(block: Block, at_exit: NextUseDistances) -> NextUseDist
             distances.pop(result, None)
         for operand in operation.operands:
             value = operand.value
-            if isinstance(value, Value):
+            if isinstance(value, Value) and not is_implicit_def(value):
                 distances[value] = index
     for argument in block.arguments:
         distances.pop(argument, None)

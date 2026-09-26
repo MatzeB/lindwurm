@@ -31,7 +31,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument
-from mir.implicit_def import is_implicit_def
+from mir.implicit_def import IMPLICIT_DEF, is_implicit_def
 from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -320,6 +320,11 @@ def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
             if value not in seen and isinstance(value, Value):
                 seen.add(value)
                 last_uses.add(operand)
+        # Every operation that reads an IMPLICIT_DEF is its last use: the copy
+        # made for it is not kept for the next one.
+        for operand in operation.operands:
+            if is_implicit_def(operand.value):
+                seen.discard(operand.value)
     return last_uses
 
 
@@ -1119,6 +1124,11 @@ def _allocate_operation(
 
     if DEBUG:
         print(f" Allocating: {operation.name.name}")
+    if operation.name is IMPLICIT_DEF:
+        # The start block's definition gets no register: every reader
+        # rematerializes it (mir/implicit_def.py). Copies made that way go in
+        # front of the reader being allocated and never come by here.
+        return
 
     # Values this operation reads or defines, whose registers must survive until
     # it has run: making room for one operand must not evict another.

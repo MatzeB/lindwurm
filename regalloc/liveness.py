@@ -36,7 +36,9 @@ def liveness_step_backward(
         live_values.pop(result, None)
     for operand in operation.operands:
         value = operand.value
-        if isinstance(value, Value):
+        # An IMPLICIT_DEF is never live: each read of it gets a copy of its
+        # own in front of the reader (mir/implicit_def.py).
+        if isinstance(value, Value) and not is_implicit_def(value):
             value_type = value.type
             if (
                 isinstance(value_type, FixedRegisterOperand)

@@ -34,6 +34,7 @@
   Files intrinsics_parse1.ll and intrinsics_parse2.ll are identical
   Files invoke_parse1.ll and invoke_parse2.ll are identical
   Files invoke_lea_flags_parse1.ll and invoke_lea_flags_parse2.ll are identical
+  Files invoke_poison_argument_parse1.ll and invoke_poison_argument_parse2.ll are identical
   Files invoke_result_spill_parse1.ll and invoke_result_spill_parse2.ll are identical
   Files isel_parse1.ll and isel_parse2.ll are identical
   Files isel_address_parse1.ll and isel_address_parse2.ll are identical

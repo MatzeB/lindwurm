@@ -142,6 +142,8 @@ class ISelContext:
     predecessor_map: dict[LLVMBasicBlock, tuple[LLVMBasicBlock, ...]] | None = field(
         default=None, repr=False
     )
+    # The one IMPLICIT_DEF of each register class (mir/implicit_def.py).
+    implicit_defs: dict[RegisterClass, Value] = field(default_factory=dict, repr=False)
 
 
 def isel_begin_function(

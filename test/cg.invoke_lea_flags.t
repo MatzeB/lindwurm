@@ -9,15 +9,15 @@
   \tsubq\t$24, %rsp (esc)
   \tmovq\t%rsi, (%rsp) (esc)
   \tmovq\t%rdi, 8(%rsp) (esc)
-  \txorl\t%ecx, %ecx (esc)
+  \txorl\t%eax, %eax (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \txorl\t%ecx, %ecx (esc)
+  \txorl\t%eax, %eax (esc)
   \tmovq\t(%rsp), %rsi (esc)
   \tmovq\t8(%rsp), %rdi (esc)
   .LBB0_2:
-  \tmovq\t%rcx, %rdi (esc)
+  \tmovq\t%rax, %rdi (esc)
   \tcallq\t*%rsi (esc)
   \tmovq\t8(%rsp), %rax (esc)
   \tincq\t%rax (esc)
