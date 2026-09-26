@@ -34,8 +34,9 @@ def _members(loop: Loop[BasicBlock]) -> tuple[set[BasicBlock], bool]:
 
 
 def function_loops(function: Function) -> list[LoopBlocks]:
-    """Every loop of `function`, inner loops before the loops around them, in
-    the order of the blocks that first reach them."""
+    """Every loop of `function`, in the order of the blocks that first reach
+    them: a loop's header comes first, so an enclosing loop precedes the
+    loops in it, and innermost loops come in program order."""
     blocks = function.basic_blocks
     predecessors: dict[BasicBlock, list[BasicBlock]] = {block: [] for block in blocks}
     for block in blocks:
