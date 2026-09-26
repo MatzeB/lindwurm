@@ -3182,9 +3182,10 @@ _SCEV_INTRINSICS = ("llvm.smax.", "llvm.smin.", "llvm.umax.", "llvm.umin.")
 
 
 def _intrinsic_name(call: Instruction) -> str:
+    """The name of the function a call calls; its target is operand 0."""
     if not isinstance(call, Call):
         return ""
-    name = getattr(call.operands[-1], "name", None)
+    name = getattr(call.operands[0], "name", None)
     return name if isinstance(name, str) else ""
 
 
@@ -3200,16 +3201,12 @@ def _scev_models(instruction: Instruction) -> bool:
 
 def _scev_operands(instruction: Instruction) -> list[Value]:
     if isinstance(instruction, Call):
-        return list(instruction.operands[:-1])
+        return list(instruction.operands[1 : 1 + instruction.num_arguments])
     return list(instruction.operands)
 
 
 def _is_lifetime_marker(user: Instruction) -> bool:
-    if not isinstance(user, Call):
-        return False
-    callee = user.operands[-1]
-    name = getattr(callee, "name", None)
-    return isinstance(name, str) and name.startswith("llvm.lifetime.")
+    return _intrinsic_name(user).startswith("llvm.lifetime.")
 
 
 def _prepare(
