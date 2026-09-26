@@ -597,6 +597,31 @@ The parser now carries function attributes, sections, comdats, GC names,
 prefix/prologue data, personality functions and metadata attachments. Parsing
 and round-tripping these annotations does not provide their backend lowering.
 
+## Unwind information
+
+No `.cfi_*` directives, `.eh_frame` or exception tables are emitted, so an
+exception cannot unwind through any function we compile: the unwinder finds
+no frame description and calls `std::terminate`. Code for `invoke`,
+`landingpad` and `resume` can be selected without this, but a landing pad
+is only ever reached once all of the following exist:
+
+- CFI for every function, not only those with landing pads. RSP is constant
+  in the body, so the CFA is simple; callee-saved registers are not. They
+  are SSA values the allocator keeps in any register or slot, so every call
+  site needs rows saying where the caller's value of each one is right now
+  (`.cfi_offset` / `.cfi_register`); synchronous unwinding only needs them
+  at return addresses.
+- The LSDA in `.gcc_except_table` with `.cfi_personality` / `.cfi_lsda` and
+  the `DW.ref.<personality>` symbol. In a function that has one, every call
+  that may throw needs a call-site entry, with landing pad 0 where there is
+  none, or the personality terminates.
+- Action and type tables for `catch` and `filter` clauses, and
+  `llvm.eh.typeid.for` as the constant index into the type table.
+
+`Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this;
+the other SingleSource programs with catch clauses (spirit,
+stepanov_container, reversefile, wordfreq, spellcheck) need checking.
+
 ## `poison` and `undef` without an instruction or a register
 
 Instruction selection turns `poison` and `undef` into zero (`_isel_value()` and
