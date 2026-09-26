@@ -41,18 +41,18 @@
   .p2align\t4, 0x90 (esc)
   .type\tshared_normal,@function (esc)
   shared_normal:
-  \ttestb\t%dil, %dil (esc)
-  \tjne\t.LBB1_3 (esc)
   \txorl\t%eax, %eax (esc)
-  .LBB1_2:
+  \ttestb\t%dil, %dil (esc)
+  \tjne\t.LBB1_2 (esc)
+  .LBB1_1:
   \tretq (esc)
-  .LBB1_3:
+  .LBB1_2:
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
   \taddq\t$8, %rsp (esc)
-  \tjmp\t.LBB1_2 (esc)
-  .LBB1_5:
+  \tjmp\t.LBB1_1 (esc)
+  .LBB1_4:
   \tmovq\t%rax, %rdi (esc)
   \tcallq\t_Unwind_Resume@PLT (esc)
   \tud2 (esc)

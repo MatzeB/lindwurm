@@ -44,6 +44,7 @@ from passes.run import (
     run_pass_transform,
 )
 from scheduler.block_layout import layout_blocks
+from scheduler.edge_moves import hoist_edge_moves
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
@@ -179,8 +180,9 @@ def cg_function(
             x86_schedule,
         ):
             run_pass(run_ctx, pass_function, function)
+        run_pass(run_ctx, x86_allocate_registers, function, policy)
+        run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
-            x86_allocate_registers,
             x86_late_combine,
             x86_layout_frame,
             x86_prologue_epilogue,

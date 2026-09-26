@@ -527,34 +527,33 @@ their dependents, after each pass. This should also supersede the
 
 ## Moves on control-flow edges cost a jump each
 
-Across the 14 benchmarks that compile completely, 32 of our 48 `jmp` end a
-block holding nothing but moves — 21 only register copies, the rest
-rematerialized constants and reloads, 53 moves in all — against 3 of llc's
-23. Blocks ending real computation are level (15 against 18). Critical edge
-splitting gives an edge its own block for the moves it needs; an empty one is
-forwarded away by block layout, but one with a move has to jump to its
-target, since only one predecessor of a join block can fall through into it,
-and layout already lets the more frequent one. Example, `ack` in
-BenchmarkGame/recursive.c:
+Critical edge splitting gives an edge its own block for the moves it needs;
+an empty one is forwarded away by block layout, but one with a move has to
+jump to its target, since only one predecessor of a join block can fall
+through into it. `hoist_edge_moves()` (`scheduler/edge_moves.py`) moves the
+register-only instructions of the block of an edge from a conditional branch
+in front of the branch, where the other paths do not need what they write,
+so that the block empties. On 2026-09-26 that took 118 of 525 local jumps out
+of the 78 programs `scripts/bench.py` had built; 126 jumps still end a block
+of only moves, 101 of them register copies. Why blocks stay, in that corpus:
 
-    .LBB0_8:
-        movq    %rax, %rcx      # edge copy into the block argument in %rcx
-        jmp     .LBB0_6
-
-- **Fewer moves on edges (register allocation).** Most of these are block
-  arguments given another register than a value arriving on some edge, or a
-  value in a different place on each side of it. Bias the allocator towards
-  giving a block argument the register its incoming values have — llc's
-  allocator mostly does, which is why its edge blocks stay empty — weighted
-  by edge frequency, so that the back edge of a loop and other hot edges are
-  the last to carry a move. Every edge made free removes a move and, usually,
-  a `jmp`.
+- **The other path needs the register.** Most often a loop's back-edge copies
+  write registers the exit path still reads. Bias the allocator towards
+  giving a block argument the register its incoming values have, as llc's
+  allocator mostly does, weighted by edge frequency, so that the back edge of
+  a loop and other hot edges are the last to carry a move.
+- **The predecessor is an invoke** (56 blocks with any content): moves cannot
+  go in front of the call. **It ends in a plain jump** (38): a chain the
+  forwarding of layout does not merge. **The edge is rare** (60): less than a
+  third of the other successors' frequency.
+- **Reloads and flag writes** stay put: a reload would need its state
+  rethreaded, a zeroing `xor` has to stay a `mov` (the pass runs before late
+  combining for that reason).
 - **Tail duplication (block layout / emission).** Where the target of such a
-  block is short and ends in a branch, copy it into the block: the block then
-  ends with the target's own branch instead of a `jmp`, as in
-  `movq %rax, %rcx; decl %r15d; jne .LBB0_3` for the example. Trades code
-  size for the jump; only for a few instructions, and only where the edge is
-  frequent enough to matter.
+  block is short and ends in a branch or a return, copy it into the block:
+  the block then ends with the target's own branch instead of a `jmp`. Trades
+  code size for the jump; only for a few instructions, and only where the
+  edge is frequent enough to matter.
 
 ## Smaller items
 

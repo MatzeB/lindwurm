@@ -18,7 +18,12 @@ That late position is deliberate: layout drops jump-only blocks, which is
 only sound once no pass will add instructions to them any more. Critical edge
 splitting creates such blocks so that placement and register allocation have
 a place for what an edge alone needs; the ones they left empty are the ones
-layout removes.
+layout removes. `hoist_edge_moves()` (`scheduler/edge_moves.py`) empties more
+of them first: register moves in the block of an edge from a conditional
+branch go in front of the branch, when the other paths do not need the
+registers they write and the edge is not much rarer than the others, so that
+the branch goes straight to the join instead of through a block that jumps
+there.
 
 ## What a good order saves
 

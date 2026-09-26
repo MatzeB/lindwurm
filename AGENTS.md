@@ -69,7 +69,7 @@ commit they measure. Other notes: `analysis/README.md`,
 
 `parse` → `x86_select_instructions` → `x86_combine` →
 `split_critical_edges` → `place_operations` → `schedule_function` →
-`x86_allocate_registers` →
+`x86_allocate_registers` → `hoist_edge_moves` →
 `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_emit_function`
 
@@ -99,6 +99,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   fixed-register operands on every return. They are ordinary SSA values: the
   allocator spills them under pressure, carries their stack slots across
   blocks, and reloads them into their original registers at the return.
+- **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
+  a split edge block move in front of the predecessor's branch where that is
+  free to do, so that block layout can forward the emptied block.
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
   spilling created and decides the prologue's `sub rsp`.
 - **Prologue/epilogue lowering** replaces `FrameSetup` and inserts ordinary
