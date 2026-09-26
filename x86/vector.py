@@ -25,7 +25,14 @@ from llvm_ir.instructions import (
     Store,
 )
 from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with
-from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from llvm_ir.values import Value
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
@@ -41,6 +48,8 @@ def element_bits(typ: VectorType) -> int:
         return 64
     if isinstance(element, IntegerType) and element.bits in (8, 16, 32, 64):
         return element.bits
+    if isinstance(element, PointerType) and element.address_space_id == 0:
+        return 64
     raise ValueError(f"Unsupported X86 vector element type: {element}")
 
 

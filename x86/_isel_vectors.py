@@ -18,7 +18,7 @@ from llvm_ir.constants import (
     ConstantVector,
     UndefValue,
 )
-from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import MIOperationName
 from x86 import isel
@@ -85,6 +85,17 @@ def _constant(ctx: ISelContext, value: LLVMValue) -> Value:
     if isinstance(value, (ConstantAggregateZero, UndefValue)):
         return _bits(ctx, 0)
     assert isinstance(value, ConstantVector)
+    if isinstance(typ.element_type, PointerType):
+        # Select each address normally so symbols retain their relocations.
+        lanes = [
+            isel._register_move(ctx, ctx.entry, ins.I_MOV64toPQIrr, element)
+            for element in value.operands
+        ]
+        return (
+            lanes[0]
+            if len(lanes) == 1
+            else _binary(ctx, ctx.entry, ins.I_PUNPCKLQDQrr, lanes[0], lanes[1])
+        )
     width = element_bits(typ)
     bits = 0
     for lane, element in enumerate(value.operands):
@@ -151,7 +162,7 @@ def _insert(ctx: ISelContext, instruction: llvm.InsertElement) -> Value:
     width = element_bits(typ)
     block = isel_parent(ctx, instruction)
     value: Value | LLVMValue = scalar
-    if isinstance(typ.element_type, IntegerType):
+    if isinstance(typ.element_type, (IntegerType, PointerType)):
         op = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
         value = isel._register_move(ctx, block, op, scalar)
     if width == 64:
