@@ -201,10 +201,9 @@ module has no explicit layout string.
   producing an original index: an i32 add must still wrap at i32 before its
   result is sign-extended for the GEP. Do not duplicate shared arithmetic or
   introduce InstCombine's more involved add/sext splitting in the first pass.
-- Initially drop `inbounds`, `nusw` and `nuw` guarantees when rewriting; do not
-  attach them to the generated integer arithmetic or intermediate pointers.
-  This preserves results for defined inputs without introducing new poison.
-  Preserving useful guarantees can be a later, separately justified refinement.
+- `inbounds`/`nusw` and `nuw` carry over as `nsw` and `nuw` to the
+  multiplication that scales an index, which strength reduction relies on as
+  SCEV does; the `PtrAdd`s and other generated arithmetic stay unflagged.
 
 For example, `getelementptr [33 x i32], ptr %p, i32 %row, i32 %col`
 under the ordinary x86-64 layout becomes:

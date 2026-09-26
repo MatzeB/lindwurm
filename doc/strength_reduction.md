@@ -179,9 +179,9 @@ filtering and narrowing heuristics x86 enables, and the pruned search.
 assertions under `-debug-only=loop-reduce` and compares, loop by loop, the
 cost of LLVM's solution and the uses it examines with ours. Both rewrite the
 loops of a function one after the other, so a later loop sees the phis that
-earlier ones added to an enclosing loop. Most loops of the
-benchmark programs come out alike. Where they do not, the causes are SCEV
-features the analysis lacks:
+earlier ones added to an enclosing loop. Nearly all loops of the
+benchmark programs come out alike. The analysis follows SCEV in what the
+choice depends on:
 
 - **No-wrap flags.** SCEV derives `nsw`/`nuw` of recurrences from IR flags
   where poison would be undefined behaviour, from value ranges and from trip
@@ -201,20 +201,33 @@ features the analysis lacks:
 - **Loop guards.** SCEV narrows the range of a bound with the conditions
   that guard the loop, such as the vectorizer's minimum iteration check. We
   follow the chain of single predecessors up from the preheader and narrow
-  opaque values by compares of `value + c` with constants
+  opaque values, phis among them, by compares of `value + c` with constants
   (`LoopRecurrences.guards()`); SCEV also uses dominating conditions further
   up and more forms of compares.
+- **Invariant arithmetic.** Products of invariants are `Product` terms, with
+  common factors taken out of sums as SCEV's `getAddExpr` does; minima and
+  maxima are `MinMax` terms; a recurrence of an enclosing loop takes an
+  invariant factor into its start and step, so its value can be an existing
+  phi there; a phi of equal incoming values and a phi that lags another
+  recurrence by one iteration are recurrences.
+
+What remains different:
+
 - **Sums with opaque values of the loop.** SCEV describes `x + {0,+,1}`
-  with `x` computed in the loop, and IVUsers counts it as a use of the
-  counter; we stop at such values.
-- **Setup costs.** SCEV sees through more invariant arithmetic (`sdiv`,
-  nested extensions), which changes the last tie-breaker of the cost. Minima
-  and maxima we have (`MinMax` terms). SCEV also keeps a constant times a
-  sum without a constant as a product,
-  where our linear forms always multiply it out. Products of invariants we
-  have (`Product` terms), and a recurrence of an enclosing loop takes an
-  invariant factor into its start and step as SCEV's does, so its value can
-  be an existing phi there.
+  with `x` computed in the loop, IVUsers counts it as a use of the counter,
+  and LSR takes `x` as a register evaluated at the use. Our expressions have
+  no loop-variant part, so we stop at such values and the use is the
+  recurrence inside. This needs a variant summand in `Expression` that the
+  registers, formulas, costs and the expander all carry.
+- **Stronger ranges.** Where our guards or trip counts prove more than
+  SCEV's, an extension distributes or an exit test scales where LLVM's do
+  not; the choice is then ours to make, and the narrowing heuristics may end
+  elsewhere than LLVM's, better or worse by its own measure.
+- **Setup costs.** SCEV sees through more invariant arithmetic (`sdiv`),
+  represents a mask as `zext(trunc(x /u 2^k))` and stops counting at a
+  depth, and keeps a constant times a sum without a constant as a product
+  where our linear forms multiply it out. These only change the last
+  tie-breaker of the cost.
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
 
