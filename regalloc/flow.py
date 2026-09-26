@@ -153,7 +153,7 @@ class _BlockFlow:
     end: int
     # Edges and constraints are captured before argument demotion renumbers them.
     outgoing: list[tuple[Block, tuple[tuple[Value, Value], ...]]] = field(repr=False)
-    live_in: frozenset[Value] = field(repr=False)
+    live_in: tuple[Value, ...] = field(repr=False)
     arguments: tuple[Value, ...] = field(repr=False)
     suffixes: dict[Value, tuple[list[int], list[Summary]]] = field(
         default_factory=dict, repr=False
@@ -237,7 +237,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
         events,
         4 * len(block.operations),
         outgoing,
-        frozenset(value for value in liveness[block].live_in if _units(value)),
+        tuple(value for value in liveness[block].live_in if _units(value)),
         tuple(argument for argument in block.arguments if _units(argument)),
     )
 

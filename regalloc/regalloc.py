@@ -51,7 +51,7 @@ from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
 from .flow import FlowCursor, FlowInfo, Hint, compute_flow
-from .liveness import LivenessInfo, ValueSet, print_liveness
+from .liveness import LivenessInfo, LiveValues, ValueSet, print_liveness
 
 DEBUG = False
 
@@ -310,7 +310,7 @@ def _free_register(
         del state.current[original]
 
 
-def _compute_last_uses(block: Block, live_outs: ValueSet) -> set[OpOperand]:
+def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
     seen: ValueSet = set(live_outs)
     last_uses: set[OpOperand] = set()
     for operation in reversed(block.operations):
@@ -1971,7 +1971,7 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
             conflicts[value].update(live - {value})
 
     for block in function.blocks:
-        live = ctx.liveness[block].live_out & candidates
+        live = ctx.liveness[block].live_out.keys() & candidates
         interfere(live)
         for operation in reversed(block.operations):
             definitions = candidates.intersection(operation.results)

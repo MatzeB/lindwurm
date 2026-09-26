@@ -11,11 +11,17 @@ from target.registers import Register
 
 type ValueSet = set[Value]
 
+# Live values in an order that depends on the function alone, as a dict
+# without values. A set of values iterates in the order of their addresses,
+# which differ from one run to the next, and so would the code of everything
+# that walks one: edge moves, reloads, spill decisions.
+type LiveValues = dict[Value, None]
+
 
 @dataclass(slots=True)
 class BlockLiveness:
-    live_in: ValueSet
-    live_out: ValueSet
+    live_in: LiveValues
+    live_out: LiveValues
 
 
 type LivenessInfo = dict[Block, BlockLiveness]
@@ -24,10 +30,10 @@ type LivenessInfo = dict[Block, BlockLiveness]
 def liveness_step_backward(
     exclude: set[Register],
     operation: MIOperation,
-    live_values: ValueSet,
+    live_values: LiveValues,
 ) -> None:
     for result in operation.results:
-        live_values.discard(result)
+        live_values.pop(result, None)
     for operand in operation.operands:
         value = operand.value
         if isinstance(value, Value):
@@ -37,32 +43,30 @@ def liveness_step_backward(
                 and value_type.expected_register in exclude
             ):
                 continue
-            live_values.add(value)
+            live_values[value] = None
 
 
 def _simulate_block(
-    exclude: set[Register], block: Block, live_at_end: ValueSet
-) -> ValueSet:
-    live_values: ValueSet = set(live_at_end)
+    exclude: set[Register], block: Block, live_at_end: LiveValues
+) -> LiveValues:
+    live_values = dict(live_at_end)
     for operation in reversed(block.operations):
         liveness_step_backward(exclude, operation, live_values)
 
     for argument in block.arguments:
-        live_values.discard(argument)
+        live_values.pop(argument, None)
 
     return live_values
 
 
-def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> ValueSet:
-    result: ValueSet = set()
+def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> LiveValues:
+    result: LiveValues = {}
     for edge in block.outs:
         # An edge operand without defined bits transfers nothing and keeps
         # nothing alive.
-        result.update(
-            operand.value
-            for operand in edge.operands
-            if not is_implicit_def(operand.value)
-        )
+        for operand in edge.operands:
+            if not is_implicit_def(operand.value):
+                result[operand.value] = None
         info = liveness.get(edge.dest)
         if info is None:
             continue

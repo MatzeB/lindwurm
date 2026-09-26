@@ -146,9 +146,9 @@ def test_terminator_result_is_live_on_edge_but_not_before_definition() -> None:
     blocks["tail"].outs[0].add_operand(result)
 
     liveness = compute_liveness(set(), function)
-    assert liveness[blocks["tail"]].live_out == {result}
-    assert liveness[blocks["tail"]].live_in == {incoming}
-    assert liveness[function.entry()].live_out == {incoming}
+    assert liveness[blocks["tail"]].live_out.keys() == {result}
+    assert liveness[blocks["tail"]].live_in.keys() == {incoming}
+    assert liveness[function.entry()].live_out.keys() == {incoming}
 
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     next_uses = compute_next_uses(function, loops)

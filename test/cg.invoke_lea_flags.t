@@ -13,9 +13,9 @@
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \tmovq\t8(%rsp), %rdi (esc)
   \txorl\t%ecx, %ecx (esc)
   \tmovq\t(%rsp), %rsi (esc)
+  \tmovq\t8(%rsp), %rdi (esc)
   .LBB0_2:
   \tmovq\t%rcx, %rdi (esc)
   \tcallq\t*%rsi (esc)
