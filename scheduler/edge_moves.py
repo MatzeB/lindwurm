@@ -21,7 +21,9 @@ A block B qualifies when
   jump costs B's.
 
 Operands naming B's block arguments are rewritten to the values P passes on
-the edge, which have the same registers. Reloads would need their state
+the edge, which have the same registers; an argument nothing reads any more
+goes, with what the edge passes it. The registers of what the edge still
+passes count among those the moves must not write. Reloads would need their state
 rethreaded and are left in place, and so are instructions writing flags: a
 zeroing `xor` has to be a `mov` for that, so the pass runs before late
 combining turns one into the other.
@@ -47,6 +49,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from ir.mutate import remove_block_argument
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
@@ -154,6 +157,16 @@ def _hoist(function: MIFunction, frequencies: BlockFrequencyInfo[Block]) -> bool
         for operation in operations:
             for result in operation.results:
                 written |= _units(result)
+        # The edge still passes what the block's arguments need after the
+        # moves are gone, the jump's own edge operands, so those registers
+        # have to survive the moves too.
+        moved = set(operations)
+        for argument, operand in zip(block.arguments, edge.operands, strict=True):
+            if any(
+                not isinstance(use, OpOperand) or use.owner not in moved
+                for use in argument.uses
+            ):
+                blocked |= _units(operand.value)
         if written & blocked:
             continue
 
@@ -175,6 +188,11 @@ def _hoist(function: MIFunction, frequencies: BlockFrequencyInfo[Block]) -> bool
             index = predecessor.operations.index(before)
             predecessor.operations.insert(index, operation)
             operation.block = predecessor
+        # Arguments only the moves read are dead now, and so is what the edge
+        # passes them, which would otherwise stay live across the moves.
+        for argument in reversed(list(block.arguments)):
+            if not argument.uses:
+                remove_block_argument(argument)
         if DEBUG:
             print(f"Hoisted {block.name} into {predecessor.name}")
         return True
