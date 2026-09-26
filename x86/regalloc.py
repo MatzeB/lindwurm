@@ -13,6 +13,7 @@ from .mutate import (
     reload,
     rematerialize,
     spill,
+    swap,
 )
 from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
 
@@ -53,6 +54,7 @@ def x86_allocate_registers(
         make_spill_slot=make_spill_slot,
         spill=spill,
         reload=reload,
+        swap=swap,
     )
     allocate_registers(ctx, function)
     function.add_property(REGISTERS_ASSIGNED)

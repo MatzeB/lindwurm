@@ -36,6 +36,7 @@ from .gen.instructions import (
     I_MOVUPSrm,
     I_OR32rr,
     I_TEST32rr,
+    I_XCHG64rr,
     I_XOR32rr,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
@@ -189,6 +190,26 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     insert_before(before, operation)
 
     return result
+
+
+def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] | None:
+    """`xchg` of two general purpose registers in front of `before`: `first`
+    comes out in the register of `second` and the other way round. None for
+    vector registers, which have no swap."""
+    if _is_xmm(first) or _is_xmm(second):
+        return None
+    op = I_XCHG64rr
+    operation: MIOperation = Operation(
+        name=op, block=None, properties=MIOperationProperties()
+    )
+    add_reg_op(operation, op.OP_src1, first)
+    add_reg_op(operation, op.OP_src2, second)
+    # Each result is tied to its operand's register: dst1 holds what was in
+    # src2, dst2 what was in src1.
+    second_moved = add_reg_res(operation, op.RES_dst1)
+    first_moved = add_reg_res(operation, op.RES_dst2)
+    insert_before(before, operation)
+    return first_moved, second_moved
 
 
 def rematerialize(before: Operation, value: Value) -> Value:

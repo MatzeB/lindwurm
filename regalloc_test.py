@@ -85,7 +85,7 @@ class Trace:
         return register.name if register is not None else "-"
 
 
-def _context(trace: Trace) -> RegAllocContext:
+def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
     def make_copy(before: Operation, value: Value) -> Value:
         del before
         copy = trace.new_value("c")
@@ -124,7 +124,18 @@ def _context(trace: Trace) -> RegAllocContext:
         del operation
         return
 
-    return RegAllocContext(
+    def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value]:
+        del before
+        first_moved = trace.new_value("x")
+        second_moved = trace.new_value("x")
+        trace.emitted.append(
+            f"swap {trace.name(first_moved)} {trace.name(second_moved)}, "
+            f"{trace.name(first)}:{trace.register(first)} "
+            f"{trace.name(second)}:{trace.register(second)}"
+        )
+        return first_moved, second_moved
+
+    ctx = RegAllocContext(
         liveness={},
         unallocatable_units=0,
         unallocatable_modeled=set(),
@@ -135,6 +146,9 @@ def _context(trace: Trace) -> RegAllocContext:
         spill=spill,
         reload=reload,
     )
+    if can_swap:
+        ctx.swap = swap
+    return ctx
 
 
 def _in_memory(ctx: RegAllocContext, trace: Trace, value: Value) -> Value:
@@ -151,10 +165,10 @@ type Edge = tuple[AllocState, AllocState, list[Transfer], set[Register]]
 type Case = Callable[[RegAllocContext, Trace], Edge]
 
 
-def _run(title: str, build: Case) -> None:
+def _run(title: str, build: Case, *, can_swap: bool = True) -> None:
     """Run one case and print the edge and everything it emitted."""
     trace = Trace()
-    ctx = _context(trace)
+    ctx = _context(trace, can_swap=can_swap)
     source, target, transfers, reserved = build(ctx, trace)
 
     print(f"== {title}")
@@ -266,13 +280,34 @@ def case_swap(ctx: RegAllocContext, trace: Trace) -> Edge:
     return source, target, transfers, set()
 
 
+def case_swap_without_scratch(ctx: RegAllocContext, trace: Trace) -> Edge:
+    del ctx
+    # r2 and r3 hold values that stay where they are, so no register is free
+    # to take one of a and b out of the way.
+    a = trace.value("a", R0)
+    b = trace.value("b", R1)
+    c = trace.value("c", R2)
+    d = trace.value("d", R3)
+    arg_a = trace.value("arg.a", R1)
+    arg_b = trace.value("arg.b", R0)
+    source = AllocState(register={a: R0, b: R1, c: R2, d: R3})
+    target = AllocState(register={arg_a: R1, arg_b: R0, c: R2, d: R3})
+    transfers = [
+        Transfer(a, arg_a, _operand(a)),
+        Transfer(b, arg_b, _operand(b)),
+        Transfer(c, c),
+        Transfer(d, d),
+    ]
+    return source, target, transfers, set()
+
+
 def case_chain_and_cycle(ctx: RegAllocContext, trace: Trace) -> Edge:
     del ctx
     a = trace.value("a", R0)
     b = trace.value("b", R1)
     c = trace.value("c", R2)
-    # a -> r1 is free once b has moved on, so the chain resolves by itself;
-    # b and c form a cycle and one of them has to go through memory.
+    # a -> r3 is free, so the chain resolves by itself; b and c form a cycle,
+    # which r0 breaks once a has left it.
     arg_a = trace.value("arg.a", R3)
     arg_b = trace.value("arg.b", R2)
     arg_c = trace.value("arg.c", R1)
@@ -364,6 +399,12 @@ def main() -> None:
     _run("block argument changes register", case_block_argument_move)
     _run("block argument demoted to memory", case_block_argument_demoted)
     _run("two block arguments swap registers", case_swap)
+    _run("a swap with no free register", case_swap_without_scratch)
+    _run(
+        "a swap with no free register, no swap instruction",
+        case_swap_without_scratch,
+        can_swap=False,
+    )
     _run("a chain and a cycle", case_chain_and_cycle)
     _run("memory to memory", case_memory_to_memory)
     _run("rematerialize into a block argument", case_rematerialize)

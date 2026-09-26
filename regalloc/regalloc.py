@@ -182,6 +182,13 @@ class RegAllocContext:
     make_spill_slot: Callable[[Value], StackObject]
     spill: Callable[[Operation, Value, StackObject], Value]
     reload: Callable[[Operation, StackObject], Value]
+    # Exchange the registers of two values in front of an operation: the first
+    # value comes out in the second's register and the second in the first's,
+    # as new values in that order. None where the target has no swap for
+    # their class; reconcile_edge() then goes through memory.
+    swap: Callable[[Operation, Value, Value], tuple[Value, Value] | None] = field(
+        default=lambda *_: None
+    )
 
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
@@ -1231,6 +1238,14 @@ def _emit_restore(
     return reloaded
 
 
+def _set_register(value: Value, register: Register) -> None:
+    """Give a value the edge code made the register it is in."""
+    value_type = value.type
+    assert isinstance(value_type, RegisterClassResult)
+    assert register in value_type.register_class
+    value_type._register = register
+
+
 def _emit_move(
     ctx: RegAllocContext, at: Operation, value: Value, register: Register
 ) -> Value:
@@ -1264,9 +1279,10 @@ def reconcile_edge(
     still needs. Stores only read registers, so they invalidate nothing; the
     register permutation then runs with the sources that survive; and by the
     time the loads run their destinations are empty, because whatever sat in one
-    either moved or was stored. Cycles in the permutation, and a shortage of
-    scratch registers, are both broken the same way: send one value through its
-    slot, which turns it into a store now and a load at the end.
+    either moved or was stored. A cycle in the permutation goes through a
+    register nothing on this edge needs, one move more; without one, and for a
+    shortage of scratch registers, one value goes through its slot, which turns
+    it into a store now and a load at the end.
     """
     stores: list[Transfer] = []
     memory_moves: list[Transfer] = []
@@ -1278,6 +1294,13 @@ def reconcile_edge(
     reserved_units = 0
     for register in reserved:
         reserved_units |= register.register_units
+    # Copies made to break a cycle, and the registers they are in.
+    copied: dict[Value, Register] = {}
+    # Registers moves have filled already, which no scratch use may touch.
+    arrived_units = 0
+
+    def holder(value: Value) -> Register | None:
+        return copied.get(value) or source.register.get(value)
 
     for transfer in transfers:
         source_register = source.register.get(transfer.source)
@@ -1334,10 +1357,64 @@ def reconcile_edge(
         for register in in_place:
             blocked |= register.register_units
         for transfer in moves.values():
-            register = source.register.get(transfer.source)
+            register = holder(transfer.source)
             if register is not None:
                 blocked |= register.register_units
         return blocked
+
+    def swap_into(target_register: Register) -> bool:
+        nonlocal arrived_units
+        """Swap the value bound for `target_register` with the one in it, which
+        another pending move reads, if the target can swap the two."""
+        transfer = moves[target_register]
+        source_register = holder(transfer.source)
+        occupant = next(
+            (
+                (register, other)
+                for register, other in moves.items()
+                if holder(other.source) is target_register
+            ),
+            None,
+        )
+        if source_register is None or occupant is None:
+            return False
+        swapped = ctx.swap(at, transfer.source, occupant[1].source)
+        if swapped is None:
+            return False
+        arrived, displaced = swapped
+        _set_register(arrived, target_register)
+        _set_register(displaced, source_register)
+        del moves[target_register]
+        arrived_units |= target_register.register_units
+        if transfer.operand is not None:
+            transfer.operand.set(arrived)
+        other_register, other = occupant
+        if other_register is source_register:
+            # A cycle of two: the occupant has arrived as well.
+            del moves[other_register]
+            arrived_units |= other_register.register_units
+            if other.operand is not None:
+                other.operand.set(displaced)
+            return True
+        # The occupant now waits in the register this one left.
+        copied[displaced] = source_register
+        moves[other_register] = Transfer(displaced, other.target, other.operand)
+        return True
+
+    def cycle_register(transfer: Transfer) -> Register | None:
+        """A register to take one value of a cycle out of the way: one that
+        no pending move or load writes either, so it stays free until the
+        value moves on."""
+        target_type = transfer.target.type
+        if not isinstance(target_type, RegisterClassResult):
+            return None
+        busy = blocked_registers() | arrived_units
+        for register in (*moves, *(register for _, register in loads)):
+            busy |= register.register_units
+        for register in target_type.register_class:
+            if not _clobbered(ctx.unallocatable_units | busy, register):
+                return register
+        return None
 
     def via_memory(target_register: Register) -> None:
         """Send one transfer into a register through its source's slot instead.
@@ -1379,12 +1456,25 @@ def reconcile_edge(
         blocked = blocked_registers()
         ready = [register for register in moves if not _clobbered(blocked, register)]
         if not ready:
-            # Only cycles left: break one open through memory.
-            via_memory(next(iter(moves)))
+            # Only cycles left: break one open, through a free register if
+            # there is one.
+            target_register = next(iter(moves))
+            transfer = moves[target_register]
+            scratch = cycle_register(transfer)
+            if scratch is not None:
+                copy = _emit_move(ctx, at, transfer.source, scratch)
+                copied[copy] = scratch
+                moves[target_register] = Transfer(
+                    copy, transfer.target, transfer.operand
+                )
+                continue
+            if not swap_into(target_register):
+                via_memory(target_register)
             continue
         for target_register in ready:
             transfer = moves.pop(target_register)
             moved = _emit_move(ctx, at, transfer.source, target_register)
+            arrived_units |= target_register.register_units
             if transfer.operand is not None:
                 transfer.operand.set(moved)
 
