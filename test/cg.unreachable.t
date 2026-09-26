@@ -9,13 +9,12 @@ value across the call in front of it and does not tear down the frame.
   .p2align\t4, 0x90 (esc)
   .type\tchecked,@function (esc)
   checked:
-  \tsubq\t$8, %rsp (esc)
   \ttestl\t%edi, %edi (esc)
   \tjs\t.LBB0_2 (esc)
   \tmovq\t%rdi, %rax (esc)
-  \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .LBB0_2:
+  \tsubq\t$8, %rsp (esc)
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end0:

@@ -622,7 +622,9 @@ is only ever reached once all of the following exist:
   (`_Unwind_Resume`) or a call to `__cxa_throw` may overwrite RBX and
   friends, which the unwinder has to hand back to the caller.
 - CFI for every function, not only those with landing pads. RSP is constant
-  in the body, so the CFA is simple; callee-saved registers are not. They
+  in the body but for shrink-wrapping (`doc/x86_isel.md`), which moves the
+  frame's setup and teardown into the middle of a function: the CFA rows
+  have to follow them, per block. Callee-saved registers are harder. They
   are SSA values the allocator keeps in any register or slot, so every call
   site needs rows saying where the caller's value of each one is right now
   (`.cfi_offset` / `.cfi_register`); synchronous unwinding only needs them

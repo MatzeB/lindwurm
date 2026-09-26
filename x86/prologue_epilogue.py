@@ -1,26 +1,47 @@
 """Lower frame setup and teardown to allocated x86 instructions.
 
 Run after frame layout and register allocation, before block layout/emission.
-The current policy establishes the frame at entry and restores it before every
-return or tail call. SUB/ADD expose their RSP and EFLAGS results to ordinary MIR
-verification; state operands/results preserve the frame-readiness dependency.
-Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
-No scheduling or register allocation is needed afterwards. Push/pop selection
-and shrink-wrapping are future optimizations.
+The frame is set up where it is needed (shrink-wrapping, `_save_point()`): in
+the nearest block that dominates everything using it and runs less often than
+the entry, outside any loop, or else at the entry. It is torn down before
+every return or tail call the setup reaches, and on the edges leaving the
+blocks it dominates towards blocks that are also reached without a frame;
+such a block gets the stack pointer as a block argument. SUB/ADD expose their
+RSP and EFLAGS results to ordinary MIR verification; state operands/results
+preserve the frame-readiness dependency. Symbolic frame addresses become
+numeric displacements with explicit RSP/RBP bases. No scheduling or register
+allocation is needed afterwards. Push/pop selection is a future optimization.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 
-from ir.ir import Operation, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from analysis.block_frequency import (
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from graph.dominance import DominatorTree, compute_dominator_tree
+from graph.loops import compute_loopinfo
+from ir.ir import (
+    Block,
+    BlockArgument,
+    BlockEdgeOperand,
+    Operation,
+    OpOperand,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
+    edge_target_weight,
 )
 from mir.mioperation import (
     ControlFlowShape,
@@ -39,7 +60,7 @@ from mir.verify_registers import assigned_register
 from .encoding import ConstantAddress
 from .frame import stack_addresses
 from .gen.instructions import I_ADD64ri32, I_LEA64r, I_MOV64mr, I_MOV64rm, I_SUB64ri32
-from .gen.registers import CLS_GR64, R_RBP, R_RSP
+from .gen.registers import CLS_GR64, R_EFLAGS, R_RBP, R_RSP
 from .isel import add_address_op, add_reg_op, add_reg_res, add_state_op, add_state_res
 from .mutate import insert_before
 from .policy import DEFAULT_POLICY, X86Policy, has_frame_pointer
@@ -153,6 +174,7 @@ def _insert_epilogues(
     stack_pointer: Value,
     state: Value,
     frame_pointer: Value | None,
+    framed: Callable[[Block], bool] | None = None,
 ) -> None:
     exit_block = function.exit()
     rsp_argument = next(
@@ -171,6 +193,8 @@ def _insert_epilogues(
         if rbp_argument is None and exit_block.ins:
             rbp_argument = exit_block.add_argument(FixedRegisterResult(R_RBP))
     for edge in exit_block.ins:
+        if framed is not None and not framed(edge.source):
+            continue
         terminator = edge.source.terminator()
         name = terminator.name
         assert isinstance(name, MIOperationName)
@@ -238,6 +262,198 @@ def _insert_epilogues(
                 state_output.set(restored_state)
 
 
+def _frame_users(function: MIFunction, setup: Operation) -> list[Block] | None:
+    """The blocks that need the frame: those taking the frame-readiness state
+    of FrameSetup, which stack accesses and calls do, or addressing a stack
+    object. None when something else holds on to it."""
+    blocks: list[Block] = []
+    for use in setup.results[0].uses:
+        if not isinstance(use, OpOperand):
+            return None
+        blocks.append(use.owner.block)
+    blocks += [operation.block for operation, _, _ in stack_addresses(function)]
+    return blocks
+
+
+def _flags_cross_blocks(function: MIFunction) -> bool:
+    """Whether a flags value is read outside the block defining it. The SUB and
+    ADD of a frame moved away from the entry and the returns would clobber it."""
+    for block in function.blocks:
+        values = [*block.arguments, *(r for op in block.operations for r in op.results)]
+        for value in values:
+            if assigned_register(value) is R_EFLAGS and any(
+                not isinstance(use, OpOperand) or use.owner.block is not block
+                for use in value.uses
+            ):
+                return True
+    return False
+
+
+def _save_point(function: MIFunction, setup: Operation) -> Block | None:
+    """Where to set the frame up instead of the entry, or None for the entry.
+
+    The nearest block dominating every user of the frame, moved out of any
+    loop it is in, if it runs less often than the entry: a path that needs no
+    frame, such as the base case of a recursion, then does without. Every
+    edge leaving the blocks it dominates towards another block has to be a
+    plain jump, which critical edge splitting provides, to take the teardown.
+    """
+    users = _frame_users(function, setup)
+    entry = function.entry()
+    if not users or _flags_cross_blocks(function):
+        return None
+    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    if not all(dominators.is_reachable(block) for block in users):
+        return None
+    save = users[0]
+    for block in users[1:]:
+        save = dominators.nearest_common_dominator(save, block)
+    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    loop = loops.node2loop[save]
+    while loop.parent is not None:
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        dominator = dominators.immediate_dominator(header)
+        if dominator is None:
+            return None
+        save = dominator
+        loop = loops.node2loop[save]
+    if save is entry:
+        return None
+    frequencies = compute_block_frequencies(
+        loops,
+        compute_branch_probabilities(
+            loops, successor_blocks, target_weight=edge_target_weight
+        ),
+    )
+    if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
+        return None
+    exit_block = function.exit()
+    for block in _dominated(function, dominators, save):
+        for edge in block.outs:
+            dest = edge.dest
+            if dest is exit_block or dominators.dominates(save, dest):
+                continue
+            name = block.terminator().name
+            assert isinstance(name, MIOperationName)
+            if len(block.outs) != 1 or name.control_flow is not ControlFlowShape.JUMP:
+                return None
+    if not save.arguments or not isinstance(save.arguments[0].type, StateType):
+        return None
+    return save
+
+
+def _dominated(
+    function: MIFunction, dominators: DominatorTree[Block], block: Block
+) -> list[Block]:
+    return [
+        other
+        for other in function.blocks
+        if dominators.is_reachable(other) and dominators.dominates(block, other)
+    ]
+
+
+def _shrink_wrapped_frame(
+    function: MIFunction, setup: Operation, save: Block, entry_rsp: Value
+) -> None:
+    """Set the frame up at the top of `save` and tear it down where control
+    leaves the blocks `save` dominates.
+
+    Inside those blocks the stack pointer is the SUB's result. Outside, it is
+    the entry's, or where paths with and without a frame meet, a block
+    argument the edges feed: the stack pointer is one register holding
+    different values, and SSA names each (Braun et al., simple and efficient
+    SSA construction, over the one variable).
+    """
+    size = function.frame_size
+    dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+    region = set(_dominated(function, dominators, save))
+    exit_block = function.exit()
+    old_uses = list(entry_rsp.uses)
+
+    before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
+    prologue = _adjust_stack(before, I_SUB64ri32, entry_rsp, save.arguments[0], size)
+    body_rsp, _, frame_state = prologue.results
+    replace_uses_with(setup.results[0], frame_state)
+
+    # Teardown on the edges into blocks that paths without a frame reach too.
+    at_end: dict[Block, Value] = {}
+    for block in function.blocks:
+        if block not in region:
+            continue
+        for edge in block.outs:
+            if edge.dest in region or edge.dest is exit_block:
+                continue
+            state_operand = next(
+                operand
+                for operand in edge.operands
+                if isinstance(operand.value.type, StateType)
+            )
+            epilogue = _adjust_stack(
+                block.terminator(), I_ADD64ri32, body_rsp, state_operand.value, size
+            )
+            restored, _, restored_state = epilogue.results
+            state_operand.set(restored_state)
+            at_end[block] = restored
+
+    at_entry: dict[Block, Value] = {}
+
+    def value_at_end(block: Block) -> Value:
+        restored = at_end.get(block)
+        if restored is not None:
+            return restored
+        return body_rsp if block in region else value_at_entry(block)
+
+    def value_at_entry(block: Block) -> Value:
+        known = at_entry.get(block)
+        if known is not None:
+            return known
+        if block is function.entry():
+            return entry_rsp
+        if len(block.ins) == 1:
+            value = value_at_end(block.ins[0].source)
+            at_entry[block] = value
+            return value
+        argument = block.add_argument(FixedRegisterResult(R_RSP))
+        at_entry[block] = argument
+        incoming = [value_at_end(edge.source) for edge in block.ins]
+        for edge, value in zip(block.ins, incoming, strict=True):
+            edge.add_operand(value)
+        others = {value for value in incoming if value is not argument}
+        if len(others) == 1:
+            # The same value on every edge: no argument needed after all.
+            (value,) = others
+            _replace_argument(argument, value, at_entry)
+            return value
+        return argument
+
+    for use in old_uses:
+        if isinstance(use, BlockEdgeOperand):
+            use.set(value_at_end(use.owner.source))
+            continue
+        assert isinstance(use, OpOperand)
+        if use.owner is prologue:
+            continue
+        block = use.owner.block
+        use.set(body_rsp if block in region else value_at_entry(block))
+
+    _resolve_frame_addresses(function, body_rsp)
+    _insert_epilogues(function, body_rsp, frame_state, None, region.__contains__)
+
+
+def _replace_argument(
+    argument: BlockArgument, value: Value, at_entry: dict[Block, Value]
+) -> None:
+    for use in list(argument.uses):
+        use.set(value)
+    for block, known in at_entry.items():
+        if known is argument:
+            at_entry[block] = value
+    remove_block_argument(argument)
+
+
 def x86_prologue_epilogue(
     function: MIFunction, policy: X86Policy = DEFAULT_POLICY
 ) -> None:
@@ -271,7 +487,15 @@ def x86_prologue_epilogue(
     if setups:
         (setup,) = setups
         state = setup.operands[0].value
-        if function.frame_size:
+        save = (
+            None
+            if not function.frame_size or use_frame_pointer
+            else _save_point(function, setup)
+        )
+        if save is not None:
+            assert body_rsp is not None
+            _shrink_wrapped_frame(function, setup, save, body_rsp)
+        elif function.frame_size:
             assert body_rsp is not None
             # Unscheduled FrameSetup has no execution position. Establish the
             # frame before the first scheduled instruction, including flag defs.

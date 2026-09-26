@@ -6,9 +6,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tfib,@function (esc)
   fib:
-  \tsubq\t$24, %rsp (esc)
   \tcmpq\t$2, %rdi (esc)
   \tjb\t.LBB0_5 (esc)
+  \tsubq\t$24, %rsp (esc)
   \tincq\t%rdi (esc)
   \txorl\t%eax, %eax (esc)
   \tmovq\t%r15, (%rsp) (esc)
@@ -26,8 +26,8 @@
   \tleaq\t1(%r14), %rax (esc)
   \tmovq\t8(%rsp), %r14 (esc)
   \tmovq\t(%rsp), %r15 (esc)
-  .LBB0_4:
   \taddq\t$24, %rsp (esc)
+  .LBB0_4:
   \tretq (esc)
   .LBB0_5:
   \tmovl\t$1, %eax (esc)

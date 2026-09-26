@@ -396,8 +396,8 @@ Frame layout records the size and each stack object's concrete offset, then
 sets `FRAME_LAYOUTED`. Symbolic addresses still refer to those objects, so the
 assigned offsets can be verified and printed independently. The following
 `x86.prologue_epilogue.x86_prologue_epilogue` pass replaces `FrameSetup` with an
-ordinary `SUB64ri32` at entry and inserts `ADD64ri32` before every return or
-tail call. It records the RSP and EFLAGS results, replaces uses of the incoming
+ordinary `SUB64ri32`, at entry or where shrink-wrapping puts it (below), and
+inserts `ADD64ri32` before every return or tail call the frame reaches. It records the RSP and EFLAGS results, replaces uses of the incoming
 RSP with the body value, and feeds restored RSP values to the ABI exit. The
 adjustments also carry state: setup users depend on the prologue, and a tail
 call consumes the epilogue's state. It also resolves symbolic stack addresses
@@ -436,10 +436,37 @@ This implements the frame record without requiring push/pop selection or CFI
 emission, which remain separate work.
 
 The pass sets `FRAME_LOWERED`; frame setup cannot be requested afterwards.
-Emission and costing now consume those ordinary instructions. The current
-prologue is inserted before all scheduled entry instructions, so its flags
-result cannot overwrite a live flags value. Push/pop selection and moving
-setup onto only the paths that need it (shrink-wrapping) are future work.
+Emission and costing now consume those ordinary instructions. A prologue at
+the entry goes before all scheduled entry instructions, so its flags result
+cannot overwrite a live flags value. Push/pop selection is future work.
+
+### Shrink-wrapping
+
+The frame is only needed on the paths that use it: the blocks taking
+`FrameSetup`'s state, which stack accesses and calls do, and those
+addressing a stack object. The pass sets the frame up at the top of their
+nearest common dominator instead of the entry, as LLVM's ShrinkWrap does,
+when that block
+
+- lies outside every loop: a dominator inside one moves out, to the
+  immediate dominator of the loop's header, so that the frame is not set up
+  once per iteration;
+- runs less often than the entry, going by the static block frequencies;
+- and every edge leaving the blocks it dominates, other than to the ABI
+  exit, is a plain jump, which critical edge splitting provides.
+
+The teardown then goes before the returns and tail calls of the blocks the
+setup dominates, and on each edge from them to a block that paths without a
+frame reach as well. Such a block gets the stack pointer as a block
+argument, since RSP holds a different SSA value on each kind of path; the
+update is Braun et al.'s simple SSA construction, over that one variable,
+which leaves no argument where every edge brings the same value. The base
+case of a recursion, `n < 2` in fib, then returns without touching the
+stack.
+
+The frame stays at the entry with a frame pointer, whose record has to be
+set up first, and when a flags value is read outside the block defining it,
+since the moved SUB or ADD could clobber it on the way.
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
 right before an `unreachable`, which provides its `ud2`. `llvm.invariant.start`

@@ -1,7 +1,9 @@
 ; fib from Shootout/fib2.c. The loop needs two callee-saved registers, which
 ; the loop header displaces into memory. Their stores go on the edge into the
 ; loop, which only calls with n >= 2 take, rather than at the entry, where the
-; base case would pay for them too.
+; base case would pay for them too. The frame is set up there as well
+; (shrink-wrapping), and torn down before the return block both paths share,
+; which gets the stack pointer as a block argument.
 
 define i64 @fib(i64 %n) {
 entry:
