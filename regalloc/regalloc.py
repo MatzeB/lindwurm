@@ -1825,6 +1825,18 @@ def _allocate_block(
     live_info = ctx.liveness[block]
     last_uses: set[OpOperand] = _compute_last_uses(block, live_info.live_out)
 
+    # An argument nothing reads, such as an unused parameter or a landing
+    # pad's selector, would hold its register to the end of the block and be
+    # spilled across calls on the way.
+    for argument in block.arguments:
+        register = state.register.get(argument)
+        if (
+            register is not None
+            and not argument.uses
+            and argument not in live_info.live_out
+        ):
+            _free_register(state, argument, register, " (no uses)")
+
     operations = block.operations
     num_operations = len(operations)
     index = 0
