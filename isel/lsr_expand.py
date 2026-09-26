@@ -2,7 +2,7 @@
 SCEVExpander in its LSR mode.
 
 `Expander.expand(node, before)` materializes an expression, given as a tree
-of `Node`s that mirrors SCEV's (sums, constant products, recurrences,
+of `Node`s that mirrors SCEV's (sums, products, recurrences,
 extensions, quotients, opaque values), as LLVM IR instructions and returns
 the value. `node_of()` builds the tree of an `Expression`.
 
@@ -14,6 +14,7 @@ the value. `node_of()` builds the tree of an `Expression`.
 - Everything else hoists as far out of the loop nest as its operands allow:
   invariants go to the preheader. Sums with a pointer become PtrAdds of the
   pointer, constant products `shl` for powers of two and `mul` otherwise,
+  other products `mul`s of their factors,
   quotients `lshr` or `udiv`, negated summands a `sub`.
 - An expansion at one place is remembered and reused, and so are identical
   instructions among the six before the insertion point.
@@ -33,6 +34,7 @@ from llvm_analysis.recurrence import (
     Extended,
     Linear,
     LoopRecurrences,
+    Product,
     Quotient,
     Rec,
     Term,
@@ -92,6 +94,11 @@ class MulNode(Node):
 
 
 @dataclass(slots=True, frozen=True)
+class ProductNode(Node):
+    operands: tuple[Node, ...]
+
+
+@dataclass(slots=True, frozen=True)
 class AddRecNode(Node):
     header: BasicBlock
     start: Node
@@ -140,6 +147,15 @@ def _term_node(term: Term, bits: int) -> Node:
         start = _linear_node(term.start, None, _integer(term.start.bits))
         step = _linear_node(term.step, None, _integer(term.step.bits))
         return AddRecNode(_integer(bits), term.header, start, step)
+    if isinstance(term, Product):
+        product_type = _integer(term.bits)
+        operands = tuple(
+            _linear_node(factor, None, product_type)
+            if isinstance(factor, Linear)
+            else _term_node(factor, term.bits)
+            for factor in term.factors
+        )
+        return _cast_to_bits(ProductNode(product_type, operands), bits)
     if isinstance(term, Quotient):
         numerator = _linear_node(term.numerator, None, _integer(term.numerator.bits))
         node: Node = UDivNode(numerator.type, numerator, term.divisor)
@@ -262,7 +278,7 @@ class Expander:
             return self.invariant(node.start, header) and self.invariant(
                 node.step, header
             )
-        if isinstance(node, AddNode):
+        if isinstance(node, (AddNode, ProductNode)):
             return all(self.invariant(op, header) for op in node.operands)
         assert isinstance(
             node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
@@ -416,6 +432,8 @@ class Expander:
             return self._add(node, before)
         if isinstance(node, MulNode):
             return self._mul(node, before)
+        if isinstance(node, ProductNode):
+            return self._product(node, before)
         if isinstance(node, ExtendNode):
             operand = self.expand(node.operand, before)
             return self._cast(SExt if node.signed else ZExt, operand, node.type, before)
@@ -454,7 +472,7 @@ class Expander:
             return max(
                 own, self._relevant_depth(node.start), self._relevant_depth(node.step)
             )
-        if isinstance(node, AddNode):
+        if isinstance(node, (AddNode, ProductNode)):
             return max(self._relevant_depth(op) for op in node.operands)
         assert isinstance(
             node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
@@ -525,6 +543,15 @@ class Expander:
             return self._binop(Shl, operand, shift, before, "lsr.shl")
         constant = ConstantInt(type=node.type, value=factor)
         return self._binop(Mul, operand, constant, before, "lsr.mul")
+
+    def _product(self, node: ProductNode, before: Instruction) -> Value:
+        """`visitMulExpr`: the operands of outer loops first."""
+        operands = sorted(node.operands, key=self._relevant_depth)
+        total = self.expand(operands[0], before)
+        for operand in operands[1:]:
+            value = self.expand(operand, before)
+            total = self._binop(Mul, total, value, before, "lsr.mul")
+        return total
 
     # Recurrences.
 

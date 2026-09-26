@@ -33,6 +33,7 @@ from llvm_analysis.recurrence import (
     Expression,
     Extended,
     Linear,
+    Product,
     Quotient,
     Rec,
     Recurrences,
@@ -173,7 +174,7 @@ class Registers:
         if start.constant or len(start.terms) != 1:
             return None
         term, factor = start.terms[0]
-        if factor != 1 or isinstance(term, (Extended, Rec, Quotient)):
+        if factor != 1 or isinstance(term, (Extended, Rec, Quotient, Product)):
             return None
         return term
 
@@ -223,7 +224,7 @@ class Registers:
                 rank = 2
             elif isinstance(term, Extended):
                 rank = 1
-            elif isinstance(term, Quotient):
+            elif isinstance(term, (Quotient, Product)):
                 rank = 2
             else:
                 rank = 4
@@ -393,7 +394,7 @@ class Registers:
             if _term_bits(term) < bits:
                 if isinstance(term, Extended):
                     term = Extended(term.value, term.signed, bits)
-                elif isinstance(term, Quotient):
+                elif isinstance(term, (Quotient, Product)):
                     term = Extended(linear, False, bits)
                 else:
                     term = Extended(term, False, bits)
@@ -477,6 +478,15 @@ class Registers:
             elif isinstance(term, Extended) and isinstance(term.value, Linear):
                 cost += self._setup(term.value, None, policy)
                 cost += 0 if factor == 1 else 1
+            elif isinstance(term, Product):
+                # The operands of the product, the constant among them.
+                for operand in term.factors:
+                    if isinstance(operand, Linear):
+                        cost += self._setup(operand, None, policy)
+                    else:
+                        single = self.recurrences.linear(term.bits, 0, [(operand, 1)])
+                        cost += self._setup(single, None, policy)
+                cost += 0 if factor == 1 else 1
             else:
                 # An opaque value or extension costs 1, a product the
                 # constant too.
@@ -507,6 +517,8 @@ def _term_bits(term: Term) -> int:
         return term.start.bits
     if isinstance(term, Quotient):
         return term.numerator.bits
+    if isinstance(term, Product):
+        return term.bits
     type = term.type
     if isinstance(type, IntegerType):
         return type.bits

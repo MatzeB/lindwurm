@@ -62,6 +62,7 @@ from llvm_analysis.recurrence import (
     Extended,
     Linear,
     LoopRecurrences,
+    Product,
     Quotient,
     Rec,
     Recurrences,
@@ -1018,7 +1019,18 @@ class _Instance:
         result: list[Register | Value] = []
         if factor != 1:
             result.append(registers.constant(bits, factor))
-        if isinstance(term, Extended):
+        if isinstance(term, Product):
+            for operand in term.factors:
+                if isinstance(operand, Linear):
+                    zero = rec.linear(operand.bits)
+                    result.append(Expression(IntegerType(operand.bits), operand, zero))
+                elif isinstance(operand, Value):
+                    result.append(operand)
+                else:
+                    single = rec.linear(term.bits, 0, [(operand, 1)])
+                    zero = rec.linear(term.bits)
+                    result.append(Expression(IntegerType(term.bits), single, zero))
+        elif isinstance(term, Extended):
             value = term.value
             if isinstance(value, Linear):
                 zero = rec.linear(value.bits)
@@ -3248,6 +3260,8 @@ def _expansion_cost(expression: Expression) -> int:
         cost += 1 + (factor != 1)
         if isinstance(term, (Quotient, Rec)):
             cost += 2
+        elif isinstance(term, Product):
+            cost += len(term.factors) - 1
     if expression.start.constant:
         cost += 1
     return max(cost - 1, 0)
@@ -3255,7 +3269,7 @@ def _expansion_cost(expression: Expression) -> int:
 
 def _complexity(term: object, factor: int) -> int:
     """The place of an add operand in SCEV's order of complexity."""
-    if factor != 1:
+    if factor != 1 or isinstance(term, Product):
         return 2
     if isinstance(term, Extended):
         return 1

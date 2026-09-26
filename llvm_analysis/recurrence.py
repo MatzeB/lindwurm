@@ -18,6 +18,9 @@ exact for every input without reasoning about overflow. The analysis opens:
 - header phis whose values on entry agree and whose back-edge values add an
   invariant to the phi;
 - `add`, `sub`, `or disjoint`, `PtrAdd`, and `mul`/`shl` by a constant;
+- `mul` of an invariant with anything: a recurrence takes the invariant
+  into its start and step, and a product of invariants is a `Product` term,
+  a sum among its factors staying whole, the way SCEV builds them;
 - `trunc` and `ptrtoint`; `xor` with -1 as a negation;
 - `udiv` and `lshr` by a constant and `and` with a run of ones, of
   invariants, as `Quotient` terms the way SCEV builds them;
@@ -29,7 +32,9 @@ exact for every input without reasoning about overflow. The analysis opens:
 
 Instructions outside the loop are described by their operands as well, as
 SCEV folds them: before the loop that makes invariant expressions of the
-values they compute from, after it the recurrence at the exit.
+values they compute from, after it the recurrence at the exit. Extending
+such an instruction extends what it computes, the extension of a sum where
+no flag lets it distribute.
 
 A pointer value has a `base`, the one pointer term that is not scaled, as
 SCEV's pointer base: pointer arithmetic adds integers to it, and only the
@@ -114,7 +119,18 @@ class Quotient:
     divisor: int
 
 
-type Term = Value | Extended | Rec | Quotient
+@dataclass(slots=True, frozen=True)
+class Product:
+    """The product of two or more `factors` of width `bits`, none of them a
+    constant: SCEV's `SCEVMulExpr` of opaque operands. A sum stays one
+    factor, as SCEV multiplies out a sum only by a constant; a factor of
+    another width is a one-term `Linear` of this one."""
+
+    bits: int
+    factors: tuple[Value | Extended | Quotient | Linear, ...]
+
+
+type Term = Value | Extended | Rec | Quotient | Product
 
 
 @dataclass(slots=True, frozen=True)
@@ -455,7 +471,45 @@ def type_bits(type: Type) -> int | None:
     return None
 
 
+def _factor_order(factor: Value | Extended | Quotient | Linear) -> int:
+    """SCEV's order of complexity among the operands of a product:
+    extensions, sums, quotients, recurrences, opaque values."""
+    if isinstance(factor, Extended):
+        return 0
+    if isinstance(factor, Linear):
+        return 3 if any(isinstance(term, Rec) for term, _ in factor.terms) else 1
+    if isinstance(factor, Quotient):
+        return 2
+    return 4
+
+
+def _term_width(term: Term) -> int:
+    """The width a term is computed in, before a form truncates it."""
+    if isinstance(term, Extended):
+        return term.bits
+    if isinstance(term, (Rec,)):
+        return term.start.bits
+    if isinstance(term, Quotient):
+        return term.numerator.bits
+    if isinstance(term, Product):
+        return term.bits
+    bits = type_bits(term.type)
+    assert bits is not None
+    return bits
+
+
 def _format_term(term: Term, name: Callable[[Value], str]) -> str:
+    if isinstance(term, Product):
+        return (
+            "("
+            + " * ".join(
+                f"({format_linear(factor, name)})"
+                if isinstance(factor, Linear)
+                else _format_term(factor, name)
+                for factor in term.factors
+            )
+            + ")"
+        )
     if isinstance(term, Quotient):
         return f"({format_linear(term.numerator, name)} /u {term.divisor})"
     if isinstance(term, Rec):
@@ -508,7 +562,7 @@ class LoopRecurrences:
 
     def __init__(self, loops: Iterable[LoopBlocks]) -> None:
         self.loops: dict[BasicBlock, LoopBlocks] = {loop.header: loop for loop in loops}
-        self._ranks: dict[Term, int] = {}
+        self._ranks: dict[Term | Linear, int] = {}
         self._analyses: dict[BasicBlock, Recurrences] = {}
         self._counts: dict[BasicBlock, int | None] = {}
         self._guards: dict[BasicBlock, Guards] = {}
@@ -540,6 +594,13 @@ class LoopRecurrences:
             return self.encloses(term.header, header)
         if isinstance(term, Quotient):
             return all(self.invariant_in(t, header) for t, _ in term.numerator.terms)
+        if isinstance(term, Product):
+            return all(
+                all(self.invariant_in(t, header) for t, _ in factor.terms)
+                if isinstance(factor, Linear)
+                else self.invariant_in(factor, header)
+                for factor in term.factors
+            )
         if isinstance(term, Extended):
             value = term.value
             if isinstance(value, Linear):
@@ -651,6 +712,22 @@ class LoopRecurrences:
             if inner is None:
                 return _full_range(width, term.signed)
             return inner
+        if isinstance(term, Product):
+            low = high = 1
+            for factor in term.factors:
+                known = (
+                    self._range(factor, signed, guards)
+                    if isinstance(factor, Linear)
+                    else self._term_range(factor, signed, guards)
+                )
+                if known is None:
+                    return None
+                corners = [low * known[0], low * known[1]]
+                corners += [high * known[0], high * known[1]]
+                low, high = min(corners), max(corners)
+            if not _fits(low, high, term.bits, signed):
+                return None
+            return low, high
         if isinstance(term, Quotient):
             numerator = self._range(term.numerator, False, guards)
             if numerator is None:
@@ -677,7 +754,7 @@ class LoopRecurrences:
                 return self.linear(bits, 0, [(Extended(term, signed, bits), 1)])
         return self.linear(bits, 0, [(Extended(linear, signed, bits), 1)])
 
-    def rank(self, term: Term) -> int:
+    def rank(self, term: Term | Linear) -> int:
         rank = self._ranks.get(term)
         if rank is None:
             rank = self._ranks[term] = len(self._ranks)
@@ -764,6 +841,49 @@ class LoopRecurrences:
         return self.linear(
             a.bits, a.constant * factor, [(term, f * factor) for term, f in a.terms]
         )
+
+    def multiply(self, a: Linear, b: Linear) -> Linear:
+        """`a * b`, as SCEV's `getMulExpr` has it: a constant scales, a
+        recurrence takes a factor invariant in its loop into its start and
+        step, and anything else becomes a `Product`."""
+        assert a.bits == b.bits
+        bits = a.bits
+        if not a.terms:
+            return self.scale(b, a.constant)
+        if not b.terms:
+            return self.scale(a, b.constant)
+        if any(isinstance(term, Rec) for term, _ in b.terms):
+            a, b = b, a
+        rec = a.terms[0][0] if len(a.terms) == 1 and not a.constant else None
+        if (
+            isinstance(rec, Rec)
+            and not any(isinstance(term, Rec) for term, _ in b.terms)
+            and all(self.invariant_in(term, rec.header) for term, _ in b.terms)
+        ):
+            start = self.multiply(rec.start, b)
+            step = self.multiply(rec.step, b)
+            return self.linear(bits, 0, [(Rec(rec.header, start, step), 1)])
+        coefficient_a, factors_a = self._factors(a)
+        coefficient_b, factors_b = self._factors(b)
+        factors = sorted(
+            [*factors_a, *factors_b],
+            key=lambda factor: (_factor_order(factor), self.rank(factor)),
+        )
+        product = Product(bits, tuple(factors))
+        return self.linear(bits, 0, [(product, coefficient_a * coefficient_b)])
+
+    def _factors(
+        self, linear: Linear
+    ) -> tuple[int, list[Value | Extended | Quotient | Linear]]:
+        """`linear` as a constant times factors of a `Product`."""
+        if linear.constant or len(linear.terms) != 1:
+            return 1, [linear]
+        term, coefficient = linear.terms[0]
+        if isinstance(term, Product) and term.bits == linear.bits:
+            return coefficient, list(term.factors)
+        if isinstance(term, (Rec, Product)) or _term_width(term) != linear.bits:
+            return coefficient, [self.linear(linear.bits, 0, [(term, 1)])]
+        return coefficient, [term]
 
 
 class Recurrences:
@@ -1021,10 +1141,15 @@ class Recurrences:
                 described is not None
                 and described.base is None
                 and described.is_invariant()
-                and len(described.start.terms) + bool(described.start.constant) > 1
+                and described.start.terms != ((value, 1),)
                 and not any(isinstance(t, Rec) for t, _ in described.start.terms)
             ):
                 # As SCEV, the extension of what the value computes.
+                if not described.start.terms:
+                    number = described.start.constant
+                    if not extension.signed:
+                        number %= 1 << own_bits
+                    return self._constant(type, bits, number)
                 term = Extended(described.start, extension.signed, bits)
                 return Expression(
                     type, self.linear(bits, 0, [(term, 1)]), self.linear(bits)
@@ -1201,6 +1326,8 @@ class Recurrences:
             lhs, rhs = value.operands
             if isinstance(value, Mul) and isinstance(lhs, ConstantInt):
                 lhs, rhs = rhs, lhs
+            if isinstance(value, Mul) and not isinstance(rhs, ConstantInt):
+                return self._product(type, lhs, rhs, extension)
             if not isinstance(rhs, ConstantInt):
                 return None
             own_bits = type_bits(value.type)
@@ -1222,6 +1349,23 @@ class Recurrences:
                 self.scale(operand.step, factor),
             )
         return None
+
+    def _product(
+        self, type: Type, lhs: Value, rhs: Value, extension: _Extension | None
+    ) -> Expression | None:
+        """`lhs * rhs` where at most one of them varies in the loop: the
+        recurrence takes the invariant into its start and step."""
+        a = self._describe(lhs, extension)
+        b = self._describe(rhs, extension)
+        if a is None or b is None or a.base is not None or b.base is not None:
+            return None
+        if not a.is_invariant():
+            a, b = b, a
+        if not a.is_invariant():
+            return None
+        start = self.manager.multiply(b.start, a.start)
+        step = self.manager.multiply(b.step, a.start)
+        return Expression(type, start, step)
 
     def _quotient(self, value: Instruction) -> Expression | None:
         """`udiv`/`lshr` by a constant, and `and` with a run of ones, as SCEV

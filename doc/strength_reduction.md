@@ -209,6 +209,11 @@ features the analysis lacks:
   counter; we stop at such values.
 - **Setup costs.** SCEV sees through more invariant arithmetic (`smax`,
   `sdiv`, nested extensions), which changes the last tie-breaker of the cost.
+  It also keeps a constant times a sum without a constant as a product,
+  where our linear forms always multiply it out. Products of invariants we
+  have (`Product` terms), and a recurrence of an enclosing loop takes an
+  invariant factor into its start and step as SCEV's does, so its value can
+  be an existing phi there.
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
 

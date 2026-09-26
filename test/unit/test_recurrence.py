@@ -469,3 +469,35 @@ exit:
     described = manager.of(blocks["loop"]).describe(values["wide"])
     assert described is not None
     assert format_expression(described, _name) == "{0,+,8}"
+
+
+def test_products_of_invariants() -> None:
+    source = """
+define void @f(i64 %a, i64 %b) {
+entry:
+  %sum = add i64 %a, 1
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %ab = mul i64 %a, %b
+  %ia = mul i64 %i, %a
+  %sb = mul i64 %sum, %b
+  %twice = mul i64 %ab, 2
+  %iab = mul i64 %ia, %b
+  %sq = mul i64 %i, %i
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, 10
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    result = _describe(source, {"loop"})
+    # As SCEV: a recurrence takes an invariant factor into its start and
+    # step, a sum stays a factor, and constants come out of the product.
+    assert result["ab"] == "(%a * %b)"
+    assert result["ia"] == "{0,+,%a}"
+    assert result["sb"] == "((%a + 1) * %b)"
+    assert result["twice"] == "2 * (%a * %b)"
+    assert result["iab"] == "{0,+,(%a * %b)}"
+    assert result["sq"] == "-"
