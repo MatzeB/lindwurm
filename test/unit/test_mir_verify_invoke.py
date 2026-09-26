@@ -60,7 +60,7 @@ def test_selected_invoke_verifies() -> None:
         (
             "lpad.pad: v.12, v.10, v.10",
             "lpad.pad: v.12, v.0, v.10",
-            "A landing pad's register arguments are set by the unwinder",
+            "arguments, and only those, are set by the unwinder",
         ),
         # The call's result exists only when it returns.
         (

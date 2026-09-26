@@ -314,7 +314,10 @@ choice between LEA and `add` for other uses does.
   in its `MIBlockProperties`. The unwinder lands there with the exception
   pointer in `rax` and the selector in `rdx`: the block's arguments with those
   fixed registers, fed on the edge by `IMPLICIT_DEF`s, which the allocator
-  does not transfer. The block jumps on to the IR's landing block, which
+  does not transfer. Register allocation may add ordinary arguments, such as
+  a value it keeps in a callee-saved register across the call; only the
+  fixed-register ones come from the unwinder. The block jumps on to the IR's
+  landing block, which
   several invokes may share, with the two values and the phi inputs of the
   invoke's edge. Block layout never removes a landing pad or lets the unwind
   edge fall through, and treats it as taken one time in a million. The

@@ -453,19 +453,21 @@ def _check_control_flow(
 
 def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     """The unwinder lands here from the invoke ending the only predecessor,
-    with the register arguments already in their fixed registers: the edge
-    feeds them nothing but IMPLICIT_DEFs."""
+    with the fixed-register arguments already in their registers: the edge
+    feeds exactly those IMPLICIT_DEFs. Other arguments are ordinary ones, such
+    as a value the allocator keeps in a callee-saved register across the
+    call."""
     if len(block.ins) != 1:
         ctx.error("A landing pad has exactly one predecessor, its invoke")
         return
     edge = block.ins[0]
     for argument, operand in zip(block.arguments, edge.operands, strict=False):
-        if isinstance(argument.type, StateType):
-            continue
-        if not isinstance(argument.type, FixedRegisterResult):
-            ctx.error("A landing pad's register arguments have fixed registers")
-        if not is_implicit_def(operand._value):
-            ctx.error("A landing pad's register arguments are set by the unwinder")
+        fixed = isinstance(argument.type, FixedRegisterResult)
+        if fixed != is_implicit_def(operand._value):
+            ctx.error(
+                "A landing pad's fixed-register arguments, and only those, are "
+                "set by the unwinder"
+            )
 
 
 def _check_block(
