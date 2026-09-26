@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from io import StringIO
 
+from isel.lsr_formula import Registers
 from isel.preparation import lower_geps
 from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
 from llvm_analysis.loops import function_loops
@@ -244,6 +245,46 @@ exit:
         "address (y): reg(%q) + 8*reg({0,+,1})",
         "icmp_zero (stop.post): reg((zext %n to i64)) + -1*reg({0,+,1})",
     ]
+
+
+def test_any_extend() -> None:
+    source = """
+define void @f(i32 %n, i64 %x) {
+entry:
+  %a = and i64 %x, 1023
+  %m = or i64 %a, 1
+  %t = trunc i64 %m to i32
+  %u = add i32 %t, 1
+  %v = add i32 %n, 1
+  br label %loop
+loop:
+  %d = phi i32 [ %n, %entry ], [ %d.next, %loop ]
+  %d.next = add i32 %d, -2
+  %stop = icmp eq i32 %d.next, 0
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    function = _function(source)
+    (loop,) = function_loops(function)
+    recurrences = Recurrences(loop.header, loop.blocks)
+    registers = Registers(recurrences)
+    values = {v.name: v for b in function.basic_blocks for v in b.instructions}
+
+    def extended(name: str) -> str:
+        described = recurrences.describe(values[name])
+        assert described is not None
+        result = registers.any_extend(described, 64)
+        assert result is not None
+        return format_expression(result, _name)
+
+    # As SCEV's getAnyExtendExpr: a negative step sign-extends, a sum that
+    # its range keeps from wrapping extends term by term, where a truncated
+    # value is the value itself, and any other sum as a whole.
+    assert extended("d") == "{(zext %n to i64),+,-2}"
+    assert extended("u") == "%m + 1"
+    assert extended("v") == "(zext (%n + 1) to i64)"
 
 
 def test_loop_without_preheader() -> None:

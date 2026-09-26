@@ -163,8 +163,8 @@ def _unsigned_maximum(
     value: Value, guards: Guards | None = None, depth: int = 0
 ) -> int | None:
     """An upper bound of `value` read as unsigned, where the instructions
-    computing it say so (a constant, a mask, a zero extension, a shift or
-    quotient to the right) or `guards` do."""
+    computing it say so (a constant, a mask, an or, a zero extension, a
+    shift or quotient to the right) or `guards` do."""
     if isinstance(value, ConstantInt):
         bits = type_bits(value.type)
         assert bits is not None
@@ -190,6 +190,12 @@ def _instruction_maximum(value: Value, guards: Guards | None, depth: int) -> int
         bounds = [_unsigned_maximum(op, guards, depth + 1) for op in value.operands]
         known = [bound for bound in bounds if bound is not None]
         return min(known) if known else None
+    if isinstance(value, Or):
+        # No bit above the highest of either operand gets set.
+        ranges = [_own_range(op, False, guards, depth + 1) for op in value.operands]
+        if any(known is None or known[1] == (1 << bits) - 1 for known in ranges):
+            return None
+        return (1 << max(known[1].bit_length() for known in ranges if known)) - 1
     rhs = value.operands[1] if len(value.operands) == 2 else None
     if isinstance(value, (LShr, UDiv)) and isinstance(rhs, ConstantInt):
         divisor = rhs.value % (1 << bits)

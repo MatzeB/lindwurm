@@ -364,8 +364,10 @@ class Registers:
         """A register of `bits` whose truncation is `register`, as SCEV's
         `getAnyExtendExpr` finds it: a recurrence extends its start and step;
         a truncated value is the value itself; an extension extends the same
-        way further; an opaque value, a constant and any other sum are
-        zero-extended, the sum as a whole."""
+        way further; a negative constant is sign-extended; a constant plus a
+        multiple of one term distributes the extension where its range
+        proves it does not wrap; an opaque value, any other constant and any
+        other sum are zero-extended, the sum as a whole."""
         if self.is_pointer(register):
             return None
         rec = self.recurrences
@@ -373,8 +375,11 @@ class Registers:
 
         def extend(linear: Linear) -> Linear | None:
             if not linear.terms:
-                return rec.linear(bits, linear.constant % (1 << narrow))
+                return rec.linear(bits, wrap(linear.constant, narrow))
             if linear.constant or len(linear.terms) != 1 or linear.terms[0][1] != 1:
+                distributed = self._distribute_extension(linear, bits)
+                if distributed is not None:
+                    return distributed
                 # An extension of the sum as a whole.
                 return rec.linear(bits, 0, [(Extended(linear, False, bits), 1)])
             term = linear.terms[0][0]
@@ -399,6 +404,53 @@ class Registers:
         if start is None or step is None:
             return None
         return self._integer(bits, start, step)
+
+    def _distribute_extension(self, linear: Linear, bits: int) -> Linear | None:
+        """`c + f * x` zero- or else sign-extended to `bits` term by term,
+        where its range shows that neither the product nor the sum wraps,
+        which is how SCEV finds the flags that let an extension distribute
+        over a sum with a constant or a product with one."""
+        if len(linear.terms) != 1:
+            return None
+        term, factor = linear.terms[0]
+        narrow = linear.bits
+        manager = self.recurrences.manager
+        for signed in (False, True):
+            if manager.value_range(linear, signed) is None:
+                continue
+            if isinstance(term, Extended):
+                inner = term.value
+                inner_bits = (
+                    inner.bits if isinstance(inner, Linear) else _term_bits(inner)
+                )
+                # A zero extension of a sign extension does not fold.
+                if inner_bits > narrow or (term.signed and not signed):
+                    continue
+                extended: Term = Extended(inner, term.signed, bits)
+            elif isinstance(term, Value) and isinstance(term.type, IntegerType):
+                own = _term_bits(term)
+                if own <= narrow:
+                    extended = Extended(term, signed, bits)
+                else:
+                    # A truncated value: extending it back gives the value
+                    # where it fits the narrow type.
+                    alone = manager.linear(own, 0, [(term, 1)])
+                    known = manager.value_range(alone, signed)
+                    if known is None or own != bits:
+                        continue
+                    if not _fits_bits(known, narrow, signed):
+                        continue
+                    extended = term
+            else:
+                continue
+            constant = (
+                wrap(linear.constant, narrow)
+                if signed
+                else linear.constant % (1 << narrow)
+            )
+            coefficient = wrap(factor, narrow) if signed else factor % (1 << narrow)
+            return manager.linear(bits, constant, [(extended, coefficient)])
+        return None
 
     def setup_cost(self, register: Register, policy: StrengthReductionPolicy) -> int:
         """`getSetupCost`: roughly the instructions the preheader needs. A
@@ -440,6 +492,12 @@ class Registers:
 def _signed_quotient(a: int, b: int) -> int:
     quotient = abs(a) // abs(b)
     return quotient if (a < 0) == (b < 0) else -quotient
+
+
+def _fits_bits(known: tuple[int, int], bits: int, signed: bool) -> bool:
+    if signed:
+        return -(1 << (bits - 1)) <= known[0] and known[1] < 1 << (bits - 1)
+    return known[0] >= 0 and known[1] < 1 << bits
 
 
 def _term_bits(term: Term) -> int:
