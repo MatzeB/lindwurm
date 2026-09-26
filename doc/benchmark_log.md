@@ -34,6 +34,67 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: bounded demand placement, off versus on
+
+Implementation: `8824716`. Measurements used its earlier working tree based on
+`afa5d64`, before splitting was disabled by default. The same compiler ran
+through two matching drivers: before adds `--no-demand-placement`, after
+enables splitting (the default when measured).
+Splitting was subsequently disabled by default because of the rematerialization
+issue below; use `--demand-placement` to enable it now. This isolates the option;
+it is not a comparison against a separate checkout of the old compiler.
+The subsequent fast-forward to `1f30608` changed documentation only. Source
+hashes confirm that no Python source changed during the run.
+
+The full default set ran: 32 entries, 20 timed, all correctness checks passing
+in both configurations. The three larger variants already marked `skipped`
+in `scripts/benchmarks.toml` remained excluded. Shared IR from clang 21.1.8,
+`-march=native`, Python 3.14.2, i5-1340P CPU 7, four code offsets, median of
+three runs per offset and then mean over offsets. Builds were serial (`-j 1`).
+
+There is no measurable runtime gain in this set. Thirty of the 32 assembly
+outputs are byte-identical. Geometric-mean cycles across the 20 timed entries
+change by **+0.024%**; summed cycles go from 108.405G to 108.424G (**+0.017%**).
+Summed executed instructions are essentially unchanged, 253.215G to 253.213G.
+
+Only these two outputs change:
+
+| Entry | Cycles off → on | Executed instructions | Static instructions | `.text` bytes | rsp-relative accesses |
+|---|---|---|---|---|---|
+| Shootout/lists | 9.931G → 9.945G (+0.14%) | +0.078% | 764 → 776 | 3282 → 3330 | 78 → 81 |
+| Shootout/strcat | check only | not timed | 109 → 118 | 693 → 742 | 20 → 24 |
+
+Across all 32 entries, static instructions increase from 7337 to 7358,
+unconditional jumps from 297 to 298, rsp-relative accesses from 823 to 830,
+and `.text` from 39,772 to 39,869 bytes (+97, +0.24%). The stack frames in
+`test_lists` and `strcat`'s `main` both grow from 56 to 72 bytes.
+
+The code changes expose a profitability issue: SSA joins of equivalent
+constant copies turn rematerializable operation results into block arguments.
+The allocator does not recognize those arguments as rematerializable, so
+constants stay live across calls and need more register preservation. Avoiding
+some executions in placement's frequency model does not account for that
+later cost. The follow-up is to preserve rematerialization recipes through
+joins or price/reject plans that lose them; see `doc/placement.md`.
+
+Eight configuration results across five unchanged entries had sibling-thread
+interference above the harness's 5% threshold (at most 11%): nsieve-bits,
+recursive, pi, the larger lists1, and the larger wc. Even identical assembly
+had cycle ratios from -0.40% to +1.56%; these differences are not optimization
+effects. Neither lists result was flagged, but its +0.14% remains too small
+to claim a runtime regression from this run.
+
+Total compilation wall time was 94.796 seconds off and 94.655 seconds on
+(-0.15%). Each is the sum of one serial compile per entry, including Python
+startup and all passes: this shows no detectable overhead here, not a precise
+measurement of the placement pass alone.
+
+Local artifacts are under
+`build/bench/demand-placement-20260926-132019/`: `summary.md` has every entry,
+`results.json` has the raw counters and spreads, `assembly.diff` has all code
+changes, and the environment, source hashes, working-tree patch, untracked
+sources and driver scripts record the setup.
+
 ## 2026-09-26: fib's base case without a frame or a jump
 
 `6140516` (stores of displaced values on the edges into their loop),
