@@ -186,9 +186,16 @@ features the analysis lacks:
   counts. We have the ranges and constant maximum trip counts: an extended
   counter distributes where its values over the trip count fit its type, and
   an exit test scales by a factor where the scaled registers provably do not
-  overflow (`max_backedge_count()`, `value_range()`). IR flags only help an
-  extension through `nsw`/`nuw` arithmetic; GEP lowering drops the `inbounds`
-  guarantees, and nothing reasons about poison beyond that.
+  overflow (`max_backedge_count()`, `value_range()`). IR flags help an
+  extension through `nsw`/`nuw` arithmetic, and an exit test scales where an
+  `nsw` instruction computes the scaled recurrence on every iteration and
+  feeds an address, as SCEV trusts such flags (`isSCEVExprNeverPoison`).
+  GEP lowering carries `inbounds`, `nusw` and `nuw` over to the index
+  multiplication. Nothing reasons about poison beyond that.
+  Scaling an exit test also has to divide the products back, the way
+  `getExactSDiv` does: SCEV sign-extends a product `c * x` only by way of a
+  zero extension, so the product must be known non-negative
+  (`_divisible()`).
 - **Loop guards.** SCEV narrows the range of a bound with the conditions
   that guard the loop, such as the vectorizer's minimum iteration check. We
   follow the chain of single predecessors up from the preheader and narrow

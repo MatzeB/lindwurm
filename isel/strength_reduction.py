@@ -76,6 +76,7 @@ from llvm_ir.float_format import encode as float_encode
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
+    FLAG_NSW,
     Add,
     And,
     AShr,
@@ -489,6 +490,7 @@ class _Instance:
         self.chains: list[Chain] = []
         self.chained: set[tuple[Instruction, Instruction]] = set()
         self.lcssa_phis: list[Phi] = []
+        self._nsw: set[Expression] | None = None
 
     # Dominance of instructions.
 
@@ -1521,23 +1523,111 @@ class _Instance:
             )
         if registers.unknown_value(register) is not None:
             return None
-        manager = self.recurrences.manager
-        start = manager.value_range(product.start, True, self.loop.header)
-        if start is None:
+        if not self._divisible(product.start):
             return None
-        if not registers.is_addrec(product):
+        if self._fits_over_loop(product):
             return product
-        if product.step.terms:
-            return None
+        # IR flags may still say so, as SCEV's flags of the recurrence; its
+        # negation too, where the recurrence cannot reach the most negative
+        # number.
+        if registers.is_addrec(product):
+            flagged = self._no_signed_wrap()
+            if product in flagged:
+                return product
+            negated = registers.multiply(product, -1)
+            if negated in flagged and _never_negative(negated):
+                return product
+        return None
+
+    def _divisible(self, linear: Linear) -> bool:
+        """Whether `getExactSDiv` divides the products in `linear` back.
+        It needs their sign extension to distribute, which SCEV does for a
+        product only where it is known non-negative and zero-extends; and
+        for an outer recurrence where it does not wrap, with its start and
+        step divisible in turn."""
+        manager = self.recurrences.manager
+        for term, coefficient in linear.terms:
+            if isinstance(term, Rec):
+                if not (self._divisible(term.start) and self._divisible(term.step)):
+                    return False
+                single = manager.linear(linear.bits, 0, [(term, 1)])
+            elif wrap(coefficient, linear.bits) > 0:
+                single = manager.linear(linear.bits, 0, [(term, coefficient)])
+            else:
+                return False
+            known = manager.value_range(single, True, self.loop.header)
+            if known is None or (not isinstance(term, Rec) and known[0] < 0):
+                return False
+        return True
+
+    def _fits_over_loop(self, register: Register) -> bool:
+        """Whether the values of `register` over the trip count, one more for
+        post-increment reads, fit its type as signed numbers."""
+        manager = self.recurrences.manager
+        bits = self.registers.bits(register)
+        start = manager.value_range(register.start, True, self.loop.header)
+        if start is None:
+            return False
+        if not self.registers.is_addrec(register):
+            return True
+        if register.step.terms:
+            return False
         count = manager.max_backedge_count(self.loop.header)
         if count is None:
-            return None
-        step = product.step.constant
+            return False
+        step = register.step.constant
         last = [start[0] + step * (count + 1), start[1] + step * (count + 1)]
         low, high = min(start[0], *last), max(start[1], *last)
-        if not (-(1 << (bits - 1)) <= low and high < 1 << (bits - 1)):
-            return None
-        return product
+        return -(1 << (bits - 1)) <= low and high < 1 << (bits - 1)
+
+    def _no_signed_wrap(self) -> set[Expression]:
+        """Recurrences that an `nsw` instruction of the loop computes where a
+        wrapped value would be undefined behaviour: it runs every iteration
+        and feeds the address of a memory access, as SCEV trusts the flags
+        of such instructions (`isSCEVExprNeverPoison`)."""
+        if self._nsw is not None:
+            return self._nsw
+        result: set[Expression] = set()
+        for block in self.loop.header.parent.basic_blocks:
+            if block not in self.blocks:
+                continue
+            if not self.dominators.dominates(block, self.latch):
+                continue
+            for instruction in block.instructions:
+                if not isinstance(instruction, (Add, Sub, Mul, Shl)):
+                    continue
+                if not instruction.flags & FLAG_NSW:
+                    continue
+                if not self._feeds_address(instruction):
+                    continue
+                described = self.recurrences.describe(instruction)
+                if described is not None and not described.is_invariant():
+                    result.add(described)
+        self._nsw = result
+        return result
+
+    def _feeds_address(self, value: Instruction) -> bool:
+        """Whether `value` is, through PtrAdds, the address of a load or
+        store in a block the loop runs every iteration."""
+        worklist: list[Value] = [value]
+        seen: set[int] = set()
+        while worklist:
+            current = worklist.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            for use in current.uses:
+                user = use.user
+                if not isinstance(user, Instruction):
+                    continue
+                if _access_type(user, current) is not None:
+                    if user.parent in self.blocks and self.dominators.dominates(
+                        user.parent, self.latch
+                    ):
+                        return True
+                elif isinstance(user, PtrAdd):
+                    worklist.append(user)
+        return False
 
     def _generate_icmp_zero_scales(
         self, use: LSRUse, index: int, base: Formula
@@ -3126,6 +3216,28 @@ def _select_maximum(select: Select) -> tuple[bool, Value, Value] | None:
     if isinstance(lhs, ConstantInt):
         return signed, lhs, rhs
     return signed, rhs, lhs
+
+
+def _never_negative(expression: Expression) -> bool:
+    """Whether a recurrence without wrapping only has non-negative constant
+    coefficients, recurrences of enclosing loops included, so that its
+    values never come near the most negative number."""
+
+    def non_negative(linear: Linear) -> bool:
+        if linear.constant < 0:
+            return False
+        for term, factor in linear.terms:
+            if not isinstance(term, Rec) or factor != 1:
+                return False
+            if not non_negative(term.start) or not non_negative(term.step):
+                return False
+        return True
+
+    return (
+        expression.base is None
+        and non_negative(expression.start)
+        and non_negative(expression.step)
+    )
 
 
 def _expansion_cost(expression: Expression) -> int:

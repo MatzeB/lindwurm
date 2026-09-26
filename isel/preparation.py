@@ -25,6 +25,8 @@ from llvm_ir.function import Function
 from llvm_ir.gep import GEPOffset, decompose_gep
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
+    FLAG_NSW,
+    FLAG_NUW,
     GetElementPtr,
     MetadataAsValue,
     Mul,
@@ -106,8 +108,9 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable
-    GEPs are rejected; scalar pointer/index widths follow DataLayout. All new
-    operations are unflagged, conservatively dropping GEP poison guarantees.
+    GEPs are rejected; scalar pointer/index widths follow DataLayout. Index
+    scalings keep the guarantees of `inbounds`/`nusw` and `nuw` as `nsw` and
+    `nuw`, which strength reduction relies on; the PtrAdds are unflagged.
     Validate decomposition before mutating so a bad GEP doesn't half-lower a
     function. Constant graphs are copied, not changed in other functions or
     global initializers that happen to share them.
@@ -195,15 +198,19 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
                 cast = SExt if index.type.bits < plan.index_type.bits else Trunc
                 index = emit(instruction, cast(plan.index_type, None, index))
             if stride != 1:
-                index = emit(
-                    instruction,
-                    Mul(
-                        None,
-                        plan.index_type,
-                        index,
-                        ConstantInt(type=plan.index_type, value=stride),
-                    ),
+                scaled = Mul(
+                    None,
+                    plan.index_type,
+                    index,
+                    ConstantInt(type=plan.index_type, value=stride),
                 )
+                # `inbounds` and `nusw` promise that scaling an index does
+                # not wrap signed, `nuw` that it does not wrap unsigned.
+                if instruction.inbounds or instruction.nusw:
+                    scaled.flags |= FLAG_NSW
+                if instruction.nuw:
+                    scaled.flags |= FLAG_NUW
+                index = emit(instruction, scaled)
             base = emit(instruction, PtrAdd(None, base, index))
         if plan.constant:
             base = emit(
