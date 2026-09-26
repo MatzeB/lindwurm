@@ -4,6 +4,7 @@ from dataclasses import Field, fields
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
+from mir.implicit_def import IMPLICIT_DEF
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -37,6 +38,7 @@ def _operation_names() -> dict[str, OperationName]:
     result: dict[str, OperationName] = {
         ANY_STATE_OP.name: ANY_STATE_OP,
         FRAME_SETUP.name: FRAME_SETUP,
+        IMPLICIT_DEF.name: IMPLICIT_DEF,
     }
     for value in vars(instructions).values():
         if isinstance(value, MIOperationName):
@@ -222,6 +224,12 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             if isinstance(parse.token, Number):
                 return parse.expect_number(f"a value for '{field.name}'")
             return _parse_constant_address(parse)
+        case "RegisterClass | None":
+            name = parse.expect_name("a register class")
+            register_class = _REGISTER_CLASSES.get(name)
+            if register_class is None:
+                raise parse.fail(f"unknown register class '{name}'")
+            return register_class
         case "CCODE":
             name = parse.expect_name("a condition code")
             code = CCODE.__members__.get(name)

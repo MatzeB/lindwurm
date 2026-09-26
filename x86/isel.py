@@ -105,6 +105,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.values import Value as LLVMValue
+from mir.implicit_def import IMPLICIT_DEF, ImplicitDefProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
@@ -3726,8 +3727,15 @@ def _isel_state(
 
 def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | None:
     if isinstance(llvm_value, LLVMFreeze):
-        # Selected SSA values already represent one fixed choice of bits.
-        return Forward(llvm_value.operands[0])
+        operand = llvm_value.operands[0]
+        if isinstance(operand, LLVMUndefValue):
+            # `undef` selects to an IMPLICIT_DEF, which each use may see in
+            # another register; `freeze` promises one value, so take zero.
+            if llvm_value.type in (typ_float, typ_double):
+                return _fp_bits_constant(ctx, 0, llvm_value.type)
+            return _isel_constant(ctx, 0, _gpr_bits(llvm_value.type))
+        # Every other selected SSA value represents one fixed choice of bits.
+        return Forward(operand)
     if isinstance(llvm_value, (LLVMSDiv, LLVMUDiv, LLVMSRem, LLVMURem)):
         _state, value = _isel_divrem(ctx, llvm_value)
         return value
@@ -3758,12 +3766,13 @@ def _isel_value(ctx: ISelContext, llvm_value: LLVMValue) -> Value | Forward | No
     if isinstance(llvm_value, LLVMConstantPointerNull):
         return _isel_constant(ctx, 0, 64)
     if isinstance(llvm_value, LLVMUndefValue):
-        # `undef` and `poison`: any value is a correct one, so take zero. That
-        # costs an instruction and a register where none is needed; TODO.md has
-        # the plan for a value that costs neither.
-        if llvm_value.type in (typ_float, typ_double):
-            return _fp_bits_constant(ctx, 0, llvm_value.type)
-        return _isel_constant(ctx, 0, _gpr_bits(llvm_value.type))
+        # `undef` and `poison`: any bits are correct ones, so take a register
+        # without writing it.
+        register_class = _register_class_for_type(llvm_value.type)
+        operation = new_mi_operation(
+            IMPLICIT_DEF, ctx.entry, ImplicitDefProperties(register_class)
+        )
+        return add_reg_res_direct(operation, RegisterClassResult(register_class))
     if isinstance(llvm_value, (LLVMPtrAdd, LLVMPtrAddConstantExpr)):
         return _isel_ptradd(ctx, llvm_value)
     if isinstance(llvm_value, LLVMAlloca):

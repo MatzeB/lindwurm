@@ -17,6 +17,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.globals import GlobalValue, GlobalVariable, is_local_linkage
 from llvm_ir.linkage import Linkage
+from mir.implicit_def import IMPLICIT_DEF
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
@@ -412,7 +413,7 @@ def _emit_operation(
 ) -> None:
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
-    if not is_mi_operation(operation):
+    if not is_mi_operation(operation) or operation.name is IMPLICIT_DEF:
         return
 
     operation_name = operation.name

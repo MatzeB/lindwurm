@@ -622,42 +622,27 @@ is only ever reached once all of the following exist:
 the other SingleSource programs with catch clauses (spirit,
 stepanov_container, reversefile, wordfreq, spellcheck) need checking.
 
-## `poison` and `undef` without an instruction or a register
+## `poison` and `undef`: what is left
 
-Instruction selection turns `poison` and `undef` into zero (`_isel_value()` and
-`_match_immediate_simple()` in `x86/isel.py`). That is correct, but it costs a
-`mov $0` and a register per function where neither is needed. In optimized
-code most of them are call arguments: dead argument elimination rewrites the
-unread parameters of, for example, the fortified `printf` wrappers to
-`i64 poison`, and the ideal code leaves the argument register alone.
+Instruction selection turns a register use of `undef` or `poison` into an
+`IMPLICIT_DEF` (`mir/implicit_def.py`), which emits nothing; `freeze` of one
+takes zero, as it promises a single value. The allocator treats it like any
+definition without operands: it is rematerialized per use, not spilled. What
+remains is the use-site rule, so that such a value holds no register at all:
 
-Plan: an `ANY_REG` operation with a register class result, no operands and no
-code, selected where the zero is now.
-
-- What matters is that such a value has no live range. Rather than requiring
-  one node per use and verifying it -- an invariant CSE breaks by merging
-  identical operand-less operations, and every pass duplicating a use would
-  have to keep -- give the allocator one rule at the use site: an operand
-  whose value is defined by `ANY_REG` is never looked up, kept, spilled or
-  transferred. Any register satisfying the operand constraint will do,
-  *without evicting anything*; it may even hold another live value, as a read
-  disturbs nothing. A tied operand takes the register of the result; a
-  fixed-register operand (a call argument) and an edge operand feeding a block
-  argument need nothing at all. The use count is then irrelevant.
-- The value is `undef`-like: each use may see different bits. That is legal
-  for everything derived from poison, and no backend pass assumes otherwise.
-  `freeze poison` is the exception, it promises one consistent value and has
-  to stay a real definition (zero); `freeze` has no ISel pattern yet.
-- Touch points: the operation and its printing/parsing, the use-site rule,
-  liveness and next-use (skip those operands), `reconcile_edge()` (skip those
-  transfers), `mir/verify_registers.py` (the definition writes no register),
-  emission (nothing). Select it in the block of its user, not in the entry
-  block like the constants.
-- It can land in two steps. `_is_rematerializable()` already accepts an
-  operation with one result and no operands, so an `ANY_REG` that merely emits
-  nothing should allocate correctly unchanged: never spilled, dropped under
-  pressure, recreated per use. It only holds a register while live. The
-  use-site rule is then an optimization on top.
+- An operand whose value is an `IMPLICIT_DEF` is never looked up, kept,
+  spilled or transferred. Any register satisfying the constraint will do,
+  without evicting anything; a tied operand takes the result's register; a
+  fixed-register operand (a call argument) and an edge operand feeding a
+  block argument need nothing at all.
+- Touch points: liveness and next-use (skip those operands),
+  `reconcile_edge()` (skip those transfers), `mir/verify_registers.py` and
+  the edge-operand register check in `mir/verify.py` (no register to
+  compare).
+- Exception landing pads need the edge part: their exception pointer and
+  selector arguments arrive in RAX and RDX from the unwinder, over an edge
+  whose invoke clobbers both, so the edge operands feeding them must not
+  be transferred.
 
 ## LLVM IR parser and printer: state and what is left
 

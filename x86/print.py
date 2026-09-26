@@ -8,6 +8,7 @@ from ir.print import PrintContext
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mistack import StackObject
 from mir.print import print_context as mir_print_context
+from target.registers import RegisterClass
 
 from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
 
@@ -95,6 +96,9 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return _constant_address_str(value, function)
         case "CCODE":
             assert isinstance(value, CCODE)
+            return value.name
+        case "RegisterClass | None":
+            assert isinstance(value, RegisterClass)
             return value.name
         case "int":
             assert isinstance(value, int)
