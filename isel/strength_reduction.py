@@ -97,6 +97,7 @@ from llvm_ir.instructions import (
     Predicate,
     PtrAdd,
     PtrToInt,
+    Select,
     SExt,
     Shl,
     SIToFP,
@@ -666,6 +667,8 @@ class _Instance:
             )
             if condition_use is None:
                 continue
+            if isinstance(condition, ICmp):
+                condition, condition_use = self._optimize_max(condition, condition_use)
             if not self.dominators.dominates(block, latch):
                 continue
             if latch is not block and self._may_reuse_before(condition_use, block):
@@ -701,6 +704,66 @@ class _Instance:
         for instruction in post_incs:
             position = self._nearest_common_dominator(position, instruction)
         self.increment_position = position
+
+    def _optimize_max(
+        self, condition: ICmp, condition_use: CounterUse
+    ) -> tuple[ICmp, CounterUse]:
+        """`OptimizeMax()`: an exit test `i == max(1, n)` of a counter
+        {1,+,1}, the trip count loop rotation leaves where it lost the guard,
+        becomes `i < n` without the maximum. Only for a `select`, as in
+        LLVM."""
+        if condition.pred not in (Predicate.EQ, Predicate.NE):
+            return condition, condition_use
+        select = condition.operands[1]
+        if not isinstance(select, Select) or len(select.uses) != 1:
+            return condition, condition_use
+        counter = self.recurrences.describe(condition.operands[0])
+        if (
+            counter is None
+            or counter.base is not None
+            or counter.start.terms
+            or counter.step.terms
+            or counter.start.constant != 1
+            or counter.step.constant != 1
+        ):
+            return condition, condition_use
+        maximum = _select_maximum(select)
+        if maximum is None:
+            return condition, condition_use
+        signed, low, other = maximum
+        predicate: Predicate | None = None
+        bound: Value | None = None
+        if isinstance(low, ConstantInt) and low.value == 1:
+            predicate = Predicate.SLT if signed else Predicate.ULT
+            bound = other
+        elif signed and isinstance(low, ConstantInt) and low.value == 0:
+            # 1 + smax(0, n), with the select choosing n + 1 or 1.
+            for arm in select.operands[1:]:
+                if (
+                    isinstance(arm, Add)
+                    and isinstance(arm.operands[1], ConstantInt)
+                    and arm.operands[1].value == 1
+                    and arm.operands[0] is other
+                ):
+                    predicate, bound = Predicate.SLE, other
+        if predicate is None or bound is None:
+            return condition, condition_use
+        if condition.pred is Predicate.EQ:
+            predicate = _INVERSE_PREDICATE[predicate]
+        replacement = ICmp(None, predicate, condition.operands[0], bound)
+        replacement.name = self.fresh_name("scmp")
+        insert_before(condition, replacement)
+        replace_all_uses_with(condition, replacement)
+        compare = select.operands[0]
+        erase_instruction(condition)
+        erase_instruction(select)
+        if isinstance(compare, Instruction) and not compare.uses:
+            erase_instruction(compare)
+        replaced = CounterUse(
+            replacement, condition_use.operand, condition_use.expression
+        )
+        self.counter_uses[self.counter_uses.index(condition_use)] = replaced
+        return replacement, replaced
 
     def _may_reuse_before(self, condition_use: CounterUse, block: BasicBlock) -> bool:
         """Whether a use that the exiting block does not dominate may share
@@ -3013,6 +3076,56 @@ def _dead_cycle(phi: Phi) -> list[Instruction] | None:
                 seen.add(user)
                 members.append(user)
     return members
+
+
+_INVERSE_PREDICATE = {
+    Predicate.SLT: Predicate.SGE,
+    Predicate.ULT: Predicate.UGE,
+    Predicate.SLE: Predicate.SGT,
+}
+
+
+def _same(a: Value, b: Value) -> bool:
+    """The same value; constants are not uniqued."""
+    if a is b:
+        return True
+    return (
+        isinstance(a, ConstantInt)
+        and isinstance(b, ConstantInt)
+        and a.type == b.type
+        and a.value == b.value
+    )
+
+
+def _select_maximum(select: Select) -> tuple[bool, Value, Value] | None:
+    """`select (icmp a, b), a, b` as a maximum: whether it is signed, and its
+    operands with a constant first, as SCEV orders them."""
+    compare, if_true, if_false = select.operands
+    if not isinstance(compare, ICmp):
+        return None
+    lhs, rhs = compare.operands
+    predicate = compare.pred
+    greater = {
+        Predicate.SGT: True,
+        Predicate.SGE: True,
+        Predicate.UGT: False,
+        Predicate.UGE: False,
+    }
+    less = {
+        Predicate.SLT: True,
+        Predicate.SLE: True,
+        Predicate.ULT: False,
+        Predicate.ULE: False,
+    }
+    if predicate in greater and _same(if_true, lhs) and _same(if_false, rhs):
+        signed = greater[predicate]
+    elif predicate in less and _same(if_true, rhs) and _same(if_false, lhs):
+        signed = less[predicate]
+    else:
+        return None
+    if isinstance(lhs, ConstantInt):
+        return signed, lhs, rhs
+    return signed, rhs, lhs
 
 
 def _expansion_cost(expression: Expression) -> int:

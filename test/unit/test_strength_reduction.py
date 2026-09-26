@@ -400,3 +400,28 @@ exit:
     assert "%j" not in text
     entry = text[text.index("entry:") : text.index("loop:")]
     assert "mul i64 %n, 3" in entry and "add i64 %lsr.mul, 7" in entry
+
+
+def test_exit_test_without_maximum() -> None:
+    # OptimizeMax: `i == smax(n, 1)` for a counter from 1 becomes `i >= n`,
+    # and the maximum goes away, as in LLVM.
+    source = """
+define i64 @f(i64 %n) {
+entry:
+  %c = icmp sgt i64 %n, 1
+  %max = select i1 %c, i64 %n, i64 1
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi i64 [ 0, %entry ], [ %s.next, %loop ]
+  %s.next = add i64 %s, %i
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %max
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i64 %s.next
+}
+"""
+    text = _reduced(source)
+    assert "select" not in text
+    assert "%scmp = icmp sge i64 %i.next, %n" in text

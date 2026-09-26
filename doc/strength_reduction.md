@@ -169,7 +169,9 @@ LoopSimplify form and LCSSA phis come first (`isel/loop_simplify.py`), as
 cost and `StrengthReductionPolicy`, the target's hooks; `x86/strength_reduction.py`
 answers them as LLVM's X86 TTI does for small-model PIC code.
 `isel/strength_reduction.py` ports `LSRInstance` up to the solver:
-`OptimizeShadowIV`, `OptimizeLoopTermCond`, IV chains, fixups and uses with
+`OptimizeShadowIV`, `OptimizeLoopTermCond` with `OptimizeMax` (which, as in
+LLVM, only knows maxima written as `select`, not the `smax` intrinsics
+current clang emits), IV chains, fixups and uses with
 offset reconciliation, invariant fixups, all reuse-formula generators, the
 filtering and narrowing heuristics x86 enables, and the pruned search.
 
@@ -238,7 +240,6 @@ In order of expected use:
 
 - Exact exit counts of relational exits and of steps other than 1 and -1,
   for `rewriteLoopExitValues()`.
-- `OptimizeMax`, for the trip counts rotated loops compute with `smax`/`umax`.
 - The SCEV features listed under stage 3.
 - Other exit tests: `select`, `switch`, compares combined with `and`/`or`.
 - LoopTermFold, off on x86; worth having only for another target.
