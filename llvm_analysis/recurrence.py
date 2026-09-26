@@ -219,16 +219,38 @@ def _full_range(bits: int, signed: bool) -> tuple[int, int]:
 
 
 def _own_range(
-    value: Value, signed: bool, guards: Guards | None = None
+    value: Value, signed: bool, guards: Guards | None = None, depth: int = 0
 ) -> tuple[int, int] | None:
     """The values an opaque value can have, as its own type, where the
-    instruction computing it or `guards` narrow them."""
+    instruction computing it or `guards` narrow them: masks, extensions,
+    shifts and quotients, and a phi the union of its inputs."""
     bits = type_bits(value.type)
     if bits is None or isinstance(value.type, PointerType):
         return None
     if isinstance(value, ConstantInt):
         number = value.value if signed else value.value % (1 << bits)
         return number, number
+    if isinstance(value, Phi) and depth < 4 and value.operands:
+        ranges = [
+            _own_range(incoming, signed, guards, depth + 1)
+            for incoming in value.operands[0::2]
+            if incoming is not value
+        ]
+        if ranges and all(r is not None for r in ranges):
+            return (
+                min(r[0] for r in ranges if r is not None),
+                max(r[1] for r in ranges if r is not None),
+            )
+    if (
+        signed
+        and isinstance(value, And)
+        and isinstance(value.operands[1], ConstantInt)
+        and value.operands[1].value < 0
+    ):
+        # Known zero low bits keep the largest value below the sign bit.
+        mask = value.operands[1].value % (1 << bits)
+        low_zeros = (mask & -mask).bit_length() - 1
+        return -(1 << (bits - 1)), (1 << (bits - 1)) - (1 << low_zeros)
     guarded = guards.get(value) if guards else None
     maximum = _unsigned_maximum(value, guards)
     if maximum is not None and maximum < 1 << (bits - 1):
