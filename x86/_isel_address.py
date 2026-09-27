@@ -121,7 +121,13 @@ def _expand(
         return None
 
     if isinstance(value, (PtrAdd, PtrAddConstantExpr)):
-        if isinstance(value, PtrAdd) and not (force or _single_local_use(value)):
+        if (
+            isinstance(value, PtrAdd)
+            and not (force or _single_local_use(value))
+            # A constant offset is a displacement, free in every address that
+            # uses it: sharing it would take a LEA and a register.
+            and not isinstance(value.operands[1], ConstantInt)
+        ):
             return None
         assert isinstance(value_type, PointerType)
         base, offset = value.operands
@@ -218,8 +224,9 @@ def match_address(
     Memory consumers use the default: shared address calculations stay as SSA
     values. Selecting the defining LEA itself passes fold_root=True so that its
     root is opened even when the result has multiple uses. Other computations
-    are only opened when they have one use in the same block; equal-width casts
-    can always be bypassed because they do not require an instruction.
+    are only opened when they have one use in the same block, except a
+    pointer plus a constant, which is a displacement in any address.
+    Equal-width casts can always be bypassed: they need no instruction.
 
     With bits=32, arithmetic and displacements wrap modulo 2**32. Full register
     address inputs are safe for LEA64_32r because only its low result bits matter.

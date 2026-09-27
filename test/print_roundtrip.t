@@ -8,6 +8,7 @@
   > done
   Files abs_parse1.ll and abs_parse2.ll are identical
   Files ack_parse1.ll and ack_parse2.ll are identical
+  Files address_displacement_parse1.ll and address_displacement_parse2.ll are identical
   Files address_modes_parse1.ll and address_modes_parse2.ll are identical
   Files address_spaces_parse1.ll and address_spaces_parse2.ll are identical
   Files alloca_parse1.ll and alloca_parse2.ll are identical
