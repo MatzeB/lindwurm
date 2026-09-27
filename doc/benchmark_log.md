@@ -35,6 +35,68 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Two-phase affinity matching and deferred transfers
+
+Implementation: `d42af3f`, compared with `b562f28`. Changes affect only the
+experimental allocator: minimum-cost assignment, bounded frequency-weighted
+affinity propagation, legal tied-input commutation, producer retargeting
+before parallel-transfer serialization, and longer-cycle swap lowering.
+Shared target/backend followups were handed off in `/tmp/improve.txt`.
+
+Repeated the compile-only comparison on identical hashes for all 68 inputs.
+Default costs and instruction counts match the preceding paired comparison.
+Default compiled 68/68 and two-phase 58/68, retaining the same ten unsupported
+invoke/unwind cases. Successful outputs passed MIR verification and assembly.
+No benchmark was executed or timed. Costs retain the prior per-function-entry
+frequency model and are not runtime predictions.
+
+The initial sweep found one additional failure in Shootout/lists: a compare
+commutation probe tried to invert an unsupported condition code. Restricting
+probes to tied-result instructions fixed it; lists was recompiled successfully.
+Other successful outputs were retained, since untied compare/test probes could
+not improve the assignment objective and were never selected. The manifest
+records this retry and both initial/final source hashes are preserved.
+
+| Geometric mean two-phase/default | Before | After |
+|---|---:|---:|
+| Final unweighted cost | 1.156 (+15.6%) | 1.049 (+4.9%) |
+| Final frequency-weighted cost | 1.180 (+18.0%) | 1.062 (+6.2%) |
+| Assembly instructions | 1.185 (+18.5%) | 1.034 (+3.4%) |
+
+Across the 58 pairs, two-phase now has lower unweighted cost than default in
+23 programs, ties 2, and loses 33; weighted cost wins 18, ties 2, and loses 38.
+Compared with the previous two-phase implementation, unweighted cost improves
+in all 58 programs and weighted cost in 56. Weighted regressions remain in
+Stanford/Quicksort (+1507.5 units, +4.6%) and Misc/mandel-2 (+54.4, +0.3%).
+
+| Program | Unweighted default | Two-phase before | After | Weighted default | Two-phase before | After |
+|---|---:|---:|---:|---:|---:|---:|
+| Richards | 1195 | 1272 | 1194 | 874.8 | 950.5 | 887.5 |
+| FLOPS | 2916 | 3650 | 3412 | 5128.6 | 6815.0 | 6338.8 |
+| n-body | 1489 | 1676 | 1632 | 4781.9 | 4971.8 | 4825.1 |
+| salsa20 | 439 | 614 | 582 | 2001.5 | 2703.0 | 2623.5 |
+| exptree | 1654 | 1853 | 1636 | 3832.3 | 6162.9 | 4164.1 |
+| fib2 | 51 | 59 | 49 | 76.0 | 106.5 | 81.0 |
+
+Added copies/swaps fall from 5,874 to 2,662, versus default's 3,037, counting
+MOV64rr/MOVAPSrr/VMOVAPSrr/XCHG64rr relative to pre-allocation MIR. Added stack
+traffic is unchanged: two-phase still has 3,998 reads and 1,780 writes, versus
+default's 2,617 and 1,445. Fewer copies therefore do not establish a universally
+better allocation: the conservative pressure phase still adds more memory
+traffic.
+
+The controlled scalar FLOPS-3 loop from the libfirm spot checks now needs
+11 copies instead of 19, matching default; its 17 arithmetic operations and
+zero stack accesses are unchanged. Libfirm still needs only four copies.
+Shared scalar-FP commutation support remains a separate task. In scalar fib,
+the loop values now stay in callee-saved registers, the backedge swap is gone,
+and ABI saves reload directly into their required registers.
+
+Full comparison artifacts: `build/two-phase-static-preferences/`, including
+`report.md`, `comparison.csv`, `manifest.json`, source hashes, assembly and
+objects. Targeted scalar assembly is in
+`build/libfirm-spotchecks/updated-{fib,flops}.s`.
+
 ## 2026-09-27: Libfirm preference-allocation spot checks
 
 Our commit: `517a3ae` (allocator implementation `37c8dd0`). Cparser commit:
