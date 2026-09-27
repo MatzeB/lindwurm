@@ -52,6 +52,20 @@ def test_output_modes(
     assert not Path(commands[0][-1]).parent.exists()
 
 
+@pytest.mark.parametrize(
+    "option", [["--regalloc", "two-phase"], ["--regalloc=two-phase"]]
+)
+def test_allocator_option_only_reaches_backend(
+    driver: tuple[Main, list[list[str]]], option: list[str]
+) -> None:
+    main, commands = driver
+    assert main([*option, "main.c"]) == 0
+    backend = commands[1]
+    assert backend[backend.index("--regalloc") + 1] == "two-phase"
+    for command in (commands[0], *commands[2:]):
+        assert not any(arg.startswith("--regalloc") for arg in command)
+
+
 @pytest.mark.parametrize("option", ["-S", "-c"])
 def test_multiple_sources_and_explicit_output(
     driver: tuple[Main, list[list[str]]], option: str

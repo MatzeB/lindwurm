@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -50,16 +51,22 @@ def _rotation_source(ty: str, offset: int, *, nested: bool = False) -> str:
     return source + f"ret {ty} %{previous}\n}}\n"
 
 
-def test_demoted_arguments_can_live_through_an_inner_loop() -> None:
+@pytest.mark.parametrize("allocator", ["current", "two-phase"])
+def test_demoted_arguments_can_live_through_an_inner_loop(
+    allocator: Literal["current", "two-phase"],
+) -> None:
     # Removed block arguments retain allocator identities and spill slots,
     # but have no IR owner. Loop cleanup must not query their removed owner.
     module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
     assert module is not None
     function = next(function for function in module.functions if function)
-    cg_function(CGContext(StringIO(), {}), function, 0)
+    cg_function(CGContext(StringIO(), {}, regalloc=allocator), function, 0)
 
 
-def test_spilled_gpr_and_xmm_phi_permutations(tmp_path: Path) -> None:
+@pytest.mark.parametrize("allocator", ["current", "two-phase"])
+def test_spilled_gpr_and_xmm_phi_permutations(
+    tmp_path: Path, allocator: Literal["current", "two-phase"]
+) -> None:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
@@ -71,7 +78,7 @@ def test_spilled_gpr_and_xmm_phi_permutations(tmp_path: Path) -> None:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}), function, number)
+        cg_function(CGContext(output, {}, regalloc=allocator), function, number)
     assembly, library = tmp_path / "rotations.s", tmp_path / "rotations.so"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(
