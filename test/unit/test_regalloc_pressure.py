@@ -15,21 +15,29 @@ from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 
 
-def _rotation_source(ty: str, offset: int) -> str:
+def _rotation_source(ty: str, offset: int, *, nested: bool = False) -> str:
     count = 20
     add = "fadd" if ty == "double" else "add"
     mul = "fmul" if ty == "double" else "mul"
+    backedge = "latch" if nested else "loop"
     source = f"define {ty} @rotate_{ty}_{offset}(ptr %p, i64 %n) {{\nentry:\n"
     for i in range(count):
         source += f"%p{i} = getelementptr {ty}, ptr %p, i64 {i}\n"
         source += f"%v{i} = load {ty}, ptr %p{i}\n"
     source += "br label %loop\nloop:\n"
-    source += "%i = phi i64 [0, %entry], [%next, %loop]\n"
+    source += f"%i = phi i64 [0, %entry], [%next, %{backedge}]\n"
     for i in range(count):
-        source += f"%a{i} = phi {ty} [%v{i}, %entry], [%b{i}, %loop]\n"
+        source += f"%a{i} = phi {ty} [%v{i}, %entry], [%b{i}, %{backedge}]\n"
     for i in range(count):
         constant = f"{i + 1}.0" if ty == "double" else str(i + 1)
         source += f"%b{i} = {add} {ty} %a{(i + offset) % count}, {constant}\n"
+    if nested:
+        source += (
+            "br label %inner\ninner:\n"
+            "%j = phi i64 [0, %loop], [%j_next, %inner]\n"
+            "%j_next = add i64 %j, 1\n%repeat = icmp ult i64 %j_next, %n\n"
+            "br i1 %repeat, label %inner, label %latch\nlatch:\n"
+        )
     source += "%next = add i64 %i, 1\n%again = icmp ult i64 %next, %n\n"
     source += "br i1 %again, label %loop, label %exit\nexit:\n"
     for i in range(count):
@@ -40,6 +48,15 @@ def _rotation_source(ty: str, offset: int) -> str:
         source += f"%sum{i} = {add} {ty} %{previous}, %weighted{i}\n"
         previous = f"sum{i}"
     return source + f"ret {ty} %{previous}\n}}\n"
+
+
+def test_demoted_arguments_can_live_through_an_inner_loop() -> None:
+    # Removed block arguments retain allocator identities and spill slots,
+    # but have no IR owner. Loop cleanup must not query their removed owner.
+    module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
+    assert module is not None
+    function = next(function for function in module.functions if function)
+    cg_function(CGContext(StringIO(), {}), function, 0)
 
 
 def test_spilled_gpr_and_xmm_phi_permutations(tmp_path: Path) -> None:

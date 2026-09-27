@@ -113,15 +113,6 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   relocated values need explicit representation through edge reconciliation.
   Any extension that opens an occupied callee-saved register must account for
   saving its incoming value rather than treating the destination as free.
-- Avoid restoring saved incoming callee-saved values on hot loop paths merely
-  to reconcile register assignments. In `test/queens.ll`, current code reloads
-  the caller's RBX inside the innermost loop and R14 inside the outer loop;
-  llc restores its saved registers only at the exit. Investigate keeping those
-  values in their spill slots through the loops and restoring them where the
-  ABI actually requires them. This is distinct from call-clobber repair: the
-  queens loops contain no calls. Measure both changes against llc without
-  attributing the entire runtime gap to allocation; loop simplification and
-  instruction selection also differ.
 
 ## Division by constants: what is left
 

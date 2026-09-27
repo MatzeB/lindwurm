@@ -12,21 +12,18 @@
   \tmovq\t%rsi, (%rsp) (esc)
   \tcallq\t*%rax (esc)
   \tmovq\t%rax, 8(%rsp) (esc)
-  \tjmp\t.LBB0_5 (esc)
-  .LBB0_2:
-  \taddq\t$24, %rsp (esc)
-  \tretq (esc)
   \t.p2align\t4 (esc)
-  .LBB0_4:
-  \tmovq\t8(%rsp), %rax (esc)
-  .LBB0_5:
+  .LBB0_2:
   \tmovq\t(%rsp), %rcx (esc)
   \tcallq\t*%rcx (esc)
   \ttestb\t%al, %al (esc)
-  \tje\t.LBB0_4 (esc)
+  \tje\t.LBB0_2 (esc)
   \tmovq\t8(%rsp), %rdi (esc)
   \tmovq\t(%rsp), %rax (esc)
   \tcallq\t*%rax (esc)
+  \taddq\t$24, %rsp (esc)
+  \tretq (esc)
+  .LBB0_4:
   \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:

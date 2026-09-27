@@ -201,6 +201,13 @@ class RegAllocContext:
         default=lambda _: None
     )
     preservation_copies: list[Operation] = field(default_factory=list, repr=False)
+    loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
+        default_factory=dict, repr=False
+    )
+    loop_members: dict[Loop[Block], set[Block]] = field(
+        default_factory=dict, repr=False
+    )
+    loop_uses: dict[Loop[Block], set[Value]] = field(default_factory=dict, repr=False)
 
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
@@ -420,8 +427,14 @@ def _tie_coalesces(
 
 
 def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
+    # Most constants are cheap to recreate. A repeated loop-entry recreation
+    # can cost more than a store/reload pair around their definition, though.
     original = _origin(state.ctx, value)
-    if _is_rematerializable(original):
+    if _is_rematerializable(original) and (
+        original not in state.ctx.loop_rematerialization
+        or _rematerialization_cost(state, original)
+        <= 4.0 * _weight(state.ctx, _definition_block(original))
+    ):
         return 0
     return state.next_uses.lookahead(original).may_clobber
 
@@ -609,6 +622,62 @@ def _definition_block(value: Value) -> Block:
     return value.owner if isinstance(value, BlockArgument) else value.owner.block
 
 
+def _prepare_loop_costs(ctx: RegAllocContext) -> None:
+    """Cache loop regions and the cost of rebuilding an invariant at entry.
+
+    A spilled invariant expected in a register at the loop header must be
+    recreated on backedges even if its next instruction use is conditional.
+    That register obligation can cost more than the nearest actual use.
+    """
+    assert ctx.flow is not None
+    loops = []
+    pending = [ctx.flow.loops.root]
+    while pending:
+        loop = pending.pop()
+        loops.append(loop)
+        pending.extend(member for member in loop.members if isinstance(member, Loop))
+    for loop in reversed(loops):
+        members: set[Block] = set()
+        for member in loop.members:
+            members.update(
+                ctx.loop_members[member] if isinstance(member, Loop) else (member,)
+            )
+        ctx.loop_members[loop] = members
+        ctx.loop_uses[loop] = {
+            operand.value
+            for block in members
+            for operation in block.operations
+            for operand in operation.operands
+        } | {
+            operand.value
+            for block in members
+            for edge in block.outs
+            for operand in edge.operands
+        }
+        if loop.depth == 0:
+            continue
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        for value in ctx.liveness[header].live_in:
+            if not _is_rematerializable(value) or _definition_block(value) in members:
+                continue
+            if value in ctx.loop_uses[loop]:
+                ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
+                    ctx, header
+                )
+
+
+def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
+    cost = state.next_uses.lookahead(value).use_weight
+    for loop, weight in state.ctx.loop_rematerialization.get(value, {}).items():
+        if (
+            state.block is _definition_block(value)
+            or state.block in state.ctx.loop_members[loop]
+        ):
+            cost = max(cost, weight)
+    return cost
+
+
 def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     """Additional work until the next restore, in weighted instruction units.
 
@@ -619,7 +688,7 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     """
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
-        return ahead.use_weight
+        return _rematerialization_cost(state, value)
     store = (
         0.0
         if value in state.in_memory
@@ -644,18 +713,23 @@ def _evict_register(
     keep: ValueSet,
     avoid_units: RegisterUnits = 0,
     farther_than: int = -1,
+    loop: Loop[Block] | None = None,
 ) -> Register | None:
     """Free a register in `register_class` by spilling whoever holds it.
 
-    Prefer the fragment with the lowest additional store/restore cost, then
-    the furthest next use.
+    Prefer an inevitable eviction, then values defined outside the loop and
+    unused in it. Rank the remaining choices by additional store/restore cost
+    and next-use distance. `loop` can describe an invariant's future loop
+    while its definition is being allocated in a preheader.
     `farther_than` narrows that to values used further away than the one asking,
     for callers that would rather not evict at all than evict something needed
     sooner than what they are placing.
     """
     victim: Value | None = None
     victim_register: Register | None = None
-    victim_key: tuple[float, int] | None = None
+    victim_key: tuple[bool, bool, float, int] | None = None
+    if loop is None and state.ctx.flow is not None:
+        loop = state.ctx.flow.loops.node2loop[state.block]
     for register in register_class:
         if _clobbered(avoid_units, register):
             continue
@@ -666,7 +740,14 @@ def _evict_register(
         doomed = _doomed(state, occupant)
         if not doomed and distance <= farther_than:
             continue
-        key = (-_eviction_cost(state, occupant), distance)
+        dormant = (
+            loop is not None
+            and loop.depth > 0
+            and occupant not in state.ctx.loop_uses[loop]
+            and occupant not in state.ctx.demoted_arguments
+            and _definition_block(occupant) not in state.ctx.loop_members[loop]
+        )
+        key = (doomed, dormant, -_eviction_cost(state, occupant), distance)
         if victim_key is None or key > victim_key:
             victim = occupant
             victim_register = register
@@ -685,6 +766,7 @@ def _take_register(
     keep: ValueSet,
     avoid_units: RegisterUnits = 0,
     distance: int = 0,
+    loop: Loop[Block] | None = None,
 ) -> Register:
     """A register from `register_class`, spilling someone out of one if needed.
 
@@ -701,7 +783,13 @@ def _take_register(
         # trade: it pays for itself once and leaves this value in a register
         # throughout.
         register = _evict_register(
-            state, register_class, before, keep, avoid_units, farther_than=distance
+            state,
+            register_class,
+            before,
+            keep,
+            avoid_units,
+            farther_than=distance,
+            loop=loop,
         )
         if register is not None:
             return register
@@ -1237,6 +1325,9 @@ def _assign_results(
                     pinned,
                     avoid_units,
                     _next_use_distance(next_uses, result),
+                    loop=next(
+                        iter(state.ctx.loop_rematerialization.get(result, {})), None
+                    ),
                 )
             _assign_register(state, result, register)
             pinned.add(result)
@@ -1699,6 +1790,7 @@ def _demote_argument(
     """
     if DEBUG:
         print(f"  Demote block argument {get_value_name(argument)} to memory")
+    _stack_object(ctx, argument)
     index = argument.index
     for edge in block.ins:
         operand = edge.operands[index]
@@ -1847,14 +1939,7 @@ def _restore_loop_live_ins(
     loop = ctx.flow.loops.node2loop[block]
     if loop.depth == 0 or loop.members[0] is not block:
         return
-    members: set[Block] = set()
-    pending = [loop]
-    while pending:
-        for member in pending.pop().members:
-            if isinstance(member, Loop):
-                pending.append(member)
-            else:
-                members.add(member)
+    members = ctx.loop_members[loop]
     entries = [
         edge for member in members for edge in member.ins if edge.source not in members
     ]
@@ -2350,6 +2435,81 @@ def _remove_unused_rematerializable_definitions(function: MIFunction) -> None:
                 invalidate_operation(operation)
 
 
+def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
+    """Drop register obligations for spilled values not read inside a loop.
+
+    Run before edge transfers are emitted, when all local spills are known.
+    Allocation may have reserved their registers, but no instruction in the
+    loop depends on their contents. The deferred store must dominate every
+    loop path, and reconciliation restores them on the way to an outside use.
+    """
+    assert ctx.flow is not None
+    reads = {
+        block: {
+            _origin(ctx, operand.value)
+            for operation in block.operations
+            for operand in operation.operands
+        }
+        | {
+            _origin(ctx, operand.value)
+            for edge in block.outs
+            for operand in edge.operands
+        }
+        | {
+            _origin(ctx, transfer.source)
+            for edge in block.outs
+            for transfer in ctx.pending_transfers.get(edge, ())
+        }
+        for block in ctx.entry_states
+    }
+    propagated: list[tuple[Block, Value]] = []
+
+    def forget(block: Block, value: Value) -> bool:
+        changed = False
+        for boundary in (ctx.entry_states[block], ctx.exit_states[block]):
+            if value in boundary.register:
+                del boundary.register[value]
+                boundary.in_memory.add(value)
+                changed = True
+        if changed:
+            propagated.extend((edge.dest, value) for edge in block.outs)
+        return changed
+
+    pending = [ctx.flow.loops.root]
+    demoted = set(ctx.demoted_arguments)
+    while pending:
+        loop = pending.pop()
+        pending.extend(member for member in loop.members if isinstance(member, Loop))
+        if loop.depth == 0:
+            continue
+        members = ctx.loop_members[loop]
+        used = set().union(*(reads[block] for block in members))
+        for value in ctx.spill_infos:
+            if value in used or value in demoted or _definition_block(value) in members:
+                continue
+            if not any(value in ctx.exit_states[block].in_memory for block in members):
+                continue
+            changed = False
+            for block in members:
+                changed |= forget(block, value)
+            if changed:
+                ctx.displaced.add(value)
+
+    # Continue through unused exit blocks so restores belong near the first
+    # real use, not on the loop's conditional exit branch. Keep paths that
+    # bypass the loop in registers if any predecessor still supplies one.
+    while propagated:
+        block, value = propagated.pop()
+        if value in reads[block] or _definition_block(value) is block:
+            continue
+        if all(
+            value in ctx.exit_states[edge.source].in_memory
+            and value not in ctx.exit_states[edge.source].register
+            for edge in block.ins
+        ):
+            forget(block, value)
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -2364,9 +2524,11 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     )
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
+    _prepare_loop_costs(ctx)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()
+    edges: list[BlockEdge] = []
     for block in _cfg_rpo(entry):
         next_uses = ctx.flow.cursor(block)
 
@@ -2374,12 +2536,11 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         ctx.entry_states[block] = entry_state
         if DEBUG:
             print(f"Entry state {block.name}: {entry_state.describe()}")
-        # Edges from blocks that are already done can be settled now; the rest
-        # are settled when their source block finishes, below. Between the two,
-        # every edge is covered exactly once.
+        # Record each edge once, when both endpoint assignments are known.
+        # Emit transfers after unused loop register obligations are removed.
         for edge in block.ins:
             if edge.source in ctx.allocated_blocks:
-                _reconcile_from(ctx, edge)
+                edges.append(edge)
 
         state = _seed_state(ctx, block, entry_state, next_uses)
         _allocate_block(ctx, state, block)
@@ -2390,7 +2551,11 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             print(f"Exit state {block.name}: {exit_state.describe()}")
         for edge in block.outs:
             if edge.dest in ctx.allocated_blocks:
-                _reconcile_from(ctx, edge)
+                edges.append(edge)
+
+    _keep_unused_loop_values_in_memory(ctx)
+    for edge in edges:
+        _reconcile_from(ctx, edge)
 
     # Last, so that every eviction point is on record before the stores that
     # have to reach them are placed.

@@ -184,3 +184,33 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
         array = (ctypes.c_double * size)()
         compiled(3.25, array, size)
         assert list(array) == [3.25] * size
+
+
+def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -> None:
+    from graph.loops import compute_loopinfo
+    from ir.ir import predecessor_blocks, successor_blocks
+    from mir.mioperation import MIOperationName
+    from mir.mistack import ReferencesFrame
+    from x86.gen.instructions import I_MOV32ri
+
+    source = (Path(__file__).parents[1] / "regalloc_loop_constants.ll").read_text()
+    function = _allocate(source)
+    assert not _errors(function)
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    repeated = [block for block in function.blocks if loops.node2loop[block].depth]
+    assert repeated
+    for block in repeated:
+        for operation in block.operations:
+            assert operation.name is not I_MOV32ri
+            assert isinstance(operation.name, MIOperationName)
+            for spec in operation.name.operands_results:
+                if spec.name is None:
+                    continue
+                prop = getattr(operation.properties, spec.name, None)
+                if isinstance(prop, ReferencesFrame):
+                    assert not tuple(prop.frame_objects())
+
+    out = StringIO()
+    print_function(print_context(out), function)
+    parsed = list(parse_mir(StringIO(out.getvalue())))
+    assert not _errors(parsed[0])

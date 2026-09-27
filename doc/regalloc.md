@@ -62,14 +62,27 @@ such as a constant zero before a call: it is rebuilt at that use anyway, and
 carrying it in would only make the other predecessors set a register that is
 lost unread.
 
-Victims are ranked by estimated additional store and restore work until their
-next use, with next-use distance breaking ties. An existing valid stack copy
+Victims that face an inevitable clobber are preferred. Within a loop, values
+defined outside it and never read in it yield before values the loop uses.
+Other choices are ranked by estimated additional store and restore work until
+their next use, with next-use distance breaking ties. An existing valid stack copy
 removes the store cost. Rematerializable constants need only recreation.
 The initial target-neutral weights are one for rematerialization and two each
 for a store and reload, multiplied by block-frequency estimates. Callee-save
 entry values participate as ordinary live values, so preserving a new physical
 register is not implicitly free. Copy savings enter through register votes;
 this is not a complete instruction-cost optimizer.
+
+Rematerializable invariants also have a register obligation at loop headers:
+losing their original register can require recreation on each backedge even
+when the next instruction use is conditional. Their estimated recreation cost
+includes the header frequency. When it exceeds four times their definition
+frequency (the initial store/reload cost scale), they prefer registers that
+survive clobbers. At their definition, victim selection considers the loop
+they will enter, so successive constants do not evict each other while other
+registers hold values the loop never reads. This is a heuristic; preserving
+constants can add saves and restores outside the loop, and pressure can still
+force recreation.
 
 Stores are deferred until all evictions are known. For one eviction the
 allocator chooses the less frequent of the definition and the recorded
@@ -125,6 +138,34 @@ inserted after setup. The token guarantees that the frame exists; it does not
 chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
+
+## Keeping unused loop values in memory
+
+Boundary assignments are chosen during the ordinary allocation walk, but edge
+transfers are emitted after all blocks have been allocated. Before emitting
+them, the allocator removes register obligations throughout a loop for values
+that were spilled, were defined outside the loop, and have no reads in the
+loop. It checks actual instruction operands, ordinary edge operands, and
+pending transfers for demoted arguments. Local copies count as reads of their
+original value. Deferred store placement then ensures the stack copy dominates
+the whole loop.
+
+This particularly helps incoming callee-saved values: a loop may borrow RBX,
+but restoring the caller's RBX on every backedge serves no instruction in that
+loop. The stack copy remains valid until a later use, usually a return. The
+memory assignment propagates through unused exit blocks when all predecessors
+already supply memory, placing restores closer to that use. A path bypassing
+the loop can retain its original register assignment.
+
+This cleanup does not replay allocation or recover registers that earlier
+decisions reserved unnecessarily. It only changes unused boundary obligations.
+Loop members and original uses are cached once per allocation and reused for
+victim selection, invariant costs, and entry restoration. After mutation the
+cleanup scans the actual reads again. With S spilled values, its region scan
+can take O(S times the sum of loop sizes), followed by exit propagation; nested
+loops contribute their memberships separately. There is no allocation retry
+or unbounded search. Demoted arguments acquire their stack slot immediately, so
+local restores can use it before deferred edge transfers fill it.
 
 ## Shared phi spill slots
 

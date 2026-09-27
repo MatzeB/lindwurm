@@ -6,22 +6,23 @@
   .p2align\t4, 0x90 (esc)
   .type\tpoison_argument,@function (esc)
   poison_argument:
-  \tsubq\t$8, %rsp (esc)
+  \tsubq\t$24, %rsp (esc)
   \tmovq\t%rdi, (%rsp) (esc)
-  \txorl\t%eax, %eax (esc)
+  \tmovq\t%rbx, 8(%rsp) (esc)
+  \txorl\t%ebx, %ebx (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tmovq\t(%rsp), %rdi (esc)
-  \txorl\t%eax, %eax (esc)
   .LBB0_2:
-  \tmovq\t%rax, %rdi (esc)
-  \tmovq\t%rax, %rsi (esc)
-  \tmovq\t(%rsp), %rcx (esc)
-  \tcallq\t*%rcx (esc)
+  \tmovq\t%rbx, %rdi (esc)
+  \tmovq\t%rbx, %rsi (esc)
+  \tmovq\t(%rsp), %rax (esc)
+  \tcallq\t*%rax (esc)
   \tjmp\t.LBB0_1 (esc)
   .LBB0_3:
-  \taddq\t$8, %rsp (esc)
+  \tmovq\t8(%rsp), %rbx (esc)
+  \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tpoison_argument, .Lfunc_end0-poison_argument (esc)
