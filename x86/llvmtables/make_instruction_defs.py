@@ -231,7 +231,7 @@ def adjust(data: dict[str, Instance]) -> None:
     # clobbers and assembly are the call's; assembly has no invokes to match.
     for call in ("CALL64pcrel32", "CALL64m", "CALL64r"):
         invoke = copy.deepcopy(data[call])
-        name = f"INVOKE_{call}"
+        name = f"{call}_INVOKE"
         invoke["!name"] = name
         invoke["isTerminator"] = 1
         invoke["isInvoke"] = 1

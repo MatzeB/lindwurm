@@ -181,8 +181,11 @@ from .gen.instructions import (
     I_BT64ri8,
     I_BT64rr,
     I_CALL64m,
+    I_CALL64m_INVOKE,
     I_CALL64pcrel32,
+    I_CALL64pcrel32_INVOKE,
     I_CALL64r,
+    I_CALL64r_INVOKE,
     I_CMOV32rr,
     I_CMOV64rr,
     I_CMP8mi,
@@ -232,9 +235,6 @@ from .gen.instructions import (
     I_IMUL64rmi32,
     I_IMUL64rr,
     I_IMUL64rri32,
-    I_INVOKE_CALL64m,
-    I_INVOKE_CALL64pcrel32,
-    I_INVOKE_CALL64r,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
@@ -1434,20 +1434,20 @@ def _isel_call(
             op = I_TAILJMPd64
             properties = op.properties_type(dst=address)
         else:
-            op = I_INVOKE_CALL64pcrel32 if invoke else I_CALL64pcrel32
+            op = I_CALL64pcrel32_INVOKE if invoke else I_CALL64pcrel32
             properties = op.properties_type(
                 dst=address,
                 clobbers=calling_convention.clobbers,
             )
     elif memory_target is not None:
-        op = I_INVOKE_CALL64m if invoke else I_CALL64m
+        op = I_CALL64m_INVOKE if invoke else I_CALL64m
         properties = op.properties_type(clobbers=calling_convention.clobbers)
     else:
         # A virtual call's vtable lookup, like any other indirect target, has
         # to be materialized in a register before the x86 call instruction.
         # `tail` is only an optimization hint here: there is no modeled
         # register-indirect tail-jump opcode, so use an ordinary call and RET.
-        op = I_INVOKE_CALL64r if invoke else I_CALL64r
+        op = I_CALL64r_INVOKE if invoke else I_CALL64r
         properties = op.properties_type(
             clobbers=calling_convention.clobbers,
         )

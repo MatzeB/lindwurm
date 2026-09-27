@@ -20,7 +20,7 @@ mi_function f {{
   entry(v:state, v.0:%RDI, v.1:%RSP, v.2:%RBX, v.3:%RBP, v.4:%R12, v.5:%R13, v.6:%R14, v.7:%R15) {{
     v.9:state = FrameSetup v:state
     v.10:GR64 = ARBITRARY GR64
-    v.12:state, v.13:%RAX = INVOKE_CALL64pcrel32 may_throw@PLT, {CLOBBERS} | v:state, v.0:%RDI, v.9:state
+    v.12:state, v.13:%RAX = CALL64pcrel32_INVOKE may_throw@PLT, {CLOBBERS} | v:state, v.0:%RDI, v.9:state
   done: v.12, v.13
   lpad.pad: v.12, v.10, v.10
   }}
