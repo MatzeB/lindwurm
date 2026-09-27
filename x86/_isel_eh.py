@@ -2,7 +2,8 @@
 values they pass around.
 
 An invoke becomes the call as terminator with the INVOKE shape
-(`x86/invoke.py`): `outs[0]` goes to the normal destination, `outs[1]` to a
+(`I_INVOKE_CALL64pcrel32` and friends, which the instruction generator copies
+from the calls): `outs[0]` goes to the normal destination, `outs[1]` to a
 landing-pad block of its own. The unwinder lands there with the exception
 pointer in RAX and the selector in RDX: the block's arguments with those fixed
 registers, fed by ARBITRARY values on the edge, which transfer nothing. The block

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -221,6 +222,21 @@ def adjust(data: dict[str, Instance]) -> None:
     # LLVM leaves `ud2` an ordinary instruction and ends the block without a
     # terminator. Here it is what ends a block control never leaves.
     data["TRAP"]["isTerminator"] = 1
+
+    # An LLVM `invoke` becomes its call as the terminator of its block, with
+    # the INVOKE control-flow shape: `outs[0]` is the normal successor,
+    # `outs[1]` the landing pad. Making the call the terminator puts every edge
+    # copy in front of it, so that nothing the landing pad relies on is left
+    # to instructions that run only when the call returns. Operands, results,
+    # clobbers and assembly are the call's; assembly has no invokes to match.
+    for call in ("CALL64pcrel32", "CALL64m", "CALL64r"):
+        invoke = copy.deepcopy(data[call])
+        name = f"INVOKE_{call}"
+        invoke["!name"] = name
+        invoke["isTerminator"] = 1
+        invoke["isInvoke"] = 1
+        invoke["isCodeGenOnly"] = 1
+        data[name] = invoke
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,6 +460,8 @@ def control_flow_shape(instance: Instance) -> str | None:
     """Return the MIR shape, or `None` for unsupported control flow."""
     if not instance.get("isTerminator"):
         return "NONE"
+    if instance.get("isInvoke"):
+        return "INVOKE"
     # Exception handling and indirect branches need their own edge conventions.
     name = iname(instance)
     if name.startswith(("EH_", "CATCHRET", "CLEANUPRET")):

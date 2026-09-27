@@ -422,7 +422,8 @@ choice between LEA and `add` for other uses does.
   name (with `f` for `float`) the same way: without SSE4.1 there is no
   `roundsd`, and LLVM calls libm for these too.
 - **Invokes** (`x86/_isel_eh.py`): the call becomes the terminator of its
-  block (`INVOKE_CALL64pcrel32` and friends, `x86/invoke.py`), with the
+  block (`INVOKE_CALL64pcrel32` and friends, which `adjust()` in
+  `x86/llvmtables/make_instruction_defs.py` copies from the calls), with the
   `INVOKE` control-flow shape: `outs[0]` to the normal destination, `outs[1]`
   to a landing pad. As every edge copy goes in front of the terminator, all
   of them happen before the call, which is what the landing pad needs: when
