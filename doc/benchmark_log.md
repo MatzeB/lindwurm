@@ -35,6 +35,65 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: BMI2 shifts, rotates and unsigned high products
+
+Baseline: `6380dd9`. Implementation: `d012963`.
+
+A survey of LLVM's native assembly for the enabled benchmarks found three
+useful groups: variable shifts in nsieve-bits, huffbench and exptree; constant
+rotates in salsa20; and unsigned high products for constant division in
+bigfib, heapsort and random. LLVM selected no BZHI, PDEP or PEXT in this set.
+
+ISel now selects SHLX/SHRX/SARX, RORX and MULX64Hrr under the function's BMI2
+feature. The first group removes the fixed RCX count and destination tie;
+RORX also removes the destination tie and flag clobber. MULX64Hrr consumes
+RDX but can place its high result in any general register, retaining no low
+result and defining no flags. The generated opcode definitions already
+modeled these constraints. The high-only MULX pseudo required an assembly
+expansion, duplicating the destination as LLVM does.
+
+The scope is variable scalar shifts, constant 32/64-bit rotates, and unsigned
+64-bit high products in constant division/remainder. Immediate shifts,
+variable rotates, signed high products, and overflow-producing multiplies
+keep their existing forms. BZHI, PDEP/PEXT, direct BMI2 intrinsics, and more
+general wide multiplication remain future work. Feature tests cover CPU
+implications, explicit disablement, and BMI2 without AVX or BMI1. Execution
+tests also exposed and fixed an existing i1..i4 shift-count bug: both legacy
+and BMI2 instructions read five count bits, including previously unmasked
+register garbage above the LLVM count width.
+
+All 72 enabled benchmark entries build and pass their output checks with
+the changes. The final full suite passes with 3,333 passed and 13 skipped;
+lint is clean. Native shift tests cover all scalar widths through i64, and
+constant-division tests run with and without BMI2, including signed cases
+that retain their previous selection.
+
+Static counts from the comparison builds:
+
+| Program | Instructions before / after | Stack accesses before / after |
+|---|---:|---:|
+| nsieve-bits | 233 / 227 | 16 / 16 |
+| huffbench | 1,001 / 1,000 | 91 / 91 |
+| exptree | 1,202 / 1,198 | 125 / 124 |
+| salsa20 | 312 / 312 | 55 / 55 |
+| bigfib | 2,463 / 2,458 | 490 / 490 |
+| Shootout/heapsort | 245 / 233 | 10 / 4 |
+| Shootout-C++/heapsort | 245 / 233 | 10 / 4 |
+| Shootout/random | 125 / 111 | 2 / 2 |
+
+In salsa20 the 32 ROL instructions simply become RORX with the same source
+and destination; there is no static instruction or spill reduction. In
+heapsort, freeing the high multiply's result avoids keeping the array
+pointer in a stack slot through the initialization loop.
+
+Runtime timing is deferred to integration with `main`; the preliminary
+run was stopped before it produced a complete report. Artifacts under
+`build/bmi2/`: `check.json` records all 72 output checks,
+`compare-check.json` and `mulx-check.json` record the static comparisons,
+`full-test-final.log` and `lint.log` record validation, and `timing.log`
+contains only the interrupted run's progress. `baseline/` preserves the
+comparison checkout at `6380dd9`.
+
 ## 2026-09-26: non-negative FP conversions and 128-bit VEX selection
 
 Baseline: `5c20eb2`. Conversion-only: `c395953`. Combined: `8e5a6da`.
