@@ -863,6 +863,9 @@ def _pin_fixed_and_tied(
                     )
             operand.set(copy)
             _assign_register(state, copy, expected_register)
+            # A value of its own, so a later operand's reload must not
+            # turn it out (DIV's divisor, reloaded next to its RDX input).
+            pinned.add(copy)
             last_uses.add(operand)
             fixed_units |= expected_register.register_units
             # TODO: remember that this copy exists, could potentially
