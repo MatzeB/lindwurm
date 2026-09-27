@@ -1039,8 +1039,6 @@ def _pin_fixed_and_tied(
 
             # TODO: reload if necessary?
 
-            # TODO: attempt commuting operands if not last_use
-
             # Decide early on register for tied result.
             tied_result = results[tied_to]
             tied_constraint = tied_result.type
@@ -1053,7 +1051,9 @@ def _pin_fixed_and_tied(
                 tied_avoid_units, desired_register
             ):
                 desired_register = None
-            # Commute to get desired register
+            # Commute when the other operand's register suits the tied result
+            # better: it holds the desired register, or it dies here and can
+            # simply be overwritten where this operand would need a copy.
             commutation_info = state.ctx.can_commute(operation)
             if commutation_info is not None:
                 other: int | None
@@ -1064,7 +1064,6 @@ def _pin_fixed_and_tied(
                 else:
                     other = None
                 if other is not None:
-                    # TODO: do not commute frozen operands...
                     other_operand = operands[other]
                     other_value = other_operand.value
                     assert isinstance(other_value, Value)
@@ -1072,9 +1071,31 @@ def _pin_fixed_and_tied(
                     other_register = (
                         None if other_current is None else get_register(other_current)
                     )
-                    if (
-                        other_operand in last_uses
-                        and other_register is desired_register
+                    # Both operands the same value: there is nothing to swap.
+                    same = _origin(state.ctx, other_value) is _origin(
+                        state.ctx, operand_value
+                    )
+                    if (not same and other_operand in last_uses) and (
+                        other_register is desired_register
+                        or (
+                            not (
+                                last_use
+                                and _tie_coalesces(
+                                    state,
+                                    tied_constraint,
+                                    tied_avoid_units,
+                                    current_register,
+                                    desired_register,
+                                )
+                            )
+                            and _tie_coalesces(
+                                state,
+                                tied_constraint,
+                                tied_avoid_units,
+                                other_register,
+                                desired_register,
+                            )
+                        )
                     ):
                         commutation_info.commute(operation)
                         if not last_use:

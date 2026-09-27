@@ -308,12 +308,58 @@ VEX_FP_UNARY: dict[MIOperationName, MIOperationName] = {
 
 # Instructions that compute the same with their two register operands
 # swapped, which sit at the same positions in all of them (x86/mutate.py).
+# The scalar floating-point ones leave the upper lanes of their first operand
+# in the result, which differ after the swap; instruction selection uses them
+# only for scalar values, whose upper lanes nothing reads. Which of two NaN
+# operands comes out changes too, which LLVM leaves unspecified.
 NATURALLY_COMMUTATIVE: frozenset[MIOperationName] = frozenset(
     {
+        ins.I_ADD8rr,
+        ins.I_ADD16rr,
         ins.I_ADD32rr,
+        ins.I_ADD64rr,
+        ins.I_AND8rr,
+        ins.I_AND16rr,
         ins.I_AND32rr,
+        ins.I_AND64rr,
+        ins.I_OR8rr,
+        ins.I_OR16rr,
         ins.I_OR32rr,
+        ins.I_OR64rr,
+        ins.I_XOR8rr,
+        ins.I_XOR16rr,
         ins.I_XOR32rr,
+        ins.I_XOR64rr,
+        ins.I_TEST8rr,
+        ins.I_TEST16rr,
         ins.I_TEST32rr,
+        ins.I_TEST64rr,
+        ins.I_IMUL16rr,
+        ins.I_IMUL32rr,
+        ins.I_IMUL64rr,
+        ins.I_ADDSSrr,
+        ins.I_ADDSDrr,
+        ins.I_MULSSrr,
+        ins.I_MULSDrr,
     }
 )
+
+# Instructions whose operands swap as those above, but with the flags users'
+# conditions mirrored or a cmov's condition negated (x86/mutate.py).
+COMPARISONS: frozenset[MIOperationName] = frozenset(
+    {ins.I_CMP8rr, ins.I_CMP16rr, ins.I_CMP32rr, ins.I_CMP64rr}
+)
+CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
+    {ins.I_CMOV16rr, ins.I_CMOV32rr, ins.I_CMOV64rr}
+)
+
+# Scalar fused multiply-adds that compute the same with their tied first and
+# their third operand swapped as the other form: `213` multiplies the first
+# two operands and adds the third, `231` multiplies the last two and adds the
+# first (x86/mutate.py). So the tie can go to a dying addend.
+FMA_COMMUTED: dict[MIOperationName, MIOperationName] = {
+    ins.I_VFMADD213SSr: ins.I_VFMADD231SSr,
+    ins.I_VFMADD231SSr: ins.I_VFMADD213SSr,
+    ins.I_VFMADD213SDr: ins.I_VFMADD231SDr,
+    ins.I_VFMADD231SDr: ins.I_VFMADD213SDr,
+}

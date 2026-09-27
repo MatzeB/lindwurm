@@ -27,7 +27,7 @@ shift, and a constant multiple used as an index folds into the address.
   \timulq\t$-1000, %rdi, %rax (esc)
   _mul64_imm_wide:
   \tmovabsq\t$1311768467463790320, %rax (esc)
-  \timulq\t%rax, %rdi (esc)
+  \timulq\t%rdi, %rax (esc)
   _mul64_load:
   \timulq\t(%rsi), %rax (esc)
   _mul64_load_imm:

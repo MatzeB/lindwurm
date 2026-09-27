@@ -32,8 +32,7 @@
   \tmulsd\t%xmm0, %xmm1 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \tcvtsi2sd\t%edi, %xmm0 (esc)
-  \taddsd\t%xmm0, %xmm1 (esc)
-  \tmovaps\t%xmm1, %xmm0 (esc)
+  \taddsd\t%xmm1, %xmm0 (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tconvert_after_multiply, .Lfunc_end1-convert_after_multiply (esc)

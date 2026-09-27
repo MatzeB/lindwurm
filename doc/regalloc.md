@@ -91,6 +91,26 @@ displacements still use the dominating definition. These are positions known
 to hold the original physical value; SSA dominance alone would not justify
 moving a store to an arbitrary intervening block.
 
+## Tied operands and commutation
+
+A two-address instruction's result takes its tied operand's register. Where
+that operand dies, the result simply overwrites it; otherwise the allocator
+copies the operand to a fresh register first. Before copying, it asks the
+target's `can_commute()` whether the tied operand can trade places with
+another, and does so when the other one holds the register the result
+wants, or when the other one dies here and its register would suit the
+result as it is. So the live coefficient of a Horner step stays where it is
+and the dying partial sum is overwritten. Two operands holding the same
+value never trade places: nothing would change but the last-use bookkeeping.
+
+x86 lists the legal trades in `x86/instruction_lists.py`: integer `add`,
+`and`, `or`, `xor`, `test` and `imul` of every width, scalar `addss`/`sd`
+and `mulss`/`sd` (whose upper lanes only scalar values use, so nothing reads
+what the swap changes there), comparisons as long as every flags user has a
+condition for swapped operands, conditional moves with their condition
+negated, and fused multiply-adds, which switch between the `213` and `231`
+forms to move the tie from a multiplicand to the addend.
+
 ## Preserving a displaced value
 
 Before spilling for a fixed-register input, result, or call clobber, the

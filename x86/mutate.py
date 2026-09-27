@@ -8,6 +8,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
     MIOperation,
+    MIOperationName,
     MIOperationProperties,
     ReadRegister,
     RegisterClassResult,
@@ -21,9 +22,6 @@ from target.registers import RegisterClass
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
-    I_ADD32rr,
-    I_CMOV32rr,
-    I_CMP32rr,
     I_MOV64mr,
     I_MOV64rm,
     I_MOV64rr,
@@ -33,7 +31,12 @@ from .gen.instructions import (
     I_XCHG64rr,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
-from .instruction_lists import NATURALLY_COMMUTATIVE
+from .instruction_lists import (
+    COMPARISONS,
+    CONDITIONAL_MOVES,
+    FMA_COMMUTED,
+    NATURALLY_COMMUTATIVE,
+)
 from .operands import (
     CCODE,
     CCODE_INVERTED,
@@ -102,14 +105,20 @@ def invert_ccode_uses(value: Value) -> None:
         user.properties.cond = invert_ccode(user.properties.cond)
 
 
-_NATURAL_COMMUTATION = CommutationInfo(
-    cast(ReadRegister, I_ADD32rr.OP_src1).operand_index,
-    cast(ReadRegister, I_ADD32rr.OP_src2).operand_index,
-)
+def _commutation(ops: frozenset[MIOperationName]) -> tuple[int, int]:
+    """The operand positions of `src1` and `src2`, the same in all of `ops`."""
+    positions = {
+        (
+            cast(ReadRegister, op.OP_src1).operand_index,
+            cast(ReadRegister, op.OP_src2).operand_index,
+        )
+        for op in ops
+    }
+    assert len(positions) == 1, positions
+    return positions.pop()
 
-for op in NATURALLY_COMMUTATIVE:
-    assert cast(ReadRegister, op.OP_src1).operand_index == _NATURAL_COMMUTATION.index0
-    assert cast(ReadRegister, op.OP_src2).operand_index == _NATURAL_COMMUTATION.index1
+
+_NATURAL_COMMUTATION = CommutationInfo(*_commutation(NATURALLY_COMMUTATIVE))
 
 
 class CommutateCMov(CommutationInfo):
@@ -119,34 +128,66 @@ class CommutateCMov(CommutationInfo):
         properties.cond = negate_ccode(properties.cond)
 
 
-_COMMUTATE_CMOV = CommutateCMov(
-    cast(ReadRegister, I_CMOV32rr.OP_src1).operand_index,
-    cast(ReadRegister, I_CMOV32rr.OP_src2).operand_index,
-)
+_COMMUTATE_CMOV = CommutateCMov(*_commutation(CONDITIONAL_MOVES))
 
 
 class CommutateCmp(CommutationInfo):
     def commute(self, operation: Operation) -> None:
         super().commute(operation)
-        spec = cast(WriteRegister, I_CMP32rr.RES_EFLAGS)
-        result_flags = operation.results[spec.result_index]
-        invert_ccode_uses(result_flags)
+        name = operation.name
+        assert isinstance(name, MIOperationName)
+        spec = cast(WriteRegister, name.RES_EFLAGS)
+        invert_ccode_uses(operation.results[spec.result_index])
 
 
-_COMMUTATE_CMP = CommutateCmp(
-    cast(ReadRegister, I_CMP32rr.OP_src1).operand_index,
-    cast(ReadRegister, I_CMP32rr.OP_src2).operand_index,
-)
+_COMMUTATE_CMP = CommutateCmp(*_commutation(COMPARISONS))
+
+
+class CommutateFMA(CommutationInfo):
+    """Swap the tied multiplicand and the addend, and switch between the
+    `213` and `231` forms, so the product and the sum stay the same."""
+
+    def commute(self, operation: Operation) -> None:
+        super().commute(operation)
+        name = operation.name
+        assert isinstance(name, MIOperationName)
+        operation.name = FMA_COMMUTED[name]
+
+
+def _fma_commutation() -> tuple[int, int]:
+    positions = {
+        (
+            cast(ReadRegister, op.OP_src1).operand_index,
+            cast(ReadRegister, op.OP_src3).operand_index,
+        )
+        for op in FMA_COMMUTED
+    }
+    assert len(positions) == 1, positions
+    for op in FMA_COMMUTED:
+        dst = cast(WriteRegister, op.RES_dst)
+        assert dst.tied_to == cast(ReadRegister, op.OP_src1).operand_index
+        assert op.properties_type is FMA_COMMUTED[op].properties_type
+    return positions.pop()
+
+
+_COMMUTATE_FMA = CommutateFMA(*_fma_commutation())
 
 
 def can_commute(operation: Operation) -> CommutationInfo | None:
     op = operation.name
     if op in NATURALLY_COMMUTATIVE:
         return _NATURAL_COMMUTATION
-    if op is I_CMOV32rr:
+    if op in CONDITIONAL_MOVES:
         return _COMMUTATE_CMOV
-    if op is I_CMP32rr:
-        return _COMMUTATE_CMP
+    if op in COMPARISONS:
+        # Only where every flags user has a condition for swapped operands.
+        assert isinstance(op, MIOperationName)
+        spec = cast(WriteRegister, op.RES_EFLAGS)
+        if can_invert_ccode_uses(operation.results[spec.result_index]):
+            return _COMMUTATE_CMP
+        return None
+    if op in FMA_COMMUTED:
+        return _COMMUTATE_FMA
     # TODO: SubXX without value user, LEA
     return None
 

@@ -33,8 +33,7 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   _lshr48:
   \tandq\t%rax, %rdi (esc)
   \tshrq\t$5, %rdi (esc)
-  \tandq\t%rax, %rdi (esc)
-  \tmovq\t%rdi, %rax (esc)
+  \tandq\t%rdi, %rax (esc)
   _abs8:
   \tmovsbl\t%dil, %eax (esc)
   \tmovq\t%rax, %rcx (esc)

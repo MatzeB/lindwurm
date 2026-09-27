@@ -169,6 +169,8 @@ def adjust(data: dict[str, Instance]) -> None:
         "CVTSD2SSrr",
         "VFMADD213SSr",
         "VFMADD213SDr",
+        "VFMADD231SSr",
+        "VFMADD231SDr",
     ]
     scalar_fp += [
         f"CVT{source}2{dest}rr" for source in ("SI", "SI64") for dest in ("SS", "SD")
