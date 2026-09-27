@@ -35,6 +35,47 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: preserve locally displaced values in free registers
+
+Implementation: `f79c01e`, compared against its base `a279ac1`. Fixed-register
+displacement and call clobbers can copy a block-local value into a free register
+instead of spilling. A subsequent spill uses the first preservation point;
+unused preservation chains are removed.
+
+Ran all 34 enabled entries in `scripts/benchmarks.toml` through both checkouts
+with `scripts/bench.py --no-run`. This option still executes each program and
+checks its output. All 68 configurations pass. Both checkouts consume the same
+IR, generated with the runner's default `-march=native`. Ten entries, covering
+nine programs because wc has two input sizes, change assembly; the other 24
+are byte-identical.
+
+Static counts for the changed programs (these are not execution counts):
+
+| Program | Instructions before → after | RSP accesses before → after |
+|---|---:|---:|
+| BenchmarkGame/recursive | 205 → 205 | 48 → 46 |
+| Shootout-C++/ackermann | 84 → 84 | 10 → 8 |
+| Shootout-C++/heapsort | 329 → 330 | 10 → 9 |
+| Shootout/fib2 | 38 → 38 | 6 → 4 |
+| Shootout/heapsort | 329 → 330 | 10 → 9 |
+| Shootout/lists | 764 → 764 | 78 → 76 |
+| Shootout/methcall | 143 → 145 | 22 → 20 |
+| Shootout-C++/wc, both input sizes | 161 → 161 | 25 → 21 |
+| Shootout/objinst | 189 → 191 | 28 → 26 |
+
+Every changed entry has fewer stack accesses, although some require additional
+register copies. The native regression fixture also shows a variable shift
+preserving an incoming RCX value with a register copy and no frame. Its
+preserve-then-spill case stores RCX before the shift-count assignment and retains
+no unused preservation copies.
+
+A timing run was abandoned when another benchmark run started on the same
+machine and core. No runtime or compile-time speedup is claimed. Artifacts are
+under `build/regalloc-preserve/`: `bench-check.json` records IR hashes, statuses
+and static counts; `bench-check.log` contains the full table; `bench/before/`
+and `bench/after/` contain assembly and executables. `baseline/` is a detached
+checkout of `a279ac1` using this worktree's generated target tables.
+
 ## 2026-09-26: 37 more benchmarks, and which move with code position
 
 At `a279ac1`. 110 of the 141 SingleSource programs now compile and pass the
