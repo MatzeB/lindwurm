@@ -1648,12 +1648,18 @@ def _isel_call(
         isel_map_state(ctx, llvm_load, result_state)
     isel_map_state(ctx, llvm_call, result_state)
 
+    results = tuple(
+        add_reg_res_direct(operation, FixedRegisterResult(register))
+        for register in calling_convention.return_values
+    )
+    if _isel_eh.struct_members(llvm_call.type) is not None:
+        # One value per member; an invoke passes them on along its normal
+        # edge (`x86/_isel_eh.py`).
+        ctx.aggregate_parts[llvm_call] = results
+        return result_state, None
     result_value = None
-    for return_value_register in calling_convention.return_values:
-        if result_value is not None:
-            raise Exception("Multiple results not implemented")
-        result_constraint = FixedRegisterResult(return_value_register)
-        result_value = add_reg_res_direct(operation, result_constraint)
+    if results:
+        (result_value,) = results
         if not invoke:
             isel_map_value(ctx, llvm_call, result_value)
 
@@ -2249,12 +2255,16 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
         # operands make callee-save restoration visible to allocation and the
         # independent verifier. Call arguments remain operation operands.
         edge = block.add_successor(ctx.exit, [state])
-        if value is not None:
-            # The callee produces this result after the jump. Forwarding an
-            # operation's own result on its successor edge is an output use,
-            # not a register that must be available before the instruction.
-            assert isinstance(value.type, FixedRegisterResult)
-            edge.add_operand(value)
+        # The callee produces the results after the jump. Forwarding an
+        # operation's own result on its successor edge is an output use,
+        # not a register that must be available before the instruction.
+        if _isel_eh.struct_members(call.type) is not None:
+            returned: tuple[Value, ...] = ctx.aggregate_parts[call]
+        else:
+            returned = () if value is None else (value,)
+        for result in returned:
+            assert isinstance(result.type, FixedRegisterResult)
+            edge.add_operand(result)
         isel_add_callee_save_return_operands(ctx, edge)
         return ctx.function.any_state()
 
@@ -2264,9 +2274,18 @@ def _isel_return(ctx: ISelContext, llvm_return: LLVMReturn) -> Value:
     assert ctx.exit_state.index == 0
     operand = edge.add_operand()
 
-    assert len(ctx.return_values) == len(llvm_return.operands)
+    returned: list[LLVMValue | Value] = []
     for llvm_value in llvm_return.operands:
-        isel_set_or_enqueue(ctx, edge.add_operand(), llvm_value)
+        if _isel_eh.struct_members(llvm_value.type) is None:
+            returned.append(llvm_value)
+        else:
+            returned.extend(_isel_eh.aggregate_parts(ctx, llvm_value))
+    assert len(ctx.return_values) == len(returned)
+    for value in returned:
+        if isinstance(value, Value):
+            edge.add_operand(value)
+        else:
+            isel_set_or_enqueue(ctx, edge.add_operand(), value)
 
     isel_add_callee_save_return_operands(ctx, edge)
 

@@ -19,9 +19,10 @@ dominates, not only phis; the allocator puts its spill, which has no room
 behind the call, at the top of that block.
 
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
-the landing pad's `{ptr, i32}`, phis of it, and what `insertvalue` builds;
-`extractvalue` picks a member. `resume` calls `_Unwind_Resume` with the
-exception pointer and does not return.
+the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
+constant structs, and the results of calls and invokes that return one in
+several registers (`x86/cconv.py`); `extractvalue` picks a member. `resume`
+calls `_Unwind_Resume` with the exception pointer and does not return.
 
 Nothing here emits unwind information yet; see TODO.md.
 """
@@ -38,6 +39,11 @@ from isel.isel import (
     new_mi_operation,
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBlock
+from llvm_ir.constants import ConstantAggregateZero as LLVMConstantAggregateZero
+from llvm_ir.constants import ConstantFP as LLVMConstantFP
+from llvm_ir.constants import ConstantInt as LLVMConstantInt
+from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
+from llvm_ir.constants import ConstantStruct as LLVMConstantStruct
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import Call as LLVMCall
@@ -48,7 +54,7 @@ from llvm_ir.instructions import LandingPad as LLVMLandingPad
 from llvm_ir.instructions import Phi as LLVMPhi
 from llvm_ir.instructions import Resume as LLVMResume
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType, PointerType, StructType, typ_void
+from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import set_landing_pad
@@ -69,6 +75,30 @@ def struct_members(llvm_type: LLVMType) -> tuple[LLVMType, ...] | None:
 
 def _undef_value(ctx: ISelContext, llvm_type: LLVMType) -> Value:
     return isel.isel_undef_value(ctx, isel._register_class_for_type(llvm_type))
+
+
+def _constant_members(
+    constant: LLVMValue, members: tuple[LLVMType, ...]
+) -> list[LLVMValue]:
+    """The members of a constant struct, those of `zeroinitializer` zeros."""
+    if isinstance(constant, LLVMConstantStruct):
+        return list(constant.operands)
+    zeros: list[LLVMValue] = []
+    for member in members:
+        if isinstance(member, IntegerType):
+            zeros.append(LLVMConstantInt(type=member, value=0))
+        elif isinstance(member, PointerType):
+            zeros.append(LLVMConstantPointerNull(type=member))
+        else:
+            zeros.append(LLVMConstantFP(type=member, bits=0))
+    return zeros
+
+
+def _constant_part(ctx: ISelContext, constant: LLVMValue) -> Value:
+    value = isel._isel_value_now(ctx, constant)
+    if value is None:
+        raise Exception(f"Cannot select the struct member {constant}")
+    return value
 
 
 def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...]:
@@ -94,6 +124,13 @@ def aggregate_parts(ctx: ISelContext, llvm_value: LLVMValue) -> tuple[Value, ...
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, llvm_value)
         parts = ctx.aggregate_parts[llvm_value]
+    elif isinstance(llvm_value, LLVMInvoke):
+        select_invoke(ctx, llvm_value)
+        parts = ctx.aggregate_parts[llvm_value]
+    elif isinstance(llvm_value, (LLVMConstantStruct, LLVMConstantAggregateZero)):
+        parts = tuple(
+            _constant_part(ctx, part) for part in _constant_members(llvm_value, members)
+        )
     elif isinstance(llvm_value, LLVMInsertValue):
         aggregate, member = llvm_value.operands
         (index,) = llvm_value.indices
@@ -191,6 +228,16 @@ def select_invoke(ctx: ISelContext, llvm_invoke: LLVMInvoke) -> Value:
 
     state, result = isel._isel_call(ctx, llvm_invoke, invoke=True)
     assert isinstance(state, Value)
+    # A struct result is one value per member, which `_isel_call` has put
+    # into `aggregate_parts` already; they stand for it on the normal edge.
+    struct = struct_members(llvm_invoke.type) is not None
+    results = (
+        ctx.aggregate_parts[llvm_invoke]
+        if struct
+        else ()
+        if result is None
+        else (result,)
+    )
 
     # The normal edge, with the result where the destination can have it.
     values: list[LLVMValue | Value] = []
@@ -199,7 +246,7 @@ def select_invoke(ctx: ISelContext, llvm_invoke: LLVMInvoke) -> Value:
             assert result is not None
             value = result
         values.append(value)
-    if result is not None:
+    if results:
         predecessors = (
             normal.predecessors()
             if ctx.predecessor_map is None
@@ -207,14 +254,21 @@ def select_invoke(ctx: ISelContext, llvm_invoke: LLVMInvoke) -> Value:
         )
         if len(set(predecessors)) == 1:
             isel._add_block_arguments(ctx, normal)
-            result_type = result.type
-            assert isinstance(result_type, FixedRegisterResult)
-            argument = isel_block(ctx, normal).add_argument(
-                FixedRegisterResult(result_type.register)
-            )
-            isel_map_value(ctx, llvm_invoke, argument)
-            values.append(result)
-        else:
+            arguments: list[Value] = []
+            for part in results:
+                part_type = part.type
+                assert isinstance(part_type, FixedRegisterResult)
+                arguments.append(
+                    isel_block(ctx, normal).add_argument(
+                        FixedRegisterResult(part_type.register)
+                    )
+                )
+            values.extend(results)
+            if struct:
+                ctx.aggregate_parts[llvm_invoke] = tuple(arguments)
+            else:
+                isel_map_value(ctx, llvm_invoke, arguments[0])
+        elif result is not None:
             isel_map_value(ctx, llvm_invoke, result)
     isel._isel_jumptarget(ctx, llvm_block, normal, state=state, values=tuple(values))
 

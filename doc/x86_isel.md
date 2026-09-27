@@ -311,7 +311,13 @@ choice between LEA and `add` for other uses does.
 
 - **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,
   `rsi`, `rdx`, `rcx`, `r8`, `r9`, floating-point ones in `xmm0`–`xmm7`, the rest
-  on the stack; results in `rax` or `xmm0`. A call clobbers caller-saved
+  on the stack; results in `rax` or `xmm0`. A struct of scalars, such as
+  C's `_Complex double` or a C++ `std::pair` of pointers, returns member by
+  member as in LLVM's `RetCC_X86_64_C`: integers and pointers in `rax`,
+  `rdx` and `rcx`, `float` and `double` in `xmm0` and `xmm1`; each member is
+  its own value (`aggregate_parts`), through calls, tail calls, invokes and
+  `ret`. LLVM returns a larger struct through memory, which is not
+  implemented. A call clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),

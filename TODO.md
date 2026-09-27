@@ -34,7 +34,9 @@ What works now:
 - Direct calls and indirect calls through registers or memory operands,
   using SysV integer/pointer arguments in six GP registers, float/double in
   eight independent XMM registers, and overflow in eight-byte stack slots.
-  Scalar FP results return in XMM0; calls clobber all sixteen baseline XMMs.
+  Scalar FP results return in XMM0, structs of scalars member by member in
+  RAX/RDX/RCX and XMM0/XMM1; larger structs, which LLVM returns through
+  memory, are not implemented. Calls clobber all sixteen baseline XMMs.
   Conservative direct tail calls are supported;
   variadic functions, stack-passed calls and functions with allocas are excluded.
 - Non-volatile `memcpy`, `memmove` and `memset` intrinsics with address space 0

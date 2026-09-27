@@ -7,6 +7,7 @@ from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
+from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
@@ -47,7 +48,8 @@ for register in GR_CALLEE_SAVED:
 
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
-GR_RETURN_REGS = (R_RAX, R_RDX)
+GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
+FP_RETURN_REGS = CLS_VR128.members[:2]
 
 
 def decide_calling_conv(
@@ -114,19 +116,35 @@ def decide_calling_conv(
 
     llvm_return_type = llvm_function_type.return_type
     return_values: list[Register] = []
-    if llvm_return_type is llvm_typ_void:
-        pass
-    elif isinstance(llvm_return_type, LLVMIntegerType):
-        if llvm_return_type.bits > 64:
-            # TODO: split long return types?
-            raise Exception("TODO: lower large int")
-        return_values.append(GR_RETURN_REGS[0])
-    elif isinstance(llvm_return_type, LLVMPointerType):
-        return_values.append(GR_RETURN_REGS[0])
-    elif llvm_return_type in (typ_float, typ_double):
-        return_values.append(FP_PARAMETER_REGS[0])
+    if isinstance(llvm_return_type, LLVMStructType):
+        # A struct of scalars returns member by member, as LLVM's
+        # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
+        # float and double in XMM0 and XMM1. C's `_Complex double` is one.
+        # LLVM returns a larger struct through memory instead.
+        return_types: Sequence[LLVMType] = llvm_return_type.contained_types
+    elif llvm_return_type is llvm_typ_void:
+        return_types = ()
     else:
-        raise Exception("TODO: unhandle return type")
+        return_types = (llvm_return_type,)
+    gr_return_index = 0
+    fp_return_index = 0
+    for return_type in return_types:
+        if return_type in (typ_float, typ_double):
+            if fp_return_index >= len(FP_RETURN_REGS):
+                raise Exception("TODO: return in memory")
+            return_values.append(FP_RETURN_REGS[fp_return_index])
+            fp_return_index += 1
+            continue
+        if isinstance(return_type, LLVMIntegerType):
+            if return_type.bits > 64:
+                # TODO: split long return types?
+                raise Exception("TODO: lower large int")
+        elif not isinstance(return_type, LLVMPointerType):
+            raise Exception(f"TODO: return type {return_type}")
+        if gr_return_index >= len(GR_RETURN_REGS):
+            raise Exception("TODO: return in memory")
+        return_values.append(GR_RETURN_REGS[gr_return_index])
+        gr_return_index += 1
 
     return CallingConvention(
         arguments=arguments,
