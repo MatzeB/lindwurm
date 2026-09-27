@@ -213,6 +213,13 @@ of narrow values take one of their own width.
   shifts, with a rounding bias for signed division; ±1 is the dividend or its
   negation; the remainder is `x - q * d`. Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
+  An unsigned dividend with a known upper bound (`llvm_analysis/bounds.py`:
+  a remainder, a mask, a shift, arithmetic that cannot wrap) takes the
+  smallest magic number for dividends up to it
+  (`bounded_unsigned_division()`), as LLVM's `BuildUDIV` uses known leading
+  zeros. Where that fits an immediate and the product 64 bits, the quotient
+  is one `imul` and a shift: Shootout/random's `(r * 3877 + 29573) % 139968`
+  multiplies by `0x1df75681` and shifts by 46, as llc does.
 - **Shifts** take an immediate count modulo the width, or the count in `cl`.
   An `and` that only keeps a count below the width goes where the value has
   the register's width, as for `bt` (`_strip_count_mask()`): the register

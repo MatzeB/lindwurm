@@ -21,6 +21,7 @@
   Files debug_records_parse1.ll and debug_records_parse2.ll are identical
   Files demand_placement_parse1.ll and demand_placement_parse2.ll are identical
   Files discarded_intrinsics_parse1.ll and discarded_intrinsics_parse2.ll are identical
+  Files division_bounded_parse1.ll and division_bounded_parse2.ll are identical
   Files dynamic_alloca_parse1.ll and dynamic_alloca_parse2.ll are identical
   Files edge_moves_argument_parse1.ll and edge_moves_argument_parse2.ll are identical
   Files emit_cost_parse1.ll and emit_cost_parse2.ll are identical

@@ -7,6 +7,7 @@ import random
 import pytest
 
 from isel.magic_division import (
+    bounded_unsigned_division,
     evaluate_signed,
     evaluate_unsigned,
     is_power_of_two,
@@ -84,3 +85,30 @@ def test_known_constants() -> None:
     seven = unsigned_division(7, 32)
     assert seven.increment and seven.magic == 0x49249249
     assert signed_division(7, 32).magic == 0x92492493 - (1 << 32)
+
+
+def test_bounded_divisions_below_every_bound() -> None:
+    # Every dividend up to the bound, for bounds that are and are not a power
+    # of two less one, and the smallest shift: one less fails somewhere.
+    for d in (3, 5, 6, 7, 10, 11, 100, 641):
+        for largest in (d, 2 * d + 1, 255, 1000, 4095, 5000):
+            plan = bounded_unsigned_division(d, largest)
+            for x in range(largest + 1):
+                assert (x * plan.magic) >> plan.shift == x // d, (d, largest, x)
+            if plan.shift > d.bit_length() - 1:
+                smaller = plan.shift - 1
+                magic = -(-(1 << smaller) // d)
+                assert any(
+                    (x * magic) >> smaller != x // d for x in range(largest + 1)
+                ), (d, largest)
+
+
+def test_bounded_division_of_shootout_random() -> None:
+    # The dividend of Shootout/random is below 139968 * 3877 + 29573; llc
+    # multiplies by the same constant.
+    largest = 139967 * 3877 + 29573
+    plan = bounded_unsigned_division(139968, largest)
+    assert (plan.magic, plan.shift) == (0x1DF75681, 46)
+    rng = random.Random(1)  # noqa: S311
+    for x in [largest, *(rng.randrange(largest + 1) for _ in range(20000))]:
+        assert (x * plan.magic) >> plan.shift == x // 139968

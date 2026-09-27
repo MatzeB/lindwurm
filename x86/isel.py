@@ -38,9 +38,15 @@ from isel.isel import (
     new_mi_operation,
 )
 from isel.libcalls import expand_memory_intrinsic
-from isel.magic_division import is_power_of_two, signed_division, unsigned_division
+from isel.magic_division import (
+    bounded_unsigned_division,
+    is_power_of_two,
+    signed_division,
+    unsigned_division,
+)
 from isel.preparation import isel_preparation
 from isel.store_merging import merge_constant_stores
+from llvm_analysis.bounds import unsigned_upper_bound
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
@@ -3359,9 +3365,12 @@ def _divide_by_constant(
     *,
     signed: bool,
     remainder: bool,
+    largest: int | None = None,
 ) -> Value:
     """`x / divisor` or `x % divisor` for a non-zero constant, without a
-    division (`isel/magic_division.py`, `doc/x86_isel.md`).
+    division (`isel/magic_division.py`, `doc/x86_isel.md`). `largest`, where
+    known, bounds an unsigned `x`: a magic number for dividends up to it may
+    fit an immediate, and the product a 64-bit register.
 
     `x` is extended to its register: 32 bits for `bits <= 32`, 64 above,
     zero or sign-extended as `signed` says, so that the quotient of the
@@ -3489,6 +3498,12 @@ def _divide_by_constant(
         if remainder:
             return and_constant(x, divisor - 1)
         return shift_right(x, k, arithmetic=False, at=width)
+    if largest is not None and largest < (1 << width) - 1:
+        bounded = bounded_unsigned_division(divisor, largest)
+        if bounded.magic < 1 << 31 and largest * bounded.magic < 1 << 64:
+            operand = x if wide else extend_to_64(x)
+            product = binary(I_IMUL64rri32, operand, imm=bounded.magic)[0]
+            return finish(shift_right(product, bounded.shift, arithmetic=False, at=64))
     plan = unsigned_division(divisor, width)
     if wide:
         operand = x
@@ -3596,6 +3611,9 @@ def _isel_divrem(
             divisor,
             signed=signed,
             remainder=isinstance(instruction, (LLVMSRem, LLVMURem)),
+            largest=None
+            if signed
+            else min(unsigned_upper_bound(instruction.operands[0]), mask),
         )
         # Nothing traps any more: the division leaves the state as it was.
         constant_state = _isel_builtin_state(ctx, instruction)

@@ -37,6 +37,11 @@ fixed registers or not).
 - Powers of two need no magic: `x >> k` unsigned; signed, add `2^k - 1` to a
   negative dividend before the arithmetic shift, and negate for a negative
   divisor.
+- `bounded_unsigned_division(d, largest)` returns a `BoundedDivision` for
+  dividends known to be at most `largest`: `q = (x * magic) >> shift`, with
+  the smallest shift, and so the smallest magic number, that works for them.
+  Where the product fits the multiplier, that is a multiplication and a
+  shift, without the high half of a wider product.
 - The remainder is `x - q * d` in every case.
 - `evaluate_unsigned()` and `evaluate_signed()` run a sequence in Python, for
   tests and for anyone who wants to check a width exhaustively.
@@ -107,6 +112,31 @@ def unsigned_division(d: int, width: int) -> UnsignedDivision:
         if down <= largest and down * d * j >= m * (j - 1):
             return UnsignedDivision(down, shift, increment=True)
     raise AssertionError(f"no magic number for {d} in {width} bits")
+
+
+@dataclass(slots=True, frozen=True)
+class BoundedDivision:
+    """`q = (x * magic) >> shift` for every `0 <= x <= largest`."""
+
+    magic: int
+    shift: int
+
+
+def bounded_unsigned_division(d: int, largest: int) -> BoundedDivision:
+    """The smallest magic number that divides every dividend up to `largest`
+    by `d`, `2 <= d` not a power of two: theorem 1 of Lemire, Bartlett and
+    Kaser holds for any largest dividend, not only `2^width - 1`, and a
+    smaller one admits a smaller shift and magic number, as LLVM's
+    `BuildUDIV` uses the dividend's known leading zeros."""
+    assert d >= 2 and not is_power_of_two(d) and largest >= 1
+    k = largest - (largest + 1) % d
+    shift = d.bit_length() - 1
+    while True:
+        m = 1 << shift
+        up = -(-m // d)
+        if up * d * k < m * (k + 1):
+            return BoundedDivision(up, shift)
+        shift += 1
 
 
 def signed_division(d: int, width: int) -> SignedDivision:
