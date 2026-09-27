@@ -44,8 +44,9 @@ configuration.
 `--html PATH` writes the same results as an HTML page: one
 sortable pivot table of the perf events and one of the static counts, each
 with the ratio to the first configuration. The tables are Pivoette's
-`<pivoette-table>` element, which the page loads from PIVOETTE_ELEMENT, so
-viewing it needs network access.
+`<pivoette-table>` element, editable in place and with a `<pivoette-editor>`
+panel below each; the page loads them from PIVOETTE_ELEMENT, so viewing it
+needs network access.
 """
 
 from __future__ import annotations
@@ -692,13 +693,15 @@ def problem_line(result: Result) -> str:
 # --------------------------------------------------------------------- html
 
 
-def _embed_bundle(bundle: dict[str, object]) -> str:
-    """A Pivoette bundle as a `<pivoette-table>` with its JSON as an inline
-    child script, safe to splice into an HTML page."""
+def _embed_bundle(bundle: dict[str, object], id: str) -> str:
+    """A Pivoette bundle as an editable `<pivoette-table>` with its JSON as an
+    inline child script, safe to splice into an HTML page, and below it a
+    `<pivoette-editor>` panel of the table's view."""
     text = json.dumps(bundle).replace("</", "<\\/")
     return (
-        f'<pivoette-table>\n<script type="application/json">{text}</script>\n'
-        "</pivoette-table>"
+        f'<pivoette-table id="{id}" editable>\n'
+        f'<script type="application/json">{text}</script>\n'
+        f'</pivoette-table>\n<pivoette-editor for="{id}"></pivoette-editor>'
     )
 
 
@@ -793,7 +796,8 @@ def write_html_report(
                     "groupSpacing": 12,
                     "indexGap": 8,
                 },
-                "height": min(600, 90 + 28 * len(timed)),
+                # One row more for the totals.
+                "height": min(600, 90 + 28 * (len(timed) + 1)),
             }
         )
     static_rows = rows_for(
@@ -845,7 +849,8 @@ def write_html_report(
         "p.subtitle{margin:0 0 40px;color:var(--muted);font-size:13px}"
         "h2{margin:40px 0 10px;font-size:12px;font-weight:650;color:var(--muted);"
         "text-transform:uppercase;letter-spacing:.06em}"
-        "pivoette-table{display:block;margin:0 0 8px;max-width:920px}"
+        "pivoette-table,pivoette-editor{display:block;margin:0 0 8px;"
+        "max-width:920px}"
         ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
         "border:1px solid var(--warn-border);background:var(--warn-bg);"
         "color:var(--warn-fg);font-size:13px}"
@@ -854,9 +859,9 @@ def write_html_report(
         "<h1>Benchmark Results</h1>",
         f"<p class=subtitle>{subtitle}</p>",
     ]
-    for bundle in bundles:
+    for number, bundle in enumerate(bundles):
         parts.append(f"<h2>{html.escape(str(bundle['title']))}</h2>")
-        parts.append(_embed_bundle(bundle))
+        parts.append(_embed_bundle(bundle, f"table{number}"))
     note = disturbed_note(results)
     if note:
         parts.append(f'<div class="note">! {html.escape(note)}</div>')
