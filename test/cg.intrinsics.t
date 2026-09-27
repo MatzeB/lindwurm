@@ -131,15 +131,12 @@
   .p2align\t4, 0x90 (esc)
   .type\tumulo2,@function (esc)
   umulo2:
-  \tsubq\t$8, %rsp (esc)
   \tmovq\t%rdi, %rax (esc)
-  \tmovq\t%rdx, (%rsp) (esc)
+  \tmovq\t%rdx, %rcx (esc)
   \tmulq\t%rsi (esc)
-  \tmovq\t(%rsp), %rcx (esc)
   \tmovq\t%rax, (%rcx) (esc)
   \tseto\t%al (esc)
   \tmovzbl\t%al, %eax (esc)
-  \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end12:
   .size\tumulo2, .Lfunc_end12-umulo2 (esc)

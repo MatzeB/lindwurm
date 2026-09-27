@@ -15,6 +15,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from target.mutate import CommutationInfo
+from target.registers import RegisterClass
 
 from .encoding import (
     CCODE,
@@ -187,6 +188,23 @@ def _is_xmm(value: Value) -> bool:
     assert isinstance(constraint, RegisterClassResult)
     assert constraint.register_class in (CLS_GR64, CLS_VR128)
     return constraint.register_class is CLS_VR128
+
+
+def copy_register_class(value: Value) -> RegisterClass | None:
+    """GPR/XMM locations supported by make_copy; flags cannot be preserved."""
+    constraint = value.type
+    if isinstance(constraint, RegisterClassResult):
+        return (
+            constraint.register_class
+            if constraint.register_class in (CLS_GR64, CLS_VR128)
+            else None
+        )
+    if isinstance(constraint, FixedRegisterResult):
+        if constraint.register in CLS_GR64:
+            return CLS_GR64
+        if constraint.register in CLS_VR128:
+            return CLS_VR128
+    return None
 
 
 def make_copy(before: MIOperation, value: Value) -> Value:

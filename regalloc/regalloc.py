@@ -1,8 +1,9 @@
 """Allocate scheduled MIR using immutable lookahead and local spill decisions.
 
 Requires split critical edges and repaired unspillable register lifetimes.
-Target hooks create copies and stack operations; final edge-restore repair
-makes every register transfer explicit in SSA. See doc/regalloc.md.
+Target hooks create copies and stack operations. An optional copy-register
+class hook enables local preservation before spilling; final edge-restore
+repair makes every register transfer explicit in SSA. See doc/regalloc.md.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
 from mir.traits import UNSCHEDULED
 from target.mutate import CommutationInfo
-from target.registers import Register, RegisterClass, RegisterUnits
+from target.registers import Register, RegisterClass, RegisterUnits, assigned_register
 
 from .flow import FlowCursor, FlowInfo, Hint, compute_flow
 from .liveness import LivenessInfo, LiveValues, ValueSet, print_liveness
@@ -115,6 +116,11 @@ class RegAllocState:
     current: dict[Value, Value] = field(default_factory=dict)
     in_memory: ValueSet = field(default_factory=set)
     instructions_inserted: bool = False
+    # Last safe position in the original register, before its first local move.
+    # Only used if this value subsequently needs a stack copy.
+    preservation_points: dict[Value, SpillPoint] = field(
+        default_factory=dict, repr=False
+    )
 
 
 @dataclass(slots=True)
@@ -189,6 +195,12 @@ class RegAllocContext:
     swap: Callable[[Operation, Value, Value], tuple[Value, Value] | None] = field(
         default=lambda *_: None
     )
+    # Registers a non-destructive copy of this value may use; None prohibits
+    # preservation. In particular, a fixed incoming register is not its class.
+    copy_register_class: Callable[[Value], RegisterClass | None] = field(
+        default=lambda _: None
+    )
+    preservation_copies: list[Operation] = field(default_factory=list, repr=False)
 
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
@@ -497,9 +509,10 @@ def _spill_value(
 
     Only an eviction that finds the slot still empty is recorded, which is what
     makes a recorded point usable as a placement: the value is in its own
-    register there, rather than in a reload standing in for it. A slot filled
-    earlier still holds the right bits, and a rematerializable value needs no
-    slot at all.
+    register there. If preservation copies have moved it since, use the first
+    preservation point, where that original register was still valid. A slot
+    filled earlier still holds the right bits, and a rematerializable value
+    needs no slot at all.
     """
     ctx = state.ctx
     value = state.current[original]
@@ -507,7 +520,8 @@ def _spill_value(
     rematerializable = _is_rematerializable(original)
     if not rematerializable:
         if original not in state.in_memory:
-            assert value is original, (
+            point = state.preservation_points.get(original)
+            assert value is original or point is not None, (
                 f"{get_value_name(original)} is not in its own register but has "
                 f"no slot filled either"
             )
@@ -515,7 +529,9 @@ def _spill_value(
             operations = before.block.operations
             index = operations.index(before)
             ctx.spill_points.setdefault(original, []).append(
-                SpillPoint(before.block, operations[index - 1] if index else None)
+                point
+                if point is not None
+                else SpillPoint(before.block, operations[index - 1] if index else None)
             )
             if DEBUG:
                 print(f"  Spilled {get_value_name(original)} to {stack_object}")
@@ -593,16 +609,14 @@ def _definition_block(value: Value) -> Block:
     return value.owner if isinstance(value, BlockArgument) else value.owner.block
 
 
-def _eviction_cost(state: RegAllocState, value: Value) -> float:
+def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     """Additional work until the next restore, in weighted instruction units.
 
     A stack copy removes the store; a constant needs only rematerialization.
     Callee-save entry values participate in this calculation like any other
-    value. A local unavoidable clobber makes this an earlier payment of work
-    already required, rather than another store/reload pair.
+    value. Unlike eviction ranking, this includes the cost of spilling for
+    an imminent clobber, which a preservation copy might avoid.
     """
-    if _doomed(state, value):
-        return 0.0
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
         return ahead.use_weight
@@ -615,6 +629,12 @@ def _eviction_cost(state: RegAllocState, value: Value) -> float:
         )
     )
     return 2.0 * (store + ahead.use_weight)
+
+
+def _eviction_cost(state: RegAllocState, value: Value) -> float:
+    # An inevitable clobber makes *early eviction* free, but preservation can
+    # avoid that expense entirely, so it compares against the actual cost.
+    return 0.0 if _doomed(state, value) else _spill_restore_cost(state, value)
 
 
 def _evict_register(
@@ -698,6 +718,53 @@ def _take_register(
     return register
 
 
+def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> bool:
+    """Move a local live value to a genuinely free, surviving register.
+
+    No recursive eviction, and no copy locations crossing block boundaries.
+    Operand locations remain intact for this instruction; future uses remap
+    through `current`. Include dead inputs and unused outputs in the exclusion
+    mask: they can have been freed in the allocation state already.
+    """
+    ctx = state.ctx
+    if original in ctx.liveness[state.block].live_out or _is_rematerializable(original):
+        return False
+    current = state.current[original]
+    register_class = ctx.copy_register_class(current)
+    if register_class is None or _weight(ctx, state.block) >= _spill_restore_cost(
+        state, original
+    ):
+        return False
+    forbidden = state.assigned_units | clobbered_register_units(before)
+    for constraint in operand_constraints(before):
+        if isinstance(constraint, FixedRegisterOperand):
+            forbidden |= constraint.expected_register.register_units
+    for value in (*[operand.value for operand in before.operands], *before.results):
+        register = assigned_register(value)
+        if register is not None:
+            forbidden |= register.register_units
+    register = _available_from_class(
+        forbidden, register_class, _avoid_units(state, original)
+    )
+    if register is None:
+        return False
+    # Later stores must not read the original register after it has been reused.
+    # Remember the point before inserting the copy, without yet requiring a slot.
+    if current is original and original not in state.in_memory:
+        operations = before.block.operations
+        index = operations.index(before)
+        state.preservation_points.setdefault(
+            original, SpillPoint(before.block, operations[index - 1] if index else None)
+        )
+    saved = _copy_value(state, current, before)
+    assert isinstance(saved, OpResult)
+    ctx.preservation_copies.append(saved.owner)
+    ctx.origin[saved] = original
+    _free_register(state, current, state.register[original], " (preserved)")
+    _assign_register(state, saved, register, " (preserved)")
+    return True
+
+
 def _displace_register(
     state: RegAllocState,
     register: Register,
@@ -714,7 +781,8 @@ def _displace_register(
             f"{register.name} is needed by this operation and holds "
             f"{get_value_name(value)}, which it also reads"
         )
-        _spill_value(state, value, before, " (displaced)")
+        if not _try_preserve(state, value, before):
+            _spill_value(state, value, before, " (displaced)")
 
 
 def _maybe_free_unused_value(state: RegAllocState, value: Value) -> None:
@@ -759,7 +827,8 @@ def _spill_across_call(state: RegAllocState, operation: MIOperation) -> None:
     for value in at_risk:
         # The store goes in front of the call, so an operand of the call itself
         # still reads the register it was put in.
-        _spill_value(state, value, operation, " (across call)")
+        if not _try_preserve(state, value, operation):
+            _spill_value(state, value, operation, " (across call)")
 
 
 def _remap_operand(
@@ -825,16 +894,17 @@ def _pin_fixed_and_tied(
                 # Fixed inputs form a parallel assignment, including DIV's
                 # implicit RAX/RDX inputs, not just call arguments. Preserve
                 # a source occupying another input's destination; its operand
-                # will reload it when its own turn comes.
+                # will remap or reload it when its own turn comes.
                 occupants = _register_occupants(state, expected_register)
                 if occupants & pinned:
                     assert not fixed_units & expected_register.register_units
                     for occupant in sorted(
                         occupants & pinned, key=state.ctx.value_order.__getitem__
                     ):
-                        _spill_value(
-                            state, occupant, operation, " (fixed input permutation)"
-                        )
+                        if not _try_preserve(state, occupant, operation):
+                            _spill_value(
+                                state, occupant, operation, " (fixed input permutation)"
+                            )
                 _displace_register(
                     state, expected_register, operation, pinned - {operand_value}
                 )
@@ -2327,4 +2397,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     _emit_deferred_spills(ctx)
     _check_demoted_arguments(ctx)
     _materialize_edge_restores(ctx, function)
+    # A later spill may have made an entire preservation chain unnecessary.
+    # Reverse order removes such chains, but retains copies read in between.
+    for operation in reversed(ctx.preservation_copies):
+        if not any(result.uses for result in operation.results):
+            invalidate_operation(operation)
     _remove_unused_rematerializable_definitions(function)

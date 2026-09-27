@@ -68,16 +68,14 @@ jump. A tail-only forwarding function needs neither a frame nor a return.
   \tjmp\tinteger_sink@PLT (esc)
   .Lfunc_end1:
   tail_swap:
-  \tsubq\t$24, %rsp (esc)
-  \tmovq\t%rdi, (%rsp) (esc)
+  \tmovq\t%rdi, %rax (esc)
   \tmovq\t%r9, %rdi (esc)
-  \tmovq\t%rsi, 8(%rsp) (esc)
+  \tmovq\t%rsi, %r10 (esc)
   \tmovq\t%r8, %rsi (esc)
-  \tmovq\t%rdx, 16(%rsp) (esc)
+  \tmovq\t%rdx, %r11 (esc)
   \tmovq\t%rcx, %rdx (esc)
-  \tmovq\t16(%rsp), %rcx (esc)
-  \tmovq\t8(%rsp), %r8 (esc)
-  \tmovq\t(%rsp), %r9 (esc)
-  \taddq\t$24, %rsp (esc)
+  \tmovq\t%r11, %rcx (esc)
+  \tmovq\t%r10, %r8 (esc)
+  \tmovq\t%rax, %r9 (esc)
   \tjmp\trecord@PLT (esc)
   .Lfunc_end4:

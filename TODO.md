@@ -106,15 +106,13 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   cheapest block dominating several eviction points is not considered.
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
-- Before spilling a live value displaced by a fixed-register requirement or
-  a call clobber, try moving it to a free compatible register that survives
-  the instruction. `_displace_register()` and `_spill_across_call()` currently
-  spill directly; the existing lookahead avoids clobbers when choosing a
-  register but does not perform this repair. Respect pinned operands, tied
-  results, reserved registers and overlapping register units, and preserve
-  call arguments while moving their live-through values. Compare the copy
-  cost with spilling/rematerialization and any extra callee-save cost. Cover
-  fixed incoming arguments, calls and fixed-register input permutations.
+- Extend free-register preservation to values live across block boundaries.
+  Local fixed-register displacement, call clobbers and input permutations now
+  try a compatible free register before spilling (see `doc/regalloc.md`).
+  Boundary snapshots currently export only original register locations;
+  relocated values need explicit representation through edge reconciliation.
+  Any extension that opens an occupied callee-saved register must account for
+  saving its incoming value rather than treating the destination as free.
 - Avoid restoring saved incoming callee-saved values on hot loop paths merely
   to reconcile register assignments. In `test/queens.ll`, current code reloads
   the caller's RBX inside the innermost loop and R14 inside the outer loop;

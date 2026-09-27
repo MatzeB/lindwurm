@@ -1,0 +1,202 @@
+"""Preservation copies must survive constraints and yield to deferred spills."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from ir.ir import TERMINATOR, Block, Operation, Value
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mioperation import (
+    MI_CLOBBERS,
+    ControlFlowShape,
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationName,
+    MIOperationProperties,
+    RegisterClassOperand,
+    RegisterClassResult,
+    add_mi_operand,
+    mioperation_name,
+)
+from mir.mistack import StackObject
+from mir.mistate import type_state
+from mir.verify import MIVerifyContext, check_function
+from regalloc.liveness import compute_liveness
+from regalloc.regalloc import RegAllocContext, allocate_registers, get_register
+from target.registers import Register, RegisterClass
+
+REGS = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(4))
+CLS = RegisterClass("regs", 15, True, 8, 64, REGS)
+COPY = mioperation_name("copy", "copy", MIOperationProperties, ())
+STORE = mioperation_name("store", "store", MIOperationProperties, ())
+LOAD = mioperation_name("load", "load", MIOperationProperties, ())
+USE = mioperation_name("use", "use", MIOperationProperties, ())
+END = mioperation_name(
+    "end",
+    "end",
+    MIOperationProperties,
+    (TERMINATOR,),
+    control_flow=ControlFlowShape.NORETURN,
+)
+JUMP = mioperation_name(
+    "jump",
+    "jump",
+    MIOperationProperties,
+    (TERMINATOR,),
+    control_flow=ControlFlowShape.JUMP,
+)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class ClobberProperties(MIOperationProperties):
+    clobbers: int = 0
+
+
+CLOBBER = mioperation_name("clobber", "clobber", ClobberProperties, (MI_CLOBBERS,))
+
+
+def _op(block: Block, opcode: MIOperationName = USE) -> Operation:
+    assert opcode in (USE, COPY, STORE, LOAD, END, JUMP, CLOBBER)
+    operation = Operation(opcode, block, opcode.properties_type())
+    block.operations.append(operation)
+    return operation
+
+
+def _input(operation: Operation, value: Value, fixed: Register | None = None) -> None:
+    constraint = (
+        RegisterClassOperand(CLS) if fixed is None else FixedRegisterOperand(fixed)
+    )
+    add_mi_operand(operation, constraint, value)
+
+
+def _clobber(block: Block, units: int) -> Operation:
+    operation = _op(block, CLOBBER)
+    assert isinstance(operation.properties, ClobberProperties)
+    operation.properties.clobbers = units
+    return operation
+
+
+def _function() -> tuple[MIFunction, Block, Value]:
+    function = MIFunction(container=None)
+    block = Block(parent=function)
+    function.blocks.append(block)
+    return function, block, block.add_argument(FixedRegisterResult(REGS[0]))
+
+
+def _allocate(function: MIFunction, reserved: int = 0) -> RegAllocContext:
+    def insert(before: Operation, opcode: MIOperationName) -> Operation:
+        operation = _op(before.block, opcode)
+        before.block.operations.remove(operation)
+        before.block.operations.insert(before.block.operations.index(before), operation)
+        return operation
+
+    def copy(before: Operation, value: Value) -> Value:
+        operation = insert(before, COPY)
+        _input(operation, value)
+        return operation.add_result(RegisterClassResult(CLS))
+
+    def spill(before: Operation, value: Value, _slot: StackObject) -> Value:
+        operation = insert(before, STORE)
+        _input(operation, value)
+        return operation.add_result(type_state)
+
+    def reload(before: Operation, _slot: StackObject) -> Value:
+        return insert(before, LOAD).add_result(RegisterClassResult(CLS))
+
+    function.blocks.append(Block(parent=function))  # the empty ABI exit
+    context = RegAllocContext(
+        liveness=compute_liveness(set(), function),
+        unallocatable_units=reserved,
+        unallocatable_modeled=set(),
+        make_copy=copy,
+        rematerialize=copy,
+        can_commute=lambda _: None,
+        make_spill_slot=lambda _: StackObject(8, 8),
+        spill=spill,
+        reload=reload,
+        copy_register_class=lambda _: CLS,
+    )
+    function.add_property(SCHEDULED)
+    allocate_registers(context, function)
+    function.add_property(REGISTERS_ASSIGNED)
+    verification = MIVerifyContext()
+    check_function(verification, function)
+    assert not verification.errors, verification.errors
+    return context
+
+
+def test_call_argument_keeps_its_register_while_live_value_is_preserved() -> None:
+    function, block, value = _function()
+    call = _clobber(block, 1)
+    _input(call, value, REGS[0])
+    use = _op(block)
+    _input(use, value)
+    _op(block, END)
+    context = _allocate(function)
+    assert not context.spill_infos
+    assert call.operands[0].value is value
+    assert get_register(use.operands[0].value) is REGS[1]
+
+
+def test_dead_input_unused_result_and_reserved_alias_are_not_scratch() -> None:
+    function, block, value = _function()
+    dying = block.add_argument(FixedRegisterResult(REGS[1]))
+    call = _clobber(block, 1)
+    _input(call, dying, REGS[1])
+    call.add_result(FixedRegisterResult(REGS[2]))  # unused, but still written
+    use = _op(block)
+    _input(use, value)
+    _op(block, END)
+    alias = Register("r3_alias", REGS[3].register_units, "alias", {})
+    context = _allocate(function, alias.register_units)
+    assert value in context.spill_infos
+    assert all(operation.name is not COPY for operation in block.operations)
+
+
+def test_fixed_input_permutation_uses_a_free_scratch_register() -> None:
+    function, block, a = _function()
+    b = block.add_argument(FixedRegisterResult(REGS[1]))
+    use = _op(block)
+    _input(use, a, REGS[1])
+    _input(use, b, REGS[0])
+    _op(block, END)
+    context = _allocate(function)
+    assert not context.spill_infos
+    assert get_register(use.operands[0].value) is REGS[1]
+    assert get_register(use.operands[1].value) is REGS[0]
+
+
+@pytest.mark.parametrize("intervening_use", [False, True])
+def test_later_spill_uses_first_preservation_point(intervening_use: bool) -> None:
+    function, block, value = _function()
+    first = _clobber(block, 1)
+    if intervening_use:
+        _input(_op(block), value)
+    _clobber(block, 2)
+    _clobber(block, 15)  # eventually no compatible surviving register remains
+    _input(_op(block), value)
+    _op(block, END)
+    context = _allocate(function)
+    stores = [operation for operation in block.operations if operation.name is STORE]
+    copies = [operation for operation in block.operations if operation.name is COPY]
+    assert len(stores) == 1
+    assert stores[0].operands[0].value is value
+    assert block.operations.index(stores[0]) < block.operations.index(first)
+    assert len(copies) == int(intervening_use)
+    assert len(context.spill_points[value]) == 1
+
+
+def test_live_out_value_keeps_the_existing_memory_fallback() -> None:
+    function, block, value = _function()
+    _clobber(block, 1)
+    _op(block, JUMP)
+    successor = Block(parent=function)
+    function.blocks.append(successor)
+    block.add_successor(successor)
+    _input(_op(successor), value)
+    _op(successor, END)
+    context = _allocate(function)
+    assert value in context.spill_infos
+    assert all(operation.name is not COPY for operation in block.operations)

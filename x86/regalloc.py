@@ -8,6 +8,7 @@ from .gen import registers
 from .gen.registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 from .mutate import (
     can_commute,
+    copy_register_class,
     make_copy,
     make_spill_slot,
     reload,
@@ -55,6 +56,7 @@ def x86_allocate_registers(
         spill=spill,
         reload=reload,
         swap=swap,
+        copy_register_class=copy_register_class,
     )
     allocate_registers(ctx, function)
     function.add_property(REGISTERS_ASSIGNED)

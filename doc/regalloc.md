@@ -78,6 +78,45 @@ displacements still use the dominating definition. These are positions known
 to hold the original physical value; SSA dominance alone would not justify
 moving a store to an arbitrary intervening block.
 
+## Preserving a displaced value
+
+Before spilling for a fixed-register input, result, or call clobber, the
+allocator tries copying the value into a free compatible register. This also
+breaks cycles in fixed-input permutations. The target's `copy_register_class`
+hook describes where a copy can live, including for fixed incoming arguments;
+the default disables this optimization. x86 permits GPR and XMM copies.
+
+The destination must exclude reserved and occupied register units, the
+instruction's clobbers and results, and all its input locations. Dead operands
+and unused results still exclude registers, even if allocation has already
+removed them from its live set. A live call argument therefore keeps its
+argument register while a separate copy survives the call. Lookahead prefers
+destinations that also avoid later clobbers.
+
+A copy costs one block-frequency-weighted instruction and must be cheaper
+than the estimated store and restore. This comparison includes the cost of an
+imminent clobber, although eviction ranking discounts that same cost when
+choosing which value to evict early. Rematerializable values keep their usual
+fallback. Preservation does not evict another value to open a register, so it
+does not introduce additional saves of incoming callee-saved registers.
+
+The first preservation point is recorded as the latest safe spill point for
+the original physical definition. No slot or store is required yet. If later
+pressure forces a spill, deferred store placement uses that earlier point
+instead of reading the now-overwritten original register at the eviction.
+After stores are emitted, a reverse walk deletes preservation copies with no
+remaining uses, including whole chains. A copy read before a later spill stays.
+Removing copies does not replay allocation, so their temporary occupancy may
+still have influenced other register choices.
+
+For now this applies only to values that are not live out of the block.
+Boundary snapshots export original register locations, not arbitrary local
+copies; supporting preservation across edges needs that representation and
+edge reconciliation to carry the relocated values. The existing spill path
+handles those values. Each attempt scans the instruction's operands/results
+and the compatible register class; there is no relocation search or cascading
+eviction.
+
 ## Frame setup and spill ordering
 
 Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
@@ -128,4 +167,3 @@ high-pressure code. The lookahead makes allocation several times slower on
 small inputs and costs memory for its cached events and slot-interference
 sets; very large high-pressure functions deserve profiling. Numbers are in
 `doc/benchmark_log.md`.
-
