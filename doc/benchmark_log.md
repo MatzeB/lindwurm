@@ -35,6 +35,60 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: non-negative FP conversions and 128-bit VEX selection
+
+Baseline: `5c20eb2`. Conversion-only: `c395953`. Combined: `8e5a6da`.
+The first change honors scalar `uitofp nneg` and known-zero sign bits. The
+second selects VEX three-address forms under AVX and gives integer-to-FP
+conversions an independent zero passthrough input. Its timing effect includes
+both reduced copying and breaking the destination dependency of conversions.
+
+All 72 enabled benchmark entries compile and match their reference outputs
+with both changes. All nine FLOPS programs also match their references under
+the baseline, conversion-only, combined, and llc configurations. The full
+suite passes with 3,160 passed and 13 skipped; lint is clean.
+
+These measurements use **CPU 15, an efficiency core**, one code position and
+the median of three runs, with identical native-optimized input IR across all
+four configurations. FLOPS entries are not marked layout-sensitive in the
+benchmark list. The harness warned about a load average of 2.4 at startup;
+no per-core disturbance was reported. These are not directly comparable to
+the older performance-core measurements quoted in the investigation notes.
+
+Cycles below are billions; the final column compares the combined changes
+against the baseline.
+
+| Program | Before | Conversion only | Combined | llc | Cycle change |
+|---|---:|---:|---:|---:|---:|
+| flops | 25.093 | 21.663 | 14.791 | 14.776 | -41.1% |
+| flops-1 | 2.509 | 2.509 | 2.516 | 2.515 | +0.3% |
+| flops-2 | 1.720 | 1.720 | 1.720 | 1.721 | +0.0% |
+| flops-3 | 2.860 | 2.861 | 2.879 | 2.926 | +0.7% |
+| flops-4 | 8.828 | 6.518 | 1.462 | 1.451 | -83.4% |
+| flops-5 | 10.166 | 7.555 | 2.703 | 2.696 | -73.4% |
+| flops-6 | 10.146 | 7.572 | 2.479 | 2.468 | -75.6% |
+| flops-7 | 5.599 | 3.795 | 3.809 | 3.801 | -32.0% |
+| flops-8 | 4.723 | 2.956 | 2.682 | 2.663 | -43.2% |
+
+The summed cycles across these nine programs fall from 71.64 billion to
+35.04 billion (51.1%); summed instructions fall from 72.01 billion to
+51.82 billion (28.0%). All combined cycle counts are within about 2% of llc
+on this core, although llc executes fewer instructions (42.52 billion total).
+Small changes in flops-1/2/3 are effectively flat. In flops-7, VEX cuts
+instructions further but adds no cycle benefit beyond the conversion change.
+
+For flops-5/6/7/8, the number of static integer-to-FP instructions halves
+from six to three. Flops-7 falls from 195 to 138 static instructions, and its
+MOVAPS/VMOVAPS copy count falls from 25 to 3. Remaining differences include
+copies required by the selected FMA form and register pressure from constants
+and loop invariants; the cycle parity here does not establish parity on
+other cores.
+
+Artifacts under `build/flops/`: `timing.json` and `timing.log` hold all four
+configurations; `check-final.json` records all 72 benchmark output checks;
+`full-test.log`, `native-final.log`, and `lint.log` record verification.
+Detached `baseline/` and `nneg/` worktrees preserve the two comparison commits.
+
 ## 2026-09-26: breaking false dependencies of partial register writes
 
 Implementation: the commit after `5c20eb2`, against `5c20eb2`, `-r 3`, one
