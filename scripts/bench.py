@@ -41,11 +41,11 @@ N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
 
-`--html PATH` writes the same results as a self-contained HTML page: one
+`--html PATH` writes the same results as an HTML page: one
 sortable pivot table of the perf events and one of the static counts, each
-with the ratio to the first configuration. The tables are Pivoette's,
-vendored as scripts/pivoette-element.js from ~/dev/pivoette; to update it,
-run `pnpm build:element` there and copy dist-element/pivoette-element.js.
+with the ratio to the first configuration. The tables are Pivoette's
+`<pivoette-table>` element, which the page loads from PIVOETTE_ELEMENT, so
+viewing it needs network access.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
-PIVOETTE_ELEMENT = ROOT / "scripts" / "pivoette-element.js"
+PIVOETTE_ELEMENT = "https://matzeb.github.io/pivoette/pivoette-element.js"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = ROOT / "build" / "bench"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
@@ -709,7 +709,7 @@ def write_html_report(
     events: tuple[str, ...],
     untimed: set[str],
 ) -> None:
-    """The same results as report(), as a self-contained HTML page: one
+    """The same results as report(), as an HTML page: one
     Pivoette pivot table for the timed events, one for static counts, and
     the same failure/disturbed-run notes report() prints as text."""
     by = {(r.benchmark, r.config): r for r in results}
@@ -824,7 +824,7 @@ def write_html_report(
     versus = " vs ".join(c.label for c in configs)
     plural = "" if len(benchmarks) == 1 else "s"
     subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
-    # Colors are Pivoette's own tokens (its CSS, embedded below), so the page
+    # Colors are Pivoette's own tokens (from its CSS), so the page
     # and the tables it hosts read as one surface rather than two.
     parts = [
         "<!doctype html><meta charset=utf-8><meta name=viewport "
@@ -870,7 +870,7 @@ def write_html_report(
     # upgrades every matching element already in the tree at that point. Any
     # earlier and the parser would upgrade each element right after its
     # opening tag, before its <script type="application/json"> child exists.
-    parts.append(f"<script>{PIVOETTE_ELEMENT.read_text(encoding='utf-8')}</script>")
+    parts.append(f'<script src="{PIVOETTE_ELEMENT}"></script>')
     path.write_text("\n".join(parts), encoding="utf-8")
 
 
