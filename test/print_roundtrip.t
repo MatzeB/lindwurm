@@ -25,6 +25,7 @@
   Files emit_cost_parse1.ll and emit_cost_parse2.ll are identical
   Files euclid_parse1.ll and euclid_parse2.ll are identical
   Files exceptions_parse1.ll and exceptions_parse2.ll are identical
+  Files false_dependencies_parse1.ll and false_dependencies_parse2.ll are identical
   Files fannkuch_parse1.ll and fannkuch_parse2.ll are identical
   Files fcmp_branch_parse1.ll and fcmp_branch_parse2.ll are identical
   Files fib_parse1.ll and fib_parse2.ll are identical

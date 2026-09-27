@@ -59,6 +59,7 @@ shaped the way they are, and what is left:
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
+| `doc/false_dependencies.md` | Zeroing registers an instruction only partly writes, after LLVM's BreakFalseDeps |
 | `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
 
 A module's docstring states its interface and requirements; the document
@@ -75,7 +76,7 @@ commit they measure. Other notes: `analysis/README.md`,
 `split_critical_edges` → `place_operations` → `schedule_function` →
 `x86_allocate_registers` → `hoist_edge_moves` →
 `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
-`layout_blocks` → `x86_emit_function`
+`layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed
 by `check_function()` from `mir/verify.py`, so a pass that leaves the IR malformed
@@ -121,6 +122,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   discount fallthroughs only once the property is set. Layout also aligns hot
   loop blocks that are mostly entered by a jump, as LLVM does, through
   `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
+- **False dependencies** (`scheduler/false_dependencies.py`, LLVM's
+  BreakFalseDeps) run last: an instruction writing only part of its
+  register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
+  register was written less than 64 instructions before on some path.
 
 Entry points, all usable directly on `.ll` files:
 

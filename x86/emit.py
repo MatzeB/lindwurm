@@ -57,7 +57,7 @@ from .encoding import (
     ccode_hardware,
     ccode_needs_parity,
 )
-from .gen.instructions import I_MOV32r0
+from .gen.instructions import I_V_SET0, I_MOV32r0
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,6 +498,7 @@ def _block_targets(operation: Operation) -> list[Block]:
 # string of their own.
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
+    I_V_SET0: "xorps\t{$dst, $dst|$dst, $dst}",
 }
 
 

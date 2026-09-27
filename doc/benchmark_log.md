@@ -35,6 +35,39 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: breaking false dependencies of partial register writes
+
+Implementation: the commit after `5c20eb2`, against `5c20eb2`, `-r 3`, one
+code position (none of these is layout-sensitive), pinned to CPU 1 while
+another agent's benchmarks ran on CPUs 4 and 6; results flagged for a busy
+sibling thread took up to 9% longer. Cycles:
+
+| | before | after | llc |
+|---|---|---|---|
+| flops-1 | 1.42G | 1.42G | 1.33G |
+| flops-2 | 1.11G | 1.11G | 1.10G |
+| flops-3 | 1.42G | 1.42G | 1.43G |
+| flops-4 | 6.68G | 1.11G | 1.09G |
+| flops-5 | 7.37G | 1.82G | 1.45G |
+| flops-6 | 7.35G | 1.74G | 1.38G |
+| flops-7 | 4.49G | 1.52G | 1.27G |
+| flops-8 | 3.89G | 1.85G | 1.46G |
+| flops (all eight, CPU 7, busier) | 17.4G | 8.37G | 7.77G |
+| spectral-norm | 1.37G | 641M | 643M |
+| mandel | 1.14G | 702M | 719M |
+| mandel-2, n-body, salsa20 | | unchanged | |
+
+The kernels waited for the result of the previous step's FMA chain in the
+register their `cvtsi2sd` wrote; now the steps overlap as in llc's code.
+
+flops-5 and flops-6 had taken 2.8G and 2.7G in the morning: `e694051`
+("Keep loop constants in registers and unused saved values in memory")
+raised them to 7.4G and 7.7G (bisected over the day's commits at CPU 1),
+by the look of it by placing the conversions' destinations in registers
+of long chains. With the break they take 1.8G and 1.7G. What is left of
+the gap to llc on flops-5 to -8 is the unsigned conversion that ignores
+`nneg` and the two-operand SSE copies.
+
 ## 2026-09-26: account for sunk frequencies before CSE
 
 Implementation: `a17cd1c`, compared against `69e27e1`. Placement declines CSE
