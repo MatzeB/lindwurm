@@ -12,6 +12,7 @@
   Files address_modes_parse1.ll and address_modes_parse2.ll are identical
   Files address_spaces_parse1.ll and address_spaces_parse2.ll are identical
   Files alloca_parse1.ll and alloca_parse2.ll are identical
+  Files avx_fp_parse1.ll and avx_fp_parse2.ll are identical
   Files binarytrees_parse1.ll and binarytrees_parse2.ll are identical
   Files call_parse1.ll and call_parse2.ll are identical
   Files calls_parse1.ll and calls_parse2.ll are identical

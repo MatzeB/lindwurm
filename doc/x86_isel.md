@@ -263,7 +263,8 @@ of narrow values take one of their own width.
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
   (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
-  include FMA. Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
+  include FMA, using the shared subtarget model (including CPU defaults and
+  feature implications). Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
   `fadd` expressions for ordinary selection. Conversions to and from unsigned
   64-bit integers use the
   usual branch-free sequences.

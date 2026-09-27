@@ -52,6 +52,7 @@ from x86.data import DEFAULT_DATA_LAYOUT, x86_emit_globals
 from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
 from x86.false_dependencies import x86_break_false_dependencies
 from x86.frame import x86_layout_frame
+from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
 from x86.passes import (
@@ -201,6 +202,7 @@ def cg_function(
         alignment=policy.function_alignment,
         object_format=ctx.object_format,
         visibility=llvm_function.visibility,
+        avx=X86Feature.FeatureAVX in policy.features,
     )
 
 

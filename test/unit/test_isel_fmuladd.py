@@ -53,27 +53,28 @@ def _compile(source: str, stop_after: str | None = None) -> str:
 
 @pytest.mark.parametrize("bits", [32, 64])
 @pytest.mark.parametrize(
-    "attributes,groups,fused",
+    "attributes,groups,fused,avx",
     [
-        ("", "", False),
-        ('"target-features"="+avx"', "", False),
-        ('"target-features"="+fma"', "", True),
-        ('"target-features"="+avx,+fma"', "", True),
-        ('"target-features"="+fma,-fma"', "", False),
-        ('"target-features"="+fma,-avx"', "", False),
-        ("#0", 'attributes #0 = { "target-features"="+avx,+fma" }', True),
+        ("", "", False, False),
+        ('"target-features"="+avx"', "", False, True),
+        ('"target-features"="+fma"', "", True, True),
+        ('"target-features"="+avx,+fma"', "", True, True),
+        ('"target-features"="+fma,-fma"', "", False, True),
+        ('"target-features"="+fma,-avx"', "", False, False),
+        ("#0", 'attributes #0 = { "target-features"="+avx,+fma" }', True, True),
     ],
 )
 def test_instruction_selection(
-    bits: int, attributes: str, groups: str, fused: bool
+    bits: int, attributes: str, groups: str, fused: bool, avx: bool
 ) -> None:
     source = _source(bits, attributes, groups)
     assembly = _compile(source)
     suffix = "ss" if bits == 32 else "sd"
     assert "call" not in assembly
     assert assembly.count(f"vfmadd213{suffix}") == int(fused)
-    assert assembly.count(f"\tmul{suffix}\t") == int(not fused)
-    assert assembly.count(f"\tadd{suffix}\t") == (1 if fused else 2)
+    prefix = "v" if avx else ""
+    assert assembly.count(f"\t{prefix}mul{suffix}\t") == int(not fused)
+    assert assembly.count(f"\t{prefix}add{suffix}\t") == (1 if fused else 2)
 
     # The FMA's tied destination and scalar register classes survive MIR IO.
     mir = _compile(source, "x86.isel.x86_select_instructions")

@@ -31,7 +31,8 @@ would miss these even though the useful computations fit XMM registers.
 | 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
 | 2 | Comparisons, masks, selects and remaining conversions | Planned |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
-| 3 | Feature-aware SSE3/SSSE3/SSE4 and AVX selection and shuffle costing | Planned |
+| 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
+| 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
 | 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Planned |
 
 Matrix's native IR needs vector pointers, masked gathers and reductions.
@@ -40,6 +41,43 @@ they are not supported by the initial memory splitting pass.
 Spectral-norm now passes vector selection but still requires dynamic stack
 allocation. N-body and salsa20 are in the default benchmark set. N-body also
 requires the numeric aggregate global emission described in `x86_emit.md`.
+
+## AVX encodings
+
+When `X86Policy.features` includes AVX, `x86/vex.py` replaces the supported
+SSE instructions with their 128-bit VEX forms at the end of selection.
+Arithmetic then has an independent destination before scheduling and register
+allocation, avoiding copies to preserve a destructive instruction's first
+source. The conversion preserves operand and result identities for matching
+forms, copies immediate/address properties, and removes both sides of the
+legacy register tie. Scalar arithmetic, comparisons, conversions, bitcasts,
+loads/stores and the supported SSE2 packed operations use this path. AVX2 is
+not required for these 128-bit packed integer forms.
+
+Scalar integer-to-FP conversion needs an explicit XMM input for unused upper
+lanes in VEX form. A shared `V_SET0` value supplies zero, emitted as `vxorps`.
+It is an ordinary operand-free definition that placement and allocation can
+move or rematerialize; it never depends on the conversion's previous
+physical destination. Scalar square root and FP precision conversion use
+their floating input for the passthrough lanes, adding no separate dependency.
+These rewrites apply only to scalar forms whose upper lanes LLVM cannot read;
+vector conversions retain their own lane semantics.
+
+Allocation still uses target-independent hooks for moves. Its final x86
+adapter converts newly inserted XMM copies and spill/reload operations to VEX
+as well. Both stages use the same per-function feature policy. Disabling AVX
+retains SSE; scalar FMA uses the shared policy too, including CPU features and
+transitive feature disabling. The instruction generator gives VEX memory
+forms the same state operands as SSE, and omits MXCSR operands for the ordinary
+unconstrained FP operations supported here.
+
+This adds no YMM values or wider ABI support: spill slots and the modeled
+register width remain 128 bits. General AVX width legalization is separate.
+`test/avx_fp.ll` and `test/cg.avx_fp.t` cover both FP precisions, memory,
+comparisons, signed conversions, bit-preserving operations, values surviving a
+call, CPU-implied FMA, and explicit AVX disabling. The same test runs the
+existing vector conversion, bitcast, integer and pointer execution checks
+with AVX enabled and AVX2 disabled.
 
 ## Representation and selected operations
 
@@ -149,8 +187,8 @@ outputs; measurements belong in `doc/benchmark_log.md`.
 
 Next quality improvements are a constant pool, packed-load folding, shuffle
 recognition (unpacks and broadcasts), feature-gated packed FMA, and preserving
-rematerialization information across vector construction. AVX needs explicit
-register-width and call-clobber modeling; simply selecting YMM opcodes while
+rematerialization information across vector construction. Wider AVX values need
+explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
 keeping 16-byte spill slots would be incorrect.
 
 ## References

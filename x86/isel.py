@@ -151,6 +151,7 @@ from .encoding import (
 from .extension import x86_extension_rule
 from .frame import STACK_ALIGNMENT
 from .gen import instructions as x86_instructions
+from .gen.features import X86Feature
 from .gen.instructions import (
     I_CDQ,
     I_CQO,
@@ -1008,6 +1009,17 @@ class _VarArgs:
     fp_offset: int
 
 
+@dataclass(slots=True)
+class _X86Context:
+    policy: X86Policy
+    varargs: _VarArgs | None = None
+
+
+def _x86_context(ctx: ISelContext) -> _X86Context:
+    assert isinstance(ctx.target_context, _X86Context)
+    return ctx.target_context
+
+
 def _stack_address(slot: StackObject, offset: int = 0) -> ConstantAddress:
     return ConstantAddress(
         offset=offset,
@@ -1073,7 +1085,7 @@ def _setup_function_arguments(ctx: ISelContext) -> None:
         sum(reg in GR_PARAMETER_REGS for reg in convention.arguments) * 8,
         48 + sum(reg in FP_PARAMETER_REGS for reg in convention.arguments) * 16,
     )
-    ctx.target_context = info
+    _x86_context(ctx).varargs = info
     registers = (*GR_PARAMETER_REGS, *FP_PARAMETER_REGS)
     for index, register in enumerate(registers):
         if register in register_values:
@@ -1189,7 +1201,7 @@ def _isel_va_builtin(ctx: ISelContext, call: LLVMCall, name: str) -> tuple[Value
         for offset, word in zip((0, 8, 16), words, strict=True):
             access.store(I_MOV64mr, destination, offset, word)
     else:
-        info = ctx.target_context
+        info = _x86_context(ctx).varargs
         if not isinstance(info, _VarArgs):
             raise ValueError("va_start requires a variadic function")
         access.store(I_MOV32mr, destination, 0, _isel_constant(ctx, info.gp_offset, 32))
@@ -1269,28 +1281,8 @@ def _isel_va_arg(ctx: ISelContext, instruction: LLVMVAArg) -> tuple[Value, Value
     return access.finish(), result
 
 
-def _function_has_fma(function: LLVMFunction) -> bool:
-    """Honor explicit FMA features without raising the default SSE2 baseline.
-
-    +fma implies AVX, but an explicit -avx disables the VEX instruction. CPU
-    name expansion is deliberately left to a future target-feature model.
-    """
-    features: dict[str, bool] = {}
-    attributes = [
-        *(attr for group in function.attribute_groups for attr in group.attributes),
-        *function.attributes,
-    ]
-    for attr in attributes:
-        if attr.name == "target-features" and isinstance(attr.argument, str):
-            for item in attr.argument.split(","):
-                item = item.strip()
-                if item.startswith(("+", "-")):
-                    features[item[1:]] = item[0] == "+"
-    return features.get("fma", False) and features.get("avx", True)
-
-
 def _isel_fmuladd(ctx: ISelContext, call: LLVMCall) -> Value:
-    if not _function_has_fma(ctx.llvm_function):
+    if X86Feature.FeatureFMA not in _x86_context(ctx).policy.features:
         replacement = expand_fmuladd(ctx, call)
         assert replacement is not None
         result = _isel_value_now(ctx, replacement)
@@ -4199,7 +4191,7 @@ def x86_select_instructions(
     ir_function: LLVMFunction, policy: X86Policy | None = None
 ) -> MIFunction:
     """Select a function, normalizing its LLVM IR in place first. `policy`
-    tunes the loop strength reduction of the preparation."""
+    supplies the feature set and tunes preparation's loop strength reduction."""
     function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
     # LLVM's empty-layout defaults are not the x86-64 SysV ABI defaults.
@@ -4228,8 +4220,13 @@ def x86_select_instructions(
         data_layout=data_layout,
     )
     ctx.function.name = ir_function.name
+    ctx.target_context = _X86Context(policy)
     try:
-        return _select_function(ctx)
+        function = _select_function(ctx)
+        from .vex import select_vex
+
+        select_vex(function, policy)
+        return function
     finally:
         isel_clear_temporary_blocks(ctx)
 

@@ -188,11 +188,19 @@ def adjust(data: dict[str, Instance]) -> None:
         "CVTTPS2DQrr",
         "CVTTPD2DQrr",
     ]
-    for name in scalar_fp + packed_fp:
+    vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
+    for name in scalar_fp + packed_fp + vex_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
         if name.endswith("rm"):
             instance["mayLoad"] = 1
+
+    # Like their SSE counterparts, the VEX scalar/vector moves must carry
+    # memory state; LLVM's instruction patterns supply this fact implicitly.
+    for name in ("VMOVSSrm", "VMOVSDrm", "VMOVUPSrm"):
+        data[name]["mayLoad"] = 1
+    for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr"):
+        data[name]["mayStore"] = 1
 
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
         instance = data[i]

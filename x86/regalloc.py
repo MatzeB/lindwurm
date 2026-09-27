@@ -17,6 +17,7 @@ from .mutate import (
     swap,
 )
 from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
+from .vex import use_vex_moves
 
 RESERVED = (
     R_RSP,
@@ -59,4 +60,5 @@ def x86_allocate_registers(
         copy_register_class=copy_register_class,
     )
     allocate_registers(ctx, function)
+    use_vex_moves(function, policy)
     function.add_property(REGISTERS_ASSIGNED)

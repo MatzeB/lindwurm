@@ -214,6 +214,9 @@ class _EmitContext:
     symbol_names: Mapping[str, str]
     block_labels: Mapping[Block, str]
     format: _AssemblyFormat
+    # Whether the function may use VEX encodings, which pseudo instructions
+    # expand to as LLVM's expandPostRAPseudo() does.
+    avx: bool = False
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -495,10 +498,13 @@ def _block_targets(operation: Operation) -> list[Block]:
 
 
 # Pseudo instructions LLVM expands after allocation, which have no assembly
-# string of their own.
+# string of their own; those of `_AVX_PSEUDO_ASMSTRINGS` differ with AVX.
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
     I_V_SET0: "xorps\t{$dst, $dst|$dst, $dst}",
+}
+_AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
+    I_V_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
 }
 
 
@@ -527,7 +533,11 @@ def _emit_operation(
         return
 
     out.write("\t")
-    template = operation_name.asmstring or _PSEUDO_ASMSTRINGS.get(operation_name)
+    template = (
+        operation_name.asmstring
+        or (ctx.avx and _AVX_PSEUDO_ASMSTRINGS.get(operation_name))
+        or _PSEUDO_ASMSTRINGS.get(operation_name)
+    )
     assert template, f"Unlowered operation: {operation_name.name}"
     asmstring = _att_asmstring(template)
 
@@ -661,8 +671,10 @@ def x86_emit_function(
     alignment: int = 16,
     object_format: ObjectFormat = ObjectFormat.ELF,
     visibility: Visibility = Visibility.DEFAULT,
+    avx: bool = False,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
+    `avx` says whether the function may use VEX encodings (`V_SET0`).
 
     Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED. Cost analysis
     belongs before emission; prologue/epilogue instructions must already be
@@ -685,7 +697,7 @@ def x86_emit_function(
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels, format)
+    ctx = _EmitContext(out, symbol_names, block_labels, format, avx)
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, block, next_block)
