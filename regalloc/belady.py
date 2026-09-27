@@ -9,6 +9,7 @@ finite set of original values. See doc/regalloc_two_phase.md.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -44,6 +45,36 @@ class SpillStatistics:
     spilled_values: int = 0
     rematerialized_values: int = 0
     demoted_arguments: int = 0
+
+
+def _remove_unused_arguments(function: MIFunction) -> None:
+    """Drop dead phi transfers before their edge operands create pressure."""
+    entry = function.entry()
+    pending = deque(
+        argument
+        for block in function.blocks
+        if block is not entry
+        for argument in block.arguments
+        if isinstance(argument.type, RegisterClassResult) and not argument.uses
+    )
+    queued = set(pending)
+    while pending:
+        argument = pending.popleft()
+        queued.remove(argument)
+        incoming = dict.fromkeys(
+            edge.operands[argument.index].value for edge in argument.owner.ins
+        )
+        remove_block_argument(argument)
+        for value in incoming:
+            if (
+                isinstance(value, BlockArgument)
+                and value.owner is not entry
+                and isinstance(value.type, RegisterClassResult)
+                and not value.uses
+                and value not in queued
+            ):
+                pending.append(value)
+                queued.add(value)
 
 
 def top(block: Block) -> Operation:
@@ -146,6 +177,7 @@ def reduce_pressure(
     function: MIFunction,
     edge_insertion_point: Callable[[BlockEdgeOperand], Operation],
 ) -> SpillStatistics:
+    _remove_unused_arguments(function)
     candidates: dict[Value, int] = {}
     for block in function.blocks:
         for value in [

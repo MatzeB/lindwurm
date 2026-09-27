@@ -56,6 +56,10 @@ is not a line-for-line port or a complete implementation of libfirm's heuristics
 
 `regalloc/belady.py` implements a conservative starting point:
 
+Unused flexible block arguments are removed first, cascading through their
+incoming operands. Their dead edge transfers would otherwise consume registers
+in predecessors. ABI arguments are retained.
+
 1. Compute fresh liveness, including closed SCCs and blocks without successors.
 2. Check all block entries before checking instructions. Otherwise a predecessor
    can accumulate reloads for an already overfull set of destination arguments.
@@ -124,8 +128,8 @@ can then choose its own register locations. No allocator-private origin map
 is needed to understand the final MIR.
 
 Block entry choices prefer registers already assigned to incoming operands;
-unprocessed predecessors cannot vote. Instruction choices prefer current
-locations. Fixed reads, ties, and clobbers remain hard constraints. Live-through
+only incoming operands with known registers can vote. Instruction choices
+prefer current locations. Fixed reads, ties, and clobbers remain hard constraints. Live-through
 relocations update the current local definition; operands and outgoing edges
 are rewritten to those definitions. These preferences are intentionally much
 simpler than libfirm's weighted cost matrix and congruence classes.

@@ -123,6 +123,38 @@ mi_function forever scheduled {
     assert not verify.errors, "\n".join(verify.errors)
 
 
+def test_dead_phi_cleanup_cascades_without_constraining_abi_arguments() -> None:
+    function = next(
+        iter(
+            parse_mir(
+                StringIO("""
+mi_function dead_phis scheduled {
+  entry(a:%RDI, b:%RSI) {
+    JMP_1
+  middle: a, b
+  }
+  middle(x:GR64, y:GR64) {
+    JMP_1
+  join: x, y
+  }
+  join(unused_x:GR64, unused_y:GR64) {
+    TRAP
+  }
+  exit() {
+  }
+}
+""")
+            )
+        )
+    )
+    x86_allocate_registers(function, allocator="two-phase")
+    assert len(function.entry().arguments) == 2
+    assert all(not block.arguments for block in function.blocks[1:])
+    verify = MIVerifyContext()
+    check_function(verify, function)
+    assert not verify.errors, "\n".join(verify.errors)
+
+
 def test_final_ssa_survives_roundtrip_without_allocator_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
