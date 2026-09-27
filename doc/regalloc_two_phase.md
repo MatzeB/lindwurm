@@ -134,6 +134,38 @@ relocations update the current local definition; operands and outgoing edges
 are rewritten to those definitions. These preferences are intentionally much
 simpler than libfirm's weighted cost matrix and congruence classes.
 
+### Allocation order
+
+`regalloc/order.py` adapts libfirm's `determine_block_order()`. RPO is an
+intermediate scoring order, not the final assignment walk:
+
+1. In RPO, score each block as its frequency plus the accumulated scores of
+   its earlier-RPO incoming predecessors. Self edges and later predecessors
+   are excluded, so cycles cannot feed their scores back into themselves.
+2. Consider blocks in descending score order. For each unvisited block, walk
+   backward through the predecessor with the highest accumulated score until
+   reaching a visited block or a block with no eligible predecessor.
+3. Emit that chain in reverse, putting its predecessors before its consumers.
+   Repeat until all reachable blocks have been placed. Unreachable blocks,
+   including an unreachable ABI exit, follow in storage order.
+
+Unlike plain RPO, this can place a join before a colder predecessor. The
+preferred predecessor has already supplied its register choices, letting the
+join favor that path's transfers. Scores are cumulative, not just the blocks'
+own frequencies. Ties use stable RPO and incoming-edge order. Closed-loop
+frequencies use the usual finite cap; score accumulation saturates at the
+largest finite float. After frequency analysis, ordering costs O(V log V + E)
+time and O(V + E) space. Only assignment traversal changes; neither the CFG nor
+the function's block list is reordered.
+
+The inspected libfirm revision appears to have a typo in predecessor
+selection: it compares `info->costs` (the current block) rather than
+`pred_info->costs`, effectively selecting the first eligible predecessor.
+This adaptation follows the stated highest-predecessor-score intent, and a
+regression test makes the hotter predecessor the second incoming edge.
+
+### Edge transfers
+
 After all block assignments are known, including backedges, incoming operands
 are reconciled with destination registers. Transfers on branching edges get
 a dedicated block. Parallel copy serialization handles fan-out, free scratch
@@ -141,6 +173,32 @@ registers, two-register target swaps, and cycles needing a stack temporary.
 All generated definitions have physical assignments and ordinary SSA uses.
 The standard MIR verifier therefore checks both dominance and physical
 lifetimes, and printed/parsed MIR retains the complete allocation.
+
+### Parallel transfers versus libfirm Perm nodes
+
+`parallel_moves()` receives a temporary list of `Move(key, source,
+destination)` requests, representing simultaneous assignments, including
+fan-out. It immediately emits ordinary copies, swaps, or cycle temporaries.
+There is no persistent multi-result `Perm` operation in MIR. Identity
+transfers disappear, and assignment preferences prevent some copies, but
+neither step retargets earlier definitions after the transfer is chosen.
+
+Libfirm keeps `Perm` nodes until `belower.c`. Before decomposing them,
+`push_through_perm()` moves a permutation backward across suitable scheduled
+instructions, rewrites their inputs through the permutation, and assigns
+their results directly to the permutation's output registers. This commonly
+absorbs reload cascades at block ends. It also simplifies preceding copies
+to avoid moving a value out and back. Constraints and operand deaths limit
+movement so it does not increase pressure across the permutation.
+
+That optimization is not implemented here. Edge-move hoisting only changes
+where already serialized transfers execute. To add equivalent behavior, keep
+parallel transfers explicit until assignment is complete, optimize them with
+register-unit liveness and operand/result constraints, and serialize afterward.
+An explicit MIR pseudo would make this intermediate form inspectable; deferred
+allocator transfer bundles could also work if they expose their simultaneous
+reads and writes. Retargeting must preserve ties, fixed registers, clobbers,
+subregister aliases, other uses of each definition, and memory state ordering.
 
 ## Complexity and limits
 
@@ -183,12 +241,14 @@ calls, returns, branches, and closed cycles use the ordinary supported paths.
 3. Coalesce noninterfering phi spill slots and explicitly schedule parallel
    memory transfers. Remove the conservative incoming/local slot distinction
    only once cyclic transfers remain correct.
-4. Add frequency-weighted register preferences and phi/copy affinities, a
-   hot-path allocation order, and minimum-cost matching. Current-location and
-   predecessor votes provide a starting point, not the full libfirm model.
+4. Add frequency-weighted register preferences and phi/copy affinities, and
+   minimum-cost matching. Current-location and predecessor votes provide a
+   starting point, not the full libfirm model.
 5. Fold eligible reloads into target memory operands between phases. Preserve
    state dependencies and recompute pressure after folding.
-6. Add unwind-aware placement, then profile compilation and compare benchmark
+6. Defer parallel-copy serialization and adapt `push_through_perm()` to absorb
+   transfers into preceding definitions, especially reloads.
+7. Add unwind-aware placement, then profile compilation and compare benchmark
    execution separately from instruction/spill cost estimates.
 
 Native tests cover overfull GPR/XMM phi rotations, nested-loop verification,

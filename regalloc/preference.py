@@ -26,6 +26,7 @@ from mir.registers import assigned_register
 from target.registers import Register
 
 from .liveness import compute_liveness
+from .order import preference_block_order
 from .regalloc import RegAllocContext
 
 type Key = Hashable
@@ -393,7 +394,7 @@ def allocate_preferences(
 ) -> None:
     localize_live_ins(ctx, function)
     entries, after = live_points(ctx, function)
-    for block in function.blocks:
+    for block in preference_block_order(function):
         current: dict[Value, Value] = {}
         choices: Choices = {
             value: locations(ctx, value, definition=True) for value in entries[block]
