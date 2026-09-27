@@ -33,6 +33,62 @@ declines, in which case both stay in the table. The new operation may survive
 only when both are in the same block; only then does it dominate every use
 of the one it replaces.
 
+## Placement profitability
+
+Hoisting makes equivalent operations meet, but merging them can increase
+execution. Two computations needed on separate cold paths may each sink into
+those paths; their merged definition may have to stay at a much hotter common
+dominator. Placement wraps the target policy with `_PlacementCSE` to check
+this before allowing `merge()` to mutate the IR:
+
+```
+frequency(merged placement)
+    <= cse_frequency_factor * (frequency(first placement)
+                               + frequency(second placement))
+```
+
+`place_operations()` accepts `cse_frequency_factor`, default 1.0. Equal cost
+allows CSE to save code size; larger finite factors permit extra execution
+when a caller favors size. Factors below 1.0 are rejected. A relative tolerance
+of 1e-9 handles rounding at equality. Frequencies come from the same CFG
+analysis used for sinking, computed once before CSE. It currently predicts
+branch probabilities; the comparison can also consume measured frequencies
+when the analysis supports them.
+
+The preview follows users first, through movable computation chains, until it
+reaches pinned operations or edge uses. Looking at users' hoisted locations
+would overestimate the separate costs and accept precisely the cold-path
+merges this check should reject. The preview and real sinking share the
+choice of cheapest legal dominator, the latest-block tie break, and the rule
+that live unspillable results stay at the common dominator of their users.
+Dead movable chains contribute no demands. Pinned operations keep their block.
+For target merges such as CMP/SUB, all live demands of both operations count,
+including results present on only one operation.
+
+Predicted blocks are cached. An accepted merge invalidates the pair and their
+transitive operand definitions: their use sets or predicted use locations may
+have changed. Users' predictions remain valid because the merge redirects
+inputs without moving their demands. The target policy must preserve the
+combined live demands of the pair; policies that introduce computations or
+change other operations' demands would need a richer preview interface.
+A rejected pair stays available as separate representatives, allowing later
+profitable merges within either cold region. Standalone `cse_function()` keeps
+its target-neutral behavior; this cost policy belongs to placement.
+
+The cache uses linear space in operations. Between invalidations the preview
+visits each demanded operation and use once, plus dominator-path searches.
+Repeated successful merges can revisit operand chains, producing quadratic
+traversal work in the worst case, plus the dominator searches. Searching many
+representatives after declined merges can also take quadratic work. The
+preview is iterative and does not consume Python recursion depth.
+
+This is a greedy comparison of the candidate instruction's execution count,
+not a global optimization of its operand tree, register pressure, or spill
+cost. The estimate uses single-definition sinking even when experimental
+demand splitting is enabled; splitting may subsequently reduce the cost.
+Future CSE decisions can also change users' placements, so an accepted check
+is a prediction at that point, not a bound on the final function's runtime.
+
 ### Why the key is the equivalence and not a hash
 
 The key a policy returns is compared for equality by the table, so two
@@ -86,4 +142,7 @@ selection and a combine pass used to do.
 
 - `test/unit/test_cse.py`: dominance, siblings, cascading merges, a policy
   that lets the new operation survive or declines.
+- `test/unit/test_placement_cse.py`: cold computation chains, equal-frequency
+  merges, the size allowance, accumulated demands, local CSE after rejection,
+  and loop preheader costs.
 - Target policies have tests of their own, listed in their documents.

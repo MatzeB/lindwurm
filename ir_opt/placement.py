@@ -17,10 +17,11 @@ The reasons, what is pinned and what is left to do are in doc/placement.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Hashable, Iterator
 from copy import copy
-from dataclasses import fields
+from dataclasses import dataclass, field, fields
 from enum import Enum
+from math import isfinite
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -52,7 +53,7 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
-from ir_opt.cse import CSEPolicy, cse_function
+from ir_opt.cse import CSEPolicy, StructuralCSE, cse_function
 from mir.mifunction import MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -247,6 +248,146 @@ def _use_blocks(operation: Operation, tree: DominatorTree[Block]) -> list[Block]
     return blocks
 
 
+def _sink_block(
+    early: Block,
+    uses: list[Block],
+    unspillable: bool,
+    tree: DominatorTree[Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> Block:
+    """Choose the least frequent legal block, preferring the latest on a tie."""
+    late = uses[0]
+    for block in uses[1:]:
+        late = tree.nearest_common_dominator(late, block)
+    assert tree.dominates(early, late)
+    best = late
+    # Unspillable results stay with their pinned users. Multiple user blocks
+    # require scheduler repair rather than hoisting to a cheaper ancestor.
+    if not unspillable:
+        block = late
+        while block is not early:
+            dominator = tree.immediate_dominator(block)
+            assert dominator is not None
+            block = dominator
+            if frequencies.frequency(block) < frequencies.frequency(best):
+                best = block
+    return best
+
+
+@dataclass(slots=True)
+class _PlacementCSE:
+    """Price merges using a lazy preview of single-definition sinking.
+
+    Predictions follow users to their eventual blocks, not their hoisted ones.
+    A successful merge changes the placement of the survivor and potentially
+    its operand definitions, so invalidate that part of the cached use graph.
+    Target policies must preserve the combined live demands of the pair, as
+    structural CSE and the target CMP/SUB policy do.
+    """
+
+    policy: CSEPolicy
+    tree: DominatorTree[Block]
+    frequencies: BlockFrequencyInfo[Block]
+    registers: frozenset[Register]
+    factor: float
+    blocks: dict[Operation, Block | None] = field(default_factory=dict, repr=False)
+
+    def key(self, operation: Operation) -> Hashable | None:
+        return self.policy.key(operation)
+
+    def _demands(self, operation: Operation) -> tuple[list[Block], bool]:
+        blocks: list[Block] = []
+        unspillable = False
+        for result in operation.results:
+            for use in result.uses:
+                if not self.tree.is_reachable(_use_block(use)):
+                    continue
+                if isinstance(use, BlockEdgeOperand):
+                    block = use.owner.source
+                else:
+                    assert isinstance(use, OpOperand)
+                    block = self.blocks[use.owner]
+                if block is not None:
+                    blocks.append(block)
+                    unspillable |= _is_unspillable(result.type, self.registers)
+        return blocks, unspillable
+
+    def _predict(self, start: Operation) -> Block | None:
+        # Iterative traversal also handles long computation chains without
+        # depending on Python's recursion limit. Block arguments end the walk.
+        stack = [(start, False)]
+        while stack:
+            operation, ready = stack.pop()
+            if operation in self.blocks:
+                continue
+            if not self.tree.is_reachable(operation.block):
+                self.blocks[operation] = None
+            elif _is_pinned(operation, self.registers):
+                self.blocks[operation] = operation.block
+            elif not ready:
+                stack.append((operation, True))
+                stack.extend((user, False) for user in _using_operations(operation))
+            else:
+                uses, unspillable = self._demands(operation)
+                self.blocks[operation] = (
+                    _sink_block(
+                        operation.block, uses, unspillable, self.tree, self.frequencies
+                    )
+                    if uses
+                    else None
+                )
+        return self.blocks[start]
+
+    def _invalidate(self, operations: list[Operation]) -> None:
+        while operations:
+            operation = operations.pop()
+            if operation not in self.blocks:
+                continue
+            del self.blocks[operation]
+            # A cached movable definition has cached its users too, so reaching
+            # an uncached operation ends this branch of invalidation.
+            operations.extend(_defining_operations(operation))
+
+    def merge(self, existing: Operation, new: Operation) -> Operation | None:
+        first, second = self._predict(existing), self._predict(new)
+        separate = sum(
+            self.frequencies.frequency(block)
+            for block in (first, second)
+            if block is not None
+        )
+        if _is_pinned(existing, self.registers) or _is_pinned(new, self.registers):
+            merged = self.frequencies.frequency(existing.block)
+        else:
+            first_uses, first_unspillable = self._demands(existing)
+            second_uses, second_unspillable = self._demands(new)
+            uses = first_uses + second_uses
+            merged = (
+                self.frequencies.frequency(
+                    _sink_block(
+                        existing.block,
+                        uses,
+                        first_unspillable or second_unspillable,
+                        self.tree,
+                        self.frequencies,
+                    )
+                )
+                if uses
+                else 0.0
+            )
+        # Equality is profitable for size. A small relative tolerance avoids
+        # rejecting it because branch probabilities were rounded differently.
+        if merged > separate * self.factor * (1.0 + 1e-9):
+            return None
+        # Save definitions before the policy removes either operation's inputs.
+        definitions = list(_defining_operations(existing)) + list(
+            _defining_operations(new)
+        )
+        survivor = self.policy.merge(existing, new)
+        if survivor is not None:
+            self._invalidate([existing, new, *definitions])
+        return survivor
+
+
 def _sink(
     tree: DominatorTree[Block],
     frequencies: BlockFrequencyInfo[Block],
@@ -297,28 +438,17 @@ def _sink(
                 use_blocks = _use_blocks(operation, tree)
                 if not use_blocks:
                     continue
-                late = use_blocks[0]
-                for block in use_blocks[1:]:
-                    late = tree.nearest_common_dominator(late, block)
                 early = operation.block
-                assert tree.dominates(early, late)
-
-                best = late
-                # An unspillable register cannot leave its block, so what
-                # defines one goes to its users, which are pinned, whatever
-                # the block costs. With users in several blocks the scheduler
-                # has to clone it.
-                if not any(
-                    result.uses and _is_unspillable(result.type, registers)
-                    for result in operation.results
-                ):
-                    block = late
-                    while block is not early:
-                        dominator = tree.immediate_dominator(block)
-                        assert dominator is not None
-                        block = dominator
-                        if frequencies.frequency(block) < frequencies.frequency(best):
-                            best = block
+                best = _sink_block(
+                    early,
+                    use_blocks,
+                    any(
+                        result.uses and _is_unspillable(result.type, registers)
+                        for result in operation.results
+                    ),
+                    tree,
+                    frequencies,
+                )
                 if demand_index is not None:
                     copies = _place_demands(
                         operation,
@@ -484,6 +614,7 @@ def place_operations(
     cse_policy: CSEPolicy | None = None,
     *,
     demand_placement: bool = False,
+    cse_frequency_factor: float = 1.0,
     placement_budget: PlacementBudget | None = None,
     clone_properties: CloneProperties = clone_scalar_properties,
 ) -> None:
@@ -493,21 +624,35 @@ def place_operations(
     of the same opcode, properties and operands have been hoisted into the same
     block, wherever they came from, so CSE finds them all. This is the only
     place CSE runs; `cse_policy` decides what is equal, see `ir_opt/cse.py`.
+    CSE compares the predicted sunk frequency of the merged computation with
+    the sum for the separate computations. `cse_frequency_factor` (finite,
+    at least 1.0) permits that much extra execution to favor smaller code.
     The default is single-definition sinking; `demand_placement=True` enables
     experimental splitting into copies on alternative paths.
     A caller may supply a shared `placement_budget` to cap additional work.
     """
+    if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
+        raise ValueError("cse_frequency_factor must be finite and at least 1.0")
     entry = function.entry()
     original = {block: list(block.operations) for block in function.blocks}
     tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     _hoist(function, tree, unspillable_registers)
-    cse_function(function, cse_policy, tree)
-
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = compute_branch_probabilities(
         loops, successor_blocks, target_weight=edge_target_weight
     )
     frequencies = compute_block_frequencies(loops, probabilities)
+    cse_function(
+        function,
+        _PlacementCSE(
+            cse_policy if cse_policy is not None else StructuralCSE(),
+            tree,
+            frequencies,
+            unspillable_registers,
+            cse_frequency_factor,
+        ),
+        tree,
+    )
     index = (
         DemandPlacementIndex.build(loops, successor_blocks)
         if demand_placement

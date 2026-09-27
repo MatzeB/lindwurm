@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+from io import StringIO
+
+import pytest
+
+from analysis.block_frequency import (
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from graph.dominance import compute_dominator_tree
+from graph.loops import compute_loopinfo
+from ir.ir import Operation, predecessor_blocks, successor_blocks
+from ir_opt.placement import _hoist, _PlacementCSE, place_operations
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.verify import MIVerifyContext, check_function
+from x86.cse import X86CSE
+from x86.isel import x86_select_instructions
+from x86.passes import x86_schedule, x86_split_critical_edges
+from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
+
+# Each computation is demanded on a quarter of the paths. Their common
+# dominator executes on every path. XOR users are movable too, so pricing the
+# multiply from those users' hoisted blocks would wrongly accept the merge.
+COLD = """
+define i32 @cold(i32 %a, i1 %side, i1 %needed) {
+entry:
+  br i1 %side, label %left, label %right
+left:
+  br i1 %needed, label %first, label %clean
+right:
+  br i1 %needed, label %second, label %clean
+first:
+  %x = mul i32 %a, 7
+  %u = xor i32 %x, 11
+  br label %join
+second:
+  %y = mul i32 %a, 7
+  %v = xor i32 %y, 13
+  br label %join
+join:
+  %result = phi i32 [ %u, %first ], [ %v, %second ]
+  ret i32 %result
+clean:
+  ret i32 %a
+}
+"""
+
+
+def _function(source: str) -> MIFunction:
+    module = parse(StringIO(source))
+    assert module is not None
+    function = x86_select_instructions(module.functions[0])
+    x86_split_critical_edges(function)
+    return function
+
+
+def _verify(function: MIFunction) -> None:
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert context.errors == []
+
+
+def _place(function: MIFunction, factor: float = 1.0) -> None:
+    place_operations(
+        function,
+        UNSPILLABLE_REGISTERS,
+        X86CSE(),
+        cse_frequency_factor=factor,
+    )
+    _verify(function)
+
+
+def _multiplications(function: MIFunction) -> list[Operation]:
+    return [
+        op
+        for block in function.blocks
+        for op in block.operations
+        if op.name.name.startswith("IMUL")
+    ]
+
+
+@pytest.mark.parametrize("factor, count", [(1.0, 2), (1.5, 2), (2.0, 1)])
+def test_cold_chains_merge_only_with_sufficient_size_allowance(
+    factor: float, count: int
+) -> None:
+    function = _function(COLD)
+    _place(function, factor)
+    multiplies = _multiplications(function)
+    assert len(multiplies) == count
+    assert {op.block.name for op in multiplies} == (
+        {"first", "second"} if count == 2 else {"entry"}
+    )
+    x86_schedule(function)
+    _verify(function)
+    x86_allocate_registers(function)
+    _verify(function)
+
+
+def test_equal_frequency_merges() -> None:
+    source = COLD.replace(
+        "br i1 %needed, label %first, label %clean", "br label %first"
+    ).replace("br i1 %needed, label %second, label %clean", "br label %second")
+    function = _function(source)
+    _place(function)
+    assert len(_multiplications(function)) == 1
+    assert _multiplications(function)[0].block.name == "entry"
+
+
+def test_rejected_candidate_does_not_prevent_local_cse() -> None:
+    source = COLD.replace(
+        "%u = xor i32 %x, 11",
+        "%extra = mul i32 %a, 7\n  %u = xor i32 %x, %extra",
+    )
+    function = _function(source)
+    _place(function)
+    assert len(_multiplications(function)) == 2
+    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}
+
+
+def test_cascading_merge_updates_definition_placement() -> None:
+    # Merging the two identical XOR users moves the surviving multiply's
+    # demand from first to entry. A stale prediction would still claim first.
+    function = _function(COLD.replace("xor i32 %y, 13", "xor i32 %y, 11"))
+    _place(function, 2.0)
+    assert len(_multiplications(function)) == 1
+    assert _multiplications(function)[0].block.name == "entry"
+    assert (
+        sum(
+            op.name.name.startswith("XOR")
+            for block in function.blocks
+            for op in block.operations
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize("factor", [0.0, 0.99, float("inf"), float("nan")])
+def test_invalid_factor_is_rejected_before_mutation(factor: float) -> None:
+    function = _function(COLD)
+    operations = {block: list(block.operations) for block in function.blocks}
+    with pytest.raises(ValueError, match="cse_frequency_factor"):
+        _place(function, factor)
+    assert operations == {block: list(block.operations) for block in function.blocks}
+
+
+def test_successive_merges_include_the_survivors_accumulated_demands() -> None:
+    # Visit first/second before third: merging them costs 0.5, and merging
+    # their survivor with third costs 1.0 == 0.5 + 0.5. Reusing the survivor's
+    # original 0.25 estimate would incorrectly decline the second merge.
+
+    source = (
+        COLD.replace(
+            "br i1 %side, label %left, label %right",
+            "br i1 %side, label %left, label %third",
+        )
+        .replace(
+            "br i1 %needed, label %first, label %clean",
+            "br i1 %needed, label %first, label %second",
+        )
+        .replace(
+            "right:\n  br i1 %needed, label %second, label %clean",
+            "third:\n  %z = mul i32 %a, 7\n  ret i32 %z",
+        )
+    )
+    function = _function(source)
+    multiplies = {op.block.name: op for op in _multiplications(function)}
+    tree = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    frequencies = compute_block_frequencies(
+        loops, compute_branch_probabilities(loops, successor_blocks)
+    )
+    _hoist(function, tree, UNSPILLABLE_REGISTERS)
+    policy = _PlacementCSE(X86CSE(), tree, frequencies, UNSPILLABLE_REGISTERS, 1.0)
+    survivor = policy.merge(multiplies["first"], multiplies["second"])
+    assert survivor is not None
+    assert policy.merge(survivor, multiplies["third"]) is not None
+
+
+def test_loop_demands_are_priced_at_the_preheader() -> None:
+    # Both bodies execute often, but each invariant needs only one execution
+    # at its cold preheader. Merging at entry doubles the estimated work.
+    source = (
+        COLD.replace("i1 %needed)", "i1 %needed, ptr %p)")
+        .replace("first:\n  %x", "first:\n  br label %loop1\nloop1:\n  %x")
+        .replace(
+            "%u = xor i32 %x, 11\n  br label %join",
+            """%u = xor i32 %x, 11
+  store volatile i32 %x, ptr %p
+  br i1 %needed, label %loop1, label %join""",
+        )
+        .replace("second:\n  %y", "second:\n  br label %loop2\nloop2:\n  %y")
+        .replace(
+            "%v = xor i32 %y, 13\n  br label %join",
+            """%v = xor i32 %y, 13
+  store volatile i32 %y, ptr %p
+  br i1 %needed, label %loop2, label %join""",
+        )
+        .replace("[ %u, %first ], [ %v, %second ]", "[ %u, %loop1 ], [ %v, %loop2 ]")
+    )
+    function = _function(source)
+    _place(function)
+    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}
+
+
+def test_dead_computation_chain_does_not_hold_a_candidate_at_entry() -> None:
+    source = COLD.replace(
+        "entry:\n",
+        "entry:\n  %dead = mul i32 %a, 7\n  %dead.user = xor i32 %dead, 19\n",
+    )
+    function = _function(source)
+    _place(function)
+    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}

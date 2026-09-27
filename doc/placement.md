@@ -40,7 +40,12 @@ saves execution; it never introduces repeated execution on one path.
 2. **CSE** (`cse_function()`, see `doc/cse.md`). Operations with the same
    opcode, properties and operands have now been hoisted into the same block,
    wherever they came from, so this is the moment to find every common
-   subexpression of the function. It is the only place CSE runs.
+   subexpression of the function. Before merging, predict where each operation
+   would sink separately and where their combined uses would put the survivor.
+   Reject a merge if its frequency exceeds the sum of the separate frequencies,
+   multiplied by `cse_frequency_factor` (default 1.0). It is the only place CSE
+   runs. See [CSE profitability](cse.md#placement-profitability) for the preview
+   and its limits.
 
 3. **Sink** (`_sink()`). Users are visited before definitions. The lowest
    block an operation may be in is the nearest common dominator of the blocks
