@@ -128,6 +128,16 @@ Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
 and the SSE arithmetic; either factor of `imul`; the source of `movsx`/`movzx`;
 either side of `cmp` and `test`; an indirect call target (`call *mem`).
 
+A store of `add`, `sub`, `and`, `or` or `xor` of a load from the same pointer
+becomes one instruction on memory, `orl $4, 24(%rdi)`
+(`_isel_read_modify_write()`), for 8 to 64 bits, where the store is the
+load's state successor, neither is atomic or volatile, and the loaded and the
+computed value have no other use; `sub` only with the loaded value on the
+left. The instruction takes the load's input state and stands for the
+states of both. An address only the load and the store use is opened as if
+it had one use. Not yet: a computed value also compared with zero, as in
+`dec` and `je`, which could take the flags of the memory instruction.
+
 ## Constants and global addresses
 
 - Integer constants are materialized in the entry block by `_isel_constant()`:

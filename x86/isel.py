@@ -3719,7 +3719,83 @@ def _isel_load_value(ctx: ISelContext, llvm_load: LLVMLoad) -> Value:
     return value
 
 
+# The instructions that can update memory in place, by LLVM operation; `sub`
+# only with the loaded value on the left.
+_READ_MODIFY_WRITE: dict[type[LLVMInstruction], str] = {
+    LLVMAdd: "ADD",
+    LLVMSub: "SUB",
+    LLVMAnd: "AND",
+    LLVMOr: "OR",
+    LLVMXor: "XOR",
+}
+
+
+def _isel_read_modify_write(ctx: ISelContext, llvm_store: LLVMStore) -> Value | None:
+    """`store (op (load p), x), p` as one instruction on memory, `add $1, (p)`,
+    where nothing else reads the loaded or computed value and nothing with an
+    effect lies between the load and the store; the state it produces, else
+    None."""
+    value = llvm_store.operands[LLVMStore.OP_value]
+    llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
+    name = _READ_MODIFY_WRITE.get(type(value))
+    llvm_type = value.type
+    if (
+        name is None
+        or not isinstance(llvm_type, LLVMIntegerType)
+        or llvm_type.bits not in (8, 16, 32, 64)
+        or llvm_store.ordering is not None
+        or llvm_store.volatile
+        or len(value.uses) != 1
+        or value in ctx.value_map
+    ):
+        return None
+    assert isinstance(value, LLVMInstruction)
+    load = _state_pred(llvm_store)
+    if (
+        not isinstance(load, LLVMLoad)
+        or load.operands[LLVMLoad.OP_ptr] is not llvm_ptr
+        or load.ordering is not None
+        or load.volatile
+        or len(load.uses) != 1
+        or load in ctx.value_map
+        or load in ctx.state_map
+    ):
+        return None
+    lhs, rhs = value.operands
+    if rhs is load and name != "SUB":
+        lhs, rhs = rhs, lhs
+    if lhs is not load or rhs is load:
+        return None
+    bits = llvm_type.bits
+    imm = (
+        _match_arithmetic_immediate(rhs) if bits >= 32 else _match_immediate(rhs, bits)
+    )
+    if imm is not None:
+        op = getattr(x86_instructions, f"I_{name}{bits}mi{'32' if bits == 64 else ''}")
+        properties = op.properties_type(src2=imm)
+    else:
+        op = getattr(x86_instructions, f"I_{name}{bits}mr")
+        properties = op.properties_type()
+    block = isel_parent(ctx, llvm_store)
+    operation = new_mi_operation(op, block, properties)
+    _isel_state_op(ctx, operation, op.OP_state, llvm_store.parent, _state_pred(load))
+    if imm is None:
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    # An address the load and store alone use is computed for this one
+    # instruction: open it, as for a single use.
+    alone = all(use.user in (load, llvm_store) for use in llvm_ptr.uses)
+    address = match_address(llvm_ptr, ctx.data_layout, fold_root=alone)
+    _isel_address_op(ctx, operation, op.OP_src1, address)
+    state = add_state_res(operation, op.RES_state)
+    add_reg_res(operation, op.RES_EFLAGS)
+    isel_map_state(ctx, load, state)
+    return state
+
+
 def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
+    read_modify_write = _isel_read_modify_write(ctx, llvm_store)
+    if read_modify_write is not None:
+        return read_modify_write
     llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
     llvm_type = llvm_store_value.type

@@ -81,6 +81,7 @@
   Files poison_parse1.ll and poison_parse2.ll are identical
   Files q2_parse1.ll and q2_parse2.ll are identical
   Files queens_parse1.ll and queens_parse2.ll are identical
+  Files read_modify_write_parse1.ll and read_modify_write_parse2.ll are identical
   Files regalloc_displaced_store_parse1.ll and regalloc_displaced_store_parse2.ll are identical
   Files regalloc_fixed_copy_parse1.ll and regalloc_fixed_copy_parse2.ll are identical
   Files regalloc_swap_parse1.ll and regalloc_swap_parse2.ll are identical
