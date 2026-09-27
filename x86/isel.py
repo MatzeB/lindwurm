@@ -3691,7 +3691,16 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
         else _gpr_bits(llvm_type)
     )
     mi = None if floating or vector else _match_arithmetic_immediate(llvm_store_value)
+    # An integer narrower than its store size is stored zero-extended to it,
+    # as LLVM legalizes it: an i1 is a byte of 0 or 1.
+    odd = not floating and not vector and bits not in (8, 16, 32, 64)
+    if odd:
+        if bits > 16:
+            raise Exception(f"TODO: Store i{bits}")
+        bits = 8 if bits < 8 else 16
     if mi is not None:
+        if odd:
+            mi &= (1 << _gpr_bits(llvm_type)) - 1
         if bits == 64:
             op = I_MOV64mi32
         elif bits == 32:
@@ -3731,14 +3740,37 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     properties = op.properties_type()
 
     block = isel_parent(ctx, llvm_store)
+    extended = (
+        _isel_zero_extended_to(ctx, block, llvm_store_value, _gpr_bits(llvm_type), bits)
+        if odd
+        else None
+    )
     llvm_state_pred = _state_pred(llvm_store)
     operation = new_mi_operation(op, block, properties)
     llvm_block = llvm_store.parent
     _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
-    _isel_reg_op(ctx, operation, op.OP_src, llvm_store_value)
+    if extended is not None:
+        add_reg_op(operation, op.OP_src, extended)
+    else:
+        _isel_reg_op(ctx, operation, op.OP_src, llvm_store_value)
     _isel_address_op(ctx, operation, op.OP_dst, address)
     result_state = add_state_res(operation, op.RES_state)
     return result_state
+
+
+def _isel_zero_extended_to(
+    ctx: ISelContext, block: Block, llvm_value: LLVMValue, from_bits: int, width: int
+) -> Value:
+    """`llvm_value` with its register zero from `from_bits` up to `width`
+    bits at least, as a narrow store of it needs: a `setcc` byte as it is."""
+    value = _isel_value_now(ctx, llvm_value)
+    if value is None:
+        raise Exception(f"Cannot select {llvm_value} to extend it")
+    if ctx.extensions is not None and ctx.extensions.is_extended(
+        value, from_bits, ExtensionKind.ZERO, width
+    ):
+        return value
+    return _isel_extended(ctx, block, llvm_value, from_bits, 32, signed=False)
 
 
 def _cmov(
