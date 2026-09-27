@@ -111,7 +111,11 @@ only the MIR CFG reflects the switch plans.
   by a constant, `shl` and `mul` by suitable constants, and pointer/integer
   casts between equal widths. It opens an instruction only if the address is
   its single use in the same block, or if it is the root of an LEA
-  (`fold_root`), so shared arithmetic stays shared.
+  (`fold_root`), so shared arithmetic stays shared. Two kinds of `PtrAdd`
+  open whatever their uses: a pointer plus a constant, which is a
+  displacement in any address, and one that only loads and stores use as
+  their address, `(%rbx,%r8,4)` in both, where no instruction needs the
+  pointer as a value and a LEA would only cost an instruction and a register.
 - It sums constants into the displacement, keeps at most two registers and a
   scale of up to 8, and puts a `dso_local` global without an index in as a
   RIP-relative displacement.

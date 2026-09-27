@@ -24,6 +24,7 @@ from llvm_ir.instructions import (
     PtrAdd,
     PtrToInt,
     Shl,
+    Store,
     Sub,
 )
 from llvm_ir.types import IntegerType, PointerType
@@ -82,6 +83,23 @@ def _single_local_use(value: Instruction) -> bool:
     return isinstance(user, Instruction) and user.parent is value.parent
 
 
+def _only_addressed(value: Instruction) -> bool:
+    """Whether every use of `value` is the address of a load or store: then
+    no instruction needs it as a value, and each access can compute it in
+    its address mode, where it costs nothing. Its operands dominate it and
+    so every access, in whichever block."""
+    for use in value.uses:
+        user = use.user
+        if not isinstance(user, Instruction):
+            return False
+        if isinstance(user, Load) and use.index == Load.OP_ptr:
+            continue
+        if isinstance(user, Store) and use.index == Store.OP_ptr:
+            continue
+        return False
+    return True
+
+
 def _expand_multiple(
     value: Value, factor: int, scale: int
 ) -> tuple[list[tuple[Value, int]], int] | None:
@@ -127,6 +145,7 @@ def _expand(
             # A constant offset is a displacement, free in every address that
             # uses it: sharing it would take a LEA and a register.
             and not isinstance(value.operands[1], ConstantInt)
+            and not _only_addressed(value)
         ):
             return None
         assert isinstance(value_type, PointerType)
@@ -225,7 +244,8 @@ def match_address(
     values. Selecting the defining LEA itself passes fold_root=True so that its
     root is opened even when the result has multiple uses. Other computations
     are only opened when they have one use in the same block, except a
-    pointer plus a constant, which is a displacement in any address.
+    pointer plus a constant, which is a displacement in any address, and a
+    pointer only loads and stores use, as their address.
     Equal-width casts can always be bypassed: they need no instruction.
 
     With bits=32, arithmetic and displacements wrap modulo 2**32. Full register
