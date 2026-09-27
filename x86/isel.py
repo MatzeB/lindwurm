@@ -2497,7 +2497,22 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
         op = I_CVTSD2SSrr
     elif isinstance(instruction, (LLVMSIToFP, LLVMUIToFP)):
         width = _float_bits(dest_type)
-        if source_type not in (LLVMIntegerType(32), LLVMIntegerType(64)):
+        if not isinstance(source_type, LLVMIntegerType) or source_type.bits > 64:
+            raise ValueError("Integer/FP conversion requires at most i64")
+        if source_type.bits < 32:
+            # Extended to 32 bits, a narrow integer converts as a signed i32,
+            # whichever way it is to be read.
+            operand = _isel_extended(
+                ctx,
+                block,
+                source,
+                source_type.bits,
+                32,
+                signed=isinstance(instruction, LLVMSIToFP),
+            )
+            op = I_CVTSI2SDrr if width == 64 else I_CVTSI2SSrr
+            return _register_move(ctx, block, op, operand)
+        if source_type.bits != 32 and source_type.bits != 64:
             raise ValueError("Integer/FP conversion requires i32 or i64")
         wide = source_type == LLVMIntegerType(64)
         if isinstance(instruction, LLVMUIToFP):
@@ -2511,7 +2526,14 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
         ]
     elif isinstance(instruction, (LLVMFPToSI, LLVMFPToUI)):
         width = _float_bits(source_type)
-        if dest_type not in (LLVMIntegerType(32), LLVMIntegerType(64)):
+        if not isinstance(dest_type, LLVMIntegerType) or dest_type.bits > 64:
+            raise ValueError("FP/integer conversion requires at most i64")
+        if dest_type.bits < 32:
+            # Every value a narrow result can take, unsigned too, is an i32;
+            # anything else is poison. The result is the low bits.
+            op = I_CVTTSD2SIrr if width == 64 else I_CVTTSS2SIrr
+            return _register_move(ctx, block, op, operand)
+        if dest_type.bits != 32 and dest_type.bits != 64:
             raise ValueError("FP/integer conversion requires i32 or i64")
         wide = dest_type == LLVMIntegerType(64)
         if isinstance(instruction, LLVMFPToUI):
