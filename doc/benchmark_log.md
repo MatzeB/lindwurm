@@ -35,6 +35,72 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Libfirm preference-allocation spot checks
+
+Our commit: `517a3ae` (allocator implementation `37c8dd0`). Cparser commit:
+`81330da3ee9650c88a1afdc93de654b9dfd9fb78`; libfirm:
+`114012d1d93427e63ba2f2ab51318e8a1b92f06c`. The requested binary was absent,
+so `make -C ~/dev/firm -j8` built it without source changes. Its dirty version
+suffix reflects the preexisting libfirm submodule revision change.
+
+Compiled sieve, nsieve-bits, fib2, FLOPS-3, and Richards with
+`-m64 -mregalloc=pref -mspill-algo=belady -fomit-frame-pointer`. Explicit
+selection matters: cparser defaults to chordal allocation. All outputs were
+assembled, with backend verification enabled; our outputs also passed MIR
+verification after every pass. No benchmark was executed or timed.
+
+The initial native O3 comparison exposed substantial middle-end differences:
+LLVM unrolls nsieve's outer loop and uses unrolling/FMA in FLOPS-3, while
+libfirm heavily inlines recursive fib. A second comparison used
+`-O3 -march=x86-64 -fno-inline -fno-unroll-loops` in both compilers. Clang also
+disabled vectorization and FP contraction; cparser disabled `ivopts` for
+FLOPS-3 to avoid introducing a different floating-point recurrence.
+
+The clearest comparison is FLOPS-3's scalar loop. All three perform the same
+17 scalar FP arithmetic operations per iteration, with no stack accesses:
+
+| Instructions per iteration | Libfirm pref | Default | Two-phase |
+|---|---:|---:|---:|
+| FP arithmetic | 17 | 17 | 17 |
+| Register copies | 4 | 11 | 19 |
+| Loop control | 3 | 2 | 2 |
+| Total | 24 | 30 | 38 |
+
+Libfirm keeps the Horner accumulator in one register. Our operand orientations
+repeatedly tie the destination to a still-live coefficient or intermediate;
+two-phase adds more moves to preserve the previous accumulator before copying
+that live value. This is an operand-choice/assignment problem in a spill-free
+loop. The target's commutation hook currently covers selected 32-bit integer
+operations, not scalar FP; default invokes it only under a desired-register
+condition, and two-phase does not invoke it. Improving this requires both
+target legality support and allocator preference handling.
+
+With inlining disabled, fib has 17/21/26 instructions for libfirm/default/
+two-phase, respectively, and four stack references in each. Libfirm and
+default keep loop values in callee-saved registers across recursive calls.
+Two-phase moves them into RBX/RBP at each call and uses a backedge swap. Its
+epilogue also reloads saved RBX/RBP into temporaries and copies them to their
+ABI registers, whereas the others reload directly. These are concrete cases
+for call-crossing affinities, fixed-use preferences, and deferred transfer
+optimization. Default's extra instructions over libfirm also include a
+base-case path that bypasses frame setup/saves, so static count alone misses
+that benefit.
+
+There is no universal libfirm advantage in these checks. Without inlining,
+Richards handlerfn has 37/34/36 instructions and no stack accesses; schedule
+has 72/59/55 instructions and 12/8/2 stack references. Nsieve-bits has 89/88/90
+instructions and 12/23/6 stack references, but 24/18/35 register moves.
+Stack references include ABI saves/restores and are not necessarily spills.
+These are assembly counts, not the preceding MIR cost units or cycle estimates.
+
+`build/libfirm-spotchecks/report.md` contains the full methodology, native and
+controlled tables, and assembly examples. That directory preserves build and
+compiler logs, command manifests, assembly/objects for all three compilers,
+per-function counts, and extracted FLOPS loop bodies. `run.py`, `scalar.py`,
+and `analyze.py` reproduce the comparisons and assembly counts. Remaining
+middle-end differences prevent treating whole-program counts as an allocator
+ranking; the spill-free FLOPS loop is the strongest isolated observation.
+
 ## 2026-09-27: Full static comparison after two-phase ordering changes
 
 Compiler commit: `b562f28` (allocation-order implementation `37c8dd0`). Reran
