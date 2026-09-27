@@ -5,6 +5,12 @@ Internal edges carry state; final edges supply original or computed phi inputs.
 Comparisons, destination masks, constants, affine maps and packed values work
 for selectors/results of 1 through 64 bits. Memory tables and indirect branches
 stay disabled pending their MIR representation. See doc/switch_lowering.md.
+
+The selector is sign-extended to 32 bits, or to 64 when wider, and every test
+runs at that width: case bounds are signed and fit an immediate there, a
+signed comparison needs no bias, and a cluster's index `selector - base`
+lies in `[0, size)` exactly for the selector values of the cluster. A
+destination mask is one `bt` of the index.
 """
 
 from __future__ import annotations
@@ -43,7 +49,9 @@ from .encoding import CCODE
 from .gen import instructions as insn
 from .gen.registers import R_RCX, X86SubReg
 
-POLICY = SwitchLoweringPolicy(allow_jump_tables=False, allow_value_tables=False)
+POLICY = SwitchLoweringPolicy(
+    allow_jump_tables=False, allow_value_tables=False, bit_test_cost=0.0
+)
 
 
 def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
@@ -114,8 +122,15 @@ class _SwitchContext:
     isel: ISelContext = field(repr=False)
     switch: Switch = field(repr=False)
     root: Block = field(repr=False)
+    # Sign-extended to `width`.
     selector: Value = field(repr=False)
     bits: int
+    width: int
+
+
+def _signed(value: int, bits: int) -> int:
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def _constant(ctx: _SwitchContext, value: int) -> Value:
@@ -151,9 +166,12 @@ def _mask(ctx: _SwitchContext, block: Block, value: Value, bits: int) -> Value:
 
 
 def _compare(ctx: _SwitchContext, block: Block, value: Value, constant: int) -> Value:
-    constant = _signed64(constant)
+    """Flags of `value` against the signed `constant`, at the selector width."""
     immediate = -(1 << 31) <= constant < 1 << 31
-    op = insn.I_CMP64ri32 if immediate else insn.I_CMP64rr
+    if ctx.width == 32:
+        op = insn.I_CMP32ri
+    else:
+        op = insn.I_CMP64ri32 if immediate else insn.I_CMP64rr
     properties = op.properties_type(src2=constant) if immediate else None
     operation = new_mi_operation(op, block, properties)
     isel.add_reg_op(operation, op.OP_src1, value)
@@ -177,17 +195,36 @@ def _shift(block: Block, value: Value, count: Value) -> Value:
 
 
 def _bit_flags(ctx: _SwitchContext, block: Block, mask: int, index: Value) -> Value:
-    value = _shift(block, _constant(ctx, mask), index)
-    value = _binary(ctx, block, "AND", value, 1)
-    return _compare(ctx, block, value, 0)
+    """Flags with CF set where bit `index` of `mask` is: `bt`, which takes a
+    register's bit number modulo its width."""
+    op = insn.I_BT32rr if mask < 1 << 32 else insn.I_BT64rr
+    operation = new_mi_operation(op, block)
+    isel.add_reg_op(operation, op.OP_src1, _constant(ctx, mask))
+    isel.add_reg_op(operation, op.OP_src2, index)
+    return isel.add_reg_res(operation, op.RES_EFLAGS)
 
 
-def _index(ctx: _SwitchContext, block: Block, index: Index) -> Value:
+def _index(
+    ctx: _SwitchContext, block: Block, index: Index, *, clean: bool = False
+) -> Value:
+    """`selector - base` at the selector width: in `[0, size)` exactly for the
+    values of the cluster, as clusters do not wrap in signed order. `clean`
+    asks for a register without stray upper bits, for 64-bit arithmetic."""
     value = ctx.selector
+    if ctx.width == 32:
+        if index.base:
+            # A 32-bit write clears the upper half.
+            op = insn.I_SUB32ri
+            operation = new_mi_operation(op, block, op.properties_type(src2=index.base))
+            isel.add_reg_op(operation, op.OP_src1, value)
+            value = isel.add_reg_res(operation, op.RES_dst)
+            isel.add_reg_res(operation, op.RES_EFLAGS)
+        elif clean:
+            value = isel._register_move(ctx.isel, block, insn.I_MOV32rr, value)
+        return value
     if index.base:
         value = _binary(ctx, block, "SUB", value, index.base)
-    # Normalize at the selector width before a range test or shift.
-    return _mask(ctx, block, value, index.bits)
+    return value
 
 
 def _state(ctx: _SwitchContext, block: Block, operand: IROperand) -> None:
@@ -240,9 +277,7 @@ def _expression(
     if isinstance(expr, SelectResult):
         flags = _bit_flags(ctx, block, expr.mask, index)
         op = insn.I_CMOV64rr
-        operation = new_mi_operation(
-            op, block, op.properties_type(cond=CCODE.NOT_EQUAL)
-        )
+        operation = new_mi_operation(op, block, op.properties_type(cond=CCODE.BELOW))
         isel.add_reg_op(operation, op.OP_EFLAGS, flags)
         isel.add_reg_op(operation, op.OP_src1, _constant(ctx, expr.if_clear))
         isel.add_reg_op(operation, op.OP_src2, _constant(ctx, expr.if_set))
@@ -270,13 +305,11 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     if isinstance(node, If):
         test = node.test
         if isinstance(test, Equal):
-            flags = _compare(ctx, block, ctx.selector, test.value % (1 << ctx.bits))
+            flags = _compare(ctx, block, ctx.selector, _signed(test.value, ctx.bits))
             condition = CCODE.EQUAL
         elif isinstance(test, LessThan):
-            sign = 1 << (ctx.bits - 1)
-            biased = _binary(ctx, block, "XOR", ctx.selector, sign)
-            flags = _compare(ctx, block, biased, (test.value % (1 << ctx.bits)) ^ sign)
-            condition = CCODE.BELOW
+            flags = _compare(ctx, block, ctx.selector, _signed(test.value, ctx.bits))
+            condition = CCODE.LESS
         else:
             assert isinstance(test, InRange)
             value = _index(ctx, block, test.index)
@@ -288,7 +321,7 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         return
     if not isinstance(node, (BitTests, ComputeValues)):
         raise ValueError("X86 switch jump tables are not enabled")
-    index = _index(ctx, block, node.index)
+    index = _index(ctx, block, node.index, clean=isinstance(node, ComputeValues))
     if node.requires_range_check:
         flags = _compare(ctx, block, index, node.index.size - 1)
         block, miss = _branch(ctx, block, flags, CCODE.BELOW_EQUAL)
@@ -299,13 +332,13 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
                 _emit(ctx, block, action)
                 return
             flags = _bit_flags(ctx, block, mask, index)
-            yes, block = _branch(ctx, block, flags, CCODE.NOT_EQUAL)
+            yes, block = _branch(ctx, block, flags, CCODE.BELOW)
             _emit(ctx, yes, action)
         _emit(ctx, block, node.miss)
         return
     if node.valid_mask is not None:
         flags = _bit_flags(ctx, block, node.valid_mask, index)
-        block, miss = _branch(ctx, block, flags, CCODE.NOT_EQUAL)
+        block, miss = _branch(ctx, block, flags, CCODE.BELOW)
         _emit(ctx, miss, node.miss)
     values = tuple(_expression(ctx, block, expr, index) for expr in node.expressions)
     isel._isel_jumptarget(
@@ -322,13 +355,18 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
 def select_switch(ctx: ISelContext, switch: Switch) -> Value:
     plan = ctx.switch_plans[switch]
     block = isel_block(ctx, switch.parent)
-    if plan.bits < 64:
+    width = 32 if plan.bits <= 32 else 64
+    if plan.bits < width:
         selector = isel._isel_extended(
-            ctx, block, plan.selector, plan.bits, 64, signed=False
+            ctx, block, plan.selector, plan.bits, width, signed=True
         )
     else:
         selector = isel._isel_value_now(ctx, plan.selector)
         if selector is None:
             raise ValueError("Cannot select switch operand")
-    _emit(_SwitchContext(ctx, switch, block, selector, plan.bits), block, plan.root)
+    _emit(
+        _SwitchContext(ctx, switch, block, selector, plan.bits, width),
+        block,
+        plan.root,
+    )
     return ctx.function.any_state()

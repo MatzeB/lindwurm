@@ -58,13 +58,26 @@ one index and its guards. Floating-point constants are supported when every
 case in a result group supplies the same encoding. Memory result tables and
 jump tables stay disabled pending their data and control-flow representation.
 
-Selection accepts integer selectors of 1 through 64 bits. It zero-extends the
-selector once, biases the sign bit for signed splits, and wraps index
-subtraction at the original width before a range test. Packed values use a
-guarded variable shift; masks use a shift and low-bit test. An exhaustive mask
-node takes its last action without another test. Range checks remain unless
-the planner proves them unnecessary on that path. Arithmetic result operations
-wrap at their result width. Costs are initial estimates, not tuned x86 costs.
+Selection accepts integer selectors of 1 through 64 bits. It sign-extends the
+selector once, to 32 bits or, when wider, to 64, and tests at that width:
+case bounds are signed, so they fit an immediate there, and a signed split is
+`cmp` and `jl` without a bias. A cluster's index `selector - base` lies in
+`[0, size)` exactly for the cluster's values, since clusters do not wrap in
+signed order, so the range test needs no masking. At 64 bits a bound that
+does not fit 32 bits goes through a register. Computed results take the
+index zero-extended to 64 bits. Packed values use a guarded variable shift;
+a destination mask is one `bt` of the index in the mask, with CF telling.
+An exhaustive mask node takes its last action without another test. Range
+checks remain unless the planner proves them unnecessary on that path.
+Arithmetic result operations wrap at their result width.
+
+Costs are estimates. A mask costs the same as a comparison (`bit_test_cost`
+0): `bt` and `jb` are two micro-ops where `cmp` and `jcc` fuse into one, but
+a mask replaces several comparisons and their branches. LLVM decides by
+count instead (`isSuitableForBitTests()`: a mask where a tree would take
+three comparisons for one destination, five for two, six for three), and
+richards' state dispatch, three destinations over 0 to 7, gets masks either
+way.
 
 `prepare_switches()` computes the reachable CFG after planning. Bypassed empty
 blocks do not contribute old phi inputs; shared blocks remain when another
