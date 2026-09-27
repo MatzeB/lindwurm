@@ -551,3 +551,48 @@ exit:
         "basic (Store): reg(%x) + 1*reg({0,+,1})",
         "icmp_zero (stop.post): reg(%n) + -1*reg({0,+,1})",
     ]
+
+
+def test_base_varying_in_outer_loop() -> None:
+    source = """
+define void @f(ptr %a, ptr %q, i64 %n) {
+entry:
+  br label %outer
+outer:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %latch ]
+  %slot = getelementptr ptr, ptr %a, i64 %i
+  %r = load ptr, ptr %slot
+  br label %inner
+inner:
+  %j = phi i64 [ 0, %outer ], [ %j.next, %inner ]
+  %k = add i64 %i, %j
+  %x = getelementptr double, ptr %r, i64 %k
+  %y = getelementptr double, ptr %q, i64 %k
+  %v = load double, ptr %x
+  store double %v, ptr %y
+  %j.next = add i64 %j, 1
+  %done = icmp eq i64 %j.next, %n
+  br i1 %done, label %latch, label %inner
+latch:
+  %i.next = add i64 %i, 1
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %outer
+exit:
+  ret void
+}
+"""
+    # %r + {0,+,8}<%outer> is no recurrence of the outer loop, since %r is
+    # loaded anew in every iteration: as in SCEV, the base stays out of the
+    # recurrence's start, which would otherwise read %r in the entry block.
+    text = _reduced(source)
+    body = text[text.index("outer:") : text.index("inner:")]
+    assert body.split("\n")[1:-2] == [
+        "  %lsr.iv1 = phi i64 [%lsr.iv.next, %latch], [0, %entry]",
+        "  %lsr.iv = phi ptr [%scevgep, %latch], [%q, %entry]",
+        "  %i = phi i64 [0, %entry], [%i.next, %latch]",
+        "  %gep.prep.0 = mul i64 %i, 8",
+        "  %slot = getelementptr i8, ptr %a, i64 %gep.prep.0",
+        "  %r = load ptr, ptr %slot",
+        "  %scevgep2 = getelementptr i8, ptr %r, i64 %lsr.iv1",
+        "  br label %inner",
+    ]

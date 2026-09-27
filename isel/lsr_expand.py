@@ -195,16 +195,31 @@ def _term_node(term: Term, bits: int) -> Node:
     return _cast_to_bits(UnknownNode(term.type, term), bits)
 
 
-def _linear_node(linear: Linear, base: Value | None, type: Type) -> Node:
+def _linear_node(
+    linear: Linear,
+    base: Value | None,
+    type: Type,
+    manager: LoopRecurrences | None = None,
+) -> Node:
+    """`manager` says where a `base` varies; needed only with one."""
     bits = linear.bits
     operands: list[Node] = []
     if base is not None:
         operands.append(UnknownNode(base.type, base))
     for term, factor in linear.terms:
-        if isinstance(term, Rec) and factor == 1 and base is not None:
+        if (
+            isinstance(term, Rec)
+            and factor == 1
+            and base is not None
+            and manager is not None
+            and not (
+                isinstance(base, Instruction)
+                and base.parent in manager.loops[term.header].blocks
+            )
+        ):
             # A pointer recurrence of an enclosing loop: the base belongs
-            # to its start, as in SCEV.
-            start = _linear_node(term.start, base, type)
+            # to its start, as in SCEV, unless it varies in that loop.
+            start = _linear_node(term.start, base, type, manager)
             step = _linear_node(term.step, None, _integer(bits))
             operands.remove(UnknownNode(base.type, base))
             base = None
@@ -223,10 +238,12 @@ def _linear_node(linear: Linear, base: Value | None, type: Type) -> Node:
     return AddNode(type, tuple(operands))
 
 
-def node_of(expression: Expression, header: BasicBlock) -> Node:
+def node_of(
+    expression: Expression, header: BasicBlock, manager: LoopRecurrences
+) -> Node:
     """The tree of an expression of the loop with header `header`."""
     type = expression.type
-    start = _linear_node(expression.start, expression.base, type)
+    start = _linear_node(expression.start, expression.base, type, manager)
     if expression.step.is_zero():
         return start
     step = _linear_node(expression.step, None, _integer(expression.step.bits))
@@ -604,7 +621,7 @@ class Expander:
             if not isinstance(phi, Phi):
                 break
             described = analysis.describe(phi)
-            if described is None or node_of(described, header) != node:
+            if described is None or node_of(described, header, self.manager) != node:
                 continue
             increment = phi.operands[phi.operands.index(latch) - 1]
             if self._plain_increment_of(phi, increment, preheader_end):

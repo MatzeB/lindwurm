@@ -2675,7 +2675,7 @@ class _Instance:
                     else value
                 )
                 expanded = self.expander.expand(
-                    node_of(exit_value, self.loop.header), before
+                    node_of(exit_value, self.loop.header, self.expander.manager), before
                 )
                 expanded = self.expander.convert(expanded, phi.type, before)
                 set_operand(phi, index, expanded)
@@ -2753,12 +2753,18 @@ class _Instance:
         )
         operands: list[Node] = []
         for reg in formula.base_regs:
-            operands.append(unknown(expander.expand(node_of(reg, header), before)))
+            operands.append(
+                unknown(
+                    expander.expand(node_of(reg, header, self.expander.manager), before)
+                )
+            )
         compare_scaled: Value | None = None
         if formula.scale:
             scaled_reg = formula.scaled_reg
             assert scaled_reg is not None
-            scaled = expander.expand(node_of(scaled_reg, header), before)
+            scaled = expander.expand(
+                node_of(scaled_reg, header, self.expander.manager), before
+            )
             if use.kind is UseKind.ICMP_ZERO:
                 if formula.scale == 1:
                     operands.append(unknown(scaled))
@@ -2959,7 +2965,7 @@ class _Instance:
         expander.post_increment = set()
 
         def as_node(expression: Expression) -> Node:
-            return node_of(expression, header)
+            return node_of(expression, header, self.expander.manager)
 
         for link in chain.increments[1:]:
             before = link.user
