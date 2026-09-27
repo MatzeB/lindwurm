@@ -32,7 +32,7 @@ def _name(operation: str, bits: int, divisor: int) -> str:
     return f"{operation}{bits}_{'m' if divisor < 0 else ''}{abs(divisor)}"
 
 
-def _source() -> str:
+def _source(attributes: str = "") -> str:
     functions: list[str] = []
     for bits in WIDTHS:
         for divisor in _divisors(bits):
@@ -48,19 +48,22 @@ def _source() -> str:
                         "ret i64 %result"
                     )
                 functions.append(
-                    f"define i64 @{_name(operation, bits, divisor)}(i64 %x) {{\n"
-                    f"{body}\n}}"
+                    f"define i64 @{_name(operation, bits, divisor)}(i64 %x) "
+                    f"{attributes} {{\n{body}\n}}"
                 )
     return "\n".join(functions)
 
 
-@pytest.fixture(scope="module")
-def library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
+@pytest.fixture(scope="module", params=[False, True])
+def library(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ctypes.CDLL:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
     directory = tmp_path_factory.mktemp("constant-division")
-    module = parse(StringIO(_source()))
+    attributes = '"target-features"="+bmi2,-avx"' if request.param else ""
+    module = parse(StringIO(_source(attributes)))
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
@@ -71,13 +74,22 @@ def library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
         line.split()[0] for line in output.getvalue().splitlines() if line[:1] == "\t"
     }
     assert not mnemonics & {"divl", "divq", "idivl", "idivq"}, "a division was left"
+    assert ("mulxq" in mnemonics) == request.param
+    helper = directory / "cpu.c"
+    helper.write_text(
+        'int has_bmi2(void) { return __builtin_cpu_supports("bmi2"); }\n',
+        encoding="utf-8",
+    )
     shared = directory / "division.so"
     subprocess.run(
-        [cc, "-shared", "-fPIC", str(assembly), "-o", str(shared)],
+        [cc, "-shared", "-fPIC", str(assembly), str(helper), "-o", str(shared)],
         check=True,
         capture_output=True,
     )
-    return ctypes.CDLL(str(shared))
+    result = ctypes.CDLL(str(shared))
+    if request.param and not result.has_bmi2():
+        pytest.skip("host cannot execute BMI2")
+    return result
 
 
 def _expected(operation: str, bits: int, x: int, divisor: int) -> int:

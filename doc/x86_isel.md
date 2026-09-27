@@ -209,8 +209,14 @@ of narrow values take one of their own width.
   (2021), and Hacker's Delight's construction for signed division. Up to 32
   bits the dividend is extended to 64 and one 64-bit `imul` gives the high
   half, the increment then needing no care; at 64 bits `mul`/`imul` leave it
-  in `rdx`, and the increment saturates (`add $1; sbb $0`). Powers of two are
-  shifts, with a rounding bias for signed division; ±1 is the dividend or its
+  in `rdx`, and the increment saturates (`add $1; sbb $0`). With BMI2,
+  unsigned high products use `MULX64Hrr`: RDX supplies the dividend, the
+  result can use any general register, and flags are untouched. The emitter
+  repeats the destination in both output positions of `mulx`, as LLVM's
+  `X86MCInstLower` does, retaining the high half without a scratch register.
+  Signed products still use `imul`; overflow intrinsics still need `mul`'s
+  flags. Powers of two are shifts, with a rounding bias for signed division;
+  ±1 is the dividend or its
   negation; the remainder is `x - q * d`. Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
   An unsigned dividend with a known upper bound (`llvm_analysis/bounds.py`:
@@ -220,7 +226,14 @@ of narrow values take one of their own width.
   zeros. Where that fits an immediate and the product 64 bits, the quotient
   is one `imul` and a shift: Shootout/random's `(r * 3877 + 29573) % 139968`
   multiplies by `0x1df75681` and shifts by 46, as llc does.
-- **Shifts** take an immediate count modulo the width, or the count in `cl`.
+- **Shifts** take an immediate count modulo the width, or a variable count.
+  Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,
+  a general register for the count, and no EFLAGS clobber. Otherwise the
+  legacy form takes `cl`. Immediate shifts keep the smaller legacy encoding.
+  BMI2 may fold an adjacent single-use 32- or 64-bit load, with the usual
+  state and ordering checks; narrow loads retain their original access width.
+  Right shifts still extend narrow sources before shifting. Counts narrower
+  than five bits are zero-extended so register garbage cannot change them.
   An `and` that only keeps a count below the width goes where the value has
   the register's width, as for `bt` (`_strip_count_mask()`): the register
   forms take the count modulo their width themselves, and a count the `and`
@@ -267,7 +280,12 @@ of narrow values take one of their own width.
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
-  `llvm.fshl`/`fshr` intrinsics.
+  `llvm.fshl`/`fshr` intrinsics. BMI2 selects `rorx` for constant 32- and
+  64-bit rotates, reversing a left rotate's count modulo the width. This
+  exposes an independent destination without defining flags. Variable rotates
+  and funnels with distinct inputs keep their legacy forms. All BMI2 choices
+  use the function's shared subtarget policy, including CPU defaults and
+  explicit feature disables; they do not require AVX or BMI1.
 - **`select`** is `cmov` on the flags of its condition (see below);
   floating-point `select` goes through integer registers for now.
 - **Floating point** uses scalar SSE: `addss`/`addsd` and friends with a

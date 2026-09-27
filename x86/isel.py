@@ -838,6 +838,21 @@ def _isel_funnel_shift(
     block = isel_parent(ctx, llvm_value)
     imm = _match_immediate_simple(count)
     if imm is not None:
+        if (
+            first is second
+            and X86Feature.FeatureBMI2 in _x86_context(ctx).policy.features
+        ):
+            # BMI2 has only a right rotate. Reverse a left rotate's count;
+            # unlike ROR/ROL, RORX has no destination tie or flag clobber.
+            op = (
+                x86_instructions.I_RORX32ri
+                if bits == 32
+                else x86_instructions.I_RORX64ri
+            )
+            amount = (-imm if left else imm) % bits
+            operation = new_mi_operation(op, block, op.properties_type(src2=amount))
+            _isel_reg_op(ctx, operation, op.OP_src1, destination)
+            return add_reg_res(operation, op.RES_dst)
         op = immediate
         if first is second:
             properties = op.properties_type(src2=imm % bits)
@@ -2990,6 +3005,16 @@ def _isel_extended(
     return result
 
 
+_BMI2_SHIFTS = {
+    I_SHL32rCL: (x86_instructions.I_SHLX32rr, x86_instructions.I_SHLX32rm),
+    I_SHL64rCL: (x86_instructions.I_SHLX64rr, x86_instructions.I_SHLX64rm),
+    I_SHR32rCL: (x86_instructions.I_SHRX32rr, x86_instructions.I_SHRX32rm),
+    I_SHR64rCL: (x86_instructions.I_SHRX64rr, x86_instructions.I_SHRX64rm),
+    I_SAR32rCL: (x86_instructions.I_SARX32rr, x86_instructions.I_SARX32rm),
+    I_SAR64rCL: (x86_instructions.I_SARX64rr, x86_instructions.I_SARX64rm),
+}
+
+
 def _isel_shift(
     ctx: ISelContext,
     llvm_binop: LLVMBinOp,
@@ -3005,6 +3030,8 @@ def _isel_shift(
     True for the sign. The operand of such a shift narrower than the register
     is extended accordingly first, since the register's bits above it are
     unspecified. A left shift moves them out of the value and needs nothing.
+    BMI2 variable shifts use an untied destination and a general count register;
+    their full-width memory forms may fold an adjacent single-use load.
     """
     lhs, rhs = llvm_binop.operands
     block = isel_parent(ctx, llvm_binop)
@@ -3040,10 +3067,45 @@ def _isel_shift(
         add_reg_res(operation, op_r_i.RES_EFLAGS)
         return result
 
-    operation = new_mi_operation(op_r_cl, block)
-    _isel_reg_op(
-        ctx, operation, op_r_cl.OP_CL, _strip_count_mask(rhs, size, register_bits)
+    count = _strip_count_mask(rhs, size, register_bits)
+    # Both encodings read five count bits for a 32-bit shift. Truncating an
+    # i1..i4 count is otherwise a no-op, leaving garbage among those bits.
+    extended_count = (
+        _isel_extended(ctx, block, count, size, 32, signed=False) if size < 5 else None
     )
+
+    def count_source(operation: MIOperation, spec: MIOperandSpec) -> None:
+        if extended_count is None:
+            _isel_reg_op(ctx, operation, spec, count)
+        else:
+            add_reg_op(operation, spec, extended_count)
+
+    if X86Feature.FeatureBMI2 in _x86_context(ctx).policy.features:
+        op_rr, op_rm = _BMI2_SHIFTS[op_r_cl]
+        # A narrow load must retain its original access width; widening it
+        # could read outside the object. Right shifts also need extension.
+        match = _match_load_address_operand(ctx, lhs) if size in (32, 64) else None
+        if match is not None:
+            llvm_load, address = match
+            operation = new_mi_operation(op_rm, block)
+            _isel_state_op(
+                ctx,
+                operation,
+                op_rm.OP_state,
+                llvm_binop.parent,
+                _state_pred(llvm_load),
+            )
+            count_source(operation, op_rm.OP_src2)
+            _isel_address_op(ctx, operation, op_rm.OP_src1, address)
+            isel_map_state(ctx, llvm_load, add_state_res(operation, op_rm.RES_state))
+            return add_reg_res(operation, op_rm.RES_dst)
+        operation = new_mi_operation(op_rr, block)
+        source(operation, op_rr.OP_src1)
+        count_source(operation, op_rr.OP_src2)
+        return add_reg_res(operation, op_rr.RES_dst)
+
+    operation = new_mi_operation(op_r_cl, block)
+    count_source(operation, op_r_cl.OP_CL)
     source(operation, op_r_cl.OP_src1)
     result = add_reg_res(operation, op_r_cl.RES_dst)
     add_reg_res(operation, op_r_cl.RES_EFLAGS)
@@ -3375,7 +3437,8 @@ def _divide_by_constant(
     `x` is extended to its register: 32 bits for `bits <= 32`, 64 above,
     zero or sign-extended as `signed` says, so that the quotient of the
     register is that of the value. Up to 32 bits a 64-bit `imul` gives the
-    high half; at 64 bits `mul`/`imul` do, in `rdx`.
+    high half; at 64 bits `mul`/`imul` do, in `rdx`. BMI2 unsigned products
+    use a high-only `mulx` with an unconstrained destination instead.
     """
     width = 32 if bits <= 32 else 64
     wide = width == 64
@@ -3429,7 +3492,16 @@ def _divide_by_constant(
         return binary(I_AND64rr, value, _isel_constant(ctx, mask, 64))[0]
 
     def high_multiply(value: Value, magic: int, *, signed_multiply: bool) -> Value:
-        """The high 64 bits of the 128-bit product, in RDX."""
+        """The high 64 bits of the 128-bit product."""
+        if (
+            not signed_multiply
+            and X86Feature.FeatureBMI2 in _x86_context(ctx).policy.features
+        ):
+            op = x86_instructions.I_MULX64Hrr
+            operation = new_mi_operation(op, block)
+            add_reg_op(operation, op.OP_RDX, value)
+            add_reg_op(operation, op.OP_src, _isel_constant(ctx, magic, 64))
+            return add_reg_res(operation, op.RES_dst)
         op = I_IMUL64r if signed_multiply else I_MUL64r
         operation = new_mi_operation(op, block)
         add_reg_op(operation, op.OP_RAX, value)
