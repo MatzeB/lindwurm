@@ -35,8 +35,11 @@ Timing is `perf stat` of user-space events, pinned with `taskset` to one core
 of the chosen type on a hybrid CPU. Small programs move by up to a quarter of
 their time with the position of their code, so `--offsets N` builds N
 variants with 0, 16, 32, ... bytes of unexecuted padding at the start of `.text`
-and averages them, taking the median of the repetitions at each offset. Results
-are relative to the first configuration.
+and averages them, taking the median of the repetitions at each offset. Of the
+programs in scripts/benchmarks.toml only those marked `layout_sensitive` take
+N offsets, the others one, as their cycles do not move with the position;
+`--all-offsets` gives every one N. Results are relative to the first
+configuration.
 """
 
 from __future__ import annotations
@@ -107,6 +110,9 @@ class Benchmark:
     timed: bool = True
     # Why the default set leaves it out; it still runs when named.
     skipped: str | None = None
+    # Whether its cycles move with the position of its code, so that --offsets
+    # applies; None where that was never measured, which counts as moving.
+    layout_sensitive: bool | None = None
 
     @property
     def is_cxx(self) -> bool:
@@ -145,15 +151,22 @@ def fail(message: str) -> NoReturn:
 # ------------------------------------------------------------ benchmark set
 
 
-ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags", "skipped"}
+ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags", "skipped", "layout_sensitive"}
 
 
 def suite_benchmark(
     suite: Path, relative: str, entry: dict[str, object] | None = None
 ) -> Benchmark:
     """A test-suite program, with the options of its scripts/benchmarks.toml
-    entry: `args`, `stdin = { numbers = N }`, `timed`, `flags` and
-    `skipped`."""
+    entry: `args`, `stdin = { numbers = N }`, `timed`, `flags`, `skipped`
+    and `layout_sensitive`. A program without an entry was never measured
+    for layout sensitivity."""
+    layout_sensitive: bool | None = None
+    if entry is not None:
+        marked = entry.get("layout_sensitive", False)
+        if not isinstance(marked, bool):
+            fail(f"{relative}: layout_sensitive is true or false")
+        layout_sensitive = marked
     entry = entry or {}
     unknown = set(entry) - ENTRY_KEYS
     if unknown:
@@ -190,6 +203,7 @@ def suite_benchmark(
         numbers=numbers,
         timed=timed,
         skipped=skipped,
+        layout_sensitive=layout_sensitive,
     )
     base = source.with_suffix("")
     input_file = base.with_name(base.name + ".reference_input")
@@ -436,6 +450,8 @@ def run_with_input(
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
+        # Some programs write binary output (ray's image); keep its bytes.
+        errors="surrogateescape",
         timeout=600,
         cwd=benchmark.source.parent,
     )
@@ -550,7 +566,12 @@ def measure(
     if args.no_run or not benchmark.timed:
         return result, output
     samples: dict[str, list[float]] = {}
-    for index in range(args.offsets):
+    offsets = (
+        args.offsets
+        if args.all_offsets or benchmark.layout_sensitive is not False
+        else 1
+    )
+    for index in range(offsets):
         variant = link(benchmark, padded(asm, index * PAD_STEP))
         runs, disturbed = perf_stat(
             benchmark, variant, args.events, pmu, cpu, args.repeat
@@ -663,7 +684,15 @@ def main() -> None:
     parser.add_argument("--cpu", type=int, help="pin to this CPU instead")
     parser.add_argument("-r", "--repeat", type=int, default=3)
     parser.add_argument(
-        "--offsets", type=int, default=1, help="code offsets to average"
+        "--offsets",
+        type=int,
+        default=1,
+        help="code offsets to average, for layout-sensitive benchmarks",
+    )
+    parser.add_argument(
+        "--all-offsets",
+        action="store_true",
+        help="--offsets for every benchmark, not only layout-sensitive ones",
     )
     parser.add_argument(
         "-e",
@@ -701,9 +730,11 @@ def main() -> None:
             f"warning: load average {load:.1f}; other work skews the timing",
             file=sys.stderr,
         )
+    where = "" if args.all_offsets or args.offsets == 1 else " if layout-sensitive"
     print(
         f"{len(benchmarks)} benchmarks, {', '.join(c.label for c in configs)}; "
-        f"cpu {cpu if cpu is not None else 'any'}, {args.offsets} offset(s), "
+        f"cpu {cpu if cpu is not None else 'any'}, {args.offsets} offset(s)"
+        f"{where}, "
         f"{args.repeat} run(s) each",
         file=sys.stderr,
     )
@@ -752,7 +783,7 @@ def main() -> None:
     results: list[Result] = []
     for benchmark in benchmarks:
         expected = (
-            benchmark.reference.read_text(encoding="utf-8")
+            benchmark.reference.read_text(encoding="utf-8", errors="surrogateescape")
             if benchmark.reference
             else None
         )

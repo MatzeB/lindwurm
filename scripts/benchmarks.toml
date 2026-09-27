@@ -7,9 +7,22 @@
 #   timed = false               build and check only
 #   flags = ["-std=c17"]        extra compile flags
 #   skipped = "why"             left out unless named on the command line
+#   layout_sensitive = true     cycles move with the position of the code:
+#                               --offsets applies (the others take one)
 # A program run as the suite runs it (no arguments, its own input) is checked
 # against the suite's reference output; other variants against the first
 # configuration.
+#
+# Not here although the suite's own build passes: Polybench, which needs its
+# polybench.c and headers; programs whose -march=native IR has 256-bit
+# vectors the backend does not select yet; and ray, sphereflake, FloatMM and
+# Large/fasta, whose -march=native output differs from the reference with
+# llc too, where the suite compares with a tolerance.
+#
+# Layout-sensitive entries took 3% or more (up to 25%) more cycles at one of
+# four code positions than at another, with our backend or with llc, in each
+# of three measurements (doc/benchmark_log.md, 2026-09-26); the others moved
+# by less than 2%.
 #
 # Timed entries run for at least about a billion cycles. Where the default
 # size is shorter, a larger variant is timed and the default kept as a check.
@@ -17,38 +30,108 @@
 # Long enough as the suite runs them.
 
 [[benchmark]]
+path = "Adobe-C++/functionobjects.cpp"
+
+[[benchmark]]
 path = "BenchmarkGame/n-body.c"
 
 [[benchmark]]
 path = "BenchmarkGame/nsieve-bits.c"
+layout_sensitive = true
 
 [[benchmark]]
 path = "BenchmarkGame/recursive.c"
+layout_sensitive = true
+
+[[benchmark]]
+path = "BenchmarkGame/spectral-norm.c"
 
 [[benchmark]]
 path = "CoyoteBench/huffbench.c"
+layout_sensitive = true
+
+[[benchmark]]
+path = "Dhrystone/dry.c"
+flags = ["-Wno-implicit-int"]
+
+[[benchmark]]
+path = "Dhrystone/fldry.c"
+flags = ["-Wno-implicit-int"]
+
+[[benchmark]]
+path = "McGill/queens.c"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Misc-C++/mandel-text.cpp"
 flags = ["-std=gnu++14"]
 
 [[benchmark]]
+path = "Misc-C++/stepanov_v1p2.cpp"
+
+[[benchmark]]
+path = "Misc/flops-1.c"
+
+[[benchmark]]
+path = "Misc/flops-2.c"
+
+[[benchmark]]
+path = "Misc/flops-3.c"
+
+[[benchmark]]
+path = "Misc/flops-4.c"
+
+[[benchmark]]
+path = "Misc/flops-5.c"
+
+[[benchmark]]
+path = "Misc/flops-6.c"
+
+[[benchmark]]
+path = "Misc/flops-7.c"
+
+[[benchmark]]
+path = "Misc/flops-8.c"
+
+[[benchmark]]
+path = "Misc/flops.c"
+flags = ["-Wno-implicit-int"]
+
+[[benchmark]]
+path = "Misc/mandel-2.c"
+
+[[benchmark]]
+path = "Misc/mandel.c"
+
+[[benchmark]]
 path = "Misc/pi.c"
+layout_sensitive = true
+
+[[benchmark]]
+path = "Misc/richards_benchmark.c"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Misc/salsa20.c"
 
 [[benchmark]]
 path = "Shootout-C++/ackermann.cpp"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/fibo.cpp"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/heapsort.cpp"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/lists.cpp"
+
+[[benchmark]]
+path = "Shootout-C++/methcall.cpp"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/random.cpp"
@@ -58,9 +141,11 @@ path = "Shootout-C++/sieve.cpp"
 
 [[benchmark]]
 path = "Shootout/fib2.c"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/heapsort.c"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/lists.c"
@@ -68,17 +153,27 @@ path = "Shootout/lists.c"
 [[benchmark]]
 path = "Shootout/methcall.c"
 flags = ["-std=gnu17"]
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/random.c"
 
 [[benchmark]]
 path = "Shootout/sieve.c"
+layout_sensitive = true
 
 # Too short by default: checked as the suite runs them, timed larger. The
 # larger sumcol and both strcats spend most of their time in the C and C++
 # libraries, which timing our code generation would only blur: skipped. wc
 # spends about half of its time in them and is timed.
+
+[[benchmark]]
+path = "Misc-C++/bigfib.cpp"
+timed = false
+
+[[benchmark]]
+path = "Misc-C++/bigfib.cpp"
+args = ["th", "75000"]
 
 [[benchmark]]
 path = "Shootout/ackermann.c"
@@ -87,6 +182,7 @@ timed = false
 [[benchmark]]
 path = "Shootout/ackermann.c"
 args = ["12"]
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/strcat.c"
@@ -113,6 +209,7 @@ timed = false
 path = "Shootout-C++/strcat.cpp"
 args = ["50000000"]
 skipped = "67% of the cycles in libstdc++ and libc, 16% unattributed"
+layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
@@ -130,6 +227,7 @@ timed = false
 [[benchmark]]
 path = "Shootout-C++/wc.cpp"
 stdin = { numbers = 20000000 }
+layout_sensitive = true
 
 # Start-up only, or folded to a constant by clang (lowercase, nestedloop,
 # objinst): checked only.
@@ -147,6 +245,10 @@ path = "Shootout-C++/nestedloop.cpp"
 timed = false
 
 [[benchmark]]
+path = "Shootout-C++/objinst.cpp"
+timed = false
+
+[[benchmark]]
 path = "Shootout/hello.c"
 timed = false
 
@@ -157,4 +259,77 @@ timed = false
 [[benchmark]]
 path = "Shootout/objinst.c"
 flags = ["-std=gnu17"]
+timed = false
+
+# Most of their cycles in libm (almabench 82%, fbench 70%) or libc (hash
+# 77%, hashing strings and allocating): checked only. mandel spends 59% in
+# libm and is timed.
+
+[[benchmark]]
+path = "CoyoteBench/almabench.c"
+timed = false
+
+[[benchmark]]
+path = "Misc/fbench.c"
+flags = ["-Wno-implicit-int"]
+timed = false
+
+[[benchmark]]
+path = "Shootout/hash.c"
+timed = false
+
+# Fixed sizes too short to time, or reading input they are not given (the
+# Shootout-C++ file readers): checked only. ary2 takes a size, but at one
+# long enough to time it mostly measures memory bandwidth.
+
+[[benchmark]]
+path = "McGill/exptree.c"
+timed = false
+
+[[benchmark]]
+path = "McGill/misr.c"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/ary2.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/moments.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/reversefile.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/spellcheck.cpp"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/wordfreq.cpp"
+timed = false
+
+[[benchmark]]
+path = "Stanford/Bubblesort.c"
+timed = false
+
+[[benchmark]]
+path = "Stanford/Perm.c"
+timed = false
+
+[[benchmark]]
+path = "Stanford/Quicksort.c"
+timed = false
+
+[[benchmark]]
+path = "Stanford/RealMM.c"
+timed = false
+
+[[benchmark]]
+path = "Stanford/Towers.c"
+timed = false
+
+[[benchmark]]
+path = "Stanford/Treesort.c"
 timed = false

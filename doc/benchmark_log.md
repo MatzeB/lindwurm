@@ -21,7 +21,8 @@ of the pinned core was busy. Unless an entry says otherwise:
   toml times larger variants of the short ones and only checks the
   shortest, and it has 29 programs. Later on 2026-09-26 the larger strcats
   and sumcol became `skipped`: they spend 67-94% of their cycles in libc
-  and libstdc++, and the set times 20 entries.
+  and libstdc++, and the set times 20 entries. Later still it grew to 68
+  programs, 42 of them timed (the entry "37 more benchmarks" below).
 - **Counters**: `perf stat` of user-space cycles, instructions and branch
   misses, pinned with `taskset` to one performance core of an i5-1340P
   (CPU 6 before 2026-09-26, CPU 3 since).
@@ -33,6 +34,94 @@ of the pinned core was busy. Unless an entry says otherwise:
   several times the usual branch misses with the same code; the median keeps
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
+
+## 2026-09-26: 37 more benchmarks, and which move with code position
+
+At `a279ac1`. 110 of the 141 SingleSource programs now compile and pass the
+suite's own checks. Of the 79 not yet in `scripts/benchmarks.toml`, those
+that also pass `bench.py`'s exact check of the `-march=native` build with
+both backends were added: 37 programs, the four with implicit `int` with the
+suite's `-Wno-implicit-int`.
+
+- Timed at the suite's size: functionobjects, spectral-norm, Dhrystone
+  `dry` and `fldry` (about 0.8G cycles), McGill/queens, stepanov_v1p2,
+  `flops` and `flops-1` to `-8`, mandel, mandel-2, richards_benchmark,
+  Shootout-C++/methcall. bigfib is checked as the suite runs it and timed
+  with `th 75000`.
+- Checked only, most of their cycles in libm or libc: almabench (82% libm),
+  fbench (70% libm), Shootout/hash (77% libc). mandel spends 59% in libm and
+  is timed.
+- Checked only, too short at a fixed size or reading input they are not
+  given: exptree, misr, ary2, moments, reversefile, spellcheck, wordfreq,
+  Stanford Bubblesort, Perm, Quicksort, RealMM, Towers and Treesort;
+  objinst.cpp, which clang folds.
+- Left out: Polybench (needs its `polybench.c` and headers); programs whose
+  native IR has 256-bit vectors we do not select (stepanov_abstraction and
+  _vector, lpbench, dt, ffbench, himenobmtxpa, matmul_f64_4x4, whetstone,
+  ary, matrix, IntMM, Stanford/Queens); ray, sphereflake, FloatMM and
+  Large/fasta, whose native output differs from the reference with llc too.
+
+Cycles, CPU 7, averaged over four positions (median of three), relative to
+ours; 23 of the 144 results ran while the core's other thread was busy, by
+up to 16% of a run:
+
+| | ours | llc | llc/ours |
+|---|---|---|---|
+| functionobjects | 8.46G | 8.46G | 1.00 |
+| spectral-norm | 1.38G | 643M | 0.47 |
+| dry | 762M | 669M | 0.88 |
+| fldry | 805M | 804M | 1.00 |
+| McGill/queens | 5.15G | 5.50G | 1.07 |
+| bigfib `th 75000` | 1.12G | 1.05G | 0.94 |
+| stepanov_v1p2 | 12.64G | 12.54G | 0.99 |
+| flops | 17.28G | 7.75G | 0.45 |
+| flops-1 | 1.42G | 1.33G | 0.93 |
+| flops-2 | 1.10G | 1.10G | 1.00 |
+| flops-3 | 1.43G | 1.43G | 1.00 |
+| flops-4 | 7.24G | 1.10G | 0.15 |
+| flops-5 | 2.87G | 1.46G | 0.51 |
+| flops-6 | 2.74G | 1.39G | 0.51 |
+| flops-7 | 4.52G | 1.27G | 0.28 |
+| flops-8 | 2.24G | 1.46G | 0.65 |
+| mandel | 1.12G | 719M | 0.64 |
+| mandel-2 | 1.66G | 1.64G | 1.00 |
+| richards_benchmark | 1.67G | 1.54G | 0.92 |
+| Shootout-C++/methcall | 10.12G | 12.05G | 1.19 |
+
+The `flops` kernels, spectral-norm and mandel are where llc is furthest
+ahead; not analysed yet.
+
+**Layout sensitivity.** Each entry's spread of cycles between its fastest
+and slowest of the four positions, in this run, in the full run of the 29
+programs earlier on 2026-09-26 and in a rerun of part of it, and for the
+new programs in a run of their own (all at four positions, median of
+three). They agree: the same entries move by 3%
+to 25%, the others by less than 2% (up to 1.8% for stepanov_v1p2). Spread
+in this run, ours / llc:
+
+| | ours | llc |
+|---|---|---|
+| Shootout/sieve | 20.4% | 10.6% |
+| Shootout/ackermann 12 | 18.3% | 20.2% |
+| Shootout/fib2 | 16.9% | 23.9% |
+| Shootout-C++/ackermann | 16.7% | 17.0% |
+| Shootout-C++/methcall | 16.4% | 4.9% |
+| Shootout-C++/fibo | 14.8% | 25.0% |
+| BenchmarkGame/recursive | 12.6% | 18.2% |
+| Shootout-C++/wc | 12.6% | 6.0% |
+| Shootout/methcall | 10.4% | 24.6% |
+| Shootout/heapsort | 7.7% | 5.5% |
+| Shootout-C++/heapsort | 7.5% | 5.4% |
+| richards_benchmark | 7.2% | 1.6% |
+| nsieve-bits | 6.4% | 4.7% |
+| McGill/queens | 5.2% | 6.4% |
+| huffbench | 5.5% | 3.8% |
+| Misc/pi | 3.5% | 3.1% |
+| Shootout-C++/strcat 50M (skipped; earlier run) | 3.6% | 4.1% |
+
+These are marked `layout_sensitive` in the toml, and `--offsets` applies to
+them only (`--all-offsets` restores the old behaviour). For this run that
+measures 40% fewer cycles: 935G instead of 1,562G.
 
 ## 2026-09-26: additional vector conversions and bitcasts
 
