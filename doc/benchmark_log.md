@@ -35,6 +35,32 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Two-phase allocation with weighted predecessor chains
+
+Implementation: `37c8dd0`, compared with the storage-order baseline `b0880f8`
+and the isolated RPO experiment described below. Recompiled the same saved
+Richards IR, verified every pass, and assembled the result; no benchmark
+execution or timing. Costs use the same model and frequency conventions as
+the full comparison below.
+
+| Richards metric | Current allocator | Two-phase storage order | Two-phase RPO | Two-phase weighted chains |
+|---|---:|---:|---:|---:|
+| Final unweighted cost | 1195 | 1731 | 1272 | 1272 |
+| Final weighted cost | 874.772 | 1087.365 | 949.834 | 950.489 |
+| Assembly instructions | 744 | 1295 | 836 | 836 |
+| handlerfn register copies | 6 | 147 | 9 | 9 |
+| handlerfn final weighted cost | 58.671875 | 88.984375 | 59.046875 | 59.046875 |
+
+The intended libfirm chain heuristic retains the large improvement exposed
+by RPO, but does not improve on RPO in this example. Its small weighted-cost
+increase is confined to `schedule`: post-allocation opcode counts and weighted
+counts match RPO, while final register-copy weighted cost rises by 0.655 after
+the later passes. No claim of a runtime improvement is implied.
+
+Artifacts: `build/two-phase-static/handlerfn/firm-order-richards.{json,s,o}`
+and `firm-order.log`. The earlier baseline and RPO artifacts are preserved.
+The full 68-program comparison was not repeated for this ordering change.
+
 ## 2026-09-27: Static comparison of current and two-phase allocation
 
 Compiler commit: `b0880f8`. Both configurations use that commit, differing only
