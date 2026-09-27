@@ -34,6 +34,14 @@ from types import FrameType
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import ir.verify as verify_module
+import llvm_parse.parser as parser_module
+import llvm_parse.scanner as scanner_module
+import x86.isel as isel_module
+from cg_test import CGContext, cg_function
+from llvm_parse.parser import parse
+from x86.emit import x86_symbol_names
+
 FUNCTION_TIMEOUT_SECONDS = 60
 COMPILER = re.compile(r"(^|/)(clang|clang\+\+|gcc|g\+\+|cc|c\+\+|llpc)$")
 
@@ -92,10 +100,6 @@ def emit_llvm_ir(entry: dict[str, str], output: str) -> str | None:
 def function_failure(
     function: object, number: int, symbol_names: dict[str, str]
 ) -> str | None:
-    import ir.verify as verify_module
-    import x86.isel as isel_module
-    from cg_test import CGContext, cg_function
-
     context = CGContext(asm_out=io.StringIO(), symbol_names=symbol_names)
     errors = io.StringIO()
     # Both write their diagnostics to the stderr they imported.
@@ -131,9 +135,6 @@ def function_failure(
 
 
 def check_entry(entry: dict[str, str]) -> FileResult:
-    from llvm_parse.parser import parse
-    from x86.emit import x86_symbol_names
-
     result = FileResult(entry["file"])
     with tempfile.TemporaryDirectory(prefix="backend-inventory-") as directory:
         llvm_ir = os.path.join(directory, "module.ll")
@@ -142,9 +143,6 @@ def check_entry(entry: dict[str, str]) -> FileResult:
             return result
         errors = io.StringIO()
         with open(llvm_ir, encoding="utf-8") as fp, contextlib.redirect_stderr(errors):
-            import llvm_parse.parser as parser_module
-            import llvm_parse.scanner as scanner_module
-
             parser_module.sys.stderr = errors
             scanner_module.stderr = errors
             module = parse(fp)

@@ -59,8 +59,9 @@ from mir.mifunction import (
 )
 from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
 from mir.mistate import StateType
+from mir.registers import assigned_register, step_backward
 from mir.traits import UNSCHEDULED
-from target.registers import RegisterUnits, assigned_register, step_backward
+from target.registers import RegisterUnits
 
 DEBUG = False
 

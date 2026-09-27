@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 
 from ir.ir import (
     TERMINATOR,
+    Block,
     Operation,
     OperationName,
     OpOperand,
@@ -287,3 +288,22 @@ def remove_mi_operands(operation: MIOperation, start: int, count: int) -> None:
     """Drop operands together with their constraints."""
     remove_operands(operation, start, count, remap_mi_operands)
     assert len(operation.operands) == len(operand_constraints(operation))
+
+
+def new_mi_operation(
+    name: MIOperationName,
+    block: Block,
+    properties: MIOperationProperties | None = None,
+) -> MIOperation:
+    """A new `name` in `block`: last if it is a terminator, else in front of
+    the block's terminator."""
+    if properties is None:
+        properties = name.properties_type()
+    operation: MIOperation = Operation(name=name, block=block, properties=properties)
+    operations = block.operations
+    if name.has_trait(TERMINATOR):
+        operations.append(operation)
+    else:
+        operations.insert(-1, operation)
+
+    return operation

@@ -26,12 +26,6 @@ from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from target.registers import Register, RegisterClass
 from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
-from x86.encoding import (
-    AddressOperand,
-    AddressProperties,
-    CCodeOperand,
-    ImmediateOperand,
-)
 from x86.gen.instructions import I_JMP_1, I_RET64, I_CALL64pcrel32, I_TAILJMPd64
 from x86.gen.registers import (
     CLS_GR64,
@@ -47,6 +41,12 @@ from x86.gen.registers import (
     R_RSI,
     R_RSP,
     X86SubReg,
+)
+from x86.operands import (
+    AddressOperand,
+    AddressProperties,
+    CCodeOperand,
+    ImmediateOperand,
 )
 
 from .matcher import Instruction

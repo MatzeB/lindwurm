@@ -8,19 +8,18 @@ from ir.ir import Operation, OpOperand, OpResult, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
-from .encoding import AddressProperties, ImmediateOperand
 from .gen import instructions as ins
-from .isel import (
-    FLAG_PRODUCERS,
-    ZERO_SIGN_CONDITIONS,
+from .isel import FLAG_PRODUCERS, ZERO_SIGN_CONDITIONS, flag_producer_result
+from .mutate import insert_before
+from .operands import (
+    AddressProperties,
+    ImmediateOperand,
     add_address_op,
     add_reg_op,
     add_reg_res,
     add_state_op,
     add_state_res,
-    flag_producer_result,
 )
-from .mutate import insert_before
 
 # Memory opcode -> (exact-width load, register opcode, memory is left operand).
 # In particular CMP rm and CMP mr must retain their subtraction direction.

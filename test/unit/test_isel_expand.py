@@ -20,6 +20,8 @@ from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
+from x86.isel_context import X86ISel
+from x86.policy import x86_policy
 
 
 def _source(bits: int, nsw: bool = True, poison: bool = False) -> str:
@@ -92,9 +94,9 @@ def test_temporary_expressions_are_released(
     for _ in range(2):
         if fail:
             with pytest.raises(RuntimeError, match="failure after expansion"):
-                isel.x86_select_instructions(function)
+                isel.x86_select_instructions(function, x86_policy(function))
         else:
-            selected = isel.x86_select_instructions(function)
+            selected = isel.x86_select_instructions(function, x86_policy(function))
             check_function(MIVerifyContext(), selected)
         assert _print(module) == original
         for value in values:
@@ -109,14 +111,15 @@ def test_fallback_does_not_allocate_temporaries(
     contexts: list[ISelContext] = []
     original = isel._select_function
 
-    def select(ctx: ISelContext) -> MIFunction:
+    def select(ctx: X86ISel) -> MIFunction:
         contexts.append(ctx)
         result = original(ctx)
         assert not ctx.temporary_blocks
         return result
 
     monkeypatch.setattr(isel, "_select_function", select)
-    isel.x86_select_instructions(_parse(_source(bits, nsw)).functions[-1])
+    function = _parse(_source(bits, nsw)).functions[-1]
+    isel.x86_select_instructions(function, x86_policy(function))
     assert len(contexts) == 1
 
 

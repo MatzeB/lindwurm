@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from ir.ir import KEEP, Operation, Type, Value
 
+from .mifunction import FRAME_LOWERED, MIFunction
 from .mioperation import (
     MIOperationProperties,
     ReadState,
@@ -15,9 +16,6 @@ from .mioperation import (
 )
 from .mistate import type_state
 from .traits import UNSCHEDULED
-
-if TYPE_CHECKING:
-    from .mifunction import MIFunction
 
 
 @dataclass(slots=True)
@@ -69,8 +67,6 @@ def frame_setup(function: MIFunction) -> Value:
     ordering. Initially place it in the entry prefix, including when spills
     first request it after scheduling. Parsed functions reuse existing setup.
     """
-    from .mifunction import FRAME_LOWERED
-
     assert not function.has_property(FRAME_LOWERED), "Frame setup is already lowered"
     entry = function.entry()
     setup = function._frame_setup

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from ir.ir import Block, Operation, OpResult, Value
+from llvm_ir.types import FunctionType, typ_void
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -22,13 +23,17 @@ from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
+from x86.cconv import decide_calling_conv
 from x86.emit import x86_emit_function
-from x86.encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.gen import instructions as ins
 from x86.gen.registers import R_EFLAGS, R_RDI, R_RSI
-from x86.isel import (
+from x86.operands import (
+    CCODE,
+    AddressProperties,
+    ConstantAddress,
+    RelocationType,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -406,8 +411,6 @@ def test_call_repair_executes_with_original_memory_value(
         pytest.skip("requires a C compiler")
     # Include an actual call-clobber mask and a pointer argument to let the
     # callee change the memory whose old contents the comparison must use.
-    from llvm_ir.types import FunctionType, typ_void
-    from x86.cconv import decide_calling_conv
 
     clobbers = decide_calling_conv(
         FunctionType(typ_void, (), False), for_call=True

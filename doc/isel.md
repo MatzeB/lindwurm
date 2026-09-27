@@ -111,6 +111,13 @@ accounts for original blocks bypassed by constant-result plans; see
 - Optional `switch_plans` and `predecessor_map` describe the CFG retained by
   planned lowering, without changing LLVM's edges or phis.
 
+A target keeps its own state in a subclass with a default for every field it
+adds, and passes the class to `isel_begin_function()`, which makes the
+context without knowing those fields; the target sets them afterwards. x86
+selects with `X86ISel` (`x86/isel_context.py`), which adds the function's
+`X86Policy` and its variadic-argument areas, and its selection functions
+take that class.
+
 A selection function creates its MIR operation first and adds the operands
 without values: `isel_set_or_enqueue()` fills an operand at once when its LLVM
 value is already in `value_map`, and otherwise queues a `WorklistSSAValue`

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from asm2mir import parse_assembly
 from asm2mir.generate import att_template
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import CONDITIONS, AssemblyError, address
-from asm2mir.parser import parse_assembly
 from ir.ir import BlockArgument, IROperand, OpResult
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -26,9 +26,9 @@ from mir.print import print_function
 from scheduler.block_layout import layout_blocks
 from target.registers import Register
 from x86.emit import x86_emit_function
-from x86.encoding import CCODE, ConstantAddress, RelocationType
 from x86.gen.instructions import I_JCC_1, I_RET64, I_MOV32rr
 from x86.gen.registers import R_RAX, R_RDX, R_RSI, X86SubReg
+from x86.operands import CCODE, ConstantAddress, RelocationType
 from x86.parse import parse_mir
 from x86.print import print_context
 

@@ -4,9 +4,9 @@ from io import StringIO
 
 import pytest
 
+from asm2mir import parse_assembly
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import AssemblyError
-from asm2mir.parser import parse_assembly
 from ir.ir import OpOperand
 from mir.mioperation import FixedRegisterResult
 from mir.print import print_function
@@ -16,9 +16,9 @@ from scheduler.block_layout import layout_blocks
 from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
 from x86.cost import X86CostModel
 from x86.emit import x86_emit_function
-from x86.encoding import ConstantAddress, RelocationType
 from x86.gen.instructions import I_JMP_1, I_CALL64pcrel32, I_TAILJMPd64
 from x86.gen.registers import R_EFLAGS, R_RAX, R_RBX, R_RSP
+from x86.operands import ConstantAddress, RelocationType
 from x86.parse import parse_mir
 from x86.print import print_context
 

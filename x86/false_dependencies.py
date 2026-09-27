@@ -19,13 +19,14 @@ from __future__ import annotations
 from ir.ir import Operation
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult, WriteRegister
+from mir.registers import assigned_register
 from scheduler.false_dependencies import break_false_dependencies
-from target.registers import Register, assigned_register
+from target.registers import Register
 
 from .gen import instructions as ins
 from .gen.registers import CLS_VR128
-from .isel import add_reg_res
 from .mutate import insert_before
+from .operands import add_reg_res
 
 PARTIAL_REGISTER_UPDATE_CLEARANCE = 64
 

@@ -11,7 +11,7 @@ from mir.print import print_context as mir_print_context
 from mir.scan import quote_name
 from target.registers import RegisterClass
 
-from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
+from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
 
 
 def _constant_address_str(address: ConstantAddress, function: MIFunction | None) -> str:

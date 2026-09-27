@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ir.ir import Block, BlockArgument, Operation, OpResult, Region, Value
 
-from .mistack import StackObject
 from .mistate import ANY_STATE_OP, type_state
+
+if TYPE_CHECKING:
+    from .mistack import StackObject
 
 
 @dataclass(slots=True, frozen=True)

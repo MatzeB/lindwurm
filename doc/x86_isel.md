@@ -470,7 +470,7 @@ for zeroing, where EFLAGS is dead; emission writes it as `xorl %r, %r`, which
 is shorter and which the CPU handles at register renaming. Where the flags are
 live, between a compare and its branch for instance, the `movl` stays.
 
-The register-unit helper `target.registers.step_backward()` kills definitions
+The register-unit helper `mir.registers.step_backward()` kills definitions
 and clobbers before adding reads. The first rewrite that needs dead EFLAGS
 initializes liveness
 by scanning the block suffix backward; subsequent instructions update it as

@@ -30,12 +30,10 @@ from __future__ import annotations
 from ir.ir import Block, Value
 from isel.isel import (
     Forward,
-    ISelContext,
     isel_map_state,
     isel_map_value,
     isel_parent,
     isel_temporary_block,
-    new_mi_operation,
 )
 from llvm_ir.basic_block import BasicBlock as LLVMBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
@@ -47,12 +45,13 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
-from mir.mioperation import MIOperationName
+from mir.mioperation import MIOperationName, new_mi_operation
 
 from . import isel
-from .encoding import CCODE
 from .gen import instructions as insn
 from .gen.registers import CLS_GR64
+from .isel_context import X86ISel
+from .operands import CCODE, add_reg_op, add_reg_res
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
 # calls `floor`, `llvm.floor.f32` calls `floorf`.
@@ -123,14 +122,14 @@ def _binary_immediate(
     op: MIOperationName, block: Block, value: Value, imm: int
 ) -> Value:
     operation = new_mi_operation(op, block, op.properties_type(src2=imm))
-    isel.add_reg_op(operation, op.OP_src1, value)
-    result = isel.add_reg_res(operation, op.RES_dst)
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    add_reg_op(operation, op.OP_src1, value)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
 def _bit_scan(
-    ctx: ISelContext,
+    ctx: X86ISel,
     op: MIOperationName,
     block: Block,
     source: Value | LLVMValue,
@@ -144,17 +143,17 @@ def _bit_scan(
         if fallback is None
         else isel._isel_constant(ctx, fallback, 32)
     )
-    isel.add_reg_op(operation, op.OP_fallback, fallback_value)
+    add_reg_op(operation, op.OP_fallback, fallback_value)
     if isinstance(source, Value):
-        isel.add_reg_op(operation, op.OP_src, source)
+        add_reg_op(operation, op.OP_src, source)
     else:
         isel._isel_reg_op(ctx, operation, op.OP_src, source)
-    result = isel.add_reg_res(operation, op.RES_dst)
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
-def _ctlz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+def _ctlz(ctx: X86ISel, llvm_call: LLVMCall, name: str) -> Value:
     bits = _integer_bits(llvm_call.type, name)
     fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     block = isel_parent(ctx, llvm_call)
@@ -166,7 +165,7 @@ def _ctlz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
     return _binary_immediate(xor, block, index, bits - 1)
 
 
-def _cttz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+def _cttz(ctx: X86ISel, llvm_call: LLVMCall, name: str) -> Value:
     bits = _integer_bits(llvm_call.type, name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
     block = isel_parent(ctx, llvm_call)
@@ -184,7 +183,7 @@ def _cttz(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
     return _bit_scan(ctx, _BSF[32], block, marked, None)
 
 
-def _bswap(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+def _bswap(ctx: X86ISel, llvm_call: LLVMCall, name: str) -> Value:
     bits = _integer_bits(llvm_call.type, name)
     block = isel_parent(ctx, llvm_call)
     (llvm_value,) = llvm_call.arguments
@@ -192,27 +191,27 @@ def _bswap(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
         op = insn.I_ROL16ri
         operation = new_mi_operation(op, block, op.properties_type(src2=8))
         isel._isel_reg_op(ctx, operation, op.OP_src1, llvm_value)
-        result = isel.add_reg_res(operation, op.RES_dst)
-        isel.add_reg_res(operation, op.RES_EFLAGS)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
         return result
     if bits == 8:
         raise ValueError(f"Invalid {name}")
     op = insn.I_BSWAP64r if bits == 64 else insn.I_BSWAP32r
     operation = new_mi_operation(op, block)
     isel._isel_reg_op(ctx, operation, op.OP_src, llvm_value)
-    return isel.add_reg_res(operation, op.RES_dst)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> Value:
     operation = new_mi_operation(op, block)
-    isel.add_reg_op(operation, op.OP_src1, first)
-    isel.add_reg_op(operation, op.OP_src2, second)
-    result = isel.add_reg_res(operation, op.RES_dst)
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    add_reg_op(operation, op.OP_src1, first)
+    add_reg_op(operation, op.OP_src2, second)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
-def _bitreverse(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+def _bitreverse(ctx: X86ISel, llvm_call: LLVMCall, name: str) -> Value:
     bits = _integer_bits(llvm_call.type, name)
     block = isel_parent(ctx, llvm_call)
     (llvm_value,) = llvm_call.arguments
@@ -246,7 +245,7 @@ def _bitreverse(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
 
 
 def _with_overflow(
-    ctx: ISelContext, llvm_call: LLVMCall, name: str, kind: str
+    ctx: X86ISel, llvm_call: LLVMCall, name: str, kind: str
 ) -> tuple[Value, Value]:
     llvm_type = llvm_call.type
     if not isinstance(llvm_type, StructType) or len(llvm_type.contained_types) != 2:
@@ -262,23 +261,23 @@ def _with_overflow(
     if op is insn.I_MUL64r:
         isel._isel_reg_op(ctx, operation, op.OP_RAX, first)
         isel._isel_reg_op(ctx, operation, op.OP_src1, second)
-        value = isel.add_reg_res(operation, op.RES_RAX)
-        isel.add_reg_res(operation, op.RES_RDX)
+        value = add_reg_res(operation, op.RES_RAX)
+        add_reg_res(operation, op.RES_RDX)
     elif op is insn.I_MUL32r:
         isel._isel_reg_op(ctx, operation, op.OP_EAX, first)
         isel._isel_reg_op(ctx, operation, op.OP_src1, second)
-        value = isel.add_reg_res(operation, op.RES_EAX)
-        isel.add_reg_res(operation, op.RES_EDX)
+        value = add_reg_res(operation, op.RES_EAX)
+        add_reg_res(operation, op.RES_EDX)
     else:
         isel._isel_reg_op(ctx, operation, op.OP_src1, first)
         isel._isel_reg_op(ctx, operation, op.OP_src2, second)
-        value = isel.add_reg_res(operation, op.RES_dst)
-    flags = isel.add_reg_res(operation, op.RES_EFLAGS)
+        value = add_reg_res(operation, op.RES_dst)
+    flags = add_reg_res(operation, op.RES_EFLAGS)
     return value, isel._setcc(ctx, block, flags, condition)
 
 
 def _libm_call(
-    ctx: ISelContext, llvm_call: LLVMCall, function_name: str
+    ctx: X86ISel, llvm_call: LLVMCall, function_name: str
 ) -> tuple[Value | Forward, Value]:
     block = isel_temporary_block(ctx, llvm_call)
     function_type = FunctionType(
@@ -306,7 +305,7 @@ def _next_instruction(llvm_call: LLVMCall) -> LLVMInstruction:
 
 
 def select_intrinsic(
-    ctx: ISelContext, llvm_call: LLVMCall, name: str
+    ctx: X86ISel, llvm_call: LLVMCall, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
     """The state and value of the intrinsic `name`, or None when it is not
     one of this module's."""

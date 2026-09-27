@@ -16,6 +16,7 @@ from mir.parse import parse_file
 from mir.print import print_function
 from x86.isel import x86_select_instructions
 from x86.parse import parse_context
+from x86.policy import x86_policy
 from x86.print import print_context
 
 SOURCE = """
@@ -282,7 +283,10 @@ def test_varargs_mir_roundtrip() -> None:
         if not function:
             continue
         output = StringIO()
-        print_function(print_context(output), x86_select_instructions(function))
+        print_function(
+            print_context(output),
+            x86_select_instructions(function, x86_policy(function)),
+        )
         text = output.getvalue()
         parsed = parse_file(parse_context(), StringIO(text))
         reprinted = StringIO()
@@ -302,7 +306,8 @@ def test_unsupported_va_arg_type(ty: str) -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="va_arg currently supports only"):
-        x86_select_instructions(module.functions[0])
+        llvm_function = module.functions[0]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))
 
 
 def test_va_start_requires_variadic_function() -> None:
@@ -317,7 +322,8 @@ def test_va_start_requires_variadic_function() -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="va_start requires a variadic function"):
-        x86_select_instructions(module.functions[-1])
+        llvm_function = module.functions[-1]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))
 
 
 @pytest.mark.parametrize("suffix", ["", ".p0"])
@@ -356,7 +362,8 @@ def test_malformed_intrinsic(
     )
     assert module is not None
     with pytest.raises(ValueError, match="Invalid vararg intrinsic"):
-        x86_select_instructions(module.functions[-1])
+        llvm_function = module.functions[-1]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))
 
 
 @pytest.mark.parametrize(
@@ -380,4 +387,5 @@ def test_nondefault_address_space(instruction: str) -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="address space zero"):
-        x86_select_instructions(module.functions[-1])
+        llvm_function = module.functions[-1]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))

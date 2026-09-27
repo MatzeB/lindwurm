@@ -15,9 +15,9 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from x86.emit import x86_emit_function
-from x86.encoding import CCODE, ConstantAddress
 from x86.gen.registers import R_RCX
 from x86.late_combine import x86_late_combine
+from x86.operands import CCODE, ConstantAddress
 from x86.parse import parse_mir
 from x86.policy import X86Policy
 from x86.print import print_context

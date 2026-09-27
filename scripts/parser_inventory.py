@@ -26,6 +26,13 @@ from types import FrameType
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import llvm_parse.parser as parser_module
+import llvm_parse.scanner as scanner_module
+from llvm_ir.module import Module
+from llvm_parse.parser import Parser
+from llvm_parse.scanner import Scanner
+from llvm_print.print import print_context, print_module
+
 NEGATIVE_TEST = re.compile(
     r"RUN:.*\bnot\s+(--crash\s+)?(llvm-as|opt|llc|llvm-dis|llvm-link|verify-uselistorder)"
 )
@@ -35,11 +42,6 @@ CHECK_EVERY_FILE = False
 
 
 def _parse(text: str, errors: io.StringIO) -> object | None:
-    import llvm_parse.parser as parser_module
-    import llvm_parse.scanner as scanner_module
-    from llvm_parse.parser import Parser
-    from llvm_parse.scanner import Scanner
-
     # Both modules write their diagnostics to the stderr they imported.
     parser_module.sys.stderr = errors
     scanner_module.stderr = errors
@@ -52,9 +54,6 @@ def _parse(text: str, errors: io.StringIO) -> object | None:
 
 def check_file(path: str) -> tuple[str, str, str]:
     """(path, status, first message); the status is OK, SKIP or what failed."""
-    from llvm_ir.module import Module
-    from llvm_print.print import print_context, print_module
-
     try:
         with open(path, encoding="utf-8", errors="replace") as fp:
             text = fp.read()

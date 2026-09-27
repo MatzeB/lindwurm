@@ -12,18 +12,12 @@ from mir.mioperation import (
     ReadRegister,
     RegisterClassResult,
     WriteRegister,
+    new_mi_operation,
 )
 from mir.mistack import StackObject, frame_setup
 from target.mutate import CommutationInfo
 from target.registers import RegisterClass
 
-from .encoding import (
-    CCODE,
-    CCODE_INVERTED,
-    ConstantAddress,
-    RelocationType,
-    ccode_needs_parity,
-)
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -43,13 +37,17 @@ from .gen.instructions import (
     I_XOR32rr,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
-from .isel import (
+from .operands import (
+    CCODE,
+    CCODE_INVERTED,
+    ConstantAddress,
+    RelocationType,
     add_address_op,
     add_reg_op,
     add_reg_res,
     add_state_op,
     add_state_res,
-    new_mi_operation,
+    ccode_needs_parity,
 )
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from asm2mir.parser import parse_assembly
+from asm2mir import parse_assembly
 from mir.print import print_function
 from scheduler.block_layout import layout_blocks
 from x86.emit import x86_emit_function

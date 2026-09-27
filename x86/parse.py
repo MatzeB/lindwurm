@@ -22,10 +22,10 @@ from mir.parse import ParseContext, Parser, parse_file
 from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIndex
 from target.registers import Register, RegisterClass
 
-from .encoding import CCODE, AddressProperties, ConstantAddress, RelocationType
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .invoke import INVOKES
+from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
 
 
 def _operation_names() -> dict[str, OperationName]:

@@ -1,7 +1,7 @@
 # x86 flags and condition codes
 
 How the x86 backend names what it tests in EFLAGS: the condition codes
-(`CCODE` in `x86/encoding.py`), the two ways of turning one into another,
+(`CCODE` in `x86/operands.py`), the two ways of turning one into another,
 and the floating-point conditions, some of which no single instruction can
 test. Where flags come from is in `doc/x86_isel.md` (comparisons, flag
 reuse), how comparisons share them in `doc/x86_cse.md`, and how their

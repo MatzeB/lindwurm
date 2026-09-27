@@ -20,7 +20,6 @@ from isel.extension import (
     KnownExtensions,
     implies_all,
 )
-from isel.isel import new_mi_operation
 from mir.mioperation import (
     AntiDependencyState,
     MIOperandSpec,
@@ -28,9 +27,9 @@ from mir.mioperation import (
     ReadState,
     WriteRegister,
     WriteState,
+    new_mi_operation,
 )
 from scheduler.schedule import block_rpo
-from x86.isel import add_reg_op, add_reg_res
 
 from .extension import x86_extension_rule
 from .gen.instructions import (
@@ -49,6 +48,7 @@ from .gen.instructions import (
     I_SUB32rr,
     MOV32riProperties,
 )
+from .operands import add_reg_op, add_reg_res
 
 DEBUG = False
 

@@ -8,7 +8,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 
-from .encoding import AddressProperties, RelocationType
+from .operands import AddressProperties, RelocationType
 from .policy import DEFAULT_POLICY, X86Policy, has_calls, has_frame_pointer
 
 # SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the

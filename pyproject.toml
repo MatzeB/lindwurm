@@ -35,6 +35,7 @@ select = [
     "I",
     "N",
     "PIE",
+    "PLC0415",
     "PLW1514",
     "PYI",
     "RET",

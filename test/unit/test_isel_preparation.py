@@ -18,6 +18,7 @@ from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_CALL64m, I_LEA64r, I_MOV32rm
 from x86.isel import x86_select_instructions
+from x86.policy import x86_policy
 
 
 def _module(source: str) -> Module:
@@ -190,7 +191,7 @@ def test_constant_expression_and_phi_operands() -> None:
     reparsed = _module(output)
     isel_preparation(reparsed.functions[0], DataLayout())
     assert output == _print(reparsed)
-    machine = x86_select_instructions(function)
+    machine = x86_select_instructions(function, x86_policy(function))
     verify = MIVerifyContext()
     check_function(verify, machine)
     assert not verify.errors
@@ -278,7 +279,8 @@ def test_shared_address_matcher(consumer: str) -> None:
             {suffix}
         }}
     """)
-    machine = x86_select_instructions(module.functions[0])
+    llvm_function = module.functions[0]
+    machine = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     expected = {"load": I_MOV32rm, "call": I_CALL64m, "return": I_LEA64r}[consumer]
     operations = machine.entry().operations
     assert sum(op.name is expected for op in operations) == 1

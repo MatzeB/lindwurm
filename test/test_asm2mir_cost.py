@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from asm2mir import parse_assembly
 from asm2mir.__main__ import main
 from asm2mir.cost import imported_function_cost, print_function_cost
-from asm2mir.parser import parse_assembly
 
 
 @pytest.mark.parametrize(

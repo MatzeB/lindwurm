@@ -16,6 +16,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from ir.mutate import remove_block_argument
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -30,6 +31,16 @@ from mir.mioperation import (
 )
 from regalloc.flow import FlowInfo, compute_flow
 from regalloc.liveness import compute_liveness
+from regalloc.regalloc import (
+    AllocState,
+    Transfer,
+    _coalesce_spill_slots,
+    _evict_register,
+    _seed_state,
+    _stack_object,
+    reconcile_edge,
+)
+from regalloc_test import Trace, _context
 from target.registers import Register, RegisterClass, RegisterUnits
 
 
@@ -158,7 +169,6 @@ def test_phi_transfer_is_separate_from_instruction_use_and_is_snapshotted() -> N
     _define(blocks["exit"])
     _use(blocks["exit"], target, fixed=R1)
     cursor = _flow(fn).cursor(blocks["entry"])
-    from ir.mutate import remove_block_argument
 
     remove_block_argument(target)
     ahead = cursor.lookahead(source)
@@ -259,9 +269,6 @@ def test_phi_clobbers_do_not_extend_the_source_register_lifetime() -> None:
 
 @pytest.mark.parametrize("overlap", [False, True])
 def test_phi_slot_coalescing_checks_the_whole_live_range(overlap: bool) -> None:
-    from regalloc.regalloc import _coalesce_spill_slots
-    from regalloc_test import Trace, _context
-
     fn, blocks = _function({"entry": ("loop",), "loop": ("loop", "exit"), "exit": ()})
     initial = _argument(blocks["entry"])
     argument = _argument(blocks["loop"])
@@ -279,9 +286,6 @@ def test_phi_slot_coalescing_checks_the_whole_live_range(overlap: bool) -> None:
 
 
 def test_slot_group_merge_checks_more_than_its_edge_endpoints() -> None:
-    from regalloc.regalloc import _coalesce_spill_slots
-    from regalloc_test import Trace, _context
-
     fn, blocks = _function({"entry": ("exit",), "exit": ()})
     source = _argument(blocks["entry"])
     first, second = _argument(blocks["exit"]), _argument(blocks["exit"])
@@ -297,9 +301,6 @@ def test_slot_group_merge_checks_more_than_its_edge_endpoints() -> None:
 
 
 def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
-    from regalloc.regalloc import AllocState, Transfer, _stack_object, reconcile_edge
-    from regalloc_test import Trace, _context
-
     trace = Trace()
     ctx = _context(trace)
     source, target = trace.value("source"), trace.value("target")
@@ -317,9 +318,6 @@ def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
 
 
 def test_eviction_prices_existing_stack_copy_before_next_use_distance() -> None:
-    from regalloc.regalloc import AllocState, _evict_register, _seed_state
-    from regalloc_test import Trace, _context
-
     fn, blocks = _function({"entry": ()})
     block = blocks["entry"]
     near, far = _argument(block), _argument(block)

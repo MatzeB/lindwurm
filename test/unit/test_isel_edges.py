@@ -14,22 +14,23 @@ from ir.ir import (
     OpResult,
 )
 from ir.verify import VerifyContext, check_block
-from isel.isel import new_mi_operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
+    new_mi_operation,
     operand_constraints,
 )
 from mir.mistack import frame_setup
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
-from x86.encoding import BranchTargetOperand
 from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
 from x86.gen.registers import R_RAX
 from x86.isel import x86_select_instructions
+from x86.operands import BranchTargetOperand
+from x86.policy import x86_policy
 
 
 def _select(source: str) -> MIFunction:
@@ -38,7 +39,7 @@ def _select(source: str) -> MIFunction:
     llvm_function = next(
         function for function in module.functions if function.basic_blocks
     )
-    function = x86_select_instructions(llvm_function)
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     ctx = MIVerifyContext()
     check_function(ctx, function)
     for block in function.blocks:

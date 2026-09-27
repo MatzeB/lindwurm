@@ -17,7 +17,7 @@ llc -o - test/euclid.ll | uv run python -m asm2mir --cost-only
 The Python interface is:
 
 ```python
-from asm2mir.parser import parse_assembly
+from asm2mir import parse_assembly
 
 with open("input.s", encoding="utf-8") as stream:
     functions = parse_assembly(stream)

@@ -48,7 +48,7 @@ def _prepare(source: str) -> tuple[MIFunction, X86Policy]:
     assert module is not None
     llvm_function = next(f for f in module.functions if f)
     policy = x86_policy(llvm_function)
-    function = x86_select_instructions(llvm_function)
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     for prepare in (x86_place_operations, x86_schedule, x86_split_critical_edges):
         prepare(function)
         _verify(function)

@@ -16,6 +16,7 @@ from ir.ir import (
     successor_blocks,
 )
 from mir.mifunction import MIFunction
+from regalloc.liveness import compute_liveness
 from regalloc.nextuse import (
     LOOP_EXIT_PENALTY,
     NO_NEXT_USE,
@@ -135,8 +136,6 @@ def test_penalties_accumulate_across_separate_loop_exits() -> None:
 
 
 def test_terminator_result_is_live_on_edge_but_not_before_definition() -> None:
-    from regalloc.liveness import compute_liveness
-
     function, blocks = _function({"entry": ("tail",), "tail": ("exit",), "exit": ()})
     incoming = function.entry().add_argument(Type())
     tail = blocks["tail"].terminator()

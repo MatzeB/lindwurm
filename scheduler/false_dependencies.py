@@ -31,8 +31,9 @@ from collections.abc import Callable
 from ir.ir import Block, Operation
 from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import clobbered_register_units
+from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
-from target.registers import Register, RegisterUnits, assigned_register
+from target.registers import Register, RegisterUnits
 
 DEBUG = False
 

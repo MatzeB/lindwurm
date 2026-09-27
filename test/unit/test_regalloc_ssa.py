@@ -2,25 +2,42 @@
 
 from __future__ import annotations
 
+import ctypes
+import platform
+import shutil
+import subprocess
 from io import StringIO
 from pathlib import Path
 
-from ir.ir import BlockArgument, OpOperand, OpResult
+import pytest
+
+from cg_test import CGContext, cg_function
+from graph.loops import compute_loopinfo
+from ir.ir import (
+    BlockArgument,
+    OpOperand,
+    OpResult,
+    predecessor_blocks,
+    successor_blocks,
+)
 from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationName
+from mir.mistack import ReferencesFrame
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
-from x86.gen.instructions import I_MOV64rm
+from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
 from x86.gen.registers import R_RDI
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump
 from x86.parse import parse_mir
+from x86.policy import x86_policy
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
@@ -47,7 +64,8 @@ def _allocated_diamond() -> MIFunction:
 def _allocate(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    function = x86_select_instructions(next(f for f in module.functions if f))
+    llvm_function = next(f for f in module.functions if f)
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     x86_combine(function)
     place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
     schedule_function(function, UNSPILLABLE_REGISTERS)
@@ -123,8 +141,6 @@ exit:
 
 
 def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
-    from x86.gen.instructions import I_MOVUPSrm
-
     function = _allocate(_LOOP_RESTORE)
     assert not _errors(function)
     restores = [
@@ -144,15 +160,6 @@ def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
 def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     tmp_path: Path,
 ) -> None:
-    import ctypes
-    import platform
-    import shutil
-    import subprocess
-
-    import pytest
-
-    from cg_test import CGContext, cg_function
-
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
@@ -187,12 +194,6 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
 
 
 def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -> None:
-    from graph.loops import compute_loopinfo
-    from ir.ir import predecessor_blocks, successor_blocks
-    from mir.mioperation import MIOperationName
-    from mir.mistack import ReferencesFrame
-    from x86.gen.instructions import I_MOV32ri
-
     source = (Path(__file__).parents[1] / "regalloc_loop_constants.ll").read_text()
     function = _allocate(source)
     assert not _errors(function)

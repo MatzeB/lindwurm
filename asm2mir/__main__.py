@@ -8,8 +8,9 @@ from mir.print import print_function
 from x86.gen.registers import R_RAX
 from x86.print import print_context
 
+from . import parse_assembly
+from .cost import print_function_cost
 from .operands import AssemblyError, register
-from .parser import parse_assembly
 
 
 def main() -> None:
@@ -59,8 +60,6 @@ def main() -> None:
             if not args.cost_only:
                 print_function(print_context(sys.stdout), function)
             if args.cost or args.cost_only:
-                from .cost import print_function_cost
-
                 print_function_cost(
                     function, sys.stdout if args.cost_only else sys.stderr
                 )

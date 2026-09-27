@@ -47,9 +47,10 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.mistate import StateType, type_state
+from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
 from target.mutate import CommutationInfo
-from target.registers import Register, RegisterClass, RegisterUnits, assigned_register
+from target.registers import Register, RegisterClass, RegisterUnits
 
 from .flow import FlowCursor, FlowInfo, Hint, compute_flow
 from .liveness import LivenessInfo, LiveValues, ValueSet, print_liveness

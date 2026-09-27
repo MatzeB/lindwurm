@@ -15,6 +15,8 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from x86.isel import x86_select_instructions
+from x86.policy import NO_FEATURES, X86Policy, x86_policy
 
 SHAPES = [
     (16, "i8", "B"),
@@ -496,7 +498,6 @@ def test_unsigned_lane_indices(vector_library: ctypes.CDLL) -> None:
 )
 def test_vector_features(attributes: str, groups: str, allowed: bool) -> None:
     # Test the direct API as well as the driver, which supplies a resolved policy.
-    from x86.isel import x86_select_instructions
 
     source = f"""
         define void @features(ptr %p) {attributes} {{
@@ -510,19 +511,18 @@ def test_vector_features(attributes: str, groups: str, allowed: bool) -> None:
     module = parse(StringIO(source))
     assert module is not None
     if allowed:
-        x86_select_instructions(module.functions[0])
+        llvm_function = module.functions[0]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))
         assert "addpd" in _compile(source)
     else:
         with pytest.raises(ValueError, match="requires SSE2"):
-            x86_select_instructions(module.functions[0])
+            llvm_function = module.functions[0]
+            x86_select_instructions(llvm_function, x86_policy(llvm_function))
         with pytest.raises(ValueError, match="requires SSE2"):
             _compile(source)
 
 
 def test_explicit_policy_without_sse2() -> None:
-    from x86.isel import x86_select_instructions
-    from x86.policy import NO_FEATURES, X86Policy
-
     module = parse(
         StringIO("""
         define void @f(ptr %p) {

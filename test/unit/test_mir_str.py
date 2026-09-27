@@ -7,9 +7,14 @@ from io import StringIO
 import pytest
 
 from ir.ir import Block, Operation, OperationName
+from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import type_state
 from mir.print import setup_dunder_str
+from x86.gen.instructions import I_MOV32ri
+from x86.isel import x86_select_instructions
+from x86.policy import x86_policy
+from x86.print import print_context
 
 
 @pytest.fixture(autouse=True)
@@ -54,11 +59,6 @@ def test_generic_mir_strings_and_reprs() -> None:
 
 
 def test_x86_strings_include_immediates_addresses_and_frame() -> None:
-    from llvm_parse.parser import parse
-    from x86.gen.instructions import I_MOV32ri
-    from x86.isel import x86_select_instructions
-    from x86.print import print_context
-
     module = parse(
         StringIO("""
         declare void @consume(ptr)
@@ -70,7 +70,8 @@ def test_x86_strings_include_immediates_addresses_and_frame() -> None:
     """)
     )
     assert module is not None
-    function = x86_select_instructions(module.functions[1])
+    llvm_function = module.functions[1]
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     constant = next(
         operation
         for block in function

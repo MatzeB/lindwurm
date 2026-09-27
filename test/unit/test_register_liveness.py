@@ -11,7 +11,8 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
-from target.registers import Register, step_backward
+from mir.registers import step_backward
+from target.registers import Register
 
 LOW = Register("low", 1, "low", {})
 HIGH = Register("high", 2, "high", {})

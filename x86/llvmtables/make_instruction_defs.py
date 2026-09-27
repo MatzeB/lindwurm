@@ -498,7 +498,7 @@ from mir.mioperation import (
 from ir.ir import TERMINATOR
 from target.registers import RegisterUnits
 from x86.traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
-from x86.encoding import (
+from x86.operands import (
     AddressOperand,
     AddressProperties,
     BranchTargetOperand,

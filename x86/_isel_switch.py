@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ir.ir import Block, IROperand, Value
-from isel.isel import ISelContext, isel_block, isel_unique_name, new_mi_operation
+from isel.isel import isel_block, isel_unique_name
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -41,13 +41,19 @@ from isel.switch import (
 from llvm_ir.basic_block import BasicBlock as LLVMBlock
 from llvm_ir.instructions import Switch
 from llvm_ir.types import IntegerType
-from mir.mioperation import FixedRegisterOperand, MIOperationName, add_mi_operand
+from mir.mioperation import (
+    FixedRegisterOperand,
+    MIOperationName,
+    add_mi_operand,
+    new_mi_operation,
+)
 from mir.mistate import type_state
 
 from . import isel
-from .encoding import CCODE
 from .gen import instructions as insn
 from .gen.registers import R_RCX, X86SubReg
+from .isel_context import X86ISel
+from .operands import CCODE, add_reg_op, add_reg_res, add_state_res
 
 POLICY = SwitchLoweringPolicy(
     allow_jump_tables=False, allow_value_tables=False, bit_test_cost=0.0
@@ -77,7 +83,7 @@ def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
     return tuple(destinations)
 
 
-def prepare_switches(ctx: ISelContext) -> tuple[LLVMBlock, ...] | None:
+def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
     """Build the planned CFG, retaining shared blocks and no-exit regions."""
     for block in ctx.llvm_function:
         terminator = block.terminator()
@@ -119,7 +125,7 @@ def _signed64(value: int) -> int:
 
 @dataclass(slots=True)
 class _SwitchContext:
-    isel: ISelContext = field(repr=False)
+    isel: X86ISel = field(repr=False)
     switch: Switch = field(repr=False)
     root: Block = field(repr=False)
     # Sign-extended to `width`.
@@ -147,17 +153,17 @@ def _binary(
         suffix = "rri32" if name == "IMUL" else "ri32"
         op = getattr(insn, f"I_{name}64{suffix}")
         operation = new_mi_operation(op, block, op.properties_type(src2=_signed64(rhs)))
-        isel.add_reg_op(operation, op.OP_src1, lhs)
+        add_reg_op(operation, op.OP_src1, lhs)
     else:
         operation = new_mi_operation(op, block)
-        isel.add_reg_op(operation, op.OP_src1, lhs)
-        isel.add_reg_op(
+        add_reg_op(operation, op.OP_src1, lhs)
+        add_reg_op(
             operation,
             op.OP_src2,
             _constant(ctx, rhs) if isinstance(rhs, int) else rhs,
         )
-    result = isel.add_reg_res(operation, op.RES_dst)
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
@@ -174,23 +180,23 @@ def _compare(ctx: _SwitchContext, block: Block, value: Value, constant: int) -> 
         op = insn.I_CMP64ri32 if immediate else insn.I_CMP64rr
     properties = op.properties_type(src2=constant) if immediate else None
     operation = new_mi_operation(op, block, properties)
-    isel.add_reg_op(operation, op.OP_src1, value)
+    add_reg_op(operation, op.OP_src1, value)
     if not immediate:
-        isel.add_reg_op(operation, op.OP_src2, _constant(ctx, constant))
-    return isel.add_reg_res(operation, op.RES_EFLAGS)
+        add_reg_op(operation, op.OP_src2, _constant(ctx, constant))
+    return add_reg_res(operation, op.RES_EFLAGS)
 
 
 def _shift(block: Block, value: Value, count: Value) -> Value:
     op = insn.I_SHR64rCL
     operation = new_mi_operation(op, block)
-    operand = isel.add_reg_op(operation, op.OP_CL, count)
+    operand = add_reg_op(operation, op.OP_CL, count)
     constraint = isel.operand_constraints(operation)[operand.number]
     assert isinstance(constraint, FixedRegisterOperand)
     constraint.expected_register = R_RCX
     constraint.subregister_index = X86SubReg.sub_8bit
-    isel.add_reg_op(operation, op.OP_src1, value)
-    result = isel.add_reg_res(operation, op.RES_dst)
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    add_reg_op(operation, op.OP_src1, value)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
     return result
 
 
@@ -199,9 +205,9 @@ def _bit_flags(ctx: _SwitchContext, block: Block, mask: int, index: Value) -> Va
     register's bit number modulo its width."""
     op = insn.I_BT32rr if mask < 1 << 32 else insn.I_BT64rr
     operation = new_mi_operation(op, block)
-    isel.add_reg_op(operation, op.OP_src1, _constant(ctx, mask))
-    isel.add_reg_op(operation, op.OP_src2, index)
-    return isel.add_reg_res(operation, op.RES_EFLAGS)
+    add_reg_op(operation, op.OP_src1, _constant(ctx, mask))
+    add_reg_op(operation, op.OP_src2, index)
+    return add_reg_res(operation, op.RES_EFLAGS)
 
 
 def _index(
@@ -216,9 +222,9 @@ def _index(
             # A 32-bit write clears the upper half.
             op = insn.I_SUB32ri
             operation = new_mi_operation(op, block, op.properties_type(src2=index.base))
-            isel.add_reg_op(operation, op.OP_src1, value)
-            value = isel.add_reg_res(operation, op.RES_dst)
-            isel.add_reg_res(operation, op.RES_EFLAGS)
+            add_reg_op(operation, op.OP_src1, value)
+            value = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
         elif clean:
             value = isel._register_move(ctx.isel, block, insn.I_MOV32rr, value)
         return value
@@ -255,7 +261,7 @@ def _branch(
     yes, no = _child(ctx, block), _child(ctx, block)
     op = insn.I_JCC_1
     operation = new_mi_operation(op, block, op.properties_type(cond=condition))
-    isel.add_reg_op(operation, op.OP_EFLAGS, flags)
+    add_reg_op(operation, op.OP_EFLAGS, flags)
     return yes, no
 
 
@@ -278,10 +284,10 @@ def _expression(
         flags = _bit_flags(ctx, block, expr.mask, index)
         op = insn.I_CMOV64rr
         operation = new_mi_operation(op, block, op.properties_type(cond=CCODE.BELOW))
-        isel.add_reg_op(operation, op.OP_EFLAGS, flags)
-        isel.add_reg_op(operation, op.OP_src1, _constant(ctx, expr.if_clear))
-        isel.add_reg_op(operation, op.OP_src2, _constant(ctx, expr.if_set))
-        return isel.add_reg_res(operation, op.RES_dst)
+        add_reg_op(operation, op.OP_EFLAGS, flags)
+        add_reg_op(operation, op.OP_src1, _constant(ctx, expr.if_clear))
+        add_reg_op(operation, op.OP_src2, _constant(ctx, expr.if_set))
+        return add_reg_res(operation, op.RES_dst)
     raise ValueError("X86 switch table results are not enabled")
 
 
@@ -289,7 +295,7 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     if isinstance(node, Unreachable):
         operation = new_mi_operation(insn.I_TRAP, block)
         _state(ctx, block, add_mi_operand(operation, type_state))
-        isel.add_state_res(operation, insn.I_TRAP.RES_state)
+        add_state_res(operation, insn.I_TRAP.RES_state)
         return
     if isinstance(node, Transfer):
         isel._isel_jumptarget(
@@ -352,7 +358,7 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     new_mi_operation(insn.I_JMP_1, block)
 
 
-def select_switch(ctx: ISelContext, switch: Switch) -> Value:
+def select_switch(ctx: X86ISel, switch: Switch) -> Value:
     plan = ctx.switch_plans[switch]
     block = isel_block(ctx, switch.parent)
     width = 32 if plan.bits <= 32 else 64

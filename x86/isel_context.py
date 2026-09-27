@@ -1,0 +1,31 @@
+"""The x86 state of selecting one function: `X86ISel`, which x86/isel.py and
+its helper modules pass around. It lives apart from them so that each can
+import it without importing the others.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from isel.isel import ISelContext
+from mir.mistack import StackObject
+
+from .policy import DEFAULT_POLICY, X86Policy
+
+
+@dataclass(slots=True)
+class VarArgs:
+    """Where `va_start` finds a variadic function's arguments: the registers
+    saved in the prologue and the ones the caller passed on the stack."""
+
+    save_area: StackObject
+    overflow_area: StackObject
+    gp_offset: int
+    fp_offset: int
+
+
+@dataclass(slots=True)
+class X86ISel(ISelContext):
+    policy: X86Policy = DEFAULT_POLICY
+    # Set up for a function that calls `va_start`.
+    varargs: VarArgs | None = None

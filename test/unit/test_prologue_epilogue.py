@@ -31,6 +31,7 @@ from x86.gen.registers import R_EFLAGS, R_RSP
 from x86.isel import x86_select_instructions
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
+from x86.policy import x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
@@ -39,7 +40,8 @@ from x86.regalloc import x86_allocate_registers
 def _laid_out(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    function = x86_select_instructions(next(f for f in module.functions if f))
+    llvm_function = next(f for f in module.functions if f)
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     x86_place_operations(function)
     x86_schedule(function)
     x86_split_critical_edges(function)

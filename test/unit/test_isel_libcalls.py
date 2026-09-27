@@ -19,6 +19,7 @@ from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
+from x86.policy import x86_policy
 
 
 def _source(kind: str, bits: int) -> str:
@@ -145,9 +146,9 @@ def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -
     for _ in range(2):
         if fail:
             with pytest.raises(RuntimeError, match="failure after libcall expansion"):
-                isel.x86_select_instructions(function)
+                isel.x86_select_instructions(function, x86_policy(function))
         else:
-            selected = isel.x86_select_instructions(function)
+            selected = isel.x86_select_instructions(function, x86_policy(function))
             check_function(MIVerifyContext(), selected)
         assert _print(module) == before
         assert all(value.uses == uses[value] for value in values)
@@ -191,4 +192,5 @@ def test_ineligible_intrinsics_are_rejected(
         }}
     """)
     with pytest.raises(ValueError, match="Unsupported memory intrinsic"):
-        isel.x86_select_instructions(module.functions[-1])
+        llvm_function = module.functions[-1]
+        isel.x86_select_instructions(llvm_function, x86_policy(llvm_function))

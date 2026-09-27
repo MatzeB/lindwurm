@@ -43,7 +43,8 @@ from mir.mioperation import (
 )
 from target.registers import Register, get_recursive_sub_register
 
-from .encoding import (
+from .gen.instructions import I_V_SET0, I_MOV32r0, I_MULX64Hrr
+from .operands import (
     CCODE,
     CCODE_ASMNAME,
     AddressOperand,
@@ -57,7 +58,6 @@ from .encoding import (
     ccode_hardware,
     ccode_needs_parity,
 )
-from .gen.instructions import I_V_SET0, I_MOV32r0, I_MULX64Hrr
 
 
 @dataclass(frozen=True, slots=True)

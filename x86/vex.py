@@ -14,7 +14,6 @@ from dataclasses import fields
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.isel import new_mi_operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -22,13 +21,14 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     WriteRegister,
+    new_mi_operation,
     operand_constraints,
 )
 
 from .gen import instructions as ins
 from .gen.features import X86Feature
-from .isel import add_reg_op, add_reg_res
 from .mutate import insert_before
+from .operands import add_reg_op, add_reg_res
 from .policy import X86Policy
 
 _MOVE_NAMES = (

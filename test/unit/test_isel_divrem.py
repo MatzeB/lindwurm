@@ -13,6 +13,7 @@ from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_DIV32r, I_DIV64r, I_IDIV32r, I_IDIV64r, I_MOV32mi
 from x86.isel import x86_select_instructions
+from x86.policy import x86_policy
 
 OPCODES = ("sdiv", "udiv", "srem", "urem")
 
@@ -234,7 +235,8 @@ def test_divide_selected_once_and_threads_state(
     """)
     )
     assert module is not None
-    function = x86_select_instructions(module.functions[0])
+    llvm_function = module.functions[0]
+    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     verify = MIVerifyContext()
     check_function(verify, function)
     assert not verify.errors
@@ -260,4 +262,5 @@ def test_unsupported_wide_division(opcode: str) -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="supports scalar widths 1 to 64"):
-        x86_select_instructions(module.functions[0])
+        llvm_function = module.functions[0]
+        x86_select_instructions(llvm_function, x86_policy(llvm_function))

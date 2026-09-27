@@ -31,7 +31,7 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
-from isel.isel import ISelContext, isel_map_value, isel_parent, new_mi_operation
+from isel.isel import isel_map_value, isel_parent
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
@@ -46,11 +46,18 @@ from llvm_ir.transform import insert_before, set_operand
 from llvm_ir.types import IntegerType
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import DYNAMIC_STACK
-from mir.mioperation import FixedRegisterOperand, FixedRegisterResult, add_mi_operand
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    add_mi_operand,
+    new_mi_operation,
+)
 
 from . import isel
 from .gen import instructions as insn
 from .gen.registers import R_RSP
+from .isel_context import X86ISel
+from .operands import add_reg_res, add_reg_res_direct
 
 STACK_ALIGNMENT = 16
 _I64 = IntegerType(64)
@@ -155,7 +162,7 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
     return True
 
 
-def select_dynamic_alloca(ctx: ISelContext, alloca: LLVMAlloca) -> Value:
+def select_dynamic_alloca(ctx: X86ISel, alloca: LLVMAlloca) -> Value:
     """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
     subtraction reads the entry's RSP until `thread_stack_pointer()`."""
     ctx.function.add_property(DYNAMIC_STACK)
@@ -171,14 +178,14 @@ def select_dynamic_alloca(ctx: ISelContext, alloca: LLVMAlloca) -> Value:
         operation = new_mi_operation(op, block)
         add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
         isel._isel_reg_op(ctx, operation, op.OP_src2, size)
-    stack_pointer = isel.add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
-    isel.add_reg_res(operation, op.RES_EFLAGS)
+    stack_pointer = add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
+    add_reg_res(operation, op.RES_EFLAGS)
     pointer = isel._register_move(ctx, block, insn.I_MOV64rr, stack_pointer)
     isel_map_value(ctx, alloca, pointer)
     return pointer
 
 
-def select_dynamic_allocas(ctx: ISelContext) -> list[Operation]:
+def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
     """Select every dynamic alloca in program order; their subtractions."""
     function = ctx.llvm_function
     adjustments: list[Operation] = []
@@ -195,7 +202,7 @@ def select_dynamic_allocas(ctx: ISelContext) -> list[Operation]:
     return adjustments
 
 
-def _entry_stack_pointer(ctx: ISelContext) -> Value:
+def _entry_stack_pointer(ctx: X86ISel) -> Value:
     for callee_saved in ctx.callee_saves:
         constraint = callee_saved.entry.type
         if isinstance(constraint, FixedRegisterResult) and constraint.register is R_RSP:
@@ -203,7 +210,7 @@ def _entry_stack_pointer(ctx: ISelContext) -> Value:
     raise AssertionError("The entry block has no RSP argument")
 
 
-def thread_stack_pointer(ctx: ISelContext, adjustments: list[Operation]) -> None:
+def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
     """Give RSP SSA form over the finished CFG: each subtraction reads the
     value current at its position, the exit edges the one at the returns."""
     if not adjustments:

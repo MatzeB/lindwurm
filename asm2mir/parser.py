@@ -7,10 +7,7 @@ from dataclasses import dataclass, field
 from typing import TextIO
 
 from ir.ir import TERMINATOR
-from mir.mifunction import MIFunction
-from target.registers import Register
 from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
-from x86.gen.registers import R_RAX
 
 from .matcher import Instruction, match_instruction
 from .operands import SYMBOL, AssemblyError, call_target
@@ -194,17 +191,3 @@ def read_assembly(stream: TextIO) -> list[AssemblyFunction]:
     for function in functions:
         _finish(function, declared)
     return functions
-
-
-def parse_assembly(
-    stream: TextIO, *, return_registers: tuple[Register, ...] = (R_RAX,)
-) -> list[MIFunction]:
-    """Import functions, assuming SysV callee-saves and the stated return regs.
-
-    Assembly has no type signature. Pass ``return_registers=()`` for void, or
-    provide the physical registers holding the result. Entry arguments are
-    inferred from registers live at function entry.
-    """
-    from .ssa import build_ssa
-
-    return [build_ssa(function, return_registers) for function in read_assembly(stream)]

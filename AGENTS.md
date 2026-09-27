@@ -31,7 +31,7 @@ the task complete.
 | `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, instruction/block scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
-| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, encoding, `frame.py` (stack layout), emission |
+| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), emission |
 | `combine/` | `instcombine.py` — experiment that generates C++ matcher code, not part of the pipeline |
 
 ## Documentation

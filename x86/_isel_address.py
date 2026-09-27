@@ -30,7 +30,7 @@ from llvm_ir.instructions import (
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value
 
-from .encoding import ConstantAddress, RelocationType
+from .operands import ConstantAddress, RelocationType
 
 
 @dataclass(slots=True)

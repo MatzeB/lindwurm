@@ -11,7 +11,8 @@ from typing import Any
 
 from mir.mioperation import MIOperationName, ReadRegister, WriteRegister
 from target.registers import Register, RegisterClass
-from x86.encoding import (
+from x86.gen import instructions
+from x86.operands import (
     CCODE,
     AddressOperand,
     BranchTargetOperand,
@@ -20,7 +21,6 @@ from x86.encoding import (
     ConstantAddress,
     ImmediateOperand,
 )
-from x86.gen import instructions
 
 from .generate import PLACEHOLDER
 from .operands import (

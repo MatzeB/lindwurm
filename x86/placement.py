@@ -8,7 +8,7 @@ from enum import Enum
 
 from ir.ir import Operation
 from mir.mioperation import MIOperationProperties
-from x86.encoding import AddressProperties, ConstantAddress
+from x86.operands import AddressProperties, ConstantAddress
 
 
 def clone_properties(operation: Operation) -> MIOperationProperties | None:

@@ -4,12 +4,10 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from ir.ir import (
-    TERMINATOR,
     Block,
     BlockArgument,
     BlockEdge,
     IROperand,
-    Operation,
     Value,
 )
 from isel.extension import KnownExtensions
@@ -33,9 +31,6 @@ from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
-    MIOperation,
-    MIOperationName,
-    MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
 )
@@ -110,6 +105,10 @@ class CalleeSaved:
 
 @dataclass(slots=True)
 class ISelContext:
+    """The state of selecting one function. A target subclasses it for state
+    of its own, with a default for every field it adds, so that
+    `isel_begin_function()` can make the subclass without knowing them."""
+
     function: MIFunction
     llvm_function: LLVMFunction
     data_layout: DataLayout
@@ -127,7 +126,6 @@ class ISelContext:
     arguments: list[BlockArgument]
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
-    target_context: object | None = None
     # Replacement expressions/calls, outside the input function's block list.
     temporary_blocks: list[LLVMBasicBlock] = field(default_factory=list, repr=False)
     # What selected values hold above their bits, if the target says
@@ -149,11 +147,15 @@ class ISelContext:
     memory_flags: dict[LLVMValue, Value] = field(default_factory=dict, repr=False)
 
 
-def isel_begin_function(
+def isel_begin_function[Context: ISelContext](
+    context_type: type[Context],
     calling_convention: CallingConvention,
     llvm_function: LLVMFunction,
     data_layout: DataLayout,
-) -> ISelContext:
+) -> Context:
+    """A `context_type` for selecting `llvm_function`, with the function's
+    entry and exit blocks and their arguments made. The fields a subclass
+    adds keep their defaults; the target sets them afterwards."""
     function = MIFunction(container=None)
 
     names = {"entry", "exit"}
@@ -201,7 +203,7 @@ def isel_begin_function(
         exit_argument.name = register_name
         callee_saves.append(CalleeSaved(entry=entry_argument, exit=exit_argument))
 
-    return ISelContext(
+    return context_type(
         function=function,
         llvm_function=llvm_function,
         data_layout=data_layout,
@@ -289,7 +291,11 @@ def isel_temporary_block(ctx: ISelContext, anchor: LLVMInstruction) -> LLVMBasic
 
 
 def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
-    """Release scratch expressions and their uses, including after failed isel."""
+    """Erase the scratch instructions of `isel_temporary_block()`, also after
+    a failed selection. Dropping the context is not enough: their operands
+    are values of the LLVM function being selected, whose use lists would
+    keep them: later passes over the function would see uses in none of its
+    blocks."""
     for block in reversed(ctx.temporary_blocks):
         for instruction in reversed(block.instructions.copy()):
             erase_instruction(instruction)
@@ -361,23 +367,6 @@ def isel_set(
     assert llvm_value not in value_map or value_map[llvm_value] is value
     value_map[llvm_value] = value
     operand.set(value)
-
-
-def new_mi_operation(
-    name: MIOperationName,
-    block: Block,
-    properties: MIOperationProperties | None = None,
-) -> MIOperation:
-    if properties is None:
-        properties = name.properties_type()
-    operation: MIOperation = Operation(name=name, block=block, properties=properties)
-    operations = block.operations
-    if name.has_trait(TERMINATOR):
-        operations.append(operation)
-    else:
-        operations.insert(-1, operation)
-
-    return operation
 
 
 def isel_add_callee_save_return_operands(ctx: ISelContext, edge: BlockEdge) -> None:
