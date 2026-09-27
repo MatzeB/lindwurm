@@ -48,6 +48,27 @@ _UNFOLD: dict[MIOperationName, tuple[MIOperationName, MIOperationName, bool]] = 
 }
 
 
+# Instruction updating memory -> (load, register operation, store). Only the
+# 32- and 64-bit forms have flag users (`_match_read_modify_write()`).
+_UNFOLD_READ_MODIFY_WRITE: dict[
+    MIOperationName, tuple[MIOperationName, MIOperationName, MIOperationName]
+] = {}
+for _name in ("ADD", "SUB", "AND", "OR", "XOR"):
+    for _width, _immediate in ((32, "i"), (64, "i32")):
+        _load = getattr(ins, f"I_MOV{_width}rm")
+        _store = getattr(ins, f"I_MOV{_width}mr")
+        _UNFOLD_READ_MODIFY_WRITE[getattr(ins, f"I_{_name}{_width}m{_immediate}")] = (
+            _load,
+            getattr(ins, f"I_{_name}{_width}r{_immediate}"),
+            _store,
+        )
+        _UNFOLD_READ_MODIFY_WRITE[getattr(ins, f"I_{_name}{_width}mr")] = (
+            _load,
+            getattr(ins, f"I_{_name}{_width}rr"),
+            _store,
+        )
+
+
 def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     """Split a memory CMP/TEST into a load and a repeatable register operation.
 
@@ -55,9 +76,15 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     users follow the load, so later flag copies never repeat a memory access
     or observe memory after an intervening store/call. Unsupported producers
     are left unchanged. The scheduler chooses which flag users to move/copy.
+
+    An instruction updating memory, `add $1, (p)`, becomes load, register
+    operation and store in its place, as libfirm's `ia32_turn_back_dest_am()`
+    does: the register operation's flags can be moved, copied or recomputed.
     """
     operation = flags.owner
     opcode = operation.name
+    if isinstance(opcode, MIOperationName) and opcode in _UNFOLD_READ_MODIFY_WRITE:
+        return _unfold_read_modify_write(operation, flags)
     if not isinstance(opcode, MIOperationName) or opcode not in _UNFOLD:
         return None
     if len(operation.results) != 2 or flags is not operation.results[1]:
@@ -110,6 +137,66 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     insert_before(operation, load)
     insert_before(operation, compare)
     replace_uses_with(operation.results[0], load_state)
+    replace_uses_with(flags, new_flags)
+    invalidate_operation(operation)
+    return new_flags
+
+
+def _unfold_read_modify_write(operation: Operation, flags: OpResult) -> OpResult | None:
+    opcode = operation.name
+    assert isinstance(opcode, MIOperationName)
+    if len(operation.results) != 2 or flags is not operation.results[1]:
+        return None
+    load_opcode, register_opcode, store_opcode = _UNFOLD_READ_MODIFY_WRITE[opcode]
+    address = operation.properties.src1
+    assert isinstance(address, AddressProperties)
+    state_spec = opcode.OP_state
+    assert isinstance(state_spec, ReadState)
+    state = operation.operands[state_spec.operand_index].value
+    base = operation.operands[address.base].value if address.base >= 0 else None
+    index = operation.operands[address.index].value if address.index >= 0 else None
+    assert isinstance(state, Value)
+    assert base is None or isinstance(base, Value)
+    assert index is None or isinstance(index, Value)
+
+    load = Operation(load_opcode, None, load_opcode.properties_type())
+    add_state_op(load, load_opcode.OP_state, state)
+    add_address_op(
+        load, load_opcode.OP_src, copy(address.address), base, index, address.scale
+    )
+    load_state = add_state_res(load, load_opcode.RES_state)
+    loaded = add_reg_res(load, load_opcode.RES_dst)
+
+    if isinstance(register_opcode.OP_src2, ImmediateOperand):
+        constant = operation.properties.src2
+        assert isinstance(constant, int)
+        compute = Operation(
+            register_opcode, None, register_opcode.properties_type(src2=constant)
+        )
+        add_reg_op(compute, register_opcode.OP_src1, loaded)
+    else:
+        other_spec = opcode.OP_src2
+        assert isinstance(other_spec, ReadRegister)
+        other = operation.operands[other_spec.operand_index].value
+        assert isinstance(other, Value)
+        compute = Operation(register_opcode, None, register_opcode.properties_type())
+        add_reg_op(compute, register_opcode.OP_src1, loaded)
+        add_reg_op(compute, register_opcode.OP_src2, other)
+    computed = add_reg_res(compute, register_opcode.RES_dst)
+    new_flags = add_reg_res(compute, register_opcode.RES_EFLAGS)
+
+    store = Operation(store_opcode, None, store_opcode.properties_type())
+    add_state_op(store, store_opcode.OP_state, load_state)
+    add_reg_op(store, store_opcode.OP_src, computed)
+    add_address_op(
+        store, store_opcode.OP_dst, copy(address.address), base, index, address.scale
+    )
+    store_state = add_state_res(store, store_opcode.RES_state)
+
+    insert_before(operation, load)
+    insert_before(operation, compute)
+    insert_before(operation, store)
+    replace_uses_with(operation.results[0], store_state)
     replace_uses_with(flags, new_flags)
     invalidate_operation(operation)
     return new_flags

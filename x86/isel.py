@@ -2102,6 +2102,11 @@ def _isel_icmp_flags(ctx: ISelContext, llvm_icmp: LLVMICmp) -> tuple[CCODE, Valu
             ccode = CCODE.SIGN
         elif ccode is CCODE.GREATER_EQUAL:
             ccode = CCODE.NOT_SIGN
+        # A value computed in memory only has no register to test; the
+        # instruction on memory leaves the flags (_match_read_modify_write()
+        # checked that they say what this comparison asks).
+        if (flags := _read_modify_write_flags(ctx, lhs)) is not None:
+            return ccode, flags
         if (
             isinstance(lhs, LLVMAnd)
             and len(lhs.uses) == 1
@@ -3719,37 +3724,91 @@ def _isel_load_value(ctx: ISelContext, llvm_load: LLVMLoad) -> Value:
     return value
 
 
-# The instructions that can update memory in place, by LLVM operation; `sub`
-# only with the loaded value on the left.
-_READ_MODIFY_WRITE: dict[type[LLVMInstruction], str] = {
-    LLVMAdd: "ADD",
-    LLVMSub: "SUB",
-    LLVMAnd: "AND",
-    LLVMOr: "OR",
-    LLVMXor: "XOR",
+# The instructions that can update memory in place, by LLVM operation, and
+# whether their flags are those of `test` (logic) or only ZF and SF describe
+# the result (arithmetic); `sub` only with the loaded value on the left.
+_READ_MODIFY_WRITE: dict[type[LLVMInstruction], tuple[str, bool]] = {
+    LLVMAdd: ("ADD", False),
+    LLVMSub: ("SUB", False),
+    LLVMAnd: ("AND", True),
+    LLVMOr: ("OR", True),
+    LLVMXor: ("XOR", True),
 }
 
 
-def _isel_read_modify_write(ctx: ISelContext, llvm_store: LLVMStore) -> Value | None:
-    """`store (op (load p), x), p` as one instruction on memory, `add $1, (p)`,
-    where nothing else reads the loaded or computed value and nothing with an
-    effect lies between the load and the store; the state it produces, else
-    None."""
+@dataclass(slots=True, frozen=True)
+class _ReadModifyWrite:
+    """`store (op (load p), other), p`, which one instruction can do."""
+
+    store: LLVMStore
+    load: LLVMLoad
+    value: LLVMInstruction
+    name: str
+    other: LLVMValue
+
+
+def _zero_comparison(llvm_icmp: LLVMICmp, value: LLVMValue) -> CCODE | None:
+    """The condition `llvm_icmp` tests on the flags of `value` against zero,
+    as `_isel_icmp_flags()` turns it; None where it compares something else."""
+    lhs, rhs = llvm_icmp.operands
+    ccode = LLVM_PREDICATE_TO_CCODE[llvm_icmp.pred]
+    if rhs is value and lhs is not value:
+        lhs, rhs = rhs, lhs
+        ccode = CCODE_INVERTED[ccode]
+    if lhs is not value:
+        return None
+    bits = _gpr_bits(value.type)
+    if ccode is CCODE.GREATER and _is_all_ones(rhs, bits):
+        return CCODE.NOT_SIGN
+    if not _is_zero(rhs):
+        return None
+    if ccode is CCODE.LESS:
+        return CCODE.SIGN
+    if ccode is CCODE.GREATER_EQUAL:
+        return CCODE.NOT_SIGN
+    return ccode
+
+
+def _match_read_modify_write(
+    ctx: ISelContext, llvm_store: LLVMStore
+) -> _ReadModifyWrite | None:
+    """Whether `llvm_store` stores an operation on a load from its own pointer
+    that one instruction on memory can do: `add $1, (p)`. The store has to be
+    the load's state successor, and neither may be atomic or volatile. The
+    loaded value has no other use; the computed one none but comparisons
+    with zero in the store's block, which take the instruction's flags
+    (`memory_flags`) where those say what they test, as `_reuse_flags()`
+    would for a register."""
     value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
-    name = _READ_MODIFY_WRITE.get(type(value))
+    kind = _READ_MODIFY_WRITE.get(type(value))
     llvm_type = value.type
     if (
-        name is None
+        kind is None
+        or not isinstance(value, LLVMInstruction)
         or not isinstance(llvm_type, LLVMIntegerType)
         or llvm_type.bits not in (8, 16, 32, 64)
         or llvm_store.ordering is not None
         or llvm_store.volatile
-        or len(value.uses) != 1
         or value in ctx.value_map
     ):
         return None
-    assert isinstance(value, LLVMInstruction)
+    name, logic = kind
+    bits = llvm_type.bits
+    for use in value.uses:
+        user = use.user
+        if user is llvm_store and use.index == LLVMStore.OP_value:
+            continue
+        if (
+            not REUSE_FLAGS
+            or bits not in (32, 64)
+            or not isinstance(user, LLVMICmp)
+            or user.parent is not llvm_store.parent
+        ):
+            return None
+        ccode = _zero_comparison(user, value)
+        if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
+            return None
     load = _state_pred(llvm_store)
     if (
         not isinstance(load, LLVMLoad)
@@ -3758,7 +3817,8 @@ def _isel_read_modify_write(ctx: ISelContext, llvm_store: LLVMStore) -> Value | 
         or load.volatile
         or len(load.uses) != 1
         or load in ctx.value_map
-        or load in ctx.state_map
+        # Selected on its own already, not as part of this instruction.
+        or (load in ctx.state_map and llvm_store not in ctx.state_map)
     ):
         return None
     lhs, rhs = value.operands
@@ -3766,10 +3826,28 @@ def _isel_read_modify_write(ctx: ISelContext, llvm_store: LLVMStore) -> Value | 
         lhs, rhs = rhs, lhs
     if lhs is not load or rhs is load:
         return None
+    return _ReadModifyWrite(llvm_store, load, value, name, rhs)
+
+
+def _isel_read_modify_write(ctx: ISelContext, match: _ReadModifyWrite) -> Value:
+    """The instruction on memory; its state, which stands for the states of
+    load and store. Whichever of the store and a comparison of the value is
+    selected first makes it."""
+    known = ctx.state_map.get(match.store)
+    if known is not None:
+        assert isinstance(known, Value)
+        return known
+    load, llvm_store = match.load, match.store
+    llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
+    llvm_type = match.value.type
+    assert isinstance(llvm_type, LLVMIntegerType)
     bits = llvm_type.bits
     imm = (
-        _match_arithmetic_immediate(rhs) if bits >= 32 else _match_immediate(rhs, bits)
+        _match_arithmetic_immediate(match.other)
+        if bits >= 32
+        else _match_immediate(match.other, bits)
     )
+    name = match.name
     if imm is not None:
         op = getattr(x86_instructions, f"I_{name}{bits}mi{'32' if bits == 64 else ''}")
         properties = op.properties_type(src2=imm)
@@ -3780,22 +3858,39 @@ def _isel_read_modify_write(ctx: ISelContext, llvm_store: LLVMStore) -> Value | 
     operation = new_mi_operation(op, block, properties)
     _isel_state_op(ctx, operation, op.OP_state, llvm_store.parent, _state_pred(load))
     if imm is None:
-        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, match.other)
     # An address the load and store alone use is computed for this one
     # instruction: open it, as for a single use.
     alone = all(use.user in (load, llvm_store) for use in llvm_ptr.uses)
     address = match_address(llvm_ptr, ctx.data_layout, fold_root=alone)
     _isel_address_op(ctx, operation, op.OP_src1, address)
     state = add_state_res(operation, op.RES_state)
-    add_reg_res(operation, op.RES_EFLAGS)
+    ctx.memory_flags[match.value] = add_reg_res(operation, op.RES_EFLAGS)
     isel_map_state(ctx, load, state)
+    isel_map_state(ctx, llvm_store, state)
     return state
 
 
+def _read_modify_write_flags(ctx: ISelContext, value: LLVMValue) -> Value | None:
+    """The flags of the instruction on memory that computes `value`, making
+    it if a store of `value` allows; None if none does."""
+    flags = ctx.memory_flags.get(value)
+    if flags is not None:
+        return flags
+    for use in value.uses:
+        user = use.user
+        if isinstance(user, LLVMStore) and use.index == LLVMStore.OP_value:
+            match = _match_read_modify_write(ctx, user)
+            if match is not None:
+                _isel_read_modify_write(ctx, match)
+                return ctx.memory_flags[value]
+    return None
+
+
 def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
-    read_modify_write = _isel_read_modify_write(ctx, llvm_store)
+    read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
-        return read_modify_write
+        return _isel_read_modify_write(ctx, read_modify_write)
     llvm_store_value = llvm_store.operands[LLVMStore.OP_value]
     llvm_ptr = llvm_store.operands[LLVMStore.OP_ptr]
     llvm_type = llvm_store_value.type

@@ -144,6 +144,9 @@ class ISelContext:
     )
     # The one ARBITRARY value of each register class (mir/arbitrary.py).
     arbitrary: dict[RegisterClass, Value] = field(default_factory=dict, repr=False)
+    # The flags of an instruction that computed a value in memory only,
+    # updating it in place, for the comparisons of that value.
+    memory_flags: dict[LLVMValue, Value] = field(default_factory=dict, repr=False)
 
 
 def isel_begin_function(

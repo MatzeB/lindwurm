@@ -131,12 +131,26 @@ either side of `cmp` and `test`; an indirect call target (`call *mem`).
 A store of `add`, `sub`, `and`, `or` or `xor` of a load from the same pointer
 becomes one instruction on memory, `orl $4, 24(%rdi)`
 (`_isel_read_modify_write()`), for 8 to 64 bits, where the store is the
-load's state successor, neither is atomic or volatile, and the loaded and the
-computed value have no other use; `sub` only with the loaded value on the
-left. The instruction takes the load's input state and stands for the
-states of both. An address only the load and the store use is opened as if
-it had one use. Not yet: a computed value also compared with zero, as in
-`dec` and `je`, which could take the flags of the memory instruction.
+load's state successor, neither is atomic or volatile, and the loaded value
+has no other use; `sub` only with the loaded value on the left. The
+instruction takes the load's input state and stands for the states of both.
+An address only the load and the store use is opened as if it had one use.
+
+The computed value may also be compared with zero in the store's block, at 32
+or 64 bits: `addq $-1, (%rdi); je`. The comparison takes the flags of the
+instruction on memory (`ISelContext.memory_flags`) where they say what it
+asks, as flag reuse decides for a register: equal, not equal and the sign
+after `add` and `sub`, every comparison with zero after `and`, `or` and
+`xor`. Whichever of the store and a comparison is selected first makes the
+instruction; a comparison selected first would otherwise compute the value
+in a register and load it again. Where something between the instruction
+and the flag user clobbers the flags, the scheduler's preparation hook
+(`x86_prepare_flag_rematerialization()`) turns the instruction back into
+load, register operation and store, and the register operation's flags can
+be moved or repeated. libfirm does the same in `ia32_turn_back_dest_am()`;
+it forms such instructions only for a value the store alone uses, and takes
+their flags only for a `Cmp` of the same operands as a `Sub`
+(`find_parallel_sub()`).
 
 ## Constants and global addresses
 
