@@ -11,6 +11,8 @@ yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
 - `cttz` is BSF with the width as fallback. For i8 and i16, a bit set just
   above the width ends the search there instead.
 - `bswap` is BSWAP, or for i16 a rotation by eight.
+- `bitreverse` is `bswap`, then nibbles, pairs of bits and bits swapped with
+  masks, shifts and OR, as LLVM expands it without GFNI.
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/_isel_eh.py`).
@@ -201,6 +203,48 @@ def _bswap(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
     return isel.add_reg_res(operation, op.RES_dst)
 
 
+def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> Value:
+    operation = new_mi_operation(op, block)
+    isel.add_reg_op(operation, op.OP_src1, first)
+    isel.add_reg_op(operation, op.OP_src2, second)
+    result = isel.add_reg_res(operation, op.RES_dst)
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _bitreverse(ctx: ISelContext, llvm_call: LLVMCall, name: str) -> Value:
+    bits = _integer_bits(llvm_call.type, name)
+    block = isel_parent(ctx, llvm_call)
+    (llvm_value,) = llvm_call.arguments
+    if bits == 8:
+        value = isel._isel_value_now(ctx, llvm_value)
+        assert value is not None
+    else:
+        value = _bswap(ctx, llvm_call, name)
+    wide = bits == 64
+    shl = insn.I_SHL64ri if wide else insn.I_SHL32ri
+    shr = insn.I_SHR64ri if wide else insn.I_SHR32ri
+    or_ = insn.I_OR64rr if wide else insn.I_OR32rr
+    # Swap nibbles, then pairs of bits, then bits:
+    # ((v & m) << s) | ((v >> s) & m). The masks keep what the register
+    # holds above a narrow value out of it.
+    for shift, pattern in ((4, 0x0F), (2, 0x33), (1, 0x55)):
+        mask = int.from_bytes(bytes([pattern]) * (bits // 8), "little")
+        if wide:
+            mask_value = isel._isel_constant(ctx, mask, 64)
+            low = _combine(insn.I_AND64rr, block, value, mask_value)
+        else:
+            low = _binary_immediate(insn.I_AND32ri, block, value, mask)
+        low = _binary_immediate(shl, block, low, shift)
+        high = _binary_immediate(shr, block, value, shift)
+        if wide:
+            high = _combine(insn.I_AND64rr, block, high, mask_value)
+        else:
+            high = _binary_immediate(insn.I_AND32ri, block, high, mask)
+        value = _combine(or_, block, low, high)
+    return value
+
+
 def _with_overflow(
     ctx: ISelContext, llvm_call: LLVMCall, name: str, kind: str
 ) -> tuple[Value, Value]:
@@ -268,8 +312,13 @@ def select_intrinsic(
     one of this module's."""
     parts = name.split(".")
     base = parts[1] if len(parts) > 1 else ""
-    if base in ("ctlz", "cttz", "bswap"):
-        select = {"ctlz": _ctlz, "cttz": _cttz, "bswap": _bswap}[base]
+    if base in ("ctlz", "cttz", "bswap", "bitreverse"):
+        select = {
+            "ctlz": _ctlz,
+            "cttz": _cttz,
+            "bswap": _bswap,
+            "bitreverse": _bitreverse,
+        }[base]
         result = select(ctx, llvm_call, name)
     elif base in _OVERFLOW and parts[2:4] == ["with", "overflow"]:
         if llvm_call not in ctx.aggregate_parts:

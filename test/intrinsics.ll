@@ -112,6 +112,24 @@ define i32 @inv(ptr %p) {
   ret i32 %v
 }
 
+; bitreverse: bswap, then nibbles, pairs of bits and bits swapped with masks.
+define i8 @bitreverse8(i8 %x) {
+  %r = call i8 @llvm.bitreverse.i8(i8 %x)
+  ret i8 %r
+}
+define i16 @bitreverse16(i16 %x) {
+  %r = call i16 @llvm.bitreverse.i16(i16 %x)
+  ret i16 %r
+}
+define i32 @bitreverse32(i32 %x) {
+  %r = call i32 @llvm.bitreverse.i32(i32 %x)
+  ret i32 %r
+}
+define i64 @bitreverse64(i64 %x) {
+  %r = call i64 @llvm.bitreverse.i64(i64 %x)
+  ret i64 %r
+}
+
 declare i16 @llvm.bswap.i16(i16)
 declare i64 @llvm.bswap.i64(i64)
 declare i16 @llvm.ctlz.i16(i16, i1)
@@ -130,3 +148,7 @@ declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)
 declare void @llvm.trap()
 declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8)
 declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+declare i8 @llvm.bitreverse.i8(i8)
+declare i16 @llvm.bitreverse.i16(i16)
+declare i32 @llvm.bitreverse.i32(i32)
+declare i64 @llvm.bitreverse.i64(i64)

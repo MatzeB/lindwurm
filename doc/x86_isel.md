@@ -192,8 +192,10 @@ of narrow values take one of their own width.
   whatever lies above its bits would be found first. `llvm.cttz` is `bsf`
   with the width as fallback; for `i8` and `i16`, an `or` of the bit just
   above the width stops the search there, and bits above it do not matter.
-  `llvm.bswap` is `bswap`, for `i16` `rol $8`. `llvm.ctpop` needs POPCNT or
-  an expansion and is not selected.
+  `llvm.bswap` is `bswap`, for `i16` `rol $8`. `llvm.bitreverse` is
+  `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
+  shifts and `or`, as LLVM expands it without GFNI. `llvm.ctpop` needs
+  POPCNT or an expansion and is not selected.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
