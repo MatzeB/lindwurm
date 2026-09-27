@@ -30,6 +30,7 @@
   Files fcmp_branch_parse1.ll and fcmp_branch_parse2.ll are identical
   Files fib_parse1.ll and fib_parse2.ll are identical
   Files fp_conversion_narrow_parse1.ll and fp_conversion_narrow_parse2.ll are identical
+  Files fp_conversion_nneg_parse1.ll and fp_conversion_nneg_parse2.ll are identical
   Files function_headers_parse1.ll and function_headers_parse2.ll are identical
   Files gep_parse1.ll and gep_parse2.ll are identical
   Files global_data_parse1.ll and global_data_parse2.ll are identical

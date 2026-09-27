@@ -7,6 +7,20 @@ target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
 function names, which outlive line numbers.
 
+## Non-negative integer-to-float conversions
+
+Scalar `uitofp nneg` uses the signed conversion at the input width: negative
+inputs are poison, so the signed and unsigned interpretations agree on every
+defined input. The same shortcut applies when known extension facts prove the
+sign bit zero, including a zero-extended i32 converted to floating point from
+i64. The fact must cover the sign bit of the LLVM input, not merely the
+unspecified upper bits of a physical register. Unrestricted unsigned i32
+still widens to signed i64; unrestricted unsigned i64 keeps the rounded-half
+conversion sequence.
+
+`test/fp_conversion_nneg.ll` checks both FP precisions, the largest signed
+inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
+
 ## Values and registers
 
 - **Every integer lives in a 64-bit register**, whatever its LLVM width, and

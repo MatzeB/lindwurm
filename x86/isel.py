@@ -50,6 +50,7 @@ from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
+from llvm_ir.instructions import FLAG_NNEG
 from llvm_ir.instructions import Add as LLVMAdd
 from llvm_ir.instructions import Alloca as LLVMAlloca
 from llvm_ir.instructions import And as LLVMAnd
@@ -2539,7 +2540,14 @@ def _isel_fp_conversion(ctx: ISelContext, instruction: LLVMCastInst) -> Value:
         if source_type.bits != 32 and source_type.bits != 64:
             raise ValueError("Integer/FP conversion requires i32 or i64")
         wide = source_type == LLVMIntegerType(64)
-        if isinstance(instruction, LLVMUIToFP):
+        if isinstance(instruction, LLVMUIToFP) and not (
+            instruction.flags & FLAG_NNEG
+            or _already_extended(
+                ctx, source, source_type.bits - 1, source_type.bits, ExtensionKind.ZERO
+            )
+        ):
+            # nneg makes a negative input poison. Otherwise, known zero bits
+            # (for example a zext source) can prove the signed conversion safe.
             if wide:
                 return _isel_u64_to_fp(ctx, instruction)
             # A 32-bit copy zeroes the upper half, making u32 a positive i64.
