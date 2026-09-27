@@ -9,6 +9,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
 from .gen import instructions as ins
+from .instruction_lists import UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE
 from .isel import FLAG_PRODUCERS, ZERO_SIGN_CONDITIONS, flag_producer_result
 from .mutate import insert_before
 from .operands import (
@@ -20,52 +21,6 @@ from .operands import (
     add_state_op,
     add_state_res,
 )
-
-# Memory opcode -> (exact-width load, register opcode, memory is left operand).
-# In particular CMP rm and CMP mr must retain their subtraction direction.
-_UNFOLD: dict[MIOperationName, tuple[MIOperationName, MIOperationName, bool]] = {
-    ins.I_CMP8rm: (ins.I_MOVZX32rm8, ins.I_CMP8rr, False),
-    ins.I_CMP8mr: (ins.I_MOVZX32rm8, ins.I_CMP8rr, True),
-    ins.I_CMP8mi: (ins.I_MOVZX32rm8, ins.I_CMP8ri, True),
-    ins.I_TEST8mr: (ins.I_MOVZX32rm8, ins.I_TEST8rr, True),
-    ins.I_TEST8mi: (ins.I_MOVZX32rm8, ins.I_TEST8ri, True),
-    ins.I_CMP16rm: (ins.I_MOVZX32rm16, ins.I_CMP16rr, False),
-    ins.I_CMP16mr: (ins.I_MOVZX32rm16, ins.I_CMP16rr, True),
-    ins.I_CMP16mi: (ins.I_MOVZX32rm16, ins.I_CMP16ri, True),
-    ins.I_TEST16mr: (ins.I_MOVZX32rm16, ins.I_TEST16rr, True),
-    ins.I_TEST16mi: (ins.I_MOVZX32rm16, ins.I_TEST16ri, True),
-    ins.I_CMP32rm: (ins.I_MOV32rm, ins.I_CMP32rr, False),
-    ins.I_CMP32mr: (ins.I_MOV32rm, ins.I_CMP32rr, True),
-    ins.I_CMP32mi: (ins.I_MOV32rm, ins.I_CMP32ri, True),
-    ins.I_TEST32mr: (ins.I_MOV32rm, ins.I_TEST32rr, True),
-    ins.I_TEST32mi: (ins.I_MOV32rm, ins.I_TEST32ri, True),
-    ins.I_CMP64rm: (ins.I_MOV64rm, ins.I_CMP64rr, False),
-    ins.I_CMP64mr: (ins.I_MOV64rm, ins.I_CMP64rr, True),
-    ins.I_CMP64mi32: (ins.I_MOV64rm, ins.I_CMP64ri32, True),
-    ins.I_TEST64mr: (ins.I_MOV64rm, ins.I_TEST64rr, True),
-    ins.I_TEST64mi32: (ins.I_MOV64rm, ins.I_TEST64ri32, True),
-}
-
-
-# Instruction updating memory -> (load, register operation, store). Only the
-# 32- and 64-bit forms have flag users (`_match_read_modify_write()`).
-_UNFOLD_READ_MODIFY_WRITE: dict[
-    MIOperationName, tuple[MIOperationName, MIOperationName, MIOperationName]
-] = {}
-for _name in ("ADD", "SUB", "AND", "OR", "XOR"):
-    for _width, _immediate in ((32, "i"), (64, "i32")):
-        _load = getattr(ins, f"I_MOV{_width}rm")
-        _store = getattr(ins, f"I_MOV{_width}mr")
-        _UNFOLD_READ_MODIFY_WRITE[getattr(ins, f"I_{_name}{_width}m{_immediate}")] = (
-            _load,
-            getattr(ins, f"I_{_name}{_width}r{_immediate}"),
-            _store,
-        )
-        _UNFOLD_READ_MODIFY_WRITE[getattr(ins, f"I_{_name}{_width}mr")] = (
-            _load,
-            getattr(ins, f"I_{_name}{_width}rr"),
-            _store,
-        )
 
 
 def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
@@ -82,13 +37,13 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     """
     operation = flags.owner
     opcode = operation.name
-    if isinstance(opcode, MIOperationName) and opcode in _UNFOLD_READ_MODIFY_WRITE:
+    if isinstance(opcode, MIOperationName) and opcode in UNFOLD_READ_MODIFY_WRITE:
         return _unfold_read_modify_write(operation, flags)
-    if not isinstance(opcode, MIOperationName) or opcode not in _UNFOLD:
+    if not isinstance(opcode, MIOperationName) or opcode not in UNFOLD_COMPARISON:
         return None
     if len(operation.results) != 2 or flags is not operation.results[1]:
         return None
-    load_opcode, compare_opcode, memory_left = _UNFOLD[opcode]
+    load_opcode, compare_opcode, memory_left = UNFOLD_COMPARISON[opcode]
     address = getattr(operation.properties, "src1" if memory_left else "src2")
     assert isinstance(address, AddressProperties)
     state_spec = opcode.OP_state
@@ -146,7 +101,7 @@ def _unfold_read_modify_write(operation: Operation, flags: OpResult) -> OpResult
     assert isinstance(opcode, MIOperationName)
     if len(operation.results) != 2 or flags is not operation.results[1]:
         return None
-    load_opcode, register_opcode, store_opcode = _UNFOLD_READ_MODIFY_WRITE[opcode]
+    load_opcode, register_opcode, store_opcode = UNFOLD_READ_MODIFY_WRITE[opcode]
     address = operation.properties.src1
     assert isinstance(address, AddressProperties)
     state_spec = opcode.OP_state

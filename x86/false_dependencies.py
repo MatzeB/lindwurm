@@ -3,7 +3,8 @@
 The SSE conversions and square roots into a scalar write the low lanes of
 their XMM register and keep the rest: `cvtsi2sd %rax, %xmm1` waits for the
 last value of %xmm1, although nothing reads the upper half. LLVM lists them
-in `X86InstrInfo::hasPartialRegUpdate()`: the conversions from integers
+in `X86InstrInfo::hasPartialRegUpdate()`, and so does
+`PARTIAL_REGISTER_UPDATES` in x86/instruction_lists.py: the conversions from integers
 (`cvtsi2ss`/`cvtsi2sd`, 32 and 64 bits), between single and double
 precision, `sqrtss`/`sqrtsd`, `rcpss`, `rsqrtss` and `roundss`/`roundsd`,
 from registers and from memory. An instruction whose source is its own
@@ -25,39 +26,11 @@ from target.registers import Register
 
 from .gen import instructions as ins
 from .gen.registers import CLS_VR128
+from .instruction_lists import PARTIAL_REGISTER_UPDATES
 from .mutate import insert_before
 from .operands import add_reg_res
 
 PARTIAL_REGISTER_UPDATE_CLEARANCE = 64
-
-PARTIAL_REGISTER_UPDATES: frozenset[MIOperationName] = frozenset(
-    {
-        ins.I_CVTSI2SSrr,
-        ins.I_CVTSI2SSrm,
-        ins.I_CVTSI642SSrr,
-        ins.I_CVTSI642SSrm,
-        ins.I_CVTSI2SDrr,
-        ins.I_CVTSI2SDrm,
-        ins.I_CVTSI642SDrr,
-        ins.I_CVTSI642SDrm,
-        ins.I_CVTSD2SSrr,
-        ins.I_CVTSD2SSrm,
-        ins.I_CVTSS2SDrr,
-        ins.I_CVTSS2SDrm,
-        ins.I_SQRTSSr,
-        ins.I_SQRTSSm,
-        ins.I_SQRTSDr,
-        ins.I_SQRTSDm,
-        ins.I_RCPSSr,
-        ins.I_RCPSSm,
-        ins.I_RSQRTSSr,
-        ins.I_RSQRTSSm,
-        ins.I_ROUNDSSri,
-        ins.I_ROUNDSSmi,
-        ins.I_ROUNDSDri,
-        ins.I_ROUNDSDmi,
-    }
-)
 
 
 def _partial_update(operation: Operation) -> tuple[Register, int] | None:
