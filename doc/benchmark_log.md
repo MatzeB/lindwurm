@@ -34,6 +34,27 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: additional vector conversions and bitcasts
+
+Implementation: `fc99784`, based on `5b557a7`. This adds conversions between
+signed/unsigned i32 lanes and float/double lanes, float/double precision changes,
+and 32/64-bit scalar/vector bitcasts, with baseline SSE2. Wide-vector legalization
+was not changed.
+
+Rebuilt all SingleSource benchmark objects and executables in the separate
+`build/vector-next/suite` build using the setup below. Coverage remains **100 of
+141** programs; all 100 built executables pass lit's reference-output checks.
+The 59-module saved failing-IR corpus also has unchanged outcomes and first
+errors: 29 compile and 30 still fail. These additions therefore expand operation
+support without enabling another complete benchmark in this corpus yet.
+
+The new LLVM IR execution fixtures also pass when compiled with clang. They
+check unsigned rounding boundaries, signed conversion limits, truncation toward
+zero, subnormals, signed zero, poison-lane isolation, lane order, and NaN payloads
+in bitcasts. Artifacts for this run are under `build/vector-casts/`, including
+`suite-build.log`, `suite-lit.log`, `suite-lit.json`, and `survey.json`.
+No performance comparison was made; compilation and testing ran concurrently.
+
 ## 2026-09-26: more SSE2 vector coverage in SingleSource
 
 Implementation: `8030c30` (integer-to-double conversion), `2a785f3` (pointer
