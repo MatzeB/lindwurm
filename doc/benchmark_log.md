@@ -35,6 +35,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: account for sunk frequencies before CSE
+
+Implementation: `a17cd1c`, compared against `69e27e1`. Placement declines CSE
+when the predicted merged instruction frequency exceeds the sum of the two
+separate placements. The frequency allowance is 1.0 for these measurements.
+
+All 72 enabled benchmark entries compile and pass output checks in both
+configurations, using identical input IR. Assembly changes for 33 entries.
+In Richards, zero constants used only by error paths stay on those paths
+instead of being shared above them. `schedule` itself is byte-for-byte
+unchanged as assembly; the whole program has 744 static instructions instead
+of 745, with the same 76 static stack accesses.
+
+Timing uses CPU 15 (an efficiency core), four code offsets and three runs per
+offset, averaging the position medians. The harness warned about a load
+average of 2.0 at startup; no per-core disturbance was reported. The cycle
+changes are effectively flat, well below the variation across positions.
+
+| Program | Before cycles | After cycles | Cycle change | Instruction change |
+|---|---:|---:|---:|---:|
+| Richards | 1.6575 billion | 1.6564 billion | -0.1% | -0.8% |
+| Queens, n=13 | 2.2071 billion | 2.2074 billion | +0.0% | -0.004% |
+
+Stanford/Towers was also selected, but its configuration only checks output
+and supplies no timing counters. Its static instruction count falls from
+459 to 457; static stack accesses stay at 51.
+
+Artifacts under `build/placement-cse/`: `check.json` contains the complete
+before/after output checks and compilation times; `timing.json` and
+`timing.log` contain the counters and timing setup. The detached `baseline/`
+worktree preserves the measured starting commit.
+
 ## 2026-09-26: keep Richards' constants and saved values out of the loop
 
 Implementation: `e694051`, compared against `343c1d4`. The allocator now
