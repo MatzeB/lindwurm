@@ -1,6 +1,7 @@
 Pointer lanes retain addresses through unaligned memory, shuffles, calls and phis.
 
   $ PATH=${TESTDIR}/..:$PATH
+  $ export PYTHON_COLORS=0
   $ cg_test.py -o pointers.s ${TESTDIR}/vector_pointers.ll
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -w -o pointers pointers.s && ./pointers

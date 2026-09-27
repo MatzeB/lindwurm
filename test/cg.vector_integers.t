@@ -1,6 +1,7 @@
 Baseline SSE2 integer casts, shifts, multiplication and reductions.
 
   $ PATH=${TESTDIR}/..:$PATH
+  $ export PYTHON_COLORS=0
   $ cg_test.py -o integers.s ${TESTDIR}/vector_integers.ll
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -w -o integers integers.s && ./integers

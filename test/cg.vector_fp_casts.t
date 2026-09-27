@@ -2,6 +2,7 @@ SSE2 conversions cover signed/unsigned boundaries, rounding ties, fractional
 truncation, subnormals, signed zero, and valid lanes beside poison results.
 
   $ PATH=${TESTDIR}/..:$PATH
+  $ export PYTHON_COLORS=0
   $ cg_test.py -o casts.s ${TESTDIR}/vector_fp_casts.ll
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -w -o casts casts.s && ./casts

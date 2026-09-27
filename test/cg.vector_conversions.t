@@ -1,4 +1,5 @@
   $ PATH=${TESTDIR}/..:$PATH
+  $ export PYTHON_COLORS=0
   $ cg_test.py -o conversions.s ${TESTDIR}/vector_conversions.ll
   $ grep -c cvtdq2pd conversions.s
   3

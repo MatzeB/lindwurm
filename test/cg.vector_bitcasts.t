@@ -2,6 +2,7 @@ Scalar/vector bitcasts preserve lane order, sign bits, and NaN payloads in
 both directions; the inverse direction uses an independent load.
 
   $ PATH=${TESTDIR}/..:$PATH
+  $ export PYTHON_COLORS=0
   $ cg_test.py -o bitcasts.s ${TESTDIR}/vector_bitcasts.ll
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -w -o bitcasts bitcasts.s && ./bitcasts
