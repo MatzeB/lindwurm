@@ -28,7 +28,8 @@ would miss these even though the useful computations fit XMM registers.
 | 1 | Fixed XMM values, memory, constants, arithmetic, lane operations, phis | Implemented below |
 | 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
 | 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | Planned |
-| 2 | Comparisons, masks, selects, reductions, casts and integer multiplication | Planned |
+| 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
+| 2 | Comparisons, masks, selects and remaining conversions | Planned |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | Feature-aware SSE3/SSSE3/SSE4 and AVX selection and shuffle costing | Planned |
 | 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Planned |
@@ -60,8 +61,23 @@ Implemented operations:
 - Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, and
   `llvm.fmuladd`. The latter uses separate multiply/add, which its contract
   allows; `llvm.fma` is not treated as fmuladd.
-- Packed integer add/subtract, and/or/xor, and 16-bit multiply. SSE2 has no
-  direct packed low-32-bit multiplication; that needs an expansion or SSE4.1.
+- Packed integer add/subtract, and/or/xor, and 16-bit multiply. Low-32-bit
+  multiplication uses PMULUDQ separately for even and odd lanes, then shuffles
+  and interleaves their low dwords. Low-64-bit multiplication adds the low-low
+  product to the two cross products shifted left by 32. Neither needs SSE4.1.
+- Integer truncation, zero extension, and sign extension between supported
+  vector shapes. Truncation first sign-extends each lane's retained low bits,
+  making signed saturation packs exact. Qword-to-dword truncation gathers the
+  low halves with PSHUFD. Extensions unpack with zero or replicated sign bits.
+- Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,
+  arithmetic-right for 16/32-bit lanes. Other count patterns remain unsupported.
+- Integer add/xor/and/or reductions halve the lane count using byte shifts and
+  packed operations, then extract the low scalar. Add wraps at the lane width.
+- Division/remainder of 32/64-bit integer lanes by nonzero constants reuses the
+  scalar magic-division expansion lane by lane. This is a correctness fallback;
+  a packed multiply-high expansion would reduce register traffic. No trapping
+  divide is emitted, so selection forwards the original state chain. Variable
+  divisors, zero divisors, and narrower lanes are diagnosed.
 - Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible. The fallback
   uses byte shifts, masks and ORs. This is complete for the supported widths but
@@ -75,8 +91,8 @@ Implemented operations:
   same signed conversion for unsigned inputs. Unsigned conversion without
   that promise remains unsupported.
 
-Dynamic lane indices, vector comparisons/selects, other casts, reductions, scalable
-vectors, mask element types, vector-scalar bitcasts and vector ABI
+Dynamic lane indices, vector comparisons/selects, other casts, floating-point
+reductions, scalable vectors, mask element types, vector-scalar bitcasts and vector ABI
 arguments/results remain unsupported. Selection diagnoses unsupported shapes
 and operations rather than silently taking a scalar pattern.
 

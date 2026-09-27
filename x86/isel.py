@@ -3518,6 +3518,11 @@ def _isel_divrem(
     ctx: ISelContext, instruction: LLVMSDiv | LLVMUDiv | LLVMSRem | LLVMURem
 ) -> tuple[Value | Forward, Value]:
     typ = instruction.type
+    if isinstance(typ, LLVMVectorType):
+        value = _isel_vectors.select_constant_divrem(ctx, instruction)
+        state = _isel_builtin_state(ctx, instruction)
+        isel_map_value(ctx, instruction, value)
+        return state, value
     if not isinstance(typ, LLVMIntegerType) or not 1 <= typ.bits <= 64:
         raise ValueError("Integer division/remainder supports scalar widths 1 to 64")
     bits = typ.bits

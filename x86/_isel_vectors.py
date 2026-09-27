@@ -243,7 +243,216 @@ def _sign(ctx: ISelContext, block: Block, value: LLVMValue, *, absolute: bool) -
     )
 
 
+def _integer_cast(
+    ctx: ISelContext, instruction: llvm.Trunc | llvm.ZExt | llvm.SExt
+) -> Value | Forward:
+    source = instruction.operands[0]
+    typ, source_type = instruction.type, source.type
+    assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
+    if (
+        not isinstance(typ.element_type, IntegerType)
+        or not isinstance(source_type.element_type, IntegerType)
+        or typ.num_elements != source_type.num_elements
+    ):
+        raise ValueError("Unsupported X86 vector integer cast")
+    vector_bits(source_type)
+    width, target_width = element_bits(source_type), element_bits(typ)
+    block = isel_parent(ctx, instruction)
+    result: Value | LLVMValue = source
+    while width > target_width:
+        if width == 64:
+            # Gather low dwords from the two qwords into the low half.
+            result = _unary(ctx, block, ins.I_PSHUFDri, result, 0x88)
+        else:
+            # Make each truncated lane a representable signed input to PACKSS.
+            # Saturation then preserves every bit, including the new sign bit.
+            shift, sign, pack = (
+                (ins.I_PSLLDri, ins.I_PSRADri, ins.I_PACKSSDWrr)
+                if width == 32
+                else (ins.I_PSLLWri, ins.I_PSRAWri, ins.I_PACKSSWBrr)
+            )
+            result = _unary(ctx, block, shift, result, width // 2)
+            result = _unary(ctx, block, sign, result, width // 2)
+            result = _binary(ctx, block, pack, result, result)
+        width //= 2
+    while width < target_width:
+        zero = _bits(ctx, 0)
+        high = zero
+        if isinstance(instruction, llvm.SExt):
+            compare = {8: ins.I_PCMPGTBrr, 16: ins.I_PCMPGTWrr, 32: ins.I_PCMPGTDrr}
+            high = _binary(ctx, block, compare[width], zero, result)
+        unpack = {8: ins.I_PUNPCKLBWrr, 16: ins.I_PUNPCKLWDrr, 32: ins.I_PUNPCKLDQrr}
+        result = _binary(ctx, block, unpack[width], result, high)
+        width *= 2
+    return Forward(result) if isinstance(result, LLVMValue) else result
+
+
+def _multiply(ctx: ISelContext, instruction: llvm.Mul) -> Value:
+    block = isel_parent(ctx, instruction)
+    a, b = instruction.operands
+    even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
+    typ = instruction.type
+    assert isinstance(typ, VectorType)
+    if element_bits(typ) == 64:
+        # (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low
+        # product plus both cross products; the high-high term disappears.
+        high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
+        high_b = _unary(ctx, block, ins.I_PSRLQri, b, 32)
+        ab = _binary(ctx, block, ins.I_PMULUDQrr, a, high_b)
+        ba = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
+        cross = _binary(ctx, block, ins.I_PADDQrr, ab, ba)
+        cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
+        return _binary(ctx, block, ins.I_PADDQrr, even, cross)
+    odd = _binary(
+        ctx,
+        block,
+        ins.I_PMULUDQrr,
+        _shift(ctx, block, a, 4),
+        _shift(ctx, block, b, 4),
+    )
+    # Keep the low half of each product, then interleave even and odd lanes.
+    even = _unary(ctx, block, ins.I_PSHUFDri, even, 0x88)
+    odd = _unary(ctx, block, ins.I_PSHUFDri, odd, 0x88)
+    return _binary(ctx, block, ins.I_PUNPCKLDQrr, even, odd)
+
+
+def _packed_shift(
+    ctx: ISelContext, instruction: llvm.Shl | llvm.LShr | llvm.AShr
+) -> Value:
+    typ = instruction.type
+    assert isinstance(typ, VectorType)
+    width = element_bits(typ)
+    source, counts = instruction.operands
+    if isinstance(counts, ConstantAggregateZero):
+        count = 0
+    elif isinstance(counts, ConstantVector) and all(
+        isinstance(lane, ConstantInt) for lane in counts.operands
+    ):
+        amounts = {
+            lane_index(lane)
+            for lane in counts.operands
+            if isinstance(lane, ConstantInt)
+        }
+        if len(amounts) != 1:
+            raise ValueError(
+                "X86 packed shifts currently require a constant splat count"
+            )
+        count = amounts.pop()
+    else:
+        raise ValueError("X86 packed shifts currently require a constant splat count")
+    ops: dict[type[llvm.BinOp], dict[int, MIOperationName]] = {
+        llvm.Shl: {16: ins.I_PSLLWri, 32: ins.I_PSLLDri, 64: ins.I_PSLLQri},
+        llvm.LShr: {16: ins.I_PSRLWri, 32: ins.I_PSRLDri, 64: ins.I_PSRLQri},
+        llvm.AShr: {16: ins.I_PSRAWri, 32: ins.I_PSRADri},
+    }
+    op = ops[type(instruction)].get(width)
+    if op is None:
+        raise ValueError("Unsupported X86 packed shift lane width")
+    # An oversized LLVM shift is poison; any concrete result is permissible.
+    return _unary(ctx, isel_parent(ctx, instruction), op, source, min(count, width))
+
+
+def _integer_reduce(ctx: ISelContext, call: llvm.Call, name: str) -> Value:
+    if len(call.arguments) != 1 or call.function_type.variable_arguments:
+        raise ValueError(f"Invalid vector reduction: {name}")
+    source = call.arguments[0]
+    typ = source.type
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        raise ValueError(f"Invalid vector reduction: {name}")
+    vector_bits(typ)
+    width = element_bits(typ)
+    base = name.removeprefix("llvm.vector.reduce.").removesuffix(
+        f".v{typ.num_elements}i{width}"
+    )
+    if (
+        call.type != typ.element_type
+        or name != f"llvm.vector.reduce.{base}.v{typ.num_elements}i{width}"
+    ):
+        raise ValueError(f"Invalid vector reduction: {name}")
+    op = {
+        "add": {
+            8: ins.I_PADDBrr,
+            16: ins.I_PADDWrr,
+            32: ins.I_PADDDrr,
+            64: ins.I_PADDQrr,
+        }[width],
+        "xor": ins.I_XORPSrr,
+        "and": ins.I_ANDPSrr,
+        "or": ins.I_ORPSrr,
+    }[base]
+    block = isel_parent(ctx, call)
+    result: LLVMValue | Value = source
+    lanes = typ.num_elements
+    while lanes > 1:
+        lanes //= 2
+        result = _binary(
+            ctx, block, op, result, _shift(ctx, block, result, lanes * width // 8)
+        )
+    move = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
+    return isel._register_move(ctx, block, move, result)
+
+
+def select_constant_divrem(
+    ctx: ISelContext, instruction: llvm.SDiv | llvm.UDiv | llvm.SRem | llvm.URem
+) -> Value:
+    """Expand nonzero constant divisors lane-wise using scalar magic division.
+
+    SSE2 has no packed integer divide. Reusing the scalar expansion provides a
+    bounded fallback without trapping instructions; packed multiply-high
+    sequences can replace this later. The caller forwards the state chain.
+    """
+    typ = instruction.type
+    assert isinstance(typ, VectorType)
+    vector_bits(typ)
+    width = element_bits(typ)
+    source, divisors = instruction.operands
+    if (
+        width not in (32, 64)
+        or not isinstance(typ.element_type, IntegerType)
+        or not isinstance(divisors, ConstantVector)
+        or not all(
+            isinstance(lane, ConstantInt) and lane.value for lane in divisors.operands
+        )
+    ):
+        raise ValueError(
+            "X86 vector division requires nonzero constant i32/i64 divisors"
+        )
+    signed = isinstance(instruction, (llvm.SDiv, llvm.SRem))
+    block = isel_parent(ctx, instruction)
+    extract = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
+    insert = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
+    result = _bits(ctx, 0)
+    for i, divisor in enumerate(divisors.operands):
+        assert isinstance(divisor, ConstantInt)
+        scalar = isel._register_move(
+            ctx, block, extract, _shift(ctx, block, source, i * width // 8)
+        )
+        scalar = isel._divide_by_constant(
+            ctx,
+            block,
+            scalar,
+            width,
+            divisor.value if signed else lane_index(divisor),
+            signed=signed,
+            remainder=isinstance(instruction, (llvm.SRem, llvm.URem)),
+        )
+        lane = isel._register_move(ctx, block, insert, scalar)
+        result = _binary(
+            ctx,
+            block,
+            ins.I_ORPSrr,
+            result,
+            _shift(ctx, block, lane, i * width // 8, left=True),
+        )
+    return result
+
+
 def select_intrinsic(ctx: ISelContext, call: llvm.Call, name: str) -> Value | None:
+    if any(
+        name.startswith(f"llvm.vector.reduce.{op}.")
+        for op in ("add", "xor", "and", "or")
+    ):
+        return _integer_reduce(ctx, call, name)
     typ = call.type
     if not isinstance(typ, VectorType):
         return None
@@ -308,6 +517,12 @@ def select_value(ctx: ISelContext, value: LLVMValue) -> Value | Forward | None:
         return isel._register_move(
             ctx, isel_parent(ctx, value), ins.I_CVTDQ2PDrr, source
         )
+    if isinstance(value, (llvm.Trunc, llvm.ZExt, llvm.SExt)):
+        return _integer_cast(ctx, value)
+    if isinstance(value, (llvm.Shl, llvm.LShr, llvm.AShr)):
+        return _packed_shift(ctx, value)
+    if isinstance(value, llvm.Mul) and element_bits(typ) in (32, 64):
+        return _multiply(ctx, value)
     if isinstance(value, llvm.BitCast):
         source = value.operands[0]
         if isinstance(source.type, VectorType) and vector_bits(
@@ -317,6 +532,8 @@ def select_value(ctx: ISelContext, value: LLVMValue) -> Value | Forward | None:
         raise ValueError("X86 vector bitcasts currently require two vector types")
     if isinstance(value, llvm.FNeg):
         return _sign(ctx, isel_parent(ctx, value), value.operands[0], absolute=False)
+    if isinstance(value, (llvm.SDiv, llvm.UDiv, llvm.SRem, llvm.URem)):
+        return None  # Select value and state together in the main selector.
     if isinstance(value, llvm.BinOp):
         width = element_bits(typ)
         floating = {
