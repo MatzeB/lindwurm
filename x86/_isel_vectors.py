@@ -18,7 +18,14 @@ from llvm_ir.constants import (
     ConstantVector,
     UndefValue,
 )
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import MIOperationName
 from x86 import isel
@@ -488,7 +495,125 @@ def select_intrinsic(ctx: ISelContext, call: llvm.Call, name: str) -> Value | No
     )
 
 
+def _bitcast(ctx: ISelContext, instruction: llvm.BitCast) -> Value | Forward:
+    source = instruction.operands[0]
+    source_type, target_type = source.type, instruction.type
+
+    def bits(typ: Type) -> int:
+        if isinstance(typ, VectorType):
+            return vector_bits(typ)
+        if isinstance(typ, IntegerType) and typ.bits in (32, 64):
+            return typ.bits
+        if typ in (typ_float, typ_double):
+            return 32 if typ is typ_float else 64
+        raise ValueError("Unsupported X86 scalar/vector bitcast type")
+
+    width = bits(source_type)
+    if width != bits(target_type):
+        raise ValueError("X86 bitcast requires equal source and destination widths")
+    if isinstance(source_type, IntegerType):
+        op = ins.I_MOVDI2PDIrr if width == 32 else ins.I_MOV64toPQIrr
+    elif isinstance(target_type, IntegerType):
+        op = ins.I_MOVPDI2DIrr if width == 32 else ins.I_MOVPQIto64rr
+    else:
+        # Floating scalars and vectors already occupy the low bits of an XMM.
+        return Forward(source)
+    return isel._register_move(ctx, isel_parent(ctx, instruction), op, source)
+
+
+def _fp_conversion(ctx: ISelContext, instruction: llvm.CastInst) -> Value:
+    source = instruction.operands[0]
+    typ, source_type = instruction.type, source.type
+    if (
+        not isinstance(typ, VectorType)
+        or not isinstance(source_type, VectorType)
+        or typ.num_elements != source_type.num_elements
+    ):
+        raise ValueError("X86 vector conversion requires matching lane counts")
+    vector_bits(source_type)
+    block = isel_parent(ctx, instruction)
+    src, dst = source_type.element_type, typ.element_type
+    if isinstance(instruction, llvm.FPExt) and src is typ_float and dst is typ_double:
+        return isel._register_move(ctx, block, ins.I_CVTPS2PDrr, source)
+    if isinstance(instruction, llvm.FPTrunc) and src is typ_double and dst is typ_float:
+        return isel._register_move(ctx, block, ins.I_CVTPD2PSrr, source)
+    if isinstance(instruction, (llvm.SIToFP, llvm.UIToFP)):
+        if src != IntegerType(32) or dst not in (typ_float, typ_double):
+            raise ValueError(
+                "X86 vector integer-to-float conversion requires i32 lanes"
+            )
+        convert = ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr
+        if isinstance(instruction, llvm.SIToFP) or instruction.flags & llvm.FLAG_NNEG:
+            return isel._register_move(ctx, block, convert, source)
+        if dst is typ_double:
+            # Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
+            high = _unary(ctx, block, ins.I_PSRLDri, source, 31)
+            low: Value | LLVMValue = source
+            scale_bits = 0x41F0000000000000  # double 2^32
+        else:
+            # Both halves convert exactly, as does high*2^16. Only the final
+            # addition rounds: converting signed i32 and adding 2^32 would
+            # introduce double rounding for unsigned inputs near 2^31.
+            high = _unary(ctx, block, ins.I_PSRLDri, source, 16)
+            low = _binary(
+                ctx,
+                block,
+                ins.I_ANDPSrr,
+                source,
+                _bits(ctx, 0xFFFF * sum(1 << (i * 32) for i in range(4))),
+            )
+            scale_bits = 0x47800000  # float 2^16
+        high = isel._register_move(ctx, block, convert, high)
+        low = isel._register_move(ctx, block, convert, low)
+        width = element_bits(typ)
+        scale = _bits(
+            ctx, sum(scale_bits << (i * width) for i in range(typ.num_elements))
+        )
+        high = _binary(
+            ctx,
+            block,
+            ins.I_MULPSrr if dst is typ_float else ins.I_MULPDrr,
+            high,
+            scale,
+        )
+        return _binary(
+            ctx, block, ins.I_ADDPSrr if dst is typ_float else ins.I_ADDPDrr, low, high
+        )
+    if isinstance(instruction, (llvm.FPToSI, llvm.FPToUI)):
+        if dst != IntegerType(32) or src not in (typ_float, typ_double):
+            raise ValueError(
+                "X86 vector float-to-integer conversion requires i32 lanes"
+            )
+        if isinstance(instruction, llvm.FPToSI):
+            op = ins.I_CVTTPS2DQrr if src is typ_float else ins.I_CVTTPD2DQrr
+            return isel._register_move(ctx, block, op, source)
+        # A valid u32 result fits signed i64. SSE2 only has scalar conversion
+        # to i64, so extract lanes and repack their low dwords. Mask even poison
+        # results, whose high bits must not affect neighboring valid lanes.
+        convert = ins.I_CVTTSS2SI64rr if src is typ_float else ins.I_CVTTSD2SI64rr
+        result = _bits(ctx, 0)
+        for i in range(typ.num_elements):
+            lane = _shift(ctx, block, source, i * element_bits(source_type) // 8)
+            integer = isel._register_move(ctx, block, convert, lane)
+            lane = isel._register_move(ctx, block, ins.I_MOV64toPQIrr, integer)
+            lane = _binary(ctx, block, ins.I_ANDPSrr, lane, _bits(ctx, 0xFFFFFFFF))
+            result = _binary(
+                ctx,
+                block,
+                ins.I_ORPSrr,
+                result,
+                _shift(ctx, block, lane, i * 4, left=True),
+            )
+        return result
+    raise ValueError("Unsupported X86 vector floating-point conversion")
+
+
 def select_value(ctx: ISelContext, value: LLVMValue) -> Value | Forward | None:
+    if isinstance(value, llvm.BitCast) and (
+        isinstance(value.type, VectorType)
+        or isinstance(value.operands[0].type, VectorType)
+    ):
+        return _bitcast(ctx, value)
     if isinstance(value, llvm.ExtractElement):
         return _extract(ctx, value)
     typ = value.type
@@ -504,32 +629,17 @@ def select_value(ctx: ISelContext, value: LLVMValue) -> Value | Forward | None:
         return _insert(ctx, value)
     if isinstance(value, llvm.ShuffleVector):
         return _shuffle(ctx, value)
-    if isinstance(value, (llvm.SIToFP, llvm.UIToFP)):
-        source = value.operands[0]
-        if source.type != VectorType(IntegerType(32), 2) or typ != VectorType(
-            typ_double, 2
-        ):
-            raise ValueError("Unsupported X86 vector integer-to-float conversion")
-        if isinstance(value, llvm.UIToFP) and not value.flags & llvm.FLAG_NNEG:
-            raise ValueError("X86 vector uitofp currently requires nneg")
-        # Every signed i32 is exactly representable in double. The nneg promise
-        # makes unsigned conversion equivalent on its non-poison inputs.
-        return isel._register_move(
-            ctx, isel_parent(ctx, value), ins.I_CVTDQ2PDrr, source
-        )
+    if isinstance(
+        value,
+        (llvm.SIToFP, llvm.UIToFP, llvm.FPToSI, llvm.FPToUI, llvm.FPExt, llvm.FPTrunc),
+    ):
+        return _fp_conversion(ctx, value)
     if isinstance(value, (llvm.Trunc, llvm.ZExt, llvm.SExt)):
         return _integer_cast(ctx, value)
     if isinstance(value, (llvm.Shl, llvm.LShr, llvm.AShr)):
         return _packed_shift(ctx, value)
     if isinstance(value, llvm.Mul) and element_bits(typ) in (32, 64):
         return _multiply(ctx, value)
-    if isinstance(value, llvm.BitCast):
-        source = value.operands[0]
-        if isinstance(source.type, VectorType) and vector_bits(
-            source.type
-        ) == vector_bits(typ):
-            return Forward(source)
-        raise ValueError("X86 vector bitcasts currently require two vector types")
     if isinstance(value, llvm.FNeg):
         return _sign(ctx, isel_parent(ctx, value), value.operands[0], absolute=False)
     if isinstance(value, (llvm.SDiv, llvm.UDiv, llvm.SRem, llvm.URem)):

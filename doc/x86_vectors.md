@@ -82,17 +82,32 @@ Implemented operations:
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible. The fallback
   uses byte shifts, masks and ORs. This is complete for the supported widths but
   can be expensive for byte/word permutations.
-- Equal-size vector-to-vector bitcasts.
+- Equal-size vector-to-vector bitcasts, plus 32/64-bit scalar/vector bitcasts.
+  Integer scalars cross between GPRs and XMM registers with MOVD/MOVQ; floating
+  scalars already occupy the low XMM bits and are forwarded. Lane order, signed
+  zero, and NaN payloads are preserved. Scalar i128 remains unsupported.
 - Pointer-vector loads/stores, phis, constant lane insert/extract, and shuffles
   use the same qword representation as integer vectors. Pointer constants use
   ordinary scalar address selection before packing, preserving relocations.
-- `sitofp` and `uitofp nneg` from `<2 x i32>` to `<2 x double>` use SSE2
-  CVTDQ2PD. Signed i32 values convert exactly; the `nneg` promise permits the
-  same signed conversion for unsigned inputs. Unsigned conversion without
-  that promise remains unsupported.
+- Integer-to-float conversions accept i32 lanes and float/double results whose
+  source and destination vectors fit one XMM. Signed and `uitofp nneg` use
+  CVTDQ2PS/CVTDQ2PD. Full-range unsigned-to-double adds an exact 2^32 correction
+  to the signed result for lanes with the top bit set. Unsigned-to-float splits
+  each integer into two 16-bit halves, converts both exactly, scales the high
+  half by 2^16, and adds. Only that final addition rounds; converting the whole
+  signed integer and then correcting it could round twice.
+- Float-to-i32 conversions truncate toward zero. Signed conversion uses
+  CVTTPS2DQ/CVTTPD2DQ. Unsigned conversion uses scalar signed-i64 conversions
+  for each lane, then packs the low dwords, since every valid u32 result fits
+  i64. Masking before packing keeps poison lanes from changing valid neighbors.
+- Float-to-double extension and double-to-float truncation use CVTPS2PD and
+  CVTPD2PS for matching lane counts whose source and destination fit one XMM.
+  These ordinary conversions share the backend's default floating-point
+  environment assumptions: dynamic rounding and constrained intrinsics remain
+  unsupported. Integer lane widths other than i32 are not converted here.
 
 Dynamic lane indices, vector comparisons/selects, other casts, floating-point
-reductions, scalable vectors, mask element types, vector-scalar bitcasts and vector ABI
+reductions, scalable vectors, mask element types, and vector ABI
 arguments/results remain unsupported. Selection diagnoses unsupported shapes
 and operations rather than silently taking a scalar pattern.
 

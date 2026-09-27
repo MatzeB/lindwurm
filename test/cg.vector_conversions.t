@@ -6,11 +6,13 @@
   >   cc -w -o conversions conversions.s && ./conversions
   > fi
 
-Unsigned inputs without the nonnegative promise need a different expansion.
+Unsigned inputs without the nonnegative promise use a full-range expansion.
 
   $ sed 's/uitofp nneg/uitofp/' ${TESTDIR}/vector_conversions.ll > unsigned.ll
-  $ cg_test.py unsigned.ll 2>&1 | tail -1
-  ValueError: X86 vector uitofp currently requires nneg
+  $ cg_test.py -o unsigned.s unsigned.ll
+  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
+  >   cc -w -o unsigned unsigned.s && ./unsigned
+  > fi
 
 Feature checking applies to conversions as well as arithmetic.
 

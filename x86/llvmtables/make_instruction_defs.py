@@ -179,7 +179,15 @@ def adjust(data: dict[str, Instance]) -> None:
         f"{stem}{precision}rr"
         for stem in ("ADD", "SUB", "MUL", "DIV")
         for precision in ("PS", "PD")
-    ] + ["SQRTPSr", "SQRTPDr"]
+    ] + [
+        "SQRTPSr",
+        "SQRTPDr",
+        "CVTDQ2PSrr",
+        "CVTPS2PDrr",
+        "CVTPD2PSrr",
+        "CVTTPS2DQrr",
+        "CVTTPD2DQrr",
+    ]
     for name in scalar_fp + packed_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
