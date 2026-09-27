@@ -40,6 +40,11 @@ programs in scripts/benchmarks.toml only those marked `layout_sensitive` take
 N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
+
+`--html PATH` writes the same results as a self-contained HTML page, with a
+sortable pivot table per event (Pivoette, vendored at scripts/pivoette-element.js
+from ~/dev/pivoette; rebuild with `pnpm build:element` there and copy
+dist-element/pivoette-element.js here to update it).
 """
 
 from __future__ import annotations
@@ -47,6 +52,7 @@ from __future__ import annotations
 import argparse
 import functools
 import hashlib
+import html
 import json
 import os
 import re
@@ -55,6 +61,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -62,6 +69,7 @@ from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
+PIVOETTE_ELEMENT = ROOT / "scripts" / "pivoette-element.js"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = ROOT / "build" / "bench"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
@@ -668,6 +676,200 @@ def report(
             print(f"{r.status}: {r.benchmark} [{r.config}] {r.detail}")
 
 
+# --------------------------------------------------------------------- html
+
+
+def _embed_bundle(bundle: dict[str, object]) -> str:
+    """A Pivoette bundle as a `<pivoette-table>` with its JSON as an inline
+    child script, safe to splice into an HTML page."""
+    text = json.dumps(bundle).replace("</", "<\\/")
+    return (
+        f'<pivoette-table>\n<script type="application/json">{text}</script>\n'
+        "</pivoette-table>"
+    )
+
+
+def write_html_report(
+    path: Path,
+    results: list[Result],
+    configs: list[Config],
+    events: tuple[str, ...],
+    untimed: set[str],
+) -> None:
+    """The same results as report(), as a self-contained HTML page: one
+    Pivoette pivot table for the timed events, one for static counts, and
+    the same failure/disturbed-run notes report() prints as text."""
+    by = {(r.benchmark, r.config): r for r in results}
+    benchmarks = list(dict.fromkeys(r.benchmark for r in results))
+    timed = [b for b in benchmarks if b not in untimed]
+    base = configs[0].label
+
+    def rows_for(
+        names: list[str],
+        metrics: tuple[str, ...],
+        get: Callable[[str, str, str], float | None],
+    ) -> list[dict[str, object]]:
+        """One row per (metric, benchmark, config)."""
+        return [
+            {
+                "benchmark": name,
+                "config": config.label,
+                "metric": metric,
+                "value": value,
+            }
+            for metric in metrics
+            for name in names
+            for config in configs
+            for value in [get(name, config.label, metric)]
+            if value is not None
+        ]
+
+    # A `ratio` member per non-base config, computed in the browser from that
+    # config's and the base's own cells rather than baked into the data, so it
+    # sits as a sibling of the config members instead of a second measure.
+    config_axis = {
+        "field": "config",
+        "computed": [
+            {
+                "id": f"ratio_{other.label}",
+                "label": "ratio",
+                "inputs": {"base": {"member": base}, "other": {"member": other.label}},
+                # A string result bypasses Intl formatting, the only way to
+                # drop the leading 0 (Intl can't go below 1 integer digit).
+                "compute": (
+                    "base ? (other / base).toFixed(2).replace(/^0\\./, '.') : null"
+                ),
+                "place": {"after": other.label},
+            }
+            for other in configs
+            if other.label != base
+        ],
+    }
+
+    bundles: list[dict[str, object]] = []
+    if events:
+        rows = rows_for(
+            timed,
+            events,
+            lambda name, label, metric: by[name, label].counters.get(metric),
+        )
+        bundles.append(
+            {
+                "title": "perf counters (mean; ratio to " + base + ")",
+                "data": {"rows": rows},
+                "meta": {"value": {"scale": ["mega"], "kind": ["count"]}},
+                "view": {
+                    "pivotRows": [{"field": "benchmark", "sort": "asc"}],
+                    "pivotColumns": [{"field": "metric"}, config_axis],
+                    "columns": [
+                        {
+                            "id": "value",
+                            "agg": "mean",
+                            "summaryAgg": "sum",
+                            "factor": 1e-6,
+                            "format": {"options": {"decimals": 0}},
+                        }
+                    ],
+                    "showSummary": True,
+                },
+                "display": {
+                    "scalePlacement": "value",
+                    "frameless": True,
+                    "hideRules": True,
+                    "zebra": True,
+                    "groupSpacing": 12,
+                    "indexGap": 8,
+                },
+                "height": min(600, 90 + 28 * len(timed)),
+            }
+        )
+    static_rows = rows_for(
+        benchmarks,
+        ("insts", "jmp", "rsp"),
+        lambda name, label, metric: by[name, label].static.get(metric),
+    )
+    bundles.append(
+        {
+            "title": "static: instructions / jmp / (%rsp) accesses",
+            "data": {"rows": static_rows},
+            "view": {
+                "pivotRows": [{"field": "benchmark", "sort": "asc"}],
+                "pivotColumns": [{"field": "metric"}, config_axis],
+                "columns": [{"id": "value", "agg": "mean"}],
+            },
+            "display": {
+                "frameless": True,
+                "hideRules": True,
+                "zebra": True,
+                "groupSpacing": 12,
+                "indexGap": 8,
+            },
+            "height": min(600, 90 + 28 * len(benchmarks)),
+        }
+    )
+
+    versus = " vs ".join(c.label for c in configs)
+    plural = "" if len(benchmarks) == 1 else "s"
+    subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
+    # Colors are Pivoette's own tokens (its CSS, embedded below), so the page
+    # and the tables it hosts read as one surface rather than two.
+    parts = [
+        "<!doctype html><meta charset=utf-8><meta name=viewport "
+        'content="width=device-width, initial-scale=1">',
+        "<title>Benchmark Results</title>",
+        "<style>"
+        ":root{color-scheme:light dark;"
+        "--bg:light-dark(#fff,#161618);--fg:light-dark(#1d1d1f,#f2f2f7);"
+        "--muted:light-dark(#6e6e73,#a1a1a6);--border:light-dark(#e2e2e5,#3a3a3d);"
+        "--accent:light-dark(#2a78d6,#3987e5);"
+        "--warn-bg:light-dark(#fdf3f3,#2a1a1a);--warn-border:light-dark(#f0c0be,#6b2b28);"
+        "--warn-fg:light-dark(#8a2420,#ff9d97)}"
+        "*{box-sizing:border-box}"
+        "body{margin:0;padding:48px 32px 72px;background:var(--bg);color:var(--fg);"
+        "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
+        "font-size:14px;line-height:1.5}"
+        "h1{margin:0 0 6px;font-size:24px;font-weight:650;letter-spacing:-.01em}"
+        "p.subtitle{margin:0 0 40px;color:var(--muted);font-size:13px}"
+        "h2{margin:40px 0 10px;font-size:12px;font-weight:650;color:var(--muted);"
+        "text-transform:uppercase;letter-spacing:.06em}"
+        "pivoette-table{display:block;margin:0 0 8px;max-width:920px}"
+        ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
+        "border:1px solid var(--warn-border);background:var(--warn-bg);"
+        "color:var(--warn-fg);font-size:13px}"
+        ".note ul{margin:6px 0 0;padding-left:18px}"
+        "</style>",
+        "<h1>Benchmark Results</h1>",
+        f"<p class=subtitle>{subtitle}</p>",
+    ]
+    for bundle in bundles:
+        parts.append(f"<h2>{html.escape(str(bundle['title']))}</h2>")
+        parts.append(_embed_bundle(bundle))
+    disturbed = [r for r in results if r.disturbed > DISTURBED]
+    if disturbed:
+        parts.append(
+            f'<div class="note">! {len(disturbed)} result(s) ran while another '
+            "thread of the pinned core was busy (up to "
+            f"{max(r.disturbed for r in disturbed):.0%} of a run): their cycles "
+            "are too high. Rerun on a quiet machine, or pick a core with --cpu.</div>"
+        )
+    problems = [r for r in results if r.status != "ok"]
+    if problems:
+        parts.append('<div class="note"><strong>problems</strong><ul>')
+        for r in problems:
+            parts.append(
+                f"<li>{html.escape(r.status)}: {html.escape(r.benchmark)} "
+                f"[{html.escape(r.config)}] {html.escape(r.detail)}</li>"
+            )
+        parts.append("</ul></div>")
+    # The library must load after the <pivoette-table> markup: it registers
+    # the element via customElements.define() as soon as it runs, which
+    # upgrades every matching element already in the tree at that point. Any
+    # earlier and the parser would upgrade each element right after its
+    # opening tag, before its <script type="application/json"> child exists.
+    parts.append(f"<script>{PIVOETTE_ELEMENT.read_text(encoding='utf-8')}</script>")
+    path.write_text("\n".join(parts), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -713,6 +915,9 @@ def main() -> None:
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument("--json", type=Path, help="write the results here")
+    parser.add_argument(
+        "--html", type=Path, help="write a Pivoette pivot-table report here"
+    )
     args = parser.parse_args()
     args.events = tuple(e for e in args.events.split(",") if e)
     args.suite = args.suite.expanduser()
@@ -800,7 +1005,10 @@ def main() -> None:
             results.append(result)
 
     untimed = {b.name for b in benchmarks if not b.timed}
-    report(results, configs, args.events if not args.no_run else (), untimed)
+    events = args.events if not args.no_run else ()
+    report(results, configs, events, untimed)
+    if args.html:
+        write_html_report(args.html, results, configs, events, untimed)
     if args.json:
         args.json.write_text(
             json.dumps(
