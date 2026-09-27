@@ -108,6 +108,16 @@
   \tretq (esc)
   .Lfunc_end9:
   .size\tvolatile_store, .Lfunc_end9-volatile_store (esc)
+  .text
+  .globl\tconstant_address (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tconstant_address,@function (esc)
+  constant_address:
+  \tmovq\tarray@GOTPCREL(%rip), %rax (esc)
+  \taddl\t$1, 12(%rax) (esc)
+  \tretq (esc)
+  .Lfunc_end10:
+  .size\tconstant_address, .Lfunc_end10-constant_address (esc)
   .bss
   .p2align\t2 (esc)
   .globl\tg (esc)
@@ -122,4 +132,11 @@
   q:
   \t.zero\t8 (esc)
   .size\tq, 8 (esc)
+  .bss
+  .p2align\t2 (esc)
+  .globl\tarray (esc)
+  .type\tarray,@object (esc)
+  array:
+  \t.zero\t32 (esc)
+  .size\tarray, 32 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

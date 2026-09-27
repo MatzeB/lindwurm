@@ -3769,6 +3769,18 @@ def _zero_comparison(llvm_icmp: LLVMICmp, value: LLVMValue) -> CCODE | None:
     return ccode
 
 
+def _same_address(ctx: ISelContext, first: LLVMValue, second: LLVMValue) -> bool:
+    """Whether two pointers are the same address: the same value, or equal
+    expressions, such as two copies of a constant `getelementptr`, which are
+    not uniqued."""
+    if first is second:
+        return True
+    layout = ctx.data_layout
+    return match_address(first, layout, fold_root=True) == match_address(
+        second, layout, fold_root=True
+    )
+
+
 def _match_read_modify_write(
     ctx: ISelContext, llvm_store: LLVMStore
 ) -> _ReadModifyWrite | None:
@@ -3812,7 +3824,7 @@ def _match_read_modify_write(
     load = _state_pred(llvm_store)
     if (
         not isinstance(load, LLVMLoad)
-        or load.operands[LLVMLoad.OP_ptr] is not llvm_ptr
+        or not _same_address(ctx, load.operands[LLVMLoad.OP_ptr], llvm_ptr)
         or load.ordering is not None
         or load.volatile
         or len(load.uses) != 1

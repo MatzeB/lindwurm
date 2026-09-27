@@ -78,3 +78,13 @@ define void @volatile_store(ptr %p) {
   store volatile i32 %n, ptr %p
   ret void
 }
+
+@array = global [8 x i32] zeroinitializer
+
+; Two copies of the same constant `getelementptr` are the same address.
+define void @constant_address() {
+  %v = load i32, ptr getelementptr inbounds (i8, ptr @array, i64 12)
+  %n = add i32 %v, 1
+  store i32 %n, ptr getelementptr inbounds (i8, ptr @array, i64 12)
+  ret void
+}
