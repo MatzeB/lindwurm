@@ -46,6 +46,16 @@ def test_matching_agrees_with_exhaustive_search() -> None:
             if result is not None:
                 assert len(set(result.values())) == 3
                 assert all(reg in choices[key] for key, reg in result.items())
+                if preferences:
+                    actual_cost = sum(
+                        reg is not preferences[key] for key, reg in result.items()
+                    )
+                    optimum = min(
+                        sum(reg is not preferences[i] for i, reg in enumerate(p))
+                        for p in itertools.permutations(registers)
+                        if all(reg in choices[i] for i, reg in enumerate(p))
+                    )
+                    assert actual_cost == optimum
 
 
 _CONSTRAINTS = """
@@ -91,6 +101,23 @@ define i64 @duplicate(i64 %x, ptr %callee) {
 define i64 @tail_duplicate(i64 %x, ptr %callee) {
   %r = tail call i64 %callee(i64 %x, i64 %x, i64 %x, i64 %x, i64 %x, i64 %x)
   ret i64 %r
+}
+
+define i64 @call_loop(i64 %n, ptr %callee) {
+entry:
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %exit, label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %sum = phi i64 [0, %entry], [%added, %loop]
+  %v = call i64 %callee(i64 %i)
+  %added = add i64 %sum, %v
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  %result = phi i64 [0, %entry], [%added, %loop]
+  ret i64 %result
 }
 
 """
@@ -254,3 +281,10 @@ def test_fixed_tied_call_clobber_and_duplicate_inputs_execute(tmp_path: Path) ->
     tail.restype = ctypes.c_uint64
     for value in (0, 1, 123456):
         assert tail(value, callback) == value * 21
+    unary_type = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_uint64)
+    unary = unary_type(lambda x: 3 * x + 1)
+    loop = compiled.call_loop
+    loop.argtypes = [ctypes.c_uint64, unary_type]
+    loop.restype = ctypes.c_uint64
+    for count in (0, 1, 2, 17):
+        assert loop(count, unary) == 3 * count * (count - 1) // 2 + count

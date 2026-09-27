@@ -14,6 +14,7 @@ from sys import float_info
 
 from analysis.block_frequency import (
     DEFAULT_MAX_FREQUENCY,
+    BlockFrequencyInfo,
     compute_block_frequencies,
     compute_branch_probabilities,
 )
@@ -21,6 +22,13 @@ from graph.dfs import postorder
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from mir.mifunction import MIFunction
+
+
+def allocation_frequencies(function: MIFunction) -> BlockFrequencyInfo[Block]:
+    """Compute the shared frequency snapshot for ordering and affinities."""
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    return compute_block_frequencies(loops, probabilities)
 
 
 def preference_block_order(
@@ -39,9 +47,7 @@ def preference_block_order(
     After frequency analysis, time is O(V log V + E), space O(V + E).
     """
     if frequencies is None:
-        loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-        probabilities = compute_branch_probabilities(loops, successor_blocks)
-        frequencies = compute_block_frequencies(loops, probabilities).frequencies
+        frequencies = allocation_frequencies(function).frequencies
     rpo = postorder((function.entry(),), successors=successor_blocks)
     rpo.reverse()
     positions = {block: i for i, block in enumerate(rpo)}

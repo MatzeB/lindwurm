@@ -127,12 +127,37 @@ parameters, preserving state and reserved-register dependencies. Each block
 can then choose its own register locations. No allocator-private origin map
 is needed to understand the final MIR.
 
-Block entry choices prefer registers already assigned to incoming operands;
-only incoming operands with known registers can vote. Instruction choices
-prefer current locations. Fixed reads, ties, and clobbers remain hard constraints. Live-through
-relocations update the current local definition; operands and outgoing edges
-are rewritten to those definitions. These preferences are intentionally much
-simpler than libfirm's weighted cost matrix and congruence classes.
+### Costs and affinities
+
+`regalloc/affinities.py` seeds soft costs from fixed-register uses and values
+live across clobbers. A fixed use costs one weighted transfer; a clobbered
+location costs two. Fixed definitions anchor their allowed domains. Phi edges
+and dying tied inputs connect values with copy affinities, weighted by edge
+or block frequency. One CFG frequency snapshot serves this analysis and the
+allocation walk.
+
+At most eight synchronous message rounds propagate preferences through this
+graph. Each message is capped by that edge's transfer cost, normalized, and
+excludes the reverse message to avoid immediate feedback. This bounds work
+and allows information from call uses and ABI exits to reach earlier block
+arguments, results, and reloads. It is a heuristic: it does not solve global
+coloring or guarantee convergence/optimality on cyclic affinity graphs.
+
+At block entries, actual incoming assignments add edge-frequency-weighted
+costs. At instructions, current locations cost zero and moves cost one; future
+result costs, divided by block frequency, influence output and tied-input
+choices. `regalloc/matching.py` uses rectangular Hungarian matching to minimize
+these supplied costs, preserving unaffected locations when a fixed input
+forces one value to move. Unweighted pressure feasibility retains the simpler
+augmenting-path matcher. Fixed reads, ties, and clobbers remain hard constraints.
+
+The assignment phase also tries the alternate operand orientation exposed by
+the target's `can_commute` hook and keeps it only if the estimated copy/result
+cost improves. Trial changes are reverted before choosing an orientation,
+including target condition-code adjustments. This consumes existing target
+legality information; it does not add opcodes to the shared commutation rules.
+Live-through relocations update the current local definition, and operands
+and outgoing edges are rewritten to those definitions.
 
 ### Allocation order
 
@@ -168,37 +193,40 @@ regression test makes the hotter predecessor the second incoming edge.
 
 After all block assignments are known, including backedges, incoming operands
 are reconciled with destination registers. Transfers on branching edges get
-a dedicated block. Parallel copy serialization handles fan-out, free scratch
-registers, two-register target swaps, and cycles needing a stack temporary.
-All generated definitions have physical assignments and ordinary SSA uses.
-The standard MIR verifier therefore checks both dominance and physical
-lifetimes, and printed/parsed MIR retains the complete allocation.
+a dedicated block. All generated definitions have physical assignments and
+ordinary SSA uses. Final MIR retains the complete allocation without private
+origin maps.
 
-### Parallel transfers versus libfirm Perm nodes
+### Deferred parallel transfers
 
-`parallel_moves()` receives a temporary list of `Move(key, source,
-destination)` requests, representing simultaneous assignments, including
-fan-out. It immediately emits ordinary copies, swaps, or cycle temporaries.
-There is no persistent multi-result `Perm` operation in MIR. Identity
-transfers disappear, and assignment preferences prevent some copies, but
-neither step retargets earlier definitions after the transfer is chosen.
+`regalloc/transfers.py` records simultaneous assignments as internal,
+multi-result `TwoPhaseTransfer` operations. They preserve fan-out and all
+live-through identities until assignment is complete. All-identity transfers
+need no operation. The pseudos are entirely lowered before the allocator
+returns, so existing MIR verification and serialization see ordinary target
+instructions only.
 
-Libfirm keeps `Perm` nodes until `belower.c`. Before decomposing them,
-`push_through_perm()` moves a permutation backward across suitable scheduled
-instructions, rewrites their inputs through the permutation, and assigns
-their results directly to the permutation's output registers. This commonly
-absorbs reload cascades at block ends. It also simplifies preceding copies
-to avoid moving a value out and back. Constraints and operand deaths limit
-movement so it does not increase pressure across the permutation.
+Before lowering, a reverse block walk retargets eligible transfer-input
+producers directly to the requested destination. It requires a flexible,
+untied whole-register result with exactly one use, in the same block within
+64 instructions. Register-unit liveness must show the destination free at the
+producer; reserved units, other results, clobbers, and intervening reads/writes
+must also permit the change. Instructions and memory state remain in their
+original order. Processing later transfers first can propagate a destination
+through earlier transfers.
 
-That optimization is not implemented here. Edge-move hoisting only changes
-where already serialized transfers execute. To add equivalent behavior, keep
-parallel transfers explicit until assignment is complete, optimize them with
-register-unit liveness and operand/result constraints, and serialize afterward.
-An explicit MIR pseudo would make this intermediate form inspectable; deferred
-allocator transfer bundles could also work if they expose their simultaneous
-reads and writes. Retargeting must preserve ties, fixed registers, clobbers,
-subregister aliases, other uses of each definition, and memory state ordering.
+This implements a conservative subset of libfirm's `push_through_perm()`:
+independent definitions and reloads can avoid subsequent copies. It does not
+move the permutation across dependent instructions or rewrite those
+instructions' inputs, and it does not implement libfirm's preceding-copy
+fan-out rewrite. Multi-use and tied producers remain conservative.
+
+The remaining transfers are serialized with identity removal, free-register
+copies, and target swaps. Two-register cycles use a swap if available. Longer
+cycles use a free scratch register, or a sequence of target swaps when no
+scratch exists, preserving fan-out. Targets without a suitable scratch or
+swap use a temporary stack slot. This memory temporary is permutation lowering,
+not a pressure-spill decision.
 
 ## Complexity and limits
 
@@ -210,6 +238,12 @@ recomputes it and checks entries/instructions. The current straightforward
 matcher has a conservative O(P^3 R) bound: augmenting searches try candidate
 registers and scan current owners for conflicts. P and R are small once
 pressure is bounded, but an initially overfull block can be larger.
+
+Weighted assignment costs O(P^2 R) per matching and O(P R) temporary space.
+With V values and A affinity edges, preference propagation costs
+O(8 (V + A) R) time and O((V + A) R) space. Producer retargeting scans at most
+64 intervening instructions per transfer input, plus the existing live set
+at its definition; it never searches arbitrary CFG paths.
 
 Working memory includes snapshots of live sets after every instruction,
 O(N times maximum live-set size), plus liveness and the growing MIR. This is
@@ -241,13 +275,13 @@ calls, returns, branches, and closed cycles use the ordinary supported paths.
 3. Coalesce noninterfering phi spill slots and explicitly schedule parallel
    memory transfers. Remove the conservative incoming/local slot distinction
    only once cyclic transfers remain correct.
-4. Add frequency-weighted register preferences and phi/copy affinities, and
-   minimum-cost matching. Current-location and predecessor votes provide a
-   starting point, not the full libfirm model.
+4. Improve the bounded affinity heuristic with interference-aware congruence
+   classes and target move costs. It currently optimizes each local matching,
+   not the function-wide assignment.
 5. Fold eligible reloads into target memory operands between phases. Preserve
    state dependencies and recompute pressure after folding.
-6. Defer parallel-copy serialization and adapt `push_through_perm()` to absorb
-   transfers into preceding definitions, especially reloads.
+6. Extend transfer optimization to dependent instructions and multi-use copy
+   patterns when register pressure and target constraints permit it.
 7. Add unwind-aware placement, then profile compilation and compare benchmark
    execution separately from instruction/spill cost estimates.
 

@@ -25,51 +25,41 @@ from mir.mioperation import (
 from mir.registers import assigned_register
 from target.registers import Register
 
+from .affinities import affinity_costs
+from .constraints import assign, locations, tracked
 from .liveness import compute_liveness
-from .order import preference_block_order
+from .matching import Costs, minimum_cost_match
+from .order import allocation_frequencies, preference_block_order
 from .regalloc import RegAllocContext
+from .transfers import Move, TransferQueue
 
 type Key = Hashable
 type Choices = dict[Key, tuple[Register, ...]]
 type Preferences = dict[Key, Register]
 
 
-def tracked(ctx: RegAllocContext, value: Value) -> bool:
-    constraint = value.type
-    return not is_arbitrary(value) and (
-        isinstance(constraint, RegisterClassResult)
-        or (
-            isinstance(constraint, FixedRegisterResult)
-            and constraint.register not in ctx.unallocatable_modeled
-        )
-    )
-
-
-def locations(
-    ctx: RegAllocContext, value: Value, *, definition: bool = False
-) -> tuple[Register, ...]:
-    constraint = value.type
-    if isinstance(constraint, FixedRegisterResult) and (
-        definition or ctx.copy_register_class(value) is None
-    ):
-        return (constraint.register,)
-    cls = ctx.copy_register_class(value)
-    if cls is None:
-        assert isinstance(constraint, RegisterClassResult)
-        cls = constraint.register_class
-    return tuple(reg for reg in cls if not reg.register_units & ctx.unallocatable_units)
-
-
 def match(
-    choices: Choices, preferences: Preferences | None = None
+    choices: Choices,
+    preferences: Preferences | None = None,
+    costs: Costs | None = None,
 ) -> dict[Key, Register] | None:
-    """Deterministic augmenting-path matching; prefer free, preferred locations.
+    """Find a feasible matching, minimizing costs when preferences are supplied.
 
     This targets scalar allocation units: distinct candidate registers must
     have disjoint units or alias one physical location. Packed subregister
     allocation is not supported.
     """
     preferences = preferences or {}
+    if preferences or costs:
+        weighted = {
+            key: {
+                reg: (costs or {}).get(key, {}).get(reg, 0.0)
+                + float(key in preferences and reg is not preferences[key])
+                for reg in allowed
+            }
+            for key, allowed in choices.items()
+        }
+        return minimum_cost_match(choices, weighted)
     result: dict[Key, Register] = {}
 
     def place(key: Key, seen: set[Key]) -> bool:
@@ -125,6 +115,7 @@ def instruction_assignment(
     operation: Operation,
     live_after: dict[Value, None],
     preferences: Preferences | None = None,
+    result_costs: Costs | None = None,
 ) -> InstructionAssignment | None:
     """Find feasible read and write locations without changing the MIR.
 
@@ -206,7 +197,14 @@ def instruction_assignment(
         for key, source in sources.items():
             if source in preferences:
                 preferences[key] = preferences[source]
-    before = match(choices, preferences)
+    tied_costs: Costs = {}
+    for result in operation.results:
+        ty = result.type
+        if isinstance(ty, RegisterClassResult) and ty.tied_to is not None:
+            key = reads.get(operation.operands[ty.tied_to])
+            if key is not None and result_costs and result in result_costs:
+                tied_costs[key] = result_costs[result]
+    before = match(choices, preferences, tied_costs)
     if before is None:
         return None
     outputs: Choices = {value: (before[value],) for value in through}
@@ -222,10 +220,59 @@ def instruction_assignment(
             outputs[result] = (before[reads[operand]],)
         else:
             outputs[result] = locations(ctx, result, definition=True)
-    after = match(outputs, preferences)
+    after = match(outputs, preferences, result_costs)
     if after is None:
         return None
     return InstructionAssignment(before, after, sources, reads, through)
+
+
+def preferred_instruction_assignment(
+    ctx: RegAllocContext,
+    operation: Operation,
+    live_after: dict[Value, None],
+    preferences: Preferences,
+    result_costs: Costs | None = None,
+) -> InstructionAssignment:
+    """Choose the cheaper feasible orientation using the target legality hook."""
+    plan = instruction_assignment(ctx, operation, live_after, preferences, result_costs)
+    if plan is None:
+        # Read locations and untied outputs are matched separately. A soft
+        # preference can consume the only domain of an output; retain the
+        # feasible orientation/domain choice checked by pressure reduction.
+        plan = instruction_assignment(ctx, operation, live_after)
+    # Only tied outputs benefit from choosing a different destructive input.
+    # Some target compare hooks additionally require invertible flag users;
+    # probing those has no assignment benefit and needlessly changes users.
+    tied = any(
+        isinstance(result.type, RegisterClassResult) and result.type.tied_to is not None
+        for result in operation.results
+    )
+    commutation = ctx.can_commute(operation) if tied else None
+    if commutation is not None:
+        commutation.commute(operation)
+        try:
+            alternate = instruction_assignment(
+                ctx, operation, live_after, preferences, result_costs
+            )
+        finally:
+            commutation.commute(operation)
+
+        def cost(candidate: InstructionAssignment) -> float:
+            return sum(
+                candidate.before[key] is not preferences.get(source)
+                for key, source in candidate.sources.items()
+                if not is_arbitrary(source)
+            ) + sum(
+                (result_costs or {}).get(result, {}).get(reg, 0.0)
+                for result, reg in candidate.after.items()
+                if result in operation.results
+            )
+
+        if alternate is not None and (plan is None or cost(alternate) < cost(plan)):
+            commutation.commute(operation)
+            plan = alternate
+    assert plan is not None, "spill phase left an infeasible instruction"
+    return plan
 
 
 def live_points(
@@ -248,105 +295,6 @@ def live_points(
                     live[operand.value] = None
         entries[block] = live
     return entries, after
-
-
-def assign(value: Value, register: Register) -> None:
-    constraint = value.type
-    if isinstance(constraint, RegisterClassResult):
-        constraint._register = register
-    else:
-        assert isinstance(constraint, FixedRegisterResult)
-        assert constraint.register is register
-
-
-@dataclass(slots=True)
-class Move:
-    key: Key
-    source: Value = field(repr=False)
-    destination: Register
-
-
-def parallel_moves(
-    ctx: RegAllocContext,
-    before: Operation,
-    moves: list[Move],
-    reserved: int = 0,
-) -> dict[Key, Value]:
-    """Serialize a parallel copy, preserving fan-out and cyclic sources."""
-    result: dict[Key, Value] = {}
-    pending: list[Move] = []
-    destination_units = reserved
-    for move in moves:
-        destination_units |= move.destination.register_units
-        if (
-            is_arbitrary(move.source)
-            or assigned_register(move.source) is move.destination
-        ):
-            result[move.key] = move.source
-        else:
-            pending.append(move)
-    while pending:
-        source_units = 0
-        for move in pending:
-            reg = assigned_register(move.source)
-            assert reg is not None
-            source_units |= reg.register_units
-        ready = next(
-            (
-                move
-                for move in pending
-                if not move.destination.register_units & source_units
-            ),
-            None,
-        )
-        if ready is not None:
-            copied = ctx.make_copy(before, ready.source)
-            assign(copied, ready.destination)
-            result[ready.key] = copied
-            pending.remove(ready)
-            continue
-        first = pending[0]
-        if len(pending) == 2:
-            second = pending[1]
-            if (
-                assigned_register(first.source) is second.destination
-                and assigned_register(second.source) is first.destination
-            ):
-                swapped = ctx.swap(before, first.source, second.source)
-                if swapped is not None:
-                    for move, value in zip(pending, swapped, strict=True):
-                        assign(value, move.destination)
-                        result[move.key] = value
-                    break
-        scratch = next(
-            (
-                reg
-                for reg in locations(ctx, first.source)
-                if not reg.register_units & (source_units | destination_units)
-            ),
-            None,
-        )
-        if scratch is not None:
-            saved = ctx.make_copy(before, first.source)
-            assign(saved, scratch)
-            old = first.source
-            for move in pending:
-                if move.source is old:
-                    move.source = saved
-            continue
-        # This is a permutation temporary, not a pressure-spill decision.
-        old = first.source
-        slot = ctx.make_spill_slot(old)
-        ctx.spill(before, old, slot)
-        deferred = [move for move in pending if move.source is old]
-        remaining = [move for move in pending if move.source is not old]
-        result.update(parallel_moves(ctx, before, remaining, destination_units))
-        for move in deferred:
-            restored = ctx.reload(before, slot)
-            assign(restored, move.destination)
-            result[move.key] = restored
-        break
-    return result
 
 
 def localize_live_ins(ctx: RegAllocContext, function: MIFunction) -> None:
@@ -392,25 +340,45 @@ def allocate_preferences(
     function: MIFunction,
     edge_insertion_point: Callable[[BlockEdgeOperand], Operation],
 ) -> None:
+    transfers = TransferQueue()
     localize_live_ins(ctx, function)
     entries, after = live_points(ctx, function)
-    for block in preference_block_order(function):
+    frequencies = allocation_frequencies(function)
+    domains: dict[Value, tuple[Register, ...]] = {
+        value: locations(ctx, value, definition=True)
+        for block in function.blocks
+        for value in (
+            *block.arguments,
+            *(r for op in block.operations for r in op.results),
+        )
+        if tracked(ctx, value)
+    }
+    future_costs = affinity_costs(function, after, frequencies, domains)
+    for block in preference_block_order(function, frequencies.frequencies):
         current: dict[Value, Value] = {}
         choices: Choices = {
             value: locations(ctx, value, definition=True) for value in entries[block]
         }
-        preferences: Preferences = {}
+        entry_costs: Costs = {
+            value: dict(future_costs.get(value, {})) for value in choices
+        }
         for argument in block.arguments:
             if not tracked(ctx, argument):
                 continue
-            votes: dict[Register, int] = {}
             for edge in block.ins:
                 reg = assigned_register(edge.operands[argument.index].value)
-                if reg is not None:
-                    votes[reg] = votes.get(reg, 0) + 1
-            if votes:
-                preferences[argument] = max(votes, key=lambda reg: votes[reg])
-        allocation = match(choices, preferences)
+                probabilities = frequencies.branches.probabilities.get(edge.source, ())
+                if reg is not None and probabilities and argument in choices:
+                    weight = (
+                        frequencies.bounded_weight(edge.source)
+                        * probabilities[edge.source.outs.index(edge)]
+                    )
+                    for candidate in choices[argument]:
+                        if candidate is not reg:
+                            entry_costs[argument][candidate] = (
+                                entry_costs[argument].get(candidate, 0.0) + weight
+                            )
+        allocation = match(choices, costs=entry_costs)
         assert allocation is not None, "spill phase left an infeasible block entry"
         for argument in block.arguments:
             if tracked(ctx, argument):
@@ -422,20 +390,30 @@ def allocate_preferences(
                 )
                 current[argument] = argument
         for operation in list(block.operations):
-            preferences = {
+            preferences: Preferences = {
                 value: reg
                 for value, actual in current.items()
                 if (reg := assigned_register(actual)) is not None
             }
-            plan = instruction_assignment(ctx, operation, after[operation], preferences)
-            if plan is None:
-                plan = instruction_assignment(ctx, operation, after[operation])
-            assert plan is not None, "spill phase left an infeasible instruction"
+            plan = preferred_instruction_assignment(
+                ctx,
+                operation,
+                after[operation],
+                preferences,
+                {
+                    result: {
+                        reg: cost / max(frequencies.bounded_weight(block), 1e-9)
+                        for reg, cost in future_costs.get(result, {}).items()
+                    }
+                    for result in operation.results
+                    if result in future_costs
+                },
+            )
             moves = [
                 Move(key, current.get(source, source), plan.before[key])
                 for key, source in plan.sources.items()
             ]
-            moved = parallel_moves(ctx, operation, moves)
+            moved = transfers.add(ctx, operation, moves)
             for operand, key in plan.reads.items():
                 operand.set(moved[key])
             current = {value: moved[value] for value in plan.through}
@@ -470,8 +448,11 @@ def allocate_preferences(
             reg = assigned_register(operand.value)
             if reg is not None:
                 reserved |= reg.register_units
-        moved = parallel_moves(ctx, at, moves, reserved)
+        moved = transfers.add(ctx, at, moves, reserved)
         for move in moves:
             operand = move.key
             assert isinstance(operand, BlockEdgeOperand)
             operand.set(moved[operand])
+
+    _, allocated_after = live_points(ctx, function)
+    transfers.lower(ctx, function, allocated_after)
