@@ -168,6 +168,20 @@ Left to do:
   an address from the GOT, could move like a pure one.
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
+- Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).
+  Placement puts them in the only block above the loop, the one with the
+  introductory `puts`, which is right at the block level. There the scheduler
+  orders them in front of the call. An XMM constant is `MOV32ri` +
+  `MOVDI2PDIrr`, whose register operand keeps the allocator from
+  rematerializing it, so it is spilled across the call, with a 16-byte
+  `movups` for a four-byte value, and reloaded, in pi inside the loop. The
+  zero (`V_SET0`, no operand) is rematerialized instead, and in the loop.
+  llc loads such constants from a constant pool after the call. Two changes,
+  best in this order: select FP constants as constant-pool loads that need no
+  state, since the data is read-only, so they are one instruction and
+  rematerializable; then have the scheduler define values that are used
+  only after the block after its last call. Whether a constant is worth a
+  register across a loop remains the allocator's decision above.
 
 ## Comparisons: what is left
 
