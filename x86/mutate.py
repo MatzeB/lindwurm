@@ -22,7 +22,6 @@ from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
     I_ADD32rr,
-    I_AND32rr,
     I_CMOV32rr,
     I_CMP32rr,
     I_MOV64mr,
@@ -31,12 +30,10 @@ from .gen.instructions import (
     I_MOVAPSrr,
     I_MOVUPSmr,
     I_MOVUPSrm,
-    I_OR32rr,
-    I_TEST32rr,
     I_XCHG64rr,
-    I_XOR32rr,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
+from .instruction_lists import NATURALLY_COMMUTATIVE
 from .operands import (
     CCODE,
     CCODE_INVERTED,
@@ -110,15 +107,7 @@ _NATURAL_COMMUTATION = CommutationInfo(
     cast(ReadRegister, I_ADD32rr.OP_src2).operand_index,
 )
 
-_NATURALLY_COMMUTATIVE = (
-    I_ADD32rr,
-    I_AND32rr,
-    I_OR32rr,
-    I_XOR32rr,
-    I_TEST32rr,
-)
-
-for op in _NATURALLY_COMMUTATIVE:
+for op in NATURALLY_COMMUTATIVE:
     assert cast(ReadRegister, op.OP_src1).operand_index == _NATURAL_COMMUTATION.index0
     assert cast(ReadRegister, op.OP_src2).operand_index == _NATURAL_COMMUTATION.index1
 
@@ -152,7 +141,7 @@ _COMMUTATE_CMP = CommutateCmp(
 
 def can_commute(operation: Operation) -> CommutationInfo | None:
     op = operation.name
-    if op in _NATURALLY_COMMUTATIVE:
+    if op in NATURALLY_COMMUTATIVE:
         return _NATURAL_COMMUTATION
     if op is I_CMOV32rr:
         return _COMMUTATE_CMOV

@@ -41,30 +41,16 @@ from dataclasses import dataclass, field
 from ir.ir import Operation, OpResult
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
-from mir.mioperation import MIOperationName
+from mir.mioperation import MIOperationName, ReadRegister
 
-from .gen.instructions import (
-    I_CMP32ri,
-    I_CMP32rr,
-    I_CMP64ri32,
-    I_CMP64rr,
-    I_SUB32ri,
-    I_SUB32rr,
-    I_SUB64ri32,
-    I_SUB64rr,
-)
+from .instruction_lists import COMPARISON_OF_SUBTRACTION
 from .mutate import can_invert_ccode_uses, invert_ccode_uses
 
-# Opcode -> (width, form, whether it is the subtraction).
-_SUBTRACTIONS: dict[MIOperationName, tuple[int, str, bool]] = {
-    I_SUB32rr: (32, "rr", True),
-    I_SUB32ri: (32, "ri", True),
-    I_SUB64rr: (64, "rr", True),
-    I_SUB64ri32: (64, "ri", True),
-    I_CMP32rr: (32, "rr", False),
-    I_CMP32ri: (32, "ri", False),
-    I_CMP64rr: (64, "rr", False),
-    I_CMP64ri32: (64, "ri", False),
+# The subtraction of each comparison and each subtraction, which names their
+# width and form in the key.
+_SUBTRACTION_OF: dict[MIOperationName, MIOperationName] = {
+    **{sub: sub for sub in COMPARISON_OF_SUBTRACTION},
+    **{cmp: sub for sub, cmp in COMPARISON_OF_SUBTRACTION.items()},
 }
 
 
@@ -85,22 +71,20 @@ class X86CSE:
     structural: StructuralCSE = field(default_factory=StructuralCSE)
 
     def key(self, operation: Operation) -> Hashable | None:
-        kind = _SUBTRACTIONS.get(operation.name)
-        if kind is None:
+        subtraction = _SUBTRACTION_OF.get(operation.name)
+        if subtraction is None:
             return self.structural.key(operation)
-        bits, form, _is_sub = kind
         values = [operand.value for operand in operation.operands]
-        if form == "rr":
-            return ("subtraction", bits, form, frozenset(values))
+        if isinstance(subtraction.OP_src2, ReadRegister):
+            return ("subtraction", subtraction, frozenset(values))
         immediate = operation.properties.src2
-        return ("subtraction", bits, form, values[0], immediate)
+        return ("subtraction", subtraction, values[0], immediate)
 
     def merge(self, existing: Operation, new: Operation) -> Operation | None:
-        kind = _SUBTRACTIONS.get(existing.name)
-        if kind is None:
+        if existing.name not in _SUBTRACTION_OF:
             return self.structural.merge(existing, new)
-        existing_is_sub = kind[2]
-        new_is_sub = _SUBTRACTIONS[new.name][2]  # ty: ignore[invalid-argument-type]
+        existing_is_sub = existing.name in COMPARISON_OF_SUBTRACTION
+        new_is_sub = new.name in COMPARISON_OF_SUBTRACTION
         swapped = _swapped(existing, new)
 
         if existing_is_sub and new_is_sub:

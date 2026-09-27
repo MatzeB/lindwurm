@@ -37,17 +37,11 @@ from .gen.instructions import (
     I_AND64ri32,
     I_MOV32ri,
     I_MOV32rr,
-    I_MOVSX32rr8,
-    I_MOVSX32rr16,
-    I_MOVSX64rr8,
-    I_MOVSX64rr16,
-    I_MOVSX64rr32,
-    I_MOVZX32rr8,
-    I_MOVZX32rr16,
     I_NEG32r,
     I_SUB32rr,
     MOV32riProperties,
 )
+from .instruction_lists import REGISTER_EXTENSIONS
 from .operands import add_reg_op, add_reg_res
 
 DEBUG = False
@@ -101,23 +95,21 @@ def _combine_sub32rr(ctx: CombineContext, operation: Operation) -> Operation | N
     return None
 
 
+_ZERO = ExtensionKind.ZERO
+_SIGN = ExtensionKind.SIGN
+
 # What an extension guarantees about its result, for instructions that leave
 # the low bits of their operand as they are.
 _EXTENDING: dict[object, Extensions] = {
-    I_MOV32rr: (Extension(32, ExtensionKind.ZERO),),
-    I_MOVZX32rr8: (Extension(8, ExtensionKind.ZERO),),
-    I_MOVZX32rr16: (Extension(16, ExtensionKind.ZERO),),
-    I_MOVSX32rr8: (
-        Extension(8, ExtensionKind.SIGN, 32),
-        Extension(32, ExtensionKind.ZERO),
-    ),
-    I_MOVSX32rr16: (
-        Extension(16, ExtensionKind.SIGN, 32),
-        Extension(32, ExtensionKind.ZERO),
-    ),
-    I_MOVSX64rr8: (Extension(8, ExtensionKind.SIGN),),
-    I_MOVSX64rr16: (Extension(16, ExtensionKind.SIGN),),
-    I_MOVSX64rr32: (Extension(32, ExtensionKind.SIGN),),
+    I_MOV32rr: (Extension(32, _ZERO),),
+    **{
+        name: (
+            Extension(read, _SIGN if signed else _ZERO, width),
+            # The 32-bit `movsx` forms clear the bits above their sign.
+            *((Extension(32, _ZERO),) if width == 32 else ()),
+        )
+        for name, (read, signed, width) in REGISTER_EXTENSIONS.items()
+    },
 }
 
 

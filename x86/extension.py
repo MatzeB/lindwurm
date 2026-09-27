@@ -27,81 +27,29 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .gen.instructions import (
     I_AND32ri,
-    I_AND32rr,
     I_AND64ri32,
-    I_AND64rr,
     I_MOV32ri,
     I_MOV64ri,
     I_MOV64ri32,
-    I_MOVSX32rm8,
-    I_MOVSX32rm16,
-    I_MOVSX32rr8,
-    I_MOVSX32rr16,
-    I_MOVSX64rm8,
-    I_MOVSX64rm16,
-    I_MOVSX64rm32,
-    I_MOVSX64rr8,
-    I_MOVSX64rr16,
-    I_MOVSX64rr32,
-    I_MOVZX32rm8,
-    I_MOVZX32rm16,
-    I_MOVZX32rr8,
-    I_MOVZX32rr16,
-    I_OR32rr,
-    I_OR64rr,
     I_SAR32ri,
     I_SAR64ri,
     I_SETCCr,
     I_SHR32ri,
     I_SHR64ri,
-    I_XOR32rr,
-    I_XOR64rr,
 )
 from .gen.registers import X86SubReg
+from .instruction_lists import BITWISE, EXTENSIONS, REGISTER_EXTENSIONS
 
 ZERO = ExtensionKind.ZERO
 SIGN = ExtensionKind.SIGN
 
 # The facts an extension instruction leaves, besides that of a 32-bit write.
-EXTENSIONS: dict[object, Extensions] = {
-    I_MOVZX32rr8: (Extension(8, ZERO),),
-    I_MOVZX32rm8: (Extension(8, ZERO),),
-    I_MOVZX32rr16: (Extension(16, ZERO),),
-    I_MOVZX32rm16: (Extension(16, ZERO),),
-    I_MOVSX32rr8: (Extension(8, SIGN, 32),),
-    I_MOVSX32rm8: (Extension(8, SIGN, 32),),
-    I_MOVSX32rr16: (Extension(16, SIGN, 32),),
-    I_MOVSX32rm16: (Extension(16, SIGN, 32),),
-    I_MOVSX64rr8: (Extension(8, SIGN),),
-    I_MOVSX64rm8: (Extension(8, SIGN),),
-    I_MOVSX64rr16: (Extension(16, SIGN),),
-    I_MOVSX64rm16: (Extension(16, SIGN),),
-    I_MOVSX64rr32: (Extension(32, SIGN),),
-    I_MOVSX64rm32: (Extension(32, SIGN),),
+_EXTENSION_FACTS: dict[object, Extensions] = {
+    name: (Extension(read, SIGN if signed else ZERO, width),)
+    for name, (read, signed, width) in EXTENSIONS.items()
 }
 
 _WRITES_32 = Extension(32, ZERO)
-
-# Register forms of the extensions: the width they read, and whether they
-# extend with the sign.
-_EXTENDING_READS: dict[object, tuple[int, bool, int]] = {
-    I_MOVZX32rr8: (8, False, 64),
-    I_MOVZX32rr16: (16, False, 64),
-    I_MOVSX32rr8: (8, True, 32),
-    I_MOVSX32rr16: (16, True, 32),
-    I_MOVSX64rr8: (8, True, 64),
-    I_MOVSX64rr16: (16, True, 64),
-    I_MOVSX64rr32: (32, True, 64),
-}
-
-_BITWISE: dict[object, tuple[bool, int]] = {
-    I_AND32rr: (True, 32),
-    I_AND64rr: (True, 64),
-    I_OR32rr: (False, 32),
-    I_OR64rr: (False, 64),
-    I_XOR32rr: (False, 32),
-    I_XOR64rr: (False, 64),
-}
 
 
 def _constant(value: int, width: int) -> Extension:
@@ -147,9 +95,9 @@ def x86_extension_rule(result: OpResult, known: KnownExtensions) -> Extensions:
     facts: list[Extension] = []
     if _writes_32(result):
         facts.append(_WRITES_32)
-    facts.extend(EXTENSIONS.get(name, ()))
+    facts.extend(_EXTENSION_FACTS.get(name, ()))
     properties = operation.properties
-    extending = _EXTENDING_READS.get(name)
+    extending = REGISTER_EXTENSIONS.get(name)
     if extending is not None:
         read, signed, width = extending
         source = operation.operands[0]._value
@@ -165,7 +113,7 @@ def x86_extension_rule(result: OpResult, known: KnownExtensions) -> Extensions:
                     facts.append(Extension(fact.bits, fact.kind, width))
     elif name is I_SETCCr:
         facts.append(Extension(1, ZERO, 8))
-    elif (bitwise := _BITWISE.get(name)) is not None and result is operation.results[0]:
+    elif (bitwise := BITWISE.get(name)) is not None and result is operation.results[0]:
         conjunction, width = bitwise
         first = _zero_bits(known, _operand(result, 0), width)
         second = _zero_bits(known, _operand(result, 1), width)

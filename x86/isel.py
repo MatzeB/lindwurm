@@ -363,6 +363,7 @@ from .gen.registers import (
     R_RCX,
     X86SubReg,
 )
+from .instruction_lists import FLAG_PRODUCERS
 from .invoke import INVOKES
 from .isel_context import VarArgs, X86ISel
 from .operands import (
@@ -1650,32 +1651,6 @@ def _emit_flag_operation(
     if load is not None:
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
     return add_reg_res(operation, op.RES_EFLAGS)
-
-
-# Instructions whose flags describe their result the way `test r, r` would,
-# by width. After `and`, `or` and `xor` they are the same flags, OF and CF
-# cleared; after the arithmetic ones only ZF and SF are, OF and CF being
-# overflow and carry.
-FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {}
-for _family, _logic in (
-    ("ADD", False),
-    ("SUB", False),
-    ("AND", True),
-    ("OR", True),
-    ("XOR", True),
-):
-    for _width, _immediate in ((32, "ri"), (64, "ri32")):
-        for _form in ("rr", "rm", _immediate):
-            FLAG_PRODUCERS[getattr(x86_instructions, f"I_{_family}{_width}{_form}")] = (
-                _logic,
-                _width,
-            )
-for _family in ("NEG", "INC", "DEC"):
-    for _width in (32, 64):
-        FLAG_PRODUCERS[getattr(x86_instructions, f"I_{_family}{_width}r")] = (
-            False,
-            _width,
-        )
 
 
 def flag_producer_result(operation: Operation) -> OpResult:

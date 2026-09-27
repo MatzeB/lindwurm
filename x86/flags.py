@@ -9,8 +9,13 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
 from .gen import instructions as ins
-from .instruction_lists import UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE
-from .isel import FLAG_PRODUCERS, ZERO_SIGN_CONDITIONS, flag_producer_result
+from .instruction_lists import (
+    COMPARISON_OF_SUBTRACTION,
+    FLAG_PRODUCERS,
+    UNFOLD_COMPARISON,
+    UNFOLD_READ_MODIFY_WRITE,
+)
+from .isel import ZERO_SIGN_CONDITIONS, flag_producer_result
 from .mutate import insert_before
 from .operands import (
     AddressProperties,
@@ -156,14 +161,6 @@ def _unfold_read_modify_write(operation: Operation, flags: OpResult) -> OpResult
     return new_flags
 
 
-_FLAGS_ONLY: dict[MIOperationName, MIOperationName] = {
-    ins.I_SUB32rr: ins.I_CMP32rr,
-    ins.I_SUB32ri: ins.I_CMP32ri,
-    ins.I_SUB64rr: ins.I_CMP64rr,
-    ins.I_SUB64ri32: ins.I_CMP64ri32,
-}
-
-
 def recompute_flags(operation: Operation, before: Operation) -> Operation | None:
     """An instruction in front of `before` that sets the flags `operation`
     sets, as far as their users look at them; None if there is none. The
@@ -175,7 +172,7 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     result: all the same flags after `and`, `or` and `xor`, just ZF and SF
     after arithmetic, which is all a compare against zero reads there.
     """
-    op = _FLAGS_ONLY.get(operation.name)
+    op = COMPARISON_OF_SUBTRACTION.get(operation.name)
     if op is None:
         return _test_result(operation, before)
     immediate = getattr(operation.properties, "src2", None)

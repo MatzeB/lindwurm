@@ -5,7 +5,7 @@ X86InstrInfo.cpp.
 
 from __future__ import annotations
 
-from mir.mioperation import MIOperationName
+from mir.mioperation import MIOperationName, ReadRegister
 
 from .gen import instructions as ins
 
@@ -97,3 +97,223 @@ UNFOLD_READ_MODIFY_WRITE: dict[
     ins.I_XOR64mi32: (ins.I_MOV64rm, ins.I_XOR64ri32, ins.I_MOV64mr),
     ins.I_XOR64mr: (ins.I_MOV64rm, ins.I_XOR64rr, ins.I_MOV64mr),
 }
+
+
+# Instructions whose flags describe their result the way `test r, r` would:
+# opcode -> (whether all of them, width). After `and`, `or` and `xor` they are
+# the same flags, OF and CF cleared; after the arithmetic ones only ZF and SF
+# are, OF and CF being overflow and carry (x86/isel.py, x86/flags.py).
+FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
+    ins.I_ADD32rr: (False, 32),
+    ins.I_ADD32rm: (False, 32),
+    ins.I_ADD32ri: (False, 32),
+    ins.I_ADD64rr: (False, 64),
+    ins.I_ADD64rm: (False, 64),
+    ins.I_ADD64ri32: (False, 64),
+    ins.I_SUB32rr: (False, 32),
+    ins.I_SUB32rm: (False, 32),
+    ins.I_SUB32ri: (False, 32),
+    ins.I_SUB64rr: (False, 64),
+    ins.I_SUB64rm: (False, 64),
+    ins.I_SUB64ri32: (False, 64),
+    ins.I_AND32rr: (True, 32),
+    ins.I_AND32rm: (True, 32),
+    ins.I_AND32ri: (True, 32),
+    ins.I_AND64rr: (True, 64),
+    ins.I_AND64rm: (True, 64),
+    ins.I_AND64ri32: (True, 64),
+    ins.I_OR32rr: (True, 32),
+    ins.I_OR32rm: (True, 32),
+    ins.I_OR32ri: (True, 32),
+    ins.I_OR64rr: (True, 64),
+    ins.I_OR64rm: (True, 64),
+    ins.I_OR64ri32: (True, 64),
+    ins.I_XOR32rr: (True, 32),
+    ins.I_XOR32rm: (True, 32),
+    ins.I_XOR32ri: (True, 32),
+    ins.I_XOR64rr: (True, 64),
+    ins.I_XOR64rm: (True, 64),
+    ins.I_XOR64ri32: (True, 64),
+    ins.I_NEG32r: (False, 32),
+    ins.I_NEG64r: (False, 64),
+    ins.I_INC32r: (False, 32),
+    ins.I_INC64r: (False, 64),
+    ins.I_DEC32r: (False, 32),
+    ins.I_DEC64r: (False, 64),
+}
+
+# Subtractions and the comparisons that set the same flags without the
+# difference (x86/cse.py, x86/flags.py).
+COMPARISON_OF_SUBTRACTION: dict[MIOperationName, MIOperationName] = {
+    ins.I_SUB32rr: ins.I_CMP32rr,
+    ins.I_SUB32ri: ins.I_CMP32ri,
+    ins.I_SUB64rr: ins.I_CMP64rr,
+    ins.I_SUB64ri32: ins.I_CMP64ri32,
+}
+
+# Extensions of a register or memory operand: opcode -> (bits read, whether
+# they extend the sign, width extended to). The 32-bit `movsx` forms extend
+# the sign to bit 31 only, and writing the 32-bit register clears the rest
+# (x86/extension.py, x86/combine.py).
+EXTENSIONS: dict[MIOperationName, tuple[int, bool, int]] = {
+    ins.I_MOVZX32rr8: (8, False, 64),
+    ins.I_MOVZX32rm8: (8, False, 64),
+    ins.I_MOVZX32rr16: (16, False, 64),
+    ins.I_MOVZX32rm16: (16, False, 64),
+    ins.I_MOVSX32rr8: (8, True, 32),
+    ins.I_MOVSX32rm8: (8, True, 32),
+    ins.I_MOVSX32rr16: (16, True, 32),
+    ins.I_MOVSX32rm16: (16, True, 32),
+    ins.I_MOVSX64rr8: (8, True, 64),
+    ins.I_MOVSX64rm8: (8, True, 64),
+    ins.I_MOVSX64rr16: (16, True, 64),
+    ins.I_MOVSX64rm16: (16, True, 64),
+    ins.I_MOVSX64rr32: (32, True, 64),
+    ins.I_MOVSX64rm32: (32, True, 64),
+}
+
+# The register forms among them.
+REGISTER_EXTENSIONS: dict[MIOperationName, tuple[int, bool, int]] = {
+    name: extension
+    for name, extension in EXTENSIONS.items()
+    if isinstance(name.OP_src, ReadRegister)
+}
+
+# `and`, `or` and `xor` of two registers: opcode -> (whether `and`, width)
+# (x86/extension.py).
+BITWISE: dict[MIOperationName, tuple[bool, int]] = {
+    ins.I_AND32rr: (True, 32),
+    ins.I_AND64rr: (True, 64),
+    ins.I_OR32rr: (False, 32),
+    ins.I_OR64rr: (False, 64),
+    ins.I_XOR32rr: (False, 32),
+    ins.I_XOR64rr: (False, 64),
+}
+
+# The VEX forms of SSE instructions, which x86/vex.py selects in functions
+# that may use AVX. First those of copies and stack accesses, also the ones
+# register allocation adds.
+VEX_MOVES: dict[MIOperationName, MIOperationName] = {
+    ins.I_MOVAPSrr: ins.I_VMOVAPSrr,
+    ins.I_MOVSSrr: ins.I_VMOVSSrr,
+    ins.I_MOVSDrr: ins.I_VMOVSDrr,
+    ins.I_MOVSSrm: ins.I_VMOVSSrm,
+    ins.I_MOVSDrm: ins.I_VMOVSDrm,
+    ins.I_MOVUPSrm: ins.I_VMOVUPSrm,
+    ins.I_MOVSSmr: ins.I_VMOVSSmr,
+    ins.I_MOVSDmr: ins.I_VMOVSDmr,
+    ins.I_MOVUPSmr: ins.I_VMOVUPSmr,
+    ins.I_MOV64toPQIrr: ins.I_VMOV64toPQIrr,
+    ins.I_MOVPQIto64rr: ins.I_VMOVPQIto64rr,
+    ins.I_MOVDI2PDIrr: ins.I_VMOVDI2PDIrr,
+    ins.I_MOVPDI2DIrr: ins.I_VMOVPDI2DIrr,
+}
+
+# The same operands in both forms, besides the moves; the VEX destination is
+# untied.
+VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
+    ins.I_ADDSSrr: ins.I_VADDSSrr,
+    ins.I_ADDSSrm: ins.I_VADDSSrm,
+    ins.I_ADDSDrr: ins.I_VADDSDrr,
+    ins.I_ADDSDrm: ins.I_VADDSDrm,
+    ins.I_SUBSSrr: ins.I_VSUBSSrr,
+    ins.I_SUBSSrm: ins.I_VSUBSSrm,
+    ins.I_SUBSDrr: ins.I_VSUBSDrr,
+    ins.I_SUBSDrm: ins.I_VSUBSDrm,
+    ins.I_MULSSrr: ins.I_VMULSSrr,
+    ins.I_MULSSrm: ins.I_VMULSSrm,
+    ins.I_MULSDrr: ins.I_VMULSDrr,
+    ins.I_MULSDrm: ins.I_VMULSDrm,
+    ins.I_DIVSSrr: ins.I_VDIVSSrr,
+    ins.I_DIVSSrm: ins.I_VDIVSSrm,
+    ins.I_DIVSDrr: ins.I_VDIVSDrr,
+    ins.I_DIVSDrm: ins.I_VDIVSDrm,
+    ins.I_UCOMISSrr: ins.I_VUCOMISSrr,
+    ins.I_UCOMISSrm: ins.I_VUCOMISSrm,
+    ins.I_UCOMISDrr: ins.I_VUCOMISDrr,
+    ins.I_UCOMISDrm: ins.I_VUCOMISDrm,
+    ins.I_ADDPSrr: ins.I_VADDPSrr,
+    ins.I_ADDPDrr: ins.I_VADDPDrr,
+    ins.I_SUBPSrr: ins.I_VSUBPSrr,
+    ins.I_SUBPDrr: ins.I_VSUBPDrr,
+    ins.I_MULPSrr: ins.I_VMULPSrr,
+    ins.I_MULPDrr: ins.I_VMULPDrr,
+    ins.I_DIVPSrr: ins.I_VDIVPSrr,
+    ins.I_DIVPDrr: ins.I_VDIVPDrr,
+    ins.I_CVTTSS2SIrr: ins.I_VCVTTSS2SIrr,
+    ins.I_CVTTSS2SI64rr: ins.I_VCVTTSS2SI64rr,
+    ins.I_CVTTSD2SIrr: ins.I_VCVTTSD2SIrr,
+    ins.I_CVTTSD2SI64rr: ins.I_VCVTTSD2SI64rr,
+    ins.I_PADDBrr: ins.I_VPADDBrr,
+    ins.I_PADDWrr: ins.I_VPADDWrr,
+    ins.I_PADDDrr: ins.I_VPADDDrr,
+    ins.I_PADDQrr: ins.I_VPADDQrr,
+    ins.I_PSUBBrr: ins.I_VPSUBBrr,
+    ins.I_PSUBWrr: ins.I_VPSUBWrr,
+    ins.I_PSUBDrr: ins.I_VPSUBDrr,
+    ins.I_PSUBQrr: ins.I_VPSUBQrr,
+    ins.I_PSLLWri: ins.I_VPSLLWri,
+    ins.I_PSLLDri: ins.I_VPSLLDri,
+    ins.I_PSLLQri: ins.I_VPSLLQri,
+    ins.I_PSRLWri: ins.I_VPSRLWri,
+    ins.I_PSRLDri: ins.I_VPSRLDri,
+    ins.I_PSRLQri: ins.I_VPSRLQri,
+    ins.I_PSRAWri: ins.I_VPSRAWri,
+    ins.I_PSRADri: ins.I_VPSRADri,
+    ins.I_PSLLDQri: ins.I_VPSLLDQri,
+    ins.I_PSRLDQri: ins.I_VPSRLDQri,
+    ins.I_ANDPSrr: ins.I_VANDPSrr,
+    ins.I_ORPSrr: ins.I_VORPSrr,
+    ins.I_XORPSrr: ins.I_VXORPSrr,
+    ins.I_SHUFPSrri: ins.I_VSHUFPSrri,
+    ins.I_SHUFPDrri: ins.I_VSHUFPDrri,
+    ins.I_PSHUFDri: ins.I_VPSHUFDri,
+    ins.I_PMULLWrr: ins.I_VPMULLWrr,
+    ins.I_PMULUDQrr: ins.I_VPMULUDQrr,
+    ins.I_PACKSSDWrr: ins.I_VPACKSSDWrr,
+    ins.I_PACKSSWBrr: ins.I_VPACKSSWBrr,
+    ins.I_PCMPGTBrr: ins.I_VPCMPGTBrr,
+    ins.I_PCMPGTWrr: ins.I_VPCMPGTWrr,
+    ins.I_PCMPGTDrr: ins.I_VPCMPGTDrr,
+    ins.I_PUNPCKLBWrr: ins.I_VPUNPCKLBWrr,
+    ins.I_PUNPCKLWDrr: ins.I_VPUNPCKLWDrr,
+    ins.I_PUNPCKLDQrr: ins.I_VPUNPCKLDQrr,
+    ins.I_PUNPCKLQDQrr: ins.I_VPUNPCKLQDQrr,
+    ins.I_SQRTPSr: ins.I_VSQRTPSr,
+    ins.I_SQRTPDr: ins.I_VSQRTPDr,
+    ins.I_CVTDQ2PSrr: ins.I_VCVTDQ2PSrr,
+    ins.I_CVTDQ2PDrr: ins.I_VCVTDQ2PDrr,
+    ins.I_CVTPS2PDrr: ins.I_VCVTPS2PDrr,
+    ins.I_CVTPD2PSrr: ins.I_VCVTPD2PSrr,
+    ins.I_CVTTPS2DQrr: ins.I_VCVTTPS2DQrr,
+    ins.I_CVTTPD2DQrr: ins.I_VCVTTPD2DQrr,
+}
+
+# Conversions from integers: one input in legacy form, and in VEX form
+# another for the upper lanes, which gets a zero.
+VEX_INT_CONVERSIONS: dict[MIOperationName, MIOperationName] = {
+    ins.I_CVTSI2SSrr: ins.I_VCVTSI2SSrr,
+    ins.I_CVTSI2SDrr: ins.I_VCVTSI2SDrr,
+    ins.I_CVTSI642SSrr: ins.I_VCVTSI642SSrr,
+    ins.I_CVTSI642SDrr: ins.I_VCVTSI642SDrr,
+}
+
+# The same for floating-point sources, which supply the upper lanes themselves.
+VEX_FP_UNARY: dict[MIOperationName, MIOperationName] = {
+    ins.I_SQRTSSr: ins.I_VSQRTSSr,
+    ins.I_SQRTSDr: ins.I_VSQRTSDr,
+    ins.I_CVTSS2SDrr: ins.I_VCVTSS2SDrr,
+    ins.I_CVTSD2SSrr: ins.I_VCVTSD2SSrr,
+}
+
+# Instructions that compute the same with their two register operands
+# swapped, which sit at the same positions in all of them (x86/mutate.py).
+NATURALLY_COMMUTATIVE: frozenset[MIOperationName] = frozenset(
+    {
+        ins.I_ADD32rr,
+        ins.I_AND32rr,
+        ins.I_OR32rr,
+        ins.I_XOR32rr,
+        ins.I_TEST32rr,
+    }
+)
