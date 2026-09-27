@@ -1,125 +1,58 @@
 # TODO
 
-Cost comparison against the asm2mir baseline (`/tmp/asm2mir-costs.csv` vs.
-`cg_test.py --regalloc-cost`, 2026-09-11): equal on 67 functions, worse on 10,
-better on none. Two distinct causes, tracked below.
-
 ## Backend coverage and next steps
 
-State after static alloca, varargs and scalar FP lowering (2026-09-20): simple
-integer, pointer and float/double functions compile through the full pipeline,
-but general C/C++ program coverage has not been measured since these changes.
-Passing regression tests establish individual supported cases, not that most
-programs compile. Parser coverage is substantially broader than backend coverage.
-
-What works now:
-
-- Common 32/64-bit integer arithmetic, bitwise operations, shifts and funnel
-  shifts/rotates; integer/pointer loads and stores; branches and phi values.
-  Scalar `sdiv`, `udiv`, `srem` and `urem` support widths 1 through 64, sign- or
-  zero-extending narrow operands before native IDIV/DIV and threading state and
-  flag clobbers. Width coverage still varies by instruction; wider integers and
-  vector division/remainder are unsupported.
-- Scalar `float`/`double` loads/stores, exact constants, `fadd`, `fsub`, `fmul`,
-  `fdiv`, and bitwise `fneg` using baseline SSE2. All `fcmp` predicates handle
-  unordered operands; FP branches, phi values and selects work. Also supported:
-  `llvm.sqrt`/`llvm.fabs`, `fpext`/`fptrunc`, integer/FP bitcasts, signed i32/i64
-  conversions and unsigned i32/i64 conversions. Unsigned i64 uses SSE2 sequences
-  with sticky-bit rounding for integer-to-FP and a 2^63 offset for FP-to-integer.
-  `llvm.fmuladd.f32/f64` emits a single scalar FMA when the function explicitly
-  enables `+fma` in `target-features` (unless AVX is disabled); otherwise it uses
-  a legal SSE2 multiply/add pair. XMM copies and full-register spills
-  preserve live values across calls and control-flow edges. Ordinary LLVM FP
-  operations assume the default environment; constrained FP is not implemented.
-- Direct calls and indirect calls through registers or memory operands,
-  using SysV integer/pointer arguments in six GP registers, float/double in
-  eight independent XMM registers, and overflow in eight-byte stack slots.
-  Scalar FP results return in XMM0, structs of scalars member by member in
-  RAX/RDX/RCX and XMM0/XMM1; larger structs, which LLVM returns through
-  memory, are not implemented. Calls clobber all sixteen baseline XMMs.
-  Conservative direct tail calls are supported;
-  variadic functions, stack-passed calls and functions with allocas are excluded.
-- Non-volatile `memcpy`, `memmove` and `memset` intrinsics with address space 0
-  and i64 lengths lower to libc calls through a reusable libcall selector.
-- Fixed-size entry-block allocas in address space 0 use distinct frame slots
-  alongside spills, with explicit or ABI alignment up to 16 bytes. Addresses
-  are materialized with LEA and remain valid across calls and block boundaries.
-- `llvm.lifetime.start/end` accept the older size-plus-pointer and newer
-  pointer-only signatures. They emit no code and forward the incoming state;
-  they do not break memory ordering or cause stack-slot reuse. A slot used only
-  by lifetime markers need not be materialized.
-- `llvm.va_end` (including pointer-address-space overloads) is a no-op in x86
-  ISel and forwards the state chain without materializing its pointer. This is
-  target-specific, not a preparation rewrite. SysV `va_start` and `va_copy`
-  initialize/copy the 24-byte cursor; `va_arg` retrieves integers up to 64 bits,
-  pointers, float and double from register-save or overflow areas, advancing state
-  even when its result is unused. Start/copy/arg require address space zero.
-  Incoming GP and XMM registers are saved before body side effects, allowing
-  forwarding a `va_list` to C consumers, including unnamed floating arguments.
-  Named floating parameters consume the corresponding FP save slots; variadic
-  callers set AL to the total number of XMM argument registers used. Aggregate
-  and vector variadic arguments are still unsupported.
-- `llvm_ir.data_layout.DataLayout` supplies store size, allocation size, ABI
-  alignment and struct offsets. Alloca sizes and GEP decomposition use it.
-  Fixed scalar, pointer, array, vector and struct layouts are supported; this
-  does not imply instruction selection supports operations on all those types.
-- `isel_preparation` lowers scalar fixed-layout GEPs into `PtrAdd` chains and
-  explicit index conversion/scaling. Nested arrays/structs, negative indices,
-  constant offsets and GEP constant expressions with literal integer indices
-  work in both materialized pointers and folded memory/call operands. Narrow
-  index arithmetic wraps before extension; oversized constant indices truncate.
+State on 2026-09-26: 80 of the 141 SingleSource/Benchmarks translation units
+compile with llpc and pass the suite's lit checks; each of the others fails
+to compile, nearly all on vector operations the SSE2 selection does not
+cover yet. Other blockers: exception tables (`except`, see "Unwind
+information"), `i40` stores (spirit), `blockaddress` and `indirectbr`
+(evalloop). MultiSource and other C/C++ code have not been measured.
 
 Next improvements, with priorities to be checked against real inputs:
 
-1. Rerun `scripts/backend_inventory.py` on representative C/C++ compilation
-   databases. Record failures by function and translation unit, including
-   which fixes would remove a file's only blocker. The script compiles function
-   bodies independently: also test whole-module emission, linking and execution
-   before claiming that a complete program works.
-2. Extend address preparation beyond fixed scalar GEPs: vector-result/scalable
-   GEPs, symbolic constant-expression indices, and target support for nonzero
-   address spaces or non-64-bit pointer/index layouts. Runtime indices wider
-   than 64 bits still need wide-integer selection. Preserve useful GEP nowrap
-   guarantees once justified, and fold static alloca addresses directly into
-   memory operands where possible.
-3. Extend integer division/remainder beyond scalar widths 1 through 64 as
-   needed. Optimize constant divisors and share quotient/remainder work where
-   safe, preserving state ordering and fixed-register constraints.
-   Close width gaps in other operations and lower `freeze`.
-4. Extend the calling convention to aggregate arguments/results and the
-   associated `byval`/`sret` handling. Other calling conventions are parsed but
-   not implemented. Extend scalar switch lowering with memory result tables and
-   jump tables after designing their MIR representation; see
-   [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
-   Extend variadic ABI classification with vector and aggregate
-   support alongside their ordinary calling-convention support. Avoid saving
-   unused argument registers, and optionally guard XMM saves with incoming AL;
-   the current implementation unconditionally saves the full register area.
-5. Complete global initializer and relocation emission (see the section below).
-   Function-level selection alone does not establish support for C++ vtables
-   or other initialized global data.
-6. Dynamic allocas thread RSP as an SSA value and use the frame pointer
+1. Rerun the inventory after changes, and extend it beyond SingleSource.
+   `scripts/backend_inventory.py` compiles function bodies independently:
+   test whole-module emission, linking and execution too before claiming
+   that a program works.
+2. Extend address preparation beyond fixed scalar GEPs (doc/isel.md, "GEP
+   preparation"): vector-result and scalable GEPs, symbolic
+   constant-expression indices, nonzero address spaces and non-64-bit
+   pointer or index layouts. Runtime indices wider than 64 bits need
+   wide-integer selection. GEP flags other than those carried to the scaling
+   `mul` are dropped. Fold static alloca addresses into memory operands
+   rather than materializing each with a LEA.
+3. Integers wider than 64 bits, and stores of odd widths above 16 bits
+   (`i24`, `i40`). Share the `div` of a quotient and remainder of the same
+   operands, preserving state ordering and fixed-register constraints.
+4. Aggregate arguments, structs returned through memory and the associated
+   `byval`/`sret` handling. Other calling conventions are parsed but not
+   implemented. Switch lowering with memory result tables and jump tables;
+   see [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
+   Vector and aggregate variadic arguments. The varargs prologue saves the
+   whole register area; it could skip unused argument registers and guard
+   the XMM saves with the incoming AL.
+5. Dynamic allocas thread RSP as an SSA value and use the frame pointer
    (doc/x86_isel.md, "Stack"). Left: `stacksave`/`stackrestore`, which read
    and write that value; outgoing stack arguments in such functions, which
    need the pointer offset past the outgoing area or the area allocated per
-   call; stack realignment above 16 bytes.
-   `inalloca`, `swifterror`, nonzero alloca address spaces and oversized frames
-   currently fail explicitly. Lifetime-based slot reuse needs separate
-   control-flow and escape analysis; keep whole-frame storage until then.
-7. Extend FP support with remainder/libcalls and narrow integer
-   conversions, other FP formats, vector operations/ABI, and constrained FP with
-   an explicit rounding/exception-state design. Add `llvm.fma` (which requires
-   fusion, unlike `llvm.fmuladd`) and a proper target-feature/CPU model; currently
-   FMA selection only consults explicit per-function feature attributes. With
-   the features in isel, `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop` POPCNT
-   (baseline needs an expansion), and the rounding intrinsics ROUNDSD instead
-   of libm calls.
-   Improve FP select lowering
-   (currently GPR bitcasts plus CMOV) and constant materialization (currently
-   integer immediates plus MOVD/MOVQ; consider a constant pool). Atomics,
-   exception handling, operand bundles and additional intrinsics also remain
-   gaps; prioritize them from the inventory. Relax conservative load folding
-   across intervening state only with alias and dependency-cycle analysis.
+   call; stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
+   alloca address spaces and oversized frames fail explicitly. Lifetime-based
+   slot reuse needs control-flow and escape analysis; lifetime markers emit
+   nothing and every alloca keeps its own slot until then.
+6. Floating point: `frem` and other libcalls, formats other than float and
+   double, constrained FP with an explicit rounding/exception-state design,
+   and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
+   `X86Policy.features` holds the subtarget features, but selection
+   consults them only for vectors and strength reduction: `llvm.fmuladd`
+   reads `+fma` from the raw attribute, and with the features `ctlz`/`cttz`
+   could use LZCNT/TZCNT, `ctpop` POPCNT (baseline needs an expansion, not selected yet) and the
+   rounding intrinsics ROUNDSD instead of libm calls. An FP `select` goes
+   through general-purpose registers and CMOV; FP constants are integer
+   immediates moved over with MOVD/MOVQ, where a constant pool may be better.
+7. Atomics, operand bundles and further intrinsics; prioritize them from the
+   inventory. Relax conservative load folding across intervening state only
+   with alias and dependency-cycle analysis.
 
 ## Switch lowering: remaining steps
 
@@ -149,231 +82,28 @@ destination masks, and constant/affine/packed results for integer selectors of
   retained through emission. Selectors wider than 64 bits need multiword
   comparisons and index arithmetic before x86 can enable them.
 
-## LLVM IR preparation before instruction selection
+## Late combining: flags liveness across blocks
 
-Implemented API in `isel/preparation.py`:
-
-```python
-def isel_preparation(function: Function, data_layout: DataLayout) -> bool:
-    """Normalize LLVM IR in place; return whether anything changed."""
-```
-
-The pass stays in our LLVM-level IR, introducing a `PtrAdd` instruction as a
-restricted representation of byte GEPs. It knows DataLayout but not x86
-addressing modes, machine registers or MIR state. After GEP normalization
-it rotates loop counter updates (`isel/induction.py`, `doc/induction.md`);
-further preparations should have their own explicit input/output contracts. The pass must be deterministic and
-idempotent, so selecting the same function again does not keep expanding it.
-
-Pipeline placement: choose the backend's effective DataLayout, run preparation,
-then build MIR with ISel. It runs at the public
-`x86_select_instructions()` entry point before constructing the ISel context,
-so direct callers and `cg_test.py` get the same behavior. This entry point now
-mutates its LLVM input. The preparation function is also callable independently
-for testing and printing the normalized LLVM IR. Selection and
-preparation must receive the same layout, including target defaults when the
-module has no explicit layout string.
-
-`PtrAdd` contract and GEP normal form:
-
-- Add `PtrAdd` in `llvm_ir/instructions.py`, with exactly two operands: a
-  pointer base and an integer byte offset of the address space's index width.
-  The result has the base's pointer type/address space. There is no element
-  type or implicit scale. It is pure, with the semantics of an unflagged
-  `getelementptr i8`, not integer addition on a pointer representation. In
-  particular, a narrower index width leaves higher pointer bits unaffected.
-- Keep parsing full LLVM GEPs. Preparation lowers each supported scalar,
-  fixed-layout GEP to a chain of `PtrAdd`s, one per variable offset term and
-  an optional final constant offset. Already normalized nodes are unchanged.
-  Do not convert pointers to integers to perform the calculation.
-- Print `PtrAdd` using LLVM's valid `getelementptr i8` syntax, not a new
-  textual opcode. Re-parsing produces GEPs; preparing again recovers the same
-  normal form. This is an internal node distinction, not a new LLVM language
-  feature or a partially lowered MIR operation.
-- Walk the original source type once. The first index steps by the source
-  type's allocation size. Subsequent array indices use element allocation
-  size; indices within vectors use tightly packed element store size, which
-  may differ under custom alignment. Reject non-byte-addressable vector
-  elements. Struct indices add the constant field offset and select the next
-  type. Use DataLayout for all strides and field offsets.
-- Sign-extend or truncate each sequential index to the pointer index width
-  *before* multiplying by its stride. Fold constants, omit zero-stride terms,
-  and build ordinary `mul` instructions for variable byte offsets (a `shl`
-  is equivalent for a nonzero power-of-two stride). Arithmetic wraps at the
-  index width, including the stride and accumulated constant. A zero offset
-  can use the base directly, including no-index GEPs and zero-size types.
-- Preserve a stable shape: variable products in original index order, each
-  consumed by a `PtrAdd`, followed by the combined constant offset. Keep
-  existing pointer chains and shared values rather than eagerly flattening
-  them into one integer sum. Do not reassociate or widen the arithmetic
-  producing an original index: an i32 add must still wrap at i32 before its
-  result is sign-extended for the GEP. Do not duplicate shared arithmetic or
-  introduce InstCombine's more involved add/sext splitting in the first pass.
-- `inbounds`/`nusw` and `nuw` carry over as `nsw` and `nuw` to the
-  multiplication that scales an index, which strength reduction relies on as
-  SCEV does; the `PtrAdd`s and other generated arithmetic stay unflagged.
-
-For example, `getelementptr [33 x i32], ptr %p, i32 %row, i32 %col`
-under the ordinary x86-64 layout becomes:
-
-```llvm
-%row64 = sext i32 %row to i64
-%col64 = sext i32 %col to i64
-%row_bytes = mul i64 %row64, 132
-%col_bytes = mul i64 %col64, 4
-%row_ptr = getelementptr i8, ptr %p, i64 %row_bytes
-%result = getelementptr i8, ptr %row_ptr, i64 %col_bytes
-```
-
-The last two instructions are `PtrAdd` nodes internally. The chain exposes
-common intermediate addresses for CSE and possible future loop optimizations,
-while the address matcher can still fold single-use chains into one address.
-
-Implementation boundaries and checks:
-
-- Put reusable GEP type traversal/offset decomposition in `llvm_ir/gep.py`.
-  The preparation pass owns instruction insertion and replacement. Add LLVM
-  mutation helpers for insertion and erasure alongside `replace_all_uses_with`:
-  maintain parent pointers, operand use lists, unique names and value references
-  in metadata. Insert arithmetic immediately before the old GEP to preserve
-  dominance; preserve debug locations where applicable without copying arbitrary
-  metadata onto instructions to which it does not apply.
-- Add a corresponding `PtrAddConstantExpr` for normalized GEP constant
-  expressions in function operands, printed as an i8 GEP constant expression.
-  Normalize recursively and keep them constants, including on phi edges,
-  rather than introducing instructions with dominance problems. Share the
-  two-operand decomposition with instruction address matching. Emitting global
-  initializers remains separate work.
-- Constant expressions are copied when normalized so shared constants in other
-  functions/global initializers are not modified. Currently their indices must
-  be literal integers; symbolic constant-expression index arithmetic is future
-  work. GEP flags (including constant `inrange`) are conservatively dropped.
-- Validate types and indices before rewriting. Diagnose vector-result GEPs,
-  scalable layouts and unsupported address spaces/index widths explicitly;
-  those need matching vector or pointer support in the backend. Avoid assuming
-  pointer representation width and index width are always equal.
-- The x86 matcher opens `PtrAdd` as base plus byte offset, then uses its
-  existing arithmetic matcher; it no longer traverses LLVM aggregate types.
-  When a product, several variable terms or a large offset cannot fit one
-  addressing mode, materialize intermediate pointers/offsets into registers
-  and form the final address with LEA. Standalone `PtrAdd` selection must
-  always have this fallback. Preserve shared computations according to the
-  existing use-count policy. Loads, stores, indirect calls and standalone
-  addresses must all use this matcher.
-- Cover nested and packed structs, multidimensional arrays, negative/narrow
-  indices, truncation and wrapping, zero-size types, large offsets and strides,
-  shared GEPs, constant expressions and idempotence. Check use-list integrity
-  and LLVM print/parse round trips. Exercise each address both folded into
-  loads/stores/indirect calls and materialized for returns, call arguments or
-  phi edges; compare executable results with LLVM where possible.
-
-### Lessons from LLVM trunk
-
-Reviewed upstream `main` at `316d12deb7725d55f90c01b72799df18a7d71d81`
-(2026-09-20 local date). This is a normalization convention, not a restriction
-on accepted LLVM IR: multi-index GEPs remain legal input.
-
-- [InstCombine #151333](https://github.com/llvm/llvm-project/pull/151333),
-  merged September 2025, splits GEPs with multiple non-zero offsets, exposing
-  shared intermediate bases for CSE/LICM. This supports using pointer chains
-  rather than the initially proposed single GEP with a summed integer offset.
-- [InstCombine #180745](https://github.com/llvm/llvm-project/pull/180745),
-  merged March 2026, canonicalizes source element types to byte arrays of the
-  same allocation size. Trunk still represents a scaled variable offset as
-  e.g. `getelementptr [4 x i8], ptr %p, i64 %i`. Constant offsets and selected
-  arithmetic cases become i8 GEPs. Our late preparation deliberately goes
-  further: always expose the scale as arithmetic and use a byte-only node.
-- LLVM's `IRBuilder::CreatePtrAdd` still constructs an i8 GEP. Our dedicated
-  class gives ISel a strict two-operand contract while retaining compatible
-  printing. See the [builder][llvm-ptradd-builder] and the full
-  [InstCombine handler][llvm-gep-combine], including its add-to-GEP-chain folds.
-- Use [`emitGEPOffset`][llvm-gep-offset] as the model for casts and scaling,
-  and [`GEPOperator::collectOffset`][llvm-gep-operator] for separating variable
-  terms from the constant. The former can suppress nowrap assumptions; LLVM's
-  flag propagation should not be copied without the same preconditions.
-- [`getSequentialElementStride`][llvm-gep-stride] distinguishes array/first
-  index allocation stride from tightly packed vector element stride. This
-  corrects the initial proposal to use allocation size for every sequence.
-- [`SeparateConstOffsetFromGEP`][llvm-gep-separate] also offers lowering into
-  chained single-index byte GEPs, with extra target/loop profitability logic.
-  Borrow the decomposition, not those heuristics. LLVM's SelectionDAG and
-  GlobalISel still handle general GEPs themselves; our explicit preparation
-  contract is a project choice, not something upstream input guarantees.
-
-[llvm-ptradd-builder]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/include/llvm/IR/IRBuilder.h
-[llvm-gep-combine]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp
-[llvm-gep-offset]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Analysis/Local.cpp
-[llvm-gep-operator]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/IR/Operator.cpp
-[llvm-gep-stride]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/include/llvm/IR/GetElementPtrTypeIterator.h
-[llvm-gep-separate]: https://github.com/llvm/llvm-project/blob/316d12deb7725d55f90c01b72799df18a7d71d81/llvm/lib/Transforms/Scalar/SeparateConstOffsetFromGEP.cpp
-
-Future alternative: consider partially lowering LLVM IR into MIR before final
-instruction selection. That would require a separate design round for mixed
-IR, types, legality, state, verification and pass boundaries. For now the
-chosen direction is normalization within LLVM IR; do not introduce partial
-MIR lowering as part of this preparation pass.
-
-## Two-address arithmetic costs a copy: prefer LEA, then undo it
-
-Seven of the losses are one instruction each, all the same shape: `add_two`
-emits `mov %rdi, %rax; addl %esi, %eax` where `leal (%rdi,%rsi), %eax` does it
-in one. The tied operand of `ADD32rr`/`ADD32ri`/`SUB32ri` forces the input
-into the output register, and when the input lives on -- or arrives in the
-wrong register, as an argument does -- the allocator has to copy.
-
-Plan, in three parts that only pay off together:
-
-1. **Prefer the three-address LEA form** wherever the pattern allows it.
-   DONE in instruction selection for 32- and 64-bit `add r, r`, `add r, imm`
-   and `sub r, imm` (as an encodable negative displacement). LLVM operand use
-   checks preserve SUB when a local comparison can share its flags through
-   CSE; folded memory operands keep their arithmetic instructions.
-   Scaled indexes and local add chains share the memory-address matcher.
-   Still open: recognizing comparisons of an arithmetic result. The scheduler
-   also needs to avoid hoisting these flag-free computations across calls and
-   lengthening their live ranges;
-   the former post-scheduling LEA pass hid this issue.
-
-2. **Allocation hints the result towards the input register.** DONE:
-   `_assign_results()` prefers a register an operand of the operation just
-   died in, after a fixed-register wish and subject to the clobber veto. That
-   keeps `x = x + 1` in one register across a loop, as the tie used to force,
-   and leaves such LEAs in the shape step 3 can rewrite.
-
-3. **Post-regalloc peephole rewrites LEA back** when input and output ended up
-   in the same register: `lea imm(%r), %r` -> `add $imm, %r` / `sub`, `lea
-   (%r,%s), %r` -> `add %s, %r`, `lea (,%r,2), %r` -> `add %r, %r` or `shl`.
-   The rewrite is only legal where EFLAGS is dead at that point, which needs a
-   liveness check on the fixed EFLAGS register (the scheduler's non-overlap
-   guarantee helps: any EFLAGS definition is consumed before the next one).
-   Runs after `x86_allocate_registers` and before frame layout so the cost
-   report sees it.
-
-   These immediate and two-register rewrites are now implemented in
-   `x86/late_combine.py`. `X86Policy.use_inc_dec` selects INC/DEC for +/-1;
-   existing ADD/SUB can also convert when their users ignore carry. The pass
-   lazily tracks register-unit liveness backward within each block. TODO:
-   compute precise inter-block register-unit liveness instead of conservatively
-   keeping EFLAGS live at every exit when any cross-block flag use exists.
-   `movl $0` becomes MOV32r0 (`xorl %r, %r`) where EFLAGS is dead.
-
-Expected effect: the seven one-instruction losses disappear, and functions
-where the tie forced a copy today get shorter without any spill-side change.
+`x86/late_combine.py` turns LEAs whose input and output share a register
+back into `add`/`sub`/`inc`/`dec`, and `mov $0` into `xor`, where EFLAGS is
+dead. It tracks register-unit liveness backward within each block and keeps
+EFLAGS live at every block end once any flags value crosses a block
+boundary. Precise inter-block register-unit liveness would let it rewrite
+more.
 
 ## Spilling under real pressure
 
-`spill` (867 vs 49) and `spill_branch` (1173 vs 496) are the allocation gap
-proper: the baseline keeps the loops in registers where we evict. Things to
+`test/spill.ll` and `test/spill_branch.ll` still spill inside their loops,
+where the asm2mir baseline of 2026-09-11 kept them in registers. Things to
 look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 
 - Which values are evicted and whether the doomed-victim rule and the
-  callee-saved preference (`clobbered_lifetime`) pick the same victims a
+  callee-saved preference (`_avoid_units()`) pick the same victims a
   frequency-aware choice would. Both loops are hot; the cost model weights
   a store inside them heavily.
-- `_emit_deferred_spills()` still places stores at the definition or the one
-  eviction point; with block frequencies now available (`analysis/`), the
-  cheapest dominating block should be chosen instead (see the TODO in its
-  docstring).
+- `_emit_deferred_spills()` stores at the definition, at a single eviction
+  point where that runs less often, or on the edges into a boundary. The
+  cheapest block dominating several eviction points is not considered.
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
 - Before spilling a live value displaced by a fixed-register requirement or
@@ -414,8 +144,8 @@ constant (see doc/x86_isel.md). Not done yet:
 
 ## Code placement: what is left
 
-`ir_opt/placement.py` runs between `x86_combine` and `schedule_function`. It
-hoists every operation that is free to move to the deepest definition among
+`ir_opt/placement.py` runs between critical edge splitting and
+`schedule_function`. It hoists every operation that is free to move to the deepest definition among
 its operands, runs CSE over the whole function with the target's policy,
 which at that moment finds every common subexpression, and sinks each
 operation to the block of
@@ -426,25 +156,22 @@ reads an unspillable register; the definition of one follows its users.
 Left to do:
 
 - In the allocator, restore a value once in front of a loop rather than at
-  every use inside it. Reloads and rematerializations are both block-local: a
-  value crosses an edge only in its original register, and a loop header's
-  live-ins get what the preheader had at its end. A value that left its
-  register before the loop, at a call or under pressure, is therefore restored
-  in every block of the loop that uses it: a constant that a call in an outer
-  loop evicts is rebuilt in each inner loop (Shootout/sieve:
-  `leaq main.flags(%rip)`), and a spilled pointer is reloaded in the innermost
-  loop (nsieve-bits). Placement puts the constant in front of the loop; the
-  allocator cannot keep it there yet. The restored copy would have to enter
-  the loop as a new definition through a block argument, the way
-  `_materialize_edge_restores()` threads restores made on edges, and the
-  decision needs block frequencies and the pressure inside the loop.
-  Deferred on purpose: which values to carry into a loop, and at which loop
-  of a nest, is a heuristic with room for tuning, so it wants its own round
-  with the benchmarks at hand rather than a first guess.
-- Duplicate what is rematerializable instead of sinking it only to the common
-  dominator of two branches, where it is dead on other paths.
-- Run the pass after critical edges are split, or split before it, so that a
-  value used by one edge only can sink into the block of that edge.
+  every use inside it. `_restore_loop_live_ins()` plans one restore at the
+  entry of a hot single-entry loop when a register is free there; otherwise
+  reloads and rematerializations stay block-local, and a value that left its
+  register before the loop is restored in every block of the loop that uses
+  it. Shootout/sieve still rebuilds `leaq main.flags(%rip)` in both inner
+  loops after the `memset` call of the outer one. The restored copy would
+  have to enter the loop as a new definition through a block argument, the
+  way `_materialize_edge_restores()` threads restores made on edges, and the
+  decision needs block frequencies and the pressure inside the loop. Which
+  values to carry into a loop, and at which loop of a nest, is a heuristic
+  that wants its own round with the benchmarks at hand.
+- Demand placement (`doc/demand_placement.md`) duplicates an operation
+  instead of sinking it to the common dominator of its uses, but is off by
+  default: a block argument joining copies of a constant loses the
+  allocator's rematerialization (doc/placement.md, "Ideas and what is
+  left").
 - Instruction selection still makes constants and addresses in the entry
   block. It no longer has to for the sake of CSE and could make them where
   they are used.
@@ -456,7 +183,7 @@ Left to do:
 ## Comparisons: what is left
 
 Instruction selection picks the final instruction for every `icmp`: `cmp`,
-`test`, and later `bt`, in the forms `_isel_icmp_flags()` documents. A `cmp`
+`test` and `bt`, in the forms `_isel_icmp_flags()` documents. A `cmp`
 next to a `sub` of the same operands shares its flags through the x86 CSE
 policy (`x86/cse.py`), which placement runs over the whole function.
 
@@ -474,9 +201,9 @@ Still to do from the list of comparison patterns:
   whether the different code shape affects branch prediction beyond the
   placement effect seen on sieve (see "Code placement makes timings
   unreliable").
-- Flag reuse covers `add`, `sub`, `and`, `or` and `xor` compared against zero
-  (`_reuse_flags()`). Not yet: shifts by a nonzero constant and `neg`, which
-  set ZF and SF too; `add nsw`, after which greater and less-or-equal than
+- Flag reuse covers `add`, `sub`, `and`, `or`, `xor`, `neg`, `inc` and `dec`
+  compared against zero (`_reuse_flags()`). Not yet: shifts by a nonzero
+  constant, which set ZF and SF too; `add nsw`, after which greater and less-or-equal than
   zero would be sound as well; and a LEA selected before the comparison
   whose operands were still pending, which keeps its `test`.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
@@ -577,21 +304,11 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
 - Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.
-- Reconsider next-use computation for `BlockEdgeOperand`s and `BlockArgument`s:
-  should passing values across block edges count as real uses, or should
-  next-use information reflect the uses of the corresponding block arguments?
 - The register allocator freed a last-use operand's register before the
   operation's other operands were resolved, so a reload for a later operand
   could land in it (found by the register verifier once LEA read two dying
   values). Fixed by deferring the frees; the same pattern may still lurk in
   `_pin_fixed_and_tied()`, whose copies free registers mid-operation.
-- `_pin_fixed_and_tied()` asserts when a fixed operand's register holds a
-  value the same operation also reads through another operand. The flow
-  analysis now records such conflicts so placement avoids them, but the
-  allocator should be able to copy the value out rather than assert.
-- Stack realignment above 16 bytes and complex `gep` inputs do not compile
-  yet. Fixed entry allocas use distinct frame slots;
-  lifetime markers currently do not enable slot reuse.
 
 ## Global data: what is left
 
@@ -639,9 +356,10 @@ is only ever reached once all of the following exist:
 - Action and type tables for `catch` and `filter` clauses, and
   `llvm.eh.typeid.for` as the constant index into the type table.
 
-`Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this;
-the other SingleSource programs with catch clauses (spirit,
-stepanov_container, reversefile, wordfreq, spellcheck) need checking.
+`Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this.
+wordfreq and spellcheck have landing pads but pass, as nothing throws; of the
+other SingleSource programs with catch clauses, spirit, stepanov_container
+and reversefile do not compile yet for vectors, and need checking after.
 
 ## `poison` and `undef`: what is left
 

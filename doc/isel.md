@@ -22,6 +22,63 @@ code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
 scheduling, register allocation, frame layout and emission, which
 includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR verifier.
 
+## GEP preparation
+
+`isel_preparation()` lowers every scalar, fixed-layout `getelementptr` to a
+chain of `PtrAdd`s (`llvm_ir/instructions.py`): exactly two operands, a
+pointer and an integer byte offset of the address space's index width, with
+the base's type and the semantics of an unflagged `getelementptr i8` — not
+integer addition on the pointer, so a narrower index width leaves the higher
+pointer bits alone. There is no element type and no implicit scale. A
+`PtrAdd` prints as `getelementptr i8`; reading that back gives a GEP, and
+preparing again gives the same `PtrAdd`, as the pass is idempotent. It mutates
+the function `x86_select_instructions()` receives, and it and selection have
+to use the same data layout, target defaults included.
+
+The normal form, after LLVM's `emitGEPOffset` and `collectOffset`:
+
+- The source type is walked once. The first index steps by its allocation
+  size, later array indices by the element's allocation size, vector indices
+  by the tightly packed element store size (`getSequentialElementStride`);
+  struct indices add the field offset. Non-byte-addressable vector elements
+  are refused. All sizes come from `DataLayout`.
+- Each sequential index is sign-extended or truncated to the index width
+  before it is multiplied by its stride, and the arithmetic wraps there.
+  Constants fold, zero strides drop out, and a zero offset uses the base.
+- One `PtrAdd` per variable term, in index order, then one for the combined
+  constant. Existing pointer chains and shared values stay; the arithmetic
+  producing an original index is not reassociated or widened, so an i32 add
+  still wraps at i32 before its extension.
+- `inbounds`/`nusw` and `nuw` become `nsw` and `nuw` on the multiplication
+  that scales an index, which strength reduction relies on as SCEV does; the
+  `PtrAdd`s and other new arithmetic are unflagged.
+
+`getelementptr [33 x i32], ptr %p, i32 %row, i32 %col` becomes
+
+```llvm
+%row64 = sext i32 %row to i64
+%col64 = sext i32 %col to i64
+%row_bytes = mul i64 %row64, 132
+%col_bytes = mul i64 %col64, 4
+%row_ptr = getelementptr i8, ptr %p, i64 %row_bytes
+%result = getelementptr i8, ptr %row_ptr, i64 %col_bytes
+```
+
+The chain exposes common intermediate addresses to CSE and strength
+reduction, and the address matcher still folds a single-use chain into one
+address. GEP constant expressions become `PtrAddConstantExpr`s, recursively,
+and stay constants, also on phi edges. They are copied, so that other users
+of a shared constant keep theirs; their indices have to be literal integers.
+
+Upstream LLVM points the same way: InstCombine splits GEPs with several
+non-zero offsets
+([#151333](https://github.com/llvm/llvm-project/pull/151333)) and turns
+source element types into byte arrays
+([#180745](https://github.com/llvm/llvm-project/pull/180745)), and
+`IRBuilder::CreatePtrAdd` builds an i8 GEP. Preparation goes further and
+always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
+take general GEPs; the explicit normal form is this project's choice.
+
 ## Selection on demand
 
 Selection starts from the end, not the beginning. The roots are the

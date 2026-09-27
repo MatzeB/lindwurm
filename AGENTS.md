@@ -41,7 +41,7 @@ shaped the way they are, and what is left:
 
 | Document | Covers |
 |---|---|
-| `doc/isel.md` | Instruction selection, generic part: driver, worklists, state chain, block arguments |
+| `doc/isel.md` | Instruction selection, generic part: GEP preparation, driver, worklists, state chain, block arguments |
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
