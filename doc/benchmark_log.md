@@ -35,6 +35,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Two-phase allocation rebased onto shared commutation improvements
+
+Measured `f701989`, with the two-phase work rebased onto main `ff49c94`.
+This includes main's `b755df8`: broader legal x86 operand commutation and
+default-allocator preference for a dying tied input. The rebase needed no
+conflict resolution or additional allocator changes.
+
+Repeated the five controlled scalar libfirm spot checks below using exactly
+the saved LLVM IR and libfirm assembly. Both of our allocators compiled,
+verified and assembled all five inputs. These are static assembly counts;
+no benchmark was executed or timed. Frontend controls, libfirm revisions and
+counting rules are unchanged from the earlier spot checks.
+
+The most directly comparable case is the FLOPS-3 loop:
+
+| Per iteration | Libfirm pref | Default | Two-phase |
+|---|---:|---:|---:|
+| FP arithmetic | 17 | 17 | 17 |
+| Register copies | 4 | 3 | 3 |
+| Loop control | 3 | 2 | 2 |
+| Total instructions | 24 | 22 | 22 |
+| Stack references | 0 | 0 | 0 |
+
+Both allocators needed 11 copies and 30 instructions immediately before the
+rebase; two-phase had needed 19 copies and 38 instructions before its affinity
+improvements. Commutation now keeps the Horner accumulator in its dying input's
+register. The two-instruction advantage over libfirm consists of one fewer
+copy and one fewer loop-control instruction; the latter is a separate backend
+difference, not an allocator improvement.
+
+| Whole program, instructions | Libfirm pref | Default | Two-phase |
+|---|---:|---:|---:|
+| sieve | 52 | 58 | 43 |
+| nsieve-bits | 89 | 88 | 73 |
+| fib2 | 34 | 38 | 36 |
+| FLOPS-3 | 110 | 123 | 141 |
+| Richards | 528 | 432 | 453 |
+
+Whole-program counts still include middle-end and instruction-selection
+differences and do not establish allocator rankings. In particular, FLOPS-3
+has 2/12/29 stack references for libfirm/default/two-phase, despite the common
+spill-free loop. Conservative pressure reduction and constants kept across
+setup calls remain sources of excess memory traffic.
+
+Richards `schedule` has 72/59/53 instructions and 12/8/2 stack references;
+`handlerfn` has 37/34/34 instructions and no stack references. The scalar `fib`
+function has 17/21/19 instructions, each with four stack references. Two-phase
+has eliminated its register copies there, but unlike default it still saves
+registers before testing the base case.
+
+Artifacts: `build/libfirm-spotchecks-rebased/`, with command records, input IR,
+assembly, objects, per-function analysis and extracted FLOPS-3 loop bodies.
+An additional native FLOPS-3 compile verified and assembled with two-phase;
+the shared commutation fixture also selects `vfmadd231ss` with two-phase.
+
 ## 2026-09-27: Two-phase affinity matching and deferred transfers
 
 Implementation: `d42af3f`, compared with `b562f28`. Changes affect only the
