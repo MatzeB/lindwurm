@@ -79,6 +79,18 @@ source element types into byte arrays
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
 
+## Store merging
+
+x86 selection also merges stores of integer constants to adjacent addresses
+(`isel/store_merging.py`, after LLVM's MergeConsecutiveStores): two stores
+off the same base, one right after the other in memory order and the second
+starting where the first ends, become one store of both constants' bytes, up
+to 8 of them, so that Dhrystone's `Array1Glob[8] = 7; Array1Glob[9] = 7`
+is one 64-bit store of a constant in a register. Nothing between them may
+touch memory or trap; volatile and atomic stores stay as they are. LLVM
+also merges stores of loaded values and stores that are not adjacent in
+program order where alias analysis allows; this does neither.
+
 ## Selection on demand
 
 Selection starts from the end, not the beginning. The roots are the

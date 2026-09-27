@@ -40,6 +40,7 @@ from isel.isel import (
 from isel.libcalls import expand_memory_intrinsic
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.preparation import isel_preparation
+from isel.store_merging import merge_constant_stores
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
@@ -3930,6 +3931,9 @@ def _isel_store(ctx: ISelContext, llvm_store: LLVMStore) -> Value:
     if mi is not None:
         if odd:
             mi &= (1 << _gpr_bits(llvm_type)) - 1
+        if bits < 32:
+            # An immediate of the store's own width, not 32 bits of it.
+            mi &= (1 << bits) - 1
         if bits == 64:
             op = I_MOV64mi32
         elif bits == 32:
@@ -4226,6 +4230,7 @@ def x86_select_instructions(
     isel_preparation(ir_function, data_layout, reduction)
     lower_wide_vector_memory(ir_function)
     _isel_dynamic_stack.lower_dynamic_allocas(ir_function, data_layout)
+    merge_constant_stores(ir_function, 8)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,

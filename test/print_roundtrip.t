@@ -100,6 +100,7 @@
   Files simple_sub_parse1.ll and simple_sub_parse2.ll are identical
   Files spill_parse1.ll and spill_parse2.ll are identical
   Files spill_branch_parse1.ll and spill_branch_parse2.ll are identical
+  Files store_merging_parse1.ll and store_merging_parse2.ll are identical
   Files struct_return_parse1.ll and struct_return_parse2.ll are identical
   Files switch_lowering_parse1.ll and switch_lowering_parse2.ll are identical
   Files tailcall_parse1.ll and tailcall_parse2.ll are identical
