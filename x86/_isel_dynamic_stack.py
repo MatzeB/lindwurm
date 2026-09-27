@@ -1,0 +1,262 @@
+"""Select allocas that move the stack pointer, for x86/isel.py.
+
+An alloca outside the entry block, or of a size only known at run time, is
+dynamic: every execution takes new memory below the stack pointer, as a C
+variable-length array does. `lower_dynamic_allocas()` first rewrites each
+into an `alloca i8` of its size in bytes, rounded up to the 16 bytes that keep
+the stack pointer aligned for calls. `select_dynamic_alloca()` subtracts that
+from RSP and copies the new RSP out as the pointer.
+
+RSP is one register holding a new value after every such subtraction, so
+`thread_stack_pointer()` gives it SSA form once selection has built the whole
+CFG: each subtraction reads the value current at its position, the exit edges
+the one current at the returns, with block arguments where paths meet
+(`ir/ssa_construction.py`). The allocas are selected in program order up front,
+which orders the subtractions of one block.
+
+The function gets the DYNAMIC_STACK property: stack objects are then
+addressed through the frame pointer, and the epilogue restores RSP from it.
+The pointer is the new RSP itself, so arguments passed on the stack, which
+live at the bottom of the frame, are refused in such functions.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Block, Operation, OpResult, Value
+from ir.mutate import remove_block_argument
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
+from isel.isel import ISelContext, isel_map_value, isel_parent, new_mi_operation
+from llvm_ir.basic_block import Instruction as LLVMInstruction
+from llvm_ir.constants import ConstantInt as LLVMConstantInt
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.instructions import Add as LLVMAdd
+from llvm_ir.instructions import Alloca as LLVMAlloca
+from llvm_ir.instructions import And as LLVMAnd
+from llvm_ir.instructions import Mul as LLVMMul
+from llvm_ir.instructions import Trunc as LLVMTrunc
+from llvm_ir.instructions import ZExt as LLVMZExt
+from llvm_ir.transform import insert_before, set_operand
+from llvm_ir.types import IntegerType
+from llvm_ir.values import Value as LLVMValue
+from mir.mifunction import DYNAMIC_STACK
+from mir.mioperation import FixedRegisterOperand, FixedRegisterResult, add_mi_operand
+
+from . import isel
+from .gen import instructions as insn
+from .gen.registers import R_RSP
+
+STACK_ALIGNMENT = 16
+_I64 = IntegerType(64)
+
+
+def is_dynamic_alloca(alloca: LLVMAlloca, function: LLVMFunction) -> bool:
+    return alloca.parent is not function.basic_blocks[0] or not isinstance(
+        alloca.operands[LLVMAlloca.OP_num_elements], LLVMConstantInt
+    )
+
+
+def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
+    """Rewrite each dynamic alloca into an `alloca i8` of its size in bytes,
+    a multiple of 16; whether there was one."""
+    allocas = [
+        instruction
+        for block in function
+        for instruction in block
+        if isinstance(instruction, LLVMAlloca)
+        and is_dynamic_alloca(instruction, function)
+    ]
+    if not allocas:
+        return False
+    names = {
+        value.name
+        for value in (*function.arguments, *function.basic_blocks)
+        if value.name
+    } | {
+        instruction.name
+        for block in function
+        for instruction in block
+        if instruction.name
+    }
+    serial = 0
+
+    def emit(anchor: LLVMInstruction, new: LLVMInstruction) -> LLVMInstruction:
+        nonlocal serial
+        while (name := f"alloca.size.{serial}") in names:
+            serial += 1
+        names.add(name)
+        new.name = name
+        insert_before(anchor, new)
+        return new
+
+    for alloca in allocas:
+        if alloca.inalloca or alloca.swifterror:
+            raise ValueError("inalloca and swifterror allocations are not supported")
+        alignment = alloca.align or layout.abi_alignment(alloca.allocated_type)
+        if alignment > STACK_ALIGNMENT:
+            raise ValueError("Alloca alignment above 16 bytes requires realignment")
+        element_size = layout.alloc_size(alloca.allocated_type)
+        count = alloca.operands[LLVMAlloca.OP_num_elements]
+        size: LLVMValue
+        if isinstance(count, LLVMConstantInt):
+            count_type = count.type
+            assert isinstance(count_type, IntegerType)
+            # Unsigned, like any alloca count.
+            elements = count.value & ((1 << count_type.bits) - 1)
+            total = element_size * elements
+            total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
+            if total >= 1 << 31:
+                raise ValueError("Alloca size exceeds a signed 32-bit immediate")
+            size = LLVMConstantInt(type=_I64, value=total)
+        else:
+            count_type = count.type
+            assert isinstance(count_type, IntegerType)
+            if count_type.bits < 64:
+                count = emit(alloca, LLVMZExt(_I64, None, count))
+            elif count_type.bits > 64:
+                count = emit(alloca, LLVMTrunc(_I64, None, count))
+            if element_size != 1:
+                count = emit(
+                    alloca,
+                    LLVMMul(
+                        None,
+                        _I64,
+                        count,
+                        LLVMConstantInt(type=_I64, value=element_size),
+                    ),
+                )
+            rounded = emit(
+                alloca,
+                LLVMAdd(
+                    None,
+                    _I64,
+                    count,
+                    LLVMConstantInt(type=_I64, value=STACK_ALIGNMENT - 1),
+                ),
+            )
+            size = emit(
+                alloca,
+                LLVMAnd(
+                    None,
+                    _I64,
+                    rounded,
+                    LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
+                ),
+            )
+        set_operand(alloca, LLVMAlloca.OP_num_elements, size)
+        alloca.allocated_type = IntegerType(8)
+        alloca.align = STACK_ALIGNMENT
+    return True
+
+
+def select_dynamic_alloca(ctx: ISelContext, alloca: LLVMAlloca) -> Value:
+    """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
+    subtraction reads the entry's RSP until `thread_stack_pointer()`."""
+    ctx.function.add_property(DYNAMIC_STACK)
+    block = isel_parent(ctx, alloca)
+    entry_rsp = _entry_stack_pointer(ctx)
+    size = alloca.operands[LLVMAlloca.OP_num_elements]
+    if isinstance(size, LLVMConstantInt):
+        op = insn.I_SUB64ri32
+        operation = new_mi_operation(op, block, op.properties_type(src2=size.value))
+        add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
+    else:
+        op = insn.I_SUB64rr
+        operation = new_mi_operation(op, block)
+        add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
+        isel._isel_reg_op(ctx, operation, op.OP_src2, size)
+    stack_pointer = isel.add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
+    isel.add_reg_res(operation, op.RES_EFLAGS)
+    pointer = isel._register_move(ctx, block, insn.I_MOV64rr, stack_pointer)
+    isel_map_value(ctx, alloca, pointer)
+    return pointer
+
+
+def select_dynamic_allocas(ctx: ISelContext) -> list[Operation]:
+    """Select every dynamic alloca in program order; their subtractions."""
+    function = ctx.llvm_function
+    adjustments: list[Operation] = []
+    for block in function:
+        for instruction in block:
+            if isinstance(instruction, LLVMAlloca) and is_dynamic_alloca(
+                instruction, function
+            ):
+                pointer = select_dynamic_alloca(ctx, instruction)
+                assert isinstance(pointer, OpResult)
+                stack_pointer = pointer.owner.operands[0].value
+                assert isinstance(stack_pointer, OpResult)
+                adjustments.append(stack_pointer.owner)
+    return adjustments
+
+
+def _entry_stack_pointer(ctx: ISelContext) -> Value:
+    for callee_saved in ctx.callee_saves:
+        constraint = callee_saved.entry.type
+        if isinstance(constraint, FixedRegisterResult) and constraint.register is R_RSP:
+            return callee_saved.entry
+    raise AssertionError("The entry block has no RSP argument")
+
+
+def thread_stack_pointer(ctx: ISelContext, adjustments: list[Operation]) -> None:
+    """Give RSP SSA form over the finished CFG: each subtraction reads the
+    value current at its position, the exit edges the one at the returns."""
+    if not adjustments:
+        return
+    function = ctx.function
+    entry = function.entry()
+    entry_rsp = _entry_stack_pointer(ctx)
+    exit_block = function.exit()
+    (exit_rsp,) = (
+        callee_saved.exit
+        for callee_saved in ctx.callee_saves
+        if callee_saved.entry is entry_rsp
+    )
+    by_block: dict[Block, list[Operation]] = {}
+    for adjustment in adjustments:
+        by_block.setdefault(adjustment.block, []).append(adjustment)
+
+    # The value each block leaves behind is known before any is read.
+    construct = SSAConstruct()
+    ssa_write(ssa_values(construct, entry), 0, entry_rsp)
+    for block, operations in by_block.items():
+        ssa_write(ssa_values(construct, block), 0, operations[-1].results[0])
+    blocks = [block for block in function.blocks if block is not exit_block]
+    for block in blocks:
+        ssa_seal_predecessors(ssa_values(construct, block))
+
+    def at_end(block: Block) -> Value:
+        return ssa_read(ssa_values(construct, block), 0, FixedRegisterResult(R_RSP))
+
+    for block, operations in by_block.items():
+        # What the first subtraction of a block reads comes from its
+        # predecessors: an argument where they pass different values.
+        current: Value
+        if block is entry:
+            current = entry_rsp
+        elif len(block.ins) == 1:
+            current = at_end(block.ins[0].source)
+        else:
+            argument = block.add_argument(FixedRegisterResult(R_RSP))
+            for edge in block.ins:
+                edge.add_operand(at_end(edge.source))
+            incoming = {edge.operands[argument.index].value for edge in block.ins}
+            current = argument
+            if len(incoming) == 1:
+                (current,) = incoming
+                remove_block_argument(argument)
+        for operation in operations:
+            operation.operands[0].set(current)
+            current = operation.results[0]
+    for edge in exit_block.ins:
+        edge.operands[exit_rsp.index].set(at_end(edge.source))
+    # SSA construction shares the supplied type while discovering arguments.
+    for block in blocks:
+        for argument in block.arguments:
+            if isinstance(argument.type, FixedRegisterResult):
+                argument.type = FixedRegisterResult(argument.type.register)

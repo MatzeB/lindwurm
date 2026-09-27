@@ -36,6 +36,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.mifunction import (
+    DYNAMIC_STACK,
     FRAME_LAYOUTED,
     FRAME_LOWERED,
     REGISTERS_ASSIGNED,
@@ -169,6 +170,25 @@ def _restore_frame_pointer(
     return caller_rbp, state
 
 
+def _stack_pointer_from_frame_pointer(
+    before: Operation, frame_pointer: Value, frame_size: int
+) -> Value:
+    operation = Operation(I_LEA64r, None, I_LEA64r.properties_type())
+    add_address_op(
+        operation,
+        I_LEA64r.OP_src,
+        ConstantAddress(-(frame_size - 8)),
+        frame_pointer,
+        None,
+        0,
+    )
+    stack_pointer = add_reg_res(operation, I_LEA64r.RES_dst)
+    assert isinstance(stack_pointer.type, RegisterClassResult)
+    stack_pointer.type._register = R_RSP
+    insert_before(before, operation)
+    return stack_pointer
+
+
 def _insert_epilogues(
     function: MIFunction,
     stack_pointer: Value,
@@ -239,6 +259,12 @@ def _insert_epilogues(
                 if rbp_index < len(edge.operands)
                 else frame_pointer
             )
+            if function.has_property(DYNAMIC_STACK):
+                # Dynamic allocas moved RSP; the frame pointer knows where
+                # the body's RSP was.
+                incoming_rsp = _stack_pointer_from_frame_pointer(
+                    terminator, incoming_rbp, function.frame_size
+                )
             restored_rbp, incoming_state = _restore_frame_pointer(
                 terminator, incoming_rbp, incoming_state
             )

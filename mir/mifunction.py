@@ -24,6 +24,9 @@ FRAME_LAYOUTED = Property("FRAME_LAYOUTED")
 FRAME_LOWERED = Property("FRAME_LOWERED")
 # Blocks are ordered for emission; forwarding edges and removable blocks are resolved.
 BLOCKS_LAYOUTED = Property("BLOCKS_LAYOUTED")
+# The body moves the stack pointer, for dynamic allocas: stack objects are
+# addressed through the frame pointer.
+DYNAMIC_STACK = Property("DYNAMIC_STACK")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
@@ -33,6 +36,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (FRAME_LAYOUTED, "frame_layouted"),
     (FRAME_LOWERED, "frame_lowered"),
     (BLOCKS_LAYOUTED, "blocks_layouted"),
+    (DYNAMIC_STACK, "dynamic_stack"),
 )
 
 

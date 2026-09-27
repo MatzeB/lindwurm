@@ -135,7 +135,7 @@ from target.registers import RegisterClass
 from x86.policy import X86Policy, x86_policy
 from x86.strength_reduction import X86StrengthReductionPolicy
 
-from . import _isel_eh, _isel_intrinsics, _isel_vectors
+from . import _isel_dynamic_stack, _isel_eh, _isel_intrinsics, _isel_vectors
 from ._isel_address import AddressMatch, match_address
 from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from .encoding import (
@@ -3249,8 +3249,9 @@ def _isel_ptradd(
 
 
 def _isel_alloca(ctx: ISelContext, llvm_alloca: LLVMAlloca) -> Value:
-    if llvm_alloca.parent is not ctx.llvm_function.basic_blocks[0]:
-        raise ValueError("Non-entry alloca requires dynamic stack allocation")
+    if _isel_dynamic_stack.is_dynamic_alloca(llvm_alloca, ctx.llvm_function):
+        # Selected up front, in program order (_select_function()).
+        raise AssertionError("A dynamic alloca is selected before the rest")
     if llvm_alloca.inalloca or llvm_alloca.swifterror:
         raise ValueError("inalloca and swifterror allocations are not supported")
     pointer_type = llvm_alloca.type
@@ -3258,8 +3259,7 @@ def _isel_alloca(ctx: ISelContext, llvm_alloca: LLVMAlloca) -> Value:
     if pointer_type.address_space_id != 0:
         raise ValueError("Alloca in a nonzero address space is not supported")
     count = llvm_alloca.operands[LLVMAlloca.OP_num_elements]
-    if not isinstance(count, LLVMConstantInt):
-        raise ValueError("Variable-size alloca requires dynamic stack allocation")
+    assert isinstance(count, LLVMConstantInt)
     count_type = count.type
     assert isinstance(count_type, LLVMIntegerType)
     # ConstantInt is signed-normalized; alloca interprets its count as unsigned.
@@ -4037,6 +4037,7 @@ def x86_select_instructions(
     reduction = X86StrengthReductionPolicy(policy)
     isel_preparation(ir_function, data_layout, reduction)
     lower_wide_vector_memory(ir_function)
+    _isel_dynamic_stack.lower_dynamic_allocas(ir_function, data_layout)
     ctx = isel_begin_function(
         calling_convention=calling_convention,
         llvm_function=ir_function,
@@ -4059,6 +4060,7 @@ def _select_function(ctx: ISelContext) -> MIFunction:
     from ._isel_switch import prepare_switches
 
     planned_blocks = prepare_switches(ctx)
+    adjustments = _isel_dynamic_stack.select_dynamic_allocas(ctx)
     for llvm_block in ctx.llvm_function if planned_blocks is None else planned_blocks:
         if planned_blocks is not None or len(llvm_block.successors()) == 0:
             llvm_terminator = llvm_block.terminator()
@@ -4109,4 +4111,5 @@ def _select_function(ctx: ISelContext) -> MIFunction:
                     state_operand.set(state_value)
             break
 
+    _isel_dynamic_stack.thread_stack_pointer(ctx, adjustments)
     return ctx.function

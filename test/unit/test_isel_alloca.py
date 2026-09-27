@@ -172,9 +172,7 @@ def test_marker_only_alloca_does_not_allocate_storage() -> None:
 @pytest.mark.parametrize(
     "allocation,message",
     [
-        ("i64, i64 %count", "Variable-size alloca"),
         ("i8, align 32", "stack realignment"),
-        ("i64, addrspace(0)", "Non-entry alloca"),
         ("inalloca i64", "inalloca and swifterror"),
         ("swifterror ptr", "inalloca and swifterror"),
         ("i8, i64 -1", "signed 32-bit frame size"),
@@ -182,11 +180,9 @@ def test_marker_only_alloca_does_not_allocate_storage() -> None:
     ],
 )
 def test_unsupported_allocas_fail_explicitly(allocation: str, message: str) -> None:
-    prefix = "br label %body\nbody:" if message == "Non-entry alloca" else ""
     with pytest.raises(ValueError, match=message):
         _select(f"""
             define ptr @test(i64 %count) {{
-                {prefix}
                 %slot = alloca {allocation}
                 ret ptr %slot
             }}

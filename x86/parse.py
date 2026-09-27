@@ -297,6 +297,14 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
             raise parse.fail(f"{name.name}: too few operands for its tied result")
         result_constraint = results[spec.result_index].type
         operand_constraint = constraints[spec.tied_to]
+        if (
+            isinstance(operand_constraint, FixedRegisterOperand)
+            and isinstance(result_constraint, FixedRegisterResult)
+            and operand_constraint.expected_register is result_constraint.register
+        ):
+            # Both in one register, as RSP in a dynamic alloca's `sub`: the
+            # tie holds by itself.
+            continue
         if not isinstance(operand_constraint, RegisterClassOperand) or not isinstance(
             result_constraint, RegisterClassResult
         ):

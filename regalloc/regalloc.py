@@ -772,8 +772,16 @@ def _remap_operand(
     that currently exists only in its stack slot or defining recipe.
     """
     operand_value = operand.value
-    if operand_value.type is type_state:
+    value_type = operand_value.type
+    if value_type is type_state:
         return operand_value, None
+    if (
+        isinstance(value_type, FixedRegisterResult)
+        and value_type.register in state.ctx.unallocatable_modeled
+    ):
+        # Never allocated, so never moved: the stack pointer a dynamic
+        # alloca subtracts from is where its definition put it.
+        return operand_value, value_type.register
     current_value = _current_value(state, operand_value)
     if current_value is None:
         return operand_value, None
@@ -1053,7 +1061,10 @@ def _resolve_operands(
 
             tied_to = constraint.tied_to
             if tied_to is None:
-                if operand in last_uses:
+                if (
+                    operand in last_uses
+                    and current_register not in state.ctx.unallocatable_modeled
+                ):
                     dying.append((current_value, current_register))
                 continue
             if operand in last_uses:

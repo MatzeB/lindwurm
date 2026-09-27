@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ir.ir import Operation
-from mir.mifunction import FRAME_LAYOUTED, MIFunction
+from mir.mifunction import DYNAMIC_STACK, FRAME_LAYOUTED, MIFunction
 from mir.mioperation import (
     MIOperationName,
     is_mi_operation,
@@ -85,6 +85,12 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -
         seen.add(id(stack_object))
         stack_objects.append(stack_object)
 
+    if function.has_property(DYNAMIC_STACK) and any(
+        obj.outgoing_offset is not None for obj in stack_objects
+    ):
+        # A dynamic alloca's memory starts at the stack pointer, where the
+        # outgoing arguments would go (x86/_isel_dynamic_stack.py).
+        raise ValueError("Stack arguments in a function with dynamic allocas")
     offsets: dict[int, int] = {}
     # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
     # must never overlap it, even when their first reference precedes a call.

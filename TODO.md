@@ -98,8 +98,11 @@ Next improvements, with priorities to be checked against real inputs:
 5. Complete global initializer and relocation emission (see the section below).
    Function-level selection alone does not establish support for C++ vtables
    or other initialized global data.
-6. Add dynamic/non-entry allocas, stack realignment above 16 bytes and
-   `stacksave`/`stackrestore` with an explicit stack-pointer/state design.
+6. Dynamic allocas thread RSP as an SSA value and use the frame pointer
+   (doc/x86_isel.md, "Stack"). Left: `stacksave`/`stackrestore`, which read
+   and write that value; outgoing stack arguments in such functions, which
+   need the pointer offset past the outgoing area or the area allocated per
+   call; stack realignment above 16 bytes.
    `inalloca`, `swifterror`, nonzero alloca address spaces and oversized frames
    currently fail explicitly. Lifetime-based slot reuse needs separate
    control-flow and escape analysis; keep whole-frame storage until then.
@@ -586,8 +589,8 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
   value the same operation also reads through another operand. The flow
   analysis now records such conflicts so placement avoids them, but the
   allocator should be able to copy the value out rather than assert.
-- Dynamic/non-entry `alloca`, stack realignment above 16 bytes and complex
-  `gep` inputs do not compile yet. Fixed entry allocas use distinct frame slots;
+- Stack realignment above 16 bytes and complex `gep` inputs do not compile
+  yet. Fixed entry allocas use distinct frame slots;
   lifetime markers currently do not enable slot reuse.
 
 ## Global data: what is left

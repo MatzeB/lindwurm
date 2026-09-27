@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from llvm_ir.function import Function
-from mir.mifunction import MIFunction
+from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import MI_CLOBBERS
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
@@ -252,6 +252,9 @@ def has_calls(function: MIFunction) -> bool:
 def has_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
     """Whether the current fixed-size frame needs a frame record
     (TargetOptions::DisableFramePointerElim())."""
+    if function.has_property(DYNAMIC_STACK):
+        # The stack pointer moves in the body; only RBP stays put.
+        return True
     kind = policy.frame_pointer
     return kind is FramePointerKind.ALL or (
         kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE)
@@ -264,6 +267,8 @@ def reserve_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
     stays out of allocation (TargetOptions::FramePointerIsReserved()). NON_LEAF
     reserves it even where no record is needed; NON_LEAF_NO_RESERVE only where
     one is."""
+    if function.has_property(DYNAMIC_STACK):
+        return True
     kind = policy.frame_pointer
     if kind is FramePointerKind.NON_LEAF_NO_RESERVE:
         return has_calls(function)
