@@ -48,8 +48,8 @@ from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
-from x86.data import DEFAULT_DATA_LAYOUT, x86_emit_globals
 from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
+from x86.emit_data import DEFAULT_DATA_LAYOUT, x86_emit_globals
 from x86.false_dependencies import x86_break_false_dependencies
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature

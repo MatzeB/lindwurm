@@ -14,7 +14,7 @@ import pytest
 
 from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
-from x86.data import x86_emit_globals
+from x86.emit_data import x86_emit_globals
 
 
 def test_numeric_globals(tmp_path: Path) -> None:

@@ -37,7 +37,7 @@ assembler produces the Mach-O object file.
 
 ## Global data
 
-`x86/data.py` writes the global variables. Everything follows the module's
+`x86/emit_data.py` writes the global variables. Everything follows the module's
 data layout (`llvm_ir.data_layout`), not the size a type would have on its
 own: a constant takes exactly its type's allocation size, struct fields sit
 at the layout's offsets with zeros between them, and an `x86_fp80` is ten

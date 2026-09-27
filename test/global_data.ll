@@ -1,4 +1,4 @@
-; Global data of every kind the emitter writes (x86/data.py): scalars,
+; Global data of every kind the emitter writes (x86/emit_data.py): scalars,
 ; floating point, aggregates with padding, addresses with offsets, relative
 ; offsets, zeros, weak and hidden symbols, common symbols, a constructor,
 ; sections and comdats, quoted and unnamed names. global_data_check.ll reads

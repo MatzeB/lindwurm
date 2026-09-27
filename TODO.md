@@ -301,7 +301,7 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
 
 ## Global data: what is left
 
-`x86/data.py` writes every global variable the SingleSource benchmarks have
+`x86/emit_data.py` writes every global variable the SingleSource benchmarks have
 (`doc/x86_emit.md`); of the forms `test/globals.ll` has, these remain:
 
 - Thread-local variables: `.tdata`/`.tbss` and `@tpoff`/`__tls_get_addr`
