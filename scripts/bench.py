@@ -41,10 +41,11 @@ N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
 
-`--html PATH` writes the same results as a self-contained HTML page, with a
-sortable pivot table per event (Pivoette, vendored at scripts/pivoette-element.js
-from ~/dev/pivoette; rebuild with `pnpm build:element` there and copy
-dist-element/pivoette-element.js here to update it).
+`--html PATH` writes the same results as a self-contained HTML page: one
+sortable pivot table of the perf events and one of the static counts, each
+with the ratio to the first configuration. The tables are Pivoette's,
+vendored as scripts/pivoette-element.js from ~/dev/pivoette; to update it,
+run `pnpm build:element` there and copy dist-element/pivoette-element.js.
 """
 
 from __future__ import annotations
@@ -663,17 +664,29 @@ def report(
             text = f"{s['insts']}/{s['jmp']}/{s['rsp']}" if s else "-"
             cells.append(f"{text:>20}")
         print(f"{name:<{width}}" + "".join(cells))
-    disturbed = [r for r in results if r.disturbed > DISTURBED]
-    if disturbed:
-        print(
-            f"\n! {len(disturbed)} result(s) ran while another thread of the "
-            "pinned core was busy (up to "
-            f"{max(r.disturbed for r in disturbed):.0%} of a run): their cycles "
-            "are too high. Rerun on a quiet machine, or pick a core with --cpu."
-        )
+    note = disturbed_note(results)
+    if note:
+        print(f"\n! {note}")
     for r in results:
         if r.status != "ok":
-            print(f"{r.status}: {r.benchmark} [{r.config}] {r.detail}")
+            print(problem_line(r))
+
+
+def disturbed_note(results: list[Result]) -> str | None:
+    """The warning about runs a busy sibling hardware thread slowed down."""
+    disturbed = [r for r in results if r.disturbed > DISTURBED]
+    if not disturbed:
+        return None
+    return (
+        f"{len(disturbed)} result(s) ran while another thread of the pinned core "
+        f"was busy (up to {max(r.disturbed for r in disturbed):.0%} of a run): "
+        "their cycles are too high. Rerun on a quiet machine, or pick a core "
+        "with --cpu."
+    )
+
+
+def problem_line(result: Result) -> str:
+    return f"{result.status}: {result.benchmark} [{result.config}] {result.detail}"
 
 
 # --------------------------------------------------------------------- html
@@ -844,22 +857,13 @@ def write_html_report(
     for bundle in bundles:
         parts.append(f"<h2>{html.escape(str(bundle['title']))}</h2>")
         parts.append(_embed_bundle(bundle))
-    disturbed = [r for r in results if r.disturbed > DISTURBED]
-    if disturbed:
-        parts.append(
-            f'<div class="note">! {len(disturbed)} result(s) ran while another '
-            "thread of the pinned core was busy (up to "
-            f"{max(r.disturbed for r in disturbed):.0%} of a run): their cycles "
-            "are too high. Rerun on a quiet machine, or pick a core with --cpu.</div>"
-        )
+    note = disturbed_note(results)
+    if note:
+        parts.append(f'<div class="note">! {html.escape(note)}</div>')
     problems = [r for r in results if r.status != "ok"]
     if problems:
         parts.append('<div class="note"><strong>problems</strong><ul>')
-        for r in problems:
-            parts.append(
-                f"<li>{html.escape(r.status)}: {html.escape(r.benchmark)} "
-                f"[{html.escape(r.config)}] {html.escape(r.detail)}</li>"
-            )
+        parts.extend(f"<li>{html.escape(problem_line(r))}</li>" for r in problems)
         parts.append("</ul></div>")
     # The library must load after the <pivoette-table> markup: it registers
     # the element via customElements.define() as soon as it runs, which
