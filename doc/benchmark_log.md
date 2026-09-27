@@ -35,6 +35,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: keep Richards' constants and saved values out of the loop
+
+Implementation: `e694051`, compared against `343c1d4`. The allocator now
+accounts for repeated loop-entry rematerialization, prefers evicting values
+the loop never reads, and removes unused register obligations before emitting
+edge transfers.
+
+In Richards' `schedule`, the zero and the masks 3 and 244 are initialized once
+in RBX, R14 and R15. The loop no longer reloads the caller's saved RBX/R15 or
+stores RBX again on the skip path. These incoming values stay in memory until
+exit. The tradeoff is a 40-byte frame instead of 24 bytes and three additional
+save/restore pairs outside the loop. The function has 72 static instructions
+instead of 74; total static stack accesses increase from 7 to 10, while the
+loop itself has none.
+
+All 72 enabled benchmark entries compile and pass output checks before and
+after, using identical IR hashes. This includes the high-pressure `flops`
+case that exposed removed block arguments during development. The full test
+suite passes with 3,141 passed and 13 skipped. Native and MIR regressions cover
+the reduced Richards shape, all switch paths, early exits, surviving constants,
+saved registers, nested-loop pressure, and serialized SSA.
+
+Timing below uses **CPU 15, an efficiency core**, with four code positions
+(0, 16, 32, 48 bytes), three runs per position, and the mean of the position
+medians. No sibling-thread disturbance was reported. An initial CPU 3 run
+reported interference and is retained only as an artifact, not the basis of
+these cycle comparisons.
+
+| Program | Before cycles | After cycles | Cycle change | Instruction change |
+|---|---:|---:|---:|---:|
+| Richards | 1.788 billion | 1.652 billion | -7.6% | -12.7% |
+| Queens, n=13 | 2.193 billion | 2.207 billion | +0.6% | -12.6% |
+| Stanford/Towers | 33.38 million | 33.50 million | +0.4% | +0.02% |
+
+Richards remains sensitive to code position: the after-build's position
+medians range up to 8% from their mean. Queens and Towers show essentially
+unchanged cycle counts in this run, despite the reduction in Queens'
+instructions. Towers is a short-run regression check, using the suite's saved
+IR as a local input to enable timing. `llc -O2` on the same Richards IR measured
+1.543 billion cycles and 3.944 billion instructions: our after-build still uses
+about 7.1% more cycles and 3.6% more instructions on this core.
+
+Artifacts under `build/richards-regalloc/`:
+
+- `check-all.json` contains the before checks and an intermediate after build;
+  `check-final.json` contains all 72 successful final after checks. Their input
+  IR hash maps match exactly. Assembly is in `bench-all/before/` and
+  `bench-final/after/`.
+- `timing-e.json` and `timing-e.log` contain the clean timing run, its command,
+  hashes and per-position ranges. `timing.json` / `timing.log` contain the
+  disturbed CPU 3 run.
+- `full-final.log` and `lint-final.log` record the final verification.
+- `baseline/` is a detached checkout of `343c1d4` using this worktree's
+  generated target tables.
+
 ## 2026-09-26: preserve locally displaced values in free registers
 
 Implementation: `f79c01e`, compared against its base `a279ac1`. Fixed-register
