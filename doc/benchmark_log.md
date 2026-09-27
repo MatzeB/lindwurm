@@ -35,6 +35,71 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Full static comparison after two-phase ordering changes
+
+Compiler commit: `b562f28` (allocation-order implementation `37c8dd0`). Reran
+both allocators over all 68 unique programs from the 72 enabled benchmark
+entries, using the same methodology as the earlier `b0880f8` comparison below.
+All input IR hashes match that run. Successful outputs passed MIR verification
+after every pass and assembled; no benchmark was executed or timed.
+
+Coverage is unchanged: default (`current`) compiles 68/68; two-phase compiles
+58/68, with the same ten unsupported invoke/unwind cases. The paired comparison
+therefore covers 58 programs and 267 functions. Default costs and assembly
+counts for those pairs match the earlier run. No final frequency caps were
+needed. Weighted costs still give every function one entry, not its actual
+call frequency, and are not runtime predictions.
+
+| Metric, geometric mean two-phase/default | Previous | Now |
+|---|---:|---:|
+| Final unweighted cost | 1.364 (+36.4%) | 1.156 (+15.6%) |
+| Final frequency-weighted cost | 1.290 (+29.0%) | 1.180 (+18.0%) |
+| Emitted assembly instruction count | 1.459 (+45.9%) | 1.185 (+18.5%) |
+
+Two-phase wins on unweighted cost in 2/58 programs and on weighted cost in
+4/58; all other pairs regress against default, with no ties. Weighted wins
+are `BenchmarkGame/nsieve-bits` (-19.3%), `Adobe-C++/functionobjects` (-5.7%),
+and both C and C++ Shootout heapsort (-2.2% each). The unweighted wins are
+nsieve-bits (-10.6%) and Shootout/sieve (-7.9%); sieve still loses on weighted
+cost.
+
+| Program | Unweighted default | Two-phase | Change | Weighted default | Two-phase | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Misc/richards_benchmark | 1195 | 1272 | +6.4% | 874.8 | 950.5 | +8.7% |
+| Misc/flops | 2916 | 3650 | +25.2% | 5128.6 | 6815.0 | +32.9% |
+| BenchmarkGame/n-body | 1489 | 1676 | +12.6% | 4781.9 | 4971.8 | +4.0% |
+| Misc/salsa20 | 439 | 614 | +39.9% | 2001.5 | 2703.0 | +35.0% |
+| BenchmarkGame/nsieve-bits | 283 | 253 | -10.6% | 1819.8 | 1468.4 | -19.3% |
+
+Across the paired programs, added copies/swaps (MOV64rr, MOVAPSrr, VMOVAPSrr,
+XCHG64rr, relative to pre-allocation MIR) drop from 12,655 to 5,874 for
+two-phase; default adds 3,037. Added symbolic stack traffic is unchanged for
+each program, including frequency-weighted counts:
+
+| Added post-allocation operations | Default | Two-phase |
+|---|---:|---:|
+| Stack reads | 2617 | 3998 |
+| Stack writes | 1445 | 1780 |
+| Frequency-weighted stack reads | 28383.6 | 82991.9 |
+| Frequency-weighted stack writes | 10914.3 | 13466.3 |
+
+This isolates a large assignment improvement while leaving the conservative
+spill phase's extra memory traffic. Compared with its own previous version,
+two-phase improves unweighted cost in 51 programs, ties 6, and regresses 1;
+weighted cost improves in 49, ties 5, and regresses 4. The material weighted
+regression is `McGill/exptree`: 4932.2 -> 6162.9 (+25.0%), despite unweighted
+cost falling 2184 -> 1853. The other weighted regressions are small: C++ wc
+(+3.1 units), fbench (+2.0), and Stanford Perm (+1.8). Ordering alone therefore
+does not ensure a lower frequency-weighted cost.
+
+Artifacts are preserved separately in `build/two-phase-static-b562f28/`:
+`report.md` has every pair, `comparison.csv` the table, `functions.json`
+per-function costs, and `manifest.json` input hashes and results. Assembly,
+objects, and diagnostics are in the allocator subdirectories. `compare.py`
+and `report.py` reproduce this run; `compare_previous.py` checks the old/new
+inputs and paired default costs and writes the analysis captured in
+`previous-comparison.txt`. Earlier artifacts remain in `build/two-phase-static/`.
+
 ## 2026-09-27: Two-phase allocation with weighted predecessor chains
 
 Implementation: `37c8dd0`, compared with the storage-order baseline `b0880f8`
