@@ -94,6 +94,11 @@ more.
 
 ## Spilling under real pressure
 
+The experimental `--regalloc=two-phase` path separates pressure reduction from
+preference assignment. Follow-ups toward libfirm's working sets, coalesced
+spill slots, weighted matching, and unwind handling are in
+`doc/regalloc_two_phase.md`.
+
 `test/spill.ll` and `test/spill_branch.ll` still spill inside their loops,
 where the asm2mir baseline of 2026-09-11 kept them in registers. Things to
 look at with `-d regalloc.regalloc` and `-d regalloc.flow`:

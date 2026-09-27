@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
+from regalloc.two_phase import allocate_two_phase
 
 from .gen import registers
 from .gen.registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
@@ -10,6 +13,7 @@ from .mutate import (
     can_commute,
     copy_register_class,
     make_copy,
+    make_jump,
     make_spill_slot,
     reload,
     rematerialize,
@@ -35,7 +39,9 @@ UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
 
 def x86_allocate_registers(
-    function: MIFunction, policy: X86Policy = DEFAULT_POLICY
+    function: MIFunction,
+    policy: X86Policy = DEFAULT_POLICY,
+    allocator: Literal["current", "two-phase"] = "current",
 ) -> None:
     unallocatable_units = 0
     for register in RESERVED:
@@ -59,6 +65,10 @@ def x86_allocate_registers(
         swap=swap,
         copy_register_class=copy_register_class,
     )
-    allocate_registers(ctx, function)
+    if allocator == "two-phase":
+        allocate_two_phase(ctx, function, make_jump)
+    else:
+        assert allocator == "current"
+        allocate_registers(ctx, function)
     use_vex_moves(function, policy)
     function.add_property(REGISTERS_ASSIGNED)

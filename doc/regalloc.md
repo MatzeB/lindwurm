@@ -9,6 +9,11 @@ The original branch comparison is in [regalloc_plan.md](regalloc_plan.md).
 This implementation retains main's allocator and SSA reconstruction rather
 than importing either alternative allocator.
 
+An optional spill-first allocator is available as `--regalloc=two-phase`.
+Its libfirm-inspired phase boundary, implementation, and current limitations
+are described in [regalloc_two_phase.md](regalloc_two_phase.md). The allocator
+described below remains the default.
+
 ## Lookahead before mutation
 
 `regalloc/flow.py` snapshots original instructions, constraints, and outgoing

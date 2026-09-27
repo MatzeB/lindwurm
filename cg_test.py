@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass, field
 from functools import partial
 from sys import stderr
-from typing import TextIO
+from typing import Literal, TextIO
 
 import x86.isel as x86_isel
 from analysis.block_frequency import (
@@ -81,6 +81,7 @@ class CGContext:
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
     demand_placement: bool = False
+    regalloc: Literal["current", "two-phase"] = "current"
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
@@ -179,7 +180,7 @@ def cg_function(
         run_pass(run_ctx, x86_split_critical_edges, function)
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
         run_pass(run_ctx, x86_schedule, function)
-        run_pass(run_ctx, x86_allocate_registers, function, policy)
+        run_pass(run_ctx, x86_allocate_registers, function, policy, ctx.regalloc)
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
             x86_late_combine,
@@ -266,6 +267,12 @@ def _main() -> None:
             help=f"print IR to stderr {when} this pass (repeatable)",
         )
     parser.add_argument(
+        "--regalloc",
+        choices=("current", "two-phase"),
+        default="current",
+        help="register allocator (default: current; two-phase is experimental)",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -327,6 +334,7 @@ def _main() -> None:
             symbol_names,
             object_format,
             demand_placement=args.demand_placement,
+            regalloc=args.regalloc,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after

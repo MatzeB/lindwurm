@@ -95,6 +95,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-c", action="store_true", help="assemble without linking")
     parser.add_argument("-o", metavar="FILE", help="output file")
     parser.add_argument("inputs", nargs="*", help="source files, objects, or libraries")
+    parser.add_argument(
+        "--regalloc",
+        choices=("current", "two-phase"),
+        default="current",
+        help="register allocator (two-phase is experimental)",
+    )
     # The backend is x86-64-only. On Apple Silicon, select the corresponding
     # Darwin target unless the caller already chose one explicitly.
     has_target = any(
@@ -117,6 +123,7 @@ def main(argv: list[str]) -> int:
     assembly_only = object_only = False
     output: str | None = None
     forced_language: str | None = None
+    regalloc = "current"
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
@@ -126,6 +133,10 @@ def main(argv: list[str]) -> int:
             assembly_only = True
         elif arg == "-c":
             object_only = True
+        elif arg == "--regalloc" or arg.startswith("--regalloc="):
+            regalloc = arg.partition("=")[2] if "=" in arg else next(args, "")
+            if regalloc not in ("current", "two-phase"):
+                parser.error("--regalloc expects current or two-phase")
         elif arg == "-o" or arg.startswith("-o"):
             output = arg[2:] or next(args, None)
             if output is None:
@@ -210,7 +221,11 @@ def main(argv: list[str]) -> int:
                         clangxx if _is_cxx_language(language) else clang,
                         *frontend_defaults,
                         *compile_flags,
-                        *(["-x", forced_language] if forced_language is not None else []),
+                        *(
+                            ["-x", forced_language]
+                            if forced_language is not None
+                            else []
+                        ),
                         "-S",
                         "-emit-llvm",
                         source,
@@ -220,7 +235,15 @@ def main(argv: list[str]) -> int:
                     check=True,
                 )
                 subprocess.run(
-                    [sys.executable, str(cg_test), llvm_ir, "-o", assembly], check=True
+                    [
+                        sys.executable,
+                        str(cg_test),
+                        llvm_ir,
+                        *(["--regalloc", regalloc] if regalloc != "current" else []),
+                        "-o",
+                        assembly,
+                    ],
+                    check=True,
                 )
                 if assembly_only:
                     continue
