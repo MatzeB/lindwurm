@@ -34,6 +34,55 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-26: more SSE2 vector coverage in SingleSource
+
+Implementation: `8030c30` (integer-to-double conversion), `2a785f3` (pointer
+vectors), and `27b5f80` (integer casts, shifts, multiplication, reductions, and
+constant division/remainder), based on `d929a6f`.
+
+The previous survey in `/tmp/vector_todo.md` reported 71 of 141 SingleSource
+benchmark translation units compiling and passing lit at `d929a6f`. A fresh,
+separate build for this worktree now compiles 100 of 141; all 100 built programs
+pass the suite's reference-output checks. The other 41 fail compilation.
+This is a coverage result, not a runtime speedup measurement. The baseline count
+comes from that earlier survey; this run did not rebuild the baseline backend.
+
+The 29 additions are:
+
+- Polybench: correlation, covariance, gemm, gesummv, symm, syr2k, syrk, trmm,
+  3mm, atax, bicg, doitgen, mvt, cholesky, durbin, gramschmidt, lu, ludcmp,
+  trisolv, adi, fdtd-2d, heat-3d, jacobi-1d, jacobi-2d, and seidel-2d.
+- Misc-C++/bigfib, Misc/whetstone, Shootout-C++/reversefile, and Stanford/IntMM.
+
+The saved failing-IR corpus contains 59 modules. Compiling it after each feature
+step exposed additional requirements hidden behind the first errors: conversion
+alone enabled four modules, pointer vectors enabled two more, and the integer
+operations enabled another 23. In particular, many Polybench initializers also
+needed truncation, shifts, multiplication, or constant remainder. Hash and hash2
+now get through pointer-vector selection but hit a scalar add/subtract width
+limit. Scalar blockers were left for the separate work on them.
+
+Setup and artifacts (local, ignored by Git):
+
+- Suite source: `/home/matze/dev/llvm-test-suite`; build:
+  `build/vector-next/suite`. CMake Release, clang/clang++ 21.1.8, no `-march`,
+  `TEST_SUITE_SUBDIRS=SingleSource/Benchmarks`, code-size and compile-time
+  collection disabled. `SingleSource/lit.local.cfg` was copied from the suite
+  source into the build because configuring that subdirectory directly skips
+  its parent's configuration of traditional output capture.
+- `build/vector-next/compiler-launcher.py` sends benchmark sources through
+  clang's optimized LLVM IR, this checkout's `cg_test.py`, and the assembler;
+  suite tools use clang directly. Distribution hardening is disabled, matching
+  `llpc`. Each object retains its `.o.ll` and `.o.s` beside it. Linking uses the
+  suite's ordinary compiler driver and flags.
+- Build: `NIX_HARDENING_ENABLE= ninja -C build/vector-next/suite -k 0 -j 4`.
+  Lit: `uv run --with lit --with psutil python build/vector-next/run-lit.py`,
+  which runs the 100 built tests with four workers and a 180-second per-test
+  timeout. The `.test` files supply inputs, reference outputs, and tolerances.
+- Results: `build/vector-next/suite-build.log`, `suite-lit.log`, `suite-lit.json`,
+  and `final-survey.json`. Timings are not suitable for comparing performance:
+  other compilation and testing ran concurrently, without CPU pinning.
+
 ## 2026-09-26: initial SSE2 vector support
 
 Implementation: `a691ac0`, with numeric aggregate global emission in `da93dba`.
