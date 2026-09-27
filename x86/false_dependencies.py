@@ -31,33 +31,32 @@ from .operands import add_reg_res
 PARTIAL_REGISTER_UPDATE_CLEARANCE = 64
 
 PARTIAL_REGISTER_UPDATES: frozenset[MIOperationName] = frozenset(
-    getattr(ins, f"I_{name}")
-    for name in (
-        "CVTSI2SSrr",
-        "CVTSI2SSrm",
-        "CVTSI642SSrr",
-        "CVTSI642SSrm",
-        "CVTSI2SDrr",
-        "CVTSI2SDrm",
-        "CVTSI642SDrr",
-        "CVTSI642SDrm",
-        "CVTSD2SSrr",
-        "CVTSD2SSrm",
-        "CVTSS2SDrr",
-        "CVTSS2SDrm",
-        "SQRTSSr",
-        "SQRTSSm",
-        "SQRTSDr",
-        "SQRTSDm",
-        "RCPSSr",
-        "RCPSSm",
-        "RSQRTSSr",
-        "RSQRTSSm",
-        "ROUNDSSri",
-        "ROUNDSSmi",
-        "ROUNDSDri",
-        "ROUNDSDmi",
-    )
+    {
+        ins.I_CVTSI2SSrr,
+        ins.I_CVTSI2SSrm,
+        ins.I_CVTSI642SSrr,
+        ins.I_CVTSI642SSrm,
+        ins.I_CVTSI2SDrr,
+        ins.I_CVTSI2SDrm,
+        ins.I_CVTSI642SDrr,
+        ins.I_CVTSI642SDrm,
+        ins.I_CVTSD2SSrr,
+        ins.I_CVTSD2SSrm,
+        ins.I_CVTSS2SDrr,
+        ins.I_CVTSS2SDrm,
+        ins.I_SQRTSSr,
+        ins.I_SQRTSSm,
+        ins.I_SQRTSDr,
+        ins.I_SQRTSDm,
+        ins.I_RCPSSr,
+        ins.I_RCPSSm,
+        ins.I_RSQRTSSr,
+        ins.I_RSQRTSSm,
+        ins.I_ROUNDSSri,
+        ins.I_ROUNDSSmi,
+        ins.I_ROUNDSDri,
+        ins.I_ROUNDSDmi,
+    }
 )
 
 
