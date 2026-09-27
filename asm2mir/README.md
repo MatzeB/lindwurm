@@ -91,12 +91,24 @@ this compiler; see [the comparison helper documentation](../analysis/README.md#c
    Conditional branches gain explicit fallthrough successors; ordinary
    fallthroughs gain `JMP_1`. Returns feed the MIR's empty exit block.
    A synthetic ABI entry handles a backedge to the function label.
-4. **SSA construction (`ssa.py`).** Lower operand effects, then compute
-   register liveness to a fixed point. Live-in registers become block
-   arguments and each predecessor supplies its final definition. Remove
-   trivial register arguments, retaining actual loop/merge phis. Every
-   block carries a leading state argument, and loads, stores, and other
-   modeled side effects thread state in assembly order.
+4. **SSA construction (`ssa.py`).** Lower operand effects, recording unresolved
+   reads before each register's first local write and the final definitions.
+   Use `ir/ssa_construction.py` to resolve those reads: register aliases share
+   dense variable indices, reads are attached before publishing final writes,
+   and blocks are sealed once all edges and predecessor definitions are known.
+   The helper discovers transitive live-ins on demand and removes trivial
+   register arguments, retaining actual loop/merge phis. This replaces the
+   importer's liveness fixed point and separate argument simplifier.
+   State and ABI exit arguments are created explicitly and remain outside
+   simplification. Every block keeps its leading state argument; loads,
+   stores, and other modeled side effects thread state in assembly order.
+
+The generic helper supplies register SSA wiring, rather than assembly operand
+semantics. The importer still owns call clobbers, register views, constraints
+and ties, local read-before-write ordering, the synthetic entry for a backedge
+to the function label, and explicit state/ABI edge operands. No changes to the
+generic helper are required. Register arguments appear in discovery order;
+argument names are assigned after construction to avoid naming removed phis.
 
 EAX/RAX and the other GPR aliases share an SSA variable for the enclosing
 64-bit register. Operand/result constraints retain the access width;

@@ -2,7 +2,7 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
 
   $ PYTHONPATH=${TESTDIR}/.. python -m asm2mir ${TESTDIR}/asm2mir.euclid.s
   mi_function gcd scheduled registers_assigned {
-    bb0(state:state, r12:%R12, r13:%R13, r14:%R14, r15:%R15, rbp:%RBP, rbx:%RBX, rdi:%RDI, rsi:%RSI, rsp:%RSP) {
+    bb0(state:state, rdi:%RDI, rsi:%RSI, rsp:%RSP, rbx:%RBX, rbp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15) {
       eax:RAX@sub_32bit = MOV32rr rdi:GR64@sub_32bit
       flags:%EFLAGS = TEST32rr rsi:GR64@sub_32bit, rsi:GR64@sub_32bit
       JCC_1 EQUAL | flags:%EFLAGS
@@ -23,6 +23,6 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
       RET64
     exit: state.1, rax.0, rsp, rbx, rbp, r12, r13, r14, r15
     }
-    exit(state.2:state, rax.1:%RAX, rsp.2:%RSP, rbx.2:%RBX, rbp.2:%RBP, r12.2:%R12, r13.2:%R13, r14.2:%R14, r15.2:%R15) {
+    exit(state.2:state, rax.1:%RAX, rsp.0:%RSP, rbx.0:%RBX, rbp.0:%RBP, r12.0:%R12, r13.0:%R13, r14.0:%R14, r15.0:%R15) {
     }
   }

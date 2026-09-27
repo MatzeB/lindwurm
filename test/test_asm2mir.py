@@ -22,12 +22,13 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
+from mir.mistate import type_state
 from mir.print import print_function
 from scheduler.block_layout import layout_blocks
 from target.registers import Register
 from x86.emit import x86_emit_function
 from x86.gen.instructions import I_JCC_1, I_RET64, I_MOV32rr
-from x86.gen.registers import R_RAX, R_RDX, R_RSI, X86SubReg
+from x86.gen.registers import R_RAX, R_RDI, R_RDX, R_RSI, X86SubReg
 from x86.operands import CCODE, ConstantAddress, RelocationType
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -129,6 +130,64 @@ def test_two_address_and_register_aliases() -> None:
     assert isinstance(constraint, RegisterClassOperand)
     assert constraint.subregister_index is X86SubReg.sub_32bit
     assert _result_register(wide.results[0]) is R_RDX
+
+
+def test_cross_block_read_precedes_local_overwrite() -> None:
+    function = parse_assembly(
+        StringIO(
+            "example:\nmovl $7, %eax\njmp .Lnext\n"
+            ".Lnext:\nmovl %eax, %edx\nmovl $9, %eax\nretq"
+        ),
+        return_registers=(R_RDX, R_RAX, R_RDX),
+    )[0]
+    entry, following, exit_block = function.blocks
+    read, overwrite, _ = following.operations
+    assert read.operands[0].value is entry.operations[0].results[0]
+    assert len(following.arguments) == 1  # Only the explicit state boundary.
+    # ABI outputs remain arguments even with a single predecessor. Duplicate
+    # requested outputs are normalized, preserving the requested order.
+    assert [_result_register(arg) for arg in exit_block.arguments[1:3]] == [
+        R_RDX,
+        R_RAX,
+    ]
+    edge = following.outs[0]
+    assert edge.operands[1].value is read.results[0]
+    assert edge.operands[2].value is overwrite.results[0]
+
+
+def test_parallel_edges_preserve_state_and_simplify_register_arguments() -> None:
+    function = _parse("testl %edi, %edi\nje .Ljoin\n.Ljoin:\nmovl %esi, %eax\nretq")
+    entry, join, exit_block = function.blocks
+    assert len(entry.outs) == 2
+    assert all(edge.dest is join for edge in entry.outs)
+    assert len(join.arguments) == 1
+    for block in function.blocks:
+        assert block.arguments[0].type is type_state
+    for edge in entry.outs:
+        assert len(edge.operands) == 1
+        assert edge.operands[0].value is entry.arguments[0]
+    incoming = next(
+        arg for arg in entry.arguments[1:] if _result_register(arg) is R_RSI
+    )
+    assert join.operations[0].operands[0].value is incoming
+    assert join.outs[0].operands[0].value is join.arguments[0]
+    assert _result_register(exit_block.arguments[1]) is R_RAX
+
+
+def test_backedge_to_function_label_keeps_loop_carried_register() -> None:
+    function = _parse("subl $1, %edi\njne example\nmovl %edi, %eax\nretq")
+    entry, loop, returning, _ = function.blocks
+    assert len(entry.operations) == 1  # Synthetic ABI entry with a jump.
+    incoming = next(
+        arg for arg in entry.arguments[1:] if _result_register(arg) is R_RDI
+    )
+    carried = next(arg for arg in loop.arguments[1:] if _result_register(arg) is R_RDI)
+    update = loop.operations[0]
+    assert update.operands[0].value is carried
+    assert entry.outs[0].operands[carried.index].value is incoming
+    backedge = next(edge for edge in loop.outs if edge.dest is loop)
+    assert backedge.operands[carried.index].value is update.results[0]
+    assert returning.operations[0].operands[0].value is update.results[0]
 
 
 @pytest.mark.parametrize("source", ["%edi", "(%rdi)"])

@@ -1,11 +1,22 @@
-"""Lower physical operands, compute liveness, and wire SSA block arguments."""
+"""Lower physical operands and wire registers with the shared SSA builder.
+
+Local lowering records reads before a register's first write and final block
+values. Lazy construction resolves those reads across the completed CFG;
+state and ABI exit arguments remain explicit. See asm2mir/README.md.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OpOperand, Value
-from ir.mutate import remove_block_argument, replace_uses_with
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -68,8 +79,6 @@ class BlockInfo:
     successors: list[int]
     uses: list[tuple[OpOperand, Variable]] = field(default_factory=list)
     definitions: dict[Variable, Value] = field(default_factory=dict)
-    live_in: set[Variable] = field(default_factory=set)
-    arguments: dict[Variable, Value] = field(default_factory=dict)
 
     def read(
         self,
@@ -206,28 +215,6 @@ def _lower(info: BlockInfo, instruction: Instruction) -> None:
             info.definitions[full] = result
 
 
-def _variable_order(variable: Variable) -> str:
-    return "" if variable is None else variable.name
-
-
-def _simplify_arguments(function: MIFunction) -> None:
-    # Removing one trivial phi can make another trivial, including on backedges.
-    changed = True
-    while changed:
-        changed = False
-        for block in function.blocks[1:-1]:
-            for argument in list(block.arguments[1:]):
-                incoming = {edge.operands[argument.index].value for edge in block.ins}
-                incoming.discard(argument)
-                if len(incoming) != 1:
-                    continue
-                value = next(iter(incoming))
-                assert isinstance(value, Value)
-                replace_uses_with(argument, value)
-                remove_block_argument(argument)
-                changed = True
-
-
 def build_ssa(
     assembly: AssemblyFunction, return_registers: tuple[Register, ...]
 ) -> MIFunction:
@@ -267,49 +254,62 @@ def build_ssa(
             register_view(reg)[0] for reg in (*return_registers, *GR_CALLEE_SAVED)
         )
     )
-    exit_info = BlockInfo(exit_block, [], live_in={None, *outputs})
-    infos.append(exit_info)
+    # State arguments and ABI outputs are part of the MIR boundary, even
+    # when all incoming values agree. Keep them outside trivial-phi removal.
+    for block in function.blocks:
+        block.add_argument(type_state)
+    for register in outputs:
+        exit_block.add_argument(FixedRegisterResult(register))
 
-    # Pruned SSA: only registers live at the start of a block get arguments.
-    # Fixed point handles loops without relying on layout or traversal order.
-    for info in infos:
-        info.live_in.update(variable for _, variable in info.uses)
-        info.live_in.add(None)
-    changed = True
-    while changed:
-        changed = False
-        for info in reversed(infos):
-            live = set(info.live_in)
-            for successor in info.successors:
-                live.update(infos[successor].live_in.difference(info.definitions))
-            if live != info.live_in:
-                info.live_in = live
-                changed = True
-    for info in infos:
-        variables = (
-            [None, *outputs]
-            if info is exit_info
-            else sorted(info.live_in, key=_variable_order)
+    construct = SSAConstruct()
+    indices: dict[Register, int] = {}
+
+    def variable_index(register: Register) -> int:
+        return indices.setdefault(register, len(indices))
+
+    def read_register(block: Block, register: Register) -> Value:
+        return ssa_read(
+            ssa_values(construct, block),
+            variable_index(register),
+            FixedRegisterResult(register),
         )
-        for variable in variables:
-            argument = info.block.add_argument(
-                type_state if variable is None else FixedRegisterResult(variable)
-            )
-            set_value_name(argument, "state" if variable is None else variable.asmname)
-            info.arguments[variable] = argument
-        for operand, variable in info.uses:
-            operand.set(info.arguments[variable])
+
     for info in infos:
-        if not info.successors:
-            continue
+        # These reads precede the block's first definition. Attach them before
+        # publishing final writes; later sealing may replace their arguments.
+        for operand, variable in info.uses:
+            operand.set(
+                info.block.arguments[0]
+                if variable is None
+                else read_register(info.block, variable)
+            )
+        values = ssa_values(construct, info.block)
+        for variable, value in info.definitions.items():
+            if variable is not None:
+                ssa_write(values, variable_index(variable), value)
+
+    for info in infos:
+        state = info.definitions.get(None, info.block.arguments[0])
         for successor in info.successors:
-            target = infos[successor]
-            edge = info.block.add_successor(target.block)
-            for variable in target.arguments:
-                value = info.definitions.get(variable, info.arguments.get(variable))
-                assert value is not None
-                edge.add_operand(value)
-    _simplify_arguments(function)
+            target = function.blocks[successor]
+            edge = info.block.add_successor(target, [state])
+            if target is exit_block:
+                for register in outputs:
+                    edge.add_operand(read_register(info.block, register))
+
+    # All edges and predecessor writes are now final. Sealing discovers
+    # transitive live-ins and simplifies register arguments, including loops.
+    for info in infos:
+        ssa_seal_predecessors(ssa_values(construct, info.block))
+    for block in function.blocks:
+        for argument in block.arguments:
+            constraint = argument.type
+            name = (
+                constraint.register.asmname
+                if isinstance(constraint, FixedRegisterResult)
+                else "state"
+            )
+            set_value_name(argument, name)
     function.add_property(SCHEDULED)
     function.add_property(REGISTERS_ASSIGNED)
     context = MIVerifyContext()

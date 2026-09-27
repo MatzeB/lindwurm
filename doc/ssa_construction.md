@@ -4,7 +4,9 @@
 by nonnegative integer indices. It adapts the helper from
 `pycompile/ir/ssa_construction.py` to this repository's explicit block edges.
 Experimental [demand placement](placement.md) uses this utility to merge
-definitions copied onto alternative CFG paths.
+definitions copied onto alternative CFG paths. The
+[assembly importer](../asm2mir/README.md) also uses it for register SSA, while
+keeping its prescribed state and ABI arguments outside simplification.
 
 The interface keeps the original builder operations:
 
