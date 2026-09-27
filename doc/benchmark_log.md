@@ -35,6 +35,145 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Static comparison of current and two-phase allocation
+
+Compiler commit: `b0880f8`. Both configurations use that commit, differing only
+in `CGContext.regalloc` (`current` or `two-phase`). No benchmarks were executed
+or timed; successful outputs were compiled through the complete pipeline,
+verified after every pass, and assembled with clang.
+
+The default `scripts/benchmarks.toml` has 72 enabled entries but 68 distinct
+source/flag combinations. Runtime argument variants were deduplicated. Input
+IR was generated once per combination with clang 21.1.8, `-O3 -march=native`,
+the harness's suite flags, and hardening disabled. Both allocators consumed
+identical SHA-256-checked IR and had matching pre-allocation cost snapshots.
+
+**Coverage:** current compiled all 68 programs; two-phase compiled 58. Its ten
+failures were the explicit unsupported invoke/unwind case: Misc-C++/bigfib and
+Shootout-C++/{ary2, lists, lists1, moments, reversefile, sieve, spellcheck,
+strcat, wordfreq}. Entire failed programs are excluded from paired statistics,
+including functions compiled before reaching the unsupported invoke.
+
+Costs use `X86CostModel`: one unit per ordinary instruction plus one for each
+load/store trait. Final costs are measured after frame lowering, block layout,
+and false-dependency breaking. Weighted costs use predicted block visits per
+function entry; program totals give each function one entry, not its actual
+call frequency. These are heuristic comparisons, not predicted cycles.
+Frequencies are recomputed after CFG changes; no frequency caps were needed.
+
+Across the **58 complete pairs (267 functions)**:
+
+| Metric | Geometric mean two-phase/current | Median ratio |
+|---|---:|---:|
+| Final unweighted cost | 1.364 | 1.335 |
+| Final frequency-weighted cost | 1.290 | 1.280 |
+| Emitted assembly instruction count | 1.459 | 1.402 |
+
+Both cost metrics increase in every whole-program pair. Some individual
+functions improve: Richards' `schedule` has unweighted cost 112 -> 108, though
+its weighted cost increases from 115.0 to 119.9 (+4.2%).
+
+| Program | Unweighted current | Two-phase | Change | Weighted current | Two-phase | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Misc/richards_benchmark | 1195 | 1731 | +44.9% | 874.8 | 1087.4 | +24.3% |
+| Misc/flops | 2916 | 3804 | +30.5% | 5128.6 | 6904.3 | +34.6% |
+| Misc/flops-1 | 227 | 297 | +30.8% | 1157 | 1367 | +18.2% |
+| Misc/flops-2 | 210 | 282 | +34.3% | 970 | 1209 | +24.6% |
+| Misc/flops-3 | 195 | 258 | +32.3% | 675 | 734 | +8.7% |
+| Misc/flops-4 | 226 | 309 | +36.7% | 726 | 929 | +28.0% |
+| Misc/flops-5 | 290 | 369 | +27.2% | 1321 | 1539 | +16.5% |
+| Misc/flops-6 | 287 | 366 | +27.5% | 1288 | 1516 | +17.7% |
+| Misc/flops-7 | 172 | 218 | +26.7% | 642 | 688 | +7.2% |
+| Misc/flops-8 | 285 | 383 | +34.4% | 1288 | 1653 | +28.3% |
+| BenchmarkGame/n-body | 1489 | 1790 | +20.2% | 4781.9 | 5056.9 | +5.8% |
+| Misc/salsa20 | 439 | 640 | +45.8% | 2001.5 | 2725.5 | +36.2% |
+
+The immediate post-allocation snapshots help distinguish spilling from copying.
+Counts below are additions relative to identical pre-allocation MIR. Copies
+and swaps count MOV64rr, MOVAPSrr, VMOVAPSrr, and XCHG64rr; stack accesses are
+operations with symbolic stack addresses, separated by load/store traits.
+
+| Program | Added stack reads/writes current | Two-phase | Added copies/swaps current | Two-phase |
+|---|---:|---:|---:|---:|
+| Richards | 40 / 35 | 36 / 24 | 29 | 591 |
+| FLOPS combined | 239 / 86 | 425 / 145 | 210 | 570 |
+| n-body | 84 / 64 | 164 / 78 | 98 | 200 |
+| salsa20 | 28 / 27 | 94 / 34 | 19 | 72 |
+
+Richards therefore exposes a substantial assignment/affinity problem even
+where pressure reduction saves stack traffic. Its helpers also grow without
+spilling: `handlerfn` has weighted cost 58.7 -> 89.0 with zero stack accesses
+in either allocation. Even hello-world gains a copy: current places the
+string address directly in RDI, while two-phase creates it in RAX and copies
+it to RDI before `puts`. This supports prioritizing fixed-use preferences,
+tied-result affinities, and block-boundary coalescing alongside local spill
+working sets. FLOPS and salsa20 additionally expose the conservative spill
+phase's extra reloads. These observations are about this initial adaptation,
+not evidence against libfirm's full allocator.
+
+Artifacts in this worktree are under `build/two-phase-static/` (gitignored):
+`report.md` contains every paired program, `comparison.csv` the numeric table,
+`functions.json` the per-function differences, and `manifest.json` the input
+hashes, outcomes, and snapshots. Each allocator directory holds assembly,
+objects, JSON snapshots, and diagnostics. `compare.py` reruns the compile-only
+sweep with four workers; `report.py` regenerates the tables. The comparison
+hooks recompute frequencies explicitly, since the ordinary regalloc cost hook
+assumes the allocator preserves the CFG and two-phase can split edges.
+
+### Isolating the handlerfn regression
+
+Richards' `handlerfn` was selected because neither allocator uses spill slots
+there. The initial two-phase adaptation nevertheless adds 147 register copies,
+versus six for current. Instrumenting parallel transfers attributes 123 of
+those copies to edges and 24 to instruction constraints.
+
+The assignment walk in `regalloc/preference.py:allocate_preferences()` visits
+`function.blocks` in storage order. That order places the return block and
+several consumers before their predecessors. `localize_live_ins()` has turned
+live-through values into flexible block arguments, and unprocessed incoming
+arguments have no assigned register. The predecessor-vote mechanism then has
+no information. It assigns arbitrary registers to the six incoming callee-save
+values as well as the actual computation's values. Edge reconciliation must
+implement those arbitrary assignments and later undo them.
+
+One particularly clear path adds fourteen copies around a single pointer
+store: six callee-save values move into caller-save registers, the pointer
+values move too, and the saved values then move back. There is neither a call
+nor a pressure spill on that path. The overhead is an implementation mistake
+in traversal/preference interaction, not inherent in separating spilling from
+assignment. Libfirm's `beprefalloc.c` explicitly constructs an allocation order
+that processes important predecessor chains first, using RPO-derived costs.
+
+A controlled process-local experiment changed only the assignment loop from
+storage order to reverse postorder. It did not reorder the function's block
+list, change spilling, or change the compiler files. The same Richards IR was
+compiled, verified, and assembled again:
+
+| handlerfn metric | Current | Two-phase baseline | Two-phase RPO experiment |
+|---|---:|---:|---:|
+| Inserted register copies | 6 | 147 | 9 |
+| Edge copies | not instrumented | 123 | 5 |
+| Instruction-constraint copies | not instrumented | 24 | 4 |
+| Final unweighted cost | 166 | 308 | 169 |
+| Final weighted cost | 58.671875 | 88.984375 | 59.046875 |
+| Stack loads/stores | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The remaining gap is only +1.8% unweighted and +0.6% weighted for this function.
+Assembly still shows missed fixed-use affinities: the printf format address
+lands in RCX then moves to RDI; on one printf path zero is formed in EDX then
+moved to EAX; a conditional-move result also needs a return-register copy.
+Those are reasons to add forward fixed-use/result preferences after fixing
+the traversal order.
+
+Applied to all functions of Richards in the same isolated experiment, RPO
+reduces total unweighted cost from 1731 to 1272 (current: 1195), and weighted
+cost from 1087.4 to 949.8 (current: 874.8). The smaller `schedule` discrepancy
+is unchanged, so traversal alone does not address every remaining difference.
+
+`build/two-phase-static/handlerfn/` contains before/after MIR, assembly,
+`experiment.py`, per-phase snapshots, and copy attribution. The experiment
+patches the allocation function in memory and leaves repository code alone.
+
 ## 2026-09-26: BMI2 shifts, rotates and unsigned high products
 
 Baseline: `6380dd9`. Implementation: `d012963`.
