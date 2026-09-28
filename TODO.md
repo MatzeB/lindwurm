@@ -179,6 +179,48 @@ Left to do:
   loop remains the allocator's decision above; in test/constant_pool.ll it
   still loads 1.25 inside the loop although registers are free.
 
+## Address modes and folding: what libfirm does beyond us
+
+Compared with libfirm's ia32 backend (`ir/be/ia32/x86_address_mode.c`,
+`ia32_use_source_address_mode()` and `use_dest_am()` in
+`ia32_transform.c`) on 2026-09-27. Both match the same address forms and
+fold the common cases across blocks; libfirm's rules paid off on larger
+programs than ours, so revisit these once the benchmarks grow.
+
+- **Liveness decides whether a shared address computation is folded.**
+  libfirm folds an `Add`/`Shl` with one user always, in any block, and one
+  with several users into each of them unless neither operand is an
+  immediate and both die in the add's own block (`mark_non_address_nodes()`):
+  folding costs no register when the operands live on anyway, while one LEA
+  is cheaper when both die. We decide by use instead: a `PtrAdd` whose uses
+  are all load/store addresses is folded into every access in any block
+  (`_only_addressed` in `x86/_isel_address.py`), with no liveness test, so a
+  pointer computed before a loop and used only inside it keeps base and index
+  live through the loop where one register would do; a shared value with
+  other users stays one LEA even where its operands live on anyway.
+  Integer `add`/`shl`/`mul` are only opened with a single use in the same
+  block, where libfirm opens a single-use one anywhere. Over the benchmark
+  set after isel preparation (12,989 loads and stores), the single-use
+  arithmetic in another block never occurs; 124 register `PtrAdd`s are
+  folded across blocks and 288 shared ones stay LEAs (36 of them in another
+  block than an access), which is where the liveness test would decide
+  differently. It needs liveness during selection, which works on LLVM IR,
+  or the decision could move after placement, onto MIR.
+- **Folding a load into its user across stateful operations.** libfirm folds
+  a single-use load in the user's block unless the user's other operands
+  depend on the load's memory (`prevents_AM()`, a reachability check on the
+  graph). `_match_load_address_operand()` in `x86/isel.py` requires the
+  load to be the user's direct state predecessor: nothing stateful may lie
+  between them. This is the largest gap; it needs the dependency-cycle check
+  or alias analysis.
+- **Floating-point constants as memory operands.** libfirm folds a float
+  constant with one use straight into the instruction, so a `.rodata`
+  constant costs no instruction. Scalar constants are constant-pool loads
+  now (`fp_constant_address()`); folding them into `addss`/`mulss`/`ucomiss`
+  and the FMA forms is next.
+- Read-modify-write (`use_dest_am()`) needs load, operation and store in one
+  block on both sides; nothing to take over there.
+
 ## Comparisons: what is left
 
 Instruction selection picks the final instruction for every `icmp`: `cmp`,
