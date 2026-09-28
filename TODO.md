@@ -171,13 +171,19 @@ Left to do:
   compare that feeds it.
 - Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).
   Placement puts them in the only block above the loop, the one with the
-  introductory `puts`, which is right at the block level. There the scheduler
-  orders them in front of the call, and the allocator loads them from the
-  constant pool before the call and again after it: the first loads are
-  wasted. The scheduler could define values that are used only after the
-  block after its last call. Whether a constant is worth a register across a
-  loop remains the allocator's decision above; in test/constant_pool.ll it
-  still loads 1.25 inside the loop although registers are free.
+  introductory `puts`, which is right at the block level. The scheduler then
+  puts them in front of the call: not Sethi-Ullman's doing, but the order of
+  its roots. The call is a dependency of the terminator, since its state
+  leaves on the edge, and the terminator's dependencies come after every
+  other root, the constants among them. The allocator then loads a constant
+  before the call and again after it. Branch `sched-late-constants` moves
+  such values after the call in blocks with one; it is parked because the
+  allocator makes the gain disappear: fldry reloads a spilled vector
+  constant inside its loop instead of before it, and in pi the late
+  constants no longer see the clobbers that made the allocator put them
+  straight into their loop registers, so copies appear. Take it up again
+  together with vector constants from the constant pool and with restoring
+  in front of a loop (above).
 
 ## Address modes and folding: what libfirm does beyond us
 
