@@ -105,8 +105,11 @@ def test_demoted_arguments_can_live_through_an_inner_loop(
 
 
 @pytest.mark.parametrize("allocator", ["current", "two-phase"])
+@pytest.mark.parametrize("scheduler", ["current", "pressure"])
 def test_spilled_gpr_and_xmm_phi_permutations(
-    tmp_path: Path, allocator: Literal["current", "two-phase"]
+    tmp_path: Path,
+    allocator: Literal["current", "two-phase"],
+    scheduler: Literal["current", "pressure"],
 ) -> None:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
@@ -119,7 +122,11 @@ def test_spilled_gpr_and_xmm_phi_permutations(
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}, regalloc=allocator), function, number)
+        cg_function(
+            CGContext(output, {}, regalloc=allocator, scheduler=scheduler),
+            function,
+            number,
+        )
     assembly, library = tmp_path / "rotations.s", tmp_path / "rotations.so"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(

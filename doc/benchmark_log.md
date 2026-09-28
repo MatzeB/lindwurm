@@ -35,6 +35,63 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Experimental local pressure scheduling
+
+Working tree based on `ce7b0af7fe30fc145e1a5462c60c07f5a065977f`.
+Implementation and input SHA-256 hashes are recorded in
+`build/pressure-scheduler-research/manifest.json`; this entry measures those
+uncommitted sources. The experiment is selected with `--scheduler=pressure`.
+The current scheduler remains the default.
+
+Compared both scheduling modes on the 58 previously supported native inputs
+from `build/two-phase-static-preferences/ir/`, containing 267 functions. Each
+mode parses its input afresh, follows the canonical pipeline, verifies MIR
+between passes and emits assembly. Both allocator comparisons completed with
+zero failed functions. Ten previously unsupported invoke/unwind inputs are not
+part of this native set; separate invoke tests use the current allocator.
+
+Function-level GPR peaks decrease in 36 functions and XMM peaks in 14; neither
+bank increases in any function. These are maxima including clobber/fixed-register
+footprints, so calls can hide improvements elsewhere. The same pre-allocation
+pressure results apply to both allocators.
+
+| Post-allocation metric | Allocator | Better functions | Equal | Worse | Sum, current → pressure |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Static heuristic cost | current | 49 | 207 | 11 | 38289 → 37883 |
+| Frequency-weighted cost | current | 50 | 202 | 15 | 525169.229 → 519921.172 |
+| Static heuristic cost | two-phase | 49 | 205 | 13 | 39528 → 38633 |
+| Frequency-weighted cost | two-phase | 46 | 205 | 16 | 625437.719 → 624532.817 |
+
+Costs are instruction/memory heuristic units, not instruction counts or cycles.
+Weighted sums treat each function as entered once; they are not a program's
+execution mix. The comparison computes frequencies on each post-allocation CFG,
+including edge blocks introduced by the two-phase allocator. It does not reuse
+the existing before-allocation cost snapshot across those CFG changes.
+
+Also compared the six scalar witness inputs (25 functions) from the earlier
+allocation investigation. Whole-file static costs are:
+
+| Scalar input | Current allocator, old → new | Two-phase allocator, old → new |
+| --- | ---: | ---: |
+| Quicksort | 194 → 195 | 202 → 192 |
+| FLOPS-8 | 238 → 214 | 267 → 224 |
+| n-body | 322 → 318 | 306 → 305 |
+| recursive | 294 → 294 | 331 → 324 |
+| salsa20 | 366 → 363 | 488 → 474 |
+| spectral-norm | 315 → 314 | 310 → 309 |
+
+All 12 scalar experimental outputs (six inputs, two allocators) were assembled
+with `cc -c`. Executable unit tests checked spilled GPR and XMM phi permutations
+with both schedulers and both allocators. No benchmark programs were timed;
+these results establish pressure/cost changes and compilation checks, not a
+runtime ranking. The regressions despite nonincreasing pressure peaks support
+keeping this mode experimental and evaluating copy/affinity costs next.
+
+Artifacts: `build/pressure-scheduler-research/`, containing per-function CSVs,
+logs, aggregate metrics, hashes and the scalar assembly/object files. Reproduce
+CSV comparisons with `uv run python scripts/schedule_compare.py --strict
+[--regalloc=two-phase] INPUTS...`.
+
 ## 2026-09-27: Restrict spilling to the failed register constraints
 
 Implementation `d5f0586`, compared with `3ecb464` on the six saved scalar

@@ -26,6 +26,7 @@ from analysis.function_cost import (
     estimate_function_cost,
     print_cost_comparison,
 )
+from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
@@ -61,10 +62,11 @@ from x86.passes import (
     x86_schedule,
     x86_split_critical_edges,
 )
-from x86.policy import x86_policy
+from x86.policy import DEFAULT_POLICY, X86Policy, x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
+from x86.register_pressure import x86_register_pressure
 
 
 @dataclass(slots=True)
@@ -82,6 +84,10 @@ class CGContext:
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
     demand_placement: bool = False
     regalloc: Literal["current", "two-phase"] = "current"
+    scheduler: Literal["current", "pressure"] = "current"
+    register_pressure_out: TextIO | None = None
+    register_pressures: dict[str, RegisterPressure] | None = None
+    _pressure_policy: X86Policy = field(init=False, default=DEFAULT_POLICY, repr=False)
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
@@ -92,6 +98,24 @@ class CGContext:
             ctx.hooks_after.append(partial(after_regalloc, cost_ctx))
         if self.emit_cost_out is not None:
             ctx.hooks_after.append(partial(after_block_layout, self))
+        if (
+            self.register_pressure_out is not None
+            or self.register_pressures is not None
+        ):
+            ctx.hooks_after.append(partial(after_schedule_pressure, self))
+
+
+def after_schedule_pressure(
+    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    if name != pass_name(x86_schedule):
+        return
+    assert isinstance(value, MIFunction)
+    pressure = x86_register_pressure(value, ctx._pressure_policy)
+    if ctx.register_pressures is not None:
+        ctx.register_pressures[value.name] = pressure
+    if ctx.register_pressure_out is not None:
+        print_register_pressure(value.name, pressure, ctx.register_pressure_out)
 
 
 def verify_mir(_ctx: PassRunContext, name: str, value: object) -> None:
@@ -172,6 +196,7 @@ def cg_function(
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
     policy = x86_policy(llvm_function)
+    ctx._pressure_policy = policy
     try:
         function = run_pass_transform(
             run_ctx, x86_select_instructions, llvm_function, policy
@@ -179,7 +204,7 @@ def cg_function(
         run_pass(run_ctx, x86_combine, function)
         run_pass(run_ctx, x86_split_critical_edges, function)
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
-        run_pass(run_ctx, x86_schedule, function)
+        run_pass(run_ctx, x86_schedule, function, ctx.scheduler, policy)
         run_pass(run_ctx, x86_allocate_registers, function, policy, ctx.regalloc)
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
@@ -273,6 +298,17 @@ def _main() -> None:
         help="register allocator (default: current; two-phase is experimental)",
     )
     parser.add_argument(
+        "--scheduler",
+        choices=("current", "pressure"),
+        default="current",
+        help="block scheduler (pressure enables experimental bounded search)",
+    )
+    parser.add_argument(
+        "--register-pressure",
+        action="store_true",
+        help="report block/function GPR and XMM pressure before allocation to stderr",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -335,6 +371,7 @@ def _main() -> None:
             object_format,
             demand_placement=args.demand_placement,
             regalloc=args.regalloc,
+            scheduler=args.scheduler,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after
@@ -362,6 +399,7 @@ def _main() -> None:
             ),
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
             emit_cost_out=sys.stderr if args.emit_cost else None,
+            register_pressure_out=sys.stderr if args.register_pressure else None,
         )
         # Selection adds its constants to the module and writes them out itself.
         module_globals = list(llvm_module.globals)

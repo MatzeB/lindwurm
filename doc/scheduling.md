@@ -103,3 +103,13 @@ back edge loses its copy and the jump into the loop.
 - **Flag producers and `lea`.** A value that leaves only on an edge can end
   up between a `cmp` and its branch. Late combine then cannot turn an
   `lea` into `inc`, because EFLAGS is live.
+
+## Experimental replacement
+
+`--scheduler=pressure` adds a new bottom-up DAG ordering engine with live-value
+tracking, separate GPR/XMM demand and bounded beam search. The existing scheduler
+supplies its normalized incumbent; the experiment reorders only within blocks
+and protects flags and reserved stack/frame pointers. See
+[scheduling_research.md](scheduling_research.md) for the literature review and
+[scheduling_plan.md](scheduling_plan.md) for the implemented design, limitations,
+and evaluation plan. The default remains the scheduler described above.

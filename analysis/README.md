@@ -200,3 +200,21 @@ Floating-point rounding is expected; tests check conservation with tolerance.
 Extremely small probabilities can underflow and ill-conditioned irreducible
 systems can lose precision. The implementation raises on a numerically vanished
 escape probability or a singular transient system rather than assuming an exit.
+
+## Register pressure
+
+`cg_test.py --register-pressure` reports maximum GPR and XMM demand per block
+and for the function after scheduling, before allocation. It includes clobbers,
+dead outputs and fixed-register requirements. The generic Python API is
+`analysis.register_pressure.compute_register_pressure`; the x86 adapter is
+`x86.register_pressure.x86_register_pressure`. See
+[the counting model and examples](../doc/register_pressure.md).
+
+`--scheduler=pressure` enables experimental block ordering using that pressure
+model. `scripts/schedule_compare.py FILE.ll...` compares it with the current
+scheduler and writes CSV, including post-allocation costs. It recomputes block
+frequencies after each allocation so allocator-created edge blocks are included.
+Use `--regalloc=two-phase` to compare with the other allocator; costs are heuristic
+units and require runtime validation. The research and design are in
+[doc/scheduling_research.md](../doc/scheduling_research.md) and
+[doc/scheduling_plan.md](../doc/scheduling_plan.md).

@@ -1,0 +1,95 @@
+# Register pressure
+
+`analysis/register_pressure.py` measures scheduled SSA MIR before allocation.
+`x86/register_pressure.py` supplies GPR and XMM banks. Enable the report with:
+
+```sh
+uv run python cg_test.py --register-pressure test/euclid.ll
+```
+
+The after-scheduling hook runs before stop requests, including
+`--stop-after=x86.passes.x86_schedule` and a stop before allocation. Assembly
+or MIR stays on stdout; the pressure report goes to stderr. Without the option,
+normal compilation does not compute pressure. `CGContext.register_pressures`
+optionally collects numeric `RegisterPressure` snapshots by function name.
+Each snapshot contains per-bank function maxima and per-block `PressurePeak`
+records, including a zero-based operation index and operation reference. Counts
+and indices are snapshots; the referenced MIR can subsequently change.
+
+## Counting model
+
+Pressure is register demand, including instruction-local occupancy, rather than
+just the number of SSA values live at instruction boundaries. Counts can exceed
+physical capacity. Function maxima are componentwise maxima of block maxima,
+not sums; GPR and XMM peaks need not occur together. All stored blocks count,
+including unreachable blocks and closed loops.
+
+The analysis reuses the allocator's CFG liveness. Outgoing edge operands are
+uses after the terminator's definitions. Block arguments are definitions at
+entry; values from other blocks can be live through a block without local uses.
+An edge into a phi does not make its source and destination simultaneously
+live. Actual edge copy/swap sequences are allocation's responsibility.
+
+For each instruction and bank:
+
+1. Count values live through the instruction, excluding its results.
+2. Collect register reads, merging repeated reads of one value when their
+   constraints admit a shared location. Different fixed-register uses of the
+   same value require distinct copies.
+3. Count all register outputs, even dead outputs, and the explicit clobber mask.
+   Aliases identify a single whole-register location. A fixed output inside the
+   clobber mask counts once, as with a call's return register.
+4. Reuse a dying read's location for a write only when their allowed-register
+   domains overlap. Maximum bipartite matching counts possible reuse, avoiding
+   a greedy choice that prevents a later constrained reuse. Tied operands
+   reserve their particular output first.
+5. A live-through operand needs an additional transient copy when its read is
+   tied to an output or confined to locations destroyed by the instruction.
+
+Clobbers reserve locations even without explicit SSA results. A full-bank
+clobber plus one crossing value exceeds capacity by one. Flexible outputs can
+occupy clobbered locations; clobbers constrain crossing values, not the outputs
+of the clobbering instruction.
+
+Matching counts local reuse possibilities, not a globally consistent register
+assignment. In particular, separately matched flexible outputs/clobbers and
+reads/writes are a relaxation when several restricted domains interact. The
+result is a bank-pressure metric, not an allocation-feasibility proof or an
+exact spill count. Subclass bottlenecks, conflicting fixed assignments across
+instructions, edge permutations, rematerialization, and the allocator's choices
+can cause spills/copies even below the reported capacity. Early-clobber outputs
+are not modeled by the current MIR and would require extending this analysis.
+
+Non-register values and `ARBITRARY` do not consume registers. Unscheduled
+bookkeeping has no instruction-local footprint. Ordinary unused definitions do
+have a footprint. The earliest instruction attaining a block's maximum is kept;
+a peak found only at the exit boundary has no instruction location.
+
+## x86 banks
+
+GPR contains the allocator's 15 ordinary integer registers: RSP, RIP and APX
+R16--R31 are excluded. Reserving a frame pointer also excludes RBP and reduces
+capacity to 14. XMM contains XMM0--15. Flags are a separate unspillable resource
+and are not included in either bank. Callee-save entry values count like other
+SSA values until they die or allocation spills them.
+
+Membership comes from register units, not class names. GR8/GR32/GR64 constraints
+all contribute to GPR; scalar floating-point and SSE vector constraints all
+contribute to XMM. EAX/RAX aliases occupy one GPR. Partial-register packing is
+not attempted, matching this backend's allocation model.
+
+Examples with no unrelated live-through values:
+
+| Instruction requirements | GPR pressure |
+| --- | ---: |
+| Dying EAX input, RAX output | 1 |
+| Dying EAX input, EDX output | 2 |
+| CDQ, including its modeled EAX and EDX results | 2 |
+| RAX input, RDX output, RCX clobber | 3 |
+| RAX input/result with RAX and RDX clobbered | 2 |
+| Same clobbering instruction with its input also live afterwards | 3 |
+
+For context, LLVM's pressure tracker separately handles dead definitions and
+live-through pressure too; this analysis adds the bank-level instruction
+footprint needed for this compiler's fixed-register and clobber model.
+[LLVM RegisterPressure](https://llvm.org/docs/doxygen/classllvm_1_1RegPressureTracker.html)

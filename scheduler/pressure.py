@@ -1,0 +1,359 @@
+"""Experimental local ordering by measured register demand and live-value area.
+
+Input is scheduled, unallocated SSA MIR with repaired unspillable lifetimes.
+Build a fresh dependency DAG per block, explore schedules from the bottom, and
+retain the input order unless a complete legal candidate improves the objective
+without increasing either bank's peak. No instruction, operand, edge, or block
+membership changes. See doc/scheduling_plan.md for research and design limits.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from itertools import starmap
+
+from analysis.register_pressure import PressureBank, instruction_pressure
+from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from mir.arbitrary import is_arbitrary
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mioperation import FixedRegisterResult, clobbered_register_units
+from mir.traits import UNSCHEDULED
+from regalloc.liveness import compute_liveness
+from target.registers import Register
+
+
+@dataclass(slots=True, frozen=True)
+class PressureScheduleOptions:
+    beam_width: int = 4
+    beam_max_operations: int = 48
+    max_operations: int = 512
+    ready_limit: int = 32
+    max_evaluations: int = 20_000
+
+    def __post_init__(self) -> None:
+        if (
+            min(
+                self.beam_width,
+                self.beam_max_operations,
+                self.max_operations,
+                self.ready_limit,
+                self.max_evaluations,
+            )
+            < 1
+        ):
+            raise ValueError("pressure scheduling limits must be positive")
+
+
+@dataclass(slots=True)
+class PressureScheduleStatistics:
+    blocks_considered: int = 0
+    blocks_changed: int = 0
+    candidate_evaluations: int = 0
+    budget_exhaustions: int = 0
+    oversized_blocks: int = 0
+
+
+DEFAULT_OPTIONS = PressureScheduleOptions()
+
+
+def _bits(mask: int) -> list[int]:
+    result: list[int] = []
+    while mask:
+        bit = mask & -mask
+        result.append(bit.bit_length() - 1)
+        mask ^= bit
+    return result
+
+
+@dataclass(slots=True, frozen=True)
+class _State:
+    remaining: int
+    live: int
+    reverse_order: tuple[int, ...]
+    peaks: tuple[int, ...]
+    excess_area: int = 0
+    live_area: int = 0
+    unspillable_area: int = 0
+
+
+@dataclass(slots=True)
+class _BlockProblem:
+    operations: tuple[Operation, ...] = field(repr=False)
+    banks: tuple[PressureBank, ...]
+    values: list[Value] = field(repr=False)
+    bank_values: tuple[int, ...]
+    unspillable_values: dict[int, int]
+    uses: list[int]
+    definitions: list[int]
+    successors: list[int]
+    clobbers: list[int]
+    # Footprint depends on which operands cross, not on unrelated live values.
+    footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
+
+    def key(self, state: _State) -> tuple[int, ...]:
+        return (
+            sum(
+                max(0, peak - len(bank.registers))
+                for peak, bank in zip(state.peaks, self.banks, strict=True)
+            ),
+            state.excess_area,
+            sum(state.peaks),
+            state.live_area,
+            state.unspillable_area,
+        )
+
+    def step(self, state: _State, index: int) -> _State | None:
+        through = state.live & ~self.definitions[index]
+        # Nothing can clobber an unspillable value required by the suffix. Reading a
+        # second, different value of that same physical register also conflicts.
+        for bit, units in self.unspillable_values.items():
+            if through & bit and units & self.clobbers[index]:
+                return None
+        live = through | self.uses[index]
+        unspillable_units = 0
+        unspillable_count = 0
+        for bit, units in self.unspillable_values.items():
+            if live & bit:
+                if unspillable_units & units:
+                    return None
+                unspillable_units |= units
+                unspillable_count += 1
+        crossing_reads = through & self.uses[index]
+        pressure: list[int] = []
+        for bank_index, (bank, mask) in enumerate(
+            zip(self.banks, self.bank_values, strict=True)
+        ):
+            cache_key = (index, crossing_reads, bank_index)
+            footprint = self.footprints.get(cache_key)
+            if footprint is None:
+                crossing = [self.values[i] for i in _bits(crossing_reads)]
+                footprint = instruction_pressure(bank, self.operations[index], crossing)
+                footprint -= (crossing_reads & mask).bit_count()
+                self.footprints[cache_key] = footprint
+            pressure.append((through & mask).bit_count() + footprint)
+        return _State(
+            state.remaining & ~(1 << index),
+            live,
+            (*state.reverse_order, index),
+            tuple(starmap(max, zip(state.peaks, pressure, strict=True))),
+            state.excess_area
+            + sum(
+                max(0, count - len(bank.registers))
+                for count, bank in zip(pressure, self.banks, strict=True)
+            ),
+            state.live_area
+            + sum((live & mask).bit_count() for mask in self.bank_values),
+            state.unspillable_area + unspillable_count,
+        )
+
+
+def _problem(
+    block: Block,
+    live_out: dict[Value, None],
+    banks: tuple[PressureBank, ...],
+    unspillable: frozenset[Register],
+) -> tuple[_BlockProblem, _State]:
+    operations = tuple(op for op in block.operations if not op.has_trait(UNSCHEDULED))
+    positions = {op: i for i, op in enumerate(operations)}
+    values: list[Value] = []
+    value_bits: dict[Value, int] = {}
+    bank_values = [0] * len(banks)
+    unspillable_values: dict[int, int] = {}
+    unspillable_units = 0
+    for register in unspillable:
+        unspillable_units |= register.register_units
+
+    def value_bit(value: Value) -> int:
+        if value in value_bits:
+            return value_bits[value]
+        memberships = [bool(bank.domain(value.type)) for bank in banks]
+        units = (
+            value.type.register.register_units & unspillable_units
+            if isinstance(value.type, FixedRegisterResult)
+            else 0
+        )
+        if is_arbitrary(value) or not (any(memberships) or units):
+            value_bits[value] = 0
+            return 0
+        bit = 1 << len(values)
+        value_bits[value] = bit
+        values.append(value)
+        for i, member in enumerate(memberships):
+            if member:
+                bank_values[i] |= bit
+        if units:
+            unspillable_values[bit] = units
+        return bit
+
+    successors = [0] * len(operations)
+    uses: list[int] = []
+    definitions: list[int] = []
+    clobbers: list[int] = []
+    for i, operation in enumerate(operations):
+        inputs = [operand.value for operand in operation.operands]
+        dependencies = list(inputs)
+        if operation.has_trait(TERMINATOR):
+            dependencies.extend(
+                operand.value for edge in block.outs for operand in edge.operands
+            )
+            # The terminator is last even when it has no data dependency on
+            # an operation whose result is live in another block.
+            for j in range(len(operations)):
+                if j != i:
+                    successors[j] |= 1 << i
+        for value in dependencies:
+            if isinstance(value, OpResult) and value.owner in positions:
+                predecessor = positions[value.owner]
+                if predecessor != i:
+                    successors[predecessor] |= 1 << i
+        read_bits = 0
+        for value in inputs:
+            read_bits |= value_bit(value)
+        uses.append(read_bits)
+        result_bits = 0
+        for value in operation.results:
+            result_bits |= value_bit(value)
+        definitions.append(result_bits)
+        clobbers.append(clobbered_register_units(operation) & unspillable_units)
+    live = 0
+    for value in live_out:
+        live |= value_bit(value)
+    problem = _BlockProblem(
+        operations,
+        banks,
+        values,
+        tuple(bank_values),
+        unspillable_values,
+        uses,
+        definitions,
+        successors,
+        clobbers,
+    )
+    initial = _State(
+        (1 << len(operations)) - 1,
+        live,
+        (),
+        tuple((live & mask).bit_count() for mask in bank_values),
+    )
+    return problem, initial
+
+
+def _dominates(first: _State, second: _State) -> bool:
+    """Only compare equivalent suffix sets; future live sets then agree."""
+    return (
+        first.remaining == second.remaining
+        and first.live == second.live
+        and all(a <= b for a, b in zip(first.peaks, second.peaks, strict=True))
+        and first.excess_area <= second.excess_area
+        and first.live_area <= second.live_area
+        and first.unspillable_area <= second.unspillable_area
+    )
+
+
+def _search(
+    problem: _BlockProblem,
+    initial: _State,
+    baseline: _State,
+    options: PressureScheduleOptions,
+    statistics: PressureScheduleStatistics,
+    width: int,
+) -> _State:
+    beam = [initial]
+    evaluations = 0
+    for _ in problem.operations:
+        candidates: list[_State] = []
+        for state in beam:
+            # Prefer the original suffix on exact ties; the choice is stable
+            # across processes and independent of object hashes.
+            ready = [
+                i
+                for i in reversed(_bits(state.remaining))
+                if not problem.successors[i] & state.remaining
+            ]
+            legal = 0
+            for index in ready:
+                if evaluations >= options.max_evaluations:
+                    statistics.budget_exhaustions += 1
+                    statistics.candidate_evaluations += evaluations
+                    return baseline
+                evaluations += 1
+                candidate = problem.step(state, index)
+                if candidate is None:
+                    continue
+                # Keep a componentwise peak guarantee relative to the input.
+                if any(
+                    a > b for a, b in zip(candidate.peaks, baseline.peaks, strict=True)
+                ):
+                    continue
+                candidates.append(candidate)
+                legal += 1
+                if legal >= options.ready_limit:
+                    break
+        if not candidates:
+            statistics.candidate_evaluations += evaluations
+            return baseline
+        candidates.sort(key=problem.key)
+        beam = []
+        for candidate in candidates:
+            if any(_dominates(other, candidate) for other in beam):
+                continue
+            beam.append(candidate)
+            if len(beam) == width:
+                break
+    statistics.candidate_evaluations += evaluations
+    best = min(beam, key=problem.key)
+    return best if problem.key(best) < problem.key(baseline) else baseline
+
+
+def schedule_pressure(
+    function: MIFunction,
+    banks: tuple[PressureBank, ...],
+    unspillable_registers: frozenset[Register] = frozenset(),
+    options: PressureScheduleOptions = DEFAULT_OPTIONS,
+) -> PressureScheduleStatistics:
+    """Improve block orders after flag normalization, with bounded search.
+
+    Input order is always a candidate. Large blocks use a width-one search;
+    oversized blocks and incomplete searches retain the input. An additional
+    greedy run makes the beam experiment at least as good as that run's score.
+    """
+    if not function.has_property(SCHEDULED) or function.has_property(
+        REGISTERS_ASSIGNED
+    ):
+        raise ValueError("pressure scheduling requires scheduled MIR before allocation")
+    statistics = PressureScheduleStatistics()
+    liveness = compute_liveness(set(), function)
+    for block in function.blocks:
+        size = sum(not op.has_trait(UNSCHEDULED) for op in block.operations)
+        if size < 2:
+            continue
+        if size > options.max_operations:
+            statistics.oversized_blocks += 1
+            continue
+        statistics.blocks_considered += 1
+        problem, initial = _problem(
+            block, liveness[block].live_out, banks, unspillable_registers
+        )
+        baseline = initial
+        for index in reversed(range(size)):
+            next_state = problem.step(baseline, index)
+            if next_state is None:
+                raise ValueError(
+                    "pressure scheduling requires repaired unspillable lifetimes"
+                )
+            baseline = next_state
+        best = _search(problem, initial, baseline, options, statistics, 1)
+        if size <= options.beam_max_operations and options.beam_width > 1:
+            alternative = _search(
+                problem, initial, baseline, options, statistics, options.beam_width
+            )
+            if problem.key(alternative) < problem.key(best):
+                best = alternative
+        if best is baseline:
+            continue
+        unscheduled = [op for op in block.operations if op.has_trait(UNSCHEDULED)]
+        block.operations[:] = unscheduled + [
+            problem.operations[i] for i in reversed(best.reverse_order)
+        ]
+        statistics.blocks_changed += 1
+    return statistics
