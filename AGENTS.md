@@ -101,7 +101,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   can pass a `CSEPolicy` that says which different instructions compute the same.
 - **Scheduling** orders each block for low register pressure with libfirm's
   Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
-  block argument before computing the next one, and repairs flag lifetimes.
+  block argument before computing the next one, and repairs flag lifetimes;
+  the pressure scheduler (`scheduler/pressure.py`) then reorders that result
+  by tracked liveness per register bank.
 - **Callee-saved registers** arrive as fixed-register entry arguments and feed
   fixed-register operands on every return. They are ordinary SSA values: the
   allocator spills them under pressure, carries their stack slots across

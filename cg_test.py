@@ -84,7 +84,8 @@ class CGContext:
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
     demand_placement: bool = False
     regalloc: Literal["current", "two-phase"] = "current"
-    scheduler: Literal["current", "pressure"] = "current"
+    scheduler: Literal["current", "pressure"] = "pressure"
+    count_clobbers: bool = False
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
     _pressure_policy: X86Policy = field(init=False, default=DEFAULT_POLICY, repr=False)
@@ -204,7 +205,14 @@ def cg_function(
         run_pass(run_ctx, x86_combine, function)
         run_pass(run_ctx, x86_split_critical_edges, function)
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
-        run_pass(run_ctx, x86_schedule, function, ctx.scheduler, policy)
+        run_pass(
+            run_ctx,
+            x86_schedule,
+            function,
+            ctx.scheduler,
+            policy,
+            ctx.count_clobbers,
+        )
         run_pass(run_ctx, x86_allocate_registers, function, policy, ctx.regalloc)
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
@@ -300,8 +308,15 @@ def _main() -> None:
     parser.add_argument(
         "--scheduler",
         choices=("current", "pressure"),
-        default="current",
-        help="block scheduler (pressure enables experimental bounded search)",
+        default="pressure",
+        help="block scheduler (default: pressure, which reorders the current "
+        "scheduler's result by register pressure; current stops there)",
+    )
+    parser.add_argument(
+        "--sethi-ullman-clobbers",
+        action="store_true",
+        help="experimental: count calls and every register result in the "
+        "normal scheduler's register need (doc/scheduling.md)",
     )
     parser.add_argument(
         "--register-pressure",
@@ -372,6 +387,7 @@ def _main() -> None:
             demand_placement=args.demand_placement,
             regalloc=args.regalloc,
             scheduler=args.scheduler,
+            count_clobbers=args.sethi_ullman_clobbers,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after

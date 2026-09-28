@@ -26,11 +26,11 @@
   \ttestb\t%bl, %bl (esc)
   \tjne\t.LBB0_5 (esc)
   .LBB0_2:
-  \ttestb\t%bl, %bl (esc)
   \tmovsd\t(%rdi,%r14,8), %xmm1 (esc)
   \tmovsd\t%xmm1, (%rdi,%r15,8) (esc)
   \tmovsd\t%xmm0, (%rdi,%r14,8) (esc)
-  \tleaq\t-1(%r13), %r13 (esc)
+  \tdecq\t%r13 (esc)
+  \ttestb\t%bl, %bl (esc)
   \tje\t.LBB0_1 (esc)
   \tmovq\t-32(%rbp), %rbx (esc)
   \tmovq\t-48(%rbp), %r13 (esc)

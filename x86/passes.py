@@ -36,19 +36,31 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
 
 def x86_schedule(
     function: MIFunction,
-    scheduler: Literal["current", "pressure"] = "current",
+    scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy = DEFAULT_POLICY,
+    count_clobbers: bool = False,
 ) -> None:
+    """Schedule each block: libfirm's normal scheduler, then, by default, the
+    pressure scheduler on its result (doc/scheduling.md). `count_clobbers` is
+    the normal scheduler's experimental need estimate."""
+    # The stack and frame pointers are not allocated: their values must not
+    # overlap, as those of EFLAGS.
+    reserved = frozenset({R_RSP})
+    if reserve_frame_pointer(function, policy):
+        reserved |= {R_RBP}
     schedule_function(
         function,
         UNSPILLABLE_REGISTERS,
         recompute_flags,
         prepare_rematerialization=x86_prepare_flag_rematerialization,
+        single_registers=reserved,
+        count_clobbers=count_clobbers,
     )
     if scheduler == "pressure":
-        unspillable = UNSPILLABLE_REGISTERS | {R_RSP}
-        if reserve_frame_pointer(function, policy):
-            unspillable |= {R_RBP}
-        schedule_pressure(function, x86_pressure_banks(function, policy), unspillable)
+        schedule_pressure(
+            function,
+            x86_pressure_banks(function, policy),
+            UNSPILLABLE_REGISTERS | reserved,
+        )
     else:
         assert scheduler == "current"

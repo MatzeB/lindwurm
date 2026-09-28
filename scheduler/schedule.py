@@ -706,11 +706,17 @@ def _local_definitions(operation: Operation) -> list[Operation]:
     return result
 
 
+# The register need of an operation that clobbers registers, a call: more
+# than any expression needs, whatever the target has.
+CLOBBER_NEED = 1 << 16
+
+
 def _register_need(
     operation: Operation,
     definitions: list[Operation],
     need: dict[Operation, int],
     registers: frozenset[Register],
+    count_clobbers: bool,
 ) -> int:
     """Registers `operation` needs to be computed with its local operands, by
     Sethi-Ullman: evaluating the operands in descending order of their needs,
@@ -735,7 +741,18 @@ def _register_need(
     results = sum(
         1 for result in operation.results if _holds_register(result, registers)
     )
-    return max(result, min(results, 1))
+    if not count_clobbers:
+        return max(result, min(results, 1))
+    # Every register result occupies one of its own: `cdq` reads EAX and
+    # writes EDX as well, two at once (libfirm gives its Cltd one register of
+    # "additional pressure"). A call takes all the registers it clobbers, as
+    # libfirm's Call has a result for each: count it above any expression, so
+    # that what is live across it is as little as possible.
+    if operation.has_trait(MI_CLOBBERS) and getattr(
+        operation.properties, "clobbers", 0
+    ):
+        results = max(results, CLOBBER_NEED)
+    return max(result, results)
 
 
 def _depends_on(
@@ -800,7 +817,46 @@ def _add_loop_carried_order(
                 before[definition].insert(0, reader)
 
 
-def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None:
+def _order_ends(
+    roots: list[Operation],
+    before: dict[Operation, list[Operation]],
+    need: dict[Operation, int],
+    index: dict[Operation, int],
+    registers: frozenset[Register],
+    feeds_unspillable: Callable[[Operation, Operation], bool],
+) -> list[Operation]:
+    """Where the walk over a block starts, with `count_clobbers`."""
+    # The roots and what the terminator reads are the operands of the end of
+    # the block: the most demanding first, as for any operation's operands,
+    # results that leave the block after what has none, then the flags the
+    # terminator tests and the terminator itself. A call, which needs the
+    # most, comes before a constant that only later blocks read.
+    terminators = [root for root in roots if root.has_trait(TERMINATOR)]
+    flags = [
+        definition
+        for terminator in terminators
+        for definition in before[terminator]
+        if feeds_unspillable(definition, terminator)
+    ]
+    ends = [root for root in roots if not root.has_trait(TERMINATOR)] + [
+        definition
+        for terminator in terminators
+        for definition in before[terminator]
+        if definition not in flags
+    ]
+    ends.sort(
+        key=lambda operation: (
+            -need[operation],
+            any(_holds_register(result, registers) for result in operation.results),
+            index[operation],
+        )
+    )
+    return ends + flags + terminators
+
+
+def _schedule_dependencies(
+    block: Block, registers: frozenset[Register], count_clobbers: bool = False
+) -> None:
     """Order the operations of `block` the way libfirm's "normal" scheduler
     (beschednormal.c) does; doc/scheduling.md explains it."""
     operations = block.operations
@@ -814,7 +870,7 @@ def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None
     need: dict[Operation, int] = {}
     for operation in postorder(operations, successors=lambda op: definitions[op]):
         need[operation] = _register_need(
-            operation, definitions[operation], need, registers
+            operation, definitions[operation], need, registers, count_clobbers
         )
 
     def feeds_unspillable(definition: Operation, user: Operation) -> bool:
@@ -842,15 +898,19 @@ def _schedule_dependencies(block: Block, registers: frozenset[Register]) -> None
 
     used = {definition for local in before.values() for definition in local}
     roots = [operation for operation in operations if operation not in used]
-    # The terminator last; results that leave the block after what has none.
-    roots.sort(
-        key=lambda operation: (
-            operation.has_trait(TERMINATOR),
-            any(_holds_register(result, registers) for result in operation.results),
-            index[operation],
+    if count_clobbers:
+        order = _order_ends(roots, before, need, index, registers, feeds_unspillable)
+    else:
+        # The terminator last; results that leave the block after what has none.
+        order = sorted(
+            roots,
+            key=lambda operation: (
+                operation.has_trait(TERMINATOR),
+                any(_holds_register(result, registers) for result in operation.results),
+                index[operation],
+            ),
         )
-    )
-    schedule = postorder(roots + operations, successors=lambda op: before[op])
+    schedule = postorder(order + operations, successors=lambda op: before[op])
     # Store unscheduled operations at the front of the instruction list.
     # Stable sorting preserves their dependencies.
     schedule.sort(key=lambda operation: not operation.name.has_trait(UNSCHEDULED))
@@ -902,10 +962,22 @@ def schedule_function(
     recompute_unspillable: RecomputeUnspillable | None = None,
     *,
     prepare_rematerialization: PrepareRematerialization | None = None,
+    single_registers: frozenset[Register] = frozenset(),
+    count_clobbers: bool = False,
 ) -> None:
+    """`single_registers` are registers the allocator does not assign, such as
+    the stack pointer, whose values may pass between blocks but, like those of
+    an unspillable register, must not be live at the same time: every read of
+    one comes before the next definition.
+
+    `count_clobbers` is an experiment (doc/scheduling.md): the register need
+    counts every register result and a call above any expression, and the
+    walk starts from the most demanding end of the block."""
     for block in function.blocks:
-        _schedule_dependencies(block, unspillable_registers)
+        _schedule_dependencies(block, unspillable_registers, count_clobbers)
         _fix_unspillable_register_ranges(block, unspillable_registers)
+        _fix_unspillable_register_ranges(block, single_registers)
+        _check_unspillable_register_ranges(block, single_registers)
     if unspillable_registers and function.blocks:
         dominates = _dominance_query(function)
         cleanup: dict[int, OpResult] = {}

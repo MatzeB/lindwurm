@@ -102,14 +102,46 @@ back edge loses its copy and the jump into the loop.
 - **Latency.** Nothing separates a load from its first use.
 - **Flag producers and `lea`.** A value that leaves only on an edge can end
   up between a `cmp` and its branch. Late combine then cannot turn an
-  `lea` into `inc`, because EFLAGS is live.
+  `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
+  same with a zero between `cmp` and `cmov` (test/cg.isel_compare.t): it
+  stays `movl $0` instead of `xorl`, three bytes more.
 
-## Experimental replacement
+## The pressure scheduler
 
-`--scheduler=pressure` adds a new bottom-up DAG ordering engine with live-value
-tracking, separate GPR/XMM demand and bounded beam search. The existing scheduler
-supplies its normalized incumbent; the experiment reorders only within blocks
-and protects flags and reserved stack/frame pointers. See
+`--scheduler=pressure`, the default, reorders the result of the scheduler
+described above: a bottom-up DAG ordering engine with live-value tracking,
+separate GPR/XMM demand and bounded beam search. The order above is its
+incumbent and fallback; it reorders only within blocks and protects flags and
+reserved stack/frame pointers. See
 [scheduling_research.md](scheduling_research.md) for the literature review and
-[scheduling_plan.md](scheduling_plan.md) for the implemented design, limitations,
-and evaluation plan. The default remains the scheduler described above.
+[scheduling_plan.md](scheduling_plan.md) for the design and limitations.
+`--scheduler=current` stops after the order above.
+
+## Registers the allocator does not assign
+
+The stack pointer, and the frame pointer where one is reserved, are not
+allocated, yet their values are SSA values of their own: a dynamic alloca
+defines a new stack pointer from the old one. Like the values of EFLAGS, two
+of them must not be live at once, so every read of one has to come before the
+next definition. The ordering above does not know this by itself; the same
+repair that moves flag definitions (`_fix_unspillable_register_ranges()`)
+runs for these registers as well (`single_registers` of `schedule_function()`),
+without the flag recomputation, since their values may pass between blocks.
+
+## Experiment: calls in the register need
+
+`--sethi-ullman-clobbers` (`count_clobbers`) makes the register need count what
+an operation occupies: every register result, so that `cdq`, which writes EDX
+next to its EAX, counts two (libfirm's Cltd carries one register of
+"additional pressure"), and for an operation that clobbers registers, a call,
+more than any expression, as libfirm's Call has a result per clobbered
+register. The roots of a block and the terminator's dependencies are then
+ordered by that need, the most demanding first, the flags and the terminator
+last, so a call comes before the constants only later blocks read.
+
+It is off: over the timed benchmark set it executed 1.2% more instructions
+(huffbench 7.5%). Sethi-Ullman counts an operand from another block as one
+register and does not see that it dies: putting a call first also moves
+computations behind it whose operands then live across it. Which of the two
+orders leaves fewer values live across the call is a question of liveness,
+which the pressure scheduler tracks.

@@ -186,10 +186,10 @@
   .p2align\t4, 0x90 (esc)
   .type\tnegate_bits,@function (esc)
   negate_bits:
-  \tvmovsd\t.Lconst.negate_bits.f64.8000000000000000(%rip), %xmm0 (esc)
-  \tvmovq\t%rdi, %xmm1 (esc)
-  \tvxorps\t%xmm0, %xmm1, %xmm1 (esc)
-  \tvmovq\t%xmm1, %rax (esc)
+  \tvmovq\t%rdi, %xmm0 (esc)
+  \tvmovsd\t.Lconst.negate_bits.f64.8000000000000000(%rip), %xmm1 (esc)
+  \tvxorps\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvmovq\t%xmm0, %rax (esc)
   \tretq (esc)
   .Lfunc_end18:
   .size\tnegate_bits, .Lfunc_end18-negate_bits (esc)
