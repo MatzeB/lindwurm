@@ -166,6 +166,19 @@ Left to do:
   decision needs block frequencies and the pressure inside the loop. Which
   values to carry into a loop, and at which loop of a nest, is a heuristic
   that wants its own round with the benchmarks at hand.
+
+  The pressure is the missing piece: decide upfront how many values can
+  survive a whole iteration. libfirm computes the maximal pressure of every
+  loop per register class (`beloopana.c`), and its Belady spiller fills the
+  start workset of a loop header (`decide_start_workset()` in
+  `bespillbelady.c`) with the live-ins the loop reads, nearest next use
+  first, as long as the loop's pressure leaves room; the rest stay in
+  memory for the whole loop. Here that means a per-loop pressure analysis
+  like the one the two-phase allocator's first phase already runs on
+  liveness (`regalloc/belady.py`), counting a call's clobbers against the
+  registers that survive it. Its result chooses the invariants to restore at
+  the entry, and they then need registers kept free for them through the
+  loop rather than the original register happening to be free at the header.
 - Demand placement (`doc/demand_placement.md`) duplicates an operation
   instead of sinking it to the common dominator of its uses, but is off by
   default: a block argument joining copies of a constant loses the
