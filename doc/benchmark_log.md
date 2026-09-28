@@ -35,6 +35,51 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Restrict spilling to the failed register constraints
+
+Implementation `d5f0586`, compared with `3ecb464` on the six saved scalar
+inputs from the preceding investigation. Two-phase now restricts victims to
+the deficient role set from register matching, and at instructions considers
+only implicated live-through roles. This prevents integer spills caused by
+XMM pressure and avoids spilling mandatory read-only call arguments.
+
+| Whole program, instructions | Libfirm pref | Default | Two-phase before | After |
+|---|---:|---:|---:|---:|
+| spectral-norm | 200 | 229 | 253 | 221 |
+| FLOPS-8 | 150 | 175 | 199 | 189 |
+| recursive | 194 | 203 | 251 | 220 |
+| salsa20 | 320 | 259 | 320 | 320 |
+| Quicksort | 137 | 127 | 128 | 128 |
+| n-body | 254 | 236 | 232 | 221 |
+
+The FLOPS-8 steady-state loop falls from 50 to 45 instructions and from 13
+to eight stack references. It retains 30 FP arithmetic operations and two
+register copies. The integer counter now stays in a register. Libfirm still
+has 39 instructions and three stack references, and default has 43 and four;
+whole-value splitting and spilled argument transfers remain opportunities.
+
+In `fibFP`, the six unrelated integer callee-save pairs disappear, as does
+the spill/reload of a dying call argument. Instructions fall from 38 to 24,
+stack references from 20 to six. `takFP` falls from 68 to 49 instructions and
+50 to 31 stack references. Libfirm's corresponding functions have 25/four
+and 39/13, respectively, but its `fibFP` also has a different recursive
+transformation. These counts do not establish runtime rankings.
+
+Spectral-norm's `eval_A_times_u` and `eval_At_times_u` each fall from 59 to
+44 instructions and 34 to 19 stack references. Libfirm still has 39/12 and
+default 49/20. Existing array-memory versus SSA differences remain as noted
+in the preceding investigation.
+
+All six new outputs passed MIR verification and assembly, with unchanged
+input hashes and pre-allocation snapshots. Default/libfirm results are reused
+from the preceding comparison; neither implementation changed. Also recompiled
+the 58 previously supported native benchmark inputs with two-phase: all passed
+MIR verification and assembly. The ten known unsupported invoke/unwind inputs
+were excluded. No benchmark execution or timing was performed.
+
+Artifacts: `build/two-phase-pressure-witness/`, including source hashes, scalar
+and native command records, objects, assembly and extracted FLOPS-8 loops.
+
 ## 2026-09-27: Further libfirm spot checks and pressure-reduction diagnosis
 
 Measured `426fbfd`. Added six controlled scalar comparisons, using the same
