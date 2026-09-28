@@ -209,6 +209,11 @@ class RegAllocContext:
         default_factory=dict, repr=False
     )
     loop_uses: dict[Loop[Block], set[Value]] = field(default_factory=dict, repr=False)
+    # The register units some operation of the loop overwrites: calls, fixed
+    # results.
+    loop_clobbers: dict[Loop[Block], RegisterUnits] = field(
+        default_factory=dict, repr=False
+    )
 
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
@@ -665,6 +670,11 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
             for edge in block.outs
             for operand in edge.operands
         }
+        clobbers = 0
+        for block in members:
+            for operation in block.operations:
+                clobbers |= clobbered_register_units(operation)
+        ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
         header = loop.members[0]
@@ -1966,6 +1976,10 @@ def _restore_loop_live_ins(
     remain applicable. Reconciliation supplies the entry restore, and loop
     successors inherit the header's register assignment. Hard constraints can
     still evict it; this is a placement preference, not register reservation.
+
+    Only a clobber inside the loop rules the register out. The value keeps its
+    stack slot, so one after the loop, a call in an enclosing loop say, only
+    ends the register copy there, and the next use restores it as before.
     """
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
@@ -2003,7 +2017,7 @@ def _restore_loop_live_ins(
         register = get_register(value)
         if (
             ahead.use_weight <= entry_weight
-            or _clobbered(ahead.may_clobber, register)
+            or _clobbered(ctx.loop_clobbers[loop], register)
             or not _available(assigned, register)
         ):
             continue

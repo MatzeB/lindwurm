@@ -1,0 +1,60 @@
+  $ PATH=${TESTDIR}/..:$PATH
+
+  $ cg_test.py -o - ${TESTDIR}/regalloc_loop_restore.ll
+  .text
+  .globl\tsum (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tsum,@function (esc)
+  sum:
+  \tsubq\t$72, %rsp (esc)
+  \tmovq\t%r15, (%rsp) (esc)
+  \tmovq\t%rdx, 8(%rsp) (esc)
+  \tmovups\t%xmm0, 16(%rsp) (esc)
+  \tmovq\t%rsi, 32(%rsp) (esc)
+  \tmovq\t%rdi, 40(%rsp) (esc)
+  \tcallq\tclock@PLT (esc)
+  \txorl\t%eax, %eax (esc)
+  \tmovq\t%rax, %r15 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \tmovq\t32(%rsp), %rsi (esc)
+  \tmovq\t40(%rsp), %rax (esc)
+  \tmovups\t16(%rsp), %xmm0 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_2:
+  \tmovaps\t%xmm0, %xmm1 (esc)
+  \taddsd\t(%rax), %xmm1 (esc)
+  \tmovups\t%xmm1, 48(%rsp) (esc)
+  \taddq\t$8, %rax (esc)
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcmpq\t%rsi, %rax (esc)
+  \tjne\t.LBB0_2 (esc)
+  \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
+  \tjp\t.LBB0_6 (esc)
+  \tjne\t.LBB0_6 (esc)
+  .LBB0_4:
+  \tincl\t%r15d (esc)
+  \tmovq\t8(%rsp), %rax (esc)
+  \tcmpl\t%eax, %r15d (esc)
+  \tjl\t.LBB0_1 (esc)
+  \tcallq\tclock@PLT (esc)
+  \tmovups\t48(%rsp), %xmm0 (esc)
+  \tmovq\t(%rsp), %r15 (esc)
+  \taddq\t$72, %rsp (esc)
+  \tretq (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_6:
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcallq\treport@PLT (esc)
+  \tmovq\t32(%rsp), %rsi (esc)
+  \tmovups\t48(%rsp), %xmm1 (esc)
+  \tjmp\t.LBB0_4 (esc)
+  .Lfunc_end0:
+  .size\tsum, .Lfunc_end0-sum (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.sum.f64.40b7700000000000,@object (esc)
+  .Lconst.sum.f64.40b7700000000000:
+  \t.quad\t4663319084467748864 (esc)
+  .size\t.Lconst.sum.f64.40b7700000000000, 8 (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)

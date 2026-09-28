@@ -215,8 +215,15 @@ arguments, retain separate slots.
 At a hot single-entry loop header, a value arriving in memory may reclaim its
 original register if that register is free after placing the block arguments,
 its definition is outside the loop, its next use is hotter than the entry,
-and lookahead does not report a clobber of that register. Rematerializable
-values are also eligible. Demoted arguments are excluded.
+and nothing in the loop clobbers that register. Rematerializable values are
+also eligible. Demoted arguments are excluded.
+
+A clobber after the loop does not count: the value keeps its stack slot, so a
+call in an enclosing loop only ends the register copy there, and the next use
+restores it as it would without this. Stepanov's inner loops read their end
+pointer this way, which lives across a rarely executed `printf` of the outer
+loop; lookahead over the whole lifetime ruled the restore out and left a
+reload in every iteration.
 
 The entry must supply a valid stack copy or rematerialization recipe. Existing
 edge reconciliation inserts the restore, while successors inherit the header's
@@ -225,8 +232,11 @@ through block arguments, including backedges. The serialized MIR therefore
 contains the complete dataflow. This works for both GPRs and XMMs.
 
 This is conservative placement, not general region allocation. It skips
-multiple-entry loops, does not choose a different original register, and does
-not reserve the register against subsequent pressure. Hard constraints and
+multiple-entry loops, does not choose a different register when the original
+one is taken at the header, and does not reserve the register against
+subsequent pressure. A different register needs the restored copy to enter
+the loop as a new definition: a value keeps one register for its whole life,
+and a block's entry state names original values only. Hard constraints and
 later evictions can still require additional restores.
 
 ## Measurements

@@ -155,7 +155,11 @@ Left to do:
   entry of a hot single-entry loop when a register is free there; otherwise
   reloads and rematerializations stay block-local, and a value that left its
   register before the loop is restored in every block of the loop that uses
-  it. Shootout/sieve still rebuilds `leaq main.flags(%rip)` in both inner
+  it. Only clobbers inside the loop rule the restore out, but the value must
+  get its original register back, and that is often taken at the header:
+  nsieve-bits' base pointer (RAX) and huffbench's loop bound (R13) are
+  reloaded in every iteration for this. Shootout/sieve still rebuilds
+  `leaq main.flags(%rip)` in both inner
   loops after the `memset` call of the outer one. The restored copy would
   have to enter the loop as a new definition through a block argument, the
   way `_materialize_edge_restores()` threads restores made on edges, and the

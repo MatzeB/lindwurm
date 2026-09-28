@@ -96,6 +96,7 @@
   Files regalloc_fixed_copy_parse1.ll and regalloc_fixed_copy_parse2.ll are identical
   Files regalloc_loop_constants_parse1.ll and regalloc_loop_constants_parse2.ll are identical
   Files regalloc_loop_constants_check_parse1.ll and regalloc_loop_constants_check_parse2.ll are identical
+  Files regalloc_loop_restore_parse1.ll and regalloc_loop_restore_parse2.ll are identical
   Files regalloc_preserve_parse1.ll and regalloc_preserve_parse2.ll are identical
   Files regalloc_preserve_check_parse1.ll and regalloc_preserve_check_parse2.ll are identical
   Files regalloc_swap_parse1.ll and regalloc_swap_parse2.ll are identical
