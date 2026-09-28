@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -58,7 +59,9 @@ def test_static_counts(tmp_path: Path) -> None:
     asm.write_text(
         "f:\n\tmovq\t%rbx, 8(%rsp)\n\tjmp\t.L1\n.L1:\n\t.p2align\t4\n\tretq\n"
     )
-    assert bench.static_counts(asm) == {"insts": 3, "jmp": 1, "rsp": 1}
+    assert bench.static_counts([asm]) == {"insts": 3, "jmp": 1, "rsp": 1}
+    # Over the translation units of a program together.
+    assert bench.static_counts([asm, asm]) == {"insts": 6, "jmp": 2, "rsp": 2}
 
 
 def _suite(tmp_path: Path) -> Path:
@@ -150,3 +153,74 @@ def test_configurations() -> None:
         bench.parse_config("gcc")
     with pytest.raises(SystemExit):
         bench.parse_config("llc:/tmp")
+
+
+def test_code_sizes_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    suite = _suite(tmp_path)
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text(LISTING + '\n[[benchmark]]\npath = "MultiSource/Benchmarks/x"\n')
+
+    def unconfigured(_suite: Path) -> Path:
+        raise AssertionError("the small set needs no suite build")
+
+    monkeypatch.setattr(bench, "suite_build", unconfigured)
+    names = [b.name for b in bench.select([], suite, listing)]
+    assert "MultiSource/Benchmarks/x" not in names and len(names) == 5
+    with pytest.raises(AssertionError):
+        bench.select([], suite, listing, ("medium",))
+
+
+def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    suite = tmp_path / "suite"
+    build = tmp_path / "build"
+    relative = "MultiSource/Benchmarks/prog"
+    source = suite / relative
+    source.mkdir(parents=True)
+    directory = build / relative
+    directory.mkdir(parents=True)
+    (directory / "prog.test").write_text(
+        "RUN: cd %S ; %S/prog -n 3 < input.txt\n"
+        "VERIFY: %b/HashProgramOutput.sh %o\n"
+        "VERIFY: %b/fpcmp-target -r 0.01 %o %S/prog.reference_output.le\n"
+    )
+    objects = f"{build}/{relative}/CMakeFiles/prog.dir"
+    (build / "compile_commands.json").write_text(
+        json.dumps(
+            [
+                {
+                    "directory": str(build),
+                    "file": f"{source}/{name}.c",
+                    "output": f"{objects}/{name}.c.o",
+                    "command": f"{build}/tools/timeit --summary x.time "
+                    f"/usr/bin/clang -DNDEBUG -O3 -std=gnu17 -w -Werror=date-time "
+                    f"-DX=1 -Iinclude -o {objects}/{name}.c.o -c {source}/{name}.c",
+                }
+                for name in ("a", "b")
+            ]
+        )
+    )
+    (build / "build.ninja").write_text(
+        f"build {relative}/prog: C_EXECUTABLE_LINKER__prog_Release a.o b.o\n"
+        "  LINK_LIBRARIES = -lm\n"
+        "  POST_BUILD = cd somewhere && cmake -E create_symlink x y\n"
+        "\n"
+    )
+    monkeypatch.setattr(bench, "suite_build", lambda _suite: build)
+    benchmark = bench.multisource_benchmark(suite, relative, {})
+    assert benchmark.name == relative and benchmark.code_size == "medium"
+    assert [unit.source.name for unit in benchmark.units] == ["a.c", "b.c"]
+    assert benchmark.units[0].flags == (
+        "-DNDEBUG",
+        "-std=gnu17",
+        "-DX=1",
+        f"-I{build / 'include'}",
+    )
+    assert benchmark.args == ("-n", "3")
+    assert benchmark.stdin == directory / "input.txt"
+    assert benchmark.run_directory == directory
+    assert benchmark.fpcmp == ("-r", "0.01") and benchmark.hash_output
+    assert benchmark.reference == directory / "prog.reference_output.le"
+    assert benchmark.libraries == ("-lm",)
+    assert benchmark.setup is not None
+    assert benchmark.setup.endswith("cmake -E create_symlink x y")
+    assert "cmake_object_order_depends_target_prog" in benchmark.setup

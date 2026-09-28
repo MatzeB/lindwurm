@@ -345,6 +345,29 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
   code size for the jump; only for a few instructions, and only where the
   edge is frequent enough to matter.
 
+## MultiSource benchmarks: what fails
+
+`scripts/bench.py --code-size medium` runs the llvm-test-suite MultiSource
+programs of `scripts/benchmarks.toml`. Of the 199 outside UnitTests, 47 build,
+run and pass their check with our backend and llc (2026-09-27, `--no-run`
+over the suite's own list). The rest, by the first error of our backend:
+
+- 256-bit vector code from `-march=native`, which vector selection does not
+  handle yet: vector phis (42 programs), vectors of `i1` or other element
+  types (23), vector GEPs (18), `insertelement` (16), `shufflevector` (7),
+  and a few more operations. `--march=` without a value would test the
+  scalar code of these programs.
+- Missing intrinsics: `llvm.ctpop`, `llvm.load.relative`, `llvm.usub.sat`,
+  `llvm.sadd.sat`, `llvm.ucmp`.
+- **VersaBench/bmm prints wrong output**: a miscompile, llc's build is
+  right.
+- hexxagon, Prolangs-C++/city and lambda do not link: C++ constructors are
+  undefined (`HexxagonBoard::HexxagonBoard(HexxagonBoard const&)`), likely
+  the aliases clang makes of complete to base object constructors.
+- JM/ldecod, JM/lencod and sim fail their check with llc too: the harness
+  does not run them as the suite does yet. 7zip does not compile with clang
+  from the recorded flags.
+
 ## Smaller items
 
 - Have `make generated` run `ruff format` on what the generators write

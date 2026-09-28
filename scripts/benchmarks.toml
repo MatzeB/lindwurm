@@ -1,7 +1,11 @@
 # The default benchmark set of scripts/bench.py: llvm-test-suite programs the
-# backend compiles completely, by path under SingleSource/Benchmarks.
+# backend compiles completely, by path under SingleSource/Benchmarks, or for a
+# MultiSource program the path of its directory under the suite.
 #
 # Each [[benchmark]] may set
+#   code_size = "small"         "small" (SingleSource) or "medium"
+#                               (MultiSource); bench.py runs the small ones
+#                               unless --code-size says otherwise
 #   args  = ["12"]              arguments to pass
 #   stdin = { numbers = N }     N generated lines of numbers as input
 #   timed = false               build and check only
@@ -9,6 +13,11 @@
 #   skipped = "why"             left out unless named on the command line
 #   layout_sensitive = true     cycles move with the position of the code:
 #                               --offsets applies (the others take one)
+#   target = "name"             the program, where a MultiSource directory
+#                               has several
+# A MultiSource program takes its sources, flags, arguments, input and output
+# check from the test suite configured with CMake in build/test-suite, which
+# bench.py configures on first use; it runs in a copy of its directory.
 # A program run as the suite runs it (no arguments, its own input) is checked
 # against the suite's reference output; other variants against the first
 # configuration.
@@ -31,135 +40,173 @@
 
 [[benchmark]]
 path = "Adobe-C++/functionobjects.cpp"
+code_size = "small"
 
 [[benchmark]]
 path = "BenchmarkGame/n-body.c"
+code_size = "small"
 
 [[benchmark]]
 path = "BenchmarkGame/nsieve-bits.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "BenchmarkGame/recursive.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "BenchmarkGame/spectral-norm.c"
+code_size = "small"
 
 [[benchmark]]
 path = "CoyoteBench/huffbench.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Dhrystone/dry.c"
+code_size = "small"
 flags = ["-Wno-implicit-int"]
 
 [[benchmark]]
 path = "Dhrystone/fldry.c"
+code_size = "small"
 flags = ["-Wno-implicit-int"]
 
 [[benchmark]]
 path = "McGill/queens.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Misc-C++/mandel-text.cpp"
+code_size = "small"
 flags = ["-std=gnu++14"]
 
 [[benchmark]]
 path = "Misc-C++/stepanov_v1p2.cpp"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-1.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-2.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-3.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-4.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-5.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-6.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-7.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops-8.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops.c"
+code_size = "small"
 flags = ["-Wno-implicit-int"]
 
 [[benchmark]]
 path = "Misc/mandel-2.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/mandel.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Misc/pi.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Misc/richards_benchmark.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Misc/salsa20.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout-C++/ackermann.cpp"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/fibo.cpp"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/heapsort.cpp"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/lists.cpp"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout-C++/methcall.cpp"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/random.cpp"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout-C++/sieve.cpp"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout/fib2.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/heapsort.c"
+code_size = "small"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/lists.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout/methcall.c"
+code_size = "small"
 flags = ["-std=gnu17"]
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/random.c"
+code_size = "small"
 
 [[benchmark]]
 path = "Shootout/sieve.c"
+code_size = "small"
 layout_sensitive = true
 
 # Too short by default: checked as the suite runs them, timed larger. The
@@ -169,63 +216,77 @@ layout_sensitive = true
 
 [[benchmark]]
 path = "Misc-C++/bigfib.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Misc-C++/bigfib.cpp"
+code_size = "small"
 args = ["th", "75000"]
 
 [[benchmark]]
 path = "Shootout/ackermann.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/ackermann.c"
+code_size = "small"
 args = ["12"]
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout/strcat.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/strcat.c"
+code_size = "small"
 args = ["30000000"]
 skipped = "81% of the cycles in libc"
 
 [[benchmark]]
 path = "Shootout-C++/lists1.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/lists1.cpp"
+code_size = "small"
 args = ["3000000"]
 
 [[benchmark]]
 path = "Shootout-C++/strcat.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/strcat.cpp"
+code_size = "small"
 args = ["50000000"]
 skipped = "67% of the cycles in libstdc++ and libc, 16% unattributed"
 layout_sensitive = true
 
 [[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/sumcol.cpp"
+code_size = "small"
 stdin = { numbers = 5000000 }
 skipped = "94% of the cycles in libstdc++ and libc"
 
 [[benchmark]]
 path = "Shootout-C++/wc.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/wc.cpp"
+code_size = "small"
 stdin = { numbers = 20000000 }
 layout_sensitive = true
 
@@ -234,30 +295,37 @@ layout_sensitive = true
 
 [[benchmark]]
 path = "Misc/lowercase.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/hello.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/nestedloop.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/objinst.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/hello.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/nestedloop.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/objinst.c"
+code_size = "small"
 flags = ["-std=gnu17"]
 timed = false
 
@@ -267,15 +335,18 @@ timed = false
 
 [[benchmark]]
 path = "CoyoteBench/almabench.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Misc/fbench.c"
+code_size = "small"
 flags = ["-Wno-implicit-int"]
 timed = false
 
 [[benchmark]]
 path = "Shootout/hash.c"
+code_size = "small"
 timed = false
 
 # Fixed sizes too short to time, or reading input they are not given (the
@@ -284,52 +355,285 @@ timed = false
 
 [[benchmark]]
 path = "McGill/exptree.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "McGill/misr.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/ary2.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/moments.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/reversefile.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/spellcheck.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/wordfreq.cpp"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/Bubblesort.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/Perm.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/Quicksort.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/RealMM.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/Towers.c"
+code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Stanford/Treesort.c"
+code_size = "small"
+timed = false
+
+
+# MultiSource programs: code_size = "medium", run with --code-size medium or
+# all. These build, run and pass their check with our backend and llc; the
+# others of the suite's MultiSource (UnitTests left out) do not yet, mostly
+# for 256-bit vector code from -march=native. Those under 200 million cycles
+# with llc are checked only.
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/BitBench/drop3"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/BitBench/five11"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/Pathfinder"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Fhourstones-3.1"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/mason"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/01-qbsort"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/03-testtrie"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/12-IOtest"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/15-trie"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/17-bintr"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/network-dijkstra"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/network-patricia"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/security-rijndael"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/telecomm-CRC32"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/telecomm-adpcm"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/bisort"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/em3d"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/treeadd"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/voronoi"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/NP"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/deriv1"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/deriv2"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/employ"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/family"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/fsm"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/garage"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/life"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/objects"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/office"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/primes"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/simul"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/trees"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/vcirc"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/allroots"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/fixoutput"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/loader"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/plot2fig"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/ft"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/ks"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Rodinia/backprop"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Rodinia/pathfinder"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/enc-md5"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/enc-rc4"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/ecbdes"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/llubenchmark"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/adpcm/rawcaudio"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/adpcm/rawdaudio"
+code_size = "medium"
 timed = false

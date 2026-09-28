@@ -7,15 +7,21 @@
     python scripts/bench.py test/queens.ll:13 --offsets 8 --json q.json
 
 Benchmarks are llvm-test-suite programs, named by their path under
-SingleSource/Benchmarks or any unique part of it, or local `.ll` files with
+SingleSource/Benchmarks or any unique part of it, a MultiSource program by
+its directory (`MultiSource/Benchmarks/Olden/bh`), or local `.ll` files with
 optional arguments after a colon. Without names, the set in
-scripts/benchmarks.toml runs, less the entries it marks `skipped`; naming
-one runs it all the same.
+scripts/benchmarks.toml runs, less the entries it marks `skipped`, and of
+those only the SingleSource ones, `code_size = "small"`, unless --code-size
+asks for the MultiSource ones ("medium") or all; naming one runs it all the
+same.
 
-Each benchmark becomes one LLVM IR file, `clang -O3 -march=native` (see
---march) with Nix's hardening off, and every configuration (`-c`, repeatable,
-`label=kind` to name it) compiles that same file to assembly, which is linked
-with the system compiler. The JSON results record each file's SHA-256.
+Each translation unit becomes one LLVM IR file, `clang -O3 -march=native`
+(see --march) with Nix's hardening off, and every configuration (`-c`,
+repeatable, `label=kind` to name it) compiles that same file to assembly,
+which is linked with the system compiler. The JSON results record the
+SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
+arguments, input and output check come from the test suite configured with
+CMake in build/test-suite, done on first use.
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits.
@@ -28,7 +34,10 @@ probes); a warning says when the IR carries them anyway.
 
 A test-suite program runs as the suite runs it: no arguments, stdin from its
 `.reference_input` if there is one, and its output plus `exit N` must equal
-its `.reference_output`. A local `.ll` has no reference; the first
+its `.reference_output`. A MultiSource program runs in a copy of its
+directory with the arguments and input of its lit test, and the suite's
+`fpcmp` checks its output (stdout and stderr, as the suite's timeit collects
+them) with the test's tolerance. A local `.ll` has no reference; the first
 configuration's output stands in. A failing check skips the timing.
 
 Timing is `perf stat` of user-space events, pinned with `taskset` to one core
@@ -59,8 +68,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from collections.abc import Callable
@@ -74,6 +85,9 @@ DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
 PIVOETTE_ELEMENT = "https://matzeb.github.io/pivoette/pivoette-element.js"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = ROOT / "build" / "bench"
+# The test suite configured with CMake, for the sources, flags, commands and
+# checks of its MultiSource programs; configured on first use.
+SUITE_BUILD = ROOT / "build" / "test-suite"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
 # The flags the test suite's CMake build records for these programs, and no
 # hardening: distributions and compiler wrappers enable stack protectors and
@@ -102,13 +116,31 @@ PAD_STEP = 16
 # A run during which another thread of the pinned core was busy for more than
 # this share of the time counts as disturbed: its cycles are too high.
 DISTURBED = 0.05
+# Seconds our backend may take for one translation unit, and a program for
+# one run.
+COMPILE_TIMEOUT = 1800
+RUN_TIMEOUT = 120
 # Runs shorter than this many scheduler ticks are not judged.
 MIN_TICKS = 20
+
+
+@dataclass(slots=True, frozen=True)
+class Unit:
+    """One translation unit, with the flags it is compiled with besides
+    SUITE_FLAGS and -march."""
+
+    source: Path
+    flags: tuple[str, ...] = ()
+
+    @property
+    def is_cxx(self) -> bool:
+        return self.source.suffix in (".cpp", ".cc", ".cxx", ".C")
 
 
 @dataclass(slots=True)
 class Benchmark:
     name: str
+    # The source file, or for a MultiSource program its directory.
     source: Path
     flags: tuple[str, ...] = ()
     args: tuple[str, ...] = ()
@@ -123,10 +155,34 @@ class Benchmark:
     # Whether its cycles move with the position of its code, so that --offsets
     # applies; None where that was never measured, which counts as moving.
     layout_sensitive: bool | None = None
+    # "small" for a SingleSource program, "medium" for a MultiSource one.
+    code_size: str = "small"
+    # The translation units of a MultiSource program; a SingleSource program
+    # is `source` with `flags`.
+    multi_units: tuple[Unit, ...] = ()
+    # Where the program runs; its source directory unless it has data files.
+    workdir: Path | None = None
+    # A shell command that puts the program's data files and reference output
+    # into `workdir`, the suite build's own step after linking it.
+    setup: str | None = None
+    libraries: tuple[str, ...] = ("-lm",)
+    # The options of the test suite's `fpcmp` that checks the output; None to
+    # compare it exactly. `hash_output` compares its MD5 instead, as the
+    # suite's HashProgramOutput.sh does.
+    fpcmp: tuple[str, ...] | None = None
+    hash_output: bool = False
+
+    @property
+    def units(self) -> tuple[Unit, ...]:
+        return self.multi_units or (Unit(self.source, self.flags),)
 
     @property
     def is_cxx(self) -> bool:
-        return self.source.suffix in (".cpp", ".cc", ".cxx")
+        return any(unit.is_cxx for unit in self.units)
+
+    @property
+    def run_directory(self) -> Path:
+        return self.workdir or self.source.parent
 
     @property
     def is_ll(self) -> bool:
@@ -161,7 +217,18 @@ def fail(message: str) -> NoReturn:
 # ------------------------------------------------------------ benchmark set
 
 
-ENTRY_KEYS = {"path", "args", "stdin", "timed", "flags", "skipped", "layout_sensitive"}
+ENTRY_KEYS = {
+    "path",
+    "args",
+    "stdin",
+    "timed",
+    "flags",
+    "skipped",
+    "layout_sensitive",
+    "code_size",
+    "target",
+}
+CODE_SIZES = ("small", "medium")
 
 
 def suite_benchmark(
@@ -201,6 +268,9 @@ def suite_benchmark(
     numbers = stdin.get("numbers", 0)
     if not isinstance(numbers, int):
         fail(f"{relative}: stdin numbers is a count")
+    code_size = str(entry.get("code_size", "small"))
+    if code_size not in CODE_SIZES:
+        fail(f"{relative}: code_size is one of {', '.join(CODE_SIZES)}")
     if args:
         name += "@" + "_".join(str(arg) for arg in args)
     if numbers:
@@ -214,6 +284,7 @@ def suite_benchmark(
         timed=timed,
         skipped=skipped,
         layout_sensitive=layout_sensitive,
+        code_size=code_size,
     )
     base = source.with_suffix("")
     input_file = base.with_name(base.name + ".reference_input")
@@ -226,7 +297,200 @@ def suite_benchmark(
     return benchmark
 
 
-def default_set(suite: Path, listing: Path | None = None) -> list[Benchmark]:
+def suite_build(suite: Path) -> Path:
+    """The test suite configured with CMake in SUITE_BUILD, with its `fpcmp`
+    built: configuring writes the compilation database and a lit test per
+    program, which is all that is needed of it."""
+    if not (SUITE_BUILD / "compile_commands.json").exists():
+        SUITE_BUILD.mkdir(parents=True, exist_ok=True)
+        result = run(
+            [
+                "cmake",
+                "-G",
+                "Ninja",
+                "-DCMAKE_C_COMPILER=clang",
+                "-DCMAKE_CXX_COMPILER=clang++",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                "-DTEST_SUITE_SUBDIRS=MultiSource",
+                "-DTEST_SUITE_COLLECT_CODE_SIZE=OFF",
+                # sqlite3 generates its input with Tcl.
+                *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := shutil.which("tclsh")) else []),
+                "-C",
+                str(suite / "cmake" / "caches" / "O3.cmake"),
+                str(suite),
+            ],
+            cwd=SUITE_BUILD,
+        )
+        if result.returncode:
+            fail(f"configuring the test suite: {result.stdout[-300:]}")
+    if not (SUITE_BUILD / "tools" / "fpcmp-target").exists():
+        result = run(["ninja", "fpcmp-target"], cwd=SUITE_BUILD)
+        if result.returncode:
+            fail(f"building fpcmp: {result.stdout[-300:]}")
+    return SUITE_BUILD
+
+
+@functools.cache
+def _compile_commands(build: Path) -> dict[str, list[Unit]]:
+    """The translation units of each program, by the directory of its object
+    files (`.../CMakeFiles/TARGET.dir`), with the flags the suite records
+    that change the code: defines, include paths, language options."""
+    entries = json.loads((build / "compile_commands.json").read_text("utf-8"))
+    units: dict[str, list[Unit]] = {}
+    for entry in entries:
+        words = shlex.split(entry["command"])
+        # Skip the suite's `timeit --summary FILE` in front of the compiler.
+        start = next(
+            i for i, word in enumerate(words) if re.search(r"clang(\+\+)?$", word)
+        )
+        directory = Path(entry["directory"])
+        flags: list[str] = []
+        words = words[start + 1 :]
+        index = 0
+        while index < len(words):
+            word = words[index]
+            index += 1
+            if word in ("-o", "-MF", "-MT", "-MQ", "--summary"):
+                index += 1
+            elif (
+                word in ("-c", "-MD", "-MMD", "-w")
+                or word == entry["file"]
+                or word.startswith(("-O", "-Werror", "-Wno-error"))
+            ):
+                continue
+            elif word.startswith("-I"):
+                include = word[2:] or words[(index := index + 1) - 1]
+                flags.append("-I" + str((directory / include).resolve()))
+            elif word == "-include":
+                flags += ["-include", str((directory / words[index]).resolve())]
+                index += 1
+            elif word.startswith("-"):
+                flags.append(word)
+        output = Path(entry["output"])
+        key = str(output.parent if output.is_absolute() else directory / output.parent)
+        while not key.endswith(".dir"):
+            key = str(Path(key).parent)
+        units.setdefault(key, []).append(Unit(Path(entry["file"]), tuple(flags)))
+    return units
+
+
+@functools.cache
+def _link_steps(build: Path) -> dict[str, tuple[tuple[str, ...], str | None]]:
+    """The libraries each program links, by its path in the build, and the
+    shell command the build runs after linking it: the links or copies of
+    its data files and reference output into its directory."""
+    steps: dict[str, tuple[tuple[str, ...], str | None]] = {}
+    target = None
+    for line in (build / "build.ninja").read_text("utf-8").splitlines():
+        match = re.match(r"build (\S+): C(XX)?_EXECUTABLE_LINKER", line)
+        if match:
+            target = match.group(1)
+            steps[target] = ((), None)
+        elif target and line.startswith("  LINK_LIBRARIES = "):
+            libraries = tuple(line.split("=", 1)[1].split())
+            steps[target] = (libraries, steps[target][1])
+        elif target and line.startswith("  POST_BUILD = "):
+            command = line.split("=", 1)[1].strip()
+            steps[target] = (steps[target][0], None if command == ":" else command)
+        elif not line.startswith("  "):
+            target = None
+    return steps
+
+
+def multisource_benchmark(
+    suite: Path, relative: str, entry: dict[str, object]
+) -> Benchmark:
+    """A MultiSource program, a directory under the suite with a lit test in
+    the configured build: its sources and flags from the compilation
+    database, how it runs from the test's RUN line, and how its output is
+    checked from its VERIFY lines. `target` names the program where the
+    directory has several."""
+    unknown = set(entry) - ENTRY_KEYS
+    if unknown:
+        fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
+    build = suite_build(suite)
+    directory = build / relative
+    tests = sorted(directory.glob("*.test"))
+    target = entry.get("target")
+    if target is None:
+        if len(tests) != 1:
+            fail(f"{relative}: {len(tests)} programs, name one as target")
+        test = tests[0]
+    else:
+        test = directory / f"{target}.test"
+        if not test.exists():
+            fail(f"{relative}: no program {target}")
+    program = test.stem
+    run_line = ""
+    fpcmp: tuple[str, ...] | None = None
+    reference = None
+    hash_output = False
+    for line in test.read_text("utf-8").splitlines():
+        kind, _, command = line.partition(":")
+        if kind == "RUN":
+            run_line = command
+        elif kind == "VERIFY" and "HashProgramOutput.sh" in command:
+            hash_output = True
+        elif kind == "VERIFY" and "fpcmp" in command:
+            words = shlex.split(command)
+            fpcmp = tuple(words[1 : words.index("%o")])
+            reference = directory / words[-1].replace("%S/", "")
+    # `cd %S ; %S/PROGRAM ARGS [< INPUT]`
+    words = shlex.split(run_line.split(";", 1)[1].replace("%S", "."))
+    stdin = None
+    if "<" in words:
+        stdin = words[words.index("<") + 1]
+        words = words[: words.index("<")]
+    source = suite / relative
+    units = _compile_commands(build).get(
+        str(directory / "CMakeFiles" / f"{program}.dir"), []
+    )
+    if not units:
+        fail(f"{relative}: no sources of {program} in the compilation database")
+    name = relative if program == Path(relative).name else f"{relative}/{program}"
+    code_size = str(entry.get("code_size", "medium"))
+    if code_size not in CODE_SIZES:
+        fail(f"{relative}: code_size is one of {', '.join(CODE_SIZES)}")
+    timed = entry.get("timed", True)
+    skipped = entry.get("skipped")
+    marked = entry.get("layout_sensitive")
+    if not isinstance(timed, bool) or not (skipped is None or isinstance(skipped, str)):
+        fail(f"{relative}: timed is true or false, skipped a string")
+    libraries, post_build = _link_steps(build).get(f"{relative}/{program}", ((), None))
+    # What the program's build depends on besides its objects, such as
+    # generated inputs, and then its data files.
+    setup = shlex.join(
+        ["ninja", "-C", str(build), f"cmake_object_order_depends_target_{program}"]
+    )
+    if post_build:
+        setup += f" && {post_build}"
+    return Benchmark(
+        name=name,
+        source=source,
+        args=tuple(words[1:]),
+        # Where the suite runs it, with the data its build links there.
+        workdir=directory,
+        setup=setup,
+        stdin=directory / stdin if stdin else None,
+        reference=reference,
+        timed=timed,
+        skipped=skipped,
+        layout_sensitive=marked if isinstance(marked, bool) else None,
+        code_size=code_size,
+        multi_units=tuple(units),
+        libraries=libraries,
+        fpcmp=fpcmp,
+        hash_output=hash_output,
+    )
+
+
+def default_set(
+    suite: Path,
+    listing: Path | None = None,
+    code_sizes: tuple[str, ...] = CODE_SIZES,
+) -> list[Benchmark]:
+    """The entries of `listing` of the given code sizes: a MultiSource one is
+    "medium" unless it says otherwise, anything else "small"."""
     with (listing or DEFAULT_SET).open("rb") as file:
         entries = tomllib.load(file).get("benchmark", [])
     result = []
@@ -234,7 +498,14 @@ def default_set(suite: Path, listing: Path | None = None) -> list[Benchmark]:
         path = entry.get("path")
         if not isinstance(path, str):
             fail(f"a [[benchmark]] in {listing or DEFAULT_SET} has no path")
-        result.append(suite_benchmark(suite, path, entry))
+        multisource = path.startswith("MultiSource/")
+        size = entry.get("code_size", "medium" if multisource else "small")
+        if size not in code_sizes:
+            continue
+        if multisource:
+            result.append(multisource_benchmark(suite, path, entry))
+        else:
+            result.append(suite_benchmark(suite, path, entry))
     return result
 
 
@@ -245,10 +516,13 @@ def numbers_text(count: int) -> str:
 
 
 def select(
-    specs: list[str], suite: Path, listing: Path | None = None
+    specs: list[str],
+    suite: Path,
+    listing: Path | None = None,
+    code_sizes: tuple[str, ...] = ("small",),
 ) -> list[Benchmark]:
     if not specs:
-        return [b for b in default_set(suite, listing) if b.skipped is None]
+        return [b for b in default_set(suite, listing, code_sizes) if b.skipped is None]
     known: list[Benchmark] | None = None
     result = []
     for spec in specs:
@@ -261,12 +535,15 @@ def select(
                 Benchmark(name=source.stem, source=source, args=tuple(args.split()))
             )
             continue
+        if spec.startswith("MultiSource/") and (suite / spec).is_dir():
+            result.append(multisource_benchmark(suite, spec.rstrip("/"), {}))
+            continue
         suite_path = suite / "SingleSource" / "Benchmarks" / spec
         if suite_path.exists():
             result.append(suite_benchmark(suite, spec))
             continue
         if known is None:
-            known = default_set(suite, listing)
+            known = default_set(suite, listing, CODE_SIZES)
         # A whole name or last component wins over a part of one: `sieve`
         # is Shootout/sieve, not also BenchmarkGame/nsieve-bits.
         matches = [b for b in known if spec in (b.name, b.name.rsplit("/", 1)[-1])]
@@ -300,38 +577,43 @@ def parse_config(spec: str) -> Config:
 
 
 def run(
-    command: list[str], cwd: Path | None = None
+    command: list[str], cwd: Path | None = None, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command, capture_output=True, text=True, cwd=cwd, env=CLANG_ENV
-    )
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            env=CLANG_ENV,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"timeout after {timeout:.0f}s: {command[0]}") from error
 
 
 def compiler(benchmark: Benchmark) -> str:
     return "clang++" if benchmark.is_cxx else "clang"
 
 
-def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> Path:
-    """The benchmark as LLVM IR, the one input every configuration compiles.
-    Rebuilt when the source is newer or the command differs."""
-    if benchmark.is_ll:
-        return benchmark.source
-    ll = build / "ir" / (benchmark.name.replace("/", "_") + ".ll")
+def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
+    """`unit` as LLVM IR in `ll`, rebuilt when the source is newer or the
+    command differs."""
     command = [
-        compiler(benchmark),
+        "clang++" if unit.is_cxx else "clang",
         *SUITE_FLAGS,
         *([f"-march={march}"] if march else []),
-        *benchmark.flags,
+        *unit.flags,
         "-S",
         "-emit-llvm",
         "-o",
         str(ll),
-        str(benchmark.source),
+        str(unit.source),
     ]
     stamp = ll.with_suffix(".command")
     if (
         ll.exists()
-        and ll.stat().st_mtime >= benchmark.source.stat().st_mtime
+        and ll.stat().st_mtime >= unit.source.stat().st_mtime
         and stamp.exists()
         and stamp.read_text(encoding="utf-8") == shlex.join(command)
     ):
@@ -344,17 +626,35 @@ def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> Path:
     return ll
 
 
+def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> list[Path]:
+    """The benchmark as LLVM IR, one file per translation unit, which every
+    configuration compiles."""
+    if benchmark.is_ll:
+        return [benchmark.source]
+    name = benchmark.name.replace("/", "_")
+    if not benchmark.multi_units:
+        return [_unit_ir(benchmark.units[0], build / "ir" / f"{name}.ll", march)]
+    return [
+        _unit_ir(unit, build / "ir" / name / f"{index}_{unit.source.stem}.ll", march)
+        for index, unit in enumerate(benchmark.units)
+    ]
+
+
 def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Path:
     """Compile the shared IR `ll` with `config`: every configuration reads
     the same file. `clang` optimizes it again before generating code."""
-    out = build / config.label / (benchmark.name.replace("/", "_") + ".s")
+    name = benchmark.name.replace("/", "_")
+    if benchmark.multi_units:
+        out = build / config.label / name / (ll.stem + ".s")
+    else:
+        out = build / config.label / (name + ".s")
     out.parent.mkdir(parents=True, exist_ok=True)
     if config.kind == "llpc":
         python = config.root / ".venv" / "bin" / "python"
         if not python.exists():
             python = Path(sys.executable)
         command = [str(python), "cg_test.py", "-o", str(out), str(ll)]
-        result = run(command, cwd=config.root)
+        result = run(command, cwd=config.root, timeout=COMPILE_TIMEOUT)
     elif config.kind == "llc":
         command = ["llc", "-O2", "-relocation-model=pic", "-o", str(out), str(ll)]
         result = run(command)
@@ -382,24 +682,36 @@ def padded(asm: Path, offset: int) -> Path:
     return out
 
 
-def link(benchmark: Benchmark, asm: Path) -> Path:
-    exe = asm.with_suffix("")
-    result = run([compiler(benchmark), "-o", str(exe), str(asm), "-lm"])
+def link(benchmark: Benchmark, asms: list[Path]) -> Path:
+    """Link the assembly of all translation units; the first one's name,
+    without suffix, names the program, so padded variants get their own."""
+    exe = asms[0].with_suffix("")
+    result = run(
+        [
+            compiler(benchmark),
+            "-o",
+            str(exe),
+            *(str(asm) for asm in asms),
+            *benchmark.libraries,
+            "-lm",
+        ]
+    )
     if result.returncode:
         raise RuntimeError(f"link: {result.stderr.strip()[-200:]}")
     return exe
 
 
-def static_counts(asm: Path) -> dict[str, int]:
+def static_counts(asms: list[Path]) -> dict[str, int]:
     counts = {"insts": 0, "jmp": 0, "rsp": 0}
-    for line in asm.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not line.startswith("\t") or not stripped or stripped[0] in ".#":
-            continue
-        counts["insts"] += 1
-        opcode = stripped.split(None, 1)[0]
-        counts["jmp"] += opcode == "jmp"
-        counts["rsp"] += "(%rsp)" in stripped
+    for asm in asms:
+        for line in asm.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not line.startswith("\t") or not stripped or stripped[0] in ".#":
+                continue
+            counts["insts"] += 1
+            opcode = stripped.split(None, 1)[0]
+            counts["jmp"] += opcode == "jmp"
+            counts["rsp"] += "(%rsp)" in stripped
     return counts
 
 
@@ -443,37 +755,100 @@ def pick_cpu(core: str, cpu: int | None) -> tuple[int | None, str]:
     return int(high or low), pmu
 
 
+def _input_text(benchmark: Benchmark) -> str:
+    if benchmark.numbers:
+        return numbers_text(benchmark.numbers)
+    if benchmark.stdin:
+        return benchmark.stdin.read_text(encoding="utf-8", errors="surrogateescape")
+    return ""
+
+
 def run_with_input(
     benchmark: Benchmark, command: list[str], capture: bool
 ) -> subprocess.CompletedProcess[str]:
     """Run `command` in the benchmark's directory, with its reference input,
-    if any, on stdin; capture stdout only if asked, stderr always."""
-    if benchmark.numbers:
-        input_text = numbers_text(benchmark.numbers)
-    elif benchmark.stdin:
-        input_text = benchmark.stdin.read_text(encoding="utf-8")
-    else:
-        input_text = ""
+    if any, on stdin; capture stdout only if asked, stderr always. An input
+    file is stdin itself, as the suite's timeit gives it: a program may seek
+    on it, which a pipe does not allow."""
+    if benchmark.stdin and not benchmark.numbers:
+        with benchmark.stdin.open("rb") as stdin:
+            return subprocess.run(
+                command,
+                stdin=stdin,
+                stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                # Some programs write binary output (ray's image); keep its bytes.
+                errors="surrogateescape",
+                timeout=RUN_TIMEOUT,
+                cwd=benchmark.run_directory,
+            )
     return subprocess.run(
         command,
-        input=input_text,
+        input=_input_text(benchmark),
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
-        # Some programs write binary output (ray's image); keep its bytes.
         errors="surrogateescape",
-        timeout=600,
-        cwd=benchmark.source.parent,
+        timeout=RUN_TIMEOUT,
+        cwd=benchmark.run_directory,
     )
 
 
 def execute(benchmark: Benchmark, exe: Path) -> str:
-    """What the test suite compares: stdout, then `exit N` on a line."""
+    """What the test suite compares: stdout, then `exit N` on a line. For a
+    MultiSource program, as the suite's timeit writes it: stdout and stderr
+    in one stream, then `exit N` without a newline added before it."""
+    if benchmark.multi_units:
+        # Bytes, not text: some write binary data, whose \r\n text mode would
+        # translate. The input file is stdin itself, which a program may seek.
+        with (benchmark.stdin or Path(os.devnull)).open("rb") as stdin:
+            result = subprocess.run(
+                [str(exe), *benchmark.args],
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=RUN_TIMEOUT,
+                cwd=benchmark.run_directory,
+            )
+        output = result.stdout.decode("utf-8", errors="surrogateescape")
+        return output + f"exit {result.returncode}\n"
     result = run_with_input(benchmark, [str(exe), *benchmark.args], capture=True)
     output = result.stdout
     if output and not output.endswith("\n"):
         output += "\n"
     return output + f"exit {result.returncode}\n"
+
+
+def check_output(benchmark: Benchmark, output: str, expected: str | None) -> str | None:
+    """Why `output` is wrong, or None. The suite's `fpcmp` checks a program
+    whose test uses it, with the tolerance the test gives, against the
+    reference, after replacing the output by its MD5 where the test hashes it;
+    anything else must equal `expected`."""
+    if benchmark.fpcmp is None or benchmark.reference is None:
+        if expected is None or output == expected:
+            return None
+        return "output differs from " + (
+            "reference" if benchmark.reference else "the first configuration"
+        )
+    data = output.encode("utf-8", errors="surrogateescape")
+    if benchmark.hash_output:
+        data = (hashlib.md5(data).hexdigest() + "\n").encode()  # noqa: S324
+    with tempfile.NamedTemporaryFile(suffix=".out") as file:
+        file.write(data)
+        file.flush()
+        result = run(
+            [
+                str(SUITE_BUILD / "tools" / "fpcmp-target"),
+                *benchmark.fpcmp,
+                file.name,
+                str(benchmark.reference),
+            ]
+        )
+    if result.returncode == 0:
+        return None
+    lines = (result.stdout + result.stderr).strip().splitlines()
+    return "fpcmp: " + (lines[0][:150] if lines else "output differs from reference")
 
 
 def siblings(cpu: int) -> list[int]:
@@ -558,20 +933,19 @@ def parse_perf(
 def measure(
     benchmark: Benchmark,
     config: Config,
-    asm: Path,
+    asms: list[Path],
     expected: str | None,
     args: argparse.Namespace,
     pmu: str,
     cpu: int | None,
 ) -> tuple[Result, str | None]:
-    result = Result(benchmark.name, config.label, static=static_counts(asm))
-    exe = link(benchmark, asm)
+    result = Result(benchmark.name, config.label, static=static_counts(asms))
+    exe = link(benchmark, asms)
     output = execute(benchmark, exe)
-    if expected is not None and output != expected:
+    wrong = check_output(benchmark, output, expected)
+    if wrong is not None:
         result.status = "WRONG"
-        result.detail = "output differs from " + (
-            "reference" if benchmark.reference else "the first configuration"
-        )
+        result.detail = wrong
         return result, output
     if args.no_run or not benchmark.timed:
         return result, output
@@ -582,7 +956,8 @@ def measure(
         else 1
     )
     for index in range(offsets):
-        variant = link(benchmark, padded(asm, index * PAD_STEP))
+        # The first translation unit's padding moves all the code after it.
+        variant = link(benchmark, [padded(asms[0], index * PAD_STEP), *asms[1:]])
         runs, disturbed = perf_stat(
             benchmark, variant, args.events, pmu, cpu, args.repeat
         )
@@ -920,6 +1295,13 @@ def main() -> None:
     parser.add_argument(
         "--set", type=Path, help="benchmark list (default: scripts/benchmarks.toml)"
     )
+    parser.add_argument(
+        "--code-size",
+        choices=(*CODE_SIZES, "all"),
+        default="small",
+        help="which entries of the set run without names: small, the "
+        "SingleSource programs (default), medium, the MultiSource ones, or all",
+    )
     parser.add_argument("--build", type=Path, default=DEFAULT_BUILD)
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
@@ -933,7 +1315,8 @@ def main() -> None:
     if args.offsets < 1:
         fail("--offsets must be at least 1")
 
-    benchmarks = select(args.benchmarks, args.suite, args.set)
+    code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)
+    benchmarks = select(args.benchmarks, args.suite, args.set, code_sizes)
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]
     if len({c.label for c in configs}) != len(configs):
         fail("configuration labels must differ; name them with LABEL=...")
@@ -953,17 +1336,23 @@ def main() -> None:
         file=sys.stderr,
     )
 
-    # One IR file per benchmark, which every configuration compiles.
-    irs: dict[str, Path | str] = {}
+    # MultiSource programs run where the suite's build runs them, with the
+    # data files its build puts there.
+    for benchmark in benchmarks:
+        if benchmark.setup:
+            subprocess.run(benchmark.setup, shell=True, check=False, env=CLANG_ENV)  # noqa: S602
+
+    # The IR files of a benchmark, which every configuration compiles.
+    irs: dict[str, list[Path] | str] = {}
     ir_hashes: dict[str, str] = {}
     for benchmark in benchmarks:
         try:
-            ll = llvm_ir(benchmark, args.build, args.march)
+            lls = llvm_ir(benchmark, args.build, args.march)
         except RuntimeError as error:
             irs[benchmark.name] = str(error)
             continue
-        irs[benchmark.name] = ll
-        text = ll.read_text(encoding="utf-8")
+        irs[benchmark.name] = lls
+        text = "".join(ll.read_text(encoding="utf-8") for ll in lls)
         ir_hashes[benchmark.name] = hashlib.sha256(text.encode()).hexdigest()
         # Only the IR itself, not what comments say about it.
         code = "\n".join(
@@ -978,15 +1367,17 @@ def main() -> None:
             )
 
     # Build everything in parallel; running happens one at a time below.
-    def build(pair: tuple[Benchmark, Config]) -> tuple[Path | None, str, float]:
+    def build(
+        pair: tuple[Benchmark, Config],
+    ) -> tuple[list[Path] | None, str, float]:
         benchmark, config = pair
-        ll = irs[benchmark.name]
-        if isinstance(ll, str):
-            return None, ll, 0.0
+        lls = irs[benchmark.name]
+        if isinstance(lls, str):
+            return None, lls, 0.0
         start = time.monotonic()
         try:
-            asm = assembly(benchmark, config, ll, args.build)
-            return asm, "", time.monotonic() - start
+            asms = [assembly(benchmark, config, ll, args.build) for ll in lls]
+            return asms, "", time.monotonic() - start
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start
 
@@ -1002,12 +1393,20 @@ def main() -> None:
             else None
         )
         for config in configs:
-            asm, error, seconds = next(built)
-            if asm is None:
+            asms, error, seconds = next(built)
+            if asms is None:
                 results.append(Result(benchmark.name, config.label, "BUILD", error))
                 continue
             print(f"  {benchmark.name} [{config.label}]", file=sys.stderr)
-            result, output = measure(benchmark, config, asm, expected, args, pmu, cpu)
+            try:
+                result, output = measure(
+                    benchmark, config, asms, expected, args, pmu, cpu
+                )
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                results.append(
+                    Result(benchmark.name, config.label, "RUN", str(error)[:200])
+                )
+                continue
             result.compile_seconds = seconds
             if expected is None and output is not None and result.status == "ok":
                 expected = output
