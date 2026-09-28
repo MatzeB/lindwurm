@@ -29,7 +29,7 @@ from x86.policy import (
     FramePointerKind,
     UnsupportedAttributeError,
     X86Policy,
-    has_frame_pointer,
+    function_policy,
     x86_policy,
 )
 from x86.print import print_context
@@ -47,8 +47,8 @@ def _prepare(source: str) -> tuple[MIFunction, X86Policy]:
     module = parse(StringIO(source))
     assert module is not None
     llvm_function = next(f for f in module.functions if f)
-    policy = x86_policy(llvm_function)
     function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
+    policy = function_policy(function)
     for prepare in (x86_place_operations, x86_schedule, x86_split_critical_edges):
         prepare(function)
         _verify(function)
@@ -59,7 +59,10 @@ def _prepare(source: str) -> tuple[MIFunction, X86Policy]:
     return function, policy
 
 
-@pytest.mark.parametrize("kind", list(FramePointerKind))
+@pytest.mark.parametrize(
+    "kind",
+    [kind for kind in FramePointerKind if kind is not FramePointerKind.UNDECIDED],
+)
 @pytest.mark.parametrize(
     "body,nonleaf",
     [
@@ -74,12 +77,12 @@ def test_policy_and_frame_record(
     function, policy = _prepare(f'''declare i64 @g()
         define i64 @f() #0 {{ {body} }}
         attributes #0 = {{ "frame-pointer"="{kind.value}" }}''')
-    assert policy.frame_pointer is kind
+    assert policy.frame_pointer_attribute is kind
     framed = kind is FramePointerKind.ALL or (
         kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE)
         and nonleaf
     )
-    assert has_frame_pointer(function, policy) is framed
+    assert policy.has_frame_pointer is framed
     # Explicit policy survives a MIR round trip in the caller, not in MIFunction.
     out = StringIO()
     print_function(print_context(out), function)
@@ -121,7 +124,7 @@ def _pressured_leaf(kind: FramePointerKind) -> MIFunction:
     )
     function, policy = _prepare(f'''define i64 @f(ptr %p)
         "frame-pointer"="{kind.value}" {{ {loads} {sums} ret i64 %s18 }}''')
-    assert not has_frame_pointer(function, policy)
+    assert not policy.has_frame_pointer
     assert function.frame_size > 0  # Spills do not by themselves require RBP.
     x86_prologue_epilogue(function, policy)
     _verify(function)

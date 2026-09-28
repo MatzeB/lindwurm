@@ -1,14 +1,16 @@
 """Per-function x86 choices shared by passes, kept separate from MIR.
 
-Build a policy from LLVM attributes and pass the same immutable object to
-allocation, late combining, frame layout and prologue/epilogue lowering.
-Computed facts such as whether a function calls out or its frame size belong
-to the IR and analyses.
+Build a policy from LLVM attributes for instruction selection. At its end,
+selection decides what depends on the function, whether it keeps a frame
+pointer, and stores the decided policy on the MIFunction
+(function_policy()); allocation, late combining, frame layout and
+prologue/epilogue lowering use that immutable object. Other computed facts,
+such as the frame size, belong to the IR and analyses.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from llvm_ir.function import Function
@@ -28,6 +30,9 @@ class FramePointerKind(Enum):
     # A frame record in functions that call out; RBP reserved only there.
     NON_LEAF_NO_RESERVE = "non-leaf-no-reserve"
     ALL = "all"
+    # Not decided yet: no attribute spells it. Instruction selection turns
+    # the attribute into NONE, RESERVED or ALL for the function at hand.
+    UNDECIDED = None
 
 
 NO_FEATURES = X86Feature(0)
@@ -38,7 +43,11 @@ BASELINE_FEATURES = CPUS["x86-64"][0]
 
 @dataclass(slots=True, frozen=True)
 class X86Policy:
-    frame_pointer: FramePointerKind = FramePointerKind.NONE
+    # The `"frame-pointer"` attribute as the IR spells it.
+    frame_pointer_attribute: FramePointerKind = FramePointerKind.NONE
+    # What the function does: UNDECIDED until the end of instruction
+    # selection (decide_frame_pointer()), then NONE, RESERVED or ALL.
+    frame_pointer: FramePointerKind = FramePointerKind.UNDECIDED
     # Late combining may form INC/DEC; not on CPUs where they are slower than
     # ADD/SUB (TuningSlowIncDec), unless the function is optimized for size.
     use_inc_dec: bool = True
@@ -52,6 +61,24 @@ class X86Policy:
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
     loop_alignment: int = 16
+
+    @property
+    def has_frame_pointer(self) -> bool:
+        """Whether the function keeps a frame record, RBP pointing at it
+        (TargetOptions::DisableFramePointerElim())."""
+        assert self.frame_pointer is not FramePointerKind.UNDECIDED, (
+            "the frame pointer is decided by instruction selection"
+        )
+        return self.frame_pointer is FramePointerKind.ALL
+
+    @property
+    def reserve_frame_pointer(self) -> bool:
+        """Whether RBP must keep the caller's value or the frame record and so
+        stays out of allocation (TargetOptions::FramePointerIsReserved())."""
+        assert self.frame_pointer is not FramePointerKind.UNDECIDED, (
+            "the frame pointer is decided by instruction selection"
+        )
+        return self.frame_pointer is not FramePointerKind.NONE
 
 
 class UnsupportedAttributeError(Exception):
@@ -203,6 +230,8 @@ def x86_policy(function: Function) -> X86Policy:
         if attribute.name == "frame-pointer":
             try:
                 frame_pointer = FramePointerKind(attribute.argument)
+                if frame_pointer is FramePointerKind.UNDECIDED:
+                    raise ValueError
             except ValueError:
                 raise UnsupportedAttributeError(
                     f'@{function.name}: unsupported "frame-pointer"='
@@ -229,7 +258,7 @@ def x86_policy(function: Function) -> X86Policy:
     if optimize_for_size:
         function_alignment = loop_alignment = 1
     return X86Policy(
-        frame_pointer=frame_pointer,
+        frame_pointer_attribute=frame_pointer,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
         target_cpu=target_cpu,
@@ -249,27 +278,32 @@ def has_calls(function: MIFunction) -> bool:
     )
 
 
-def has_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
-    """Whether the current fixed-size frame needs a frame record
-    (TargetOptions::DisableFramePointerElim())."""
-    if function.has_property(DYNAMIC_STACK):
-        # The stack pointer moves in the body; only RBP stays put.
-        return True
-    kind = policy.frame_pointer
-    return kind is FramePointerKind.ALL or (
-        kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE)
-        and has_calls(function)
+def decide_frame_pointer(function: MIFunction, policy: X86Policy) -> X86Policy:
+    """The policy with the frame pointer decided for the selected `function`.
+
+    A dynamic stack keeps a frame record, since the stack pointer moves in the
+    body and only RBP stays put. NON_LEAF keeps one in a function that calls
+    out and reserves RBP everywhere; NON_LEAF_NO_RESERVE reserves it only
+    where it keeps the record. Tail calls do not count as calls.
+    """
+    assert policy.frame_pointer is FramePointerKind.UNDECIDED, (
+        "the frame pointer is decided once"
     )
-
-
-def reserve_frame_pointer(function: MIFunction, policy: X86Policy) -> bool:
-    """Whether RBP must keep the caller's value (or the frame record) and so
-    stays out of allocation (TargetOptions::FramePointerIsReserved()). NON_LEAF
-    reserves it even where no record is needed; NON_LEAF_NO_RESERVE only where
-    one is."""
+    kind = policy.frame_pointer_attribute
     if function.has_property(DYNAMIC_STACK):
-        return True
-    kind = policy.frame_pointer
-    if kind is FramePointerKind.NON_LEAF_NO_RESERVE:
-        return has_calls(function)
-    return kind is not FramePointerKind.NONE
+        kind = FramePointerKind.ALL
+    elif kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE):
+        if has_calls(function):
+            kind = FramePointerKind.ALL
+        elif kind is FramePointerKind.NON_LEAF:
+            kind = FramePointerKind.RESERVED
+        else:
+            kind = FramePointerKind.NONE
+    return replace(policy, frame_pointer=kind)
+
+
+def function_policy(function: MIFunction) -> X86Policy:
+    """The decided policy instruction selection, or parsing MIR, stored."""
+    policy = function.policy
+    assert isinstance(policy, X86Policy), f"{function.name} has no x86 policy"
+    return policy

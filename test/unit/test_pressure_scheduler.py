@@ -26,6 +26,7 @@ from mir.mioperation import (
 from scheduler.pressure import PressureScheduleOptions, schedule_pressure
 from target.registers import Register, RegisterClass
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
+from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.regalloc import UNSPILLABLE_REGISTERS
 from x86.register_pressure import x86_pressure_banks, x86_register_pressure
 
@@ -38,6 +39,7 @@ JUMP = mioperation_name(
 def _block() -> tuple[MIFunction, Block]:
     fn = MIFunction(None)
     fn.add_property(SCHEDULED)
+    fn.policy = decide_frame_pointer(fn, DEFAULT_POLICY)
     block = Block(parent=fn)
     fn.blocks.append(block)
     return fn, block

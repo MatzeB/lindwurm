@@ -14,7 +14,7 @@ from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.registers import R_RBP, R_RSP
 from x86.mutate import make_jump
 from x86.placement import clone_properties
-from x86.policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
+from x86.policy import X86Policy, function_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS
 from x86.register_pressure import x86_pressure_banks
 
@@ -37,7 +37,7 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
 def x86_schedule(
     function: MIFunction,
     scheduler: Literal["current", "pressure"] = "pressure",
-    policy: X86Policy = DEFAULT_POLICY,
+    policy: X86Policy | None = None,
     count_clobbers: bool = False,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
@@ -45,8 +45,10 @@ def x86_schedule(
     the normal scheduler's experimental need estimate."""
     # The stack and frame pointers are not allocated: their values must not
     # overlap, as those of EFLAGS.
+    if policy is None:
+        policy = function_policy(function)
     reserved = frozenset({R_RSP})
-    if reserve_frame_pointer(function, policy):
+    if policy.reserve_frame_pointer:
         reserved |= {R_RBP}
     schedule_function(
         function,

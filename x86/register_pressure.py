@@ -15,15 +15,17 @@ from analysis.register_pressure import (
 from mir.mifunction import MIFunction
 
 from .gen.registers import CLS_GR64, CLS_VR128, R_RBP
-from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
+from .policy import X86Policy, function_policy
 from .regalloc import RESERVED
 
 
 def x86_pressure_banks(
-    function: MIFunction, policy: X86Policy = DEFAULT_POLICY
+    function: MIFunction, policy: X86Policy | None = None
 ) -> tuple[PressureBank, ...]:
+    if policy is None:
+        policy = function_policy(function)
     excluded = set(RESERVED)
-    if reserve_frame_pointer(function, policy):
+    if policy.reserve_frame_pointer:
         excluded.add(R_RBP)
     return (
         PressureBank("GPR", tuple(r for r in CLS_GR64 if r not in excluded)),
@@ -32,6 +34,6 @@ def x86_pressure_banks(
 
 
 def x86_register_pressure(
-    function: MIFunction, policy: X86Policy = DEFAULT_POLICY
+    function: MIFunction, policy: X86Policy | None = None
 ) -> RegisterPressure:
     return compute_register_pressure(function, x86_pressure_banks(function, policy))

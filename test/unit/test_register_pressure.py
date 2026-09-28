@@ -44,6 +44,7 @@ from x86.gen.registers import (
 )
 from x86.operands import add_reg_op, add_reg_res
 from x86.passes import x86_schedule
+from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.register_pressure import x86_register_pressure
 
 
@@ -58,6 +59,7 @@ OP = mioperation_name("op", "", _ClobberProperties, (MI_CLOBBERS,))
 def _function(*names: str) -> tuple[MIFunction, list[Block]]:
     fn = MIFunction(None)
     fn.add_property(SCHEDULED)
+    fn.policy = decide_frame_pointer(fn, DEFAULT_POLICY)
     for name in names:
         block = Block(parent=fn)
         block.name = name

@@ -537,11 +537,15 @@ to numeric displacements with explicit RSP or RBP base operands. Traps have no
 epilogue. A zero-sized frame simply forwards the setup state without adjustments.
 
 `x86/policy.py` defines an immutable `X86Policy`, built from each LLVM function's
-attributes by `x86_policy()`. The driver passes it explicitly to register
-allocation, frame layout and prologue/epilogue lowering; `MIFunction` does not
-store target policy. Direct callers, including callers that resume from parsed
-MIR, must supply the same policy to these passes. Omitting it uses the default
-policy (`frame-pointer=none`).
+attributes by `x86_policy()`. What depends on the selected code is not known
+then: whether the function keeps a frame pointer is UNDECIDED until the end of
+instruction selection, which decides it (`decide_frame_pointer()`) and stores
+the decided copy of the policy as `MIFunction.policy`. Scheduling, register
+allocation, late combining, frame layout and prologue/epilogue lowering take
+that one (`function_policy()`) unless given another; asking an undecided
+policy about the frame pointer asserts. MIR does not spell the attributes, so
+parsing MIR decides as for a function without any (`frame-pointer=none`);
+callers resuming from parsed MIR pass the policy they want explicitly.
 
 The LLVM `"frame-pointer"` attribute controls RBP:
 

@@ -25,6 +25,7 @@ from target.registers import Register, RegisterClass
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
+from .policy import DEFAULT_POLICY, decide_frame_pointer
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -325,4 +326,8 @@ def parse_context() -> ParseContext:
 
 def parse_mir(fp: TextIO) -> list[MIFunction]:
     """Every function in a MIR dump. Raises `ParseError` on bad input."""
-    return parse_file(parse_context(), fp)
+    functions = parse_file(parse_context(), fp)
+    # MIR does not spell the attributes; decide as for a function without any.
+    for function in functions:
+        function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
+    return functions

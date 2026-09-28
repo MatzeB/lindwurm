@@ -20,7 +20,7 @@ from .mutate import (
     spill,
     swap,
 )
-from .policy import DEFAULT_POLICY, X86Policy, reserve_frame_pointer
+from .policy import X86Policy, function_policy
 from .vex import use_vex_moves
 
 RESERVED = (
@@ -40,15 +40,17 @@ UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
 def x86_allocate_registers(
     function: MIFunction,
-    policy: X86Policy = DEFAULT_POLICY,
+    policy: X86Policy | None = None,
     allocator: Literal["current", "two-phase"] = "current",
 ) -> None:
     unallocatable_units = 0
     for register in RESERVED:
         unallocatable_units |= register.register_units
 
+    if policy is None:
+        policy = function_policy(function)
     unallocatable_modeled = {R_RSP}
-    if reserve_frame_pointer(function, policy):
+    if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
     liveness = compute_liveness(unallocatable_modeled, function)

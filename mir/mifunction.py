@@ -116,6 +116,9 @@ class MIFunction(Region):
     # floating-point constants its code loads: globals of the LLVM module that
     # emission writes out next to the function (LLVM's MachineConstantPool).
     constant_pool: list[object] = field(init=False, default_factory=list, repr=False)
+    # The target's policy for this function, with what depends on the selected
+    # code decided; instruction selection sets it (x86: function_policy()).
+    policy: object = field(init=False, default=None, repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

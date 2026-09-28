@@ -62,7 +62,7 @@ from x86.passes import (
     x86_schedule,
     x86_split_critical_edges,
 )
-from x86.policy import DEFAULT_POLICY, X86Policy, x86_policy
+from x86.policy import function_policy, x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
@@ -88,7 +88,6 @@ class CGContext:
     count_clobbers: bool = False
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
-    _pressure_policy: X86Policy = field(init=False, default=DEFAULT_POLICY, repr=False)
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
@@ -112,7 +111,7 @@ def after_schedule_pressure(
     if name != pass_name(x86_schedule):
         return
     assert isinstance(value, MIFunction)
-    pressure = x86_register_pressure(value, ctx._pressure_policy)
+    pressure = x86_register_pressure(value)
     if ctx.register_pressures is not None:
         ctx.register_pressures[value.name] = pressure
     if ctx.register_pressure_out is not None:
@@ -197,11 +196,12 @@ def cg_function(
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
     policy = x86_policy(llvm_function)
-    ctx._pressure_policy = policy
     try:
         function = run_pass_transform(
             run_ctx, x86_select_instructions, llvm_function, policy
         )
+        # Selection decided what depends on the code it selected.
+        policy = function_policy(function)
         run_pass(run_ctx, x86_combine, function)
         run_pass(run_ctx, x86_split_critical_edges, function)
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)

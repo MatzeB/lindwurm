@@ -70,7 +70,7 @@ from .operands import (
     add_state_op,
     add_state_res,
 )
-from .policy import DEFAULT_POLICY, X86Policy, has_frame_pointer
+from .policy import X86Policy, function_policy
 
 
 def _resolve_frame_addresses(
@@ -487,7 +487,7 @@ def _replace_argument(
 
 
 def x86_prologue_epilogue(
-    function: MIFunction, policy: X86Policy = DEFAULT_POLICY
+    function: MIFunction, policy: X86Policy | None = None
 ) -> None:
     """Replace FrameSetup and insert epilogues, preserving allocated SSA.
 
@@ -498,7 +498,9 @@ def x86_prologue_epilogue(
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(FRAME_LAYOUTED)
     assert not function.has_property(FRAME_LOWERED), "Frame is already lowered"
-    use_frame_pointer = has_frame_pointer(function, policy)
+    if policy is None:
+        policy = function_policy(function)
+    use_frame_pointer = policy.has_frame_pointer
     assert not use_frame_pointer or function.frame_size >= 8
     setups = [
         op

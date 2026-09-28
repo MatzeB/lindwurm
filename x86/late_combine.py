@@ -38,7 +38,7 @@ from .gen.instructions import (
 from .gen.registers import R_EFLAGS
 from .mutate import insert_before
 from .operands import CCODE, AddressProperties, RelocationType, add_reg_op, add_reg_res
-from .policy import DEFAULT_POLICY, X86Policy
+from .policy import X86Policy, function_policy
 
 type Replacement = tuple[MIOperationName, tuple[Value, ...], int | None]
 
@@ -177,8 +177,13 @@ def _flags_live_at_exits(function: MIFunction) -> bool:
     return False
 
 
-def x86_late_combine(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -> None:
-    """Simplify allocated arithmetic, preserving schedule and register assignments."""
+def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
+    """Simplify allocated arithmetic, preserving schedule and register assignments.
+
+    `policy` defaults to the function's own (function_policy()).
+    """
+    if policy is None:
+        policy = function_policy(function)
     if not function.has_property(SCHEDULED) or not function.has_property(
         REGISTERS_ASSIGNED
     ):

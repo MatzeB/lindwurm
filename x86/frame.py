@@ -9,7 +9,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 
 from .operands import AddressProperties, RelocationType
-from .policy import DEFAULT_POLICY, X86Policy, has_calls, has_frame_pointer
+from .policy import X86Policy, function_policy, has_calls
 
 # SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the
 # return address, so on entry rsp % 16 == 8. A nonempty frame subtracts a size
@@ -63,7 +63,7 @@ def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def x86_layout_frame(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -> None:
+def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
     Record each object's body-rsp-relative offset and the frame size, then set
@@ -127,7 +127,9 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy = DEFAULT_POLICY) -
 
     # The frame record lives immediately below the return address, regardless
     # of padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
-    if has_frame_pointer(function, policy):
+    if policy is None:
+        policy = function_policy(function)
+    if policy.has_frame_pointer:
         size += 8
     if size == 0 and not has_calls(function):
         frame_size = 0

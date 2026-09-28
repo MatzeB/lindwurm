@@ -138,7 +138,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from target.registers import RegisterClass
-from x86.policy import X86Policy
+from x86.policy import X86Policy, decide_frame_pointer
 from x86.strength_reduction import X86StrengthReductionPolicy
 
 from . import (
@@ -4257,6 +4257,7 @@ def x86_select_instructions(ir_function: LLVMFunction, policy: X86Policy) -> MIF
     try:
         function = _select_function(ctx)
         vex.select_vex(function, policy)
+        function.policy = decide_frame_pointer(function, policy)
         return function
     finally:
         isel_clear_temporary_blocks(ctx)
