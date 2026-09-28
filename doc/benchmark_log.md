@@ -35,6 +35,104 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Further libfirm spot checks and pressure-reduction diagnosis
+
+Measured `426fbfd`. Added six controlled scalar comparisons, using the same
+frontend controls and libfirm revisions as the earlier spot checks. All six
+compiled, passed MIR verification and assembled with both of our allocators.
+Their input hashes and pre-allocation snapshots agree between allocators.
+No benchmarks were executed or timed. The comparisons below focus on libfirm
+advantages; whole-function counts still include other backend differences.
+
+| Whole program, instructions | Libfirm pref | Default | Two-phase |
+|---|---:|---:|---:|
+| spectral-norm | 200 | 229 | 253 |
+| FLOPS-8 | 150 | 175 | 199 |
+| recursive | 194 | 203 | 251 |
+| salsa20 | 320 | 259 | 320 |
+| Quicksort | 137 | 127 | 128 |
+| n-body | 254 | 236 | 232 |
+
+### FLOPS-8: pressure reduction spills the wrong register family
+
+Unlike FLOPS-3, this loop exceeds available XMM registers. The steady-state
+paths, including their reload/backedge blocks, contain:
+
+| Per iteration | Libfirm pref | Default | Two-phase |
+|---|---:|---:|---:|
+| FP arithmetic | 30 | 30 | 30 |
+| Register copies | 1 | 4 | 2 |
+| Stack references | 3 | 4 | 13 |
+| Total instructions | 39 | 43 | 50 |
+
+Instrumenting the existing pressure reducer exposes an actionable defect.
+At its first failing block boundary, the XMM subproblem has 18 values and is
+infeasible, while the integer/other subproblem with seven values is feasible.
+Nevertheless it first rematerializes an integer constant and spills all six
+integer callee-save values. At round 23, a MULSDrr has 17 XMM roles and one
+integer role; only the XMM matching fails, but the chosen victim is the integer
+induction argument. Spilling it introduces stack traffic for the loop counter
+without helping the XMM constraint. The selector ranks all live candidates by
+next use without identifying which resource caused the failure.
+
+The demoted counter and FP accumulator then use separate incoming/local
+stack slots. Repeated loads and stores between these slots contribute to the
+13 loop stack references. Libfirm keeps the counter and accumulator in
+registers and reloads three invariant FP values on the backedge. Its different
+instruction schedule also contributes to its lower copy count, so simply
+changing spill victims does not establish that our loop will match it.
+
+### FP recursion: unused callee-save spills and overly broad splitting
+
+`takFP` has 39/47/68 instructions and 13/20/50 stack references for
+libfirm/default/two-phase. Both frontends leave three recursive call sites
+and a loop in this function. Two-phase saves and restores all six integer
+callee-saved registers despite never using them in the body. The same twelve
+unnecessary instructions occur in its `fibFP`.
+
+Spill traces confirm that both functions first spill RBX, RBP and R12-R15 at
+a call where an XMM live-through value has no legal register. These integer
+spills cannot repair that empty domain. Later whole-value splitting also
+spills short-lived FP arguments: `takFP` stores a newly computed call argument
+at 176(%rsp) and immediately reloads it into XMM0. This motivates identifying
+the failing matching roles, not just filtering candidates by register class.
+`fibFP` is less suitable for total-count comparison because libfirm converts
+one recursive branch to a loop while our LLVM input retains both calls.
+
+### Spectral-norm: memory phi transfers and call-crossing values
+
+Each of `eval_A_times_u` and `eval_At_times_u` has 39/49/59 instructions and
+12/20/34 stack references. Two-phase repeatedly stores the FP sum to its
+incoming slot, loads that slot, stores to its local slot, calls `eval_A`, and
+reloads the local slot. Its loop index has a similar two-slot transfer at the
+outer header. Correct memory-phi coalescing would remove these transfers
+where source and destination lifetimes permit; cycles still need explicit
+parallel-transfer handling.
+
+Libfirm keeps six integer loop values in callee-saved registers and has no
+stack access in the inner loop. It reloads the running FP sum directly from
+the program's output array. Our frontend instead carries that sum as SSA
+across the call, requiring preservation. That specific advantage is not
+solely allocator quality and should not be attributed to Belady spilling.
+
+Salsa20 also exposes repeated store/reload pairs and incoming/local phi slots:
+its kernel has 58/48/108 stack references, even though register copies are
+34/10/13. Quicksort and n-body offer weaker libfirm leads. N-body in particular
+calls sqrt in libfirm but uses hardware square roots in our output, so its
+totals are not an allocation comparison.
+
+The first priority is a failure witness from constraint matching: restrict
+victims to values that can relieve the failing resource/role set. Libfirm's
+`bespillbelady.c` runs per register class, filters values through
+`arch_irn_consider_in_reg_alloc`, and retains reloaded values in a working set.
+Our followups are that resource filtering, local resident intervals instead
+of per-use reloads, and safe coalescing of spilled block arguments.
+
+Artifacts: `build/libfirm-more-spotchecks/`, including all commands, input
+hashes, assembly, objects, extracted FLOPS-8 loops and pressure traces. The
+diagnostic wrappers produce byte-identical assembly to the original runs;
+no allocator implementation was changed for this investigation.
+
 ## 2026-09-27: Two-phase allocation rebased onto shared commutation improvements
 
 Measured `f701989`, with the two-phase work rebased onto main `ff49c94`.

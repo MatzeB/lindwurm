@@ -266,6 +266,17 @@ calls, returns, branches, and closed cycles use the ordinary supported paths.
 
 ## Next steps toward libfirm
 
+Before broader spilling changes, return a failure witness from constraint
+matching. The current victim selector considers every live spill candidate,
+even when only a disjoint register family is overfull or one live-through
+value has no register surviving a clobber. It can therefore spill integer
+values to address FP pressure, or spill dying call inputs when a different
+value cannot survive the call. Restrict victims to values that can relieve
+the failed role set, then rank those by next use and spill cost. Register-class
+partitioning handles disjoint banks, but fixed operands, ties and overlapping
+domains need the more precise matching witness. Preserve the finite retry
+bound and explicitly handle witnesses containing no spillable value.
+
 1. Replace whole-value splitting with RPO working sets. Reuse the immutable
    CFG/next-use information in `regalloc/flow.py`; translate successor arguments
    and preserve local reloads until displacement instead of reloading each use.
