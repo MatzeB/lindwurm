@@ -1,7 +1,9 @@
-; Floating-point constants come from a constant pool of the function: loads
-; that need no state, which the allocator recreates after a call instead of
-; spilling what it loaded before (fp_constant_address() in x86/isel.py).
-; +0.0 is a zeroing idiom. constant_pool_check.ll runs it.
+; Floating-point constants come from a constant pool of the function
+; (fp_constant_address() in x86/isel.py). Where an instruction takes a
+; memory operand the constant is folded into it; the bound of the `olt`,
+; which has to be the first operand of `ucomisd`, is a load that needs no
+; state, which the allocator recreates after the call instead of spilling
+; it. +0.0 is a zeroing idiom. constant_pool_check.ll runs it.
 
 declare void @clobber()
 
@@ -19,8 +21,10 @@ loop:
   %term = fdiv double %f, 3.0
   %acc.next = fadd double %shifted, %term
   %i.next = add i64 %i, 1
-  %done = icmp eq i64 %i.next, %n
-  br i1 %done, label %exit, label %loop
+  %more = icmp ne i64 %i.next, %n
+  %small = fcmp olt double %acc.next, 1.0e6
+  %continue = and i1 %more, %small
+  br i1 %continue, label %loop, label %exit
 
 exit:
   ret double %acc.next

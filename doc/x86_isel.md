@@ -181,7 +181,14 @@ their flags only for a `Cmp` of the same operands as a `Sub`
   which emission writes after the function. The load takes the ARBITRARY
   state, since no store reaches read-only data, so placement moves it like a
   pure operation, CSE merges equal ones, and the allocator recreates it
-  instead of spilling it. Loads rather than an integer register and
+  instead of spilling it. Where an instruction takes a memory operand the
+  constant is folded into it instead (`_pool_constant()`): the second
+  operand of `addss`/`subss`/`mulss`/`divss` and their double forms, with
+  the first operand of an addition or multiplication swapped there; the
+  second operand of `ucomiss`/`ucomisd` where the predicate puts the
+  constant there; the addend of `vfmadd213` and a factor of `vfmadd132`. A
+  constant in memory costs no instruction and no register, as in libfirm
+  and GCC. Loads rather than an integer register and
   `movd`/`movq`: Agner Fog ("Optimizing subroutines in assembly language",
   13.8) calls a memory constant the most efficient way unless the data
   cache misses, and the register route takes two instructions, the second

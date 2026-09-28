@@ -172,6 +172,12 @@ def adjust(data: dict[str, Instance]) -> None:
         "VFMADD231SSr",
         "VFMADD231SDr",
     ]
+    # The memory forms, for a constant folded from the constant pool.
+    scalar_fp += [
+        f"VFMADD{form}{precision}m"
+        for form in ("132", "213")
+        for precision in ("SS", "SD")
+    ]
     scalar_fp += [
         f"CVT{source}2{dest}rr" for source in ("SI", "SI64") for dest in ("SS", "SD")
     ]

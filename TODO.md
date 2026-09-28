@@ -213,11 +213,12 @@ programs than ours, so revisit these once the benchmarks grow.
   load to be the user's direct state predecessor: nothing stateful may lie
   between them. This is the largest gap; it needs the dependency-cycle check
   or alias analysis.
-- **Floating-point constants as memory operands.** libfirm folds a float
-  constant with one use straight into the instruction, so a `.rodata`
-  constant costs no instruction. Scalar constants are constant-pool loads
-  now (`fp_constant_address()`); folding them into `addss`/`mulss`/`ucomiss`
-  and the FMA forms is next.
+- **Floating-point constants as memory operands**, as libfirm folds a float
+  constant with one use: done for scalar arithmetic, `ucomiss` and FMA
+  (`_pool_constant()`). We fold every use, also of a constant used again
+  in the same loop, where llc keeps one in a register when registers are
+  free; that trades a load micro-op per use against a register. Vector
+  constants are still built from immediates.
 - Read-modify-write (`use_dest_am()`) needs load, operation and store in one
   block on both sides; nothing to take over there.
 

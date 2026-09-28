@@ -349,9 +349,15 @@ from .gen.instructions import (
     I_TEST64mr,
     I_TEST64ri32,
     I_TEST64rr,
+    I_UCOMISDrm,
     I_UCOMISDrr,
+    I_UCOMISSrm,
     I_UCOMISSrr,
+    I_VFMADD132SDm,
+    I_VFMADD132SSm,
+    I_VFMADD213SDm,
     I_VFMADD213SDr,
+    I_VFMADD213SSm,
     I_VFMADD213SSr,
     I_XOR32ri,
     I_XOR32rm,
@@ -1156,6 +1162,28 @@ def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
     width = _float_bits(call.type)
     block = isel_parent(ctx, call)
     a, b, c = call.arguments
+    # A constant addend is the memory operand of the `213` form, a constant
+    # factor that of the `132` form, which multiplies the tied operand with
+    # memory and adds the other one: a * b + c with b from memory.
+    if _pool_constant(c) is None and _pool_constant(a) is not None:
+        a, b = b, a
+    constant_addend = _pool_constant(c)
+    constant_factor = None if constant_addend is not None else _pool_constant(b)
+    if constant_addend is not None or constant_factor is not None:
+        if constant_addend is not None:
+            op = I_VFMADD213SSm if width == 32 else I_VFMADD213SDm
+            second, constant = b, constant_addend
+        else:
+            assert constant_factor is not None
+            op = I_VFMADD132SSm if width == 32 else I_VFMADD132SDm
+            second, constant = c, constant_factor
+        operation = new_mi_operation(op, block)
+        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
+        _isel_reg_op(ctx, operation, op.OP_src1, a)
+        _isel_reg_op(ctx, operation, op.OP_src2, second)
+        _add_pool_operand(ctx, operation, op.OP_src3, constant)
+        add_state_res(operation, op.RES_state)
+        return add_reg_res(operation, op.RES_dst)
     op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
     operation = new_mi_operation(op, block)
     _isel_reg_op(ctx, operation, op.OP_src1, a)
@@ -2225,6 +2253,28 @@ def _fp_bits_constant(ctx: X86ISel, bits: int, llvm_type: LLVMType) -> Value:
     return add_reg_res(operation, op.RES_dst)
 
 
+def _pool_constant(value: LLVMValue) -> LLVMConstantFP | None:
+    """`value` if it is a floating-point constant to read from the constant
+    pool as a memory operand, which costs no instruction and no register, as
+    libfirm and GCC do; +0.0 stays a zeroing idiom."""
+    if isinstance(value, LLVMConstantFP) and value.bits:
+        return value
+    return None
+
+
+def _add_pool_operand(
+    ctx: X86ISel, operation: MIOperation, spec: MIOperandSpec, constant: LLVMConstantFP
+) -> None:
+    add_address_op(
+        operation,
+        spec,
+        fp_constant_address(ctx, constant.bits, constant.type),
+        None,
+        None,
+        1,
+    )
+
+
 def _isel_fp_binary(ctx: X86ISel, instruction: LLVMBinOp) -> Value:
     width = _float_bits(instruction.type)
     choices: dict[type[LLVMBinOp], tuple[MIOperationName, ...]] = {
@@ -2234,14 +2284,33 @@ def _isel_fp_binary(ctx: X86ISel, instruction: LLVMBinOp) -> Value:
         LLVMFDiv: (I_DIVSSrr, I_DIVSDrr, I_DIVSSrm, I_DIVSDrm),
     }
     lhs, rhs = instruction.operands
-    memory = _match_load_address_operand(ctx, rhs)
-    op = choices[type(instruction)][(width == 64) + (2 if memory else 0)]
+    # Only the second operand can be in memory; addition and multiplication
+    # take a foldable first one there.
+    if (
+        isinstance(instruction, (LLVMFAdd, LLVMFMul))
+        and _pool_constant(rhs) is None
+        and _match_load_address_operand(ctx, rhs) is None
+        and (
+            _pool_constant(lhs) is not None
+            or _match_load_address_operand(ctx, lhs) is not None
+        )
+    ):
+        lhs, rhs = rhs, lhs
+    constant = _pool_constant(rhs)
+    memory = None if constant is not None else _match_load_address_operand(ctx, rhs)
+    in_memory = constant is not None or memory is not None
+    op = choices[type(instruction)][(width == 64) + (2 if in_memory else 0)]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
-    if memory is not None:
+    if constant is not None:
+        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
+    elif memory is not None:
         load, address = memory
         _isel_state_op(ctx, operation, op.OP_state, load.parent, _state_pred(load))
     _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-    if memory is None:
+    if constant is not None:
+        _add_pool_operand(ctx, operation, op.OP_src2, constant)
+        add_state_res(operation, op.RES_state)
+    elif memory is None:
         _isel_reg_op(ctx, operation, op.OP_src2, rhs)
     else:
         _isel_address_op(ctx, operation, op.OP_src2, address)
@@ -2510,6 +2579,17 @@ def _isel_fcmp_flags(ctx: X86ISel, instruction: LLVMFCmp) -> Value:
     lhs, rhs = instruction.operands
     if instruction.pred in _FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
+    constant = _pool_constant(rhs)
+    if constant is not None:
+        # Only the second operand can be in memory, and the predicate fixes
+        # which one that is.
+        op = I_UCOMISSrm if width == 32 else I_UCOMISDrm
+        operation = new_mi_operation(op, block)
+        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _add_pool_operand(ctx, operation, op.OP_src2, constant)
+        add_state_res(operation, op.RES_state)
+        return add_reg_res(operation, op.RES_EFLAGS)
     op = I_UCOMISSrr if width == 32 else I_UCOMISDrr
     operation = new_mi_operation(op, block)
     _isel_reg_op(ctx, operation, op.OP_src1, lhs)
