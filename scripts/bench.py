@@ -996,6 +996,19 @@ def report(
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     timed = [b for b in benchmarks if b not in untimed]
     base = configs[0].label
+    # The set of each benchmark, an outer level of the tables with its own
+    # totals where a run mixes them.
+    sets = {
+        name: "MultiSource"
+        if name.startswith("MultiSource/")
+        else "local .ll"
+        if "/" not in name
+        else "SingleSource"
+        for name in benchmarks
+    }
+    pivot_rows: list[dict[str, str]] = [{"field": "benchmark", "sort": "asc"}]
+    if len(set(sets.values())) > 1:
+        pivot_rows.insert(0, {"field": "set", "sort": "desc"})
     width = max(len(b) for b in benchmarks) + 2
     for event in events if timed else ():
         print(f"\n{event} (mean; ratio to {base})")
@@ -1094,6 +1107,19 @@ def write_html_report(
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     timed = [b for b in benchmarks if b not in untimed]
     base = configs[0].label
+    # The set of each benchmark, an outer level of the tables with its own
+    # totals where a run mixes them.
+    sets = {
+        name: "MultiSource"
+        if name.startswith("MultiSource/")
+        else "local .ll"
+        if "/" not in name
+        else "SingleSource"
+        for name in benchmarks
+    }
+    pivot_rows: list[dict[str, str]] = [{"field": "benchmark", "sort": "asc"}]
+    if len(set(sets.values())) > 1:
+        pivot_rows.insert(0, {"field": "set", "sort": "desc"})
 
     def rows_for(
         names: list[str],
@@ -1103,6 +1129,7 @@ def write_html_report(
         """One row per (metric, benchmark, config)."""
         return [
             {
+                "set": sets[name],
                 "benchmark": name,
                 "config": config.label,
                 "metric": metric,
@@ -1150,7 +1177,7 @@ def write_html_report(
                 "data": {"rows": rows},
                 "meta": {"value": {"scale": ["mega"], "kind": ["count"]}},
                 "view": {
-                    "pivotRows": [{"field": "benchmark", "sort": "asc"}],
+                    "pivotRows": pivot_rows,
                     "pivotColumns": [{"field": "metric"}, config_axis],
                     "columns": [
                         {
@@ -1185,7 +1212,7 @@ def write_html_report(
             "title": "static: instructions / jmp / (%rsp) accesses",
             "data": {"rows": static_rows},
             "view": {
-                "pivotRows": [{"field": "benchmark", "sort": "asc"}],
+                "pivotRows": pivot_rows,
                 "pivotColumns": [{"field": "metric"}, config_axis],
                 "columns": [{"id": "value", "agg": "mean"}],
             },
