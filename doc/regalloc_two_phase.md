@@ -63,8 +63,10 @@ in predecessors. ABI arguments are retained.
 1. Compute fresh liveness, including closed SCCs and blocks without successors.
 2. Check all block entries before checking instructions. Otherwise a predecessor
    can accumulate reloads for an already overfull set of destination arguments.
-3. At an infeasible point, choose an original spillable value with the farthest
-   next instruction read in that block. Uses beyond the block rank last;
+3. At an infeasible point, obtain the deficient role set from the failed
+   augmenting-path matching search. Choose an original spillable value in that
+   set with the farthest next instruction read in that block. Uses beyond the
+   block rank last;
    operand-free rematerialization breaks equal-distance ties before stable
    definition order. This is a local heuristic, not libfirm's loop-aware
    inter-block next-use analysis.
@@ -73,6 +75,24 @@ in predecessors. ABI arguments are retained.
    duplicate operands. Eligible constants are recreated instead.
 5. Recompute and repeat until the shared feasibility checker accepts every
    entry and instruction.
+
+Pressure is measured against actual physical register units. The broad x86
+value classes GR64 and VR128 describe the integer and vector banks; narrower
+LLVM operand classes constrain subsets of those same locations. They do not
+create separate capacity pools. A failed augmenting search can only reach
+roles competing for overlapping units, so an XMM failure never selects an
+unrelated GPR victim. This also handles overlapping subclasses and fixed
+register demands within one bank without requiring another manually maintained
+bank classification.
+
+An empty register domain produces a singleton failure witness, such as an
+XMM value live across a call that clobbers every XMM register. Instruction
+witnesses retain only implicated live-through roles: mandatory reads and the
+instruction's own outputs still require registers after spilling, so choosing
+them cannot remove those roles. Block-entry witnesses retain implicated live-in
+values. A witness with no remaining spillable candidate is rejected as an
+unsupported constraint, rather than spilling unrelated values. Matching still
+uses the existing whole-register model; this is not partial-register packing.
 
 The candidate set is fixed before rewriting. Each unsuccessful iteration
 removes one candidate. Newly created reloads and their short-lived results
@@ -237,7 +257,9 @@ worklist computation over value sets. Each of at most S+1 pressure scans
 recomputes it and checks entries/instructions. The current straightforward
 matcher has a conservative O(P^3 R) bound: augmenting searches try candidate
 registers and scan current owners for conflicts. P and R are small once
-pressure is bounded, but an initially overfull block can be larger.
+pressure is bounded, but an initially overfull block can be larger. Failure
+witnesses reuse the augmenting search's visited roles, requiring no additional
+matching pass and at most O(P) diagnostic space.
 
 Weighted assignment costs O(P^2 R) per matching and O(P R) temporary space.
 With V values and A affinity edges, preference propagation costs
@@ -265,17 +287,6 @@ unwinder; ordinary edge insertion rules are insufficient. Tail calls, normal
 calls, returns, branches, and closed cycles use the ordinary supported paths.
 
 ## Next steps toward libfirm
-
-Before broader spilling changes, return a failure witness from constraint
-matching. The current victim selector considers every live spill candidate,
-even when only a disjoint register family is overfull or one live-through
-value has no register surviving a clobber. It can therefore spill integer
-values to address FP pressure, or spill dying call inputs when a different
-value cannot survive the call. Restrict victims to values that can relieve
-the failed role set, then rank those by next use and spill cost. Register-class
-partitioning handles disjoint banks, but fixed operands, ties and overlapping
-domains need the more precise matching witness. Preserve the finite retry
-bound and explicitly handle witnesses containing no spillable value.
 
 1. Replace whole-value splitting with RPO working sets. Reuse the immutable
    CFG/next-use information in `regalloc/flow.py`; translate successor arguments

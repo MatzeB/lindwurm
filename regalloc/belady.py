@@ -1,6 +1,6 @@
 """Finite pressure reduction for the experimental two-phase allocator.
 
-Choose a spillable value with distant next use at an infeasible point, then
+Choose a spillable value with distant next use from the failed matching, then
 split its entire SSA lifetime into a store and short reloads. This first
 version uses whole-value splitting rather than libfirm's CFG working sets.
 Generated reloads are not spill candidates, so each retry consumes one of a
@@ -30,6 +30,7 @@ from mir.traits import UNSCHEDULED
 
 from .preference import (
     Choices,
+    Key,
     instruction_assignment,
     live_points,
     locations,
@@ -209,19 +210,25 @@ def reduce_pressure(
                 )
                 for value in entries[block]
             }
-            if match(choices) is None:
-                failing = (block, None, entries[block])
+            failed_roles: set[Key] = set()
+            if match(choices, failure=failed_roles) is None:
+                failing = (
+                    block,
+                    None,
+                    {value: None for value in entries[block] if value in failed_roles},
+                )
                 break
         if failing is None:
             for block in function.blocks:
                 for operation in block.operations:
-                    if instruction_assignment(ctx, operation, after[operation]) is None:
-                        live = dict(after[operation])
-                        live.update(
-                            (operand.value, None)
-                            for operand in operation.operands
-                            if tracked(ctx, operand.value)
+                    failed_values: set[Value] = set()
+                    if (
+                        instruction_assignment(
+                            ctx, operation, after[operation], failure=failed_values
                         )
+                        is None
+                    ):
+                        live = dict.fromkeys(failed_values)
                         failing = (block, operation, live)
                         break
                 if failing is not None:

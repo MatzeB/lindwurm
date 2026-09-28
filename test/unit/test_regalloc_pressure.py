@@ -12,8 +12,13 @@ from typing import Literal
 
 import pytest
 
+import x86.regalloc
 from cg_test import CGContext, cg_function
+from ir.ir import Value
 from llvm_parse.parser import parse
+from mir.mistack import StackObject
+from x86.gen.registers import CLS_VR128
+from x86.mutate import copy_register_class
 
 
 def _rotation_source(ty: str, offset: int, *, nested: bool = False) -> str:
@@ -49,6 +54,42 @@ def _rotation_source(ty: str, offset: int, *, nested: bool = False) -> str:
         source += f"%sum{i} = {add} {ty} %{previous}, %weighted{i}\n"
         previous = f"sum{i}"
     return source + f"ret {ty} %{previous}\n}}\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _rotation_source("double", 7),
+        """
+define double @keep_across_call(double %x, ptr %callee) {
+  %y = call double %callee()
+  %sum = fadd double %x, %y
+  ret double %sum
+}
+""",
+    ],
+    ids=["overfull-loop", "call-clobber"],
+)
+def test_xmm_pressure_does_not_spill_integer_values(
+    source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = x86.regalloc.make_spill_slot
+    slots = 0
+
+    def make_slot(value: Value) -> StackObject:
+        nonlocal slots
+        # GPR indices/pointers and ABI values are live at the same points,
+        # but their disjoint register bank has sufficient capacity.
+        assert copy_register_class(value) is CLS_VR128
+        slots += 1
+        return original(value)
+
+    monkeypatch.setattr(x86.regalloc, "make_spill_slot", make_slot)
+    module = parse(StringIO(source))
+    assert module is not None
+    function = next(function for function in module.functions if function)
+    cg_function(CGContext(StringIO(), {}, regalloc="two-phase"), function, 0)
+    assert slots > 0
 
 
 @pytest.mark.parametrize("allocator", ["current", "two-phase"])

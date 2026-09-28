@@ -17,8 +17,8 @@ from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
-from regalloc.preference import Choices, Preferences, match
-from x86.gen.registers import R_RAX, R_RBX, R_RCX
+from regalloc.preference import Choices, Key, Preferences, match
+from x86.gen.registers import R_RAX, R_RBX, R_RCX, R_XMM0
 from x86.parse import parse_mir
 from x86.regalloc import x86_allocate_registers
 
@@ -36,6 +36,16 @@ def test_matching_agrees_with_exhaustive_search() -> None:
             all(reg in choices[i] for i, reg in enumerate(permutation))
             for permutation in itertools.permutations(registers)
         )
+        failure: set[Key] = set()
+        plain = match(choices, failure=failure)
+        assert (plain is not None) == expected
+        if expected:
+            assert not failure
+        else:
+            # Hall's condition: the witness competes for fewer locations
+            # than roles, including the singleton empty-domain case.
+            neighbors = {reg for key in failure for reg in choices[key]}
+            assert len(neighbors) < len(failure)
         preference_cases: tuple[Preferences | None, ...] = (
             None,
             {0: R_RAX, 1: R_RAX, 2: R_RCX},
@@ -56,6 +66,22 @@ def test_matching_agrees_with_exhaustive_search() -> None:
                         if all(reg in choices[i] for i, reg in enumerate(p))
                     )
                     assert actual_cost == optimum
+
+
+def test_pressure_witness_unifies_overlapping_subclasses_but_excludes_xmm() -> None:
+    choices: Choices = {
+        "xmm": (R_XMM0,),
+        "fixed": (R_RAX,),
+        "subset_a": (R_RAX, R_RBX),
+        "subset_b": (R_RBX, R_RCX),
+        "full": (R_RAX, R_RBX, R_RCX),
+    }
+    failure: set[Key] = set()
+    assert match(choices, failure=failure) is None
+    assert failure == {"fixed", "subset_a", "subset_b", "full"}
+    choices["full"] = ()
+    assert match(choices, failure=failure) is None
+    assert failure == {"full"}
 
 
 _CONSTRAINTS = """

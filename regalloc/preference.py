@@ -42,13 +42,20 @@ def match(
     choices: Choices,
     preferences: Preferences | None = None,
     costs: Costs | None = None,
+    *,
+    failure: set[Key] | None = None,
 ) -> dict[Key, Register] | None:
     """Find a feasible matching, minimizing costs when preferences are supplied.
 
     This targets scalar allocation units: distinct candidate registers must
     have disjoint units or alias one physical location. Packed subregister
-    allocation is not supported.
+    allocation is not supported. Unweighted matching can report the deficient
+    set of roles reached by its failed augmenting search. Disjoint register
+    banks cannot enter the same witness; overlapping operand subclasses can.
     """
+    if failure is not None:
+        failure.clear()
+        assert not preferences and not costs, "failure witnesses require plain matching"
     preferences = preferences or {}
     if preferences or costs:
         weighted = {
@@ -96,7 +103,10 @@ def match(
         return False
 
     for key in sorted(choices, key=lambda key: len(choices[key])):
-        if not place(key, set()):
+        seen: set[Key] = set()
+        if not place(key, seen):
+            if failure is not None:
+                failure.update(seen)
             return None
     return result
 
@@ -116,13 +126,21 @@ def instruction_assignment(
     live_after: dict[Value, None],
     preferences: Preferences | None = None,
     result_costs: Costs | None = None,
+    *,
+    failure: set[Value] | None = None,
 ) -> InstructionAssignment | None:
     """Find feasible read and write locations without changing the MIR.
 
     Live-through values avoid clobbers and all outputs. A tied input that also
     lives through receives its own read copy. Fixed reads may likewise need a
     duplicate. Unused outputs still occupy locations at the write boundary.
+    A failure witness reports only live-through values implicated in the
+    failed matching: spilling a mandatory read or this instruction's own
+    output cannot remove that role. An empty witness denotes a hard conflict.
     """
+    if failure is not None:
+        failure.clear()
+        assert not preferences and not result_costs
     through = tuple(
         value
         for value in live_after
@@ -204,8 +222,12 @@ def instruction_assignment(
             key = reads.get(operation.operands[ty.tied_to])
             if key is not None and result_costs and result in result_costs:
                 tied_costs[key] = result_costs[result]
-    before = match(choices, preferences, tied_costs)
+    failed_roles: set[Key] | None = set() if failure is not None else None
+    before = match(choices, preferences, tied_costs, failure=failed_roles)
     if before is None:
+        if failure is not None:
+            assert failed_roles is not None
+            failure.update(value for value in through if value in failed_roles)
         return None
     outputs: Choices = {value: (before[value],) for value in through}
     for result in operation.results:
@@ -220,8 +242,11 @@ def instruction_assignment(
             outputs[result] = (before[reads[operand]],)
         else:
             outputs[result] = locations(ctx, result, definition=True)
-    after = match(outputs, preferences, result_costs)
+    after = match(outputs, preferences, result_costs, failure=failed_roles)
     if after is None:
+        if failure is not None:
+            assert failed_roles is not None
+            failure.update(value for value in through if value in failed_roles)
         return None
     return InstructionAssignment(before, after, sources, reads, through)
 
