@@ -1,0 +1,78 @@
+  $ PATH=${TESTDIR}/..:$PATH
+
+  $ cg_test.py -o - ${TESTDIR}/constant_pool.ll
+  .text
+  .globl\tseries (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tseries,@function (esc)
+  series:
+  \tsubq\t$8, %rsp (esc)
+  \tmovsd\t.Lconst.series.f64.3ff4000000000000(%rip), %xmm0 (esc)
+  \tmovsd\t.Lconst.series.f64.4008000000000000(%rip), %xmm1 (esc)
+  \tmovsd\t.Lconst.series.f64.3fe0000000000000(%rip), %xmm2 (esc)
+  \tmovq\t%rdi, (%rsp) (esc)
+  \tcallq\tclobber@PLT (esc)
+  \tmovq\t(%rsp), %rdi (esc)
+  \tmovsd\t.Lconst.series.f64.4008000000000000(%rip), %xmm1 (esc)
+  \tmovsd\t.Lconst.series.f64.3fe0000000000000(%rip), %xmm2 (esc)
+  \txorl\t%eax, %eax (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \tmulsd\t%xmm2, %xmm0 (esc)
+  \tmovsd\t.Lconst.series.f64.3ff4000000000000(%rip), %xmm3 (esc)
+  \taddsd\t%xmm3, %xmm0 (esc)
+  \txorps\t%xmm4, %xmm4 (esc)
+  \tcvtsi2sd\t%rax, %xmm4 (esc)
+  \tdivsd\t%xmm1, %xmm4 (esc)
+  \taddsd\t%xmm4, %xmm0 (esc)
+  \tincq\t%rax (esc)
+  \tcmpq\t%rax, %rdi (esc)
+  \tjne\t.LBB0_1 (esc)
+  \taddq\t$8, %rsp (esc)
+  \tretq (esc)
+  .Lfunc_end0:
+  .size\tseries, .Lfunc_end0-series (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.series.f64.3ff4000000000000,@object (esc)
+  .Lconst.series.f64.3ff4000000000000:
+  \t.quad\t4608308318706860032 (esc)
+  .size\t.Lconst.series.f64.3ff4000000000000, 8 (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.series.f64.4008000000000000,@object (esc)
+  .Lconst.series.f64.4008000000000000:
+  \t.quad\t4613937818241073152 (esc)
+  .size\t.Lconst.series.f64.4008000000000000, 8 (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.series.f64.3fe0000000000000,@object (esc)
+  .Lconst.series.f64.3fe0000000000000:
+  \t.quad\t4602678819172646912 (esc)
+  .size\t.Lconst.series.f64.3fe0000000000000, 8 (esc)
+  .text
+  .globl\tscale (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tscale,@function (esc)
+  scale:
+  \tmovss\t.Lconst.scale.f32.3f000000(%rip), %xmm1 (esc)
+  \tmulss\t%xmm1, %xmm0 (esc)
+  \tmovss\t.Lconst.scale.f32.40400000(%rip), %xmm1 (esc)
+  \taddss\t%xmm1, %xmm0 (esc)
+  \tretq (esc)
+  .Lfunc_end1:
+  .size\tscale, .Lfunc_end1-scale (esc)
+  .section\t.rodata (esc)
+  .p2align\t2 (esc)
+  .type\t.Lconst.scale.f32.40400000,@object (esc)
+  .Lconst.scale.f32.40400000:
+  \t.long\t1077936128 (esc)
+  .size\t.Lconst.scale.f32.40400000, 4 (esc)
+  .section\t.rodata (esc)
+  .p2align\t2 (esc)
+  .type\t.Lconst.scale.f32.3f000000,@object (esc)
+  .Lconst.scale.f32.3f000000:
+  \t.long\t1056964608 (esc)
+  .size\t.Lconst.scale.f32.3f000000, 4 (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)

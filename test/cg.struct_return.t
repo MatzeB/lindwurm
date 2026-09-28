@@ -39,8 +39,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tzero,@function (esc)
   zero:
-  \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %xmm0 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
   \tretq (esc)
   .Lfunc_end3:

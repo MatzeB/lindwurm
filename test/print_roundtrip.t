@@ -17,6 +17,8 @@
   Files call_parse1.ll and call_parse2.ll are identical
   Files calls_parse1.ll and calls_parse2.ll are identical
   Files cmp_parse1.ll and cmp_parse2.ll are identical
+  Files constant_pool_parse1.ll and constant_pool_parse2.ll are identical
+  Files constant_pool_check_parse1.ll and constant_pool_check_parse2.ll are identical
   Files cse_parse1.ll and cse_parse2.ll are identical
   Files debug_records_parse1.ll and debug_records_parse2.ll are identical
   Files demand_placement_parse1.ll and demand_placement_parse2.ll are identical
@@ -89,6 +91,7 @@
   Files read_modify_write_parse1.ll and read_modify_write_parse2.ll are identical
   Files read_modify_write_flags_parse1.ll and read_modify_write_flags_parse2.ll are identical
   Files read_modify_write_flags_check_parse1.ll and read_modify_write_flags_check_parse2.ll are identical
+  Files regalloc_commute_parse1.ll and regalloc_commute_parse2.ll are identical
   Files regalloc_displaced_store_parse1.ll and regalloc_displaced_store_parse2.ll are identical
   Files regalloc_fixed_copy_parse1.ll and regalloc_fixed_copy_parse2.ll are identical
   Files regalloc_loop_constants_parse1.ll and regalloc_loop_constants_parse2.ll are identical

@@ -12,8 +12,7 @@
   \tmovq\t%rdx, 16(%rsp) (esc)
   \tmovq\t%r14, 24(%rsp) (esc)
   \tmovl\t%edx, %r10d (esc)
-  \tmovabsq\t$9221120237041090560, %rax (esc)
-  \tmovq\t%rax, %xmm0 (esc)
+  \tmovsd\t.Lconst.init_array.f64.7ff8000000000000(%rip), %xmm0 (esc)
   \tmovl\t$1, %r11d (esc)
   \tmovq\t%rbx, 32(%rsp) (esc)
   \txorl\t%ebx, %ebx (esc)
@@ -66,7 +65,7 @@
   \taddq\t$40, %rsp (esc)
   \tretq (esc)
   .LBB0_10:
-  \tmovq\t%rbx, %xmm0 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
   \tmovq\t%rbx, %rdi (esc)
   \tmovq\t24(%rsp), %r14 (esc)
   \tmovq\t(%rsp), %r9 (esc)
@@ -97,4 +96,10 @@
   \tjmp\t.LBB0_11 (esc)
   .Lfunc_end0:
   .size\tinit_array, .Lfunc_end0-init_array (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.init_array.f64.7ff8000000000000,@object (esc)
+  .Lconst.init_array.f64.7ff8000000000000:
+  \t.quad\t9221120237041090560 (esc)
+  .size\t.Lconst.init_array.f64.7ff8000000000000, 8 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

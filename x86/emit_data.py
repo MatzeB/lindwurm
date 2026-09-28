@@ -543,7 +543,10 @@ def x86_emit_globals(
     *,
     object_format: ObjectFormat = ObjectFormat.ELF,
     data_layout: DataLayout | None = None,
+    footer: bool = True,
 ) -> None:
+    """Write `globals_` out; `footer` ends the module, which writing a
+    function's constant pool must not."""
     format = _assembly_format(object_format)
     layout = data_layout or DataLayout(DEFAULT_DATA_LAYOUT)
     global_values = list(globals_)
@@ -553,4 +556,5 @@ def x86_emit_globals(
         if isinstance(global_value, GlobalVariable):
             _emit_global(out, global_value, symbol_names, format, layout)
 
-    out.write(format.module_footer)
+    if footer:
+        out.write(format.module_footer)

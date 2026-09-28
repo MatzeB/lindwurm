@@ -48,8 +48,9 @@ Next improvements, with priorities to be checked against real inputs:
    reads `+fma` from the raw attribute, and with the features `ctlz`/`cttz`
    could use LZCNT/TZCNT, `ctpop` POPCNT (baseline needs an expansion, not selected yet) and the
    rounding intrinsics ROUNDSD instead of libm calls. An FP `select` goes
-   through general-purpose registers and CMOV; FP constants are integer
-   immediates moved over with MOVD/MOVQ, where a constant pool may be better.
+   through general-purpose registers and CMOV. Vector constants are still
+   built from integer immediates with MOVQ; scalar ones come from the
+   constant pool, which could take the vector ones too.
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
    inventory. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
@@ -171,17 +172,12 @@ Left to do:
 - Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).
   Placement puts them in the only block above the loop, the one with the
   introductory `puts`, which is right at the block level. There the scheduler
-  orders them in front of the call. An XMM constant is `MOV32ri` +
-  `MOVDI2PDIrr`, whose register operand keeps the allocator from
-  rematerializing it, so it is spilled across the call, with a 16-byte
-  `movups` for a four-byte value, and reloaded, in pi inside the loop. The
-  zero (`V_SET0`, no operand) is rematerialized instead, and in the loop.
-  llc loads such constants from a constant pool after the call. Two changes,
-  best in this order: select FP constants as constant-pool loads that need no
-  state, since the data is read-only, so they are one instruction and
-  rematerializable; then have the scheduler define values that are used
-  only after the block after its last call. Whether a constant is worth a
-  register across a loop remains the allocator's decision above.
+  orders them in front of the call, and the allocator loads them from the
+  constant pool before the call and again after it: the first loads are
+  wasted. The scheduler could define values that are used only after the
+  block after its last call. Whether a constant is worth a register across a
+  loop remains the allocator's decision above; in test/constant_pool.ll it
+  still loads 1.25 inside the loop although registers are free.
 
 ## Comparisons: what is left
 

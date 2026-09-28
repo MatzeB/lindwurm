@@ -186,14 +186,19 @@
   .p2align\t4, 0x90 (esc)
   .type\tnegate_bits,@function (esc)
   negate_bits:
-  \tmovabsq\t$9223372036854775808, %rax (esc)
-  \tvmovq\t%rax, %xmm0 (esc)
+  \tvmovsd\t.Lconst.negate_bits.f64.8000000000000000(%rip), %xmm0 (esc)
   \tvmovq\t%rdi, %xmm1 (esc)
   \tvxorps\t%xmm0, %xmm1, %xmm1 (esc)
   \tvmovq\t%xmm1, %rax (esc)
   \tretq (esc)
   .Lfunc_end18:
   .size\tnegate_bits, .Lfunc_end18-negate_bits (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.negate_bits.f64.8000000000000000,@object (esc)
+  .Lconst.negate_bits.f64.8000000000000000:
+  \t.quad\t9223372036854775808 (esc)
+  .size\t.Lconst.negate_bits.f64.8000000000000000, 8 (esc)
   .text
   .globl\tlegacy (esc)
   .p2align\t4, 0x90 (esc)

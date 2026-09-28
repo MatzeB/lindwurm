@@ -11,6 +11,11 @@ position of its own, which also keeps placement from moving it. The result
 carries its class in its own type; the class is a property too, so the
 definitions of different classes print apart.
 
+There is also one of the state type, without a class (printed `state`). An
+operation that takes it as its state operand is ordered after nothing: a load
+of data no store reaches, the constant pool, which may therefore move and be
+recreated like a pure operation, as long as nothing reads its state result.
+
 It is never live and has no register, which is what makes one definition
 for the whole function free. Liveness and the allocator's next uses ignore
 its reads, and the allocator neither places nor displaces anything for one:

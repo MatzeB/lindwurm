@@ -54,6 +54,7 @@ from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
+from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.instructions import FLAG_NNEG
 from llvm_ir.instructions import Add as LLVMAdd
 from llvm_ir.instructions import Alloca as LLVMAlloca
@@ -106,6 +107,7 @@ from llvm_ir.instructions import URem as LLVMURem
 from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.instructions import Xor as LLVMXor
 from llvm_ir.instructions import ZExt as LLVMZExt
+from llvm_ir.linkage import Linkage as LLVMLinkage
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -113,6 +115,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
+from llvm_ir.unnamed_addr import UnnamedAddr as LLVMUnnamedAddr
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
@@ -853,6 +856,18 @@ def isel_undef_value(ctx: X86ISel, register_class: RegisterClass) -> Value:
         )
         value = add_reg_res_direct(operation, RegisterClassResult(register_class))
         ctx.arbitrary[register_class] = value
+    return value
+
+
+def isel_arbitrary_state(ctx: X86ISel) -> Value:
+    """A state value nothing is ordered after: the function's one ARBITRARY
+    value of the state type. What reads memory that never changes, the
+    constant pool, takes it, and is then free to move and to be recreated."""
+    value = ctx.arbitrary.get(None)
+    if value is None:
+        operation = new_mi_operation(ARBITRARY, ctx.entry, ArbitraryProperties())
+        value = operation.add_result(type_state)
+        ctx.arbitrary[None] = value
     return value
 
 
@@ -2163,12 +2178,51 @@ def _register_move(
     return add_reg_res(operation, op.RES_dst)
 
 
-def _fp_bits_constant(ctx: X86ISel, bits: int, llvm_type: LLVMType) -> Value:
+def fp_constant_address(
+    ctx: X86ISel, bits: int, llvm_type: LLVMType
+) -> ConstantAddress:
+    """The address of a read-only copy of the floating-point constant `bits`
+    of `llvm_type`: a private constant global of the module, one per value
+    and function, listed in the function's constant pool, which emission
+    writes out after the function. Each function has its own, as LLVM's
+    `.LCPI` labels are, so that it does not depend on how or whether another
+    function was compiled."""
     width = _float_bits(llvm_type)
-    signed = bits - (1 << width) if bits >= 1 << (width - 1) else bits
-    integer = _isel_constant(ctx, signed, width)
-    op = I_MOVDI2PDIrr if width == 32 else I_MOV64toPQIrr
-    return _register_move(ctx, ctx.entry, op, integer)
+    name = f"const.{ctx.llvm_function.name}.f{width}.{bits:0{width // 4}x}"
+    module = ctx.llvm_function.parent
+    if name not in module.symbols:
+        constant = LLVMGlobalVariable(
+            type=llvm_type,
+            name=name,
+            linkage=LLVMLinkage.PRIVATE,
+            thread_local_mode=None,
+            constant=True,
+            initializer=LLVMConstantFP(type=llvm_type, bits=bits),
+            dso_local=True,
+            unnamed_addr=LLVMUnnamedAddr.GLOBAL,
+        )
+        module.add_global(constant)
+        ctx.function.constant_pool.append(constant)
+    return ConstantAddress(0, RelocationType.RIPREL, name)
+
+
+def _fp_bits_constant(ctx: X86ISel, bits: int, llvm_type: LLVMType) -> Value:
+    """The floating-point constant `bits` of `llvm_type` in a register: +0.0
+    as a zeroing idiom, anything else loaded from the constant pool, which
+    no store reaches, so the load needs no state and the allocator can
+    recreate it instead of spilling it (Agner Fog, "Optimizing subroutines
+    in assembly language", 13.8; doc/x86_isel.md)."""
+    if bits == 0:
+        operation = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
+        return add_reg_res(operation, x86_instructions.I_V_SET0.RES_dst)
+    op = I_MOVSSrm if _float_bits(llvm_type) == 32 else I_MOVSDrm
+    operation = new_mi_operation(op, ctx.entry)
+    add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
+    add_address_op(
+        operation, op.OP_src, fp_constant_address(ctx, bits, llvm_type), None, None, 1
+    )
+    add_state_res(operation, op.RES_state)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _isel_fp_binary(ctx: X86ISel, instruction: LLVMBinOp) -> Value:

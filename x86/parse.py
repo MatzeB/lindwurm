@@ -226,6 +226,8 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             return _parse_constant_address(parse)
         case "RegisterClass | None":
             name = parse.expect_name("a register class")
+            if name == "state":
+                return None
             register_class = _REGISTER_CLASSES.get(name)
             if register_class is None:
                 raise parse.fail(f"unknown register class '{name}'")

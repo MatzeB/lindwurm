@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import copy
 from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OpOperand, OpResult, Value
@@ -13,9 +12,11 @@ from mir.mioperation import (
     ReadRegister,
     RegisterClassResult,
     WriteRegister,
+    add_mi_operand,
     new_mi_operation,
 )
 from mir.mistack import StackObject, frame_setup
+from mir.mistate import type_state
 from target.mutate import CommutationInfo
 from target.registers import RegisterClass
 
@@ -49,6 +50,7 @@ from .operands import (
     add_state_res,
     ccode_needs_parity,
 )
+from .placement import clone_properties
 
 
 def invert_ccode(ccode: CCODE) -> CCODE:
@@ -268,29 +270,38 @@ def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] 
 
 
 def rematerialize(before: Operation, value: Value) -> Value:
-    """Clone a pure, operand-free instruction immediately before `before`."""
+    """Clone the definition of `value` immediately before `before`: a pure
+    instruction without operands, or a load from the constant pool, whose
+    only operand is the ARBITRARY state and whose state result nobody reads.
+    The clone gets its own copy of any address."""
     assert isinstance(value, OpResult)
     defining_operation = value.owner
-    assert not defining_operation.operands
-    assert defining_operation.results == [value]
+    name = defining_operation.name
+    assert isinstance(name, MIOperationName)
 
-    properties = copy(defining_operation.properties)
+    properties = clone_properties(defining_operation)
     assert isinstance(properties, MIOperationProperties)
     properties.operand_constraints = []
-    operation = Operation(
-        name=defining_operation.name,
-        block=None,
-        properties=properties,
-    )
+    operation = Operation(name=name, block=None, properties=properties)
+    for operand in defining_operation.operands:
+        assert operand.value.type is type_state
+        add_mi_operand(operation, type_state, operand.value)
 
-    value_type = value.type
-    assert isinstance(value_type, RegisterClassResult)
-    result_type = RegisterClassResult(
-        register_class=value_type.register_class,
-        tied_to=value_type.tied_to,
-    )
-    result_type.subregister_index = value_type.subregister_index
-    result = operation.add_result(result_type)
+    result = None
+    for original in defining_operation.results:
+        if original is not value:
+            assert not original.uses
+            operation.add_result(original.type)
+            continue
+        value_type = value.type
+        assert isinstance(value_type, RegisterClassResult)
+        result_type = RegisterClassResult(
+            register_class=value_type.register_class,
+            tied_to=value_type.tied_to,
+        )
+        result_type.subregister_index = value_type.subregister_index
+        result = operation.add_result(result_type)
+    assert result is not None
     insert_before(before, operation)
     return result
 

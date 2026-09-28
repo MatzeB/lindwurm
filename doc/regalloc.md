@@ -67,6 +67,9 @@ defined outside it and never read in it yield before values the loop uses.
 Other choices are ranked by estimated additional store and restore work until
 their next use, with next-use distance breaking ties. An existing valid stack copy
 removes the store cost. Rematerializable constants need only recreation.
+They are instructions with one register result and no operand but the
+ARBITRARY state, whose other results are states nobody reads: immediates,
+constant addresses, and loads from the constant pool.
 The initial target-neutral weights are one for rematerialization and two each
 for a store and reload, multiplied by block-frequency estimates. Callee-save
 entry values participate as ordinary live values, so preserving a new physical

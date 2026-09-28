@@ -112,6 +112,10 @@ class MIFunction(Region):
     _frame_setup: Operation | None = field(init=False, default=None, repr=False)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
+    # Read-only data instruction selection made for this function, such as
+    # floating-point constants its code loads: globals of the LLVM module that
+    # emission writes out next to the function (LLVM's MachineConstantPool).
+    constant_pool: list[object] = field(init=False, default_factory=list, repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

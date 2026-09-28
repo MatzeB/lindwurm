@@ -31,6 +31,7 @@ from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
@@ -192,6 +193,15 @@ def cg_function(
         ctx.asm_out.write(str(stopped.value))
         return
 
+    # The constants selection added to the module are named and written out
+    # with the function that made them.
+    constant_pool = [
+        constant
+        for constant in function.constant_pool
+        if isinstance(constant, LLVMGlobalVariable)
+    ]
+    ctx.symbol_names.update(x86_symbol_names(constant_pool, ctx.object_format))
+
     x86_emit_function(
         ctx.asm_out,
         llvm_function.name,
@@ -204,6 +214,17 @@ def cg_function(
         visibility=llvm_function.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
     )
+    if constant_pool:
+        x86_emit_globals(
+            ctx.asm_out,
+            constant_pool,
+            ctx.symbol_names,
+            object_format=ctx.object_format,
+            data_layout=DataLayout(
+                llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT
+            ),
+            footer=False,
+        )
 
 
 def _pass_specifier(value: str) -> str | int:
@@ -334,6 +355,8 @@ def _main() -> None:
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
             emit_cost_out=sys.stderr if args.emit_cost else None,
         )
+        # Selection adds its constants to the module and writes them out itself.
+        module_globals = list(llvm_module.globals)
         function_number = 0
         for llvm_function in llvm_module.functions:
             if not llvm_function:
@@ -343,7 +366,7 @@ def _main() -> None:
         if args.stop_after is None and args.stop_before is None:
             x86_emit_globals(
                 asm_out,
-                llvm_module.globals,
+                module_globals,
                 symbol_names,
                 object_format=object_format,
                 data_layout=DataLayout(llvm_module.data_layout or DEFAULT_DATA_LAYOUT),

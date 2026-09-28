@@ -174,8 +174,18 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 
 - Integer constants are materialized in the entry block by `_isel_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
-  for sign-extendable ones, `movabs` otherwise. Floating-point constants go
-  through an integer register (`movd`/`movq`); there is no constant pool yet.
+  for sign-extendable ones, `movabs` otherwise. Floating-point +0.0 is a zeroing
+  idiom (`V_SET0`, `xorps`). Every other floating-point constant is a load
+  from the function's constant pool (`fp_constant_address()`): a private
+  constant global of the module, named after the function and the bits,
+  which emission writes after the function. The load takes the ARBITRARY
+  state, since no store reaches read-only data, so placement moves it like a
+  pure operation, CSE merges equal ones, and the allocator recreates it
+  instead of spilling it. Loads rather than an integer register and
+  `movd`/`movq`: Agner Fog ("Optimizing subroutines in assembly language",
+  13.8) calls a memory constant the most efficient way unless the data
+  cache misses, and the register route takes two instructions, the second
+  on port 5 only on Intel cores.
 - A `dso_local` global is a RIP-relative LEA; any other global is loaded from
   the GOT (`_isel_got_address()`), on `AnyState` since the GOT never changes.
 - Everything made in the entry block is sunk to its uses by code placement;

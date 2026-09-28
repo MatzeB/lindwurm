@@ -6,10 +6,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tconvert_counter,@function (esc)
   convert_counter:
-  \tmovabsq\t$4602678819172646912, %rax (esc)
-  \tmovq\t%rax, %xmm0 (esc)
+  \tmovsd\t.Lconst.convert_counter.f64.3fe0000000000000(%rip), %xmm0 (esc)
   \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %xmm1 (esc)
+  \txorps\t%xmm1, %xmm1 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \txorps\t%xmm2, %xmm2 (esc)
@@ -23,6 +22,12 @@
   \tretq (esc)
   .Lfunc_end0:
   .size\tconvert_counter, .Lfunc_end0-convert_counter (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.convert_counter.f64.3fe0000000000000,@object (esc)
+  .Lconst.convert_counter.f64.3fe0000000000000:
+  \t.quad\t4602678819172646912 (esc)
+  .size\t.Lconst.convert_counter.f64.3fe0000000000000, 8 (esc)
   .text
   .globl\tconvert_after_multiply (esc)
   .p2align\t4, 0x90 (esc)

@@ -118,7 +118,9 @@ a choice, and placement should show only where it changed a block.
 - it has a state operand or result. Every block has a state argument of its
   own, which confines such an operation to its block anyway, and whatever
   orders against memory, may trap (integer division threads state) or has an
-  effect must not run on paths it was not on;
+  effect must not run on paths it was not on. A state operand of the
+  ARBITRARY value and a state result nobody reads order nothing and do not
+  count: a load from the constant pool, which no store reaches, has both;
 - it reads an unspillable register, such as a flags register. That value
   cannot follow it across a block boundary;
 - it is `UNSCHEDULED` (`mir/traits.py`), without a position of its own:

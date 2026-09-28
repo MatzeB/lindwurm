@@ -46,7 +46,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject
-from mir.mistate import StateType, type_state
+from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
 from target.mutate import CommutationInfo
@@ -274,19 +274,29 @@ def _is_rematerializable(value: Value) -> bool:
 
     Immediates and constant addresses are carried in operation properties, not
     register operands, so this recognizes them without naming target opcodes.
-    Requiring one result and no operands excludes flags, memory/state
+    Requiring one register result, other results only states nobody reads,
+    and no operands but the ARBITRARY state excludes flags, memory/state
     dependencies, tied instructions, and every computation that reads a
-    register.
+    register. A load from the constant pool qualifies: nothing orders it.
     """
     if not isinstance(value, OpResult):
         return False
     operation = value.owner
     return (
-        len(operation.results) == 1
-        and operation.results[0] is value
-        and isinstance(value.type, RegisterClassResult)
-        and not operation.operands
+        isinstance(value.type, RegisterClassResult)
         and not operation.name.has_trait(MI_CLOBBERS)
+        and all(
+            result is value
+            or (
+                isinstance(result.type, (StateType, AntiDependencyType))
+                and not result.uses
+            )
+            for result in operation.results
+        )
+        and all(
+            isinstance(operand.value.type, StateType) and is_arbitrary(operand.value)
+            for operand in operation.operands
+        )
     )
 
 
