@@ -426,6 +426,10 @@ timed = false
 # with llc are checked only.
 
 [[benchmark]]
+path = "MultiSource/Applications/sqlite3"
+code_size = "medium"
+
+[[benchmark]]
 path = "MultiSource/Benchmarks/BitBench/drop3"
 code_size = "medium"
 
