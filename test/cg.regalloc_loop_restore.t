@@ -34,8 +34,7 @@
   \tjne\t.LBB0_6 (esc)
   .LBB0_4:
   \tincl\t%r15d (esc)
-  \tmovq\t(%rsp), %rax (esc)
-  \tcmpl\t%eax, %r15d (esc)
+  \tcmpl\t(%rsp), %r15d (esc)
   \tjl\t.LBB0_1 (esc)
   \tcallq\tclock@PLT (esc)
   \tmovups\t48(%rsp), %xmm0 (esc)

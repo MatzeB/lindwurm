@@ -133,6 +133,27 @@ partial sum while the other factor, the `x*x` of a Horner chain, lives on;
 then, like the `231` form, to switch between `213` and `231`, which moves the
 tie from a multiplicand to the addend.
 
+## Reading a spilled operand from its slot
+
+Before an operation is allocated, an operand whose value is only in its stack
+slot, and which nothing after it in the block reads, is read from the slot by
+the operation itself where the target has a memory form for it
+(`_fold_reload()`, the target's `fold_reload` hook). A reload would take a
+register for this one read, and maybe turn another value out of it. libfirm
+folds reloads the same way after spilling, when a reload has one user in its
+block (`check_for_memory_operands()`); LLVM's inline spiller folds at the uses
+it spills around.
+
+Tied operands do not fold, since the result takes their register, nor do
+rematerializable values, which the allocator rebuilds instead. A value read
+again later in the block is reloaded as before, so that the reads share the
+register; reads in later blocks are not looked at, which makes this a
+heuristic. The replacement keeps the operation's results, the values the
+allocator already tracks, and its last-use operands carry over. On x86,
+`RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
+arithmetic and comparisons, and multiply-adds, which read the addend in the
+`213` or `231` form and a multiplicand in the `132` form.
+
 ## Preserving a displaced value
 
 Before spilling for a fixed-register input, result, or call clobber, the

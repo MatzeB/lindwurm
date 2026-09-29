@@ -206,6 +206,12 @@ class RegAllocContext:
     swap: Callable[[Operation, Value, Value], tuple[Value, Value] | None] = field(
         default=lambda *_: None
     )
+    # Read operand `index` of an operation from a stack slot instead of a
+    # register: the operation in its memory form, which replaces it in place,
+    # and where each of its other operands went. None where it has none.
+    fold_reload: Callable[
+        [Operation, int, StackObject], tuple[MIOperation, dict[int, int]] | None
+    ] = field(default=lambda *_: None)
     # Registers a non-destructive copy of this value may use; None prohibits
     # preservation. In particular, a fixed incoming register is not its class.
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
@@ -2258,6 +2264,70 @@ def _check_demoted_arguments(ctx: RegAllocContext) -> None:
         )
 
 
+def _fold_reload(
+    state: RegAllocState, last_uses: set[OpOperand], operation: MIOperation
+) -> MIOperation:
+    """Read an operand straight from its stack slot rather than reloading it.
+
+    An operand whose value is in memory only, and which nothing else in the
+    block reads, would take a register -- and maybe turn another value out
+    of it -- for this read alone. If the target has a memory form for it, the
+    operation takes that instead, as libfirm's memory-operand walker does
+    after spilling (`check_for_memory_operands()`). Reads in later blocks are
+    not considered: a value back in a register there is reloaded there.
+    """
+    ctx = state.ctx
+    if operation.name.has_trait(UNSCHEDULED) or operation.name is ARBITRARY:
+        return operation
+    operands = operation.operands
+    block = operation.block
+    later = block.operations[block.operations.index(operation) + 1 :]
+    for index, constraint in enumerate(operand_constraints(operation)):
+        if (
+            not isinstance(constraint, RegisterClassOperand)
+            or constraint.tied_to is not None
+        ):
+            continue
+        value = operands[index].value
+        if is_arbitrary(value):
+            continue
+        original = _origin(ctx, value)
+        if (
+            original in state.register
+            or original not in state.in_memory
+            or original not in ctx.spill_infos
+            or _is_rematerializable(original)
+        ):
+            continue
+        if any(
+            other is not operands[index] and _origin(ctx, other.value) is original
+            for other in operands
+        ) or any(
+            _origin(ctx, other.value) is original
+            for later_operation in later
+            for other in later_operation.operands
+        ):
+            continue
+        dying = [
+            (i, operand) for i, operand in enumerate(operands) if operand in last_uses
+        ]
+        folded = ctx.fold_reload(operation, index, ctx.spill_infos[original])
+        if folded is None:
+            continue
+        replacement, moved = folded
+        # Reading the slot may have set up the frame in front of everything.
+        state.instructions_inserted = True
+        if DEBUG:
+            print(f"  Folded the reload of {get_value_name(original)}")
+        # The operands that were last uses are the replacement's now.
+        for old, operand in dying:
+            last_uses.discard(operand)
+            if old in moved:
+                last_uses.add(replacement.operands[moved[old]])
+        return replacement
+    return operation
+
+
 def _allocate_block(
     ctx: RegAllocContext,
     state: RegAllocState,
@@ -2287,6 +2357,7 @@ def _allocate_block(
     while index < num_operations:
         operation: MIOperation = operations[index]
         state.next_uses.move(operation)
+        operation = _fold_reload(state, last_uses, operation)
         _allocate_operation(state, last_uses, operation)
         if state.instructions_inserted:
             index = operations.index(operation)

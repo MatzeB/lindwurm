@@ -13,6 +13,7 @@ from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_EIP, R_RBP, R_RIP, R
 from .mutate import (
     can_commute,
     copy_register_class,
+    fold_reload,
     make_copy,
     make_jump,
     make_spill_slot,
@@ -77,6 +78,7 @@ def x86_allocate_registers(
         make_copy=make_copy,
         rematerialize=rematerialize,
         can_commute=can_commute,
+        fold_reload=fold_reload,
         make_spill_slot=make_spill_slot,
         spill=spill,
         reload=reload,

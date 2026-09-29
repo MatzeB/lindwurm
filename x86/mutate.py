@@ -3,17 +3,23 @@ from __future__ import annotations
 from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OpOperand, OpResult, Value
+from ir.mutate import invalidate_operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
+    AntiDependencyState,
     FixedRegisterResult,
     MIOperation,
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
+    ReadState,
+    RegisterClassOperand,
     RegisterClassResult,
     WriteRegister,
+    WriteState,
     add_mi_operand,
     new_mi_operation,
+    operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
@@ -38,10 +44,12 @@ from .instruction_lists import (
     FMA_COMMUTED,
     FMA_SWAPPED_FACTORS,
     NATURALLY_COMMUTATIVE,
+    RELOAD_FOLDS,
 )
 from .operands import (
     CCODE,
     CCODE_INVERTED,
+    AddressOperand,
     ConstantAddress,
     RelocationType,
     add_address_op,
@@ -349,6 +357,77 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     insert_before(before, operation)
 
     return result
+
+
+def fold_reload(
+    operation: Operation, index: int, stack_address: StackObject
+) -> tuple[MIOperation, dict[int, int]] | None:
+    """Read operand `index` of `operation` from the stack slot instead.
+
+    Where RELOAD_FOLDS has a memory form for that operand, build it in place of
+    `operation` and return it, with the new index of each of the other
+    operands. The results keep their identity, as values the allocator already
+    knows. The slot is read at the operation, as a reload in front of it would
+    have; the load depends on frame setup only, as reload() explains.
+    """
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    registers = {
+        spec.name: spec.operand_index
+        for spec in name.operands_results
+        if isinstance(spec, ReadRegister) and spec.name is not None
+    }
+    folded = next((key for key, at in registers.items() if at == index), None)
+    entry = None if folded is None else RELOAD_FOLDS.get((name, folded))
+    if entry is None:
+        return None
+    memory, renames = entry
+    function = operation.block.parent
+    assert isinstance(function, MIFunction)
+    replacement: MIOperation = Operation(
+        name=memory, block=None, properties=memory.properties_type()
+    )
+    moved: dict[int, int] = {}
+    old_results = [
+        operation.results[spec.result_index]
+        for spec in name.operands_results
+        if isinstance(spec, WriteRegister)
+    ]
+    for spec in memory.operands_results:
+        if isinstance(spec, ReadState):
+            add_state_op(replacement, spec, frame_setup(function))
+        elif isinstance(spec, ReadRegister):
+            assert spec.name is not None
+            source = registers[renames.get(spec.name, spec.name)]
+            add_reg_op(replacement, spec, operation.operands[source].value)
+            moved[source] = spec.operand_index
+        elif isinstance(spec, AddressOperand):
+            address = ConstantAddress(
+                offset=0,
+                relocation=RelocationType.STACK_ADDRESS,
+                symbol_or_stackaddress=stack_address,
+            )
+            add_address_op(replacement, spec, address, None, None, 1)
+        elif isinstance(spec, (WriteState, AntiDependencyState)):
+            add_state_res(replacement, spec)
+        elif isinstance(spec, WriteRegister):
+            # The register form's results, in the same order.
+            result = old_results.pop(0)
+            result.owner = replacement
+            result.number = len(replacement.results)
+            replacement.results.append(result)
+            if isinstance(result.type, RegisterClassResult):
+                result.type.tied_to = spec.tied_to
+            if spec.tied_to is not None:
+                # Both sides of the tie, as add_reg_res() records it.
+                tied = operand_constraints(replacement)[spec.tied_to]
+                assert isinstance(tied, RegisterClassOperand)
+                tied.tied_to = result.number
+    assert not old_results
+    insert_before(operation, replacement)
+    operation.results.clear()
+    invalidate_operation(operation)
+    return replacement, moved
 
 
 def reload(before: Operation, stack_address: StackObject) -> Value:

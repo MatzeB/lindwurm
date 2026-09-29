@@ -494,3 +494,83 @@ FMA_COMMUTED: dict[MIOperationName, MIOperationName] = {
     ins.I_VFNMADD213PDr: ins.I_VFNMADD231PDr,
     ins.I_VFNMADD231PDr: ins.I_VFNMADD213PDr,
 }
+
+
+# Scalar and integer register forms and the form reading the second operand
+# from memory.
+_SECOND_OPERAND_MEMORY_FORMS: list[
+    tuple[MIOperationName | None, MIOperationName | None]
+] = [
+    (ins.I_ADDSSrr, ins.I_ADDSSrm),
+    (ins.I_ADDSDrr, ins.I_ADDSDrm),
+    (ins.I_SUBSSrr, ins.I_SUBSSrm),
+    (ins.I_SUBSDrr, ins.I_SUBSDrm),
+    (ins.I_MULSSrr, ins.I_MULSSrm),
+    (ins.I_MULSDrr, ins.I_MULSDrm),
+    (ins.I_DIVSSrr, ins.I_DIVSSrm),
+    (ins.I_DIVSDrr, ins.I_DIVSDrm),
+    (ins.I_UCOMISSrr, ins.I_UCOMISSrm),
+    (ins.I_UCOMISDrr, ins.I_UCOMISDrm),
+    (ins.I_ADD32rr, ins.I_ADD32rm),
+    (ins.I_ADD64rr, ins.I_ADD64rm),
+    (ins.I_SUB32rr, ins.I_SUB32rm),
+    (ins.I_SUB64rr, ins.I_SUB64rm),
+    (ins.I_AND32rr, ins.I_AND32rm),
+    (ins.I_AND64rr, ins.I_AND64rm),
+    (ins.I_OR32rr, ins.I_OR32rm),
+    (ins.I_OR64rr, ins.I_OR64rm),
+    (ins.I_XOR32rr, ins.I_XOR32rm),
+    (ins.I_XOR64rr, ins.I_XOR64rm),
+    (ins.I_IMUL32rr, ins.I_IMUL32rm),
+    (ins.I_IMUL64rr, ins.I_IMUL64rm),
+    (ins.I_CMP32rr, ins.I_CMP32rm),
+    (ins.I_CMP64rr, ins.I_CMP64rm),
+]
+
+# The `231` multiply-adds and their form reading src3 from memory.
+_FMA_231_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
+    ins.I_VFMADD231SSr: ins.I_VFMADD231SSm,
+    ins.I_VFMADD231SDr: ins.I_VFMADD231SDm,
+    ins.I_VFMADD231PSr: ins.I_VFMADD231PSm,
+    ins.I_VFMADD231PDr: ins.I_VFMADD231PDm,
+    ins.I_VFNMADD231SSr: ins.I_VFNMADD231SSm,
+    ins.I_VFNMADD231SDr: ins.I_VFNMADD231SDm,
+    ins.I_VFNMADD231PSr: ins.I_VFNMADD231PSm,
+    ins.I_VFNMADD231PDr: ins.I_VFNMADD231PDm,
+}
+
+
+def _reload_folds() -> dict[
+    tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]
+]:
+    """RELOAD_FOLDS, gathered from the register/memory form pairs."""
+    pairs = _SECOND_OPERAND_MEMORY_FORMS + list(PACKED_MEMORY_FORMS.items())
+    # The VEX forms of all but the integer operations.
+    pairs += [
+        (VEX_SAME_INPUTS.get(register), VEX_SAME_INPUTS.get(memory))
+        for register, memory in pairs
+        if register is not None and memory is not None
+    ]
+    folds: dict[tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]]
+    folds = {
+        (register, "src2"): (memory, {})
+        for register, memory in pairs
+        if register is not None and memory is not None
+    }
+    # Multiply-adds read their addend or a multiplicand from memory. The 213
+    # form multiplies src1 and src2, the 231 form src2 and src3; the 132 form
+    # multiplies src1 with memory and adds src2.
+    for register, addend, factor in FMA_FORMS.values():
+        folds[register, "src3"] = (addend, {})
+        folds[register, "src2"] = (factor, {"src2": "src3"})
+    for register, memory in _FMA_231_MEMORY_FORMS.items():
+        folds[register, "src3"] = (memory, {})
+        folds[register, "src2"] = (memory, {"src2": "src3"})
+    return folds
+
+
+# Instructions whose register operand, by name, can read a stack slot instead
+# (the allocator folding a reload, x86/mutate.py:fold_reload()): the memory
+# form, and which operand of the register form each of its other register
+# operands takes, where the name differs.
+RELOAD_FOLDS = _reload_folds()

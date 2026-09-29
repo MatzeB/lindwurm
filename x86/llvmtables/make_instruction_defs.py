@@ -181,7 +181,7 @@ def adjust(data: dict[str, Instance]) -> None:
     scalar_fp += [
         f"VF{kind}{form}{precision}m"
         for kind in ("MADD", "NMADD")
-        for form in ("132", "213")
+        for form in ("132", "213", "231")
         for precision in ("SS", "SD")
     ]
     scalar_fp += [
@@ -215,7 +215,13 @@ def adjust(data: dict[str, Instance]) -> None:
         + [
             f"VF{kind}{form}{precision}{suffix}"
             for kind in ("MADD", "NMADD")
-            for form, suffix in (("132", "m"), ("213", "m"), ("213", "r"), ("231", "r"))
+            for form, suffix in (
+                ("132", "m"),
+                ("213", "m"),
+                ("231", "m"),
+                ("213", "r"),
+                ("231", "r"),
+            )
             for precision in ("PS", "PD")
         ]
     )
