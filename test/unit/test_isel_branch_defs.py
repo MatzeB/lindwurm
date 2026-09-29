@@ -91,9 +91,7 @@ def test_ordinary_instructions_have_no_control_flow(name: str) -> None:
     assert not opcode.has_trait(TERMINATOR)
 
 
-@pytest.mark.parametrize(
-    "name", ["CATCHRET", "EH_SjLj_Setup", "JMP64r", "TAILJMPd64_CC", "HLT"]
-)
+@pytest.mark.parametrize("name", ["CATCHRET", "EH_SjLj_Setup", "TAILJMPd64_CC", "HLT"])
 def test_unmodeled_control_flow_is_unsupported(name: str) -> None:
     assert getattr(instructions, f"I_{name}") is None
 
@@ -104,3 +102,9 @@ def test_all_generated_terminators_have_a_control_flow_shape() -> None:
             assert opcode.has_trait(TERMINATOR) == (
                 opcode.control_flow is not ControlFlowShape.NONE
             )
+
+
+def test_indirect_register_jump_has_finite_successor_shape() -> None:
+    opcode = instructions.I_JMP64r
+    assert opcode.control_flow is ControlFlowShape.INDIRECT
+    assert opcode.has_trait(TERMINATOR)

@@ -22,6 +22,7 @@ from isel.isel import (
     make_operand_constraint,
     make_result_constraint,
 )
+from mir.jump_table import MIJumpTable
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
@@ -68,7 +69,11 @@ class RelocationType(Enum):
 class ConstantAddress:
     offset: int
     relocation: RelocationType = RelocationType.ABSOLUTE
-    symbol_or_stackaddress: str | StackObject | None = None
+    symbol_or_stackaddress: str | StackObject | MIJumpTable | None = None
+
+    def jump_table_references(self) -> Iterable[MIJumpTable]:
+        if isinstance(self.symbol_or_stackaddress, MIJumpTable):
+            yield self.symbol_or_stackaddress
 
     def frame_objects(self) -> Iterable[StackObject | None]:
         if isinstance(self.symbol_or_stackaddress, StackObject):
@@ -83,6 +88,10 @@ class AddressProperties:
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
+
+    def jump_table_references(self) -> Iterable[MIJumpTable]:
+        if self.address is not None:
+            yield from self.address.jump_table_references()
 
     def frame_objects(self) -> Iterable[StackObject | None]:
         if self.address is not None:

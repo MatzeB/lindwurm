@@ -8,6 +8,7 @@ from ir.ir import Block, BlockArgument, Operation, OpResult, Region, Value
 from .mistate import ANY_STATE_OP, type_state
 
 if TYPE_CHECKING:
+    from .jump_table import MIJumpTable
     from .mistack import StackObject
 
 
@@ -49,6 +50,8 @@ class MIBlockProperties:
     # Bytes the block's first instruction is aligned to; block layout sets it
     # for loop blocks worth padding (doc/block_layout.md).
     alignment: int = 1
+    # Entries index this block's outgoing edges; no separate function registry.
+    jump_table: MIJumpTable | None = field(default=None, repr=False)
     # Where the unwinder lands when the invoke ending the only predecessor
     # throws. Its register arguments arrive in fixed registers, set by the
     # unwinder: the edge feeds them ARBITRARY values, which transfer nothing.

@@ -7,6 +7,7 @@ from typing import Any, TextIO
 from ir.ir import TERMINATOR, Block, IROperand, Operation, OperationName, Type, Value
 from target.registers import Register
 
+from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
@@ -101,6 +102,7 @@ class Parser:
     blocks: dict[str, Block] = field(init=False, default_factory=dict)
     block_lines: dict[str, int] = field(init=False, default_factory=dict)
     stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
+    jump_tables: dict[int, MIJumpTable] = field(init=False, default_factory=dict)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
 
     # ---------------------------------------------------------------- tokens
@@ -213,6 +215,7 @@ class Parser:
         self.blocks = {}
         self.block_lines = {}
         self.stack_objects = {}
+        self.jump_tables = {}
         self.deferred = []
         return function
 
@@ -240,6 +243,8 @@ class Parser:
         while self.token is not RBRACE:
             if self.maybe_name("frame"):
                 self._parse_frame()
+            elif self.maybe_name("jump_tables"):
+                self._parse_jump_tables()
             else:
                 self._parse_block()
             self.skip_newlines()
@@ -256,6 +261,27 @@ class Parser:
         for resolve in self.deferred:
             resolve()
         return function
+
+    def _parse_jump_tables(self) -> None:
+        self.expect(LBRACE)
+        self.skip_newlines()
+        while self.token is not RBRACE:
+            index = self.expect_number("a jump-table ID")
+            if index < 0 or index in self.jump_tables:
+                raise self.fail("invalid or duplicate jump-table ID")
+            self.expect(COLON)
+            dispatch = self.block_named(self.expect_name("a dispatch block"))
+            entries: list[int] = []
+            while self.maybe(COMMA):
+                entries.append(self.expect_number("an outgoing-edge index"))
+            if block_jump_table(dispatch) is not None:
+                raise self.fail("dispatch block already owns a jump table")
+            table = MIJumpTable(tuple(entries))
+            self.jump_tables[index] = table
+            set_block_jump_table(dispatch, table)
+            self.end_of_line()
+            self.skip_newlines()
+        self.expect(RBRACE)
 
     def _parse_frame(self) -> None:
         """`frame { name: size=8, align=8 … size=48 }`."""

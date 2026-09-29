@@ -38,7 +38,7 @@ Next improvements, with priorities to be checked against real inputs:
    operands, preserving state ordering and fixed-register constraints.
 4. Aggregate arguments, structs returned through memory and the associated
    `byval`/`sret` handling. Other calling conventions are parsed but not
-   implemented. Switch lowering with memory result tables and jump tables;
+   implemented. Switch lowering with memory result tables;
    see [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
    Vector and aggregate variadic arguments. The varargs prologue saves the
    whole register area; it could skip unused argument registers and guard
@@ -73,24 +73,15 @@ Next improvements, with priorities to be checked against real inputs:
 ## Switch lowering: remaining steps
 
 Scalar switch lowering is implemented in `x86/_isel_switch.py`: comparisons,
-destination masks, and constant/affine/packed results for integer selectors of
-1 through 64 bits. The planner retains a comparison fallback. See
+destination masks, jump tables, and constant/affine/packed results for integer
+selectors of 1 through 64 bits. Block-owned jump tables use outgoing edge slots,
+with guarded loads, MIR roundtrips and PIC emission for ELF and Mach-O. They are
+enabled by default; the planner retains a comparison fallback. See
 [the switch lowering design](doc/switch_lowering.md) for the full plan.
 
-- Design the MIR representation for function-owned jump tables and immutable
-  result tables before enabling them. Decide table ownership, stable IDs,
-  printing/parsing, verification, and how code-target entries refer to outgoing
-  edge slots that survive critical-edge splitting and block layout.
 - Materialize typed result tables with ABI stride/alignment, exact integer and
   floating-point encodings, and guarded loads that cannot move above their
   range or membership checks. Preserve observable default paths through holes.
-- Add finite-successor indirect branches, table emission and relocation support.
-  Resolve code targets after layout; account for every successor in liveness,
-  allocation and verification. Define the supported PIC/code models and teach
-  cost/layout handling that indirect branches cannot fall through.
-- Exercise table MIR roundtrips and assembled execution, including repeated
-  destinations, shared blocks, register pressure, multiple functions, default
-  holes and PIC linking. Enable each strategy only once its full pipeline works.
 - Tune x86 strategy costs and instruction choices against measured execution,
   code/data size and compile time. Consider native-width comparisons, register
   bit tests, profile-guided splits and the interaction with register pressure.

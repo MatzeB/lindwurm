@@ -41,6 +41,7 @@ from target.registers import (
 )
 
 from .arbitrary import ARBITRARY, is_arbitrary
+from .jump_table import jump_table_users, jump_tables
 from .mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -454,9 +455,11 @@ def _check_control_flow(
     shape = name.control_flow
     if shape is ControlFlowShape.NONE:
         return
-    expected = EDGE_COUNTS[shape]
+    expected = EDGE_COUNTS.get(shape)
     with context_operation(ctx, terminator):
-        if len(block.outs) != expected:
+        if shape is ControlFlowShape.INDIRECT and not block.outs:
+            ctx.error("INDIRECT requires at least one outgoing edge")
+        elif expected is not None and len(block.outs) != expected:
             ctx.error(
                 f"{shape.name} requires {expected} outgoing edges, "
                 f"got {len(block.outs)}"
@@ -678,6 +681,29 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                     ctx.error("FrameSetup requires a state operand")
     exit_block = function.exit()
     blocks = set(function.blocks)
+    tables = list(jump_tables(function))
+    owned_tables = {table for _, table in tables}
+    if len(owned_tables) != len(tables):
+        ctx.error("Jump table is owned by multiple blocks")
+    for table, users in jump_table_users(function).items():
+        if table not in owned_tables:
+            for user in users:
+                with context_operation(ctx, user):
+                    ctx.error("Referenced jump table is not owned by this function")
+    for index, (dispatch, table) in enumerate(tables):
+        with context_block(ctx, dispatch):
+            if (
+                not dispatch.operations
+                or not isinstance(name := dispatch.terminator().name, MIOperationName)
+                or name.control_flow is not ControlFlowShape.INDIRECT
+            ):
+                ctx.error(f"Jump table {index} requires an INDIRECT terminator")
+            if not table.entries or any(
+                slot < 0 or slot >= len(dispatch.outs) for slot in table.entries
+            ):
+                ctx.error(f"Jump table {index} has empty or invalid successor slots")
+            elif set(table.entries) != set(range(len(dispatch.outs))):
+                ctx.error(f"Jump table {index} does not cover every successor")
     definitions: set[Value] = {
         argument for block in function.blocks for argument in block.arguments
     }

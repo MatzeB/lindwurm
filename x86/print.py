@@ -5,6 +5,7 @@ from typing import Any, TextIO
 
 from ir.ir import Operation
 from ir.print import PrintContext
+from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mistack import StackObject
 from mir.print import print_context as mir_print_context
@@ -30,6 +31,9 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
         # The name already says this is a frame slot, so STACK_ADDRESS adds
         # nothing. Any other relocation on one is a bug worth seeing.
         show_relocation = relocation is not RelocationType.STACK_ADDRESS
+    elif isinstance(symbol, MIJumpTable):
+        tables = [table for _, table in jump_tables(function)] if function else []
+        result = f"jt({tables.index(symbol)})" if symbol in tables else "jt(?)"
     elif isinstance(symbol, str):
         result = quote_name(symbol)
     else:

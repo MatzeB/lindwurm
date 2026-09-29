@@ -152,6 +152,10 @@ def _parse_constant_address(parse: Parser) -> ConstantAddress:
         return ConstantAddress(offset=parse.expect_number("an address"))
 
     symbol = parse.expect_name("a symbol or slot name")
+    table = None
+    if symbol == "jt" and parse.maybe(LPAREN):
+        table = parse.expect_number("a jump-table ID")
+        parse.expect(RPAREN)
     relocation = RelocationType.ABSOLUTE
     if parse.maybe(AT):
         name = parse.expect_name("a relocation")
@@ -165,7 +169,15 @@ def _parse_constant_address(parse: Parser) -> ConstantAddress:
         offset = parse.expect_number("an offset")
 
     address = ConstantAddress(offset, relocation, symbol)
-    if relocation is RelocationType.ABSOLUTE:
+    if table is not None:
+
+        def resolve_table() -> None:
+            if table not in parse.jump_tables:
+                raise parse.fail(f"unknown jump table {table}")
+            address.symbol_or_stackaddress = parse.jump_tables[table]
+
+        parse.defer(resolve_table)
+    if table is None and relocation is RelocationType.ABSOLUTE:
         # A slot prints as a bare name, because the name already says it is
         # one -- so does a symbol that needs no relocation. Which it was is
         # only decided by whether the frame section declares it, and that

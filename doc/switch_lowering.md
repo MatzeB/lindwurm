@@ -8,8 +8,8 @@ Constant-result recognition is part of this planner at every subtree, not a
 whole-switch optimization that must succeed before control-flow lowering starts.
 It consumes shared continuations already present in optimized LLVM IR. The
 planner and its semantic tests are implemented. X86 materializes comparison,
-mask and scalar-result plans in `x86/_isel_switch.py`; see `doc/x86_isel.md`.
-Memory result tables and jump tables remain future work.
+mask, scalar-result and jump-table plans in `x86/_isel_switch.py`; see `doc/x86_isel.md`.
+Memory result tables remain future work.
 
 ```python
 from isel.switch import SwitchLoweringPolicy, format_switch_plan, plan_switch
@@ -351,35 +351,43 @@ constant-result lowering, not cleanup deferred to emission.
 Keep outcome recognition separate from materialization internally, but include
 its alternatives in the same switch strategy search.
 
-For jump tables, add these pieces before enabling the policy capability:
+Jump-table MIR uses `ControlFlowShape.INDIRECT`: a finite, nonempty set of
+ordinary CFG edges, with no fallthrough. Every possible target participates in
+liveness, dominance and allocation, including default holes. Repeated table
+entries can select the same outgoing edge and its phi/state operands.
 
-- A MIR control-flow shape for an indirect branch with a finite, variable set
-  of successors, plus verifier support. Every possible target is a normal CFG
-  edge, including reachable default holes. Liveness, dominance and allocation
-  must see all successors; code addresses in a data object are not a substitute.
-- Table entries referring to outgoing **edge slots**, allowing repeated slots
-  for repeated destinations. `ir/critical_edges.py` preserves a source slot
-  when splitting an edge but moves the original edge object to the new block;
-  storing that object or an early destination label would become stale.
-  Edge-removing/reordering transformations must remap these slots explicitly.
-- Function-owned immutable tables with stable IDs: code-target tables and
-  typed constant-data tables. Emit labels and resolve target slots only after
-  edge splitting and block layout. Keep table data outside executable fallthrough
-  paths and labels unique across all functions. Print and parse table metadata
-  with MIR so verification and roundtrips remain useful.
-- An x86 indirect-dispatch sequence and relocation policy. Prefer signed
-  32-bit offsets from the table base for the ordinary ELF small code model:
-  materialize the base, load/sign-extend the offset, add the base, and jump.
-  Explicitly gate unsupported code/relocation models; cost the whole sequence.
-  Numeric result tables need no code-address relocations. Existing global
-  emission does not provide a general array initializer or local jump-table API.
-- State and placement rules for table reads: immutable data does not alias
-  user stores, but a read guarded for index safety must stay behind its guard.
-  Start with pinned reads in the lookup/dispatch block. Do not make them freely
-  hoistable merely by attaching `AnyState`.
-- An indirect branch is never a fallthrough, even if one target happens to be
-  next. Teach costs, printing, emission and relevant layout logic this shape;
-  preserve the existing treatment of normal unconditional jumps.
+`MIBlockProperties.jump_table` owns an `MIJumpTable` whose `entries` tuple
+indexes that block's `outs`. The table has identity but no parent or destination
+block references. Address properties reference the object itself. Targets may
+subclass it with encoding metadata while preserving identity semantics; generic
+passes preserve the concrete object. There is no separate function registry.
+`jump_tables()` discovers ownership from the CFG, and `jump_table_users()`
+collects current references through the `ReferencesJumpTables` property protocol.
+Property replacement and instruction cloning need no incremental use-list updates.
+Removing a block removes its table from enumeration; surviving references to
+that table are errors, not silently discarded data.
+
+Critical-edge splitting replaces an outgoing slot with an edge to the split
+block, and forwarding updates the destination of that slot. Neither requires
+a table rewrite. Reordering or deleting slots requires
+`remap_jump_table_edges()` with an old-to-new mapping; referenced slots cannot
+be deleted. Moving a dispatch terminator to another block requires transferring
+its table as well. Cloning a dispatch requires a fresh table and retargeting its
+address references. The verifier rejects missing or duplicate ownership,
+non-indirect owners, invalid slots and incomplete successor coverage. A valid
+but semantically incorrect slot permutation cannot be detected by verification.
+
+MIR serialization assigns temporary IDs and writes a `jump_tables` section
+mapping each ID to its owning block and entries; parsing attaches the table to
+that block. Printing and emission recompute numbering, so block reordering never
+requires reference updates. Emission resolves slots after CFG transformations
+and places data outside executable fallthrough paths. Indirect branches always
+emit a jump, and all their targets need labels, including the next laid-out block.
+
+Table reads remain pinned to their dispatch block through the state chain.
+Immutable data cannot justify moving an indexed read above its bounds check.
+Only address arithmetic may move freely. Target encoding and the x86 dispatch
+sequence are described in `doc/x86_emit.md` and `doc/x86_isel.md`.
 
 The pure planner preserves all IR properties. Materialization builds new MIR
 before scheduling and allocation. Any later in-place CFG transformation must
@@ -401,7 +409,7 @@ rather than a claim of globally optimal partitioning.
 1. **Planner and comparisons: implemented.** Records, width semantics, case
    actions, an evaluator and readable dumps; x86 selection for equality, range
    checks and decision trees. Phi/state semantics, self-loops and no-exit regions
-   are covered by execution and verifier tests. Tables remain disabled.
+   are covered by execution and verifier tests.
 2. **Masks and scalar results: implemented.** Destination masks, common-phi
    constants, affine maps, packed values and mask-selected constants. Several
    phi results can share one guarded index. Exceptional-case peeling and the
@@ -409,10 +417,11 @@ rather than a claim of globally optimal partitioning.
 3. **Immutable result tables.** Add function-local data ownership, load selection,
    guarded placement, MIR roundtrips and assembly emission. Test default holes
    both with a known constant and with an observable default path.
-4. **Jump tables.** Add variable successors and edge-slot mappings, relocation
-   support and indirect dispatch. Test repeated targets through critical-edge
-   splitting, register allocation and block forwarding before enabling tables
-   in normal selection policy.
+4. **Jump tables: implemented.** Block-owned edge-slot mappings, indirect
+   dispatch and relative-offset emission. Tables are enabled by default; the
+   target policy can disable them. Execution coverage includes repeated targets,
+   critical edges, phis, self-loops, disjoint dense islands, signed boundaries,
+   holes and PIC linking. MIR roundtrips cover selection through block layout.
 5. **Mixed strategy tuning.** Refine bounded partition search, profile-guided
    splitting/peeling and target cost tuning. Compare generated code, execution
    time, code/data bytes and compilation time; instruction count alone misses

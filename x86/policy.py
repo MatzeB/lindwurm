@@ -69,6 +69,7 @@ class X86Policy:
     memset_inline_max_stores: int = 16
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
+    jump_tables: bool = True
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -95,7 +96,15 @@ class UnsupportedAttributeError(Exception):
 
 # Function attributes the policy acts on.
 _HANDLED = frozenset(
-    ("frame-pointer", "target-cpu", "tune-cpu", "target-features", "optsize", "minsize")
+    (
+        "frame-pointer",
+        "target-cpu",
+        "tune-cpu",
+        "target-features",
+        "optsize",
+        "minsize",
+        "no-jump-tables",
+    )
 )
 # Function attributes that are facts about the function or permissions to
 # optimize more: code that ignores them is still correct.
@@ -231,6 +240,7 @@ def x86_policy(function: Function) -> X86Policy:
     tune_cpu: str | None = None
     feature_string = ""
     optimize_for_size = False
+    jump_tables = True
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
         *function.attributes,
@@ -255,6 +265,10 @@ def x86_policy(function: Function) -> X86Policy:
             feature_string = attribute.argument
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
+        elif attribute.name == "no-jump-tables":
+            if attribute.argument not in ("true", "false"):
+                raise UnsupportedAttributeError("no-jump-tables requires true or false")
+            jump_tables = attribute.argument == "false"
     # As X86TargetMachine: "x86-64", the default of many front ends, asks for
     # generic tuning unless a tune-cpu says otherwise.
     if tune_cpu is None:
@@ -277,6 +291,7 @@ def x86_policy(function: Function) -> X86Policy:
         memory_inline_max_stores=4 if optimize_for_size else 8,
         memset_inline_max_stores=8 if optimize_for_size else 16,
         select_diamonds=not optimize_for_size,
+        jump_tables=jump_tables,
     )
 
 

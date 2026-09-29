@@ -69,8 +69,23 @@ legalization/ABI work.
 splits, destination masks, constant phi results, affine maps, packed constants
 and masks selecting between two integer constants. Multiple phi results share
 one index and its guards. Floating-point constants are supported when every
-case in a result group supplies the same encoding. Memory result tables and
-jump tables stay disabled pending their data and control-flow representation.
+case in a result group supplies the same encoding. Jump tables are enabled by
+default; memory result tables remain disabled. `X86Policy.jump_tables` and the
+LLVM function attribute `"no-jump-tables"="true"` can disable indirect dispatch.
+
+Jump-table entries select outgoing edge slots owned by the dispatch block (see
+`doc/switch_lowering.md`). Selection emits a RIP-relative table base, a signed
+32-bit offset load, an add and `JMP64r`. Repeated complete transfer actions share
+an outgoing slot, preserving their phi/state inputs. The table load consumes
+the dispatch block's state and supplies every outgoing edge, keeping the load
+below the unsigned bounds check. A 32-bit selector with a zero cluster base
+gets an explicit 32-bit move to clear unspecified upper register bits before
+addressing. Unreachable default holes reuse a defined action.
+
+The initial jump-table cost is two comparison/branch units plus any required
+range check, a coarse estimate for the base/load/add/indirect-jump sequence.
+Profile-aware indirect-branch costing and tuning remain future work. See
+`doc/x86_emit.md` for table encoding and relocation assumptions.
 
 Selection accepts integer selectors of 1 through 64 bits. It sign-extends the
 selector once, to 32 bits or, when wider, to 64, and tests at that width:

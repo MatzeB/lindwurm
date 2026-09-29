@@ -103,6 +103,9 @@ class ControlFlowShape(Enum):
     """An ordinary, nonterminating instruction."""
     JUMP = auto()
     """One edge: `outs[0]` is the jump destination."""
+    INDIRECT = auto()
+    """One or more explicit possible successors, with no fallthrough edge.
+    A jump table maps its entries to these outgoing slots."""
     CONDITIONAL = auto()
     """Two edges: `outs[0]` is taken, `outs[1]` is not taken. Emission can
     invert the condition to make either edge fall through, or replace the

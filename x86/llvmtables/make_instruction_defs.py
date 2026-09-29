@@ -506,6 +506,8 @@ def control_flow_shape(instance: Instance) -> str | None:
         return "INVOKE"
     # Exception handling and indirect branches need their own edge conventions.
     name = iname(instance)
+    if name == "JMP64r":
+        return "INDIRECT"
     if name.startswith(("EH_", "CATCHRET", "CLEANUPRET")):
         return None
     if name == "TRAP":

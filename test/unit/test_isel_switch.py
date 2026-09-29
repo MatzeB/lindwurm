@@ -379,7 +379,7 @@ def test_execution_fixtures_exercise_scalar_strategies(
         and any(isinstance(e, expression) for e in node.expressions)
         for node in nodes
     )
-    assert not POLICY.allow_value_tables and not POLICY.allow_jump_tables
+    assert not POLICY.allow_value_tables
 
 
 def test_execution_fixtures_exercise_masks_and_guarded_values() -> None:

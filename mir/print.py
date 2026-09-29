@@ -17,6 +17,7 @@ from typing import TextIO
 from ir.ir import Block, Operation, Type, Value
 from ir.print import PrintContext, print_block, print_operation
 
+from .jump_table import jump_tables
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
@@ -159,6 +160,15 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     for block in function:
         print_block(out, block)
     print_frame(out, function)
+    tables = list(jump_tables(function))
+    if tables:
+        out.write("  jump_tables {\n")
+        for index, (dispatch, table) in enumerate(tables):
+            out.write(f"    {index}: {out.value_names.get(dispatch)}")
+            for slot in table.entries:
+                out.write(f", {slot}")
+            out.write("\n")
+        out.write("  }\n")
     out.write("}\n")
 
 

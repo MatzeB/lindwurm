@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TextIO, TypeVar, cast
 
 from ir.ir import (
@@ -20,6 +20,7 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
@@ -218,6 +219,9 @@ class _EmitContext:
     # Whether the function may use VEX encodings, which pseudo instructions
     # expand to as LLVM's expandPostRAPseudo() does.
     avx: bool = False
+    function_number: int = 0
+    function_name: str = ""
+    jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -226,6 +230,11 @@ def _symbol_name(ctx: _EmitContext, name: str) -> str:
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
     return ctx.block_labels[block]
+
+
+def _jump_table_label(ctx: _EmitContext, index: int) -> str:
+    name = ctx.function_name.removeprefix("\x01")
+    return _quoted(ctx.format.private_label(f"JTI{ctx.function_number}_{index}_{name}"))
 
 
 # Linkages whose definition another object's may replace at link time.
@@ -434,9 +443,13 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
     base_reg = None
     if address is not None:
         symbol = address.symbol_or_stackaddress
-        if isinstance(symbol, str):
+        if isinstance(symbol, (str, MIJumpTable)):
             relocation = address.relocation
-            result = _symbol_name(ctx, symbol)
+            if isinstance(symbol, MIJumpTable):
+                assert relocation is RelocationType.RIPREL
+                result = _jump_table_label(ctx, ctx.jump_table_numbers[symbol])
+            else:
+                result = _symbol_name(ctx, symbol)
             if relocation is RelocationType.ABSOLUTE:
                 pass
             elif relocation is RelocationType.RIPREL:
@@ -493,6 +506,7 @@ def _block_targets(operation: Operation) -> list[Block]:
         ControlFlowShape.CONDITIONAL,
         ControlFlowShape.CONDITIONAL_FIXED,
         ControlFlowShape.INVOKE,
+        ControlFlowShape.INDIRECT,
     ):
         return []
     return [edge.dest for edge in operation.block.outs]
@@ -650,6 +664,9 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
             continue
         name = terminator.name
         assert isinstance(name, MIOperationName)
+        if name.control_flow is ControlFlowShape.INDIRECT:
+            referenced.update(targets)
+            continue
         if name.control_flow is ControlFlowShape.JUMP:
             if targets[0] is not next_block:
                 referenced.add(targets[0])
@@ -705,7 +722,17 @@ def x86_emit_function(
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
-    ctx = _EmitContext(out, symbol_names, block_labels, format, avx)
+    tables = list(jump_tables(function))
+    ctx = _EmitContext(
+        out,
+        symbol_names,
+        block_labels,
+        format,
+        avx,
+        function_number,
+        name,
+        {table: index for index, (_, table) in enumerate(tables)},
+    )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, block, next_block)
@@ -713,3 +740,11 @@ def x86_emit_function(
     end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
     out.write(format.function_size.format(name=emitted_name, end_label=end_label))
+    if tables:
+        out.write(f"{format.constant_section}\n")
+        for index, (dispatch, table) in enumerate(tables):
+            label = _jump_table_label(ctx, index)
+            out.write(f".p2align\t2\n{label}:\n")
+            for slot in table.entries:
+                target = _block_label(ctx, dispatch.outs[slot].dest)
+                out.write(f"\t.long\t{target}-{label}\n")

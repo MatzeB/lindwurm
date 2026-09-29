@@ -77,3 +77,28 @@ Not supported: thread-local variables, which also need TLS access in
 instruction selection; `blockaddress`, which needs `indirectbr`; vectors of
 addresses from a vector `getelementptr`; pointer authentication, which x86
 does not have; aliases and ifuncs.
+
+
+## Jump tables
+
+The x86 backend currently emits signed 32-bit offsets relative to the table's
+base. A table address is a `ConstantAddress` referring to an `MIJumpTable`
+object with `RIPREL` relocation, printed as `jt(0)@RIPREL` in MIR. Numbering is
+assigned from block ownership at emission. Labels include the function name, function number and table number (for example,
+`.LJTI0_0_dispatch`). The full private label is quoted when necessary, preserving
+punctuation without lossy name sanitization.
+
+Dispatch materializes the base with RIP-relative `lea`, loads an entry using
+`movslq (base,index,4)`, adds the base and executes `jmp *target`. Entries use
+`.long destination-table_base`, resolving each outgoing slot to its final block
+label after critical-edge splitting and forwarding. Tables are four-byte
+aligned in ELF `.rodata` or Mach-O `__TEXT,__const`, after the function's size
+boundary. Every indirect successor gets a label, even if it follows the branch
+in layout; indirect branches never fall through.
+
+This is position-independent within the backend's existing small-code-model
+addressing assumptions: code and table bases must be within signed 32-bit
+reach. Absolute 64-bit tables and larger code models are not implemented. The
+base MIR table needs no x86 subclass while this is the only encoding; a future
+encoding choice can be carried by a target subclass rather than precomputed
+labels or displacements.

@@ -36,6 +36,14 @@ symbolic frame address. RSP-based addresses with numeric displacements are
 ordinary register operands. `BLOCKS_LAYOUTED` records an emission order and
 does not enable additional verifier checks.
 
+Jump tables belong to block properties and index their owner's outgoing edges.
+The verifier requires a nonempty table, valid slots covering all successors,
+and an `INDIRECT` terminator with at least one successor. Each table object has
+one owner. Targets expose symbolic references through `ReferencesJumpTables`;
+a reference to a table without an owner in the function is an error, including
+one left behind after deleting its dispatch block. See
+`doc/switch_lowering.md` for the CFG mutation contract.
+
 ## Constraints and locations
 
 - Every register result and block argument must have an assignment belonging

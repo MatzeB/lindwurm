@@ -2,9 +2,9 @@
 
 Prepare plans and their reachable predecessor graph before selecting roots.
 Internal edges carry state; final edges supply original or computed phi inputs.
-Comparisons, destination masks, constants, affine maps and packed values work
-for selectors/results of 1 through 64 bits. Memory tables and indirect branches
-stay disabled pending their MIR representation. See doc/switch_lowering.md.
+Comparisons, destination masks, jump tables, constants, affine maps and packed
+values work for selectors/results of 1 through 64 bits. Numeric result tables
+remain disabled. See doc/switch_lowering.md.
 
 The selector is sign-extended to 32 bits, or to 64 when wider, and every test
 runs at that width: case bounds are signed and fit an immediate there, a
@@ -15,7 +15,7 @@ destination mask is one `bt` of the index.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ir.ir import Block, IROperand, Value
 from isel.isel import isel_block, isel_unique_name
@@ -28,6 +28,7 @@ from isel.switch import (
     If,
     Index,
     InRange,
+    JumpTable,
     LessThan,
     PackedLookup,
     ResultExpression,
@@ -41,6 +42,7 @@ from isel.switch import (
 from llvm_ir.basic_block import BasicBlock as LLVMBlock
 from llvm_ir.instructions import Switch
 from llvm_ir.types import IntegerType
+from mir.jump_table import MIJumpTable, set_block_jump_table
 from mir.mioperation import (
     FixedRegisterOperand,
     MIOperationName,
@@ -53,10 +55,21 @@ from . import isel
 from .gen import instructions as insn
 from .gen.registers import R_RCX, X86SubReg
 from .isel_context import X86ISel
-from .operands import CCODE, add_reg_op, add_reg_res, add_state_res
+from .operands import (
+    CCODE,
+    ConstantAddress,
+    RelocationType,
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_res,
+)
 
 POLICY = SwitchLoweringPolicy(
-    allow_jump_tables=False, allow_value_tables=False, bit_test_cost=0.0
+    allow_jump_tables=True,
+    allow_value_tables=False,
+    bit_test_cost=0.0,
+    jump_table_cost=2.0,
 )
 
 
@@ -78,6 +91,10 @@ def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
             pending.extend(action for _, action in node.masks)
             if node.requires_range_check or not node.exhaustive:
                 pending.append(node.miss)
+        elif isinstance(node, JumpTable):
+            pending.extend(node.entries)
+            if node.requires_range_check:
+                pending.append(node.miss)
         elif not isinstance(node, Unreachable):
             raise ValueError("Unsupported x86 switch strategy")
     return tuple(destinations)
@@ -92,7 +109,9 @@ def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
         typ = terminator.operands[0].type
         if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
             raise ValueError("X86 switch selectors require integer widths 1 through 64")
-        ctx.switch_plans[terminator] = plan_switch(terminator, POLICY)
+        ctx.switch_plans[terminator] = plan_switch(
+            terminator, replace(POLICY, allow_jump_tables=ctx.policy.jump_tables)
+        )
     if not ctx.switch_plans:
         return None
 
@@ -295,6 +314,64 @@ def _expression(
     raise ValueError("X86 switch table results are not enabled")
 
 
+def _jump_table(
+    ctx: _SwitchContext, block: Block, node: JumpTable, index: Value
+) -> None:
+    """Read signed offsets from a function-local table, then branch through one.
+
+    All actual successors are CFG edges with their state and phi inputs. The
+    load is pinned by this block's state, and its result state reaches every
+    successor. Address arithmetic alone may move across the bounds check.
+    """
+    # Undefined holes can reuse any defined action without adding a CFG edge.
+    filler = next(action for action in node.entries if isinstance(action, Transfer))
+    actions: list[Transfer] = []
+    action_slots: dict[Transfer, int] = {}
+    slots: list[int] = []
+    for action in node.entries:
+        if isinstance(action, Unreachable):
+            action = filler
+        assert isinstance(action, Transfer)
+        # The planner reuses actions for repeated cases. Equality includes
+        # destination, predecessor and all incoming values, not only labels.
+        if action not in action_slots:
+            action_slots[action] = len(actions)
+            actions.append(action)
+        slots.append(action_slots[action])
+    reference = MIJumpTable(tuple(slots))
+    set_block_jump_table(block, reference)
+    op = insn.I_LEA64r
+    base_op = new_mi_operation(op, block)
+    add_address_op(
+        base_op,
+        op.OP_src,
+        ConstantAddress(0, RelocationType.RIPREL, reference),
+        None,
+        None,
+        0,
+    )
+    base = add_reg_res(base_op, op.RES_dst)
+    op = insn.I_MOVSX64rm32
+    load = new_mi_operation(op, block)
+    _state(ctx, block, add_mi_operand(load, type_state))
+    state = add_state_res(load, op.RES_state)
+    offset = add_reg_res(load, op.RES_dst)
+    add_address_op(load, op.OP_src, None, base, index, 2)
+    target = _binary(ctx, block, "ADD", base, offset)
+    op = insn.I_JMP64r
+    jump = new_mi_operation(op, block)
+    add_reg_op(jump, op.OP_dst, target)
+    for action in actions:
+        isel._isel_jumptarget(
+            ctx.isel,
+            action.predecessor,
+            action.destination,
+            source=block,
+            state=state,
+            values=tuple(value for _, value in action.incoming),
+        )
+
+
 def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     if isinstance(node, Unreachable):
         operation = new_mi_operation(insn.I_TRAP, block)
@@ -329,13 +406,18 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         _emit(ctx, yes, node.yes)
         _emit(ctx, no, node.no)
         return
-    if not isinstance(node, (BitTests, ComputeValues)):
-        raise ValueError("X86 switch jump tables are not enabled")
-    index = _index(ctx, block, node.index, clean=isinstance(node, ComputeValues))
+    if not isinstance(node, (BitTests, ComputeValues, JumpTable)):
+        raise ValueError("Unsupported x86 switch strategy")
+    index = _index(
+        ctx, block, node.index, clean=isinstance(node, (ComputeValues, JumpTable))
+    )
     if node.requires_range_check:
         flags = _compare(ctx, block, index, node.index.size - 1)
         block, miss = _branch(ctx, block, flags, CCODE.BELOW_EQUAL)
         _emit(ctx, miss, node.miss)
+    if isinstance(node, JumpTable):
+        _jump_table(ctx, block, node, index)
+        return
     if isinstance(node, BitTests):
         for i, (mask, action) in enumerate(node.masks):
             if node.exhaustive and i == len(node.masks) - 1:
