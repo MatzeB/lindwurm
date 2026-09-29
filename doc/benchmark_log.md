@@ -35,6 +35,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: MultiSource/Applications/sqlite3
+
+Implementation: `e8e8431`, following the switch-width correction in
+`cfe3bd0`. LLVM test-suite revision
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, with cached native-feature LLVM IR:
+
+- `0_sqlite3.ll`: SHA-256
+  `76ab408f784fb3a305c551a7f2e4c7a082832348d761d09f649cf1e7bf2622d6`.
+- `1_shell.ll`: SHA-256
+  `da8ef550916063301f1c865e5650fd35282841b955aff40341a2b9f01b614fd8`.
+
+Both translation units compile through the full backend and link with
+`cc sqlite3.s shell.s -lm`. The input uses SQLite's default `long double`;
+no `LONGDOUBLE_TYPE=double` override or LLVM IR precision substitution is used.
+Internal fp80 operations retain their full 80-bit representation.
+
+Run the executable from a writable directory containing the suite's generated
+`test1.sql` through `test15.sql`, `commands`, and `sqlite3rc`:
+
+```sh
+./sqlite3 -init sqlite3rc :memory: < commands > output.txt
+printf 'exit %s\n' "$?" >> output.txt
+fpcmp-target -r 1.0e-9 output.txt sqlite3.reference_output
+```
+
+The run exits zero, emits no stderr, and all 5,201 output lines (including
+`exit 0`) match the suite reference byte for byte. They also match an executable
+built from the same IR with Clang 21.1.8 `-O2`. Artifacts for this run are in
+`llparse_codex_2/build/sqlite3`; the main checkout's cached inputs were read only.
+No performance claim is made from this compilation and correctness check.
+
+The compile blockers were scalar constant expressions, relative-pointer loads,
+ctpop/saturating-subtraction intrinsics, unsupported local vector computations,
+internal fp80 arithmetic, and a shrink-wrapping RSP SSA overlap. Execution then
+exposed an independent switch bug: a cluster containing token values 92, 110
+and 124 used BT32 for its low destination masks. Index 32 wrapped to bit zero,
+so integer literals became SQL NULLs. Choosing the bit-test width from the whole
+cluster range fixes the workload; a focused regression covers the aliasing.
+
 ## 2026-09-28: Select diamonds in Ptrdist/ks
 
 Working tree based on `4cc593b`, with select-diamond preparation enabled
