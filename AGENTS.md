@@ -31,7 +31,7 @@ the task complete.
 | `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, instruction/block scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
-| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), emission |
+| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
 | `combine/` | `instcombine.py` — experiment that generates C++ matcher code, not part of the pipeline |
 
 ## Documentation
@@ -108,14 +108,18 @@ The surrounding passes and callee-save value model make allocation tractable:
   fixed-register operands on every return. They are ordinary SSA values: the
   allocator spills them under pressure, carries their stack slots across
   blocks, and reloads them into their original registers at the return.
+  A spill slot that only ever holds such a value becomes a push in the
+  prologue and pops in the epilogues (`x86/callee_saves.py`).
 - **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
   a split edge block move in front of the predecessor's branch where that is
   free to do, so that block layout can forward the emptied block.
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
-  spilling created and decides the prologue's `sub rsp`.
-- **Prologue/epilogue lowering** replaces `FrameSetup` and inserts ordinary
-  stack-adjustment instructions before returns and tail calls. Their RSP,
-  EFLAGS, and state values participate in normal MIR verification and costing.
+  spilling created, decides which callee-saved registers the prologue pushes
+  (their slots go at the top of the frame), and the `sub rsp` for the rest.
+- **Prologue/epilogue lowering** replaces `FrameSetup` with the pushes and a
+  `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
+  removing the spills and reloads they replace. Their RSP, EFLAGS, and state
+  values participate in normal MIR verification and costing.
 - **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
   runs after frame layout as an in-place pass. It reorders the function blocks,
   rewrites forwarding edges and their arguments, removes unreachable and safe

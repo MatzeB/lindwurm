@@ -86,6 +86,7 @@
   Files numbering_parse1.ll and numbering_parse2.ll are identical
   Files placement_parse1.ll and placement_parse2.ll are identical
   Files poison_parse1.ll and poison_parse2.ll are identical
+  Files push_pop_parse1.ll and push_pop_parse2.ll are identical
   Files q2_parse1.ll and q2_parse2.ll are identical
   Files queens_parse1.ll and queens_parse2.ll are identical
   Files read_modify_write_parse1.ll and read_modify_write_parse2.ll are identical

@@ -323,6 +323,7 @@ def parse_context() -> ParseContext:
         parse_constraint=parse_constraint,
         parse_properties=parse_properties,
         finish_operation=finish_operation,
+        lookup_register=_REGISTERS.get,
     )
 
 

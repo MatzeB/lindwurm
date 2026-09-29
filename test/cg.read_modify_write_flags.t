@@ -58,8 +58,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tdecrement_then_call,@function (esc)
   decrement_then_call:
-  \tsubq\t$8, %rsp (esc)
-  \tmovq\t%rbx, (%rsp) (esc)
+  \tpushq\t%rbx (esc)
   \tmovq\t(%rdi), %rbx (esc)
   \tmovq\t%rbx, %rax (esc)
   \tdecq\t%rax (esc)
@@ -68,13 +67,11 @@
   \tdecq\t%rbx (esc)
   \tje\t.LBB4_2 (esc)
   \txorl\t%eax, %eax (esc)
-  \tmovq\t(%rsp), %rbx (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rbx (esc)
   \tretq (esc)
   .LBB4_2:
   \tmovl\t$1, %eax (esc)
-  \tmovq\t(%rsp), %rbx (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rbx (esc)
   \tretq (esc)
   .Lfunc_end4:
   .size\tdecrement_then_call, .Lfunc_end4-decrement_then_call (esc)

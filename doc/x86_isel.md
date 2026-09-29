@@ -622,10 +622,13 @@ and `llvm.stacksave`/`stackrestore` are not selected yet.
 Frame layout records the size and each stack object's concrete offset, then
 sets `FRAME_LAYOUTED`. Symbolic addresses still refer to those objects, so the
 assigned offsets can be verified and printed independently. The following
-`x86.prologue_epilogue.x86_prologue_epilogue` pass replaces `FrameSetup` with an
-ordinary `SUB64ri32`, at entry or where shrink-wrapping puts it (below), and
-inserts `ADD64ri32` before every return or tail call the frame reaches. It records the RSP and EFLAGS results, replaces uses of the incoming
-RSP with the body value, and feeds restored RSP values to the ABI exit. The
+`x86.prologue_epilogue.x86_prologue_epilogue` pass replaces `FrameSetup` with
+the pushes of the callee-saved registers layout chose (below) and an ordinary
+`SUB64ri32` for the rest of the frame, at entry or where shrink-wrapping puts
+it (below), and inserts `ADD64ri32` and the pops before every return or tail
+call the frame reaches. It records the RSP and EFLAGS results, replaces uses
+of the incoming RSP with the body value, and feeds restored RSP values to the
+ABI exit. The
 adjustments also carry state: setup users depend on the prologue, and a tail
 call consumes the epilogue's state. It also resolves symbolic stack addresses
 to numeric displacements with explicit RSP or RBP base operands. Traps have no
@@ -663,17 +666,74 @@ record. Local/spill and incoming-argument addresses use RBP; outgoing call
 arguments remain relative to RSP. Every return and tail call restores the
 caller's RBP before releasing the frame. The save, address calculation and
 reload are ordinary allocated instructions with register and state dependencies.
-This implements the frame record without requiring push/pop selection or CFI
-emission, which remain separate work.
+This implements the frame record without CFI emission, which remains separate
+work. A function with a frame pointer does not push callee-saved registers
+yet: the record would have to become the first push, `push rbp; mov rsp, rbp`.
 
 The pass sets `FRAME_LOWERED`; frame setup cannot be requested afterwards.
 Emission and costing now consume those ordinary instructions. A prologue at
 the entry goes before all scheduled entry instructions, so its flags result
-cannot overwrite a live flags value. Push/pop selection is future work.
+cannot overwrite a live flags value.
+
+### Pushing callee-saved registers
+
+Callee-saved registers are not saved by the prologue as such: the caller's
+value of each arrives as an entry argument, and the allocator spills it like
+any other value, where pressure first needs the register, and reloads it
+before the returns (doc/regalloc.md). Where a spill slot only ever holds the
+caller's value of one register, a push in the prologue and a pop in every
+epilogue do the same as those spills and reloads, and move the stack pointer
+besides: `lea_flags` in `test/invoke_lea_flags.ll` went from a `sub`, three
+stores, three loads and an `add` per return to three pushes and three pops.
+
+`x86/callee_saves.py` finds the slots. The values holding a register's
+caller's value are the entry argument, copies of such values, block arguments
+every incoming edge feeds one, and reloads of slots that nothing but such
+values is stored to. Loops carry the value through block arguments that the
+back edges feed from each other, so the set is found optimistically, as
+the greatest fixed point: every copy-like value belongs until one of its
+inputs does not. A slot all of whose stores store members is that register's
+save slot. When no other access uses the slot, frame layout
+(`_pushes()` in `x86/frame.py`) pushes the register, and places the slots
+at the top of the frame, directly below the return address, in LLVM's order
+(RBP, R15, R14, R13, R12, RBX), so that the prologue can push before it
+subtracts the rest. The rest shrinks by eight bytes per push, and a frame of
+nothing but an odd number of pushes needs no SUB/ADD at all.
+
+The push goes where the frame is set up, so it saves the register on paths
+where the allocator did not, and the pop restores it on every path leaving
+the frame. Frame layout therefore only pushes a register if the blocks the
+allocator stored it in run at least half as often as the block the frame is
+set up in: a push costs about what a store does and a pop what a reload
+does. A function that needs its frame at the entry but a callee-saved
+register only on a rare path keeps its spills (`cold` in
+`test/push_pop.ll`).
+
+The prologue pushes the value holding the caller's value in the register
+itself, at the entry the entry argument. Each epilogue pops in reverse order
+after its ADD, and the pop's result becomes what the exit edge, or a
+shrink-wrapped frame's edge back to a shared block, hands on in that
+register. The spills go; the reloads, copies and block arguments that
+carried the value to the returns are then unused and go too
+(`remove_unused()`, which, like the analysis, has to treat block arguments
+feeding each other round a loop as unused together). A reload something
+still needs stays, now reading the pushed slot.
+
+The shrink-wrapping save point (below) is chosen before and after layout
+alike, and a block qualifies with pushes only if each pushed register still
+holds its caller's value at its top, and if a pop on an edge leaving the
+blocks it dominates overwrites nothing but that value, which the edge has to
+pass as an operand for the pop to replace. Otherwise the frame is set up at
+the entry, where all callee-saved registers hold their callers' values.
+
+A pushed register has one save slot from the push to the pops, whatever
+register the value happens to be in meanwhile, which is what call-frame
+information will need (TODO.md, "Unwind information").
 
 ### Shrink-wrapping
 
-The frame is only needed on the paths that use it: the blocks taking
+The frame is only needed on the paths that use it (`save_point()` in
+`x86/frame.py`): the blocks taking
 `FrameSetup`'s state, which stack accesses and calls do, and those
 addressing a stack object. The pass sets the frame up at the top of their
 nearest common dominator instead of the entry, as LLVM's ShrinkWrap does,

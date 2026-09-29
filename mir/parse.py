@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, TextIO
 
 from ir.ir import TERMINATOR, Block, IROperand, Operation, OperationName, Type, Value
+from target.registers import Register
 
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -65,6 +66,10 @@ def _no_finish(_parse: Parser, _operation: Operation) -> None:
     """Last look at an operation once its results and operands are in place."""
 
 
+def _no_register(_name: str) -> Register | None:
+    return None
+
+
 @dataclass(slots=True)
 class ParseContext:
     """The dialect hooks, mirroring `PrintContext`'s.
@@ -77,6 +82,7 @@ class ParseContext:
     parse_constraint: Callable[[Parser, bool], Type | None] = _no_constraint
     parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
+    lookup_register: Callable[[str], Register | None] = _no_register
 
 
 @dataclass(slots=True)
@@ -268,8 +274,17 @@ class Parser:
                 stack_object = StackObject(size_bytes=size, alignment=alignment)
                 while self.token is COMMA:
                     self.advance()
-                    kind = self.expect_name("'incoming', 'outgoing' or 'offset'")
+                    kind = self.expect_name(
+                        "'incoming', 'outgoing', 'offset' or 'pushed'"
+                    )
                     self.expect(EQUAL)
+                    if kind == "pushed":
+                        register_name = self.expect_name("a register")
+                        register = self.context.lookup_register(register_name)
+                        if register is None:
+                            raise self.fail(f"unknown register '{register_name}'")
+                        stack_object.pushed = register
+                        continue
                     offset = self.expect_number("a stack offset")
                     if kind == "incoming":
                         stack_object.incoming_offset = offset

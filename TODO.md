@@ -399,6 +399,30 @@ over the suite's own list). The rest, by the first error of our backend:
   values). Fixed by deferring the frees; the same pattern may still lurk in
   `_pin_fixed_and_tied()`, whose copies free registers mid-operation.
 
+## Pushing callee-saved registers: what is left
+
+Spill slots that only hold the caller's value of a callee-saved register
+become pushes and pops (`doc/x86_isel.md`, "Pushing callee-saved
+registers"). Left:
+
+- Functions with a frame pointer push nothing. The frame record should
+  become the first push, `push rbp; mov rsp, rbp`, the other pushes
+  following; with dynamic allocas the epilogue then restores RSP to below
+  the pushes (`lea -8k(%rbp), %rsp`) before popping.
+- The pushes share the frame's save point. When the frame is needed at the
+  entry but the callee-saved registers only on a rarer path, frame layout
+  keeps the spills rather than pushing on every path (`recSearch` in
+  McGill/exptree saves six registers after two early exits). Pushing at a
+  save point of their own, after the entry's SUB, moves RSP inside the
+  blocks it dominates, so every other stack address there differs by the
+  pushed size from its address outside them.
+- A leaf function aligns a nonempty frame to 16 bytes like any other, so
+  two pushes still come with a `sub $8`. Only calls and 16-byte-aligned
+  slots need that.
+- LLVM adjusts the stack by 8 with `push %rax`/`pop %rcx` when optimizing
+  for size, which would replace the `sub $8`/`add $8` after an even number
+  of pushes.
+
 ## Global data: what is left
 
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
@@ -437,7 +461,9 @@ is only ever reached once all of the following exist:
   are SSA values the allocator keeps in any register or slot, so every call
   site needs rows saying where the caller's value of each one is right now
   (`.cfi_offset` / `.cfi_register`); synchronous unwinding only needs them
-  at return addresses.
+  at return addresses. A pushed register is the easy case: its slot holds
+  the caller's value from the push to the pops, so one `.cfi_offset` after
+  the push covers the body.
 - The LSDA in `.gcc_except_table` with `.cfi_personality` / `.cfi_lsda` and
   the `DW.ref.<personality>` symbol. In a function that has one, every call
   that may throw needs a call-site entry, with landing pad 0 where there is

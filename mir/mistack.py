@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from ir.ir import KEEP, Operation, Type, Value
+from target.registers import Register
 
 from .mifunction import FRAME_LOWERED, MIFunction
 from .mioperation import (
@@ -37,6 +38,10 @@ class StackObject:
     outgoing_offset: int | None = None
     # Offset from the body's stack pointer, assigned by frame layout.
     offset: int | None = None
+    # The callee-saved register the prologue pushes into this slot and every
+    # epilogue pops again, instead of the spills and reloads that fill and
+    # read it. Frame layout decides it and puts the slot at the top.
+    pushed: Register | None = None
 
 
 @runtime_checkable

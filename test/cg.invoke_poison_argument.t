@@ -6,8 +6,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tpoison_argument,@function (esc)
   poison_argument:
-  \tsubq\t$8, %rsp (esc)
-  \tmovq\t%r15, (%rsp) (esc)
+  \tpushq\t%r15 (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -16,8 +15,7 @@
   \tcallq\t*%r15 (esc)
   \tjmp\t.LBB0_1 (esc)
   .LBB0_2:
-  \tmovq\t(%rsp), %r15 (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%r15 (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tpoison_argument, .Lfunc_end0-poison_argument (esc)

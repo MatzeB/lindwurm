@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from io import StringIO
+from pathlib import Path
 
 import pytest
 
-from ir.ir import BlockArgument, OpOperand
+from ir.ir import BlockArgument, OpOperand, OpResult
 from llvm_parse.parser import parse
 from mir.mifunction import (
     FRAME_LAYOUTED,
@@ -17,17 +18,25 @@ from mir.mifunction import (
     Property,
 )
 from mir.mioperation import ControlFlowShape, MIOperationName
-from mir.mistack import FRAME_SETUP, frame_setup
+from mir.mistack import FRAME_SETUP, StackObject, frame_setup
 from mir.mistate import StateType
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.block_layout import layout_blocks
+from x86.callee_saves import PUSH_ORDER, callee_saves
 from x86.cost import estimate_layout_cost
 from x86.emit import x86_emit_function
-from x86.frame import stack_addresses, x86_layout_frame
-from x86.gen.instructions import I_ADD64ri32, I_SUB64ri32
-from x86.gen.registers import R_EFLAGS, R_RSP
+from x86.frame import spill_slots, stack_addresses, x86_layout_frame
+from x86.gen.instructions import (
+    I_ADD64ri32,
+    I_MOV64mr,
+    I_MOV64rm,
+    I_POP64r,
+    I_PUSH64r,
+    I_SUB64ri32,
+)
+from x86.gen.registers import R_EFLAGS, R_R15, R_RSP
 from x86.isel import x86_select_instructions
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
@@ -37,10 +46,12 @@ from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
 
 
-def _laid_out(source: str) -> MIFunction:
+def _laid_out(source: str, name: str | None = None) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    llvm_function = next(f for f in module.functions if f)
+    llvm_function = next(
+        f for f in module.functions if f and (name is None or f.name == name)
+    )
     function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
     x86_place_operations(function)
     x86_schedule(function)
@@ -257,3 +268,124 @@ def test_verifier_checks_lowered_frame_prerequisites(required: Property) -> None
     assert any(
         f"FRAME_LOWERED requires {required.name}" in error for error in ctx.errors
     )
+
+
+_PUSH_POP = (Path(__file__).parents[1] / "push_pop.ll").read_text(encoding="utf-8")
+_BINARYTREES = (Path(__file__).parents[1] / "binarytrees.ll").read_text(
+    encoding="utf-8"
+)
+
+
+def _pushed_slots(function: MIFunction) -> list[StackObject]:
+    """The pushed slots, the first push's first."""
+    slots: dict[int, StackObject] = {}
+    for _, _, properties in stack_addresses(function):
+        address = properties.address
+        assert address is not None
+        slot = address.symbol_or_stackaddress
+        assert isinstance(slot, StackObject)
+        if slot.pushed is not None:
+            slots[id(slot)] = slot
+    return sorted(slots.values(), key=lambda slot: -(slot.offset or 0))
+
+
+@pytest.mark.parametrize(("name", "count"), [("three", 3), ("two", 2)])
+def test_layout_puts_pushed_slots_at_the_top(name: str, count: int) -> None:
+    function = _laid_out(_PUSH_POP, name)
+    slots = _pushed_slots(function)
+    assert len(slots) == count
+    registers = [slot.pushed for slot in slots]
+    assert registers == [register for register in PUSH_ORDER if register in registers]
+    assert [slot.offset for slot in slots] == [
+        function.frame_size - 8 * (index + 1) for index in range(count)
+    ]
+
+
+@pytest.mark.parametrize("name", ["three", "two", "tail", "wrapped"])
+def test_pushes_and_pops_replace_spills_and_reloads(name: str) -> None:
+    function = _laid_out(_PUSH_POP, name)
+    registers = [slot.pushed for slot in _pushed_slots(function)]
+    assert registers
+    rest = function.frame_size - 8 * len(registers)
+    x86_prologue_epilogue(function)
+    _verify(function)
+    operations = [op for block in function.blocks for op in block.operations]
+    pushes = [op for op in operations if op.name is I_PUSH64r]
+    assert [assigned_register(push.operands[2].value) for push in pushes] == registers
+    (setup_block,) = {push.block for push in pushes}
+    assert (setup_block is function.entry()) == (name != "wrapped")
+    # The pushes fill the slots and the pops empty them: nothing else does.
+    assert not any(op.name in (I_MOV64mr, I_MOV64rm) for op in operations)
+    assert [op.properties.src2 for op in operations if op.name is I_SUB64ri32] == (
+        [rest] if rest else []
+    )
+    # Each teardown ends its block: before the return or tail call, or with
+    # shrink-wrapping on the edge back to the return the paths share. What
+    # the block hands on in a pushed register is what its pop restored.
+    teardowns = list(
+        dict.fromkeys(op.block for op in operations if op.name is I_POP64r)
+    )
+    returns = len(function.exit().ins)
+    assert len(teardowns) == (1 if name == "wrapped" else returns)
+    for block in teardowns:
+        tail = block.operations[-1 - len(registers) : -1]
+        assert [op.name for op in tail] == [I_POP64r] * len(registers)
+        assert [assigned_register(op.results[1]) for op in tail] == registers[::-1]
+        for edge in block.outs:
+            for operand in edge.operands:
+                value = operand.value
+                if assigned_register(value) in registers:
+                    assert isinstance(value, OpResult) and value.owner in tail
+
+
+def test_pushed_slots_roundtrip_through_mir() -> None:
+    function = _laid_out(_PUSH_POP, "three")
+    text = StringIO()
+    print_function(print_context(text), function)
+    assert "pushed=R15" in text.getvalue()
+    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    _verify(parsed)
+    assert [slot.pushed for slot in _pushed_slots(parsed)] == [
+        slot.pushed for slot in _pushed_slots(function)
+    ]
+    for lowered in (function, parsed):
+        x86_prologue_epilogue(lowered)
+        _verify(lowered)
+        layout_blocks(lowered)
+    original, roundtrip = StringIO(), StringIO()
+    x86_emit_function(original, "f", function)
+    x86_emit_function(roundtrip, "f", parsed)
+    assert original.getvalue() == roundtrip.getvalue()
+    assert "pushq" in original.getvalue()
+
+
+def test_callee_saves_spilled_on_a_cold_path_stay_spills() -> None:
+    function = _laid_out(_PUSH_POP, "cold")
+    assert not _pushed_slots(function)
+    x86_prologue_epilogue(function)
+    _verify(function)
+    operations = [op for block in function.blocks for op in block.operations]
+    assert not any(op.name in (I_PUSH64r, I_POP64r) for op in operations)
+
+
+def test_values_carried_round_loops_are_recognized_and_removed() -> None:
+    """binarytrees' main carries the caller's R15 through block arguments
+    round its loops, which feed each other on the back edges."""
+    function = _laid_out(_BINARYTREES, "main")
+    saves = callee_saves(function, spill_slots(function))
+    save = next(save for save in saves if save.register is R_R15)
+    fixed = (function.entry(), function.exit())
+    carried = [
+        value
+        for value in save.values
+        if isinstance(value, BlockArgument) and value.owner not in fixed
+    ]
+    assert len(carried) > 1
+    assert any(
+        edge.operands[argument.index].value in carried
+        for argument in carried
+        for edge in argument.owner.ins
+    )
+    x86_prologue_epilogue(function)
+    _verify(function)
+    assert all(argument._owner is None for argument in carried)

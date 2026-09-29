@@ -1,13 +1,50 @@
+"""The shape of the stack frame: where each stack object goes, how large the
+frame is, which callee-saved registers the prologue pushes, and in which block
+the frame is set up.
+
+`x86_layout_frame()` decides the offsets and the pushes; prologue/epilogue
+lowering (x86/prologue_epilogue.py) emits the instructions, setting the frame
+up in the block `save_point()` chooses.
+"""
+
 from __future__ import annotations
 
-from ir.ir import Operation
-from mir.mifunction import DYNAMIC_STACK, FRAME_LAYOUTED, MIFunction
+from collections.abc import Sequence
+
+from analysis.block_frequency import (
+    BlockFrequencyInfo,
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from graph.dominance import DominatorTree, compute_dominator_tree
+from graph.loops import compute_loopinfo
+from ir.ir import (
+    Block,
+    Operation,
+    OpOperand,
+    OpResult,
+    predecessor_blocks,
+    successor_blocks,
+)
+from mir.mifunction import (
+    DYNAMIC_STACK,
+    FRAME_LAYOUTED,
+    MIFunction,
+    edge_target_weight,
+)
 from mir.mioperation import (
+    ControlFlowShape,
     MIOperationName,
     is_mi_operation,
 )
 from mir.mistack import StackObject, frame_setup
+from mir.mistate import StateType
+from mir.registers import assigned_register
+from regalloc.liveness import compute_liveness
 
+from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
+from .gen.instructions import I_MOV64mr, I_MOV64rm
+from .gen.registers import R_EFLAGS
 from .operands import AddressProperties, RelocationType
 from .policy import X86Policy, function_policy, has_calls
 
@@ -16,6 +53,7 @@ from .policy import X86Policy, function_policy, has_calls
 # congruent to 8 modulo 16, aligning rsp throughout the body.
 STACK_ALIGNMENT = 16
 _ENTRY_MISALIGNMENT = 8
+PUSH_SIZE = 8
 
 
 def stack_addresses(
@@ -59,6 +97,193 @@ def _operation_stack_addresses(
     return result
 
 
+def spill_slots(function: MIFunction) -> dict[StackObject, SpillSlot]:
+    """The slots nothing but spills and reloads of whole general purpose
+    registers access, in first-use order."""
+    slots: dict[StackObject, SpillSlot] = {}
+    other: set[StackObject] = set()
+    for operation, name, properties in stack_addresses(function):
+        address = properties.address
+        assert address is not None
+        slot = address.symbol_or_stackaddress
+        assert isinstance(slot, StackObject)
+        is_store = operation.name is I_MOV64mr and name == "dst"
+        is_load = operation.name is I_MOV64rm and name == "src"
+        if (
+            not (is_store or is_load)
+            or slot.size_bytes != 8
+            or slot.incoming_offset is not None
+            or slot.outgoing_offset is not None
+            or address.offset != 0
+            or properties.index >= 0
+        ):
+            other.add(slot)
+            continue
+        spill = slots.setdefault(slot, SpillSlot())
+        (spill.stores if is_store else spill.loads).append(operation)
+    return {slot: spill for slot, spill in slots.items() if slot not in other}
+
+
+def _frame_users(function: MIFunction, setup: Operation) -> list[Block] | None:
+    """The blocks that need the frame: those taking the frame-readiness state
+    of FrameSetup, which stack accesses and calls do, or addressing a stack
+    object. None when something else holds on to it."""
+    blocks: list[Block] = []
+    for use in setup.results[0].uses:
+        if not isinstance(use, OpOperand):
+            return None
+        blocks.append(use.owner.block)
+    blocks += [operation.block for operation, _, _ in stack_addresses(function)]
+    return blocks
+
+
+def _flags_cross_blocks(function: MIFunction) -> bool:
+    """Whether a flags value is read outside the block defining it. The SUB and
+    ADD of a frame moved away from the entry and the returns would clobber it."""
+    for block in function.blocks:
+        values = [*block.arguments, *(r for op in block.operations for r in op.results)]
+        for value in values:
+            if assigned_register(value) is R_EFLAGS and any(
+                not isinstance(use, OpOperand) or use.owner.block is not block
+                for use in value.uses
+            ):
+                return True
+    return False
+
+
+def dominated(
+    function: MIFunction, dominators: DominatorTree[Block], block: Block
+) -> list[Block]:
+    return [
+        other
+        for other in function.blocks
+        if dominators.is_reachable(other) and dominators.dominates(block, other)
+    ]
+
+
+def _block_frequencies(function: MIFunction) -> BlockFrequencyInfo[Block]:
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    return compute_block_frequencies(
+        loops,
+        compute_branch_probabilities(
+            loops, successor_blocks, target_weight=edge_target_weight
+        ),
+    )
+
+
+def save_point(
+    function: MIFunction, setup: Operation, pushes: Sequence[CalleeSave] = ()
+) -> Block | None:
+    """Where to set the frame up instead of the entry, or None for the entry.
+
+    The nearest block dominating every user of the frame, moved out of any
+    loop it is in, if it runs less often than the entry: a path that needs no
+    frame, such as the base case of a recursion, then does without. Every
+    edge leaving the blocks it dominates towards another block has to be a
+    plain jump, which critical edge splitting provides, to take the teardown.
+    The block also has to be one where the `pushes` fit (`_pushes_fit()`).
+    """
+    users = _frame_users(function, setup)
+    entry = function.entry()
+    if not users or _flags_cross_blocks(function):
+        return None
+    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    if not all(dominators.is_reachable(block) for block in users):
+        return None
+    save = users[0]
+    for block in users[1:]:
+        save = dominators.nearest_common_dominator(save, block)
+    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    loop = loops.node2loop[save]
+    while loop.parent is not None:
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        dominator = dominators.immediate_dominator(header)
+        if dominator is None:
+            return None
+        save = dominator
+        loop = loops.node2loop[save]
+    if save is entry:
+        return None
+    frequencies = _block_frequencies(function)
+    if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
+        return None
+    exit_block = function.exit()
+    region = dominated(function, dominators, save)
+    for block in region:
+        for edge in block.outs:
+            dest = edge.dest
+            if dest is exit_block or dominators.dominates(save, dest):
+                continue
+            name = block.terminator().name
+            assert isinstance(name, MIOperationName)
+            if len(block.outs) != 1 or name.control_flow is not ControlFlowShape.JUMP:
+                return None
+    if not save.arguments or not isinstance(save.arguments[0].type, StateType):
+        return None
+    if pushes and not _pushes_fit(function, save, region, pushes):
+        return None
+    return save
+
+
+def _pushes_fit(
+    function: MIFunction, save: Block, region: list[Block], pushes: Sequence[CalleeSave]
+) -> bool:
+    """Whether each register still holds its caller's value at the top of
+    `save`, where it is pushed, and whether popping it where control leaves
+    the blocks `save` dominates overwrites nothing but that value, which the
+    successor must receive as an edge operand for the pop to replace."""
+    liveness = compute_liveness(set(), function)
+    within = set(region)
+    exit_block = function.exit()
+    at_top = [*save.arguments, *liveness[save].live_in]
+    for push in pushes:
+        if saved_value(push, at_top) is None:
+            return False
+        for block in region:
+            for edge in block.outs:
+                if edge.dest in within or edge.dest is exit_block:
+                    continue
+                arriving = liveness[edge.dest].live_in
+                for value in liveness[block].live_out:
+                    if overlaps(value, push.register) and (
+                        value not in push.values or value in arriving
+                    ):
+                        return False
+    return True
+
+
+def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
+    """The callee-saved registers the prologue pushes, in push order.
+
+    Those whose slot only ever holds the caller's value, as long as the
+    allocator stored it on enough of the paths through the block the frame is
+    set up in. A push costs about what the store it replaces costs and a pop
+    what a reload costs, so pushing where the allocator only saved on a path
+    taken less than half the time would add more than it saves.
+    """
+    if policy.has_frame_pointer or function.has_property(DYNAMIC_STACK):
+        return []
+    slots = spill_slots(function)
+    saves = callee_saves(function, slots)
+    if not saves:
+        return []
+    setup_state = frame_setup(function)
+    assert isinstance(setup_state, OpResult)
+    at = save_point(function, setup_state.owner, saves) or function.entry()
+    frequencies = _block_frequencies(function)
+    setup_weight = frequencies.bounded_weight(at)
+    return [
+        save
+        for save in saves
+        if 2
+        * sum(
+            frequencies.bounded_weight(store.block) for store in slots[save.slot].stores
+        )
+        >= setup_weight
+    ]
+
+
 def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
@@ -67,9 +292,15 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> N
     """Assign rsp-relative offsets to all stack objects.
 
     Record each object's body-rsp-relative offset and the frame size, then set
-    FRAME_LAYOUTED. Prologue/epilogue lowering resolves the symbolic addresses.
+    FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
+    in push order, just below the return address. Prologue/epilogue lowering
+    resolves the symbolic addresses.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
+    if policy is None:
+        policy = function_policy(function)
+    pushes = _pushes(function, policy)
+    pushed = {push.slot for push in pushes}
     address_properties = [props for _, _, props in stack_addresses(function)]
 
     # Collect objects in first-use order so the layout is deterministic.
@@ -121,14 +352,16 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> N
                 raise ValueError("Invalid outgoing stack object")
             offsets[id(stack_object)] = stack_object.outgoing_offset
             continue
+        if stack_object in pushed:
+            continue
         size = _align_up(size, stack_object.alignment)
         offsets[id(stack_object)] = size
         size += stack_object.size_bytes
 
-    # The frame record lives immediately below the return address, regardless
-    # of padding: [rbp] holds the caller's rbp and [rbp+8] the return address.
-    if policy is None:
-        policy = function_policy(function)
+    # Pushed registers sit directly below the return address, and so does the
+    # frame record, regardless of padding: [rbp] holds the caller's rbp and
+    # [rbp+8] the return address.
+    size += PUSH_SIZE * len(pushes)
     if policy.has_frame_pointer:
         size += 8
     if size == 0 and not has_calls(function):
@@ -142,6 +375,9 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> N
     if frame_size >= 1 << 31:
         raise ValueError("Stack frame exceeds the supported signed 32-bit size")
 
+    for index, push in enumerate(pushes):
+        push.slot.pushed = push.register
+        offsets[id(push.slot)] = frame_size - PUSH_SIZE * (index + 1)
     for stack_object in stack_objects:
         stack_object.offset = (
             frame_size + stack_object.incoming_offset

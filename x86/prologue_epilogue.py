@@ -1,29 +1,29 @@
 """Lower frame setup and teardown to allocated x86 instructions.
 
 Run after frame layout and register allocation, before block layout/emission.
-The frame is set up where it is needed (shrink-wrapping, `_save_point()`): in
-the nearest block that dominates everything using it and runs less often than
-the entry, outside any loop, or else at the entry. It is torn down before
-every return or tail call the setup reaches, and on the edges leaving the
-blocks it dominates towards blocks that are also reached without a frame;
-such a block gets the stack pointer as a block argument. SUB/ADD expose their
-RSP and EFLAGS results to ordinary MIR verification; state operands/results
-preserve the frame-readiness dependency. Symbolic frame addresses become
-numeric displacements with explicit RSP/RBP bases. No scheduling or register
-allocation is needed afterwards. Push/pop selection is a future optimization.
+The frame is set up where it is needed (shrink-wrapping, `save_point()` in
+x86/frame.py): in the nearest block that dominates everything using it and
+runs less often than the entry, outside any loop, or else at the entry. It is
+torn down before every return or tail call the setup reaches, and on the edges
+leaving the blocks it dominates towards blocks that are also reached without a
+frame; such a block gets the stack pointer as a block argument.
+
+Setting up pushes the callee-saved registers frame layout chose, then
+subtracts whatever else the frame needs; tearing down adds that back and pops
+them in reverse, the pops defining the values the returns and edges hand on.
+The spills and reloads the pushes and pops replace go (x86/callee_saves.py).
+PUSH/POP and SUB/ADD expose their RSP and EFLAGS results to ordinary MIR
+verification; state operands/results preserve the frame-readiness dependency.
+Symbolic frame addresses become numeric displacements with explicit RSP/RBP
+bases. No scheduling or register allocation is needed afterwards.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from analysis.block_frequency import (
-    compute_block_frequencies,
-    compute_branch_probabilities,
-)
-from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import compute_loopinfo
+from graph.dominance import compute_dominator_tree
 from ir.ir import (
     Block,
     BlockArgument,
@@ -42,7 +42,6 @@ from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
-    edge_target_weight,
 )
 from mir.mioperation import (
     ControlFlowShape,
@@ -57,10 +56,28 @@ from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import StateType, type_state
 from mir.traits import UNSCHEDULED
 from mir.verify_registers import assigned_register
+from regalloc.liveness import compute_liveness
+from target.registers import Register
 
-from .frame import stack_addresses
-from .gen.instructions import I_ADD64ri32, I_LEA64r, I_MOV64mr, I_MOV64rm, I_SUB64ri32
-from .gen.registers import CLS_GR64, R_EFLAGS, R_RBP, R_RSP
+from .callee_saves import (
+    CalleeSave,
+    callee_saves,
+    overlaps,
+    remove_spills,
+    remove_unused,
+    saved_value,
+)
+from .frame import PUSH_SIZE, dominated, save_point, spill_slots, stack_addresses
+from .gen.instructions import (
+    I_ADD64ri32,
+    I_LEA64r,
+    I_MOV64mr,
+    I_MOV64rm,
+    I_POP64r,
+    I_PUSH64r,
+    I_SUB64ri32,
+)
+from .gen.registers import CLS_GR64, R_RBP, R_RSP
 from .mutate import insert_before
 from .operands import (
     ConstantAddress,
@@ -122,6 +139,75 @@ def _adjust_stack(
     operations = before.block.operations
     operations.insert(operations.index(before), operation)
     return operation
+
+
+def _push(
+    before: Operation, value: Value, stack_pointer: Value, state: Value
+) -> tuple[Value, Value]:
+    push = Operation(I_PUSH64r, None, I_PUSH64r.properties_type())
+    add_state_op(push, I_PUSH64r.OP_state, state)
+    add_reg_op(push, I_PUSH64r.OP_RSP, stack_pointer)
+    add_reg_op(push, I_PUSH64r.OP_reg, value)
+    state = add_state_res(push, I_PUSH64r.RES_state)
+    stack_pointer = add_reg_res(push, I_PUSH64r.RES_RSP)
+    insert_before(before, push)
+    return stack_pointer, state
+
+
+def _pop(
+    before: Operation, register: Register, stack_pointer: Value, state: Value
+) -> tuple[Value, Value, Value]:
+    pop = Operation(I_POP64r, None, I_POP64r.properties_type())
+    add_state_op(pop, I_POP64r.OP_state, state)
+    add_reg_op(pop, I_POP64r.OP_RSP, stack_pointer)
+    state = add_state_res(pop, I_POP64r.RES_state)
+    value = add_reg_res(pop, I_POP64r.RES_reg)
+    assert isinstance(value.type, RegisterClassResult)
+    value.type._register = register
+    stack_pointer = add_reg_res(pop, I_POP64r.RES_RSP)
+    insert_before(before, pop)
+    return value, stack_pointer, state
+
+
+def _set_up(
+    before: Operation,
+    stack_pointer: Value,
+    state: Value,
+    pushes: Sequence[Value],
+    frame_size: int,
+) -> tuple[Value, Value]:
+    """Push `pushes`, then subtract the rest of the frame. Returns the body's
+    stack pointer and the frame-ready state."""
+    for value in pushes:
+        stack_pointer, state = _push(before, value, stack_pointer, state)
+    rest = frame_size - PUSH_SIZE * len(pushes)
+    if rest:
+        stack_pointer, _, state = _adjust_stack(
+            before, I_SUB64ri32, stack_pointer, state, rest
+        ).results
+    return stack_pointer, state
+
+
+def _tear_down(
+    before: Operation,
+    stack_pointer: Value,
+    state: Value,
+    pushes: Sequence[CalleeSave],
+    frame_size: int,
+) -> tuple[Value, Value, dict[Register, Value]]:
+    """Add back what `_set_up()` subtracted and pop the pushed registers.
+    Returns the caller's stack pointer, the state after it, and the value
+    each pop restores."""
+    rest = frame_size - PUSH_SIZE * len(pushes)
+    if rest:
+        stack_pointer, _, state = _adjust_stack(
+            before, I_ADD64ri32, stack_pointer, state, rest
+        ).results
+    restored: dict[Register, Value] = {}
+    for push in reversed(pushes):
+        value, stack_pointer, state = _pop(before, push.register, stack_pointer, state)
+        restored[push.register] = value
+    return stack_pointer, state, restored
 
 
 def _setup_frame_pointer(
@@ -201,11 +287,15 @@ def _insert_epilogues(
     state: Value,
     frame_pointer: Value | None,
     framed: Callable[[Block], bool] | None = None,
+    pushes: Sequence[CalleeSave] = (),
 ) -> None:
     exit_block = function.exit()
     rsp_argument = next(
         (arg for arg in exit_block.arguments if assigned_register(arg) is R_RSP), None
     )
+    exit_indices = {
+        assigned_register(argument): argument.index for argument in exit_block.arguments
+    }
     # Hand-written MIR may omit the ABI's stack-pointer argument. Keep the
     # restored value live through the exit in that case too.
     if rsp_argument is None and exit_block.ins:
@@ -276,10 +366,13 @@ def _insert_epilogues(
             )
             if rbp_index < len(edge.operands):
                 edge.operands[rbp_index].set(restored_rbp)
-        epilogue = _adjust_stack(
-            terminator, I_ADD64ri32, incoming_rsp, incoming_state, function.frame_size
+        restored_rsp, restored_state, popped = _tear_down(
+            terminator, incoming_rsp, incoming_state, pushes, function.frame_size
         )
-        restored_rsp, _, restored_state = epilogue.results
+        for register, value in popped.items():
+            index = exit_indices.get(register)
+            if index is not None and index < len(edge.operands):
+                edge.operands[index].set(value)
         if rsp_index < len(edge.operands):
             edge.operands[rsp_index].set(restored_rsp)
         else:
@@ -294,120 +387,35 @@ def _insert_epilogues(
                 state_output.set(restored_state)
 
 
-def _frame_users(function: MIFunction, setup: Operation) -> list[Block] | None:
-    """The blocks that need the frame: those taking the frame-readiness state
-    of FrameSetup, which stack accesses and calls do, or addressing a stack
-    object. None when something else holds on to it."""
-    blocks: list[Block] = []
-    for use in setup.results[0].uses:
-        if not isinstance(use, OpOperand):
-            return None
-        blocks.append(use.owner.block)
-    blocks += [operation.block for operation, _, _ in stack_addresses(function)]
-    return blocks
-
-
-def _flags_cross_blocks(function: MIFunction) -> bool:
-    """Whether a flags value is read outside the block defining it. The SUB and
-    ADD of a frame moved away from the entry and the returns would clobber it."""
-    for block in function.blocks:
-        values = [*block.arguments, *(r for op in block.operations for r in op.results)]
-        for value in values:
-            if assigned_register(value) is R_EFLAGS and any(
-                not isinstance(use, OpOperand) or use.owner.block is not block
-                for use in value.uses
-            ):
-                return True
-    return False
-
-
-def _save_point(function: MIFunction, setup: Operation) -> Block | None:
-    """Where to set the frame up instead of the entry, or None for the entry.
-
-    The nearest block dominating every user of the frame, moved out of any
-    loop it is in, if it runs less often than the entry: a path that needs no
-    frame, such as the base case of a recursion, then does without. Every
-    edge leaving the blocks it dominates towards another block has to be a
-    plain jump, which critical edge splitting provides, to take the teardown.
-    """
-    users = _frame_users(function, setup)
-    entry = function.entry()
-    if not users or _flags_cross_blocks(function):
-        return None
-    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
-    if not all(dominators.is_reachable(block) for block in users):
-        return None
-    save = users[0]
-    for block in users[1:]:
-        save = dominators.nearest_common_dominator(save, block)
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    loop = loops.node2loop[save]
-    while loop.parent is not None:
-        header = loop.members[0]
-        assert isinstance(header, Block)
-        dominator = dominators.immediate_dominator(header)
-        if dominator is None:
-            return None
-        save = dominator
-        loop = loops.node2loop[save]
-    if save is entry:
-        return None
-    frequencies = compute_block_frequencies(
-        loops,
-        compute_branch_probabilities(
-            loops, successor_blocks, target_weight=edge_target_weight
-        ),
-    )
-    if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
-        return None
-    exit_block = function.exit()
-    for block in _dominated(function, dominators, save):
-        for edge in block.outs:
-            dest = edge.dest
-            if dest is exit_block or dominators.dominates(save, dest):
-                continue
-            name = block.terminator().name
-            assert isinstance(name, MIOperationName)
-            if len(block.outs) != 1 or name.control_flow is not ControlFlowShape.JUMP:
-                return None
-    if not save.arguments or not isinstance(save.arguments[0].type, StateType):
-        return None
-    return save
-
-
-def _dominated(
-    function: MIFunction, dominators: DominatorTree[Block], block: Block
-) -> list[Block]:
-    return [
-        other
-        for other in function.blocks
-        if dominators.is_reachable(other) and dominators.dominates(block, other)
-    ]
-
-
 def _shrink_wrapped_frame(
-    function: MIFunction, setup: Operation, save: Block, entry_rsp: Value
+    function: MIFunction,
+    setup: Operation,
+    save: Block,
+    entry_rsp: Value,
+    pushes: Sequence[CalleeSave],
+    saved: Sequence[Value],
 ) -> None:
-    """Set the frame up at the top of `save` and tear it down where control
-    leaves the blocks `save` dominates.
+    """Set the frame up at the top of `save`, pushing `saved`, and tear it
+    down where control leaves the blocks `save` dominates.
 
-    Inside those blocks the stack pointer is the SUB's result. Outside, it is
-    the entry's, or where paths with and without a frame meet, a block
-    argument the edges feed: the stack pointer is one register holding
-    different values, and SSA names each (Braun et al., simple and efficient
-    SSA construction, over the one variable).
+    Inside those blocks the stack pointer is the one after the pushes and the
+    SUB. Outside, it is the entry's, or where paths with and without a frame
+    meet, a block argument the edges feed: the stack pointer is one register
+    holding different values, and SSA names each (Braun et al., simple and
+    efficient SSA construction, over the one variable). A pop on such an edge
+    hands its value on in place of the one it overwrites, which `save_point()`
+    made sure the edge passes as an operand.
     """
     size = function.frame_size
     dominators = compute_dominator_tree(
         function.entry(), predecessor_blocks, successor_blocks
     )
-    region = set(_dominated(function, dominators, save))
+    region = set(dominated(function, dominators, save))
     exit_block = function.exit()
     old_uses = list(entry_rsp.uses)
 
     before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
-    prologue = _adjust_stack(before, I_SUB64ri32, entry_rsp, save.arguments[0], size)
-    body_rsp, _, frame_state = prologue.results
+    body_rsp, frame_state = _set_up(before, entry_rsp, save.arguments[0], saved, size)
     replace_uses_with(setup.results[0], frame_state)
 
     # Teardown on the edges into blocks that paths without a frame reach too.
@@ -423,11 +431,14 @@ def _shrink_wrapped_frame(
                 for operand in edge.operands
                 if isinstance(operand.value.type, StateType)
             )
-            epilogue = _adjust_stack(
-                block.terminator(), I_ADD64ri32, body_rsp, state_operand.value, size
+            restored, restored_state, popped = _tear_down(
+                block.terminator(), body_rsp, state_operand.value, pushes, size
             )
-            restored, _, restored_state = epilogue.results
             state_operand.set(restored_state)
+            for operand in edge.operands:
+                for register, value in popped.items():
+                    if overlaps(operand.value, register):
+                        operand.set(value)
             at_end[block] = restored
 
     at_entry: dict[Block, Value] = {}
@@ -466,13 +477,13 @@ def _shrink_wrapped_frame(
             use.set(value_at_end(use.owner.source))
             continue
         assert isinstance(use, OpOperand)
-        if use.owner is prologue:
-            continue
         block = use.owner.block
         use.set(body_rsp if block in region else value_at_entry(block))
 
     _resolve_frame_addresses(function, body_rsp)
-    _insert_epilogues(function, body_rsp, frame_state, None, region.__contains__)
+    _insert_epilogues(
+        function, body_rsp, frame_state, None, region.__contains__, pushes
+    )
 
 
 def _replace_argument(
@@ -484,6 +495,62 @@ def _replace_argument(
         if known is argument:
             at_entry[block] = value
     remove_block_argument(argument)
+
+
+def _pushed_values(
+    function: MIFunction, save: Block | None, pushes: Sequence[CalleeSave]
+) -> list[Value]:
+    """What each push pushes: the value holding the caller's value in the
+    register itself at the top of `save`, or at the entry, where every
+    callee-saved register holds it, the entry argument.
+
+    Ask before the spills go: a spill may be the last use keeping the value
+    live up to `save`.
+    """
+    if not pushes:
+        return []
+    if save is None:
+        entry = function.entry()
+        return [
+            next(
+                argument
+                for argument in entry.arguments
+                if assigned_register(argument) is push.register
+            )
+            for push in pushes
+        ]
+    liveness = compute_liveness(set(), function)
+    at_top = [*save.arguments, *liveness[save].live_in]
+    values: list[Value] = []
+    for push in pushes:
+        value = saved_value(push, at_top)
+        assert value is not None, "save_point() checked the pushes fit"
+        values.append(value)
+    return values
+
+
+def _pushes(function: MIFunction) -> list[CalleeSave]:
+    """The callee-saved registers frame layout decided to push, in push order:
+    the one at the top of the frame first."""
+    pushed = [
+        slot
+        for _, _, properties in stack_addresses(function)
+        if properties.address is not None
+        and isinstance(slot := properties.address.symbol_or_stackaddress, StackObject)
+        and slot.pushed is not None
+    ]
+    if not pushed:
+        return []
+    saves = {save.slot: save for save in callee_saves(function, spill_slots(function))}
+    pushes: list[CalleeSave] = []
+    for slot in dict.fromkeys(pushed):
+        save = saves.get(slot)
+        assert save is not None and save.register is slot.pushed, (
+            f"slot pushed for {slot.pushed} holds another value"
+        )
+        pushes.append(save)
+    pushes.sort(key=lambda push: -(push.slot.offset or 0))
+    return pushes
 
 
 def x86_prologue_epilogue(
@@ -510,6 +577,8 @@ def x86_prologue_epilogue(
     ]
     assert len(setups) <= 1
     assert setups or not function.frame_size, "Nonempty frame requires FrameSetup"
+    pushes = _pushes(function)
+    assert not pushes or not use_frame_pointer, "pushes with a frame pointer"
     entry = function.entry()
     body_rsp = None
     if function.frame_size or stack_addresses(function):
@@ -524,11 +593,17 @@ def x86_prologue_epilogue(
         save = (
             None
             if not function.frame_size or use_frame_pointer
-            else _save_point(function, setup)
+            else save_point(function, setup, pushes)
         )
+        saved = _pushed_values(function, save, pushes)
+        # The pushes fill the slots now; `save_point()` counted these stores
+        # among the blocks needing the frame.
+        slots = spill_slots(function)
+        for push in pushes:
+            remove_spills(slots[push.slot])
         if save is not None:
             assert body_rsp is not None
-            _shrink_wrapped_frame(function, setup, save, body_rsp)
+            _shrink_wrapped_frame(function, setup, save, body_rsp, pushes, saved)
         elif function.frame_size:
             assert body_rsp is not None
             # Unscheduled FrameSetup has no execution position. Establish the
@@ -537,10 +612,9 @@ def x86_prologue_epilogue(
                 op for op in entry.operations if not op.has_trait(UNSCHEDULED)
             )
             old_uses = list(body_rsp.uses)
-            prologue = _adjust_stack(
-                before, I_SUB64ri32, body_rsp, state, function.frame_size
+            body_rsp, state = _set_up(
+                before, body_rsp, state, saved, function.frame_size
             )
-            body_rsp, _, state = prologue.results
             for use in old_uses:
                 use.set(body_rsp)
             body_rbp = None
@@ -550,10 +624,12 @@ def x86_prologue_epilogue(
                 )
             replace_uses_with(setup.results[0], state)
             _resolve_frame_addresses(function, body_rsp, body_rbp)
-            _insert_epilogues(function, body_rsp, state, body_rbp)
+            _insert_epilogues(function, body_rsp, state, body_rbp, pushes=pushes)
         else:
             replace_uses_with(setup.results[0], state)
         invalidate_operation(setup)
+        for push in pushes:
+            remove_unused(function, push.values)
     if not function.frame_size and body_rsp is not None:
         _resolve_frame_addresses(function, body_rsp)
     function._frame_setup = None
