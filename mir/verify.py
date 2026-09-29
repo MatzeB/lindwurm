@@ -64,6 +64,7 @@ from .mioperation import (
 )
 from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import StateType
+from .state_join import STATE_JOIN
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
@@ -152,6 +153,10 @@ def _check_operand_constraint(
     ctx: MIVerifyContext, constraint: Type | None, value: Value
 ) -> None:
     register: Register | None
+    if isinstance(constraint, StateType):
+        if not isinstance(value.type, StateType):
+            ctx.error("Expected state value for state operand")
+        return
     if isinstance(constraint, FixedRegisterOperand):
         expected_register = constraint.expected_register
         _check_subregister(ctx, expected_register, constraint.subregister_index)
@@ -393,6 +398,16 @@ def _check_operation(
 
         constraints = operand_constraints(operation)
         num_constraints = len(constraints)
+
+        if name is STATE_JOIN:
+            if not operation.operands:
+                ctx.error("StateJoin requires at least one state input")
+            if any(not isinstance(constraint, StateType) for constraint in constraints):
+                ctx.error("StateJoin requires state operand constraints")
+            if len(operation.results) != 1 or not isinstance(
+                operation.results[0].type, StateType
+            ):
+                ctx.error("StateJoin requires exactly one state result")
 
         for index, result in enumerate(operation.results):
             check_op_result(ctx, operation, result, index)

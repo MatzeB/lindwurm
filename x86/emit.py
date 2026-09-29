@@ -41,6 +41,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from mir.traits import NO_CODE
 from target.registers import Register, get_recursive_sub_register
 
 from .gen.instructions import I_V_SET0, I_MOV32r0, I_MULX64Hrr
@@ -518,7 +519,11 @@ def _emit_operation(
 ) -> None:
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
-    if not is_mi_operation(operation) or operation.name is ARBITRARY:
+    if (
+        not is_mi_operation(operation)
+        or operation.name is ARBITRARY
+        or operation.has_trait(NO_CODE)
+    ):
         return
 
     operation_name = operation.name

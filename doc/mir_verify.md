@@ -11,6 +11,13 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
+State operand constraints require state values, including on `StateJoin`.
+A join must have at least one state input and exactly one state result;
+singleton and duplicate inputs are valid, though the builder simplifies them.
+Its dependencies obey ordinary SSA dominance and scheduled definition order.
+Joins carry no registers and remain verifiable after allocation and frame
+lowering. See [state_dag.md](state_dag.md).
+
 The frame checks require at most one `FrameSetup`, with one state input and
 one state result. A nonzero frame size requires setup until `FRAME_LOWERED`
 is set, after which no `FrameSetup` may remain. Ordinary SSA checks

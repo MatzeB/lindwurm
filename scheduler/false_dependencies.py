@@ -17,7 +17,7 @@ each predecessor, around loops too. A call writes what it clobbers. At the
 start of the function, a register an entry argument arrives in counts as
 written just before the first instruction and any other as long ago, as in
 LLVM's ReachingDefAnalysis. Operations without a position of their own
-(`UNSCHEDULED`) are not counted.
+(`UNSCHEDULED`) and dependency-only operations (`NO_CODE`) are not counted.
 
 Requires REGISTERS_ASSIGNED and BLOCKS_LAYOUTED; run it last before
 emission, where no instruction moves any more. doc/false_dependencies.md
@@ -32,7 +32,7 @@ from ir.ir import Block, Operation
 from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import clobbered_register_units
 from mir.registers import assigned_register
-from mir.traits import UNSCHEDULED
+from mir.traits import NO_CODE, UNSCHEDULED
 from target.registers import Register, RegisterUnits
 
 DEBUG = False
@@ -61,7 +61,11 @@ def _entry_units(function: MIFunction) -> RegisterUnits:
 
 
 def _instructions(block: Block) -> list[Operation]:
-    return [op for op in block.operations if not op.has_trait(UNSCHEDULED)]
+    return [
+        op
+        for op in block.operations
+        if not op.has_trait(UNSCHEDULED) and not op.has_trait(NO_CODE)
+    ]
 
 
 def distance_to_last_write(

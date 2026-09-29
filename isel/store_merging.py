@@ -11,7 +11,7 @@ stores become one `i64`. Only sizes of 2, 4 and up to `max_bytes` come out,
 both halves the same size.
 
 Between the two stores nothing may read or write memory or trap
-(`llvm_instruction_needs_state()`, atomics, fences, invokes); the merged
+(`llvm_instruction_needs_state()`); the merged
 store takes the place of the second one. Volatile and atomic stores are
 left alone. The data layout is little-endian, which the targets check. The
 merged store keeps the lower address's alignment, which x86 does not need.
@@ -22,19 +22,12 @@ from __future__ import annotations
 from llvm_ir.basic_block import BasicBlock
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
-from llvm_ir.instructions import (
-    AtomicCmpXchg,
-    AtomicRMW,
-    Fence,
-    Invoke,
-    PtrAdd,
-    Store,
-)
+from llvm_ir.instructions import PtrAdd, Store
 from llvm_ir.transform import erase_instruction, insert_before
 from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
 
-from .isel import llvm_instruction_needs_state
+from .state import llvm_instruction_needs_state
 
 
 def _base_offset(pointer: Value) -> tuple[Value, int]:
@@ -81,9 +74,7 @@ def _merge_block(block: BasicBlock, max_bytes: int) -> bool:
     previous: Store | None = None
     for instruction in list(block.instructions):
         if not isinstance(instruction, Store):
-            if llvm_instruction_needs_state(instruction) or isinstance(
-                instruction, (AtomicCmpXchg, AtomicRMW, Fence, Invoke)
-            ):
+            if llvm_instruction_needs_state(instruction):
                 previous = None
             continue
         merged = (

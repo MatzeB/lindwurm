@@ -235,11 +235,10 @@ def _index(
 
 def _state(ctx: _SwitchContext, block: Block, operand: IROperand) -> None:
     if block is ctx.root:
-        isel._set_or_enqueue_state_pred(
+        isel._set_or_enqueue_block_end(
             ctx.isel,
             operand,
             ctx.switch.parent,
-            len(ctx.switch.parent.instructions) - 1,
         )
     else:
         operand.set(block.arguments[0])

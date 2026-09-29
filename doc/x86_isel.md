@@ -420,8 +420,10 @@ choice between LEA and `add` for other uses does.
   registers are preserved.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load, `call *reg` otherwise. Stack arguments are
-  stored into the outgoing area before the call, on the state chain. A
-  variadic call sets `al` to the number of vector registers used by all
+  stored into the outgoing area before the call, on the state chain. Folding
+  the callee load contracts its state dependencies: sibling loads precede both
+  those stores and the call, and the consumed load output is excluded from the
+  incoming join. See [state DAG integration](x86_state_dag.md). A variadic call sets `al` to the number of vector registers used by all
   arguments.
 - **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
   with at most six arguments, no allocas in the function, no byval-like

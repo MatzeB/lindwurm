@@ -6,3 +6,8 @@ from ir.ir import Trait
 # instruction list as a storage convention, not as a scheduled position; code
 # placement leaves them in their block.
 UNSCHEDULED = Trait("unscheduled")
+
+# A dependency-only operation: ordered normally, but no emitted instruction,
+# register effects, or execution cost. Unlike UNSCHEDULED it has a real place
+# in the dependency graph. Currently used by StateJoin.
+NO_CODE = Trait("no_code")

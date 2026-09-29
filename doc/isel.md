@@ -96,6 +96,8 @@ program order where alias analysis allows; this does neither.
 Selection starts from the end, not the beginning. The roots are the
 terminators of the blocks without successors — returns and `unreachable` —
 and everything else is selected because something already selected needs it.
+Components not covered by those roots, including closed loops, receive
+additional terminator roots.
 For functions with switch plans, x86 first computes their reachable CFG and
 seeds every reachable terminator, including no-exit loops. Its predecessor map
 accounts for original blocks bypassed by constant-result plans; see
@@ -148,8 +150,6 @@ The costs:
 - Order within a block means nothing until the scheduler runs:
   `new_mi_operation()` appends terminators and puts everything else in front
   of the last operation.
-- A block from which no return or `unreachable` can be reached backwards is
-  never selected.
 - An operand may still be waiting on the worklist when a pattern looks at the
   operation it belongs to, so patterns that rewrite operations after the fact
   have to check that its operands are resolved.
@@ -193,24 +193,38 @@ selecting machine instructions. Target-specific intermediate operations or an
 iterative rewrite engine can be added later if concrete patterns need them.
 See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions.
 
-## The state chain
+## State dependencies
+
+`isel/state.py` plans dependencies after preparation, before the core selection
+worklists run. Ordinary nonvolatile, non-atomic loads share a state input;
+`StateJoin` collects their outputs before an ordered effect or block end.
+The construction and source research are in [state_dag.md](state_dag.md),
+with target integration and folding rules in
+[x86_state_dag.md](x86_state_dag.md). `cg_test.py --serial-state` disables
+parallel load groups for comparison.
 
 MIR orders side effects with explicit state values rather than a fixed
 instruction order. `llvm_instruction_needs_state()` lists what takes part:
 calls (including intrinsics, whose pure ones just pass their state on), loads,
-stores, integer divisions and remainders (they may trap) and `va_arg`.
+stores, integer divisions and remainders (they may trap), `va_arg`, and atomic
+RMW/cmpxchg/fences (currently rejected explicitly by selection).
 
 - Every block has a leading block argument of `StateType`.
-- A stateful instruction takes the state of the nearest stateful instruction
-  before it in the same block (`isel_get_state_pred()`), or the block's state
-  argument if there is none, and produces a new state value.
+- A stateful instruction consumes its planned input and produces a new state
+  value. Loads in a group share the last ordered effect's output or the block
+  entry state. Pure arithmetic does not close the group; ordinary SSA edges
+  still order loads with dependent addresses.
 - An edge carries the state at the end of its source block into the
   destination's state argument.
 - Reaching the start of a block on the chain queues the terminators of its
   predecessors (from the planned CFG when present): that is how selection
-  spreads backwards through the CFG.
+  spreads backwards through the CFG. The driver additionally seeds components
+  not covered by exit roots, including closed loops.
 - A pattern that folds a load takes the load's state operand and maps its own
-  state result as the load's state, so the chain stays intact.
+  state result as the load's state, so joins retain that effect. Compound
+  folds use `contract_load_state()` to retain sibling dependencies and the
+  load's input while excluding its consumed output. Retained state/data paths
+  back to either folded effect reject the fold.
 - `AnyState`, a single operation at the top of the entry block, is the state
   for reads that order against nothing: memory that is written before the
   program runs and never changes.
@@ -221,10 +235,10 @@ stores, integer divisions and remainders (they may trap) and `va_arg`.
   operations at the beginning of the block's instruction list, and normal
   SSA rules order their definitions before uses.
 
-CSE, placement and the scheduler all rely on the chain: an operation with a
-state operand or result is pinned to its block and keeps its order relative to
-the other stateful ones, and a new side-effecting operation must thread state
-or it will be reordered.
+CSE, placement and scheduling rely on these dependencies. A state operand or
+result pins an operation to its block; dependency edges determine its legal
+order within that block. A new side-effecting operation must participate in
+the state plan. Dynamic-alloca blocks currently retain serial state.
 
 ## Blocks, phis and the function boundary
 
@@ -282,8 +296,9 @@ produced the value left them zero or copies of its sign already.
 
 ## What happens on failure
 
-A value or state without a pattern prints `No ISEL pattern for …` and leaves
-its operand unset, so the verifier after selection rejects the function.
+A value without a pattern prints `No ISEL pattern for …` and leaves its operand
+unset, so the verifier after selection rejects the function. A state without
+a pattern raises `NotImplementedError`, including for unused effects.
 Patterns raise for inputs they recognize but do not support (widths, calling
 convention cases and the like). `scripts/backend_inventory.py` counts both
 across a compile database.

@@ -9,6 +9,7 @@ The CFG worklist computes entry summaries. A reverse instruction walk also
 computes every local suffix, including tied-result preferences, without
 recursion. Cursors use the original operation identities and binary searches
 in immutable event lists; inserted copies do not change their positions.
+Dependency-only NO_CODE operations occupy zero distance.
 
 Clobbers reachable on any path are preferences, never correctness proofs.
 Only clobbers in the current block before its next use are reported as local
@@ -36,6 +37,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
+from mir.traits import NO_CODE
 from target.registers import Register, RegisterUnits
 
 from .liveness import LivenessInfo
@@ -183,7 +185,12 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
 
     for value in liveness[block].live_out:
         add(value)
-    positions = {operation: 4 * i for i, operation in enumerate(block.operations)}
+    positions: dict[Operation, int] = {}
+    end = 0
+    for operation in block.operations:
+        positions[operation] = end
+        if not operation.has_trait(NO_CODE):
+            end += 4
     for operation in reversed(block.operations):
         position = positions[operation]
         for result in operation.results:
@@ -237,7 +244,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
         block,
         positions,
         events,
-        4 * len(block.operations),
+        end,
         outgoing,
         tuple(value for value in liveness[block].live_in if _units(value)),
         tuple(argument for argument in block.arguments if _units(argument)),

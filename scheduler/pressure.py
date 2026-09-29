@@ -17,7 +17,7 @@ from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import FixedRegisterResult, clobbered_register_units
-from mir.traits import UNSCHEDULED
+from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
 from target.registers import Register
 
@@ -131,19 +131,21 @@ class _BlockProblem:
                 footprint -= (crossing_reads & mask).bit_count()
                 self.footprints[cache_key] = footprint
             pressure.append((through & mask).bit_count() + footprint)
+        weight = 0 if self.operations[index].has_trait(NO_CODE) else 1
         return _State(
             state.remaining & ~(1 << index),
             live,
             (*state.reverse_order, index),
             tuple(starmap(max, zip(state.peaks, pressure, strict=True))),
             state.excess_area
-            + sum(
+            + weight
+            * sum(
                 max(0, count - len(bank.registers))
                 for count, bank in zip(pressure, self.banks, strict=True)
             ),
             state.live_area
-            + sum((live & mask).bit_count() for mask in self.bank_values),
-            state.unspillable_area + unspillable_count,
+            + weight * sum((live & mask).bit_count() for mask in self.bank_values),
+            state.unspillable_area + weight * unspillable_count,
         )
 
 

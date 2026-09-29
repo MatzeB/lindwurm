@@ -19,6 +19,8 @@ described below remains the default.
 `regalloc/flow.py` snapshots original instructions, constraints, and outgoing
 edge arguments. Each instruction has four positions: fixed-input conflicts,
 reads, clobbers, and definitions. Edge transfers follow terminator results.
+Dependency-only `NO_CODE` operations such as `StateJoin` add no distance;
+the standalone next-use analysis applies the same convention.
 The allocator advances a cursor by original operation identity; inserted
 copies and reloads cannot change its position. Restored values query through
 the allocator's original-value map.

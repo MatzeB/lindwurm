@@ -12,6 +12,7 @@ from graph.loops import LoopInfo
 from ir.ir import Block, Value, predecessor_blocks
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
+from mir.traits import NO_CODE
 
 # Stands in for "never used again". Distances saturate here rather than growing
 # without bound, which is what makes a loop that never uses a value terminate:
@@ -23,7 +24,7 @@ NO_NEXT_USE = 1 << 30
 # multiple nested loops.
 LOOP_EXIT_PENALTY = 1 << 20
 
-# Distance, in operations, from a point to the next use of each value. A value
+# Distance, excluding NO_CODE operations, to the next use of each value. A value
 # missing from the mapping is not used again at all.
 type NextUseDistances = dict[Value, int]
 
@@ -74,13 +75,14 @@ def _compute_block_entry(block: Block, at_exit: NextUseDistances) -> NextUseDist
     is looking at it -- and an operand overwrites the distance with its own
     position, so the last write for a value is its earliest use in the block.
     """
-    length = len(block.operations)
+    length = sum(not operation.has_trait(NO_CODE) for operation in block.operations)
     distances: NextUseDistances = {
         value: min(distance + length, NO_NEXT_USE)
         for value, distance in at_exit.items()
     }
-    for index in range(length - 1, -1, -1):
-        operation = block.operations[index]
+    index = length
+    for operation in reversed(block.operations):
+        index -= not operation.has_trait(NO_CODE)
         for result in operation.results:
             distances.pop(result, None)
         for operand in operation.operands:

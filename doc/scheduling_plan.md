@@ -166,6 +166,9 @@ live_area    = sum_i sum_b |Lbefore(i) intersect bank_b|
 `live_area` uses instruction-boundary intervals. It is an interval-length
 surrogate with a specified endpoint convention. Clobbers and dead definitions
 contribute to demand/excess, but are not fictitious live SSA intervals.
+The area sums exclude `NO_CODE` operations such as `StateJoin`: they retain
+their dependency edges and live-set pressure, but contribute no execution
+interval. Search budgets still count these DAG nodes.
 
 The prototype minimizes this lexicographic key:
 

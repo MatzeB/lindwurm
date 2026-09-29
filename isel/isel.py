@@ -11,20 +11,13 @@ from ir.ir import (
     Value,
 )
 from isel.extension import KnownExtensions
+from isel.state import StateJoinRef, StatePlan
 from isel.switch import SwitchPlan
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import Call as LLVMCall
-from llvm_ir.instructions import Load as LLVMLoad
-from llvm_ir.instructions import SDiv as LLVMSDiv
-from llvm_ir.instructions import SRem as LLVMSRem
-from llvm_ir.instructions import Store as LLVMStore
 from llvm_ir.instructions import Switch as LLVMSwitch
-from llvm_ir.instructions import UDiv as LLVMUDiv
-from llvm_ir.instructions import URem as LLVMURem
-from llvm_ir.instructions import VAArg as LLVMVAArg
 from llvm_ir.transform import erase_instruction
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
@@ -148,6 +141,8 @@ class ISelContext:
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
     memory_flags: dict[LLVMValue, Value] = field(default_factory=dict, repr=False)
+    state_plan: StatePlan = field(default_factory=StatePlan, repr=False)
+    state_joins: dict[StateJoinRef, Value] = field(default_factory=dict, repr=False)
 
 
 def isel_begin_function[Context: ISelContext](
@@ -318,34 +313,6 @@ def isel_enqueue_terminator(
 ) -> None:
     worklist = ctx.worklist
     worklist.append(WorklistStateValue(None, llvm_instruction))
-
-
-def llvm_instruction_needs_state(llvm_instruction: LLVMInstruction) -> bool:
-    return isinstance(
-        llvm_instruction,
-        (
-            LLVMCall,
-            LLVMLoad,
-            LLVMSDiv,
-            LLVMSRem,
-            LLVMStore,
-            LLVMUDiv,
-            LLVMURem,
-            LLVMVAArg,
-        ),
-    )
-
-
-def isel_get_state_pred(
-    llvm_instructions: list[LLVMInstruction], index: int
-) -> LLVMInstruction | None:
-    index -= 1
-    while index >= 0:
-        llvm_instruction = llvm_instructions[index]
-        if llvm_instruction_needs_state(llvm_instruction):
-            return llvm_instruction
-        index -= 1
-    return None
 
 
 def isel_set_or_enqueue(

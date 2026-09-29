@@ -42,6 +42,10 @@ the distance is found by walking back from each instruction instead, with
 the clearance as the bound on the walk, which keeps it cheap without the
 analysis.
 
+`UNSCHEDULED` operations and dependency-only `NO_CODE` operations such as
+`StateJoin` do not count toward instruction distance. A join still has an
+ordered position in MIR; it simply emits no instruction to separate writes.
+
 An instruction that reads its destination register anyway, a square root of
 its own register, depends on it for real and is left alone.
 

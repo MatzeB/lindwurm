@@ -1,5 +1,14 @@
 # TODO
 
+## MIR verification
+
+- Detect operation dependency cycles before scheduling, including state joins,
+  data edges and mixtures of both, and report the operations in the cycle.
+  The current verifier checks cross-block dominance and, after `SCHEDULED`,
+  definition-before-use order; it has no explicit cycle check for unscheduled
+  MIR. Treat block arguments as boundary inputs so legal CFG backedges and
+  loop-carried values are not mistaken for operation cycles.
+
 ## Backend coverage and next steps
 
 State on 2026-09-26: 80 of the 141 SingleSource/Benchmarks translation units

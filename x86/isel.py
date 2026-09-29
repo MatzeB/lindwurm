@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from sys import stderr
 from typing import cast
 
@@ -26,7 +26,6 @@ from isel.isel import (
     isel_clear_temporary_blocks,
     isel_enqueue_state_value,
     isel_enqueue_terminator,
-    isel_get_state_pred,
     isel_map_state,
     isel_map_value,
     isel_parent,
@@ -42,6 +41,7 @@ from isel.magic_division import (
     unsigned_division,
 )
 from isel.preparation import isel_preparation
+from isel.state import StateRef, compute_state_plan, contract_load_state
 from isel.store_merging import merge_constant_stores
 from llvm_analysis.bounds import unsigned_upper_bound
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
@@ -137,6 +137,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
 from x86.policy import X86Policy, decide_frame_pointer
 from x86.strength_reduction import X86StrengthReductionPolicy
@@ -448,26 +449,49 @@ def _isel_address_op(
         isel_set_or_enqueue(ctx, operand, llvm_index)
 
 
+def _state_ref_value(ctx: X86ISel, reference: StateRef) -> Value | Forward:
+    """Materialize joins lazily; instruction outputs stay on the state worklist."""
+    if isinstance(reference, LLVMInstruction):
+        return Forward(reference)
+    if isinstance(reference, LLVMBasicBlock):
+        state = _add_block_arguments(ctx, reference)
+        _enqueue_predecessors(ctx, reference)
+        return state
+    known = ctx.state_joins.get(reference)
+    if known is not None:
+        return known
+    operation = new_mi_operation(STATE_JOIN, isel_block(ctx, reference.block))
+    result = operation.add_result(type_state)
+    ctx.state_joins[reference] = result
+    for incoming in reference.inputs:
+        _set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), incoming)
+    return result
+
+
+def _set_or_enqueue_state(
+    ctx: X86ISel, operand: IROperand, reference: StateRef
+) -> None:
+    state = _state_ref_value(ctx, reference)
+    if isinstance(state, Forward):
+        assert isinstance(state.llvm_value, LLVMInstruction)
+        isel_enqueue_state_value(ctx, operand, state.llvm_value)
+    else:
+        operand.set(state)
+
+
+def _state_input(ctx: X86ISel, instruction: LLVMInstruction) -> StateRef:
+    return ctx.state_plan.inputs[instruction]
+
+
 def _isel_state_op(
     ctx: X86ISel,
     operation: MIOperation,
     operand_spec: MIOperandSpec,
-    llvm_block: LLVMBasicBlock,
-    llvm_state_pred: LLVMInstruction | None,
+    state: StateRef,
 ) -> None:
     assert isinstance(operand_spec, ReadState)
     assert operand_spec.operand_index == len(operation.operands)
-
-    operand = add_mi_operand(operation, type_state)
-
-    if llvm_state_pred is not None:
-        isel_enqueue_state_value(ctx, operand, llvm_state_pred)
-        return
-
-    # No state pred means beginning of basic block.
-    state_value = _add_block_arguments(ctx, llvm_block)
-    operand.set(state_value)
-    _enqueue_predecessors(ctx, llvm_block)
+    _set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), state)
 
 
 def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
@@ -501,9 +525,7 @@ def _isel_jumptarget(
     edge = source.add_successor(dest)
     state_operand = edge.add_operand()
     if state is None:
-        _set_or_enqueue_state_pred(
-            ctx, state_operand, llvm_block, len(llvm_block.instructions) - 1
-        )
+        _set_or_enqueue_block_end(ctx, state_operand, llvm_block)
     else:
         state_operand.set(state)
     if values is None:
@@ -545,29 +567,17 @@ def _add_block_arguments(ctx: X86ISel, llvm_block: LLVMBasicBlock) -> Value:
     return state_argument
 
 
-def _set_or_enqueue_state_pred(
+def _set_or_enqueue_block_end(
     ctx: X86ISel,
     operand: IROperand,
     llvm_block: LLVMBasicBlock,
-    index: int,
 ) -> None:
-    llvm_instructions = llvm_block.instructions
-    llvm_state_pred = isel_get_state_pred(llvm_instructions, index)
-    if llvm_state_pred is not None:
-        isel_enqueue_state_value(ctx, operand, llvm_state_pred)
-        return
-
-    # Reached beginning of basic block: map phis and state
-    state_value = _add_block_arguments(ctx, llvm_block)
-    operand.set(state_value)
-    _enqueue_predecessors(ctx, llvm_block)
+    _set_or_enqueue_state(ctx, operand, ctx.state_plan.ends[llvm_block])
 
 
-def _state_pred(llvm_instruction: LLVMInstruction) -> LLVMInstruction | None:
-    llvm_block = llvm_instruction.parent
-    llvm_instructions = llvm_block.instructions
-    index = llvm_instructions.index(llvm_instruction)
-    return isel_get_state_pred(llvm_instructions, index)
+def _state_pred(ctx: X86ISel, instruction: LLVMInstruction) -> LLVMInstruction | None:
+    """Textual predecessor for pattern matching, never a state dependency."""
+    return ctx.state_plan.previous[instruction]
 
 
 LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
@@ -636,12 +646,12 @@ def _has_multiple_uses(llvm_value: LLVMValue) -> bool:
 def _match_load_address_operand(
     ctx: X86ISel,
     llvm_value: LLVMValue,
-) -> tuple[LLVMInstruction, AddressMatch] | None:
+) -> tuple[LLVMLoad, AddressMatch] | None:
     if len(llvm_value.uses) != 1:
         return None
     if not isinstance(llvm_value, LLVMLoad):
         return None
-    if llvm_value.ordering is not None:
+    if llvm_value.ordering is not None or llvm_value.volatile:
         return None
     user = llvm_value.uses[0].user
     # Folding moves the read to its consumer. Crossing a stateful operation
@@ -651,7 +661,7 @@ def _match_load_address_operand(
     if (
         not isinstance(user, LLVMInstruction)
         or user.parent is not llvm_value.parent
-        or _state_pred(user) is not llvm_value
+        or _state_pred(ctx, user) is not llvm_value
         or llvm_value in ctx.value_map
         or llvm_value in ctx.state_map
     ):
@@ -880,13 +890,7 @@ def isel_arbitrary_state(ctx: X86ISel) -> Value:
 def _isel_builtin_state(ctx: X86ISel, llvm_call: LLVMInstruction) -> Value | Forward:
     """Pass the state before `llvm_call` on: for an instruction in the state
     chain that turned out to need no ordering."""
-    llvm_state_pred = _state_pred(llvm_call)
-    if llvm_state_pred is not None:
-        state: Forward | Value = Forward(llvm_state_pred)
-    else:
-        llvm_block = llvm_call.parent
-        state = _add_block_arguments(ctx, llvm_block)
-        _enqueue_predecessors(ctx, llvm_block)
+    state = _state_ref_value(ctx, _state_input(ctx, llvm_call))
     isel_map_state(ctx, llvm_call, state)
     return state
 
@@ -982,6 +986,7 @@ class _MemoryAccess:
     ctx: X86ISel
     anchor: LLVMInstruction
     state: Value | None = None
+    input_state: StateRef | None = field(default=None, repr=False)
 
     def address(
         self,
@@ -1011,8 +1016,9 @@ class _MemoryAccess:
                 self.ctx,
                 operation,
                 op.OP_state,
-                self.anchor.parent,
-                _state_pred(self.anchor),
+                self.input_state
+                if self.input_state is not None
+                else _state_input(self.ctx, self.anchor),
             )
         else:
             add_state_op(operation, op.OP_state, self.state)
@@ -1440,7 +1446,7 @@ def _isel_call(
         argument_types=[argument.type for argument in llvm_call.arguments],
     )
     block = isel_parent(ctx, llvm_call)
-    llvm_state_pred = _state_pred(anchor)
+    llvm_state_pred = _state_input(ctx, anchor)
     memory_target = (
         _match_load_address_operand(ctx, llvm_target)
         if not isinstance(llvm_target, LLVMGlobalValue)
@@ -1448,11 +1454,15 @@ def _isel_call(
     )
     if memory_target is not None:
         llvm_load, _address = memory_target
-        llvm_state_pred = _state_pred(llvm_load)
+        contracted = contract_load_state(ctx.state_plan, llvm_load, anchor)
+        if contracted is None:
+            memory_target = None
+        else:
+            llvm_state_pred = contracted
 
-    # If the target load is folded into CALL, outbound stores start at its
-    # predecessor, not at the load's state (which CALL itself will define).
-    stack_access = _MemoryAccess(ctx, memory_target[0] if memory_target else anchor)
+    # Outbound stores and the call share the contracted input: retain sibling
+    # loads, excluding the target-load output which CALL itself will define.
+    stack_access = _MemoryAccess(ctx, anchor, input_state=llvm_state_pred)
     for argument, location in zip(
         llvm_call.arguments,
         calling_convention.argument_locations,
@@ -1495,11 +1505,10 @@ def _isel_call(
             clobbers=calling_convention.clobbers,
         )
     operation = new_mi_operation(op, block, properties)
-    llvm_block = anchor.parent
     if stack_access.state is not None:
         add_state_op(operation, op.OP_state, stack_access.state)
     else:
-        _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+        _isel_state_op(ctx, operation, op.OP_state, llvm_state_pred)
     if memory_target is not None:
         llvm_load, address = memory_target
         _isel_address_op(ctx, operation, op.OP_dst, address)
@@ -1681,7 +1690,7 @@ def _emit_flag_operation(
     operation = new_mi_operation(op, block, properties)
     load = operands.load
     if load is not None:
-        _isel_state_op(ctx, operation, op.OP_state, load.parent, _state_pred(load))
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
     # Register operands come first, in order, and the address after them.
     form = operands.form
     if operands.first is not None:
@@ -2058,9 +2067,7 @@ def _isel_br(ctx: X86ISel, llvm_br: LLVMBr) -> Value:
     return ctx.function.any_state()
 
 
-def _match_tail_call(
-    function: LLVMFunction, llvm_return: LLVMReturn
-) -> LLVMCall | None:
+def _match_tail_call(ctx: X86ISel, llvm_return: LLVMReturn) -> LLVMCall | None:
     """Recognize the return relationship before scheduling can obscure it.
 
     The last stateful instruction must be a direct call. Dead pure
@@ -2071,7 +2078,8 @@ def _match_tail_call(
     Conservatively decline any function with an alloca,
     because its storage must remain alive until the callee has returned.
     """
-    call = _state_pred(llvm_return)
+    function = ctx.llvm_function
+    call = _state_pred(ctx, llvm_return)
     if not isinstance(call, LLVMCall):
         return None
     if (
@@ -2111,7 +2119,7 @@ def _isel_return(ctx: X86ISel, llvm_return: LLVMReturn) -> Value:
     llvm_block = llvm_return.parent
     assert llvm_block is not None
     block = isel_block(ctx, llvm_block)
-    if (call := _match_tail_call(ctx.llvm_function, llvm_return)) is not None:
+    if (call := _match_tail_call(ctx, llvm_return)) is not None:
         state, value = _isel_call(ctx, call, tail=True)
         assert isinstance(state, OpResult)
         # This is an ABI restoration edge, not a branch to emitted code. Its
@@ -2152,8 +2160,7 @@ def _isel_return(ctx: X86ISel, llvm_return: LLVMReturn) -> Value:
 
     isel_add_callee_save_return_operands(ctx, edge)
 
-    instructions = llvm_block.instructions
-    _set_or_enqueue_state_pred(ctx, operand, llvm_block, len(instructions) - 1)
+    _set_or_enqueue_block_end(ctx, operand, llvm_block)
 
     # Terminator doesnt' really produce state; return anystate
     return ctx.function.any_state()
@@ -2166,8 +2173,8 @@ def _isel_unreachable(ctx: X86ISel, llvm_unreachable: LLVMUnreachable) -> Value:
     llvm_block = llvm_unreachable.parent
     block = isel_block(ctx, llvm_block)
     operation = new_mi_operation(I_TRAP, block)
-    llvm_state_pred = _state_pred(llvm_unreachable)
-    _isel_state_op(ctx, operation, I_TRAP.OP_state, llvm_block, llvm_state_pred)
+    llvm_state_pred = _state_input(ctx, llvm_unreachable)
+    _isel_state_op(ctx, operation, I_TRAP.OP_state, llvm_state_pred)
     return add_state_res(operation, I_TRAP.RES_state)
 
 
@@ -2305,7 +2312,7 @@ def _isel_fp_binary(ctx: X86ISel, instruction: LLVMBinOp) -> Value:
         add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
     elif memory is not None:
         load, address = memory
-        _isel_state_op(ctx, operation, op.OP_state, load.parent, _state_pred(load))
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
     _isel_reg_op(ctx, operation, op.OP_src1, lhs)
     if constant is not None:
         _add_pool_operand(ctx, operation, op.OP_src2, constant)
@@ -2649,9 +2656,7 @@ def _isel_bitwise(
         llvm_load, address = match
         op = memory
         operation = new_mi_operation(op, block)
-        _isel_state_op(
-            ctx, operation, op.OP_state, llvm_binop.parent, _state_pred(llvm_load)
-        )
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
         _isel_address_op(ctx, operation, op.OP_src2, address)
         result_state = add_state_res(operation, op.RES_state)
@@ -2750,9 +2755,7 @@ def _isel_mul(ctx: X86ISel, llvm_mul: LLVMMul) -> Value:
             llvm_load, address = match
             op = I_IMUL64rmi32 if wide else I_IMUL32rmi
             operation = new_mi_operation(op, block, op.properties_type(src2=imm))
-            _isel_state_op(
-                ctx, operation, op.OP_state, llvm_mul.parent, _state_pred(llvm_load)
-            )
+            _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
             _isel_address_op(ctx, operation, op.OP_src1, address)
             isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
         else:
@@ -2776,9 +2779,7 @@ def _isel_mul(ctx: X86ISel, llvm_mul: LLVMMul) -> Value:
         llvm_load, address = match
         op = I_IMUL64rm if wide else I_IMUL32rm
         operation = new_mi_operation(op, block)
-        _isel_state_op(
-            ctx, operation, op.OP_state, llvm_mul.parent, _state_pred(llvm_load)
-        )
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
         _isel_address_op(ctx, operation, op.OP_src2, address)
         isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
@@ -2846,9 +2847,7 @@ def _isel_add_sub(
         llvm_load, address = match
         op = memory
         operation = new_mi_operation(op, block)
-        _isel_state_op(
-            ctx, operation, op.OP_state, llvm_binop.parent, _state_pred(llvm_load)
-        )
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
         _isel_address_op(ctx, operation, op.OP_src2, address)
         result_state = add_state_res(operation, op.RES_state)
@@ -3022,13 +3021,7 @@ def _isel_shift(
         if match is not None:
             llvm_load, address = match
             operation = new_mi_operation(op_rm, block)
-            _isel_state_op(
-                ctx,
-                operation,
-                op_rm.OP_state,
-                llvm_binop.parent,
-                _state_pred(llvm_load),
-            )
+            _isel_state_op(ctx, operation, op_rm.OP_state, _state_input(ctx, llvm_load))
             count_source(operation, op_rm.OP_src2)
             _isel_address_op(ctx, operation, op_rm.OP_src1, address)
             isel_map_state(ctx, llvm_load, add_state_res(operation, op_rm.RES_state))
@@ -3100,10 +3093,9 @@ def _isel_ext_impl(
 
     if (match := _match_load_address_operand(ctx, llvm_value)) is not None:
         llvm_load, address = match
-        llvm_block = llvm_cast.parent
-        llvm_state_pred = _state_pred(llvm_load)
+        llvm_state_pred = _state_input(ctx, llvm_load)
         operation = new_mi_operation(op_m, block)
-        _isel_state_op(ctx, operation, op_m.OP_state, llvm_block, llvm_state_pred)
+        _isel_state_op(ctx, operation, op_m.OP_state, llvm_state_pred)
         _isel_address_op(ctx, operation, op_m.OP_src, address)
         result_state = add_state_res(operation, op_m.RES_state)
         isel_map_state(ctx, llvm_load, result_state)
@@ -3646,9 +3638,7 @@ def _isel_divrem(
     quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
     remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
     operation = new_mi_operation(op, block)
-    _isel_state_op(
-        ctx, operation, op.OP_state, instruction.parent, _state_pred(instruction)
-    )
+    _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, instruction))
     if isinstance(lhs, LLVMValue):
         _isel_reg_op(ctx, operation, low, lhs)
     else:
@@ -3724,10 +3714,9 @@ def _isel_load(ctx: X86ISel, llvm_load: LLVMLoad) -> tuple[Value, Value]:
         raise Exception("TODO: Load other bit sizes")
 
     block = isel_parent(ctx, llvm_load)
-    llvm_state_pred = _state_pred(llvm_load)
+    llvm_state_pred = _state_input(ctx, llvm_load)
     operation = new_mi_operation(op, block)
-    llvm_block = llvm_load.parent
-    _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    _isel_state_op(ctx, operation, op.OP_state, llvm_state_pred)
     _isel_address_op(ctx, operation, op.OP_src, address)
     result_state = add_state_res(operation, op.RES_state)
     isel_map_state(ctx, llvm_load, result_state)
@@ -3767,6 +3756,7 @@ class _ReadModifyWrite:
     value: LLVMInstruction
     name: str
     other: LLVMValue
+    input_state: StateRef = field(repr=False)
 
 
 def _zero_comparison(llvm_icmp: LLVMICmp, value: LLVMValue) -> CCODE | None:
@@ -3808,7 +3798,8 @@ def _match_read_modify_write(
 ) -> _ReadModifyWrite | None:
     """Whether `llvm_store` stores an operation on a load from its own pointer
     that one instruction on memory can do: `add $1, (p)`. The store has to be
-    the load's state successor, and neither may be atomic or volatile. The
+    its next ordered instruction, and neither may be atomic or volatile.
+    State contraction retains any sibling loads in the store's input join. The
     loaded value has no other use; the computed one none but comparisons
     with zero in the store's block, which take the instruction's flags
     (`memory_flags`) where those say what they test, as `_reuse_flags()`
@@ -3843,7 +3834,7 @@ def _match_read_modify_write(
         ccode = _zero_comparison(user, value)
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
             return None
-    load = _state_pred(llvm_store)
+    load = _state_pred(ctx, llvm_store)
     if (
         not isinstance(load, LLVMLoad)
         or not _same_address(ctx, load.operands[LLVMLoad.OP_ptr], llvm_ptr)
@@ -3860,7 +3851,10 @@ def _match_read_modify_write(
         lhs, rhs = rhs, lhs
     if lhs is not load or rhs is load:
         return None
-    return _ReadModifyWrite(llvm_store, load, value, name, rhs)
+    incoming = contract_load_state(ctx.state_plan, load, llvm_store)
+    if incoming is None:
+        return None
+    return _ReadModifyWrite(llvm_store, load, value, name, rhs, incoming)
 
 
 def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
@@ -3890,7 +3884,7 @@ def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
         properties = op.properties_type()
     block = isel_parent(ctx, llvm_store)
     operation = new_mi_operation(op, block, properties)
-    _isel_state_op(ctx, operation, op.OP_state, llvm_store.parent, _state_pred(load))
+    _isel_state_op(ctx, operation, op.OP_state, match.input_state)
     if imm is None:
         _isel_reg_op(ctx, operation, op.OP_src2, match.other)
     # An address the load and store alone use is computed for this one
@@ -3967,10 +3961,9 @@ def _isel_store(ctx: X86ISel, llvm_store: LLVMStore) -> Value:
             raise Exception("TODO: Store other bit sizes")
         properties = op.properties_type(src=mi)
         block = isel_parent(ctx, llvm_store)
-        llvm_state_pred = _state_pred(llvm_store)
+        llvm_state_pred = _state_input(ctx, llvm_store)
         operation = new_mi_operation(op, block, properties)
-        llvm_block = llvm_store.parent
-        _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+        _isel_state_op(ctx, operation, op.OP_state, llvm_state_pred)
         _isel_address_op(ctx, operation, op.OP_dst, address)
         result_state = add_state_res(operation, op.RES_state)
         return result_state
@@ -3999,10 +3992,9 @@ def _isel_store(ctx: X86ISel, llvm_store: LLVMStore) -> Value:
         if odd
         else None
     )
-    llvm_state_pred = _state_pred(llvm_store)
+    llvm_state_pred = _state_input(ctx, llvm_store)
     operation = new_mi_operation(op, block, properties)
-    llvm_block = llvm_store.parent
-    _isel_state_op(ctx, operation, op.OP_state, llvm_block, llvm_state_pred)
+    _isel_state_op(ctx, operation, op.OP_state, llvm_state_pred)
     if extended is not None:
         add_reg_op(operation, op.OP_src, extended)
     else:
@@ -4089,9 +4081,7 @@ def _isel_select(ctx: X86ISel, llvm_select: LLVMSelect) -> Value:
     return result
 
 
-def _isel_state(
-    ctx: X86ISel, llvm_instruction: LLVMInstruction
-) -> Value | Forward | None:
+def _isel_state(ctx: X86ISel, llvm_instruction: LLVMInstruction) -> Value | Forward:
     if isinstance(llvm_instruction, (LLVMSDiv, LLVMUDiv, LLVMSRem, LLVMURem)):
         state, _value = _isel_divrem(ctx, llvm_instruction)
         return state
@@ -4117,8 +4107,7 @@ def _isel_state(
     if isinstance(llvm_instruction, LLVMStore):
         return _isel_store(ctx, llvm_instruction)
     instruction_name = type(llvm_instruction).__name__
-    stderr.write(f"No ISEL pattern for state at {instruction_name}\n")
-    return None
+    raise NotImplementedError(f"No ISEL pattern for state at {instruction_name}")
 
 
 def _isel_value(ctx: X86ISel, llvm_value: LLVMValue) -> Value | Forward | None:
@@ -4222,9 +4211,14 @@ def _isel_value(ctx: X86ISel, llvm_value: LLVMValue) -> Value | Forward | None:
     return None
 
 
-def x86_select_instructions(ir_function: LLVMFunction, policy: X86Policy) -> MIFunction:
-    """Select a function, normalizing its LLVM IR in place first. `policy`
-    supplies the feature set and tunes preparation's loop strength reduction."""
+def x86_select_instructions(
+    ir_function: LLVMFunction, policy: X86Policy, *, parallel_loads: bool = True
+) -> MIFunction:
+    """Normalize LLVM IR in place, plan state dependencies, then select MIR.
+
+    `policy` supplies features and tunes preparation's loop strength reduction.
+    `parallel_loads=False` preserves serial state for comparison experiments.
+    """
     function_type = cast(LLVMFunctionType, ir_function.value_type)
     calling_convention = decide_calling_conv(function_type, for_call=False)
     # LLVM's empty-layout defaults are not the x86-64 SysV ABI defaults.
@@ -4254,6 +4248,17 @@ def x86_select_instructions(ir_function: LLVMFunction, policy: X86Policy) -> MIF
     )
     ctx.policy = policy
     ctx.function.name = ir_function.name
+    ctx.state_plan = compute_state_plan(
+        ir_function,
+        parallel_loads=parallel_loads,
+        serial_blocks=(
+            instruction.parent
+            for block in ir_function
+            for instruction in block
+            if isinstance(instruction, LLVMAlloca)
+            and _isel_dynamic_stack.is_dynamic_alloca(instruction, ir_function)
+        ),
+    )
     try:
         function = _select_function(ctx)
         vex.select_vex(function, policy)
@@ -4272,10 +4277,31 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     planned_blocks = _isel_switch.prepare_switches(ctx)
     adjustments = _isel_dynamic_stack.select_dynamic_allocas(ctx)
-    for llvm_block in ctx.llvm_function if planned_blocks is None else planned_blocks:
+    blocks = tuple(ctx.llvm_function) if planned_blocks is None else planned_blocks
+    covered: set[LLVMBasicBlock] = set()
+
+    def enqueue_root(block: LLVMBasicBlock) -> None:
+        isel_enqueue_terminator(ctx, block.terminator())
+        pending = [block]
+        while pending:
+            predecessor = pending.pop()
+            if predecessor in covered:
+                continue
+            covered.add(predecessor)
+            pending.extend(
+                predecessor.predecessors()
+                if ctx.predecessor_map is None
+                else ctx.predecessor_map[predecessor]
+            )
+
+    for llvm_block in blocks:
         if planned_blocks is not None or len(llvm_block.successors()) == 0:
-            llvm_terminator = llvm_block.terminator()
-            isel_enqueue_terminator(ctx, llvm_terminator)
+            enqueue_root(llvm_block)
+    # Exit roots cannot reach a closed CFG cycle through predecessor walks.
+    # Keep their existing selection order, then seed the remaining components.
+    for llvm_block in reversed(blocks):
+        if llvm_block not in covered:
+            enqueue_root(llvm_block)
 
     worklist = ctx.worklist
     low_priority_worklist = ctx.low_priority_worklist

@@ -35,6 +35,134 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Parallel state DAGs, static comparison
+
+Working tree based on `8343f4e8abfd7ad11988f69a2789093960d96e9d`, including
+state planning, lazy joins and compound load folding. Exact compiler and input
+SHA-256 hashes are in `build/state-dag-static/manifest.json`; all hashes were
+unchanged at the end of the run. These are uncommitted sources, not the compiler
+snapshot measured by the preceding scheduler entry.
+
+Another agent was active on the machine, so this experiment measures static
+quantities only. **No runtime or compile-time ranking is implied.** The new
+`scripts/state_compare.py` reparses LLVM for each configuration and follows the
+canonical verified pipeline through assembly emission. Costs use the existing
+instruction/read/write heuristic; allocation frequencies are recomputed on each
+resulting CFG, including allocator-created edge blocks. Weighted sums treat
+each function as entered once, not as a whole program's execution mix.
+
+Inputs are the same 58 previously supported native files (267 functions) from
+`build/two-phase-static-preferences/ir/` used by the scheduler experiment, plus
+the six saved scalar inputs (25 functions) from
+`build/two-phase-pressure-witness/scalar/`. Every function runs with serial and
+parallel state, both schedulers and both allocators: **2,336 configurations,
+zero failures**. Earlier unsupported native inputs remain outside this corpus.
+The complete test suite supplies separate execution coverage; the benchmark
+programs themselves were not executed in this experiment.
+
+### Native corpus
+
+Potential parallelism: 115 of 267 functions contain 553 read groups, covering
+1,510 load instructions; the largest group has 24 loads. These counts use the
+prepared LLVM input and exclude dynamic-alloca blocks. They describe available
+state parallelism, not independent addresses or simultaneous processor issue.
+
+All 267 functions retain the same selected non-MOV read forms, read-modify-write
+forms and memory-indirect calls in both modes: totals **734, 50 and 63**,
+respectively. This confirms no losses in these form counts after dependency
+contraction; it is not a census of every LLVM load folded or later CSE decision.
+
+Every table below compares **serial → parallel state with the same scheduler
+and allocator**. Dependency-only joins have zero instruction cost.
+
+| Scheduler | Allocator | Static heuristic cost | Lower / equal / higher functions | Weighted cost change | Emitted instruction lines |
+| --- | --- | ---: | ---: | ---: | ---: |
+| current | current | 37582 → 37492 (−0.239%) | 19 / 239 / 9 | −0.582% | 24708 → 24651 |
+| current | two-phase | 38826 → 38764 (−0.160%) | 16 / 247 / 4 | −0.035% | 25140 → 25097 |
+| pressure | current | 37320 → 37269 (−0.137%) | 11 / 246 / 10 | −0.527% | 24533 → 24506 |
+| pressure | two-phase | 37985 → 37940 (−0.118%) | 8 / 256 / 3 | −0.010% | 24665 → 24639 |
+
+Emitted instruction lines exclude assembler alignment padding; they do not
+measure byte size or dynamic instruction counts. Full unrounded costs,
+per-function results and weighted lower/equal/higher counts are in the CSV and
+summary artifacts.
+
+| Scheduler | Allocator | Surviving spill reads | Surviving spill writes | Allocator-created copy operations |
+| --- | --- | ---: | ---: | ---: |
+| current | current | 2177 → 2151 | 1289 → 1282 | 2856 → 2831 |
+| current | two-phase | 2942 → 2930 | 1288 → 1280 | 2702 → 2679 |
+| pressure | current | 2160 → 2143 | 1279 → 1272 | 2807 → 2805 |
+| pressure | two-phase | 2687 → 2675 | 1175 → 1167 | 2586 → 2580 |
+
+No function increases spill-read or spill-write counts in this corpus. Counts
+include callee-save spills and accesses to allocator-created frame objects;
+original locals and ABI argument slots are excluded. Copies are newly created
+MOV64rr/MOVAPSrr/VMOVAPSrr operations surviving allocation; later elimination
+and retargeting of preexisting copies are outside that count.
+
+Function pressure maxima never increase. With the current scheduler, GPR peaks
+fall in four functions and an XMM peak falls by five in one function. With the
+pressure scheduler, GPR maxima are unchanged and the same XMM decrease remains.
+Allocation choice does not affect these pre-allocation results. Block-level
+pressure is less uniformly improved: the sum of block GPR peaks rises in six
+functions under current scheduling and in one under pressure scheduling.
+Function maxima can therefore hide local regressions.
+
+### Concentration and regressions
+
+Most of the current allocator's weighted improvement is in
+`CoyoteBench_almabench:main`: under either scheduler, cost goes
+44528 → 41624, with eight fewer spill reads and eight fewer allocator-created
+copies. It emits 371 → 355 instruction lines. A pass-by-pass comparison shows
+the instruction/read-count reduction first appearing at allocation, rather
+than selection, placement or scheduling. This single function accounts for
+about 92% of the current/current net weighted saving; the aggregate is not
+evidence of broad speedups.
+
+Regressions remain despite nonincreasing function pressure. Examples:
+
+- `Misc_fbench:main`, current allocator with either scheduler: one extra
+  emitted instruction and weighted cost 3459.25 → 3519.75.
+- `Misc_salsa20:salsa20`, pressure/current: three extra emitted instructions,
+  weighted cost 1706 → 1737.
+- `CoyoteBench_huffbench:compdecomp`, current/two-phase: weighted cost
+  4162.365 → 4163.753 and one extra emitted instruction. Placement removes one
+  pre-allocation operation, but allocation ends with two more operations and
+  one more newly created copy; layout reduces the emitted difference to one.
+- `McGill_misr:main`, pressure/current: one extra allocator-created copy,
+  157 → 158 emitted instructions and weighted cost 335.9375 → 336.1875.
+
+The first three inspected pairs (almabench, huffbench and misr) have saved
+pass-by-pass counts and assembly in the artifact directory. All six emitted
+function files assembled successfully with `cc -c`.
+
+### Scalar witnesses and conclusion
+
+The six scalar inputs contain 16 groups / 68 loads across seven of 25 functions,
+with a maximum group size of 16. Under current scheduling, all 25 functions have
+unchanged static/weighted costs, emitted instruction counts, spill accesses and
+new-copy counts for both allocators. Under pressure scheduling, only
+`spectral-norm:main` changes: one extra copy/instruction for each allocator,
+weighted cost +0.5 (current) or +5.5 (two-phase). Spill accesses and function
+pressure peaks remain unchanged. Memory-form counts are unchanged throughout.
+
+Parallel state exposes useful freedom and preserves the measured memory forms,
+but this pressure-oriented scheduling experiment yields small, concentrated
+static gains with some copy regressions. It does not yet establish a runtime
+benefit or justify a latency/throughput claim. Useful follow-ups are copy/affinity
+costs in schedule selection and controlled runtime measurements when the machine
+is available. No scheduler or allocator default was changed for this experiment.
+
+Artifacts: `build/state-dag-static/` contains `results.csv`, `summary.json`,
+`summary.txt`, compiler diagnostics, input lists, hashes, pass-by-pass diagnoses,
+assembly/object files and the test log. Metric definitions live in
+`analysis/README.md`. Reproduce from the repository root:
+
+```sh
+uv run python scripts/state_compare.py --strict $(cat build/state-dag-static/inputs.txt)
+uv run python build/state-dag-static/summarize.py
+```
+
 ## 2026-09-27: Experimental local pressure scheduling
 
 Working tree based on `ce7b0af7fe30fc145e1a5462c60c07f5a065977f`.

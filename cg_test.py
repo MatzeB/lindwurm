@@ -86,6 +86,7 @@ class CGContext:
     regalloc: Literal["current", "two-phase"] = "current"
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
+    parallel_loads: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
 
@@ -198,7 +199,11 @@ def cg_function(
     policy = x86_policy(llvm_function)
     try:
         function = run_pass_transform(
-            run_ctx, x86_select_instructions, llvm_function, policy
+            run_ctx,
+            x86_select_instructions,
+            llvm_function,
+            policy,
+            parallel_loads=ctx.parallel_loads,
         )
         # Selection decided what depends on the code it selected.
         policy = function_policy(function)
@@ -324,6 +329,12 @@ def _main() -> None:
         help="report block/function GPR and XMM pressure before allocation to stderr",
     )
     parser.add_argument(
+        "--serial-state",
+        dest="parallel_loads",
+        action="store_false",
+        help="keep ordinary loads on a serial state chain for comparison",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -388,6 +399,7 @@ def _main() -> None:
             regalloc=args.regalloc,
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
+            parallel_loads=args.parallel_loads,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after

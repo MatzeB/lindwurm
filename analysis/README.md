@@ -218,3 +218,46 @@ Use `--regalloc=two-phase` to compare with the other allocator; costs are heuris
 units and require runtime validation. The research and design are in
 [doc/scheduling_research.md](../doc/scheduling_research.md) and
 [doc/scheduling_plan.md](../doc/scheduling_plan.md).
+
+## Static state-DAG comparisons
+
+`scripts/state_compare.py --strict INPUT.ll...` emits one CSV row per function,
+state mode, scheduler and allocator, reparsing input for every configuration.
+`--regalloc=current` or `--regalloc=two-phase` restricts the allocator. Each run
+uses the verified canonical pipeline through assembly emission. Failed runs
+have an explicit status/error and empty metrics; matched comparisons must omit
+both sides when either fails. This tool measures no execution or compile time.
+
+The columns describe distinct stages:
+
+- `groups`, `group_loads`, `largest_group`: potential parallel groups on prepared
+  LLVM IR in either mode, excluding dynamic-alloca blocks. Groups have at least
+  two loads; their counts include instructions whose value results are unused.
+- `selected_joins`: actual MIR joins after selection. Contraction and state
+  forwarding mean these are not a one-to-one count of source read groups.
+- `selected_read_forms`: non-MOV, non-call read-only memory opcodes;
+  `selected_rmw_forms`: non-call read/write opcodes; `selected_memory_calls`:
+  memory-indirect calls/invokes. These count selected forms, not all folded LLVM
+  loads: legalization and flag sharing can also change the counts.
+- `gpr`, `xmm`: function pressure maxima before allocation. `block_*_sum` sums
+  the block maxima to expose changes hidden by a call's function-level peak;
+  these sums are unweighted and are not whole-program register demand.
+- `static`, `weighted`, `capped_blocks`: post-allocation heuristic cost, using
+  freshly computed frequencies on each allocator's resulting CFG.
+  `allocated_ops` excludes dependency-only and unscheduled pseudos, but counts
+  branches before layout eliminates fallthroughs.
+- `new_copy_ops`: newly created MOV64rr/MOVAPSrr/VMOVAPSrr operations surviving
+  allocation, relative to operation identities before allocation. It does not
+  count preexisting moves retargeted by allocation or copies later eliminated.
+- `spill_slots`: frame objects first seen after allocation. `spill_reads` and
+  `spill_writes` count operations referencing those objects; `spill_weighted`
+  charges those operations with the same frequency-weighted heuristic model.
+  Callee-save spills are included. Original locals and ABI argument slots are
+  excluded; this is a surviving-slot/access measurement, not allocator events.
+- `asm_instructions`: emitted assembly instruction lines, including frame
+  adjustments and final branches, excluding directives/labels/alignment padding.
+
+Static metrics are independent of CPU contention, but they do not measure
+instruction latency, cache behavior, code size in bytes, or program speed.
+Record the compiler revision, working-tree hashes and input hashes with a run;
+record numeric results in `doc/benchmark_log.md`.

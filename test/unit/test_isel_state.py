@@ -1,0 +1,610 @@
+"""Parallel read groups keep every required state and data dependency."""
+
+from __future__ import annotations
+
+import ctypes
+import platform
+import shutil
+import subprocess
+from io import StringIO
+from pathlib import Path
+from typing import Literal
+
+import pytest
+
+from cg_test import CGContext, cg_function
+from ir.ir import Operation, Value
+from isel.state import StateJoinRef, compute_state_plan, contract_load_state
+from llvm_ir import instructions as llvm
+from llvm_ir.function import Function
+from llvm_ir.transform import set_operand
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from mir.state_join import STATE_JOIN
+from mir.verify import MIVerifyContext, check_function
+from x86.gen.instructions import (
+    I_CALL64m,
+    I_CALL64m_INVOKE,
+    I_CALL64r,
+    I_MOV64mr,
+    I_MOV64rm,
+)
+from x86.isel import x86_select_instructions
+from x86.policy import x86_policy
+
+
+def _llvm(source: str) -> Function:
+    module = parse(StringIO(source))
+    assert module is not None
+    return next(function for function in module.functions if function)
+
+
+def _select(source: str, *, parallel: bool = True) -> MIFunction:
+    function = _llvm(source)
+    result = x86_select_instructions(
+        function, x86_policy(function), parallel_loads=parallel
+    )
+    context = MIVerifyContext()
+    check_function(context, result)
+    assert not context.errors, "\n".join(context.errors)
+    return result
+
+
+def _operations(function: MIFunction) -> list[Operation]:
+    return [operation for block in function.blocks for operation in block.operations]
+
+
+def _states(operation: Operation) -> list[Value]:
+    return [
+        operand.value
+        for operand in operation.operands
+        if operand.value.type is type_state
+    ]
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    [
+        "store i64 %a, ptr %p",
+        "%v = load volatile i64, ptr %p",
+        "%v = load atomic i64, ptr %p monotonic, align 8",
+        "call void @effect()",
+        "%v = sdiv i64 %a, %b",
+        "%v = va_arg ptr %p, i64",
+        "fence seq_cst",
+        "%v = atomicrmw add ptr %p, i64 1 seq_cst",
+        "%v = cmpxchg ptr %p, i64 1, i64 2 seq_cst monotonic",
+    ],
+)
+def test_plan_flushes_at_every_ordered_boundary(boundary: str) -> None:
+    function = _llvm(f"""
+        declare void @effect()
+        define void @f(ptr %p, ptr %q) {{
+          %a = load i64, ptr %p
+          %x = add i64 %a, 1
+          %b = load i64, ptr %q
+          {boundary}
+          %c = load i64, ptr %p
+          %d = load i64, ptr %q
+          ret void
+        }}
+    """)
+    block = function.basic_blocks[0]
+    a, pure, b, effect, c, d, end = block.instructions
+    plan = compute_state_plan(function)
+    assert plan.inputs[a] is plan.inputs[b] is block
+    joined = plan.inputs[effect]
+    assert isinstance(joined, StateJoinRef)
+    assert joined.inputs == (a, b)
+    assert joined.block is block
+    assert plan.inputs[c] is plan.inputs[d] is effect
+    after = plan.ends[block]
+    assert isinstance(after, StateJoinRef)
+    assert after.inputs == (c, d)
+    assert plan.inputs[end] is after
+    assert plan.previous[pure] is a
+    assert plan.previous[b] is a
+    assert plan.previous[effect] is b
+    assert len(repr(joined)) < 60
+
+
+READS = """
+    define void @f(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      ret void
+    }
+"""
+
+
+def test_serial_controls_and_large_groups() -> None:
+    function = _llvm(READS)
+    block = function.basic_blocks[0]
+    a, b, _ = block.instructions
+    for plan in (
+        compute_state_plan(function, parallel_loads=False),
+        compute_state_plan(function, serial_blocks=[block]),
+    ):
+        assert plan.inputs[a] is block
+        assert plan.inputs[b] is a
+        assert plan.ends[block] is b
+    many = "\n".join(f"%a{i} = load i64, ptr %p" for i in range(2000))
+    function = _llvm(f"define void @f(ptr %p) {{\n{many}\nret void\n}}")
+    block = function.basic_blocks[0]
+    plan = compute_state_plan(function)
+    joined = plan.ends[block]
+    assert isinstance(joined, StateJoinRef)
+    assert len(joined.inputs) == 2000
+    assert all(plan.inputs[load] is block for load in block.instructions[:-1])
+
+
+def test_contraction_flattens_joins_and_preserves_external_inputs() -> None:
+    function = _llvm("""
+        define void @f(ptr %p, ptr %q) {
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          store i64 %b, ptr %q
+          ret void
+        }
+    """)
+    block = function.basic_blocks[0]
+    a, b, store, _ = block.instructions
+    assert isinstance(b, llvm.Load)
+    plan = compute_state_plan(function)
+    incoming = StateJoinRef(block, (a, b, a))
+    original = StateJoinRef(block, (incoming, b, incoming))
+    plan.inputs[store] = original
+    contracted = contract_load_state(plan, b, store)
+    assert isinstance(contracted, StateJoinRef)
+    assert contracted.inputs == (a, block)
+    assert plan.inputs[store] is original
+    assert original.inputs == (incoming, b, incoming)
+    serial = compute_state_plan(function, parallel_loads=False)
+    assert contract_load_state(serial, b, store) is a
+
+
+@pytest.mark.parametrize("dependency", ["state", "data", "consumer", "missing"])
+def test_contraction_rejects_retained_dependencies_on_folded_effects(
+    dependency: str,
+) -> None:
+    # Alter the input graph to exercise the guard independently of today's
+    # textual-adjacency gate, which already rules these out in valid LLVM IR.
+    function = _llvm("""
+        define void @f(ptr %p, ptr %q) {
+          %address = getelementptr i8, ptr %p, i64 8
+          %a = load ptr, ptr %address
+          %b = load ptr, ptr %q
+          store ptr %b, ptr %q
+          ret void
+        }
+    """)
+    block = function.basic_blocks[0]
+    address, a, b, store, _ = block.instructions
+    assert isinstance(b, llvm.Load)
+    plan = compute_state_plan(function)
+    if dependency == "state":
+        plan.inputs[a] = StateJoinRef(block, (block, b))
+    elif dependency == "data":
+        set_operand(address, 0, b)
+    elif dependency == "consumer":
+        plan.inputs[a] = store
+    else:
+        plan.inputs[store] = a
+    assert contract_load_state(plan, b, store) is None
+
+
+def test_contraction_treats_loop_phis_as_boundary_inputs() -> None:
+    function = _llvm("""
+        define void @f(ptr %p, ptr %q) {
+          br label %loop
+        loop:
+          %pointer = phi ptr [ %p, %0 ], [ %b, %loop ]
+          %a = load ptr, ptr %pointer
+          %b = load ptr, ptr %q
+          store ptr %b, ptr %q
+          br label %loop
+        }
+    """)
+    block = function.basic_blocks[1]
+    _, a, b, store, _ = block.instructions
+    assert isinstance(b, llvm.Load)
+    incoming = contract_load_state(compute_state_plan(function), b, store)
+    assert isinstance(incoming, StateJoinRef)
+    assert incoming.inputs == (a, block)
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_unused_load_results_are_still_ordered_before_return(parallel: bool) -> None:
+    function = _select(READS, parallel=parallel)
+    operations = _operations(function)
+    loads = [op for op in operations if op.name is I_MOV64rm]
+    assert len(loads) == 2
+    joins = [op for op in operations if op.name is STATE_JOIN]
+    if parallel:
+        assert len(joins) == 1
+        assert _states(loads[0]) == _states(loads[1])
+        assert set(_states(joins[0])) == {op.results[0] for op in loads}
+        assert any(
+            operand.value is joins[0].results[0]
+            for block in function.blocks
+            for edge in block.outs
+            for operand in edge.operands
+        )
+    else:
+        assert not joins
+        assert any(
+            load.results[0] in _states(other) for load in loads for other in loads
+        )
+
+
+def test_dependent_load_addresses_retain_the_data_edge() -> None:
+    function = _select("""
+        define i64 @f(ptr %p) {
+          %q = load ptr, ptr %p
+          %a = load i64, ptr %q
+          ret i64 %a
+        }
+    """)
+    loads = [op for op in _operations(function) if op.name is I_MOV64rm]
+    assert len(loads) == 2
+    assert _states(loads[0]) == _states(loads[1])
+    assert any(
+        operand.value is load.results[1]
+        for load in loads
+        for other in loads
+        for operand in other.operands
+    )
+
+
+@pytest.mark.parametrize("sibling", [False, True])
+def test_indirect_call_folding_retains_siblings(sibling: bool) -> None:
+    source = f"""
+        define i64 @f(ptr %p, ptr %slot) {{
+          {"%a = load i64, ptr %p" if sibling else ""}
+          %target = load ptr, ptr %slot
+          %r = call i64 %target(ptr %p)
+          ret i64 %r
+        }}
+    """
+    operations = _operations(_select(source))
+    calls = [op for op in operations if op.name in (I_CALL64r, I_CALL64m)]
+    assert len(calls) == 1
+    call = calls[0]
+    assert call.name is I_CALL64m
+    if sibling:
+        join = next(op for op in operations if op.name is STATE_JOIN)
+        assert join.results[0] in _states(call)
+        assert len(join.operands) == 2
+        load = next(op for op in operations if op.name is I_MOV64rm)
+        assert load.results[0] in _states(join)
+        assert call.results[0] not in _states(join)
+    else:
+        assert call.name is I_CALL64m
+        assert not any(op.name is STATE_JOIN for op in operations)
+
+
+def test_folded_call_orders_stack_arguments_after_sibling_loads() -> None:
+    operations = _operations(
+        _select("""
+        define void @f(ptr %p, ptr %slot) {
+          %a = load i64, ptr %p
+          %target = load ptr, ptr %slot
+          call void %target(i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7)
+          ret void
+        }
+    """)
+    )
+    call = next(op for op in operations if op.name is I_CALL64m)
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    sibling = next(op for op in operations if op.name is I_MOV64rm)
+    assert sibling.results[0] in _states(join)
+    assert call.results[0] not in _states(join)
+    stores = [op for op in operations if op.name is I_MOV64mr]
+    assert len(stores) == 2
+    first = next(op for op in stores if join.results[0] in _states(op))
+    second = next(op for op in stores if first.results[0] in _states(op))
+    assert second.results[0] in _states(call)
+
+
+@pytest.mark.parametrize("scheduler", ["current", "pressure"])
+def test_folded_invoke_retains_siblings_and_its_outgoing_state(
+    scheduler: Literal["current", "pressure"],
+) -> None:
+    source = """
+        declare i32 @personality(...)
+        define i64 @f(ptr %p, ptr %slot) personality ptr @personality {
+          %a = load i64, ptr %p
+          %target = load ptr, ptr %slot
+          invoke void %target() to label %normal unwind label %lpad
+        normal:
+          ret i64 %a
+        lpad:
+          %e = landingpad { ptr, i32 } cleanup
+          resume { ptr, i32 } %e
+        }
+    """
+    operations = _operations(_select(source))
+    call = next(op for op in operations if op.name is I_CALL64m_INVOKE)
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    load = next(op for op in operations if op.name is I_MOV64rm)
+    assert load.results[0] in _states(join)
+    assert call.results[0] not in _states(join)
+    assert join.results[0] in _states(call)
+    assert all(edge.operands[0].value is call.results[0] for edge in call.block.outs)
+    # The current allocator supports invokes; two-phase support is separate.
+    cg_function(CGContext(StringIO(), {}, scheduler=scheduler), _llvm(source), 0)
+
+
+def test_arithmetic_fold_preserves_load_output_in_join() -> None:
+    operations = _operations(
+        _select("""
+        define i64 @f(ptr %p, ptr %q, i64 %x) {
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          %c = sub i64 %x, %b
+          store i64 %a, ptr %p
+          ret i64 %c
+        }
+    """)
+    )
+    folded = next(op for op in operations if op.name.name == "SUB64rm")
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    assert folded.results[0] in _states(join)
+    other = next(op for op in operations if op.name is I_MOV64rm)
+    assert _states(folded) == _states(other)
+
+
+@pytest.mark.parametrize(
+    "end", ["ret void", "unreachable", "br label %loop\nloop:\nbr label %loop"]
+)
+def test_block_ends_and_closed_cycles_keep_loads(end: str) -> None:
+    function = _select(READS.replace("ret void", end))
+    operations = _operations(function)
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    assert len(join.operands) == 2
+    assert join.results[0].uses
+    assert all(
+        block.operations for block in function.blocks if block is not function.exit()
+    )
+
+
+def test_dynamic_alloca_block_keeps_serial_state() -> None:
+    operations = _operations(
+        _select("""
+        define i64 @f(ptr %p, ptr %q, i64 %n) {
+          %stack = alloca i8, i64 %n
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          store i64 %a, ptr %stack
+          ret i64 %b
+        }
+    """)
+    )
+    assert not any(op.name is STATE_JOIN for op in operations)
+
+
+def test_unsupported_unused_effect_cannot_disappear() -> None:
+    with pytest.raises(NotImplementedError, match="state"):
+        _select(READS.replace("ret void", "fence seq_cst\nret void"))
+
+
+@pytest.mark.parametrize("kind", ["volatile", "atomic"])
+def test_ordered_loads_remain_separate_and_serial(kind: str) -> None:
+    suffix = "monotonic, align 8" if kind == "atomic" else ""
+    operations = _operations(
+        _select(f"""
+        define i64 @f(ptr %p, ptr %q) {{
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          %c = load {kind} i64, ptr %p {suffix}
+          %d = load {kind} i64, ptr %p {suffix}
+          %r = sub i64 %c, %d
+          ret i64 %r
+        }}
+    """)
+    )
+    loads = [op for op in operations if op.name is I_MOV64rm]
+    assert len(loads) == 4
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    first = next(op for op in loads if join.results[0] in _states(op))
+    second = next(op for op in loads if first.results[0] in _states(op))
+    assert first is not second
+
+
+@pytest.mark.parametrize("switch", [False, True])
+def test_control_flow_edges_forward_the_join(switch: bool) -> None:
+    control = (
+        "switch i64 %x, label %left [ i64 0, label %right i64 3, label %right ]"
+        if switch
+        else "%c = icmp eq i64 %x, 0\nbr i1 %c, label %left, label %right"
+    )
+    function = _select(f"""
+        define i64 @f(ptr %p, ptr %q, i64 %x) {{
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          {control}
+        left:
+          ret i64 %a
+        right:
+          ret i64 %b
+        }}
+    """)
+    join = next(op for op in _operations(function) if op.name is STATE_JOIN)
+    assert join.block.outs
+    assert all(edge.operands[0].value is join.results[0] for edge in join.block.outs)
+
+
+def test_invoke_consumes_join_and_supplies_its_own_edge_state() -> None:
+    function = _select("""
+        declare i32 @personality(...)
+        declare void @effect()
+        define void @f(ptr %p, ptr %q) personality ptr @personality {
+          %a = load i64, ptr %p
+          %b = load i64, ptr %q
+          invoke void @effect() to label %normal unwind label %lpad
+        normal:
+          ret void
+        lpad:
+          %e = landingpad { ptr, i32 } cleanup
+          resume { ptr, i32 } %e
+        }
+    """)
+    join = next(op for op in _operations(function) if op.name is STATE_JOIN)
+    call = join.block.terminator()
+    assert join.results[0] in _states(call)
+    assert len(join.block.outs) == 2
+    assert all(edge.operands[0].value is call.results[0] for edge in join.block.outs)
+
+
+@pytest.mark.parametrize("sibling", [False, True])
+def test_read_modify_write_folding_retains_siblings(sibling: bool) -> None:
+    operations = _operations(
+        _select(f"""
+        define void @f(ptr %p, ptr %q) {{
+          {"%a = load i64, ptr %p" if sibling else ""}
+          %b = load i64, ptr %q
+          %inc = add i64 %b, 1
+          store i64 %inc, ptr %q
+          ret void
+        }}
+    """)
+    )
+    update = next(op for op in operations if op.name.name.startswith("ADD64mi"))
+    assert any(op.name is STATE_JOIN for op in operations) is sibling
+    if sibling:
+        join = next(op for op in operations if op.name is STATE_JOIN)
+        load = next(op for op in operations if op.name is I_MOV64rm)
+        assert load.results[0] in _states(join)
+        assert update.results[0] not in _states(join)
+        assert join.results[0] in _states(update)
+
+
+EXECUTION = """
+    declare void @llvm.assume(i1)
+    define i64 @before_store(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      store i64 99, ptr %q
+      %r = sub i64 %a, %b
+      ret i64 %r
+    }
+    define i64 @rmw(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      %inc = add i64 %b, 1
+      store i64 %inc, ptr %q
+      ret i64 %a
+    }
+    define i64 @rmw_flags(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      %inc = add i64 %b, 1
+      store i64 %inc, ptr %q
+      %zero = icmp eq i64 %inc, 0
+      %bit = zext i1 %zero to i64
+      %r = add i64 %a, %bit
+      ret i64 %r
+    }
+    define i64 @forward(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      call void @llvm.assume(i1 true)
+      store i64 99, ptr %p
+      %r = sub i64 %a, %b
+      ret i64 %r
+    }
+    define i64 @indirect_target(ptr %p, ptr %slot) {
+      %a = load i64, ptr %p
+      %target = load ptr, ptr %slot
+      %r = call i64 %target(ptr %p, i64 %a, i64 2, i64 3, i64 4, i64 5, i64 6)
+      %result = add i64 %r, %a
+      ret i64 %result
+    }
+"""
+
+
+@pytest.mark.parametrize("scheduler", ["current", "pressure"])
+@pytest.mark.parametrize("allocator", ["current", "two-phase"])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_selected_groups_execute_with_aliasing_and_calls(
+    tmp_path: Path,
+    scheduler: Literal["current", "pressure"],
+    allocator: Literal["current", "two-phase"],
+    parallel: bool,
+) -> None:
+    module = parse(StringIO(EXECUTION))
+    assert module is not None
+    out = StringIO()
+    context = CGContext(
+        out, {}, scheduler=scheduler, regalloc=allocator, parallel_loads=parallel
+    )
+    for i, function in enumerate(module.functions):
+        if function:
+            cg_function(context, function, i)
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("execution requires Linux x86-64 and a C toolchain")
+    assembly, library = tmp_path / "groups.s", tmp_path / "groups.so"
+    assembly.write_text(out.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    compiled = ctypes.CDLL(str(library))
+    pointer = ctypes.POINTER(ctypes.c_int64)
+    for name in ("before_store", "rmw", "forward"):
+        run = getattr(compiled, name)
+        run.argtypes = [pointer, pointer]
+        run.restype = ctypes.c_int64
+        for a, b in ((23, 7), (-11, 19), (0, -9)):
+            left, right = ctypes.c_int64(a), ctypes.c_int64(b)
+            assert run(ctypes.byref(left), ctypes.byref(right)) == (
+                a if name == "rmw" else a - b
+            )
+            assert (left.value, right.value) == {
+                "before_store": (a, 99),
+                "rmw": (a, b + 1),
+                "forward": (99, b),
+            }[name]
+            left = ctypes.c_int64(a)
+            assert run(ctypes.byref(left), ctypes.byref(left)) == (
+                a if name == "rmw" else 0
+            )
+            assert left.value == (a + 1 if name == "rmw" else 99)
+
+    run_flags = compiled.rmw_flags
+    run_flags.argtypes = [pointer, pointer]
+    run_flags.restype = ctypes.c_int64
+    for a, b in ((23, -1), (-11, 19), (-1, -1)):
+        left, right = ctypes.c_int64(a), ctypes.c_int64(b)
+        assert run_flags(ctypes.byref(left), ctypes.byref(right)) == a + (b == -1)
+        assert right.value == b + 1
+        left = ctypes.c_int64(a)
+        assert run_flags(ctypes.byref(left), ctypes.byref(left)) == a + (a == -1)
+        assert left.value == a + 1
+
+    callback_type = ctypes.CFUNCTYPE(ctypes.c_int64, pointer, *([ctypes.c_int64] * 6))
+
+    def effect(
+        p: ctypes._Pointer[ctypes.c_int64],
+        a: int,
+        b: int,
+        c: int,
+        d: int,
+        e: int,
+        f: int,
+    ) -> int:
+        p[0] = 999
+        return a + b + c + d + e + f
+
+    callback = callback_type(effect)
+    slot = ctypes.cast(callback, ctypes.c_void_p)
+    run = compiled.indirect_target
+    run.argtypes = [pointer, ctypes.POINTER(ctypes.c_void_p)]
+    run.restype = ctypes.c_int64
+    for a in (23, -19):
+        value = ctypes.c_int64(a)
+        assert run(ctypes.byref(value), ctypes.byref(slot)) == 2 * a + 20
+        assert value.value == 999

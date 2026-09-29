@@ -1,6 +1,6 @@
-Indirect calls lower a computed target through `CALL64r`, or fold a single-use
-target load into `CALL64m`. The latter covers the vtable loads of a C++ virtual
-call, including an indexed virtual-method slot.
+Indirect calls lower computed targets through `CALL64r`, or fold a single-use
+target load into `CALL64m`. Virtual calls retain the preceding vtable load
+through state contraction, including for an indexed virtual-method slot.
 
   $ PATH=${TESTDIR}/..:$PATH
 

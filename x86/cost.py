@@ -14,7 +14,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Operation, OperationName, predecessor_blocks, successor_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
-from mir.traits import UNSCHEDULED
+from mir.traits import NO_CODE, UNSCHEDULED
 
 from .gen.instructions import I_JMP_1
 from .traits import MAY_LOAD, MAY_STORE
@@ -31,9 +31,9 @@ class X86CostModel:
     Traits describe possible effects;
     they do not estimate cache misses, latency, or callee execution time.
 
-    Unscheduled operations cost zero. Prologue and epilogue costs are included
-    once lowered to ordinary instructions. opcode_cost() prices an instruction
-    without layout discounts.
+    Unscheduled and NO_CODE operations cost zero. Prologue and epilogue costs
+    are included once lowered to ordinary instructions. opcode_cost() prices
+    an instruction without layout discounts.
     """
 
     instruction: float = 1.0
@@ -76,7 +76,11 @@ class X86CostModel:
 
     def opcode_cost(self, name: OperationName) -> float:
         """Also price emitted instructions that have no corresponding MIR op."""
-        if not name.has_trait(MI_OPERATION) or name.has_trait(UNSCHEDULED):
+        if (
+            not name.has_trait(MI_OPERATION)
+            or name.has_trait(UNSCHEDULED)
+            or name.has_trait(NO_CODE)
+        ):
             return 0.0
         return (
             self.instruction

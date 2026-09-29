@@ -20,6 +20,7 @@ from mir.mistack import FRAME_SETUP
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.parse import ParseContext, Parser, parse_file
 from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIndex
+from mir.state_join import STATE_JOIN
 from target.registers import Register, RegisterClass
 
 from .gen import instructions, registers
@@ -33,12 +34,13 @@ def _operation_names() -> dict[str, OperationName]:
 
     Nothing registers the `I_*` globals anywhere, and roughly half of them are
     `None` stubs for instructions this backend does not model, so the table is
-    built by scanning the module. `AnyState` and `FrameSetup` live in MIR
-    and have to be added by hand.
+    built by scanning the module. Generic MIR operations such as `AnyState`,
+    `FrameSetup`, and `StateJoin` have to be added by hand.
     """
     result: dict[str, OperationName] = {
         ANY_STATE_OP.name: ANY_STATE_OP,
         FRAME_SETUP.name: FRAME_SETUP,
+        STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
     }
     for value in vars(instructions).values():
