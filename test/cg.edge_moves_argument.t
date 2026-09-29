@@ -46,8 +46,8 @@
   \t.p2align\t4 (esc)
   .LBB0_4:
   \tmovsd\t8(%r15), %xmm1 (esc)
-  \tcallq\t*%rbx (esc)
   \txorps\t%xmm0, %xmm0 (esc)
+  \tcallq\t*%rbx (esc)
   \ttestq\t%r13, %r13 (esc)
   \tjg\t.LBB0_4 (esc)
   \txorps\t%xmm0, %xmm0 (esc)

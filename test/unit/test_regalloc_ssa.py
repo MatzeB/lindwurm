@@ -16,6 +16,7 @@ from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import (
     BlockArgument,
+    BlockEdgeOperand,
     OpOperand,
     OpResult,
     predecessor_blocks,
@@ -205,7 +206,15 @@ def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -
     assert repeated
     for block in repeated:
         for operation in block.operations:
-            assert operation.name is not I_MOV32ri
+            if operation.name is I_MOV32ri:
+                # Only a constant feeding a phi, which needs a move anyway, is
+                # rebuilt in the loop; the masks stay in saved registers.
+                assert all(
+                    isinstance(use, BlockEdgeOperand)
+                    for result in operation.results
+                    for use in result.uses
+                )
+                continue
             assert isinstance(operation.name, MIOperationName)
             for spec in operation.name.operands_results:
                 if spec.name is None:

@@ -85,7 +85,15 @@ this is not a complete instruction-cost optimizer.
 
 Rematerializable invariants also have a register obligation at loop headers:
 losing their original register can require recreation on each backedge even
-when the next instruction use is conditional. Their estimated recreation cost
+when the next instruction use is conditional. Only a loop that reads the
+constant where it could use its register as it is creates that obligation.
+A read in a fixed register, a tied read the instruction overwrites, and an
+edge operand feeding a block argument need a copy anyway; recreating the
+constant there costs no more. Such a loop's header does not even take the
+constant's register over from the preheader, or the back edges would rebuild
+it for nothing: ackermann's `1` only feeds a phi, and was kept in a
+callee-saved register across the recursive call, which cost a save, a restore
+and a copy per call. Their estimated recreation cost
 includes the header frequency. When it exceeds four times their definition
 frequency (the initial store/reload cost scale), they prefer registers that
 survive clobbers. At their definition, victim selection considers the loop

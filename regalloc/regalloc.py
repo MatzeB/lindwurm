@@ -660,7 +660,9 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
 
     A spilled invariant expected in a register at the loop header must be
     recreated on backedges even if its next instruction use is conditional.
-    That register obligation can cost more than the nearest actual use.
+    That register obligation can cost more than the nearest actual use. It
+    only exists for a value the loop reads where it could use the register as
+    it is (_reads_in_place()); the others are rebuilt where they are needed.
     """
     assert ctx.flow is not None
     loops = []
@@ -699,10 +701,38 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         for value in ctx.liveness[header].live_in:
             if not _is_rematerializable(value) or _definition_block(value) in members:
                 continue
-            if value in ctx.loop_uses[loop]:
+            if _reads_in_place(value, members):
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
+
+
+def _loop_without_reads(ctx: RegAllocContext, block: Block, value: Value) -> bool:
+    """Whether `block` heads a loop `value` enters with no read in place."""
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop.get(block)
+    if loop is None or loop.depth == 0 or loop.members[0] is not block:
+        return False
+    if _definition_block(value) in ctx.loop_members[loop]:
+        return False
+    return loop not in ctx.loop_rematerialization.get(value, {})
+
+
+def _reads_in_place(value: Value, members: set[Block]) -> bool:
+    """Whether the loop reads `value` where it could use its register as it is.
+
+    A read in a fixed register, a tied one that the instruction overwrites,
+    and an edge operand feeding a block argument need a copy anyway, which
+    recreating the constant in their place costs no more than. Those do not
+    make keeping it in a register through the loop worthwhile.
+    """
+    for use in value.uses:
+        if not isinstance(use, OpOperand) or use.owner.block not in members:
+            continue
+        constraint = operand_constraints(use.owner)[use.number]
+        if isinstance(constraint, RegisterClassOperand) and constraint.tied_to is None:
+            return True
+    return False
 
 
 def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
@@ -1928,10 +1958,15 @@ def _entry_state(
         # a register that is free -- or takes one deliberately, below.
         inherited = model.register.get(value)
         if inherited is not None and not (
-            # Rebuilt at its use anyway: carrying it in would only make the
-            # other predecessors set a register that is lost unread.
             _is_rematerializable(value)
-            and _clobbered(next_uses.lookahead(value).local_before_use, inherited)
+            and (
+                # Rebuilt at its use anyway: carrying it in would only make
+                # the other predecessors set a register that is lost unread.
+                _clobbered(next_uses.lookahead(value).local_before_use, inherited)
+                # Or a loop it enters has no read that could use the register
+                # as it is: the back edges would rebuild it for nothing.
+                or _loop_without_reads(ctx, block, value)
+            )
         ):
             state.register[value] = inherited
 
