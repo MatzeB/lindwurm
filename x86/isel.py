@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from sys import stderr
 from typing import cast
@@ -1194,11 +1195,58 @@ def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
         _add_pool_operand(ctx, operation, op.OP_src3, constant)
         add_state_res(operation, op.RES_state)
         return add_reg_res(operation, op.RES_dst)
+    folded = isel_fmuladd_load(
+        ctx,
+        block,
+        (I_VFMADD213SSm, I_VFMADD132SSm)
+        if width == 32
+        else (I_VFMADD213SDm, I_VFMADD132SDm),
+        (a, b, c),
+        lambda value: _match_load_address_operand(ctx, value),
+    )
+    if folded is not None:
+        return folded
     op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
     operation = new_mi_operation(op, block)
     _isel_reg_op(ctx, operation, op.OP_src1, a)
     _isel_reg_op(ctx, operation, op.OP_src2, b)
     _isel_reg_op(ctx, operation, op.OP_src3, c)
+    return add_reg_res(operation, op.RES_dst)
+
+
+def isel_fmuladd_load(
+    ctx: X86ISel,
+    block: Block,
+    forms: tuple[MIOperationName, MIOperationName],
+    operands: tuple[LLVMValue, LLVMValue, LLVMValue],
+    foldable: Callable[[LLVMValue], tuple[LLVMLoad, AddressMatch] | None],
+) -> Value | None:
+    """a * b + c with a loaded operand read from memory, if one folds.
+
+    `forms` are the `213` form, whose memory operand is the addend, and the
+    `132` form, which multiplies its tied first operand with memory and adds
+    the second. Scalar and packed multiply-adds share this.
+    """
+    a, b, c = operands
+    form213, form132 = forms
+    match = foldable(c)
+    if match is not None:
+        op, second = form213, b
+    else:
+        match = foldable(b)
+        if match is None:
+            match = foldable(a)
+            a, b = b, a
+        if match is None:
+            return None
+        op, second = form132, c
+    load, address = match
+    operation = new_mi_operation(op, block)
+    _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
+    _isel_reg_op(ctx, operation, op.OP_src1, a)
+    _isel_reg_op(ctx, operation, op.OP_src2, second)
+    _isel_address_op(ctx, operation, op.OP_src3, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
     return add_reg_res(operation, op.RES_dst)
 
 

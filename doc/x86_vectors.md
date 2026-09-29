@@ -190,9 +190,17 @@ wide memory accesses, loop phis and XMM values surviving calls. The benchmark
 runner checks the real native-optimized LLVM inputs against their reference
 outputs; measurements belong in `doc/benchmark_log.md`.
 
-Next quality improvements are a constant pool, packed-load folding, shuffle
-recognition (unpacks and broadcasts), feature-gated packed FMA, and preserving
-rematerialization information across vector construction. Wider AVX values need
+Packed floating add, subtract, multiply and divide read a loaded 128-bit
+second operand from memory, taking a loaded first one there for addition and
+multiplication (`PACKED_MEMORY_FORMS`); a packed multiply-add reads a loaded
+addend or multiplicand, as the scalar one does. Only a whole 16-byte vector
+folds, and without AVX only an access aligned to 16, since SSE memory operands
+fault otherwise; the VEX forms of AVX functions take any alignment.
+
+Next quality improvements are a constant pool, load folding for packed integer
+and bitwise operations, shuffle recognition (unpacks and broadcasts, a loaded
+splat as `movddup`), and preserving rematerialization information across vector
+construction. Wider AVX values need
 explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
 keeping 16-byte spill slots would be incorrect.
 

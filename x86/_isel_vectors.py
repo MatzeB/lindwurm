@@ -9,7 +9,7 @@ shift/mask fallback, with single-instruction paths for common 32/64-bit cases.
 from __future__ import annotations
 
 from ir.ir import Block, Value
-from isel.isel import Forward, isel_parent
+from isel.isel import Forward, isel_map_state, isel_parent
 from llvm_ir import instructions as llvm
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -34,7 +34,9 @@ from x86.gen.features import X86Feature
 from x86.isel_context import X86ISel
 from x86.vector import element_bits, lane_index, vector_bits
 
-from .operands import add_reg_op, add_reg_res
+from ._isel_address import AddressMatch
+from .instruction_lists import PACKED_MEMORY_FORMS
+from .operands import add_reg_op, add_reg_res, add_state_res
 
 
 def _unary(
@@ -499,6 +501,18 @@ def select_intrinsic(ctx: X86ISel, call: llvm.Call, name: str) -> Value | None:
     # fmuladd permits separate rounding; llvm.fma does not and is unsupported.
     a, b, c = call.arguments
     if X86Feature.FeatureFMA in ctx.policy.features:
+        if vector_bits(typ) == 128:
+            folded = isel.isel_fmuladd_load(
+                ctx,
+                block,
+                (ins.I_VFMADD213PSm, ins.I_VFMADD132PSm)
+                if width == 32
+                else (ins.I_VFMADD213PDm, ins.I_VFMADD132PDm),
+                (a, b, c),
+                lambda value: _foldable_load(ctx, value),
+            )
+            if folded is not None:
+                return folded
         op = ins.I_VFMADD213PSr if width == 32 else ins.I_VFMADD213PDr
         operation = new_mi_operation(op, block)
         for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, c)):
@@ -623,6 +637,49 @@ def _fp_conversion(ctx: X86ISel, instruction: llvm.CastInst) -> Value:
     raise ValueError("Unsupported X86 vector floating-point conversion")
 
 
+def _foldable_load(
+    ctx: X86ISel, operand: LLVMValue
+) -> tuple[llvm.Load, AddressMatch] | None:
+    """A load of a whole vector that the one instruction reading it can do.
+
+    SSE requires a 16-byte aligned memory operand; the VEX forms, which AVX
+    functions get, do not.
+    """
+    match = isel._match_load_address_operand(ctx, operand)
+    if match is None:
+        return None
+    if X86Feature.FeatureAVX not in ctx.policy.features and match[0].align < 16:
+        return None
+    return match
+
+
+def _fold_load(ctx: X86ISel, value: llvm.BinOp, op: MIOperationName) -> Value | None:
+    """`op` with its second operand read from memory, if a load folds there.
+
+    Only 128-bit vectors: the memory operand reads 16 bytes. Addition and
+    multiplication take a foldable first operand there as well.
+    """
+    memory_form = PACKED_MEMORY_FORMS.get(op)
+    if memory_form is None or vector_bits(value.type) != 128:
+        return None
+    lhs, rhs = value.operands
+    match = _foldable_load(ctx, rhs)
+    if match is None and isinstance(value, (llvm.FAdd, llvm.FMul)):
+        match = _foldable_load(ctx, lhs)
+        lhs, rhs = rhs, lhs
+    if match is None:
+        return None
+    load, address = match
+    operation = new_mi_operation(memory_form, isel_parent(ctx, value))
+    isel._isel_state_op(
+        ctx, operation, memory_form.OP_state, isel._state_input(ctx, load)
+    )
+    isel._isel_reg_op(ctx, operation, memory_form.OP_src1, lhs)
+    isel._isel_address_op(ctx, operation, memory_form.OP_src2, address)
+    isel_map_state(ctx, load, add_state_res(operation, memory_form.RES_state))
+    return add_reg_res(operation, memory_form.RES_dst)
+
+
 def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
     if isinstance(value, llvm.BitCast) and (
         isinstance(value.type, VectorType)
@@ -688,6 +745,9 @@ def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
             raise ValueError(
                 f"Unsupported X86 vector arithmetic: {type(value).__name__}"
             )
+        folded = _fold_load(ctx, value, op)
+        if folded is not None:
+            return folded
         return _binary(
             ctx, isel_parent(ctx, value), op, value.operands[0], value.operands[1]
         )

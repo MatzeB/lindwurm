@@ -246,6 +246,14 @@ VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
     ins.I_MULPDrr: ins.I_VMULPDrr,
     ins.I_DIVPSrr: ins.I_VDIVPSrr,
     ins.I_DIVPDrr: ins.I_VDIVPDrr,
+    ins.I_ADDPSrm: ins.I_VADDPSrm,
+    ins.I_ADDPDrm: ins.I_VADDPDrm,
+    ins.I_SUBPSrm: ins.I_VSUBPSrm,
+    ins.I_SUBPDrm: ins.I_VSUBPDrm,
+    ins.I_MULPSrm: ins.I_VMULPSrm,
+    ins.I_MULPDrm: ins.I_VMULPDrm,
+    ins.I_DIVPSrm: ins.I_VDIVPSrm,
+    ins.I_DIVPDrm: ins.I_VDIVPDrm,
     ins.I_CVTTSS2SIrr: ins.I_VCVTTSS2SIrr,
     ins.I_CVTTSS2SI64rr: ins.I_VCVTTSS2SI64rr,
     ins.I_CVTTSD2SIrr: ins.I_VCVTTSD2SIrr,
@@ -359,6 +367,19 @@ COMPARISONS: frozenset[MIOperationName] = frozenset(
 CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
     {ins.I_CMOV16rr, ins.I_CMOV32rr, ins.I_CMOV64rr}
 )
+
+# Packed arithmetic and the form reading its second operand from memory, 16
+# bytes of it (x86/_isel_vectors.py).
+PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
+    ins.I_ADDPSrr: ins.I_ADDPSrm,
+    ins.I_ADDPDrr: ins.I_ADDPDrm,
+    ins.I_SUBPSrr: ins.I_SUBPSrm,
+    ins.I_SUBPDrr: ins.I_SUBPDrm,
+    ins.I_MULPSrr: ins.I_MULPSrm,
+    ins.I_MULPDrr: ins.I_MULPDrm,
+    ins.I_DIVPSrr: ins.I_DIVPSrm,
+    ins.I_DIVPDrr: ins.I_DIVPDrm,
+}
 
 # Fused multiply-adds that compute the same with their tied first and
 # their third operand swapped as the other form: `213` multiplies the first

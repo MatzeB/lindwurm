@@ -186,24 +186,33 @@ def adjust(data: dict[str, Instance]) -> None:
     scalar_fp += [
         f"CVTT{source}2{dest}rr" for source in ("SS", "SD") for dest in ("SI", "SI64")
     ]
-    packed_fp = [
-        f"{stem}{precision}rr"
-        for stem in ("ADD", "SUB", "MUL", "DIV")
-        for precision in ("PS", "PD")
-    ] + [
-        "SQRTPSr",
-        "SQRTPDr",
-        "CVTDQ2PSrr",
-        "CVTPS2PDrr",
-        "CVTPD2PSrr",
-        "CVTTPS2DQrr",
-        "CVTTPD2DQrr",
-        # llvm.fmuladd of vectors.
-        "VFMADD213PSr",
-        "VFMADD213PDr",
-        "VFMADD231PSr",
-        "VFMADD231PDr",
-    ]
+    packed_fp = (
+        [
+            f"{stem}{precision}{form}"
+            for stem in ("ADD", "SUB", "MUL", "DIV")
+            for precision in ("PS", "PD")
+            for form in ("rr", "rm")
+        ]
+        + [
+            "SQRTPSr",
+            "SQRTPDr",
+            "CVTDQ2PSrr",
+            "CVTPS2PDrr",
+            "CVTPD2PSrr",
+            "CVTTPS2DQrr",
+            "CVTTPD2DQrr",
+            # llvm.fmuladd of vectors.
+            "VFMADD213PSr",
+            "VFMADD213PDr",
+            "VFMADD231PSr",
+            "VFMADD231PDr",
+        ]
+        + [
+            f"VFMADD{form}{precision}m"
+            for form in ("132", "213")
+            for precision in ("PS", "PD")
+        ]
+    )
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     for name in scalar_fp + packed_fp + vex_fp:
         instance = data[name]

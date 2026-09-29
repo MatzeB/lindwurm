@@ -186,7 +186,8 @@ their flags only for a `Cmp` of the same operands as a `Sub`
   operand of `addss`/`subss`/`mulss`/`divss` and their double forms, with
   the first operand of an addition or multiplication swapped there; the
   second operand of `ucomiss`/`ucomisd` where the predicate puts the
-  constant there; the addend of `vfmadd213` and a factor of `vfmadd132`. A
+  constant there; the addend of `vfmadd213` and a factor of `vfmadd132`,
+  which take an ordinary folded load as well (`isel_fmuladd_load()`). A
   constant in memory costs no instruction and no register, as in libfirm
   and GCC. Loads rather than an integer register and
   `movd`/`movq`: Agner Fog ("Optimizing subroutines in assembly language",

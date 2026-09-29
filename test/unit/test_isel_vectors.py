@@ -37,6 +37,7 @@ SHUFFLES += [
 
 
 FMA = '"target-features"="+avx,+fma"'
+AVX = '"target-features"="+avx"'
 
 
 def _wrapper(name: str, typ: str, body: str, result_type: str | None = None) -> str:
@@ -66,6 +67,12 @@ def _source() -> str:
             ops += ("mul",)
         for op in ops:
             source += _wrapper(f"{op}_{element}", typ, f"%r = {op} {typ} %x, %y")
+            if floating:
+                # With AVX, whose VEX forms read unaligned memory, the load of
+                # %y becomes the instruction's memory operand.
+                source += _wrapper(
+                    f"avx_{op}_{element}", typ, f"%r = {op} {typ} %x, %y"
+                ).replace("ptr %out) {", f"ptr %out) {AVX} {{")
         for index in range(lanes):
             source += _wrapper(
                 f"extract_{element}_{index}",
@@ -326,14 +333,15 @@ def test_arithmetic(
         expected = list(itertools.starmap(evaluate, zip(a, b, strict=True)))
         if not floating:
             expected = [int(x) & mask for x in expected]
-        result = _run(
-            vector_library,
-            f"{op}_{element}",
-            struct.pack("<" + fmt * lanes, *a),
-            struct.pack("<" + fmt * lanes, *b),
-            16,
-        )
-        assert result == struct.pack("<" + fmt * lanes, *expected)
+        for prefix in ("", "avx_") if floating else ("",):
+            result = _run(
+                vector_library,
+                f"{prefix}{op}_{element}",
+                struct.pack("<" + fmt * lanes, *a),
+                struct.pack("<" + fmt * lanes, *b),
+                16,
+            )
+            assert result == struct.pack("<" + fmt * lanes, *expected)
 
 
 @pytest.mark.parametrize("lanes,element,fmt", SHAPES)
@@ -570,15 +578,55 @@ def test_sse2_not_required_for_integer_function() -> None:
     """)
 
 
-def test_packed_fmuladd_with_fma() -> None:
+def test_packed_memory_operands() -> None:
+    # The loaded multiplicand of fmuladd(x, y, x) is the memory operand of the
+    # `132` form; the loaded %y that of the AVX arithmetic.
     assembly = _compile(_source())
-    assert "vfmadd213ps" in assembly and "vfmadd213pd" in assembly
+    assert "vfmadd132ps\t(%rsi)" in assembly and "vfmadd132pd\t(%rsi)" in assembly
+    for op in ("vaddps", "vsubpd", "vmulpd", "vdivps"):
+        assert f"{op}\t(%rsi)" in assembly
+
+
+@pytest.mark.parametrize("align,folded", [(16, True), (8, False)])
+def test_sse_memory_operand_alignment(align: int, folded: bool) -> None:
+    # SSE memory operands fault unless 16-byte aligned.
+    assembly = _compile(f"""
+        define void @f(ptr %a, ptr %b, ptr %out) {{
+            %x = load <2 x double>, ptr %a, align {align}
+            %y = load <2 x double>, ptr %b, align {align}
+            %r = fsub <2 x double> %x, %y
+            store <2 x double> %r, ptr %out, align 1
+            ret void
+        }}
+    """)
+    assert ("subpd\t(%rsi)" in assembly) is folded
+
+
+def test_scalar_fmuladd_memory_operands() -> None:
+    # A loaded addend is the memory operand of the `213` form, a loaded
+    # multiplicand, with the addend in a register, that of the `132` form.
+    assembly = _compile(f"""
+        declare double @llvm.fmuladd.f64(double, double, double)
+        define double @addend(double %x, double %y, ptr %p) {FMA} {{
+            %c = load double, ptr %p, align 8
+            %r = call double @llvm.fmuladd.f64(double %x, double %y, double %c)
+            ret double %r
+        }}
+        define double @factor(double %x, double %c, ptr %p) {FMA} {{
+            %y = load double, ptr %p, align 8
+            %r = call double @llvm.fmuladd.f64(double %x, double %y, double %c)
+            ret double %r
+        }}
+    """)
+    assert "vfmadd213sd\t(%rdi)" in assembly
+    assert "vfmadd132sd\t(%rdi)" in assembly
 
 
 def test_whole_subset_with_only_sse2() -> None:
     source = (
         _source()
         .replace(f"{FMA} ", "")
+        .replace(f"{AVX} ", "")
         .replace(
             "ptr %out) {",
             'ptr %out) "target-cpu"="x86-64" '
