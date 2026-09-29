@@ -77,6 +77,7 @@
   Files jump_parse1.ll and jump_parse2.ll are identical
   Files lea_parse1.ll and lea_parse2.ll are identical
   Files llvm.abs_parse1.ll and llvm.abs_parse2.ll are identical
+  Files load_null_parse1.ll and load_null_parse2.ll are identical
   Files memory_ops_parse1.ll and memory_ops_parse2.ll are identical
   Files minimal_parse1.ll and minimal_parse2.ll are identical
   Files minimal2_parse1.ll and minimal2_parse2.ll are identical
