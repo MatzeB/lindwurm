@@ -202,6 +202,27 @@ chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
 
+Edge reconciliation treats registers and stack slots as one parallel copy.
+A store must wait until every pending memory move or final register load has
+read the destination slot's old contents. Dependencies use physical slot
+identity: coalesced values can share a slot, and a loop argument's next
+instance overwrites its current instance. Acyclic stack copies run in that
+dependency order. A blocked final load can run early if its register is free
+and enough scratch registers remain for the other stack copies. Otherwise a
+private temporary slot saves the old contents and redirects all pending reads,
+breaking slot cycles as well as dependencies on occupied load destinations.
+
+Pending register stores protect their source registers until they run. If a
+stack copy needs one of those registers as scratch, reconciliation parks the
+source and turns the store into a memory move. Register moves and values
+already in their destination register can be parked too. Parking reuses an
+existing stack copy only if this edge never writes its slot; otherwise it
+uses a private temporary. This rule also applies to register cycles after
+the stack copies finish, when an ordinary spill slot may already hold a new
+phi value. Early loads keep their destination registers protected for the
+rest of reconciliation. Restored live-through values feed SSA reconstruction
+just like final loads.
+
 ## Keeping unused loop values in memory
 
 Boundary assignments are chosen during the ordinary allocation walk, but edge

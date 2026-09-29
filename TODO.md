@@ -69,6 +69,11 @@ Next improvements, with priorities to be checked against real inputs:
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
    inventory. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
+8. Inline assembly selection: MultiSource/Applications/minisat's `main`
+   currently stops before allocation on side-effecting `fnstcw`/`fldcw`
+   calls with indirect memory operands. Support their memory constraints,
+   clobbers and x87 control-state effects before checking this module's
+   allocation and execution.
 
 ## Switch lowering: remaining steps
 

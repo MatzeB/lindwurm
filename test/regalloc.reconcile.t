@@ -85,8 +85,8 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     target: a:r0 arg:mem
     transfer: a
     transfer: out -> arg
-    emits: load l2, slot.out
-    emits: store slot3, l2:r1
+    emits: load l3, slot.out
+    emits: store slot2, l3:r1
   == rematerialize into a block argument
     source: (empty)
     target: arg:r1
@@ -101,13 +101,13 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     transfer: v1 -> t1 (operand)
     transfer: v2 -> t2 (operand)
     transfer: v3 -> t3 (operand)
-    emits: store slot2, v0:r0
-    emits: load l4, slot.out
-    emits: store slot5, l4:r0
+    emits: store slot3, v0:r0
+    emits: load l5, slot.out
+    emits: store slot2, l5:r0
     emits: mov c7, v3:r3
     emits: mov c8, v2:r2
     emits: mov c9, v1:r1
-    emits: load l10, slot2
+    emits: load l10, slot3
     operand now: t0 <- l10:r1
     operand now: t1 <- c9:r2
     operand now: t2 <- c8:r3
@@ -116,5 +116,5 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     source: out:mem
     target: arg:mem
     transfer: out -> arg
-    emits: load l2, slot.out
-    emits: store slot3, l2:r1
+    emits: load l3, slot.out
+    emits: store slot2, l3:r1

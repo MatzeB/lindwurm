@@ -1556,14 +1556,13 @@ def reconcile_edge(
     still read by the terminator or needed by another successor. Their aliases
     may not be borrowed either (e.g. RAX while a tail call needs AL).
 
-    The phases exist to keep every step from destroying something a later one
-    still needs. Stores only read registers, so they invalidate nothing; the
-    register permutation then runs with the sources that survive; and by the
-    time the loads run their destinations are empty, because whatever sat in one
-    either moved or was stored. A cycle in the permutation goes through a
-    register nothing on this edge needs, one move more; without one, and for a
-    shortage of scratch registers, one value goes through its slot, which turns
-    it into a store now and a load at the end.
+    Registers and slots both participate in a parallel copy. Order stack
+    writes after all pending reads of their old contents, including final
+    register loads. Break a slot dependency cycle with an edge-local temporary,
+    or an early load when its destination register is free. Stack copies finish
+    before the register permutation; final loads use the preserved sources.
+    Scratch-register evictions use private slots whenever the value's ordinary
+    slot may be overwritten by this edge, never a coalesced destination slot.
     """
     stores: list[Transfer] = []
     memory_moves: list[Transfer] = []
@@ -1652,13 +1651,57 @@ def reconcile_edge(
             assert target_register not in moves, "two values into one register"
             moves[target_register] = transfer
 
+    # These are physical storage identities, not phi/value identities: distinct
+    # values can share a slot, and loop arguments overwrite their old instance.
+    written_slots = {_stack_object(ctx, t.target) for t in (*stores, *memory_moves)}
+    saved_slots: dict[StackObject, StackObject] = {}
+    parked: dict[Value, StackObject] = {}
+
+    def read_slot(value: Value) -> StackObject | None:
+        if _is_rematerializable(value):
+            return None
+        slot = parked.get(value) or ctx.spill_infos[value]
+        return saved_slots.get(slot, slot)
+
+    def restore(value: Value, register: Register) -> Value:
+        slot = read_slot(value)
+        if slot is None:
+            return _emit_restore(ctx, at, value, register)
+        loaded = ctx.reload(at, slot)
+        _set_register(loaded, register)
+        return loaded
+
+    def finish_load(transfer: Transfer, register: Register) -> None:
+        loaded = restore(transfer.source, register)
+        if transfer.operand is not None:
+            transfer.operand.set(loaded)
+        elif transfer.source is transfer.target:
+            ctx.edge_restores[at, transfer.target] = loaded
+
+    def park(value: Value) -> None:
+        """Preserve a register source without overwriting another edge value."""
+        if value in parked or _is_rematerializable(value):
+            return
+        if value in source.in_memory and ctx.spill_infos[value] not in written_slots:
+            parked[value] = ctx.spill_infos[value]
+            return
+        # A private slot also avoids corrupting an already completed stack
+        # destination when a later register cycle needs to park a source.
+        slot = ctx.make_spill_slot(value)
+        ctx.spill(at, value, slot)
+        parked[value] = slot
+
     def blocked_registers() -> RegisterUnits:
         """Registers that may not be overwritten right now.
 
         What another successor still needs, what is already sitting where the
         target wants it, and what a pending move has yet to read.
         """
-        blocked = reserved_units
+        blocked = reserved_units | arrived_units
+        for transfer in stores:
+            register = holder(transfer.source)
+            assert register is not None
+            blocked |= register.register_units
         for register in in_place:
             blocked |= register.register_units
         for transfer in moves.values():
@@ -1722,28 +1765,43 @@ def reconcile_edge(
         return None
 
     def via_memory(target_register: Register) -> None:
-        """Send one transfer into a register through its source's slot instead.
-
-        That is a store now and a load at the end, which leaves the register
-        free in between -- the way out of a permutation cycle and of a shortage
-        of scratch registers alike.
-        """
+        """Free a register source, then restore its transfer after the moves."""
         transfer = moves.pop(target_register, None) or in_place.pop(target_register)
-        if transfer.source not in source.in_memory:
-            _emit_store(ctx, at, transfer.source, transfer.source)
+        park(transfer.source)
         loads.append((transfer, target_register))
 
-    def scratch_register(transfer: Transfer) -> Register:
-        """A register free to clobber, for a value that has to pass through one."""
+    def scratch_class(transfer: Transfer) -> RegisterClass:
         value_type = transfer.source.type
-        # A value fixed to one register, an incoming argument say, passes
-        # through any register a copy of it may use.
+        # A fixed argument can pass through any register a copy may use.
         register_class = (
             value_type.register_class
             if isinstance(value_type, RegisterClassResult)
             else ctx.copy_register_class(transfer.source)
         )
         assert register_class is not None
+        return register_class
+
+    def can_load_early(transfer: Transfer, register: Register) -> bool:
+        # Do not occupy the last scratch register in a bank while stack copies
+        # or other endangered loads may still need it. Ordinary sources can be
+        # parked, but an early arrival must remain at its final register.
+        busy = ctx.unallocatable_units | reserved_units | arrived_units
+        busy |= register.register_units
+        remaining = [
+            *memory_moves,
+            *(
+                t
+                for t, _ in loads
+                if t is not transfer and read_slot(t.source) in written_slots
+            ),
+        ]
+        return all(
+            any(not _clobbered(busy, r) for r in scratch_class(t)) for t in remaining
+        )
+
+    def scratch_register(transfer: Transfer) -> Register:
+        """A register free to clobber, for a value that has to pass through one."""
+        register_class = scratch_class(transfer)
         while True:
             blocked = blocked_registers()
             for register in register_class:
@@ -1751,18 +1809,107 @@ def reconcile_edge(
                     continue
                 if not _clobbered(blocked, register):
                     return register
-            # Every register holds something this edge still needs. Park one of
-            # them in its slot and pick it up again at the end.
-            assert moves or in_place, "no register to move memory through"
-            via_memory(next(iter(moves or in_place)))
+            # Save a source in this bank. Stores are still pending here, so
+            # they too can keep a register busy and may need a memory source.
+            usable_units = 0
+            for register in register_class:
+                if not _clobbered(ctx.unallocatable_units | reserved_units, register):
+                    usable_units |= register.register_units
+            victim = next(
+                (
+                    register
+                    for register, candidate in (*moves.items(), *in_place.items())
+                    if (occupied := holder(candidate.source)) is not None
+                    and _clobbered(usable_units, occupied)
+                ),
+                None,
+            )
+            if victim is not None:
+                via_memory(victim)
+                continue
+            store_index = next(
+                (
+                    index
+                    for index, candidate in enumerate(stores)
+                    if (occupied := holder(candidate.source)) is not None
+                    and _clobbered(usable_units, occupied)
+                ),
+                None,
+            )
+            assert store_index is not None, "no register to move memory through"
+            candidate = stores.pop(store_index)
+            park(candidate.source)
+            memory_moves.append(candidate)
 
-    for transfer in stores:
-        _emit_store(ctx, at, transfer.source, transfer.target)
-
-    for transfer in memory_moves:
+    while stores or memory_moves:
+        reads = {
+            slot
+            for t in (*memory_moves, *(t for t, _ in loads))
+            if (slot := read_slot(t.source)) is not None
+        }
+        ready_store = next(
+            (
+                i
+                for i, t in enumerate(stores)
+                if _stack_object(ctx, t.target) not in reads
+            ),
+            None,
+        )
+        if ready_store is not None:
+            transfer = stores.pop(ready_store)
+            _emit_store(ctx, at, transfer.source, transfer.target)
+            continue
+        ready_memory = next(
+            (
+                i
+                for i, t in enumerate(memory_moves)
+                if _stack_object(ctx, t.target) not in reads
+                or _stack_object(ctx, t.target) is read_slot(t.source)
+            ),
+            None,
+        )
+        if ready_memory is not None:
+            transfer = memory_moves.pop(ready_memory)
+            if _stack_object(ctx, transfer.target) is read_slot(transfer.source):
+                continue
+            scratch = scratch_register(transfer)
+            loaded = restore(transfer.source, scratch)
+            _emit_store(ctx, at, loaded, transfer.target)
+            continue
+        # A final load may be the last reader blocking a stack write. Loading
+        # early costs nothing extra if its register is no longer a source.
+        blocked = blocked_registers()
+        early = next(
+            (
+                i
+                for i, (t, register) in enumerate(loads)
+                if read_slot(t.source) in written_slots
+                and not _clobbered(blocked, register)
+                and can_load_early(t, register)
+            ),
+            None,
+        )
+        if early is not None:
+            transfer, register = loads.pop(early)
+            finish_load(transfer, register)
+            arrived_units |= register.register_units
+            continue
+        # Slot cycles, or a load whose register still feeds a pending store:
+        # preserve one old slot and redirect every remaining read of it.
+        destinations = {_stack_object(ctx, t.target) for t in (*stores, *memory_moves)}
+        transfer = next(
+            t
+            for t in (*memory_moves, *(t for t, _ in loads))
+            if read_slot(t.source) in destinations
+        )
+        slot = read_slot(transfer.source)
+        assert slot is not None
         scratch = scratch_register(transfer)
-        loaded = _emit_restore(ctx, at, transfer.source, scratch)
-        _emit_store(ctx, at, loaded, transfer.target)
+        loaded = ctx.reload(at, slot)
+        _set_register(loaded, scratch)
+        temporary = ctx.make_spill_slot(transfer.source)
+        ctx.spill(at, loaded, temporary)
+        saved_slots[slot] = temporary
 
     while moves:
         blocked = blocked_registers()
@@ -1791,11 +1938,7 @@ def reconcile_edge(
                 transfer.operand.set(moved)
 
     for transfer, target_register in loads:
-        loaded = _emit_restore(ctx, at, transfer.source, target_register)
-        if transfer.operand is not None:
-            transfer.operand.set(loaded)
-        elif transfer.source is transfer.target:
-            ctx.edge_restores[at, transfer.target] = loaded
+        finish_load(transfer, target_register)
 
 
 def _tracked(ctx: RegAllocContext, value: Value) -> bool:

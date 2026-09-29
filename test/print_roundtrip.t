@@ -97,6 +97,7 @@
   Files regalloc_carry_fixed_parse1.ll and regalloc_carry_fixed_parse2.ll are identical
   Files regalloc_commute_parse1.ll and regalloc_commute_parse2.ll are identical
   Files regalloc_displaced_store_parse1.ll and regalloc_displaced_store_parse2.ll are identical
+  Files regalloc_edge_rotation_parse1.ll and regalloc_edge_rotation_parse2.ll are identical
   Files regalloc_fixed_copy_parse1.ll and regalloc_fixed_copy_parse2.ll are identical
   Files regalloc_fold_reload_parse1.ll and regalloc_fold_reload_parse2.ll are identical
   Files regalloc_loop_constants_parse1.ll and regalloc_loop_constants_parse2.ll are identical
