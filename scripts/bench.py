@@ -50,6 +50,14 @@ N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
 
+`--callgrind` also runs each timed program once under `valgrind
+--tool=callgrind`, after the timing, and reports its instruction count as the
+event `Ir`: exact and the same on every run, unlike perf's, so it needs no
+quiet machine, and these runs go in parallel (`-j`). The profile stays next to
+the program as `PROGRAM.callgrind`, with `--dump-instr=yes`, for
+`callgrind_annotate` or per-instruction analysis. `-e ''` skips perf, for
+instruction counts alone.
+
 `--html PATH` writes the same results as an HTML page: one
 sortable pivot table of the perf events and one of the static counts, each
 with the ratio to the first configuration. The tables are Pivoette's
@@ -120,6 +128,8 @@ DISTURBED = 0.05
 # one run.
 COMPILE_TIMEOUT = 1800
 RUN_TIMEOUT = 120
+# Callgrind runs a program some 50 times slower.
+CALLGRIND_TIMEOUT = 3600
 # Runs shorter than this many scheduler ticks are not judged.
 MIN_TICKS = 20
 
@@ -764,7 +774,10 @@ def _input_text(benchmark: Benchmark) -> str:
 
 
 def run_with_input(
-    benchmark: Benchmark, command: list[str], capture: bool
+    benchmark: Benchmark,
+    command: list[str],
+    capture: bool,
+    timeout: float = RUN_TIMEOUT,
 ) -> subprocess.CompletedProcess[str]:
     """Run `command` in the benchmark's directory, with its reference input,
     if any, on stdin; capture stdout only if asked, stderr always. An input
@@ -780,7 +793,7 @@ def run_with_input(
                 text=True,
                 # Some programs write binary output (ray's image); keep its bytes.
                 errors="surrogateescape",
-                timeout=RUN_TIMEOUT,
+                timeout=timeout,
                 cwd=benchmark.run_directory,
             )
     return subprocess.run(
@@ -790,7 +803,7 @@ def run_with_input(
         stderr=subprocess.PIPE,
         text=True,
         errors="surrogateescape",
-        timeout=RUN_TIMEOUT,
+        timeout=timeout,
         cwd=benchmark.run_directory,
     )
 
@@ -913,6 +926,30 @@ def perf_stat(
     return runs, disturbed
 
 
+def callgrind(benchmark: Benchmark, exe: Path) -> float:
+    """Instructions one run of `exe` executes under callgrind; its profile
+    stays next to it as `EXE.callgrind`."""
+    out = exe.with_name(exe.name + ".callgrind")
+    out.unlink(missing_ok=True)
+    command = [
+        "valgrind",
+        "--tool=callgrind",
+        "--dump-instr=yes",
+        f"--callgrind-out-file={out}",
+        str(exe),
+        *benchmark.args,
+    ]
+    result = run_with_input(
+        benchmark, command, capture=False, timeout=CALLGRIND_TIMEOUT
+    )
+    if out.exists():
+        for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith(("summary:", "totals:")):
+                return float(line.split()[1])
+    lines = result.stderr.strip().splitlines() or ["no profile written"]
+    raise RuntimeError(f"callgrind: {lines[-1][:150]}")
+
+
 def parse_perf(
     output: str, events: tuple[str, ...], names: list[str]
 ) -> dict[str, float]:
@@ -947,7 +984,7 @@ def measure(
         result.status = "WRONG"
         result.detail = wrong
         return result, output
-    if args.no_run or not benchmark.timed:
+    if args.no_run or not benchmark.timed or not args.events:
         return result, output
     samples: dict[str, list[float]] = {}
     offsets = (
@@ -1011,7 +1048,8 @@ def report(
         pivot_rows.insert(0, {"field": "set", "sort": "desc"})
     width = max(len(b) for b in benchmarks) + 2
     for event in events if timed else ():
-        print(f"\n{event} (mean; ratio to {base})")
+        how = "callgrind" if event == "Ir" else "mean"
+        print(f"\n{event} ({how}; ratio to {base})")
         print(" " * width + "".join(f"{c.label:>20}" for c in configs))
         totals = dict.fromkeys((c.label for c in configs), 0.0)
         complete = True
@@ -1032,7 +1070,7 @@ def report(
                 low, high = r.spread.get(event, (value, value))
                 if high > low:
                     text += f" ±{(high - low) / 2 / value:.0%}"
-                if r.disturbed > DISTURBED:
+                if r.disturbed > DISTURBED and event != "Ir":
                     text += "!"
                 cells.append(f"{text:>20}")
             print(f"{name:<{width}}" + "".join(cells))
@@ -1173,7 +1211,7 @@ def write_html_report(
         )
         bundles.append(
             {
-                "title": "perf counters (mean; ratio to " + base + ")",
+                "title": "counters (mean; ratio to " + base + ")",
                 "data": {"rows": rows},
                 "meta": {"value": {"scale": ["mega"], "kind": ["count"]}},
                 "view": {
@@ -1332,6 +1370,11 @@ def main() -> None:
     parser.add_argument("--build", type=Path, default=DEFAULT_BUILD)
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
+    parser.add_argument(
+        "--callgrind",
+        action="store_true",
+        help="also count instructions exactly under callgrind (event Ir)",
+    )
     parser.add_argument("--json", type=Path, help="write the results here")
     parser.add_argument(
         "--html", type=Path, help="write a Pivoette pivot-table report here"
@@ -1413,6 +1456,8 @@ def main() -> None:
         built = iter(list(pool.map(build, pairs)))
 
     results: list[Result] = []
+    # The measured results with their assembly, for callgrind.
+    profiled: dict[str, list[tuple[Result, list[Path]]]] = {}
     for benchmark in benchmarks:
         expected = (
             benchmark.reference.read_text(encoding="utf-8", errors="surrogateescape")
@@ -1438,9 +1483,32 @@ def main() -> None:
             if expected is None and output is not None and result.status == "ok":
                 expected = output
             results.append(result)
+            if result.status == "ok" and benchmark.timed:
+                profiled.setdefault(benchmark.name, []).append((result, asms))
+
+    if args.callgrind and not args.no_run:
+        by_name = {benchmark.name: benchmark for benchmark in benchmarks}
+
+        # The configurations of one program one after another: they run in
+        # the same directory, which it may write to.
+        def profile(name: str) -> None:
+            for result, asms in profiled[name]:
+                print(f"  {name} [{result.config}] callgrind", file=sys.stderr)
+                try:
+                    # measure() linked this without padding.
+                    exe = asms[0].with_suffix("")
+                    result.counters["Ir"] = callgrind(by_name[name], exe)
+                except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                    result.status = "CALLGRIND"
+                    result.detail = str(error)[:200]
+
+        with ThreadPoolExecutor(args.jobs) as pool:
+            list(pool.map(profile, profiled))
 
     untimed = {b.name for b in benchmarks if not b.timed}
     events = args.events if not args.no_run else ()
+    if args.callgrind and not args.no_run:
+        events = (*events, "Ir")
     report(results, configs, events, untimed)
     if args.html:
         write_html_report(args.html, results, configs, events, untimed)
