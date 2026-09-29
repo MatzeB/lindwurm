@@ -119,7 +119,10 @@ Implemented operations:
 - Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible. The fallback
   uses byte shifts, masks and ORs. This is complete for the supported widths but
-  can be expensive for byte/word permutations.
+  can be expensive for byte/word permutations. An insert into undef or poison,
+  the first half of a splat, needs no mask or blend: every other lane is
+  undefined, so lane zero is the scalar's register as it is, and another lane
+  the scalar shifted there or, for qwords, duplicated.
 - Equal-size vector-to-vector bitcasts, plus 32/64-bit scalar/vector bitcasts.
   Integer scalars cross between GPRs and XMM registers with MOVD/MOVQ; floating
   scalars already occupy the low XMM bits and are forwarded. Lane order, signed

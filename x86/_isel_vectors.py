@@ -162,7 +162,7 @@ def _extract(ctx: X86ISel, instruction: llvm.ExtractElement) -> Value | Forward:
     return isel._register_move(ctx, block, op, value)
 
 
-def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value:
+def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value | Forward:
     source, scalar, _ = instruction.operands
     typ = instruction.type
     assert isinstance(typ, VectorType)
@@ -175,6 +175,16 @@ def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value:
     if isinstance(typ.element_type, (IntegerType, PointerType)):
         op = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
         value = isel._register_move(ctx, block, op, scalar)
+    if isinstance(source, UndefValue):
+        # Every other lane is undefined, so the scalar's register serves as it
+        # is, moved up to its lane: no zeros or mask to blend in.
+        if index == 0:
+            return Forward(value) if isinstance(value, LLVMValue) else value
+        if width == 64:
+            return _binary(ctx, block, ins.I_SHUFPDrri, value, value, 0)
+        moved = _shift(ctx, block, value, index * width // 8, left=True)
+        assert isinstance(moved, Value)
+        return moved
     if width == 64:
         # Each source contributes one qword; the other scalar bits do not matter.
         return _binary(
@@ -188,9 +198,6 @@ def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value:
     mask = (1 << width) - 1
     low = _binary(ctx, block, ins.I_ANDPSrr, value, _bits(ctx, mask))
     inserted = _shift(ctx, block, low, index * width // 8, left=True)
-    if isinstance(source, UndefValue):
-        assert isinstance(inserted, Value)
-        return inserted
     kept = _binary(
         ctx,
         block,

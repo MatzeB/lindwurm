@@ -78,6 +78,18 @@ def _source() -> str:
                 %r = insertelement {typ} %x, {element} %s, i32 {index}
             """,
             )
+            # Into poison, whose other lanes a splat of the inserted one
+            # covers: the scalar's register is used as it is.
+            splat = ", ".join([f"i32 {index}"] * lanes)
+            source += _wrapper(
+                f"splat_insert_{element}_{index}",
+                typ,
+                f"""
+                %s = load {element}, ptr %b, align 1
+                %v = insertelement {typ} poison, {element} %s, i32 {index}
+                %r = shufflevector {typ} %v, {typ} poison, <{lanes} x i32> <{splat}>
+            """,
+            )
         if floating:
             width = 32 if element == "float" else 64
             for intrinsic in ("sqrt", "fabs", "fmuladd"):
@@ -328,6 +340,8 @@ def test_lanes(vector_library: ctypes.CDLL, lanes: int, element: str, fmt: str) 
         expected = bytearray(a)
         expected[index * size : (index + 1) * size] = b[:size]
         assert _run(vector_library, f"insert_{element}_{index}", a, b, 16) == expected
+        splat = _run(vector_library, f"splat_insert_{element}_{index}", a, b, 16)
+        assert splat == b[:size] * lanes
 
 
 @pytest.mark.parametrize("number", range(len(SHUFFLES)))
