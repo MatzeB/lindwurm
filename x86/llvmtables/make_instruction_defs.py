@@ -225,7 +225,7 @@ def adjust(data: dict[str, Instance]) -> None:
 
     # Like their SSE counterparts, the VEX scalar/vector moves must carry
     # memory state; LLVM's instruction patterns supply this fact implicitly.
-    for name in ("VMOVSSrm", "VMOVSDrm", "VMOVUPSrm"):
+    for name in ("VMOVSSrm", "VMOVSDrm", "VMOVUPSrm", "MOVDDUPrm", "VMOVDDUPrm"):
         data[name]["mayLoad"] = 1
     for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr"):
         data[name]["mayStore"] = 1

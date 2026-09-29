@@ -48,7 +48,11 @@ def _unary(
 ) -> Value:
     properties = None if immediate is None else op.properties_type(src2=immediate)
     operation = new_mi_operation(op, block, properties)
-    spec = op.OP_src if op in (ins.I_SQRTPSr, ins.I_SQRTPDr) else op.OP_src1
+    spec = (
+        op.OP_src
+        if op in (ins.I_SQRTPSr, ins.I_SQRTPDr, ins.I_MOVDDUPrr)
+        else op.OP_src1
+    )
     if isinstance(value, LLVMValue):
         isel._isel_reg_op(ctx, operation, spec, value)
     else:
@@ -211,7 +215,7 @@ def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value | Forward:
     return _binary(ctx, block, ins.I_ORPSrr, kept, inserted)
 
 
-def _shuffle(ctx: X86ISel, instruction: llvm.ShuffleVector) -> Value:
+def _shuffle(ctx: X86ISel, instruction: llvm.ShuffleVector) -> Value | Forward:
     a, b = instruction.operands[:2]
     typ = a.type
     assert isinstance(typ, VectorType)
@@ -226,6 +230,18 @@ def _shuffle(ctx: X86ISel, instruction: llvm.ShuffleVector) -> Value:
     ]
     if width == 64 and len(choices) == 2:
         (first, i), (second, j) = choices
+        if (
+            first is second
+            and i == j == 0
+            and X86Feature.FeatureSSE3 in ctx.policy.features
+        ):
+            # A double loaded with movddup is repeated in both lanes already.
+            if isinstance(first, llvm.InsertElement):
+                element = first.operands[llvm.InsertElement.OP_element]
+                if isinstance(element, llvm.Load) and isel.splatted_load(ctx, element):
+                    return Forward(element)
+            # Unlike SHUFPD, not tied to an input that may live on.
+            return _unary(ctx, block, ins.I_MOVDDUPrr, first)
         return _binary(ctx, block, ins.I_SHUFPDrri, first, second, i | j << 1)
     if width == 32 and len(choices) == 4:
         immediate = sum(lane << (i * 2) for i, (_, lane) in enumerate(choices))

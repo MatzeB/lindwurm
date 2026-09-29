@@ -197,10 +197,14 @@ addend or multiplicand, as the scalar one does. Only a whole 16-byte vector
 folds, and without AVX only an access aligned to 16, since SSE memory operands
 fault otherwise; the VEX forms of AVX functions take any alignment.
 
+With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
+`shufpd` is not tied to an input that may live on. A double load that is also
+splatted that way is itself a `movddup` from memory (`splatted_load()`): its
+scalar users read lane 0, and the splat is the load.
+
 Next quality improvements are a constant pool, load folding for packed integer
-and bitwise operations, shuffle recognition (unpacks and broadcasts, a loaded
-splat as `movddup`), and preserving rematerialization information across vector
-construction. Wider AVX values need
+and bitwise operations, shuffle recognition (unpacks and broadcasts), and
+preserving rematerialization information across vector construction. Wider AVX values need
 explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
 keeping 16-byte spill slots would be incorrect.
 

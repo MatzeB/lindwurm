@@ -19,7 +19,7 @@
   \tvmulsd\t%xmm0, %xmm1, %xmm2 (esc)
   \tvfnmadd213sd\t%xmm0, %xmm1, %xmm2 (esc)
   \tvmovups\t(%rdi), %xmm1 (esc)
-  \tvshufpd\t$0, %xmm0, %xmm0, %xmm0 (esc)
+  \tvmovddup\t%xmm0, %xmm0 (esc)
   \tvmulpd\t%xmm0, %xmm1, %xmm0 (esc)
   \tvfnmadd132pd\t(%rsi), %xmm1, %xmm0 (esc)
   \tvmovups\t%xmm0, (%rdx) (esc)

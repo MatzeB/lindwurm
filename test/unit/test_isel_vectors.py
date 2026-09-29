@@ -38,6 +38,7 @@ SHUFFLES += [
 
 FMA = '"target-features"="+avx,+fma"'
 AVX = '"target-features"="+avx"'
+SSE3 = '"target-features"="+sse3"'
 
 
 def _wrapper(name: str, typ: str, body: str, result_type: str | None = None) -> str:
@@ -192,6 +193,21 @@ def _source() -> str:
             ret void
         }
     """
+    # A loaded double that is splatted and also used as a scalar: with SSE3
+    # the load is movddup, which the splat and the scalar use share.
+    source += _wrapper(
+        "splat_load",
+        "<2 x double>",
+        """
+        %s = load double, ptr %b, align 1
+        %t = fadd double %s, %s
+        %i = insertelement <2 x double> poison, double %s, i64 0
+        %splat = shufflevector <2 x double> %i, <2 x double> poison,
+                               <2 x i32> zeroinitializer
+        %p = fmul <2 x double> %x, %splat
+        %r = insertelement <2 x double> %p, double %t, i64 1
+        """,
+    ).replace("ptr %out) {", f"ptr %out) {SSE3} {{")
     source += _wrapper(
         "unsigned_extract",
         "<4 x i32>",
@@ -587,6 +603,31 @@ def test_packed_memory_operands() -> None:
         assert f"{op}\t(%rsi)" in assembly
 
 
+def test_splat_load(vector_library: ctypes.CDLL) -> None:
+    a = struct.pack("<dd", 3.0, 5.0)
+    b = struct.pack("<dd", 2.0, 7.0)
+    result = _run(vector_library, "splat_load", a, b, 16)
+    assert result == struct.pack("<dd", 6.0, 4.0)
+
+
+def test_movddup() -> None:
+    assembly = _compile(_source())
+    assert "movddup\t(%rsi)" in assembly
+    # A splat of a computed double: movddup rather than a tied shufpd.
+    assembly = _compile(f"""
+        define void @f(ptr %a, double %x, double %y) {SSE3} {{
+            %s = fadd double %x, %y
+            %i = insertelement <2 x double> poison, double %s, i64 0
+            %r = shufflevector <2 x double> %i, <2 x double> poison,
+                               <2 x i32> zeroinitializer
+            store <2 x double> %r, ptr %a, align 1
+            store double %x, ptr %a, align 1
+            ret void
+        }}
+    """)
+    assert "movddup\t%xmm" in assembly and "shufpd" not in assembly
+
+
 @pytest.mark.parametrize("align,folded", [(16, True), (8, False)])
 def test_sse_memory_operand_alignment(align: int, folded: bool) -> None:
     # SSE memory operands fault unless 16-byte aligned.
@@ -627,6 +668,7 @@ def test_whole_subset_with_only_sse2() -> None:
         _source()
         .replace(f"{FMA} ", "")
         .replace(f"{AVX} ", "")
+        .replace(f"{SSE3} ", "")
         .replace(
             "ptr %out) {",
             'ptr %out) "target-cpu"="x86-64" '

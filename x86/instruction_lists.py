@@ -246,6 +246,8 @@ VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
     ins.I_MULPDrr: ins.I_VMULPDrr,
     ins.I_DIVPSrr: ins.I_VDIVPSrr,
     ins.I_DIVPDrr: ins.I_VDIVPDrr,
+    ins.I_MOVDDUPrr: ins.I_VMOVDDUPrr,
+    ins.I_MOVDDUPrm: ins.I_VMOVDDUPrm,
     ins.I_ADDPSrm: ins.I_VADDPSrm,
     ins.I_ADDPDrm: ins.I_VADDPDrm,
     ins.I_SUBPSrm: ins.I_VSUBPSrm,

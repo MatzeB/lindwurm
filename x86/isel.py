@@ -80,6 +80,7 @@ from llvm_ir.instructions import FPTrunc as LLVMFPTrunc
 from llvm_ir.instructions import Freeze as LLVMFreeze
 from llvm_ir.instructions import FSub as LLVMFSub
 from llvm_ir.instructions import ICmp as LLVMICmp
+from llvm_ir.instructions import InsertElement as LLVMInsertElement
 from llvm_ir.instructions import IntToPtr as LLVMIntToPtr
 from llvm_ir.instructions import Invoke as LLVMInvoke
 from llvm_ir.instructions import Load as LLVMLoad
@@ -96,6 +97,7 @@ from llvm_ir.instructions import SDiv as LLVMSDiv
 from llvm_ir.instructions import Select as LLVMSelect
 from llvm_ir.instructions import SExt as LLVMSExt
 from llvm_ir.instructions import Shl as LLVMShl
+from llvm_ir.instructions import ShuffleVector as LLVMShuffleVector
 from llvm_ir.instructions import SIToFP as LLVMSIToFP
 from llvm_ir.instructions import SRem as LLVMSRem
 from llvm_ir.instructions import Store as LLVMStore
@@ -261,6 +263,7 @@ from .gen.instructions import (
     I_MOV64ri32,
     I_MOV64rm,
     I_MOV64toPQIrr,
+    I_MOVDDUPrm,
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
     I_MOVPQIto64rr,
@@ -3744,6 +3747,45 @@ def _isel_phi(ctx: X86ISel, llvm_phi: LLVMPhi) -> Value:
     return value
 
 
+def lane_zero_splat(insert: LLVMValue, index: int) -> LLVMShuffleVector | None:
+    """The shuffle repeating lane 0 of `insert`, if that is an insert of the
+    element at operand `index` into an undefined vector."""
+    if (
+        not isinstance(insert, LLVMInsertElement)
+        or index != LLVMInsertElement.OP_element
+    ):
+        return None
+    vector, _, position = insert.operands
+    if (
+        not isinstance(vector, LLVMUndefValue)
+        or not isinstance(position, LLVMConstantInt)
+        or position.value != 0
+    ):
+        return None
+    for use in insert.uses:
+        shuffle = use.user
+        if (
+            isinstance(shuffle, LLVMShuffleVector)
+            and use.index == LLVMShuffleVector.OP_first
+            and (mask := shuffle.mask()) is not None
+            and all(lane in (0, None) for lane in mask)
+        ):
+            return shuffle
+    return None
+
+
+def splatted_load(ctx: X86ISel, llvm_load: LLVMLoad) -> bool:
+    """Whether a double load is also repeated in both lanes of a vector,
+    which `movddup` does with the load (SSE3)."""
+    return (
+        X86Feature.FeatureSSE3 in ctx.policy.features
+        and llvm_load.type is typ_double
+        and llvm_load.ordering is None
+        and not llvm_load.volatile
+        and any(lane_zero_splat(use.user, use.index) for use in llvm_load.uses)
+    )
+
+
 def _isel_load(ctx: X86ISel, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[LLVMLoad.OP_ptr]
     llvm_type = llvm_load.type
@@ -3769,7 +3811,9 @@ def _isel_load(ctx: X86ISel, llvm_load: LLVMLoad) -> tuple[Value, Value]:
     elif llvm_type is typ_float:
         op = I_MOVSSrm
     elif llvm_type is typ_double:
-        op = I_MOVSDrm
+        # A load whose lane-0 splat is also needed reads both lanes at once;
+        # the scalar users read lane 0 of it.
+        op = I_MOVDDUPrm if splatted_load(ctx, llvm_load) else I_MOVSDrm
     elif bits == 64:
         op = I_MOV64rm
     elif bits == 32:
