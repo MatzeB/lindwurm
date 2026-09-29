@@ -110,7 +110,12 @@ def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
         if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
             raise ValueError("X86 switch selectors require integer widths 1 through 64")
         ctx.switch_plans[terminator] = plan_switch(
-            terminator, replace(POLICY, allow_jump_tables=ctx.policy.jump_tables)
+            terminator,
+            replace(
+                POLICY,
+                allow_jump_tables=ctx.policy.jump_tables,
+                min_table_density=ctx.policy.jump_table_density,
+            ),
         )
     if not ctx.switch_plans:
         return None

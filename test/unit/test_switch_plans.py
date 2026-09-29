@@ -294,7 +294,10 @@ def test_coalesce_range_and_keep_phi_provenance() -> None:
 
 def test_jump_tables_and_local_unreachable_proofs() -> None:
     cases = [(i, f"dest{i}") for i in [*range(8), *range(80, 88)]]
-    policy = replace(POLICY, allow_bit_tests=False, jump_table_cost=0.1)
+    # At the 10% default one table would span both clusters (16 of 88).
+    policy = replace(
+        POLICY, allow_bit_tests=False, jump_table_cost=0.1, min_table_density=0.4
+    )
     for unreachable in (False, True):
         plan = _check(_dispatch(cases, unreachable=unreachable), policy)
         tables = [n for n in _nodes(plan.root) if isinstance(n, JumpTable)]
@@ -369,7 +372,10 @@ def test_modular_affine_results_and_multiple_phis() -> None:
 
 def test_affine_recognition_ignores_excluded_holes() -> None:
     switch = _results({i: None if i in (3, 11) else (5 * i + 7,) for i in range(16)})
-    plan = _check(switch, replace(POLICY, max_split_candidates=1))
+    # A jump table would take all 16 cases, as in LLVM, where the calls in
+    # cases 3 and 11 keep SimplifyCFG from computing the results.
+    policy = replace(POLICY, max_split_candidates=1, allow_jump_tables=False)
+    plan = _check(switch, policy)
     node = plan.root
     for _ in range(2):
         assert isinstance(node, If) and isinstance(node.test, Equal)

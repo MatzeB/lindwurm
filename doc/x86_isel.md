@@ -84,6 +84,9 @@ addressing. Unreachable default holes reuse a defined action.
 
 The initial jump-table cost is two comparison/branch units plus any required
 range check, a coarse estimate for the base/load/add/indirect-jump sequence.
+A table qualifies when at least 10% of its range are cases, or 40% in an
+`optsize` or `minsize` function (`X86Policy.jump_table_density`), LLVM's
+thresholds; until benchmarks say otherwise we follow them rather than tune.
 Profile-aware indirect-branch costing and tuning remain future work. See
 `doc/x86_emit.md` for table encoding and relocation assumptions.
 

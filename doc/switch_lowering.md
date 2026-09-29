@@ -155,7 +155,22 @@ constants are not uniqued in our LLVM model.
 5. Use memoized, bounded recursive search to compare splitting these regions
    against indexed strategies and the peeling alternatives from step 3.
    Score estimated execution cost plus policy-weighted code/data size and
-   dispatch overhead. Keep a comparison-only baseline. Limit candidate spans,
+   dispatch overhead. A jump table counts only its dispatch instructions:
+   like LLVM, which takes any table that is legal and dense enough, we do not
+   weigh its entries against comparisons. LLVM's rules decide instead:
+   - at least four clusters (runs of consecutive values sharing an action),
+     of which at least 10% of the range consists, 40% when optimizing for
+     size (`getMinimumJumpTableDensity()`), within the table limits;
+   - not when bit tests suit the range, which LLVM's `buildJumpTable()`
+     leaves to them: it fits a word, and one destination has at least three
+     comparisons, two have five or three have six, a single value counting
+     one and a range two (`isSuitableForBitTests()`);
+   - not when the cases' results can be computed from the index: SimplifyCFG
+     (`switchToLookupTable()`) replaces such a switch before LLVM's
+     instruction selection sees it.
+
+   We follow these rather than tune them until benchmarks back a change.
+   Keep a comparison-only baseline. Limit candidate spans,
    table bytes and planning work before allocating table entries; sparse i64
    cases must never cause allocation proportional to their numerical range.
    Cache equivalent subproblems including their path facts. Limit exceptional

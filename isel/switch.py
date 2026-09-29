@@ -45,7 +45,10 @@ class SwitchLoweringPolicy:
     """Target capabilities and costs; defaults describe a generic 64-bit target.
 
     Costs are estimates, not cycles. `size_weight` trades execution cost against
-    instruction units plus table bytes. Search is bounded by `max_search_states`
+    instruction units plus value-table bytes. A jump table is weighed by its
+    dispatch alone, as LLVM does: its entries only have to fit the table limits
+    and be at least `min_table_density` of its range (LLVM's generic density,
+    10%; 40% when optimizing for size). Search is bounded by `max_search_states`
     and `max_split_candidates`; exhaustion uses a balanced comparison tree.
     Table limits apply before allocating entries. No backend capabilities are
     implied by these defaults: a consumer must explicitly disable unsupported
@@ -71,8 +74,9 @@ class SwitchLoweringPolicy:
         typ_float,
         typ_double,
     )
+    # Counted in clusters, as LLVM's getMinimumJumpTableEntries().
     min_jump_table_cases: int = 4
-    min_table_density: float = 0.4
+    min_table_density: float = 0.1
     max_table_entries: int = 4096
     max_table_bytes: int = 16384
     jump_table_entry_bytes: int = 4
@@ -519,6 +523,41 @@ class _Planner:
             self.mass(cases, domain),
         )
 
+    def clusters(self, cases: tuple[_Case, ...]) -> list[tuple[Action, int]]:
+        """LLVM's case clusters: runs of consecutive values that share an
+        action, each with the comparisons it takes, one for a single value
+        and two for a range."""
+        result = []
+        start = 0
+        for end in range(1, len(cases) + 1):
+            if (
+                end == len(cases)
+                or cases[end].action != cases[start].action
+                or cases[end].value != cases[end - 1].value + 1
+            ):
+                result.append((cases[start].action, 1 if end - start == 1 else 2))
+                start = end
+        return result
+
+    def prefers_bit_tests(
+        self, clusters: list[tuple[Action, int]], index: Index
+    ) -> bool:
+        """Whether LLVM's isSuitableForBitTests() holds, which makes its
+        buildJumpTable() leave the range to bit tests: the range fits a word,
+        one destination takes at least two comparisons, and one destination
+        takes three or more in all, two take five, or three take six."""
+        if not self.policy.allow_bit_tests or index.size > self.policy.word_bits:
+            return False
+        comparisons: dict[Action, int] = {}
+        for action, count in clusters:
+            comparisons[action] = comparisons.get(action, 0) + count
+        total = sum(comparisons.values())
+        return max(comparisons.values()) >= 2 and (
+            (len(comparisons) == 1 and total >= 3)
+            or (len(comparisons) == 2 and total >= 5)
+            or (len(comparisons) == 3 and total >= 6)
+        )
+
     def indexed_candidates(
         self,
         cases: tuple[_Case, ...],
@@ -530,9 +569,16 @@ class _Planner:
         guard_cost = policy.branch_cost if check.required else 0.0
         guard_size = int(check.required)
         choices = []
+        # Results computed from the index come first: LLVM's SimplifyCFG
+        # replaces such a switch (switchToLookupTable()) before instruction
+        # selection could make it a jump table.
+        value_choice = self.values(cases, domain, index, check)
+        clusters = self.clusters(cases)
         if (
-            policy.allow_jump_tables
-            and len(cases) >= policy.min_jump_table_cases
+            value_choice is None
+            and policy.allow_jump_tables
+            and len(clusters) >= policy.min_jump_table_cases
+            and not self.prefers_bit_tests(clusters, index)
             and index.size <= policy.max_table_entries
             and index.size * policy.jump_table_entry_bytes <= policy.max_table_bytes
             and len(cases) / index.size >= policy.min_table_density
@@ -549,7 +595,7 @@ class _Planner:
                 _Choice(
                     JumpTable(index, tuple(entries), self.default, check),
                     guard_cost + policy.jump_table_cost,
-                    guard_size + 1 + index.size * policy.jump_table_entry_bytes,
+                    guard_size + 1,
                 )
             )
         if policy.allow_bit_tests and index.size <= policy.word_bits:
@@ -590,7 +636,6 @@ class _Planner:
                         guard_size + 2 * len(tested),
                     )
                 )
-        value_choice = self.values(cases, domain, index, check)
         if value_choice is not None:
             choices.append(value_choice)
         return choices
@@ -901,6 +946,11 @@ def plan_switch(
             raise ValueError("Duplicate switch case")
         seen.add(number)
         target = action(dest)
+        # A case branching to the default block is the default, which LLVM's
+        # CodeGenPrepare removes (ConstantFoldTerminator()) before counting
+        # cases for jump tables.
+        if dest is default_dest:
+            continue
         if domain.contains(number):
             if isinstance(target, Unreachable):
                 undefined.add(number)

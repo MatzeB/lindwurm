@@ -70,6 +70,9 @@ class X86Policy:
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
     jump_tables: bool = True
+    # The share of a jump table's range that must be cases, as LLVM's
+    # getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.
+    jump_table_density: float = 0.1
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -292,6 +295,7 @@ def x86_policy(function: Function) -> X86Policy:
         memset_inline_max_stores=8 if optimize_for_size else 16,
         select_diamonds=not optimize_for_size,
         jump_tables=jump_tables,
+        jump_table_density=0.4 if optimize_for_size else 0.1,
     )
 
 
