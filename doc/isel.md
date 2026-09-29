@@ -14,8 +14,9 @@ the one transformation on the LLVM input: every `getelementptr` becomes a
 chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with, and loop counters whose exit test reads the old value get their update
 rotated to the top of the loop, and loops that exit at `i == n` and compute
-`n - i` count down to zero instead (`doc/induction.md`). Selection itself never
-changes the LLVM function.
+`n - i` count down to zero instead (`doc/induction.md`). A target can supply
+policies for general loop strength reduction and for expanding small memory
+intrinsics into loads/stores. Selection itself never changes the LLVM function.
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
@@ -78,6 +79,73 @@ source element types into byte arrays
 `IRBuilder::CreatePtrAdd` builds an i8 GEP. Preparation goes further and
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
+
+## Small memory intrinsics
+
+`isel_preparation(..., memory=MemoryLoweringPolicy(...))` expands ordinary
+nonvolatile `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address
+space zero (`isel/memops.py`). The generic preparation defaults to no expansion.
+The target supplies a `MemoryLoweringPolicy`: a byte limit, copy/set store
+budgets, and a descending tuple of `MemOpAccess(type, minimum_alignment)`.
+Types can be integer scalars or fixed integer vectors of any power-of-two byte
+width; the target promises they are legal and profitable at the supplied
+alignment. The list ends in an unaligned i8 access. A zero byte limit disables
+expansion. A constant unsigned length must fit both the byte and store budgets;
+otherwise the call remains available for target lowering. Planning finishes
+before any mutation, so a rejected expansion leaves no partial work.
+
+The planner walks the types from large to small, checking both source and
+destination alignment at each offset. `allow_overlap` permits a final access
+ending exactly at the range end if it replaces multiple smaller accesses.
+It rechecks alignment at that adjusted offset. For example, with 16/8/4/2/1-byte
+types, 31 bytes become two 16-byte accesses at offsets 0 and 15; 23 bytes become
+16 at offset 0 and 8 at offset 15; 24 bytes use 16 plus 8 without overlap.
+Without overlap, the planner partitions the range exactly. Neither mode
+accesses bytes outside the range. Source and destination alignments are taken
+independently from call operands; absent alignment means one byte. `PtrAdd`
+offsets use the data layout's pointer index width. A zero-length call disappears
+without a memory access.
+
+Copies and moves emit all loads before any store. This preserves memmove with
+overlapping source/destination ranges, including when chunks overlap, and
+gives the state planner independent reads to join before the first write.
+Memset replicates constant bytes at compile time. Variable bytes use integer
+extension/multiplication for scalar patterns and insert/shuffle for vector
+splats, reusing each pattern across stores. Budgets bound code growth and the
+number of simultaneously live loaded values.
+
+Preparation runs before state planning, so the new memory operations use the
+same state, scheduling and selection machinery as explicit LLVM loads/stores.
+Only debug locations are copied: whole-copy metadata such as `tbaa.struct`
+cannot describe arbitrary slices unchanged. Names are unique, use lists are
+maintained, and a second invocation does nothing.
+
+The intrinsic recognizer is shared with the libcall fallback. Inline and
+atomic variants, volatile accesses, other address spaces, operand bundles,
+non-default calling conventions, musttail calls and lengths wider than the
+target pointer require other lowering. Copies also remain intact in modules
+whose layout declares non-integral pointers: integer accesses may lose
+[external pointer state](https://llvm.org/docs/LangRef.html#pointers-with-external-state).
+### LLVM comparison
+
+The design follows LLVM's
+[`findOptimalMemOpLowering`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L217):
+ask the target for an optimal type, reduce widths for tails, and bound the
+number of stores. If the target supplies no preference, LLVM finds a legal
+integer type compatible with source/destination alignment. For nonvolatile
+operations it may overlap the final access when unaligned accesses are fast;
+vector tails otherwise fall back to scalar types. Our explicit type list
+makes these choices target policy and also permits smaller vector tail types.
+
+LLVM's
+[`getMemmoveLoadsAndStores`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L9620)
+loads every piece, joins their chains with a TokenFactor, then issues stores.
+It rechecks alignment for shifted final accesses. Our preparation produces
+ordinary LLVM operations; the existing state planner supplies the equivalent
+read join. Stores remain serial under our current state model. LLVM can also
+raise destination stack alignment and turn constant-source copies into
+constant stores. Those optimizations, libc/REP cost comparisons and vector
+instruction legalization remain separate from this pass.
 
 ## Store merging
 

@@ -35,6 +35,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-27: Small memory intrinsic expansion, static call census
+
+Working tree based on `8343f4e8abfd7ad11988f69a2789093960d96e9d`, with the
+state DAG changes and the new preparation pass. This is an uncommitted
+snapshot; compiler/input hashes and per-function assembly are recorded in
+`build/small-memcpy-survey/` (before) and
+`build/small-memory-vector-survey/` (after). The new x86 policy expands up to
+64 bytes using 16-byte vector chunks where features and alignment permit,
+scalar tails, and overlapping final accesses. No runtime timings were taken while
+another agent was using the machine.
+
+The census covers 141 cached clang `-O3 -DNDEBUG -w` SingleSource benchmark
+inputs in `build/vector-next/suite/SingleSource/Benchmarks/`. It finds 181
+memcpy sites, 104 of them constant lengths at most 64 bytes, in 14 inputs.
+Compiling just the 65 functions containing these small copies through the
+verified pipeline succeeds for 62 functions before and after. Those functions
+contain 75 small copies: **emitted memcpy calls fall from 76 to 1**, with the
+remaining call copying 287 bytes in fasta. This is function-level coverage,
+not evidence that all containing programs compile and execute successfully.
+
+| Input | Successfully compiled functions | memcpy calls before → after |
+| --- | ---: | ---: |
+| spirit.cpp | 49 | 49 → 0 |
+| ray.cpp | 3 | 8 → 0 |
+| oopack_v1p8.cpp | 1 | 5 → 0 |
+| fbench.c | 1 | 4 → 0 |
+| sphereflake.cpp | 1 | 2 → 0 |
+| fasta.c | 1 | 2 → 1 |
+| fftbench.cpp, stepanov_container.cpp, dry.c, fldry.c, strcat.c, spellcheck.cpp | 6 | 6 → 0 |
+
+The eliminated copies include a 16-byte copy in fftbench's polynomial
+multiplication loop, a 32-byte copy in deque sorting, and the 7-byte copy in
+strcat's append loop. Some others only initialize data before benchmark
+loops, such as fbench's four 32-byte copies. LLVM's `llc -O2` also inlines
+the small copies in these successfully compiled functions. The same three
+functions remain unsupported (fannkuch, smallpt, and one spirit function);
+their errors are unchanged. This census does not measure the effect of
+memmove or memset expansion.
+
 ## 2026-09-27: Parallel state DAGs, static comparison
 
 Working tree based on `8343f4e8abfd7ad11988f69a2789093960d96e9d`, including

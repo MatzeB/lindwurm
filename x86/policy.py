@@ -61,6 +61,12 @@ class X86Policy:
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
     loop_alignment: int = 16
+    # Inline ordinary constant-size memory intrinsics during LLVM preparation.
+    # Zero keeps the libcall path for every size.
+    memory_inline_max_bytes: int = 64
+    # LLVM's x86 budgets count stores (a copy also needs one load per store).
+    memory_inline_max_stores: int = 8
+    memset_inline_max_stores: int = 16
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -266,6 +272,8 @@ def x86_policy(function: Function) -> X86Policy:
         features=features,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
+        memory_inline_max_stores=4 if optimize_for_size else 8,
+        memset_inline_max_stores=8 if optimize_for_size else 16,
     )
 
 

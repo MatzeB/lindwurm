@@ -1,8 +1,9 @@
 """Normalize LLVM IR for selection without introducing machine operations.
 
-`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then reduces the
-strength of loop counters (`isel/strength_reduction.py`) or, without a target
-policy, rotates their updates (`isel/induction.py`). Both steps are target independent,
+`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, optionally expands
+small memory intrinsics (`isel/memops.py`), then reduces the strength of loop
+counters (`isel/strength_reduction.py`) or, without a target policy, rotates
+their updates (`isel/induction.py`). The steps are target independent,
 deterministic and idempotent.
 """
 
@@ -12,6 +13,7 @@ from copy import copy
 
 from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
+from isel.memops import MemoryLoweringPolicy, lower_memory_intrinsics
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
@@ -84,16 +86,21 @@ def isel_preparation(
     function: Function,
     data_layout: DataLayout,
     strength_reduction: StrengthReductionPolicy | None = None,
+    *,
+    memory: MemoryLoweringPolicy | None = None,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
     GEPs are lowered first, so that the arithmetic of an array index is plain
     integer code that uses the loop counter like any other user. With a
-    target's `strength_reduction` policy, loop strength reduction follows
+    `memory` policy, small memory intrinsics become ordinary loads/stores.
+    With a target's `strength_reduction` policy, loop strength reduction follows
     (`isel/strength_reduction.py`); without, the two fixed rewrites of
     `isel/induction.py`.
     """
     lowered = lower_geps(function, data_layout)
+    if memory is not None:
+        lowered = lower_memory_intrinsics(function, data_layout, memory) or lowered
     if strength_reduction is not None:
         reduced = strength_reduce(function, strength_reduction)
         return lowered or reduced

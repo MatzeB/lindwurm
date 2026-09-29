@@ -429,9 +429,17 @@ choice between LEA and `add` for other uses does.
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`. The LLVM `tail`
   marker is not consulted.
+- **Small memory intrinsics**: LLVM preparation expands constant-size,
+  nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
+  state planning. `X86Policy.memory_inline_max_bytes` defaults to 64;
+  set it to zero to keep the libcall path for every size. Chunks use ordinary
+  16-byte vectors where SSE2 and tuning permit, plus 8/4/2/1-byte integers.
+  Store budgets and overlapping tails are described below.
+  All source chunks are loaded before stores, preserving overlapping memmove
+  and exposing parallel reads. See [generic preparation](isel.md#small-memory-intrinsics).
 - **Library calls**: `expand_memory_intrinsic()` builds ordinary calls for
-  nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero. Lengths
-  narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to
+  memory intrinsics left after preparation, including large and variable
+  lengths. Lengths narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to
   the 32-bit C `int`. The ordinary call selector handles ABI constraints,
   clobbers and frame setup, using the intrinsic's original state position.
   The unused pointer return is discarded. Volatile, inline and atomic variants
@@ -471,6 +479,36 @@ choice between LEA and `add` for other uses does.
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the
   offset check) implement the SysV `va_list`.
+
+## Memory intrinsic policy
+
+`x86/memops.py` translates `X86Policy` into the generic preparation policy.
+The byte limit defaults to 64 and remains independently configurable.
+`memory_inline_max_stores` defaults to 8 for memcpy/memmove;
+`memset_inline_max_stores` defaults to 16. Function `optsize`/`minsize` attributes
+reduce these budgets to 4 and 8. These match LLVM's
+[x86 store budgets](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLowering.cpp#L2858).
+
+With SSE/SSE2 the first type is `<4 x i32>` (16 bytes), followed by i64/i32/i16/i8.
+The dword lanes suit the selector's existing SSE2 splat patterns. Targets with
+`TuningSlowUAMem16` require both ends to have 16-byte alignment before using a
+vector; final overlapping accesses must satisfy that alignment too. With SSE2
+disabled, only integer accesses are offered. All accesses fit within the
+original byte range, so unaligned instructions need no extra dereferenceability
+assumptions. The current backend represents each vector in one XMM register:
+AVX/AVX-512 feature bits therefore do not enable YMM/ZMM chunks yet. The generic
+policy can already express 32/64-byte vectors when selection supports them.
+
+LLVM's
+[`getOptimalMemOpType`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLoweringCall.cpp#L296)
+chooses 64-byte vectors with AVX-512 and a suitable preferred vector width,
+32-byte vectors with AVX and suitable tuning, or 16-byte vectors with SSE2.
+It checks size, slow unaligned accesses and `noimplicitfloat`; x86-64's scalar
+fallback is i64 for at least eight bytes, otherwise i32. Its current SSE2
+preference is `<16 x i8>`, letting later legalization pick a splat sequence.
+Our selector currently expands arbitrary byte shuffles per lane, which is why
+our policy chooses dword lanes. We retain an additional byte cap and decline
+unsupported intrinsic variants; this is not a port of all LLVM memory lowering.
 
 ## Late combining
 

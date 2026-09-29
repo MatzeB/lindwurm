@@ -139,6 +139,7 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
+from x86.memops import memory_lowering_policy
 from x86.policy import X86Policy, decide_frame_pointer
 from x86.strength_reduction import X86StrengthReductionPolicy
 
@@ -4236,7 +4237,12 @@ def x86_select_instructions(
         )
     require_vector_features(ir_function, policy)
     reduction = X86StrengthReductionPolicy(policy)
-    isel_preparation(ir_function, data_layout, reduction)
+    isel_preparation(
+        ir_function,
+        data_layout,
+        reduction,
+        memory=memory_lowering_policy(policy),
+    )
     lower_wide_vector_memory(ir_function)
     _isel_dynamic_stack.lower_dynamic_allocas(ir_function, data_layout)
     merge_constant_stores(ir_function, 8)
