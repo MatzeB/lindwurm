@@ -23,6 +23,7 @@ from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIn
 from mir.state_join import STATE_JOIN
 from target.registers import Register, RegisterClass
 
+from .fp80 import OPCODES as FP80_OPCODES
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
@@ -46,6 +47,7 @@ def _operation_names() -> dict[str, OperationName]:
     for value in vars(instructions).values():
         if isinstance(value, MIOperationName):
             result[value.name] = value
+    result.update((opcode.name, opcode) for opcode in FP80_OPCODES)
     return result
 
 

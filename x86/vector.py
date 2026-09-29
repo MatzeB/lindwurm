@@ -3,11 +3,13 @@
 One selected vector occupies one XMM register. Wide ordinary loads/constants
 may feed extracts, narrow shuffles, or stores; lower those to exact-size pieces
 before instruction selection builds its state chains. Other wide computations
-and volatile/atomic splitting are deliberately unsupported.
+use scalar legalization when needed; volatile/atomic splitting is unsupported.
 """
 
 from __future__ import annotations
 
+from isel.scalarize import scalarize_vectors
+from llvm_ir import instructions as llvm
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -15,6 +17,7 @@ from llvm_ir.constants import (
     ConstantVector,
     UndefValue,
 )
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.instructions import (
     ExtractElement,
@@ -36,6 +39,50 @@ from llvm_ir.types import (
 from llvm_ir.values import Value
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
+
+
+def lower_unsupported_vectors(function: Function, layout: DataLayout) -> bool:
+    """Keep SSE2 patterns; scalarize functions needing unsupported vector work.
+
+    This correctness fallback precedes GEP preparation, so vector GEPs become
+    ordinary scalar GEPs. Wide load/extract/store-only patterns retain their
+    existing chunked memory lowering.
+    """
+    for block in function:
+        for inst in block:
+            typ = inst.type
+            if isinstance(typ, VectorType) and not typ.scalable:
+                if typ.element_type == IntegerType(1):
+                    return scalarize_vectors(function, layout)
+                if isinstance(
+                    inst, (llvm.ComparisonOp, llvm.Select, llvm.GetElementPtr)
+                ):
+                    return scalarize_vectors(function, layout)
+                bits = element_bits(typ) * typ.num_elements
+                if bits not in (32, 64, 128) and (
+                    bits < 32 or not isinstance(inst, llvm.Load)
+                ):
+                    return scalarize_vectors(function, layout)
+                if isinstance(inst, (llvm.SIToFP, llvm.UIToFP)):
+                    source = inst.operands[0].type
+                    assert isinstance(source, VectorType)
+                    if source.element_type != IntegerType(32):
+                        return scalarize_vectors(function, layout)
+                if isinstance(inst, (llvm.Shl, llvm.LShr, llvm.AShr)):
+                    counts = inst.operands[1]
+                    if (
+                        not isinstance(counts, ConstantVector)
+                        or len(
+                            {
+                                lane.value
+                                for lane in counts.operands
+                                if isinstance(lane, ConstantInt)
+                            }
+                        )
+                        != 1
+                    ):
+                        return scalarize_vectors(function, layout)
+    return False
 
 
 def element_bits(typ: VectorType) -> int:

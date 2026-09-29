@@ -9,20 +9,111 @@ handles the original instruction's state separately.
 from __future__ import annotations
 
 from isel.isel import ISelContext, isel_temporary_block
-from llvm_ir.constants import ConstantInt
+from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import (
     FLAG_NSW,
+    FLAG_NUW,
+    Add,
+    And,
+    BitCast,
     Call,
     FAdd,
     FMul,
     Freeze,
     ICmp,
+    IntToPtr,
+    LShr,
     Predicate,
+    PtrToInt,
     Select,
     Sub,
+    Trunc,
+    Xor,
 )
-from llvm_ir.types import IntegerType, typ_double, typ_float
+from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
 from llvm_ir.values import Value
+
+
+def expand_integer_intrinsic(ctx: ISelContext, value: Value) -> Value | None:
+    """Baseline expansions for unsigned saturating subtract and population count."""
+    if not isinstance(value, Call) or not isinstance(value.type, IntegerType):
+        return None
+    typ = value.type
+    name = value.operands[Call.OP_target].name
+    if name not in (f"llvm.usub.sat.i{typ.bits}", f"llvm.ctpop.i{typ.bits}"):
+        return None
+    count = 2 if name.startswith("llvm.usub") else 1
+    if (
+        typ.bits not in (8, 16, 32, 64)
+        or len(value.arguments) != count
+        or any(v.type != typ for v in value.arguments)
+        or value.function_type.variable_arguments
+    ):
+        raise ValueError(f"Unsupported integer intrinsic {name}")
+    block = isel_temporary_block(ctx, value)
+    operands: list[Value] = []
+    for argument in value.arguments:
+        frozen = Freeze(typ, block, argument)
+        block.append(frozen)
+        operands.append(frozen)
+    if count == 2:
+        lhs, rhs = operands
+        difference = Sub(block, typ, lhs, rhs)
+        block.append(difference)
+        underflow = ICmp(block, Predicate.ULT, lhs, rhs)
+        block.append(underflow)
+        result = Select(block, underflow, ConstantInt(typ, 0), difference)
+        block.append(result)
+        return result
+    result = operands[0]
+    shift = 1
+    while shift < typ.bits:
+        mask = ConstantInt(
+            typ, sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
+        )
+        upper = LShr(block, typ, result, ConstantInt(typ, shift))
+        block.append(upper)
+        lower = And(block, typ, result, mask)
+        block.append(lower)
+        upper = And(block, typ, upper, mask)
+        block.append(upper)
+        result = Add(block, typ, lower, upper)
+        block.append(result)
+        shift *= 2
+    return result
+
+
+def expand_constant_expression(ctx: ISelContext, value: Value) -> Value | None:
+    """Select scalar constant casts/arithmetic using ordinary instruction rules.
+
+    Keep global initializers intact. Scratch instructions live at entry like
+    other materialized constants and are removed by ISel's normal cleanup.
+    GEP expressions are handled separately by preparation/address matching.
+    """
+    if not isinstance(value, ConstantExpr) or isinstance(value.type, VectorType):
+        return None
+    casts = {
+        ConstantExprOpcode.INTTOPTR: IntToPtr,
+        ConstantExprOpcode.PTRTOINT: PtrToInt,
+        ConstantExprOpcode.PTRTOADDR: PtrToInt,
+        ConstantExprOpcode.BITCAST: BitCast,
+        ConstantExprOpcode.TRUNC: Trunc,
+    }
+    binary = {
+        ConstantExprOpcode.ADD: Add,
+        ConstantExprOpcode.SUB: Sub,
+        ConstantExprOpcode.XOR: Xor,
+    }
+    if value.opcode not in casts and value.opcode not in binary:
+        return None
+    block = isel_temporary_block(ctx, ctx.llvm_function.basic_blocks[0].terminator())
+    if value.opcode in casts:
+        result = casts[value.opcode](value.type, block, value.operands[0])
+    else:
+        result = binary[value.opcode](block, value.type, *value.operands)
+    result.flags = (FLAG_NSW if value.nsw else 0) | (FLAG_NUW if value.nuw else 0)
+    block.append(result)
+    return result
 
 
 def expand_fmuladd(ctx: ISelContext, value: Value) -> Value | None:
@@ -33,9 +124,13 @@ def expand_fmuladd(ctx: ISelContext, value: Value) -> Value | None:
     if not isinstance(value, Call):
         return None
     name = value.operands[Call.OP_target].name
-    if name not in ("llvm.fmuladd.f32", "llvm.fmuladd.f64"):
+    if name not in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
         return None
-    typ = typ_float if name.endswith("f32") else typ_double
+    typ = {
+        "llvm.fmuladd.f32": typ_float,
+        "llvm.fmuladd.f64": typ_double,
+        "llvm.fmuladd.f80": typ_x86_fp80,
+    }[name]
     if (
         value.type is not typ
         or len(value.arguments) != 3

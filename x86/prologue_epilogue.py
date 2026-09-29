@@ -417,6 +417,8 @@ def _shrink_wrapped_frame(
     before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
     body_rsp, frame_state = _set_up(before, entry_rsp, save.arguments[0], saved, size)
     replace_uses_with(setup.results[0], frame_state)
+    known = {id(use) for use in old_uses}
+    setup_uses = [use for use in entry_rsp.uses if id(use) not in known]
 
     # Teardown on the edges into blocks that paths without a frame reach too.
     at_end: dict[Block, Value] = {}
@@ -480,6 +482,12 @@ def _shrink_wrapped_frame(
         block = use.owner.block
         use.set(body_rsp if block in region else value_at_entry(block))
 
+    # The setup itself is a new use, absent from old_uses. Paths reaching it
+    # may already carry RSP through block arguments (including loop phis).
+    # Reading the original entry value here would keep two SSA owners of
+    # the same physical register live across those arguments.
+    for use in setup_uses:
+        use.set(value_at_entry(save))
     _resolve_frame_addresses(function, body_rsp)
     _insert_epilogues(
         function, body_rsp, frame_state, None, region.__contains__, pushes

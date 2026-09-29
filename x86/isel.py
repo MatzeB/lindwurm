@@ -15,7 +15,13 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel.expand import expand_abs_difference, expand_fmuladd, expand_minmax
+from isel.expand import (
+    expand_abs_difference,
+    expand_constant_expression,
+    expand_fmuladd,
+    expand_integer_intrinsic,
+    expand_minmax,
+)
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.isel import (
     Forward,
@@ -117,7 +123,7 @@ from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
-from llvm_ir.types import typ_double, typ_float
+from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.unnamed_addr import UnnamedAddr as LLVMUnnamedAddr
 from llvm_ir.values import Value as LLVMValue
@@ -155,6 +161,7 @@ from . import (
     _isel_intrinsics,
     _isel_switch,
     _isel_vectors,
+    fp80,
     vex,
 )
 from ._isel_address import AddressMatch, match_address
@@ -396,7 +403,12 @@ from .operands import (
     adjust_register_operand,
     ccode_needs_parity,
 )
-from .vector import lower_wide_vector_memory, require_vector_features, vector_bits
+from .vector import (
+    lower_unsupported_vectors,
+    lower_wide_vector_memory,
+    require_vector_features,
+    vector_bits,
+)
 
 
 def _isel_reg_op_direct(
@@ -500,7 +512,7 @@ def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
     if isinstance(ir_type, LLVMVectorType):
         vector_bits(ir_type)
         return CLS_VR128
-    if ir_type in (typ_float, typ_double):
+    if ir_type in (typ_float, typ_double, typ_x86_fp80):
         return CLS_VR128
     if isinstance(ir_type, LLVMIntegerType):
         assert ir_type.bits <= 64
@@ -1161,7 +1173,7 @@ def _isel_va_arg(ctx: X86ISel, instruction: LLVMVAArg) -> tuple[Value, Value]:
 
 
 def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
-    if X86Feature.FeatureFMA not in ctx.policy.features:
+    if call.type is typ_x86_fp80 or X86Feature.FeatureFMA not in ctx.policy.features:
         replacement = expand_fmuladd(ctx, call)
         assert replacement is not None
         result = _isel_value_now(ctx, replacement)
@@ -1273,8 +1285,12 @@ def _isel_builtin(
         if vector_result is not None:
             isel_map_value(ctx, llvm_call, vector_result)
             return _isel_builtin_state(ctx, llvm_call), vector_result
-    if target_name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64"):
-        expected = typ_float if target_name.endswith("f32") else typ_double
+    if target_name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
+        expected = {
+            "llvm.fmuladd.f32": typ_float,
+            "llvm.fmuladd.f64": typ_double,
+            "llvm.fmuladd.f80": typ_x86_fp80,
+        }[target_name]
         if (
             llvm_call.type is not expected
             or len(llvm_call.arguments) != 3
@@ -1311,6 +1327,12 @@ def _isel_builtin(
         isel_map_value(ctx, llvm_call, result)
         return _isel_builtin_state(ctx, llvm_call), result
     assert target_name is not None
+
+    if (replacement := expand_integer_intrinsic(ctx, llvm_call)) is not None:
+        result = _isel_value_now(ctx, replacement)
+        assert result is not None
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
 
     if target_name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
         replacement = expand_minmax(ctx, llvm_call)
@@ -2097,7 +2119,11 @@ def _isel_condition(
         llvm_conv = llvm_conv.operands[0]
     if isinstance(llvm_conv, LLVMICmp):
         return _isel_icmp_flags(ctx, llvm_conv)
-    if isinstance(llvm_conv, LLVMFCmp) and llvm_conv.pred in _FCMP_CONDITIONS:
+    if (
+        isinstance(llvm_conv, LLVMFCmp)
+        and llvm_conv.pred in _FCMP_CONDITIONS
+        and llvm_conv.operands[0].type is not typ_x86_fp80
+    ):
         # Branch or move on the flags rather than on a byte made of them; a
         # condition that also needs the parity flag becomes two instructions
         # (_emit_conditional() in x86/emit.py, _isel_select()).
@@ -4228,6 +4254,10 @@ def _isel_state(ctx: X86ISel, llvm_instruction: LLVMInstruction) -> Value | Forw
 
 
 def _isel_value(ctx: X86ISel, llvm_value: LLVMValue) -> Value | Forward | None:
+    if (extended := fp80.select_value(ctx, llvm_value)) is not None:
+        return extended
+    if (expanded := expand_constant_expression(ctx, llvm_value)) is not None:
+        return Forward(expanded)
     vector_result = _isel_vectors.select_value(ctx, llvm_value)
     if vector_result is not None:
         return vector_result
@@ -4352,6 +4382,8 @@ def x86_select_instructions(
             "X86 ISel requires little-endian data and 64-bit pointers/indices"
         )
     require_vector_features(ir_function, policy)
+    fp80.require_features(ir_function, policy)
+    lower_unsupported_vectors(ir_function, data_layout)
     reduction = X86StrengthReductionPolicy(policy)
     isel_preparation(
         ir_function,

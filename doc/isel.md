@@ -21,7 +21,17 @@ selects into diamonds. A target with negated multiply-adds can also have
 negations moved out of products and splats into the factors of
 `llvm.fmuladd` (`isel/negation.py`), as LLVM's instcombine does; only where
 every use ends in such a factor, since elsewhere a negation with two users
-would become two. Selection itself never changes the LLVM function.
+would become two. Targets may run fixed-vector scalarization before this
+preparation so vector GEPs become ordinary scalar GEPs. Selection itself never
+changes the LLVM function.
+
+Preparation also expands `llvm.load.relative.iN` in `isel/relative_loads.py`:
+sign-extend or truncate the byte index to the pointer index width, load a signed
+i32 displacement with alignment four, and add that displacement to the original
+base pointer. The intrinsic suffix gives the index width, not the displacement
+width. Expanding before state planning preserves memory ordering and permits
+ordinary address/load selection. This follows LLVM's
+[PreISelIntrinsicLowering](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/PreISelIntrinsicLowering.cpp).
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),

@@ -12,7 +12,7 @@ Baseline SSE2 integer casts, shifts, multiplication and reductions.
   $ cg_test.py disabled.ll 2>&1 | tail -1
   ValueError: @trunc64_32: X86 vector selection requires SSE2 (and SSE)
 
-Variable divisors and shift counts are rejected explicitly.
+Variable divisors are rejected; per-lane shifts use scalar legalization.
 
   $ cat > variable.ll <<'IR'
   > define void @variable(ptr %a, ptr %b) {
@@ -26,5 +26,4 @@ Variable divisors and shift counts are rejected explicitly.
   $ cg_test.py variable.ll 2>&1 | tail -1
   ValueError: X86 vector division requires nonzero constant i32/i64 divisors
   $ sed 's/urem/shl/' variable.ll > shift.ll
-  $ cg_test.py shift.ll 2>&1 | tail -1
-  ValueError: X86 packed shifts currently require a constant splat count
+  $ cg_test.py shift.ll -o shift.s

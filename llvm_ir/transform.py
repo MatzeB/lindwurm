@@ -24,14 +24,17 @@ def insert_before(anchor: Instruction, instruction: Instruction) -> None:
 def erase_instruction(instruction: Instruction) -> None:
     assert not instruction.uses
     instruction.parent.instructions.remove(instruction)
-    for index, operand in enumerate(instruction.operands):
-        operand.uses[:] = [
-            use
-            for use in operand.uses
-            if not (use.user is instruction and use.index == index)
-        ]
-    instruction.operands.clear()
+    clear_operands(instruction)
     instruction._parent = None
+
+
+def clear_operands(user: User) -> None:
+    """Drop input references, including when disconnecting a cyclic SSA graph."""
+    for index, operand in enumerate(user.operands):
+        operand.uses[:] = [
+            use for use in operand.uses if not (use.user is user and use.index == index)
+        ]
+    user.operands.clear()
 
 
 def replace_all_uses_with(value: Value, replacement: Value) -> None:

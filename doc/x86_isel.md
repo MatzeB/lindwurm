@@ -194,6 +194,10 @@ their flags only for a `Cmp` of the same operands as a `Sub`
   13.8) calls a memory constant the most efficient way unless the data
   cache misses, and the register route takes two instructions, the second
   on port 5 only on Intel cores.
+- Scalar constant-expression casts (`inttoptr`, `ptrtoint`/`ptrtoaddr`,
+  `bitcast`, `trunc`) and add/sub/xor use temporary ordinary instructions through
+  `isel/expand.py`. Their widths and wrapping flags follow ordinary selection;
+  global initializers remain intact. GEP expressions keep their existing path.
 - A `dso_local` global is a RIP-relative LEA; any other global is loaded from
   the GOT (`_isel_got_address()`), on `AnyState` since the GOT never changes.
 - Everything made in the entry block is sunk to its uses by code placement;
@@ -287,8 +291,10 @@ of narrow values take one of their own width.
   above the width stops the search there, and bits above it do not matter.
   `llvm.bswap` is `bswap`, for `i16` `rol $8`. `llvm.bitreverse` is
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
-  shifts and `or`, as LLVM expands it without GFNI. `llvm.ctpop` needs
-  POPCNT or an expansion and is not selected.
+  shifts and `or`, as LLVM expands it without GFNI. Scalar `llvm.ctpop` at
+  8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without
+  requiring POPCNT. `llvm.usub.sat` at those widths expands to subtraction and
+  an unsigned-underflow comparison/select. Inputs are frozen before duplication.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
@@ -325,6 +331,37 @@ of narrow values take one of their own width.
   `sext` also handles odd widths by shifting; `zext` masks them. Both support
   scalar extensions up to 64 bits. `bitcast` between
   integer and float registers uses `movd`/`movq`.
+
+## Internal extended precision
+
+`x86/fp80.py` supports internal `x86_fp80` values without rounding them to
+binary64. Their 80 meaningful bits occupy the low bits of ordinary VR128 SSA
+values, so existing copies, phis and spills preserve the full representation.
+Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences:
+store XMM inputs into a private frame scratch area, compute with x87, store the
+80-bit result and reload it into XMM. Every pseudo leaves the x87 stack empty,
+including across branches and calls. No stack-register allocator is needed.
+
+Supported operations are add/subtract/multiply/divide, fneg, comparisons,
+selects, constants, phis, float/double extension and truncation, signed i32/i64
+conversions, and `llvm.fmuladd.f80` (separate multiply/add, even on FMA targets).
+Integer conversion temporarily selects truncation in the x87 control word and
+restores the original word. Ordinary default-environment FP semantics apply;
+constrained operations and dynamic rounding are unsupported.
+
+The scratch area is private and shared by these indivisible pseudos. They depend
+on FrameSetup, so placement cannot move them before stack allocation. They
+expose source/destination registers, frame addresses and EFLAGS clobbers to the
+normal backend. Comparisons materialize a boolean inside the pseudo; subsequent
+branches test that value, avoiding an unrematerializable flags dependency across
+blocks. The assembler expands each pseudo's instruction sequence after register
+allocation. Scratch traffic makes this a correctness implementation rather than
+an efficient x87 scheduler; instruction cost estimates do not yet price each
+sequence in detail.
+
+The external fp80 calling convention, explicit fp80 loads/stores, unsigned
+conversions and the other extended-precision intrinsics remain unsupported.
+SQLite's formatting and numeric parsing use the supported internal subset.
 
 ## Scalar floating-point selects
 

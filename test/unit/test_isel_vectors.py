@@ -470,12 +470,6 @@ def test_float_intrinsics(
             " %r = extractelement <2 x double> %v, i32 %index",
             "indices must be constant",
         ),
-        (
-            "%v = load <4 x double>, ptr %a\n"
-            " %w = fadd <4 x double> %v, %v\n"
-            " %r = extractelement <4 x double> %w, i32 0",
-            "wide vector operation",
-        ),
     ],
 )
 def test_unsupported(source: str, match: str) -> None:

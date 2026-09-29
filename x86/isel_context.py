@@ -29,3 +29,4 @@ class X86ISel(ISelContext):
     policy: X86Policy = DEFAULT_POLICY
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None
+    fp80_scratch: StackObject | None = None

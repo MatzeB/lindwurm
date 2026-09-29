@@ -27,13 +27,13 @@ would miss these even though the useful computations fit XMM registers.
 | --- | --- | --- |
 | 1 | Fixed XMM values, memory, constants, arithmetic, lane operations, phis | Implemented below |
 | 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
-| 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | Planned |
+| 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | Scalar fallback for the subset below; packed splitting planned |
 | 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
-| 2 | Comparisons, masks, selects and remaining conversions | Planned |
+| 2 | Comparisons, masks, selects and remaining conversions | Scalar fallback; packed selection planned |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
 | 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
-| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Planned |
+| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Scalar GEPs and all-active gathers; other cases planned |
 
 Matrix's native IR needs vector pointers, masked gathers and reductions.
 Linpack additionally needs wide arithmetic and casts. These are separate steps;
@@ -41,6 +41,33 @@ they are not supported by the initial memory splitting pass.
 Spectral-norm now passes vector selection but still requires dynamic stack
 allocation. N-body and salsa20 are in the default benchmark set. N-body also
 requires the numeric aggregate global emission described in `x86_emit.md`.
+
+## Scalar fallback before preparation
+
+`x86/vector.py:lower_unsupported_vectors()` selects the generic
+`isel/scalarize.py` fallback for a function containing unsupported local fixed
+vector computations: wide arithmetic/phis, short byte vectors, i1 masks,
+comparisons/selects, vector GEPs, per-lane shifts, and integer-to-FP casts with
+lanes other than i32. Functions that use supported SSE2 patterns keep packed
+selection; wide load/extract/store patterns keep the existing chunked lowering.
+
+The fallback replaces the function's vector graph with scalar lanes, caching
+phi results before following backedges. It handles arithmetic, same-lane-count
+casts, comparisons, selects, constant-index inserts/extracts, shuffles, integer
+reductions, vector-to-integer bit packing, and all-active masked gathers. GEPs
+become scalar GEPs before ordinary preparation normalizes their addresses.
+Vector loads/stores become exact-size scalar accesses at the original program
+point; alignment is reduced for each lane's offset. State planning runs later
+and can expose parallel ordinary loads. The old graph is disconnected before
+its instructions are erased, including cycles through phis.
+
+This is a correctness fallback, not a vector cost model. One unsupported pattern
+scalarizes the whole function's local vector graph, potentially losing otherwise
+useful packed operations. Vector ABI values, volatile/atomic or packed-bit memory,
+variable lane indices, inactive gather lanes, unsupported vector intrinsics and
+vector values referenced by metadata are rejected. Lane-count-changing bitcasts
+also need more legalization. Splitting into legal packed chunks and selecting
+real mask operations are the next optimization steps.
 
 ## AVX encodings
 
@@ -149,10 +176,10 @@ Implemented operations:
   environment assumptions: dynamic rounding and constrained intrinsics remain
   unsupported. Integer lane widths other than i32 are not converted here.
 
-Dynamic lane indices, vector comparisons/selects, other casts, floating-point
-reductions, scalable vectors, mask element types, and vector ABI
-arguments/results remain unsupported. Selection diagnoses unsupported shapes
-and operations rather than silently taking a scalar pattern.
+Dynamic lane indices, floating-point reductions, scalable vectors, and vector
+ABI arguments/results remain unsupported. The fallback below handles vector
+comparisons/selects and mask computations that packed selection cannot select.
+Unsupported operations still receive diagnostics.
 
 ## Wide memory legalization
 

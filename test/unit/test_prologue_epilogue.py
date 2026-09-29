@@ -389,3 +389,42 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
     x86_prologue_epilogue(function)
     _verify(function)
     assert all(argument._owner is None for argument in carried)
+
+
+def test_shrink_wrap_after_unframed_irreducible_loop() -> None:
+    # Two loop entries retain cyclic RSP block arguments before the save point.
+    function = _laid_out("""
+declare void @g()
+define i32 @f(ptr %p, ptr %q, i1 %which) {
+entry: br i1 %which, label %a, label %b
+a:
+    %v = load volatile i32, ptr %p
+    %c = icmp eq i32 %v, 0
+    br i1 %c, label %b, label %end
+b:
+    %w = load volatile i32, ptr %q
+    %d = icmp eq i32 %w, 0
+    br i1 %d, label %a, label %end
+end:
+    %t = load volatile i32, ptr %p
+    %e = icmp eq i32 %t, 1
+    br i1 %e, label %cold, label %exit
+cold:
+    call void @g()
+    call void @g()
+    br label %exit
+exit: ret i32 42
+}
+    """)
+    x86_prologue_epilogue(function)
+    _verify(function)
+    prologues = [
+        op
+        for block in function.blocks
+        for op in block.operations
+        if op.name is I_SUB64ri32
+    ]
+    assert len(prologues) == 1
+    assert prologues[0].block is not function.entry()
+    assert isinstance(prologues[0].operands[0].value, BlockArgument)
+    assert prologues[0].operands[0].value.owner is not function.entry()

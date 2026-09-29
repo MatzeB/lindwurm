@@ -17,6 +17,7 @@ from isel.lsr_formula import StrengthReductionPolicy
 from isel.memops import MemoryLoweringPolicy, lower_memory_intrinsics
 from isel.metadata import metadata_values
 from isel.negation import push_negations
+from isel.relative_loads import lower_relative_loads
 from isel.selects import SelectLoweringPolicy, lower_selects
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
@@ -71,6 +72,7 @@ def isel_preparation(
     (`isel/negation.py`).
     """
     lowered = lower_geps(function, data_layout)
+    lowered = lower_relative_loads(function, data_layout) or lowered
     if memory is not None:
         lowered = lower_memory_intrinsics(function, data_layout, memory) or lowered
     if strength_reduction is not None:

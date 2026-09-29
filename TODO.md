@@ -16,7 +16,9 @@ compile with llpc and pass the suite's lit checks; each of the others fails
 to compile, nearly all on vector operations the SSE2 selection does not
 cover yet. Other blockers: exception tables (`except`, see "Unwind
 information"), `i40` stores (spirit), `blockaddress` and `indirectbr`
-(evalloop). MultiSource and other C/C++ code have not been measured.
+(evalloop). This inventory predates the MultiSource work. SQLite now compiles
+and passes its reference SQL workload with default long-double precision; see
+`doc/benchmark_log.md` for the input revision and reproduction details.
 
 Next improvements, with priorities to be checked against real inputs:
 
@@ -25,10 +27,10 @@ Next improvements, with priorities to be checked against real inputs:
    test whole-module emission, linking and execution too before claiming
    that a program works.
 2. Extend address preparation beyond fixed scalar GEPs (doc/isel.md, "GEP
-   preparation"): vector-result and scalable GEPs, symbolic
-   constant-expression indices, nonzero address spaces and non-64-bit
-   pointer or index layouts. Runtime indices wider than 64 bits need
-   wide-integer selection. GEP flags other than those carried to the scaling
+   preparation"): scalable GEPs, symbolic constant-expression indices,
+   nonzero address spaces and non-64-bit
+   pointer or index layouts. Local fixed vector GEPs have a scalar fallback.
+   Runtime indices wider than 64 bits need wide-integer selection. GEP flags other than those carried to the scaling
    `mul` are dropped. Fold static alloca addresses into memory operands
    rather than materializing each with a LEA.
 3. Integers wider than 64 bits, and stores of odd widths above 16 bits
@@ -49,16 +51,17 @@ Next improvements, with priorities to be checked against real inputs:
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit
    nothing and every alloca keeps its own slot until then.
-6. Floating point: `frem` and other libcalls, formats other than float and
-   double, constrained FP with an explicit rounding/exception-state design,
-   and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
-   `X86Policy.features` holds the subtarget features, but selection
-   consults them only for vectors and strength reduction: `llvm.fmuladd`
-   reads `+fma` from the raw attribute, and with the features `ctlz`/`cttz`
-   could use LZCNT/TZCNT, `ctpop` POPCNT (baseline needs an expansion, not selected yet) and the
-   rounding intrinsics ROUNDSD instead of libm calls. Extend FP select
+6. Floating point: `frem` and other libcalls, the external fp80 ABI and
+   explicit fp80 memory accesses, other FP formats, constrained FP with an
+   explicit rounding/exception-state design, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
+   `X86Policy.features` gates vectors, internal fp80 operations and FMA.
+   Extend feature selection so `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop`
+   can use POPCNT (a baseline expansion now exists), and rounding intrinsics
+   can use ROUNDSD instead of libm calls. Extend FP select
    diamonds beyond the initial scalar recurrence/expensive-arm heuristic:
    group adjacent selects, use branch profiles and model misprediction cost.
+   Internal fp80 arithmetic now uses balanced x87 pseudos with XMM values;
+   reduce scratch traffic and model sequence costs before tuning performance.
    Cheap integer-conditioned FP selects still use GPR CMOV; FCmp selects
    have XMM masks/blends and exact min/max patterns. Vector constants are still
    built from integer immediates with MOVQ; scalar ones come from the
