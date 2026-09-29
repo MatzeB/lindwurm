@@ -36,6 +36,9 @@ SHUFFLES += [
 ]
 
 
+FMA = '"target-features"="+avx,+fma"'
+
+
 def _wrapper(name: str, typ: str, body: str, result_type: str | None = None) -> str:
     result_type = typ if result_type is None else result_type
     return f"""
@@ -104,6 +107,13 @@ def _source() -> str:
                 source += _wrapper(
                     f"{intrinsic}_{element}", typ, f"%r = call {typ} @{name}({args})"
                 )
+                if intrinsic == "fmuladd":
+                    # The same with FMA: vfmadd213ps/pd rather than mul + add.
+                    source += _wrapper(
+                        f"fmuladd_fma_{element}",
+                        typ,
+                        f"%r = call {typ} @{name}({args})",
+                    ).replace("ptr %out) {", f"ptr %out) {FMA} {{")
             source += _wrapper(f"fneg_{element}", typ, f"%r = fneg {typ} %x")
     for number, (lanes, element, mask) in enumerate(SHUFFLES):
         typ = f"<{lanes} x {element}>"
@@ -405,6 +415,7 @@ def test_float_intrinsics(
         "<" + fmt * lanes, *[float((i + 1) ** 4 + (i + 1) ** 2) for i in range(lanes)]
     )
     assert _run(vector_library, f"fmuladd_{element}", data, data, 16) == expected
+    assert _run(vector_library, f"fmuladd_fma_{element}", data, data, 16) == expected
     width = 32 if fmt == "f" else 64
     values = [
         1 << (width - 1),
@@ -559,11 +570,20 @@ def test_sse2_not_required_for_integer_function() -> None:
     """)
 
 
+def test_packed_fmuladd_with_fma() -> None:
+    assembly = _compile(_source())
+    assert "vfmadd213ps" in assembly and "vfmadd213pd" in assembly
+
+
 def test_whole_subset_with_only_sse2() -> None:
-    source = _source().replace(
-        "ptr %out) {",
-        'ptr %out) "target-cpu"="x86-64" '
-        '"target-features"="+sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-avx,-avx2,-fma" {',
+    source = (
+        _source()
+        .replace(f"{FMA} ", "")
+        .replace(
+            "ptr %out) {",
+            'ptr %out) "target-cpu"="x86-64" '
+            '"target-features"="+sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-avx,-avx2,-fma" {',
+        )
     )
     assembly = _compile(source)
     assert "sqrtpd" in assembly and "pmullw" in assembly and "pshufd" in assembly

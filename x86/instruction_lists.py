@@ -353,7 +353,7 @@ CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
     {ins.I_CMOV16rr, ins.I_CMOV32rr, ins.I_CMOV64rr}
 )
 
-# Scalar fused multiply-adds that compute the same with their tied first and
+# Fused multiply-adds that compute the same with their tied first and
 # their third operand swapped as the other form: `213` multiplies the first
 # two operands and adds the third, `231` multiplies the last two and adds the
 # first (x86/mutate.py). So the tie can go to a dying addend.
@@ -362,4 +362,8 @@ FMA_COMMUTED: dict[MIOperationName, MIOperationName] = {
     ins.I_VFMADD231SSr: ins.I_VFMADD213SSr,
     ins.I_VFMADD213SDr: ins.I_VFMADD231SDr,
     ins.I_VFMADD231SDr: ins.I_VFMADD213SDr,
+    ins.I_VFMADD213PSr: ins.I_VFMADD231PSr,
+    ins.I_VFMADD231PSr: ins.I_VFMADD213PSr,
+    ins.I_VFMADD213PDr: ins.I_VFMADD231PDr,
+    ins.I_VFMADD231PDr: ins.I_VFMADD213PDr,
 }

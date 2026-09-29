@@ -196,6 +196,11 @@ def adjust(data: dict[str, Instance]) -> None:
         "CVTPD2PSrr",
         "CVTTPS2DQrr",
         "CVTTPD2DQrr",
+        # llvm.fmuladd of vectors.
+        "VFMADD213PSr",
+        "VFMADD213PDr",
+        "VFMADD231PSr",
+        "VFMADD231PDr",
     ]
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     for name in scalar_fp + packed_fp + vex_fp:

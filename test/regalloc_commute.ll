@@ -34,5 +34,18 @@ define float @fma_square(float %a, float %b, float %c) #1 {
 
 declare float @llvm.fmuladd.f32(float, float, float)
 
+; The same for a packed multiply-add: `vfmadd231pd`.
+define void @fma_square_packed(ptr %p, ptr %q, ptr %out) #1 {
+  %a = load <2 x double>, ptr %p
+  %b = load <2 x double>, ptr %q
+  %s = fadd <2 x double> %b, %b
+  %r = call <2 x double> @llvm.fmuladd.v2f64(<2 x double> %a, <2 x double> %a, <2 x double> %s)
+  %t = fadd <2 x double> %r, %a
+  store <2 x double> %t, ptr %out
+  ret void
+}
+
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+
 attributes #0 = { "target-features"="+sse2,-avx" }
 attributes #1 = { "target-cpu"="haswell" }

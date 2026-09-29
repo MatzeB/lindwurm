@@ -30,6 +30,7 @@ from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import MIOperationName, new_mi_operation
 from x86 import isel
 from x86.gen import instructions as ins
+from x86.gen.features import X86Feature
 from x86.isel_context import X86ISel
 from x86.vector import element_bits, lane_index, vector_bits
 
@@ -497,6 +498,12 @@ def select_intrinsic(ctx: X86ISel, call: llvm.Call, name: str) -> Value | None:
         )
     # fmuladd permits separate rounding; llvm.fma does not and is unsupported.
     a, b, c = call.arguments
+    if X86Feature.FeatureFMA in ctx.policy.features:
+        op = ins.I_VFMADD213PSr if width == 32 else ins.I_VFMADD213PDr
+        operation = new_mi_operation(op, block)
+        for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, c)):
+            isel._isel_reg_op(ctx, operation, spec, value)
+        return add_reg_res(operation, op.RES_dst)
     product = _binary(ctx, block, ins.I_MULPSrr if width == 32 else ins.I_MULPDrr, a, b)
     return _binary(
         ctx, block, ins.I_ADDPSrr if width == 32 else ins.I_ADDPDrr, product, c

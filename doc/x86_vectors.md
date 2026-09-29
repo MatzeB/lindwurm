@@ -97,8 +97,10 @@ Implemented operations:
   with GPR-to-XMM moves and unpacking, without a constant pool. Undefined lanes
   choose zero; `freeze` forwards this stable materialization.
 - Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, and
-  `llvm.fmuladd`. The latter uses separate multiply/add, which its contract
-  allows; `llvm.fma` is not treated as fmuladd.
+  `llvm.fmuladd`. The latter is `vfmadd213ps/pd` with FMA, which the
+  allocator turns into the `231` form to tie a dying addend, and a separate
+  multiply/add without, which its contract allows; `llvm.fma` is not treated
+  as fmuladd.
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Low-32-bit
   multiplication uses PMULUDQ separately for even and odd lanes, then shuffles
   and interleaves their low dwords. Low-64-bit multiplication adds the low-low

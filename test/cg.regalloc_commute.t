@@ -36,4 +36,18 @@
   \tretq (esc)
   .Lfunc_end2:
   .size\tfma_square, .Lfunc_end2-fma_square (esc)
+  .text
+  .globl\tfma_square_packed (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tfma_square_packed,@function (esc)
+  fma_square_packed:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvmovups\t(%rsi), %xmm1 (esc)
+  \tvaddpd\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvfmadd231pd\t%xmm0, %xmm0, %xmm1 (esc)
+  \tvaddpd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovups\t%xmm1, (%rdx) (esc)
+  \tretq (esc)
+  .Lfunc_end3:
+  .size\tfma_square_packed, .Lfunc_end3-fma_square_packed (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
