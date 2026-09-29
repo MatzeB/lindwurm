@@ -41,6 +41,7 @@ from isel.magic_division import (
     unsigned_division,
 )
 from isel.preparation import isel_preparation
+from isel.selects import SELECT_ARM_METADATA
 from isel.state import StateRef, compute_state_plan, contract_load_state
 from isel.store_merging import merge_constant_stores
 from llvm_analysis.bounds import unsigned_upper_bound
@@ -118,7 +119,7 @@ from llvm_ir.types import typ_void as llvm_typ_void
 from llvm_ir.unnamed_addr import UnnamedAddr as LLVMUnnamedAddr
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_no_edge_hoist
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -141,6 +142,7 @@ from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
 from x86.memops import memory_lowering_policy
 from x86.policy import X86Policy, decide_frame_pointer
+from x86.selects import select_lowering_policy
 from x86.strength_reduction import X86StrengthReductionPolicy
 
 from . import (
@@ -2023,6 +2025,16 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: LLVMICmp) -> tuple[CCODE, Value]:
 def _isel_condition(
     ctx: X86ISel, llvm_conv: LLVMValue, block: Block
 ) -> tuple[CCODE, Value]:
+    # A private freeze of a comparison needs no boolean materialization: the
+    # machine comparison chooses concrete flags even for a poison input.
+    # Do not bypass a shared freeze, whose other uses must see the same bits.
+    if (
+        isinstance(llvm_conv, LLVMFreeze)
+        and len(llvm_conv.uses) == 1
+        and isinstance(llvm_conv.operands[0], (LLVMICmp, LLVMFCmp))
+        and len(llvm_conv.operands[0].uses) == 1
+    ):
+        llvm_conv = llvm_conv.operands[0]
     if isinstance(llvm_conv, LLVMICmp):
         return _isel_icmp_flags(ctx, llvm_conv)
     if isinstance(llvm_conv, LLVMFCmp) and llvm_conv.pred in _FCMP_CONDITIONS:
@@ -4220,7 +4232,7 @@ def x86_select_instructions(
 ) -> MIFunction:
     """Normalize LLVM IR in place, plan state dependencies, then select MIR.
 
-    `policy` supplies features and tunes preparation's loop strength reduction.
+    `policy` supplies features and tunes preparation, including select diamonds.
     `parallel_loads=False` preserves serial state for comparison experiments.
     """
     function_type = cast(LLVMFunctionType, ir_function.value_type)
@@ -4245,6 +4257,7 @@ def x86_select_instructions(
         data_layout,
         reduction,
         memory=memory_lowering_policy(policy),
+        selects=select_lowering_policy(policy),
     )
     lower_wide_vector_memory(ir_function)
     _isel_dynamic_stack.lower_dynamic_allocas(ir_function, data_layout)
@@ -4270,6 +4283,12 @@ def x86_select_instructions(
     )
     try:
         function = _select_function(ctx)
+        for llvm_block in ir_function:
+            if any(
+                key == SELECT_ARM_METADATA
+                for key, _ in llvm_block.terminator().metadata
+            ):
+                set_no_edge_hoist(isel_block(ctx, llvm_block))
         vex.select_vex(function, policy)
         function.policy = decide_frame_pointer(function, policy)
         return function

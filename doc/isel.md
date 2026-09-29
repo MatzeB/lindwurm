@@ -15,13 +15,65 @@ chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with, and loop counters whose exit test reads the old value get their update
 rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
-policies for general loop strength reduction and for expanding small memory
-intrinsics into loads/stores. Selection itself never changes the LLVM function.
+policies for general loop strength reduction, expanding small memory
+intrinsics into loads/stores, and exposing conditional computations by turning
+selects into diamonds. Selection itself never changes the LLVM function.
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
 scheduling, register allocation, frame layout and emission, which
 includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR verifier.
+
+## Select diamonds
+
+`isel/selects.py:lower_selects()` runs last in preparation, before state
+planning and core instruction selection. `SelectLoweringPolicy` supplies a
+profitability callback and budgets: at most 32 diamonds per function and
+32 instructions moved per arm by default. Existing generated joins count
+against the budget when preparation runs again. Target decisions live in
+`x86/selects.py`; without a select policy the generic preparation leaves
+selects alone.
+
+For each scalar select, the pass finds the exclusive backward slice of each
+arm in the same block. It walks backwards in program order, accepting an
+instruction only when every ordinary use is the corresponding select arm
+or an already accepted instruction. A dependency shared within an arm can
+move; one shared between arms or used elsewhere stays. The whitelist admits
+ordinary arithmetic, bitwise operations and simple casts. Loads (including
+ordinary loads), stores, calls, constrained FP, freezes and other operations
+stay in place. A metadata reference also prevents sinking, since metadata
+uses are not in the ordinary use lists.
+
+The original block branches to the computation arms, which join in a block
+containing a phi and the original instructions after the select. An empty
+arm goes directly to the join, producing a triangle. The pass repairs
+successor-phi predecessor labels, including backedges and duplicate edges,
+replaces uses and metadata references to the select with the phi, and gives
+new blocks and values unique names. The old terminator keeps its metadata.
+The select's branch weights move to the branch; debug metadata also follows
+the branch and phi. Other select metadata and fast-math flags are not copied
+to unrelated instructions.
+
+The branch condition is frozen unless it is already a freeze. A poison
+select result can be unobserved, whereas a branch on poison has immediate
+undefined behavior; freezing avoids introducing that undefined behavior.
+Constant conditions, vector selects, identical arms, unused selects and
+`!unpredictable` selects do not form diamonds.
+
+Each nonempty arm's jump carries private `!llparse.select.arm` metadata.
+ISel translates it to `MIBlockProperties.no_edge_hoist`, printed and parsed
+as `no_edge_hoist`. Normal placement can sink the exclusive work into the
+arms, but edge-move hoisting after allocation must not speculate it again.
+Keeping the marker in LLVM metadata also preserves this decision across
+explicit preparation followed by printing, parsing and selection.
+
+The structure follows LLVM's
+[SelectOptimize](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/SelectOptimize.cpp):
+exclusive arm slices, select-to-phi conversion and a frozen condition. We do
+not yet group adjacent selects, sink loads with alias analysis, or reproduce
+LLVM's profile and loop dependency cost models. LLVM branch weights are
+preserved, but MIR block frequency/layout still use their existing static
+heuristics; this pass does not invent a rare-arm probability.
 
 ## GEP preparation
 

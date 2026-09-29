@@ -13,6 +13,7 @@ from .mifunction import (
     register_stack_object,
     set_block_alignment,
     set_landing_pad,
+    set_no_edge_hoist,
     set_value_name,
 )
 from .mioperation import (
@@ -335,6 +336,8 @@ class Parser:
             set_block_alignment(block, alignment)
         if self.maybe_name("landing_pad"):
             set_landing_pad(block)
+        if self.maybe_name("no_edge_hoist"):
+            set_no_edge_hoist(block)
 
         self.expect(LBRACE)
         self.skip_newlines()

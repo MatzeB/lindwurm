@@ -12,6 +12,8 @@ too, for nothing, which is why only cheap edges' blocks qualify.
 A block B qualifies when
 
 - its only predecessor P ends in a conditional branch, and B in a jump;
+- B has no `no_edge_hoist` property: select preparation marks computation
+  arms that it deliberately made conditional;
 - every other instruction of B reads and writes registers only: no state,
   which memory accesses and side effects have, and no clobbers;
 - nothing they write is live at the end of P towards another successor, is
@@ -63,6 +65,7 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     edge_target_weight,
+    has_no_edge_hoist,
 )
 from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
 from mir.mistate import StateType
@@ -144,7 +147,7 @@ def _live_in_units(
 def _movable(block: Block) -> bool:
     """Whether everything in `block` but its jump reads and writes registers
     only, and none of it writes flags a branch in front of it could read."""
-    if not block.operations:
+    if not block.operations or has_no_edge_hoist(block):
         return False
     name = block.terminator().name
     if not isinstance(name, MIOperationName):

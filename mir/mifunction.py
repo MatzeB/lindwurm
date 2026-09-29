@@ -53,6 +53,23 @@ class MIBlockProperties:
     # throws. Its register arguments arrive in fixed registers, set by the
     # unwinder: the edge feeds them ARBITRARY values, which transfer nothing.
     landing_pad: bool = False
+    # Preparation deliberately made this computation conditional. Do not
+    # undo that choice by speculating its instructions in edge-move hoisting.
+    no_edge_hoist: bool = False
+
+
+def has_no_edge_hoist(block: Block) -> bool:
+    properties = block.properties
+    return isinstance(properties, MIBlockProperties) and properties.no_edge_hoist
+
+
+def set_no_edge_hoist(block: Block) -> None:
+    properties = block.properties
+    if properties is None:
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.no_edge_hoist = True
 
 
 def block_alignment(block: Block) -> int:

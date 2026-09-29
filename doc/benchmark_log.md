@@ -35,6 +35,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-28: Select diamonds in Ptrdist/ks
+
+Working tree based on `4cc593b`, with select-diamond preparation enabled
+versus `cg_test.py --no-select-diamonds` on the same tree. Both use
+`--scheduler=pressure` and the cached native-feature LLVM inputs. The first
+translation unit has no eligible selects; the second lowers one accumulator
+update in `CAiBj` and its inlined copy in `FindMaxGpAndSwap`. All build outputs
+are local to `llparse_codex_2/build/select-diamonds`; cached inputs from the
+main checkout were only read.
+
+The cached `0_KS-1.ll` SHA-256 is
+`3fb99259730d809c368c81e7eca8a30e1a1935a9ca45f484f2f7628ad92a351e`;
+`1_KS-2.ll` is
+`00fa345a33a5715a0973783793a23e00c180c348effeb3c7fdffaed908cfe8fa`.
+Both prepared modules pass LLVM 21's verifier. Executables are linked with
+`cc ... -lm` and run with the suite's `KL-4.in`. Every output, including the
+exit status, agrees exactly with `ks.reference_output`.
+
+These are medians of three interleaved runs per variant at one code position,
+with `taskset -c 3 perf stat` counting `cpu_core/instructions/u`,
+`cpu_core/cycles/u` and `cpu_core/branch-misses/u`. The LLVM comparison links
+the cached llc assembly for both translation units. The machine was shared
+and the full test suite was also running: cycle counts are indicative,
+not an offset-averaged performance claim.
+
+| Variant | Instructions | Cycles | Branch misses |
+| --- | ---: | ---: | ---: |
+| Select diamonds disabled | 6,898,504,191 | 2,090,181,922 | 1,081,474 |
+| Select diamonds enabled | 4,748,914,513 | 1,292,466,674 | 8,473,582 |
+| Cached llc | 4,396,483,205 | 1,279,039,240 | 6,028,339 |
+
+Instructions fall 31.2%, cycles 38.2%. Branch misses increase, but the
+unchanged accumulator path avoids the unconditional `vaddss`, two XMM-to-GPR
+moves, a GPR CMOV and the GPR-to-XMM move. The hot loop becomes a memory
+compare and branch around an out-of-line `vaddss`, followed by the linked-list
+advance and loop test. The result stays in XMM. This is a targeted result;
+profitability of the static heuristic across other workloads remains open.
+
 ## 2026-09-28: Compile time in tramp3d-v4 edge-move hoisting
 
 Working tree based on `578064cecedda50b4311d2d01f998996dd3ae2bb`, with cached

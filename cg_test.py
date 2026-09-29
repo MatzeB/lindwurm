@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from sys import stderr
 from typing import Literal, TextIO
@@ -88,6 +88,7 @@ class CGContext:
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
     parallel_loads: bool = True
+    select_diamonds: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
 
@@ -198,6 +199,8 @@ def cg_function(
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
     policy = x86_policy(llvm_function)
+    if not ctx.select_diamonds:
+        policy = replace(policy, select_diamonds=False)
     try:
         function = run_pass_transform(
             run_ctx,
@@ -350,6 +353,12 @@ def _main() -> None:
         help="keep ordinary loads on a serial state chain for comparison",
     )
     parser.add_argument(
+        "--no-select-diamonds",
+        dest="select_diamonds",
+        action="store_false",
+        help="keep selects branchless for comparison",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -416,6 +425,7 @@ def _main() -> None:
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,
+            select_diamonds=args.select_diamonds,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after

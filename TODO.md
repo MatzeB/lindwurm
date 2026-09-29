@@ -56,8 +56,11 @@ Next improvements, with priorities to be checked against real inputs:
    consults them only for vectors and strength reduction: `llvm.fmuladd`
    reads `+fma` from the raw attribute, and with the features `ctlz`/`cttz`
    could use LZCNT/TZCNT, `ctpop` POPCNT (baseline needs an expansion, not selected yet) and the
-   rounding intrinsics ROUNDSD instead of libm calls. An FP `select` goes
-   through general-purpose registers and CMOV. Vector constants are still
+   rounding intrinsics ROUNDSD instead of libm calls. Extend FP select
+   diamonds beyond the initial scalar recurrence/expensive-arm heuristic:
+   group adjacent selects, use branch profiles and model misprediction cost.
+   Cheap integer-conditioned FP selects still use GPR CMOV; FCmp selects
+   have XMM masks/blends and exact min/max patterns. Vector constants are still
    built from integer immediates with MOVQ; scalar ones come from the
    constant pool, which could take the vector ones too.
 7. Atomics, operand bundles and further intrinsics; prioritize them from the

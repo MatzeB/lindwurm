@@ -3,8 +3,9 @@
 `isel_preparation()` lowers GEPs to byte `PtrAdd` chains, optionally expands
 small memory intrinsics (`isel/memops.py`), then reduces the strength of loop
 counters (`isel/strength_reduction.py`) or, without a target policy, rotates
-their updates (`isel/induction.py`). The steps are target independent,
-deterministic and idempotent.
+their updates (`isel/induction.py`). An optional select policy then exposes
+conditional computation as diamonds (`isel/selects.py`). The transformations
+are target independent; policies decide which expansions are worthwhile.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from copy import copy
 from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
 from isel.memops import MemoryLoweringPolicy, lower_memory_intrinsics
+from isel.metadata import metadata_values
+from isel.selects import SelectLoweringPolicy, lower_selects
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
@@ -30,13 +33,11 @@ from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     GetElementPtr,
-    MetadataAsValue,
     Mul,
     PtrAdd,
     SExt,
     Trunc,
 )
-from llvm_ir.metadata import MDSpecializedNode, MDTuple, Metadata, ValueAsMetadata
 from llvm_ir.transform import (
     erase_instruction,
     insert_before,
@@ -47,47 +48,13 @@ from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
 
 
-def _metadata_values(function: Function) -> list[ValueAsMetadata]:
-    """Metadata references aren't represented in Value.uses."""
-    seen: set[int] = set()
-    values: list[ValueAsMetadata] = []
-
-    def visit(metadata: Metadata | None) -> None:
-        if metadata is None or id(metadata) in seen:
-            return
-        seen.add(id(metadata))
-        if isinstance(metadata, ValueAsMetadata):
-            values.append(metadata)
-        elif isinstance(metadata, MDTuple):
-            for operand in metadata.operands:
-                visit(operand)
-        elif isinstance(metadata, MDSpecializedNode):
-            for _, operand in metadata.fields:
-                visit(operand)
-
-    for node in function.parent.metadata_nodes.values():
-        visit(node)
-    for named in function.parent.named_metadata:
-        for node in named.operands:
-            visit(node)
-    for _, node in function.metadata:
-        visit(node)
-    for block in function:
-        for instruction in block:
-            for _, node in instruction.metadata:
-                visit(node)
-            for operand in instruction.operands:
-                if isinstance(operand, MetadataAsValue):
-                    visit(operand.metadata)
-    return values
-
-
 def isel_preparation(
     function: Function,
     data_layout: DataLayout,
     strength_reduction: StrengthReductionPolicy | None = None,
     *,
     memory: MemoryLoweringPolicy | None = None,
+    selects: SelectLoweringPolicy | None = None,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
@@ -96,19 +63,22 @@ def isel_preparation(
     `memory` policy, small memory intrinsics become ordinary loads/stores.
     With a target's `strength_reduction` policy, loop strength reduction follows
     (`isel/strength_reduction.py`); without, the two fixed rewrites of
-    `isel/induction.py`.
+    `isel/induction.py`. Finally, `selects` can turn profitable selects into
+    diamonds, before state planning sees the resulting CFG.
     """
     lowered = lower_geps(function, data_layout)
     if memory is not None:
         lowered = lower_memory_intrinsics(function, data_layout, memory) or lowered
     if strength_reduction is not None:
         reduced = strength_reduce(function, strength_reduction)
-        return lowered or reduced
-    # Counting down first: a loop whose exit test then reads the new counter
-    # has nothing left for the rotation to do.
-    counted = count_down_to_exits(function)
-    rotated = rotate_induction_updates(function)
-    return lowered or counted or rotated
+    else:
+        # Counting down first: a loop whose exit test then reads the new counter
+        # has nothing left for the rotation to do.
+        counted = count_down_to_exits(function)
+        rotated = rotate_induction_updates(function)
+        reduced = counted or rotated
+    diamonds = selects is not None and lower_selects(function, selects)
+    return lowered or reduced or diamonds
 
 
 def lower_geps(function: Function, data_layout: DataLayout) -> bool:
@@ -148,7 +118,7 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
     if not plans:
         return False
 
-    metadata_values = _metadata_values(function)
+    metadata_refs = metadata_values(function)
     names = {
         value.name
         for value in [*function.arguments, *function.basic_blocks, *instructions]
@@ -233,7 +203,7 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
         replace_all_uses_with(instruction, base)
         erase_instruction(instruction)
 
-    for metadata in metadata_values:
+    for metadata in metadata_refs:
         while metadata.value in replacements:
             metadata.value = replacements[metadata.value]
     return True

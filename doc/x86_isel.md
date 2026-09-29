@@ -306,7 +306,9 @@ of narrow values take one of their own width.
 - **`select`** is `cmov` on the flags of its condition (see below).
   Scalar floating-point selects driven by a single-use, same-width `fcmp`
   stay in XMM registers through masks, blends, or exact min/max patterns;
-  other floating-point selects transfer their bits through integer registers.
+  preparation turns profitable integer-conditioned FP computations into
+  diamonds. Remaining floating-point selects transfer their bits through
+  integer registers.
 - **Floating point** uses scalar SSE: `addss`/`addsd` and friends with a
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
   (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
@@ -323,10 +325,34 @@ of narrow values take one of their own width.
 
 ## Scalar floating-point selects
 
+Before selection, `x86/selects.py` supplies the select-diamond preparation
+policy described in `doc/isel.md`. It considers `float` and `double` results
+with integer or boolean conditions, keeping FCmp conditions (including a
+frozen FCmp) available for the XMM patterns below. A movable arm qualifies
+when it contains an ordinary FP division, at least three FP arithmetic
+instructions, or a loop-carried arithmetic update. For the latter, the other
+arm must be a phi in the same block, fed by the select, and read by an FP
+arithmetic instruction in the movable slice. This lets the unchanged path
+bypass both the arithmetic and the FP-to-GPR CMOV round trip.
+
+This is a static heuristic: a loop recurrence does not prove its condition
+predictable, and mispredictions may outweigh the saved work. Cheap isolated
+adds, sign changes, shared computations, `!unpredictable`, and size-optimized
+functions stay branchless. `X86Policy.select_diamonds` defaults to true;
+`optsize`/`minsize` disable it. `cg_test.py --no-select-diamonds` and
+`CGContext(select_diamonds=False)` disable the preparation for comparisons.
+No diamonds are inferred from scalar selects synthesized later by ISel.
+
+For a single-use freeze of a single-use comparison, branch selection uses
+the comparison's flags directly. The machine flags provide one concrete
+choice without materializing an integer boolean. A shared freeze is retained
+so all of its uses observe the same chosen value.
+
 `_isel_fp_select.py` matches `float` and `double` selects before the general
 flags/CMOV lowering. The condition must be a single-use `fcmp` with the same
 operand type as the selected values. Shared conditions, integer conditions,
-and mixed comparison/result widths keep the existing fallback. This avoids
+and mixed comparison/result widths that remain after preparation keep the
+existing fallback. This avoids
 duplicating a comparison already needed as flags or as an integer boolean.
 Constant `fcmp true`/`false` conditions forward the selected arm.
 

@@ -23,6 +23,7 @@ from .mifunction import (
     block_alignment,
     get_stack_object_name,
     get_value_name,
+    has_no_edge_hoist,
     is_landing_pad,
 )
 from .mioperation import (
@@ -91,12 +92,15 @@ def print_type(out: PrintContext, type: Type) -> None:
 
 def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block, and
-    `landing_pad` for a block the unwinder lands in."""
+    `landing_pad` for an unwind target, and `no_edge_hoist` for deliberately
+    conditional computation that edge-move hoisting must preserve."""
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
     if is_landing_pad(block):
         out.write(" landing_pad")
+    if has_no_edge_hoist(block):
+        out.write(" no_edge_hoist")
 
 
 def print_context(out: TextIO) -> PrintContext:
