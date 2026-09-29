@@ -122,7 +122,7 @@
   \tjmp\t.LBB0_11 (esc)
   \t.p2align\t4 (esc)
   .LBB0_17:
-  \tbtl\t%edx, %r12d (esc)
+  \tbtq\t%rdx, %r12 (esc)
   \tjb\t.LBB0_7 (esc)
   \tbtq\t%rdx, %r15 (esc)
   \tjb\t.LBB0_25 (esc)

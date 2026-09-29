@@ -200,10 +200,15 @@ def _shift(block: Block, value: Value, count: Value) -> Value:
     return result
 
 
-def _bit_flags(ctx: _SwitchContext, block: Block, mask: int, index: Value) -> Value:
+def _bit_flags(
+    ctx: _SwitchContext, block: Block, mask: int, index: Value, size: int
+) -> Value:
     """Flags with CF set where bit `index` of `mask` is: `bt`, which takes a
     register's bit number modulo its width."""
-    op = insn.I_BT32rr if mask < 1 << 32 else insn.I_BT64rr
+    # Even a small mask needs BT64 when indices 32..63 are reachable. BT32
+    # would alias those indices onto bits 0..31 and take the wrong case.
+    assert 0 < size <= 64
+    op = insn.I_BT32rr if size <= 32 else insn.I_BT64rr
     operation = new_mi_operation(op, block)
     add_reg_op(operation, op.OP_src1, _constant(ctx, mask))
     add_reg_op(operation, op.OP_src2, index)
@@ -265,7 +270,7 @@ def _branch(
 
 
 def _expression(
-    ctx: _SwitchContext, block: Block, expr: ResultExpression, index: Value
+    ctx: _SwitchContext, block: Block, expr: ResultExpression, index: Value, size: int
 ) -> Value:
     if isinstance(expr, ConstantResult):
         if isinstance(expr.result_type, IntegerType):
@@ -280,7 +285,7 @@ def _expression(
         value = _shift(block, _constant(ctx, expr.data), count)
         return _mask(ctx, block, value, expr.element_bits)
     if isinstance(expr, SelectResult):
-        flags = _bit_flags(ctx, block, expr.mask, index)
+        flags = _bit_flags(ctx, block, expr.mask, index, size)
         op = insn.I_CMOV64rr
         operation = new_mi_operation(op, block, op.properties_type(cond=CCODE.BELOW))
         add_reg_op(operation, op.OP_EFLAGS, flags)
@@ -336,16 +341,19 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
             if node.exhaustive and i == len(node.masks) - 1:
                 _emit(ctx, block, action)
                 return
-            flags = _bit_flags(ctx, block, mask, index)
+            flags = _bit_flags(ctx, block, mask, index, node.index.size)
             yes, block = _branch(ctx, block, flags, CCODE.BELOW)
             _emit(ctx, yes, action)
         _emit(ctx, block, node.miss)
         return
     if node.valid_mask is not None:
-        flags = _bit_flags(ctx, block, node.valid_mask, index)
+        flags = _bit_flags(ctx, block, node.valid_mask, index, node.index.size)
         block, miss = _branch(ctx, block, flags, CCODE.BELOW)
         _emit(ctx, miss, node.miss)
-    values = tuple(_expression(ctx, block, expr, index) for expr in node.expressions)
+    values = tuple(
+        _expression(ctx, block, expr, index, node.index.size)
+        for expr in node.expressions
+    )
     isel._isel_jumptarget(
         ctx.isel,
         ctx.switch.parent,

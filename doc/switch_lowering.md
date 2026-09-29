@@ -271,6 +271,9 @@ register `bt` masks its index; that hardware behavior must not turn out-of-range
 defined inputs into matches. Guard the operation, or prove the index fits.
 Do not speculatively perform an out-of-bounds table load on a reachable default
 path and select away its result afterward.
+Choose the `bt` operand width from the full cluster index range, not from the
+highest set bit of each destination mask. A mask with only bit zero set still
+needs BT64 when index 32 is reachable; BT32 would wrap it onto bit zero.
 
 When all defined inputs inside a bit-test node's range match a destination
 mask, `exhaustive` is true. After the preceding masks fail, take the last

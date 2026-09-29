@@ -113,6 +113,23 @@ def _result_source(kind: str, *, base: int = 0, holes: bool = False) -> str:
 
 
 SPECIAL = """
+define i64 @wide_mask_index(i8 %x, ptr %p) {
+entry:
+  switch i8 %x, label %default [
+    i8 92, label %a i8 94, label %a
+    i8 110, label %b i8 112, label %b
+    i8 124, label %c i8 126, label %c
+  ]
+a: store i64 1, ptr %p
+  ret i64 11
+b: store i64 2, ptr %p
+  ret i64 22
+c: store i64 3, ptr %p
+  ret i64 33
+default: store i64 4, ptr %p
+  ret i64 44
+}
+
 define i64 @islands(i64 %x) {
 entry:
   switch i64 %x, label %undefined [
@@ -425,3 +442,18 @@ def test_wide_switch_rejected() -> None:
             done: ret void
             }
         """)
+
+
+def test_bit_test_width_covers_indices_not_just_mask(
+    switch_library: ctypes.CDLL,
+) -> None:
+    nodes = _plans(SPECIAL)
+    assert any(isinstance(n, BitTests) and n.index.size == 35 for n in nodes)
+    run = switch_library.wide_mask_index
+    run.argtypes = [ctypes.c_uint8, ctypes.POINTER(ctypes.c_uint64)]
+    run.restype = ctypes.c_uint64
+    for i in range(256):
+        cell = ctypes.c_uint64()
+        expected = {92: 1, 94: 1, 110: 2, 112: 2, 124: 3, 126: 3}.get(i, 4)
+        assert run(i, ctypes.byref(cell)) == expected * 11
+        assert cell.value == expected
