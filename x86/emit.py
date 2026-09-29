@@ -469,7 +469,8 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
     base = address_properties.base
     index = address_properties.index
     if base_reg is None and base < 0 and index < 0:
-        return result
+        # An absolute address, such as that of a load from null.
+        return result or "0"
 
     result += "("
     if base_reg is not None:

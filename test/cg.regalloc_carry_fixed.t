@@ -128,7 +128,7 @@
   \tjb\t.LBB0_25 (esc)
   \tbtq\t%rdx, %r14 (esc)
   \tjae\t.LBB0_26 (esc)
-  \tmovq\t, %r14 (esc)
+  \tmovq\t0, %r14 (esc)
   \tmovq\t%rbx, %rdi (esc)
   \tcallq\tsize@PLT (esc)
   \tmovq\t%rbp, %rdi (esc)
