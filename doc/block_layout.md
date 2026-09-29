@@ -25,6 +25,29 @@ registers they write and the edge is not much rarer than the others, so that
 the branch goes straight to the join instead of through a block that jumps
 there.
 
+## Liveness for edge moves
+
+Hoisting an edge block must preserve the physical registers needed along the
+other successors. The pass makes one hoisting decision at a time and solves
+liveness again after each move, because hoisting can remove block arguments
+and the corresponding incoming edge operands.
+
+Walking every instruction during every fixed-point iteration made this very
+expensive on large functions with many eligible edges. Instead, cache each
+block's backward register transfer as `generated | (live_out & preserved)`.
+Evaluate the existing instruction transfer on empty and all-register sets to
+build the summary. This keeps the semantics of unused results, clobbers,
+overlapping registers and tied reads in one place. Outgoing edge operands are
+read after the terminator's results; block arguments define registers at block
+entry. ARBITRARY edge values transfer nothing.
+
+A predecessor worklist propagates these summaries without visiting instructions.
+After a hoist, only the edge block and its predecessor need new summaries;
+the CFG itself is unchanged. Each new solve starts from empty sets, rather
+than the previous solution: after removing a use, a cycle could otherwise
+keep a register live indefinitely. All blocks enter the worklist, including
+loops without exits. The candidate order and hoisting decisions remain the same.
+
 ## What a good order saves
 
 A branch to the block that comes next costs nothing:

@@ -1,0 +1,236 @@
+"""Cached physical-register liveness agrees with an instruction-level solve."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from io import StringIO
+
+import pytest
+
+from ir.ir import Block, Operation, Value
+from ir.mutate import invalidate_operation
+from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationProperties,
+    add_mi_operand,
+    mioperation_name,
+)
+from mir.registers import assigned_register, step_backward
+from mir.verify import MIVerifyContext, check_function
+from scheduler import edge_moves
+from target.registers import Register, RegisterUnits
+from x86.gen.registers import R_EAX, R_RAX, R_RBX, R_RCX, R_RDX, R_XMM0, R_XMM1
+from x86.parse import parse_mir
+
+
+@dataclass(slots=True)
+class _ClobberProperties(MIOperationProperties):
+    clobbers: RegisterUnits = 0
+
+
+OP = mioperation_name("op", "", _ClobberProperties, (MI_CLOBBERS,))
+
+
+def _function(*names: str) -> tuple[MIFunction, list[Block]]:
+    function = MIFunction(None)
+    for name in names:
+        block = Block(parent=function)
+        block.name = name
+        function.blocks.append(block)
+    return function, function.blocks
+
+
+def _op(
+    block: Block,
+    reads: tuple[Value, ...] = (),
+    writes: tuple[Register, ...] = (),
+    clobbers: RegisterUnits = 0,
+) -> Operation:
+    operation = Operation(OP, block, _ClobberProperties(clobbers=clobbers))
+    block.operations.append(operation)
+    for value in reads:
+        register = assigned_register(value)
+        assert register is not None
+        add_mi_operand(operation, FixedRegisterOperand(register), value)
+    for register in writes:
+        operation.add_result(FixedRegisterResult(register))
+    return operation
+
+
+def _units(value: Value) -> RegisterUnits:
+    register = assigned_register(value)
+    return 0 if register is None else register.register_units
+
+
+def _reference_transfer(block: Block, live: RegisterUnits) -> RegisterUnits:
+    for edge in block.outs:
+        for operand in edge.operands:
+            if not is_arbitrary(operand.value):
+                live |= _units(operand.value)
+    for operation in reversed(block.operations):
+        live = step_backward(operation, live)
+    for argument in block.arguments:
+        live &= ~_units(argument)
+    return live
+
+
+def _reference_live_in(function: MIFunction) -> dict[Block, RegisterUnits]:
+    """The original whole-function, instruction-by-instruction fixed point."""
+    live_in: dict[Block, RegisterUnits] = dict.fromkeys(function.blocks, 0)
+    changed = True
+    while changed:
+        changed = False
+        for block in reversed(function.blocks):
+            live = 0
+            for edge in block.outs:
+                live |= live_in[edge.dest]
+            live = _reference_transfer(block, live)
+            if live != live_in[block]:
+                live_in[block] = live
+                changed = True
+    return live_in
+
+
+def test_transfer_handles_kills_clobbers_reads_arguments_and_edge_uses() -> None:
+    _, (entry, block, exit_block) = _function("entry", "effects", "exit")
+    rbx = entry.add_argument(FixedRegisterResult(R_RBX))
+    rdx = entry.add_argument(FixedRegisterResult(R_RDX))
+    local = block.add_argument(FixedRegisterResult(R_XMM0))
+    arbitrary = Operation(ARBITRARY, entry, ArbitraryProperties())
+    entry.operations.append(arbitrary)
+    arbitrary_value = arbitrary.add_result(FixedRegisterResult(R_XMM1))
+    _op(block, (local, rbx, rdx), (R_RDX,), R_RCX.register_units)
+    # A narrow write kills the overlapping full register, even if unused.
+    _op(block, writes=(R_EAX,))
+    # Edge reads occur after the final instruction's results become defined.
+    result = _op(block, writes=(R_RBX,)).results[0]
+    exit_block.add_argument(FixedRegisterResult(R_RBX))
+    exit_block.add_argument(FixedRegisterResult(R_XMM1))
+    block.add_successor(exit_block, values=(result, arbitrary_value))
+    transfer = edge_moves._register_transfer(block)
+    assert transfer.generated == R_RBX.register_units | R_RDX.register_units
+    registers = (R_RAX, R_RBX, R_RCX, R_RDX, R_XMM0, R_XMM1)
+    for subset in range(1 << len(registers)):
+        live = 0
+        for index, register in enumerate(registers):
+            if subset & (1 << index):
+                live |= register.register_units
+        assert transfer.generated | (live & transfer.preserved) == _reference_transfer(
+            block, live
+        )
+
+
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_closed_loop_liveness_and_removing_its_last_use(reverse_order: bool) -> None:
+    function, (entry, first, second, other) = _function(
+        "entry", "first", "second", "other"
+    )
+    value = entry.add_argument(FixedRegisterResult(R_RAX))
+    entry.add_successor(first)
+    entry.add_successor(other)
+    first.add_successor(second)
+    second.add_successor(first)
+    other.add_successor(second)
+    use = _op(second, (value,))
+    if reverse_order:
+        function.blocks[1:] = reversed(function.blocks[1:])
+    transfers = {
+        block: edge_moves._register_transfer(block) for block in function.blocks
+    }
+    live = edge_moves._live_in_units(function, transfers)
+    assert live == _reference_live_in(function)
+    assert live == {
+        entry: 0,
+        first: R_RAX.register_units,
+        second: R_RAX.register_units,
+        other: R_RAX.register_units,
+    }
+    invalidate_operation(use)
+    transfers[second] = edge_moves._register_transfer(second)
+    # Reusing the previous nonempty solution would keep RAX alive in the cycle.
+    assert edge_moves._live_in_units(function, transfers) == dict.fromkeys(
+        function.blocks, 0
+    )
+
+
+def test_fixed_point_does_not_rescan_instructions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    function, (entry, first, second) = _function("entry", "first", "second")
+    value = entry.add_argument(FixedRegisterResult(R_RAX))
+    entry.add_successor(second)
+    second.add_successor(first)
+    first.add_successor(second)
+    for _ in range(100):
+        _op(first, (value,))
+    expected = _reference_live_in(function)
+    transfers = {
+        block: edge_moves._register_transfer(block) for block in function.blocks
+    }
+
+    def unexpected_scan(_operation: Operation, _live: RegisterUnits) -> RegisterUnits:
+        pytest.fail("the fixed point must only evaluate cached block transfers")
+
+    monkeypatch.setattr(edge_moves, "step_backward", unexpected_scan)
+    assert edge_moves._live_in_units(function, transfers) == expected
+
+
+def test_hoist_and_argument_removal_refresh_transfers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    solve = edge_moves._live_in_units
+    solves = 0
+    argument_counts: list[int] = []
+
+    def checked_solve(
+        function: MIFunction, transfers: dict[Block, edge_moves._RegisterTransfer]
+    ) -> dict[Block, RegisterUnits]:
+        nonlocal solves
+        solves += 1
+        argument_counts.append(sum(len(block.arguments) for block in function.blocks))
+        assert transfers == {
+            block: edge_moves._register_transfer(block) for block in function.blocks
+        }
+        actual = solve(function, transfers)
+        assert actual == _reference_live_in(function)
+        return actual
+
+    monkeypatch.setattr(edge_moves, "_live_in_units", checked_solve)
+    function = parse_mir(
+        StringIO("""mi_function moves scheduled registers_assigned {
+  entry(s:state, a:%RDI, b:%RSI) {
+    flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
+    JCC_1 EQUAL | flags:%EFLAGS
+  left: s, a
+  right: s, b
+  }
+  left(sl:state, x:%RDI) {
+    copied_x:%RAX = MOV64rr x:GR64
+    JMP_1
+  join: sl
+  }
+  right(sr:state, y:%RSI) {
+    copied_y:%RCX = MOV64rr y:GR64
+    JMP_1
+  join: sr
+  }
+  join(sj:state) {
+    RET64
+  exit: sj
+  }
+  exit(end:state) {}
+}
+""")
+    )[0]
+    verification = MIVerifyContext()
+    check_function(verification, function)
+    assert not verification.errors
+    edge_moves.hoist_edge_moves(function)
+    check_function(verification, function)
+    assert not verification.errors
+    assert solves == 3  # Two hoists, followed by the final solve.
+    assert argument_counts == [9, 8, 7]

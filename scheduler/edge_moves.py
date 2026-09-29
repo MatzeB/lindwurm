@@ -28,10 +28,17 @@ rethreaded and are left in place, and so are instructions writing flags: a
 zeroing `xor` has to be a `mov` for that, so the pass runs before late
 combining turns one into the other.
 
+Register liveness uses cached block transfers and a predecessor worklist.
+Each hoist refreshes the transfers of its source and destination, then solves
+from empty sets again so that cycles do not retain registers whose uses moved.
+
 Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout.
 """
 
 from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -74,26 +81,63 @@ def _units(value: Value) -> RegisterUnits:
     return 0 if register is None else register.register_units
 
 
-def _live_in_units(function: MIFunction) -> dict[Block, RegisterUnits]:
-    """Register units live at the top of each block, below its arguments."""
+@dataclass(slots=True, frozen=True)
+class _RegisterTransfer:
+    """A block's backward transfer: generated | (live_out & preserved)."""
+
+    generated: RegisterUnits
+    preserved: RegisterUnits
+
+
+def _register_transfer(block: Block) -> _RegisterTransfer:
+    # The transfer distributes over union. Evaluate the existing instruction
+    # semantics on empty/all sets to include kills, clobbers and tied reads
+    # without duplicating those rules here. Edge reads precede the terminator
+    # when walking backward; block arguments kill at the top of the block.
+    generated = 0
+    for edge in block.outs:
+        for operand in edge.operands:
+            if not is_arbitrary(operand.value):
+                generated |= _units(operand.value)
+    preserved = -1
+    for operation in reversed(block.operations):
+        generated = step_backward(operation, generated)
+        preserved = step_backward(operation, preserved)
+    for argument in block.arguments:
+        units = _units(argument)
+        generated &= ~units
+        preserved &= ~units
+    return _RegisterTransfer(generated, preserved)
+
+
+def _live_in_units(
+    function: MIFunction, transfers: dict[Block, _RegisterTransfer]
+) -> dict[Block, RegisterUnits]:
+    """Solve register liveness with cached transfers and predecessor updates.
+
+    Start at the empty sets on every solve: a hoist can remove uses, and
+    seeding a cycle with its previous solution can retain dead registers.
+    Include all blocks, even closed loops without an exit.
+    """
     live_in: dict[Block, RegisterUnits] = dict.fromkeys(function.blocks, 0)
-    changed = True
-    while changed:
-        changed = False
-        for block in reversed(function.blocks):
-            live = 0
-            for edge in block.outs:
-                live |= live_in[edge.dest]
-                for operand in edge.operands:
-                    if not is_arbitrary(operand.value):
-                        live |= _units(operand.value)
-            for operation in reversed(block.operations):
-                live = step_backward(operation, live)
-            for argument in block.arguments:
-                live &= ~_units(argument)
-            if live != live_in[block]:
-                live_in[block] = live
-                changed = True
+    pending = deque(reversed(function.blocks))
+    queued = set(function.blocks)
+    while pending:
+        block = pending.popleft()
+        queued.remove(block)
+        live = 0
+        for edge in block.outs:
+            live |= live_in[edge.dest]
+        transfer = transfers[block]
+        live = transfer.generated | (live & transfer.preserved)
+        if live == live_in[block]:
+            continue
+        live_in[block] = live
+        for edge in block.ins:
+            predecessor = edge.source
+            if predecessor not in queued:
+                pending.append(predecessor)
+                queued.add(predecessor)
     return live_in
 
 
@@ -122,9 +166,12 @@ def _movable(block: Block) -> bool:
     return True
 
 
-def _hoist(function: MIFunction, frequencies: BlockFrequencyInfo[Block]) -> bool:
-    """Hoist the moves of one block, if any qualifies; whether one did."""
-    live_in = _live_in_units(function)
+def _hoist(
+    function: MIFunction,
+    frequencies: BlockFrequencyInfo[Block],
+    live_in: dict[Block, RegisterUnits],
+) -> tuple[Block, Block] | None:
+    """Hoist one block, returning the two blocks whose transfers changed."""
     for block in function.blocks:
         if len(block.ins) != 1 or not _movable(block):
             continue
@@ -196,8 +243,8 @@ def _hoist(function: MIFunction, frequencies: BlockFrequencyInfo[Block]) -> bool
                 remove_block_argument(argument)
         if DEBUG:
             print(f"Hoisted {block.name} into {predecessor.name}")
-        return True
-    return False
+        return predecessor, block
+    return None
 
 
 def _insertion_point(
@@ -239,7 +286,9 @@ def hoist_edge_moves(function: MIFunction) -> None:
             loops, successor_blocks, target_weight=edge_target_weight
         ),
     )
-    # One block at a time, with liveness afresh: a hoist changes what is live
-    # at the end of its predecessor.
-    while _hoist(function, frequencies):
-        pass
+    # Keep the original one-at-a-time decisions and solve liveness afresh,
+    # but only rescan the two blocks whose register effects each hoist changes.
+    transfers = {block: _register_transfer(block) for block in function.blocks}
+    while changed := _hoist(function, frequencies, _live_in_units(function, transfers)):
+        for block in changed:
+            transfers[block] = _register_transfer(block)

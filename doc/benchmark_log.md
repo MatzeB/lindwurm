@@ -35,6 +35,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-28: Compile time in tramp3d-v4 edge-move hoisting
+
+Working tree based on `578064cecedda50b4311d2d01f998996dd3ae2bb`, with cached
+block register transfers and worklist liveness in `scheduler/edge_moves.py`.
+The input is the cached llvm-test-suite
+`MultiSource/Benchmarks/tramp3d-v4` module, SHA-256
+`4ed09a202ac784b796e7ec61f2ce7217496d14f2bb24c5c9335b048c8bfe2e5d`.
+Measurements select `_ZN18CanonicalCenteringILi2EEC2Ev`, the
+`CanonicalCentering<2>` constructor: 667 LLVM blocks and 4,858 instructions.
+They use the verified `cg_function` pipeline with the `pressure` scheduler.
+These are function compile times, not whole-program compile or execution times.
+
+| Measurement | Original | Cached transfers |
+| --- | ---: | ---: |
+| Function CPU seconds | 52.95–59.84 | 9.06 |
+| Edge-move pass CPU seconds, including verification | 44.30–50.99 | 0.48 |
+
+Two unprofiled baseline observations and one after observation, on a shared
+machine without CPU pinning; CPU time reduces contention effects but does not
+remove clock-frequency variation. Imports (about 2.3 seconds) and parsing the
+whole input (about 7 seconds) are outside these function times. No other
+compile-time bottlenecks were changed.
+
+A separate, incomplete baseline cProfile run stopped at its time budget while
+still hoisting edges. It recorded 52 liveness solves and 28 million backward
+instruction steps there. The pass previously scanned every instruction during
+every fixed-point iteration, then repeated the analysis after each hoist.
+The new solver propagates cached block summaries and only rescans the two
+blocks affected by a hoist. Hoisting decisions are unchanged: the measured
+constructor emits byte-identical assembly before and after.
+
+Local reproduction artifacts are in `build/compile-time/`: `measure.py`, the
+original pass source, JSONL pass timings, profiling data, before/after assembly,
+and `manifest.json` with source and input hashes. The baseline comparison loads
+the original pass into the same compiler process configuration; it does not
+switch checkouts or modify `main`.
+
 ## 2026-09-27: Small memory intrinsic expansion, static call census
 
 Working tree based on `8343f4e8abfd7ad11988f69a2789093960d96e9d`, with the
