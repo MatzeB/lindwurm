@@ -79,6 +79,9 @@ OPERAND_TYPES = {
     "i64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
+    "i128mem": OperandType(
+        "AddressOperand", "128", "AddressProperties", variable_operands=True
+    ),
     "f128mem": OperandType(
         "AddressOperand", "128", "AddressProperties", variable_operands=True
     ),
@@ -227,6 +230,12 @@ def adjust(data: dict[str, Instance]) -> None:
     # memory state; LLVM's instruction patterns supply this fact implicitly.
     for name in ("VMOVSSrm", "VMOVSDrm", "VMOVUPSrm", "MOVDDUPrm", "VMOVDDUPrm"):
         data[name]["mayLoad"] = 1
+    # Packed integer arithmetic with a folded load.
+    for stem in [f"P{op}{lanes}" for op in ("ADD", "SUB") for lanes in "BWDQ"] + [
+        "PMULLW"
+    ]:
+        for prefix in ("", "V"):
+            data[f"{prefix}{stem}rm"]["mayLoad"] = 1
     for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr"):
         data[name]["mayStore"] = 1
 

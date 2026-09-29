@@ -190,9 +190,10 @@ wide memory accesses, loop phis and XMM values surviving calls. The benchmark
 runner checks the real native-optimized LLVM inputs against their reference
 outputs; measurements belong in `doc/benchmark_log.md`.
 
-Packed floating add, subtract, multiply and divide read a loaded 128-bit
-second operand from memory, taking a loaded first one there for addition and
-multiplication (`PACKED_MEMORY_FORMS`); a packed multiply-add reads a loaded
+Packed floating add, subtract, multiply and divide, integer add, subtract and
+16-bit multiply, and the bitwise operations read a loaded 128-bit second
+operand from memory, taking a loaded first one there where they commute
+(`PACKED_MEMORY_FORMS`); a packed multiply-add reads a loaded
 addend or multiplicand, as the scalar one does. Only a whole 16-byte vector
 folds, and without AVX only an access aligned to 16, since SSE memory operands
 fault otherwise; the VEX forms of AVX functions take any alignment.
@@ -202,9 +203,9 @@ With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
 splatted that way is itself a `movddup` from memory (`splatted_load()`): its
 scalar users read lane 0, and the splat is the load.
 
-Next quality improvements are a constant pool, load folding for packed integer
-and bitwise operations, shuffle recognition (unpacks and broadcasts), and
-preserving rematerialization information across vector construction. Wider AVX values need
+Next quality improvements are a constant pool, shuffle recognition (unpacks
+and broadcasts), and preserving rematerialization information across vector
+construction. Wider AVX values need
 explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
 keeping 16-byte spill slots would be incorrect.
 

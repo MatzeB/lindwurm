@@ -248,6 +248,18 @@ VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
     ins.I_DIVPDrr: ins.I_VDIVPDrr,
     ins.I_MOVDDUPrr: ins.I_VMOVDDUPrr,
     ins.I_MOVDDUPrm: ins.I_VMOVDDUPrm,
+    ins.I_ANDPSrm: ins.I_VANDPSrm,
+    ins.I_ORPSrm: ins.I_VORPSrm,
+    ins.I_XORPSrm: ins.I_VXORPSrm,
+    ins.I_PADDBrm: ins.I_VPADDBrm,
+    ins.I_PADDWrm: ins.I_VPADDWrm,
+    ins.I_PADDDrm: ins.I_VPADDDrm,
+    ins.I_PADDQrm: ins.I_VPADDQrm,
+    ins.I_PSUBBrm: ins.I_VPSUBBrm,
+    ins.I_PSUBWrm: ins.I_VPSUBWrm,
+    ins.I_PSUBDrm: ins.I_VPSUBDrm,
+    ins.I_PSUBQrm: ins.I_VPSUBQrm,
+    ins.I_PMULLWrm: ins.I_VPMULLWrm,
     ins.I_ADDPSrm: ins.I_VADDPSrm,
     ins.I_ADDPDrm: ins.I_VADDPDrm,
     ins.I_SUBPSrm: ins.I_VSUBPSrm,
@@ -370,8 +382,8 @@ CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
     {ins.I_CMOV16rr, ins.I_CMOV32rr, ins.I_CMOV64rr}
 )
 
-# Packed arithmetic and the form reading its second operand from memory, 16
-# bytes of it (x86/_isel_vectors.py).
+# Packed arithmetic and bitwise operations and the form reading the second
+# operand from memory, 16 bytes of it (x86/_isel_vectors.py).
 PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_ADDPSrr: ins.I_ADDPSrm,
     ins.I_ADDPDrr: ins.I_ADDPDrm,
@@ -381,6 +393,18 @@ PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_MULPDrr: ins.I_MULPDrm,
     ins.I_DIVPSrr: ins.I_DIVPSrm,
     ins.I_DIVPDrr: ins.I_DIVPDrm,
+    ins.I_ANDPSrr: ins.I_ANDPSrm,
+    ins.I_ORPSrr: ins.I_ORPSrm,
+    ins.I_XORPSrr: ins.I_XORPSrm,
+    ins.I_PADDBrr: ins.I_PADDBrm,
+    ins.I_PADDWrr: ins.I_PADDWrm,
+    ins.I_PADDDrr: ins.I_PADDDrm,
+    ins.I_PADDQrr: ins.I_PADDQrm,
+    ins.I_PSUBBrr: ins.I_PSUBBrm,
+    ins.I_PSUBWrr: ins.I_PSUBWrm,
+    ins.I_PSUBDrr: ins.I_PSUBDrm,
+    ins.I_PSUBQrr: ins.I_PSUBQrm,
+    ins.I_PMULLWrr: ins.I_PMULLWrm,
 }
 
 # Multiply-add forms by precision and whether the product is negated

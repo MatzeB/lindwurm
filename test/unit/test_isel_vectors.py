@@ -68,12 +68,11 @@ def _source() -> str:
             ops += ("mul",)
         for op in ops:
             source += _wrapper(f"{op}_{element}", typ, f"%r = {op} {typ} %x, %y")
-            if floating:
-                # With AVX, whose VEX forms read unaligned memory, the load of
-                # %y becomes the instruction's memory operand.
-                source += _wrapper(
-                    f"avx_{op}_{element}", typ, f"%r = {op} {typ} %x, %y"
-                ).replace("ptr %out) {", f"ptr %out) {AVX} {{")
+            # With AVX, whose VEX forms read unaligned memory, the load of %y
+            # becomes the instruction's memory operand.
+            source += _wrapper(
+                f"avx_{op}_{element}", typ, f"%r = {op} {typ} %x, %y"
+            ).replace("ptr %out) {", f"ptr %out) {AVX} {{")
         for index in range(lanes):
             source += _wrapper(
                 f"extract_{element}_{index}",
@@ -349,7 +348,7 @@ def test_arithmetic(
         expected = list(itertools.starmap(evaluate, zip(a, b, strict=True)))
         if not floating:
             expected = [int(x) & mask for x in expected]
-        for prefix in ("", "avx_") if floating else ("",):
+        for prefix in ("", "avx_"):
             result = _run(
                 vector_library,
                 f"{prefix}{op}_{element}",
@@ -599,7 +598,9 @@ def test_packed_memory_operands() -> None:
     # `132` form; the loaded %y that of the AVX arithmetic.
     assembly = _compile(_source())
     assert "vfmadd132ps\t(%rsi)" in assembly and "vfmadd132pd\t(%rsi)" in assembly
-    for op in ("vaddps", "vsubpd", "vmulpd", "vdivps"):
+    for op in ("vaddps", "vsubpd", "vmulpd", "vdivps", "vpaddb", "vpsubq"):
+        assert f"{op}\t(%rsi)" in assembly
+    for op in ("vpmullw", "vandps", "vorps", "vxorps"):
         assert f"{op}\t(%rsi)" in assembly
 
 

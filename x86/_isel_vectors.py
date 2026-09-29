@@ -671,15 +671,24 @@ def _foldable_load(
 def _fold_load(ctx: X86ISel, value: llvm.BinOp, op: MIOperationName) -> Value | None:
     """`op` with its second operand read from memory, if a load folds there.
 
-    Only 128-bit vectors: the memory operand reads 16 bytes. Addition and
-    multiplication take a foldable first operand there as well.
+    Only 128-bit vectors: the memory operand reads 16 bytes. Commutative
+    operations take a foldable first operand there as well.
     """
     memory_form = PACKED_MEMORY_FORMS.get(op)
     if memory_form is None or vector_bits(value.type) != 128:
         return None
     lhs, rhs = value.operands
     match = _foldable_load(ctx, rhs)
-    if match is None and isinstance(value, (llvm.FAdd, llvm.FMul)):
+    commutative = (
+        llvm.FAdd,
+        llvm.FMul,
+        llvm.Add,
+        llvm.Mul,
+        llvm.And,
+        llvm.Or,
+        llvm.Xor,
+    )
+    if match is None and isinstance(value, commutative):
         match = _foldable_load(ctx, lhs)
         lhs, rhs = rhs, lhs
     if match is None:
