@@ -303,8 +303,10 @@ of narrow values take one of their own width.
   and funnels with distinct inputs keep their legacy forms. All BMI2 choices
   use the function's shared subtarget policy, including CPU defaults and
   explicit feature disables; they do not require AVX or BMI1.
-- **`select`** is `cmov` on the flags of its condition (see below);
-  floating-point `select` goes through integer registers for now.
+- **`select`** is `cmov` on the flags of its condition (see below).
+  Scalar floating-point selects driven by a single-use, same-width `fcmp`
+  stay in XMM registers through masks, blends, or exact min/max patterns;
+  other floating-point selects transfer their bits through integer registers.
 - **Floating point** uses scalar SSE: `addss`/`addsd` and friends with a
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
   (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
@@ -318,6 +320,59 @@ of narrow values take one of their own width.
   `sext` also handles odd widths by shifting; `zext` masks them. Both support
   scalar extensions up to 64 bits. `bitcast` between
   integer and float registers uses `movd`/`movq`.
+
+## Scalar floating-point selects
+
+`_isel_fp_select.py` matches `float` and `double` selects before the general
+flags/CMOV lowering. The condition must be a single-use `fcmp` with the same
+operand type as the selected values. Shared conditions, integer conditions,
+and mixed comparison/result widths keep the existing fallback. This avoids
+duplicating a comparison already needed as flags or as an integer boolean.
+Constant `fcmp true`/`false` conditions forward the selected arm.
+
+For the general match, `cmpss`/`cmpsd` produces all-one or all-zero bits in
+the low scalar lane. SSE2 combines the arms as `(mask & true) | (~mask & false)`
+with ANDPS, ANDNPS and ORPS. The unused high lanes do not affect the scalar
+result. No GPR temporaries or EFLAGS dependencies are introduced. Ordinary
+loads remain separate and retain their state edges and access widths.
+
+SSE4.1 uses BLENDVPS/BLENDVPD with its fixed XMM0 mask operand. AVX uses the
+three-source VBLENDVPS/VBLENDVPD forms, allowing any XMM mask register and an
+independent destination. Feature decisions use the function's `X86Policy`;
+`select_vex` also converts mask comparisons, logical operations and min/max
+to their VEX forms. Selecting against positive zero needs just AND or ANDNOT
+after the comparison, so it bypasses blends. Negative zero does not qualify.
+
+SSE has direct predicates for twelve nonconstant LLVM relations, swapping
+comparison operands where needed. Ordered-not-equal (`one`) and
+unordered-equal (`ueq`) need AVX's extended predicate encodings; before AVX
+they retain the flags/CMOV fallback. Masks preserve the selected operand's
+bits, including NaN payloads and signed zero. As with the rest of ordinary
+FP selection, this assumes LLVM's default floating-point environment, not
+constrained exceptions or dynamic environment changes.
+
+When the select arms are the comparison operands, four exact patterns also
+work without fast-math permissions (write `min(a,b)` with `b` as the second
+machine source):
+
+| LLVM expression | Machine operation |
+| --- | --- |
+| `select (fcmp olt a,b), a,b` | `min(a,b)` |
+| `select (fcmp ogt a,b), a,b` | `max(a,b)` |
+| `select (fcmp ule a,b), a,b` | `min(b,a)` |
+| `select (fcmp uge a,b), a,b` | `max(b,a)` |
+
+Swapped arms are handled by swapping the comparison relation. MIN/MAX return
+their second source for equal or unordered inputs, so operand order matters.
+The `ole`, `oge`, `ult` and `ugt` forms choose different arms for those two
+cases and do not fold: that would change signed zero or NaN propagation.
+
+This follows the mask/blend choices in LLVM's
+[`X86TargetLowering::LowerSELECT`](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/X86/X86ISelLowering.cpp).
+The exact min/max matches use the second-source rules in Intel's
+[instruction reference](https://cdrdv2-public.intel.com/774492/325383-sdm-vol-2abcd.pdf).
+This scalar lowering does not add vector-select IR support or branch-based
+selection; choosing branches needs a separate profitability policy.
 
 ## Comparisons
 

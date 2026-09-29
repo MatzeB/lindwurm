@@ -158,11 +158,13 @@ def adjust(data: dict[str, Instance]) -> None:
     # Do not introduce an unmodeled physical MXCSR operand for these opcodes.
     scalar_fp = [
         f"{stem}{precision}{form}"
-        for stem in ("ADD", "SUB", "MUL", "DIV", "UCOMI")
+        for stem in ("ADD", "SUB", "MUL", "DIV", "UCOMI", "MIN", "MAX")
         for precision in ("SS", "SD")
         for form in ("rr", "rm")
     ]
     scalar_fp += [
+        "CMPSSrri",
+        "CMPSDrri",
         "SQRTSSr",
         "SQRTSDr",
         "CVTSS2SDrr",

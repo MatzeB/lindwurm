@@ -146,6 +146,7 @@ from x86.strength_reduction import X86StrengthReductionPolicy
 from . import (
     _isel_dynamic_stack,
     _isel_eh,
+    _isel_fp_select,
     _isel_intrinsics,
     _isel_switch,
     _isel_vectors,
@@ -4037,6 +4038,8 @@ def _cmov(
 
 
 def _isel_select(ctx: X86ISel, llvm_select: LLVMSelect) -> Value:
+    if (result := _isel_fp_select.select_fp(ctx, llvm_select)) is not None:
+        return result
     llvm_operands = llvm_select.operands
     llvm_cond = llvm_operands[LLVMSelect.OP_cond]
     llvm_true = llvm_operands[LLVMSelect.OP_true]
