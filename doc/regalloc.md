@@ -117,7 +117,8 @@ copies the operand to a fresh register first. Before copying, it asks the
 target's `can_commute()` whether the tied operand can trade places with
 another, and does so when the other one holds the register the result
 wants, or when the other one dies here and its register would suit the
-result as it is. So the live coefficient of a Horner step stays where it is
+result as it is. The target may offer several such trades for one
+operation; the allocator takes the first that helps. So the live coefficient of a Horner step stays where it is
 and the dying partial sum is overwritten. Two operands holding the same
 value never trade places: nothing would change but the last-use bookkeeping.
 
@@ -126,8 +127,11 @@ x86 lists the legal trades in `x86/instruction_lists.py`: integer `add`,
 and `mulss`/`sd` (whose upper lanes only scalar values use, so nothing reads
 what the swap changes there), comparisons as long as every flags user has a
 condition for swapped operands, conditional moves with their condition
-negated, and fused multiply-adds, which switch between the `213` and `231`
-forms to move the tie from a multiplicand to the addend.
+negated, and fused multiply-adds. Those of the `213` form first offer to swap
+their two multiplicands, which keeps the opcode, so the tie can go to a dying
+partial sum while the other factor, the `x*x` of a Horner chain, lives on;
+then, like the `231` form, to switch between `213` and `231`, which moves the
+tie from a multiplicand to the addend.
 
 ## Preserving a displaced value
 

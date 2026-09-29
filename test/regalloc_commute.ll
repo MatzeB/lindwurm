@@ -34,6 +34,24 @@ define float @fma_square(float %a, float %b, float %c) #1 {
 
 declare float @llvm.fmuladd.f32(float, float, float)
 
+; A Horner chain over x*x, as in flops: fmuladd(x2, p, c) puts the live x2 in
+; the tied first factor of `vfmadd213sd`. The coefficients live on as well, so
+; tying the addend (`231`) needs a copy just the same; swapping x2 with the
+; dying partial sum, the other factor, keeps the opcode and needs none.
+define double @horner_fma(double %x, double %c0, double %c1, double %c2, double %c3) #1 {
+  %x2 = fmul double %x, %x
+  %p1 = call double @llvm.fmuladd.f64(double %x2, double %c3, double %c2)
+  %p2 = call double @llvm.fmuladd.f64(double %x2, double %p1, double %c1)
+  %p3 = call double @llvm.fmuladd.f64(double %x2, double %p2, double %c0)
+  %r = fmul double %p3, %x2
+  %s1 = fadd double %r, %c0
+  %s2 = fadd double %s1, %c1
+  %s3 = fadd double %s2, %c2
+  ret double %s3
+}
+
+declare double @llvm.fmuladd.f64(double, double, double)
+
 ; The same for a packed multiply-add: `vfmadd231pd`.
 define void @fma_square_packed(ptr %p, ptr %q, ptr %out) #1 {
   %a = load <2 x double>, ptr %p

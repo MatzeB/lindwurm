@@ -16,6 +16,7 @@ from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
+from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass
 
 
@@ -120,9 +121,9 @@ def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
         trace.emitted.append(f"remat {trace.name(rematerialized)}, {trace.name(value)}")
         return rematerialized
 
-    def can_commute(operation: Operation) -> None:
+    def can_commute(operation: Operation) -> tuple[CommutationInfo, ...]:
         del operation
-        return
+        return ()
 
     def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value]:
         del before

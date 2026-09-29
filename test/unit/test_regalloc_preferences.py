@@ -128,7 +128,7 @@ mi_function compare scheduled {
 """)
     ctx = _context(function)
 
-    def no_probe(_operation: Operation) -> CommutationInfo | None:
+    def no_probe(_operation: Operation) -> tuple[CommutationInfo, ...]:
         pytest.fail("non-tied compares cannot improve destructive-input assignment")
 
     ctx.can_commute = no_probe

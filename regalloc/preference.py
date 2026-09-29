@@ -272,8 +272,21 @@ def preferred_instruction_assignment(
         isinstance(result.type, RegisterClassResult) and result.type.tied_to is not None
         for result in operation.results
     )
-    commutation = ctx.can_commute(operation) if tied else None
-    if commutation is not None:
+
+    def cost(candidate: InstructionAssignment) -> float:
+        return sum(
+            candidate.before[key] is not preferences.get(source)
+            for key, source in candidate.sources.items()
+            if not is_arbitrary(source)
+        ) + sum(
+            (result_costs or {}).get(result, {}).get(reg, 0.0)
+            for result, reg in candidate.after.items()
+            if result in operation.results
+        )
+
+    # The cheapest of the orientations the target allows.
+    chosen = None
+    for commutation in ctx.can_commute(operation) if tied else ():
         commutation.commute(operation)
         try:
             alternate = instruction_assignment(
@@ -281,21 +294,10 @@ def preferred_instruction_assignment(
             )
         finally:
             commutation.commute(operation)
-
-        def cost(candidate: InstructionAssignment) -> float:
-            return sum(
-                candidate.before[key] is not preferences.get(source)
-                for key, source in candidate.sources.items()
-                if not is_arbitrary(source)
-            ) + sum(
-                (result_costs or {}).get(result, {}).get(reg, 0.0)
-                for result, reg in candidate.after.items()
-                if result in operation.results
-            )
-
         if alternate is not None and (plan is None or cost(alternate) < cost(plan)):
-            commutation.commute(operation)
-            plan = alternate
+            chosen, plan = commutation, alternate
+    if chosen is not None:
+        chosen.commute(operation)
     assert plan is not None, "spill phase left an infeasible instruction"
     return plan
 

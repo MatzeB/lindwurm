@@ -36,6 +36,7 @@ from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
     FMA_COMMUTED,
+    FMA_SWAPPED_FACTORS,
     NATURALLY_COMMUTATIVE,
 )
 from .operands import (
@@ -173,25 +174,30 @@ def _fma_commutation() -> tuple[int, int]:
 
 
 _COMMUTATE_FMA = CommutateFMA(*_fma_commutation())
+_SWAP_FMA_FACTORS = CommutationInfo(*_commutation(FMA_SWAPPED_FACTORS))
 
 
-def can_commute(operation: Operation) -> CommutationInfo | None:
+def can_commute(operation: Operation) -> tuple[CommutationInfo, ...]:
+    """The operand swaps `operation` allows, the most natural first."""
     op = operation.name
     if op in NATURALLY_COMMUTATIVE:
-        return _NATURAL_COMMUTATION
+        return (_NATURAL_COMMUTATION,)
     if op in CONDITIONAL_MOVES:
-        return _COMMUTATE_CMOV
+        return (_COMMUTATE_CMOV,)
     if op in COMPARISONS:
         # Only where every flags user has a condition for swapped operands.
         assert isinstance(op, MIOperationName)
         spec = cast(WriteRegister, op.RES_EFLAGS)
         if can_invert_ccode_uses(operation.results[spec.result_index]):
-            return _COMMUTATE_CMP
-        return None
+            return (_COMMUTATE_CMP,)
+        return ()
+    if op in FMA_SWAPPED_FACTORS:
+        # The tie can go to the other multiplicand, or to the addend.
+        return (_SWAP_FMA_FACTORS, _COMMUTATE_FMA)
     if op in FMA_COMMUTED:
-        return _COMMUTATE_FMA
+        return (_COMMUTATE_FMA,)
     # TODO: SubXX without value user, LEA
-    return None
+    return ()
 
 
 def insert_before(before: Operation, insert: Operation) -> None:

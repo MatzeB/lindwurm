@@ -193,7 +193,9 @@ class RegAllocContext:
 
     make_copy: Callable[[MIOperation, Value], Value]
     rematerialize: Callable[[Operation, Value], Value]
-    can_commute: Callable[[Operation], CommutationInfo | None]
+    # The operand swaps an operation allows; the allocator takes the first that
+    # suits a tied result.
+    can_commute: Callable[[Operation], tuple[CommutationInfo, ...]]
     make_spill_slot: Callable[[Value], StackObject]
     spill: Callable[[Operation, Value, StackObject], Value]
     reload: Callable[[Operation, StackObject], Value]
@@ -1121,8 +1123,8 @@ def _pin_fixed_and_tied(
             # Commute when the other operand's register suits the tied result
             # better: it holds the desired register, or it dies here and can
             # simply be overwritten where this operand would need a copy.
-            commutation_info = state.ctx.can_commute(operation)
-            if commutation_info is not None:
+            commuted = False
+            for commutation_info in state.ctx.can_commute(operation):
                 other: int | None
                 if commutation_info.index0 == index:
                     other = commutation_info.index1
@@ -1168,9 +1170,12 @@ def _pin_fixed_and_tied(
                         if not last_use:
                             last_uses.remove(other_operand)
                             last_uses.add(operand)
-                        # No need to update `value`, `current_register`, etc.
-                        # as we immediately continue
-                        continue
+                        commuted = True
+                        break
+            if commuted:
+                # No need to update `value`, `current_register`, etc. as we
+                # immediately continue.
+                continue
 
             if last_use and _tie_coalesces(
                 state,

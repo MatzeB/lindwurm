@@ -455,6 +455,23 @@ FMA_FORMS: dict[
     ),
 }
 
+# The `213` multiply-adds, whose tied first operand is a multiplicand like the
+# second: swapping the two computes the same with the same opcode, so the tie
+# can go to a dying multiplicand, the partial sum of a Horner step say
+# (x86/mutate.py).
+FMA_SWAPPED_FACTORS: frozenset[MIOperationName] = frozenset(
+    {
+        ins.I_VFMADD213SSr,
+        ins.I_VFMADD213SDr,
+        ins.I_VFMADD213PSr,
+        ins.I_VFMADD213PDr,
+        ins.I_VFNMADD213SSr,
+        ins.I_VFNMADD213SDr,
+        ins.I_VFNMADD213PSr,
+        ins.I_VFNMADD213PDr,
+    }
+)
+
 # Fused multiply-adds that compute the same with their tied first and
 # their third operand swapped as the other form: `213` multiplies the first
 # two operands and adds the third, `231` multiplies the last two and adds the
