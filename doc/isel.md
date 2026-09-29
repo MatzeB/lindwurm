@@ -17,7 +17,11 @@ rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
 policies for general loop strength reduction, expanding small memory
 intrinsics into loads/stores, and exposing conditional computations by turning
-selects into diamonds. Selection itself never changes the LLVM function.
+selects into diamonds. A target with negated multiply-adds can also have
+negations moved out of products and splats into the factors of
+`llvm.fmuladd` (`isel/negation.py`), as LLVM's instcombine does; only where
+every use ends in such a factor, since elsewhere a negation with two users
+would become two. Selection itself never changes the LLVM function.
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),

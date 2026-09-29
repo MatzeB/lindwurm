@@ -359,12 +359,6 @@ from .gen.instructions import (
     I_UCOMISDrr,
     I_UCOMISSrm,
     I_UCOMISSrr,
-    I_VFMADD132SDm,
-    I_VFMADD132SSm,
-    I_VFMADD213SDm,
-    I_VFMADD213SDr,
-    I_VFMADD213SSm,
-    I_VFMADD213SSr,
     I_XOR32ri,
     I_XOR32rm,
     I_XOR32rr,
@@ -381,7 +375,7 @@ from .gen.registers import (
     R_RCX,
     X86SubReg,
 )
-from .instruction_lists import FLAG_PRODUCERS
+from .instruction_lists import FLAG_PRODUCERS, FMA_FORMS
 from .isel_context import VarArgs, X86ISel
 from .operands import (
     CCODE,
@@ -1172,7 +1166,11 @@ def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
         return result
     width = _float_bits(call.type)
     block = isel_parent(ctx, call)
-    a, b, c = call.arguments
+    a, b, negated = fmuladd_factors(call)
+    c = call.arguments[2]
+    register_form, addend_form, factor_form = FMA_FORMS[
+        "SS" if width == 32 else "SD", negated
+    ]
     # A constant addend is the memory operand of the `213` form, a constant
     # factor that of the `132` form, which multiplies the tied operand with
     # memory and adds the other one: a * b + c with b from memory.
@@ -1182,11 +1180,11 @@ def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
     constant_factor = None if constant_addend is not None else _pool_constant(b)
     if constant_addend is not None or constant_factor is not None:
         if constant_addend is not None:
-            op = I_VFMADD213SSm if width == 32 else I_VFMADD213SDm
+            op = addend_form
             second, constant = b, constant_addend
         else:
             assert constant_factor is not None
-            op = I_VFMADD132SSm if width == 32 else I_VFMADD132SDm
+            op = factor_form
             second, constant = c, constant_factor
         operation = new_mi_operation(op, block)
         add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
@@ -1198,20 +1196,31 @@ def _isel_fmuladd(ctx: X86ISel, call: LLVMCall) -> Value:
     folded = isel_fmuladd_load(
         ctx,
         block,
-        (I_VFMADD213SSm, I_VFMADD132SSm)
-        if width == 32
-        else (I_VFMADD213SDm, I_VFMADD132SDm),
+        (addend_form, factor_form),
         (a, b, c),
         lambda value: _match_load_address_operand(ctx, value),
     )
     if folded is not None:
         return folded
-    op = I_VFMADD213SSr if width == 32 else I_VFMADD213SDr
+    op = register_form
     operation = new_mi_operation(op, block)
     _isel_reg_op(ctx, operation, op.OP_src1, a)
     _isel_reg_op(ctx, operation, op.OP_src2, b)
     _isel_reg_op(ctx, operation, op.OP_src3, c)
     return add_reg_res(operation, op.RES_dst)
+
+
+def fmuladd_factors(call: LLVMCall) -> tuple[LLVMValue, LLVMValue, bool]:
+    """The factors of an `llvm.fmuladd` without their negations, and whether
+    the product is negated: `vfnmadd` computes -(a * b) + c
+    (isel/negation.py moves negations there)."""
+    a, b, _ = call.arguments
+    negated = False
+    if isinstance(a, LLVMFNeg):
+        a, negated = a.operands[0], not negated
+    if isinstance(b, LLVMFNeg):
+        b, negated = b.operands[0], not negated
+    return a, b, negated
 
 
 def isel_fmuladd_load(
@@ -4306,6 +4315,7 @@ def x86_select_instructions(
         reduction,
         memory=memory_lowering_policy(policy),
         selects=select_lowering_policy(policy),
+        fused_negation=X86Feature.FeatureFMA in policy.features,
     )
     lower_wide_vector_memory(ir_function)
     _isel_dynamic_stack.lower_dynamic_allocas(ir_function, data_layout)

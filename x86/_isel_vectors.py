@@ -35,7 +35,7 @@ from x86.isel_context import X86ISel
 from x86.vector import element_bits, lane_index, vector_bits
 
 from ._isel_address import AddressMatch
-from .instruction_lists import PACKED_MEMORY_FORMS
+from .instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS
 from .operands import add_reg_op, add_reg_res, add_state_res
 
 
@@ -501,19 +501,18 @@ def select_intrinsic(ctx: X86ISel, call: llvm.Call, name: str) -> Value | None:
     # fmuladd permits separate rounding; llvm.fma does not and is unsupported.
     a, b, c = call.arguments
     if X86Feature.FeatureFMA in ctx.policy.features:
+        a, b, negated = isel.fmuladd_factors(call)
+        op, addend_form, factor_form = FMA_FORMS["PS" if width == 32 else "PD", negated]
         if vector_bits(typ) == 128:
             folded = isel.isel_fmuladd_load(
                 ctx,
                 block,
-                (ins.I_VFMADD213PSm, ins.I_VFMADD132PSm)
-                if width == 32
-                else (ins.I_VFMADD213PDm, ins.I_VFMADD132PDm),
+                (addend_form, factor_form),
                 (a, b, c),
                 lambda value: _foldable_load(ctx, value),
             )
             if folded is not None:
                 return folded
-        op = ins.I_VFMADD213PSr if width == 32 else ins.I_VFMADD213PDr
         operation = new_mi_operation(op, block)
         for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, c)):
             isel._isel_reg_op(ctx, operation, spec, value)

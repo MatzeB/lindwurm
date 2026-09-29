@@ -174,10 +174,16 @@ def adjust(data: dict[str, Instance]) -> None:
         "VFMADD231SSr",
         "VFMADD231SDr",
     ]
-    # The memory forms, for a constant folded from the constant pool.
+    # The memory forms, for a constant or load folded, and the negated forms.
     scalar_fp += [
-        f"VFMADD{form}{precision}m"
+        f"VF{kind}{form}{precision}m"
+        for kind in ("MADD", "NMADD")
         for form in ("132", "213")
+        for precision in ("SS", "SD")
+    ]
+    scalar_fp += [
+        f"VFNMADD{form}{precision}r"
+        for form in ("213", "231")
         for precision in ("SS", "SD")
     ]
     scalar_fp += [
@@ -201,15 +207,12 @@ def adjust(data: dict[str, Instance]) -> None:
             "CVTPD2PSrr",
             "CVTTPS2DQrr",
             "CVTTPD2DQrr",
-            # llvm.fmuladd of vectors.
-            "VFMADD213PSr",
-            "VFMADD213PDr",
-            "VFMADD231PSr",
-            "VFMADD231PDr",
         ]
+        # llvm.fmuladd of vectors, with a factor negated or not.
         + [
-            f"VFMADD{form}{precision}m"
-            for form in ("132", "213")
+            f"VF{kind}{form}{precision}{suffix}"
+            for kind in ("MADD", "NMADD")
+            for form, suffix in (("132", "m"), ("213", "m"), ("213", "r"), ("231", "r"))
             for precision in ("PS", "PD")
         ]
     )

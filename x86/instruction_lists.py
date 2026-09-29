@@ -381,6 +381,54 @@ PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_DIVPDrr: ins.I_DIVPDrm,
 }
 
+# Multiply-add forms by precision and whether the product is negated
+# (`vfnmadd`): the `213` register form, and the memory forms whose memory
+# operand is the addend (`213`) or a multiplicand (`132`) (x86/isel.py).
+FMA_FORMS: dict[
+    tuple[str, bool], tuple[MIOperationName, MIOperationName, MIOperationName]
+] = {
+    ("SS", False): (
+        ins.I_VFMADD213SSr,
+        ins.I_VFMADD213SSm,
+        ins.I_VFMADD132SSm,
+    ),
+    ("SS", True): (
+        ins.I_VFNMADD213SSr,
+        ins.I_VFNMADD213SSm,
+        ins.I_VFNMADD132SSm,
+    ),
+    ("SD", False): (
+        ins.I_VFMADD213SDr,
+        ins.I_VFMADD213SDm,
+        ins.I_VFMADD132SDm,
+    ),
+    ("SD", True): (
+        ins.I_VFNMADD213SDr,
+        ins.I_VFNMADD213SDm,
+        ins.I_VFNMADD132SDm,
+    ),
+    ("PS", False): (
+        ins.I_VFMADD213PSr,
+        ins.I_VFMADD213PSm,
+        ins.I_VFMADD132PSm,
+    ),
+    ("PS", True): (
+        ins.I_VFNMADD213PSr,
+        ins.I_VFNMADD213PSm,
+        ins.I_VFNMADD132PSm,
+    ),
+    ("PD", False): (
+        ins.I_VFMADD213PDr,
+        ins.I_VFMADD213PDm,
+        ins.I_VFMADD132PDm,
+    ),
+    ("PD", True): (
+        ins.I_VFNMADD213PDr,
+        ins.I_VFNMADD213PDm,
+        ins.I_VFNMADD132PDm,
+    ),
+}
+
 # Fused multiply-adds that compute the same with their tied first and
 # their third operand swapped as the other form: `213` multiplies the first
 # two operands and adds the third, `231` multiplies the last two and adds the
@@ -394,4 +442,12 @@ FMA_COMMUTED: dict[MIOperationName, MIOperationName] = {
     ins.I_VFMADD231PSr: ins.I_VFMADD213PSr,
     ins.I_VFMADD213PDr: ins.I_VFMADD231PDr,
     ins.I_VFMADD231PDr: ins.I_VFMADD213PDr,
+    ins.I_VFNMADD213SSr: ins.I_VFNMADD231SSr,
+    ins.I_VFNMADD231SSr: ins.I_VFNMADD213SSr,
+    ins.I_VFNMADD213SDr: ins.I_VFNMADD231SDr,
+    ins.I_VFNMADD231SDr: ins.I_VFNMADD213SDr,
+    ins.I_VFNMADD213PSr: ins.I_VFNMADD231PSr,
+    ins.I_VFNMADD231PSr: ins.I_VFNMADD213PSr,
+    ins.I_VFNMADD213PDr: ins.I_VFNMADD231PDr,
+    ins.I_VFNMADD231PDr: ins.I_VFNMADD213PDr,
 }

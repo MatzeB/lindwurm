@@ -315,7 +315,9 @@ of narrow values take one of their own width.
   (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
   include FMA, using the shared subtarget model (including CPU defaults and
-  feature implications). Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
+  feature implications). A negated factor makes it `vfnmadd213`
+  (`fmuladd_factors()`, `FMA_FORMS`); with FMA, preparation moves negations
+  out to such factors. Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
   `fadd` expressions for ordinary selection. Conversions to and from unsigned
   64-bit integers use the
   usual branch-free sequences.
