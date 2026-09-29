@@ -4,6 +4,7 @@ from typing import Literal
 
 from analysis.register_pressure import PressureBank
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from regalloc.check import ValueFlowHooks
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase
@@ -12,6 +13,8 @@ from .gen import registers
 from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 from .mutate import (
     can_commute,
+    classify_transfer,
+    commutable_operands,
     copy_register_class,
     fold_reload,
     make_copy,
@@ -19,6 +22,7 @@ from .mutate import (
     make_spill_slot,
     reload,
     rematerialize,
+    replacement_operands,
     spill,
     swap,
 )
@@ -38,6 +42,11 @@ RESERVED = (
 # copied or spilled, so the scheduler keeps intervening clobbers outside each
 # live range.
 UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
+
+# For checking allocation's value flow (regalloc/check.py).
+VALUE_FLOW_HOOKS = ValueFlowHooks(
+    classify_transfer, commutable_operands, replacement_operands
+)
 
 
 def x86_allocate_registers(

@@ -1,0 +1,815 @@
+"""Check that register allocation preserved value flow; a debugging aid.
+
+`snapshot_value_flow()` records, before allocation, which value every register
+operand and every block-argument edge operand refers to. After allocation,
+`check_value_flow()` proves that each of those operands still receives the
+same value, however it travelled: through copies, swaps, spill slots,
+rematerializations and block arguments the allocator added or removed.
+
+The check reads only the snapshot and the allocated MIR, never the
+allocator's own bookkeeping, so it checks any allocator. It requires that
+the allocator keeps the identity of the operations, blocks and edges it
+found. It may commute operands (`ValueFlowHooks.commutable`), add
+operations and block arguments, split edges, and remove block arguments and
+operations that neither read registers nor order side effects. The target
+recognizes the operations it inserts with `ValueFlowHooks.classify`.
+Anything unrecognized that produces a register is taken as a
+rematerialization if an original operation with the same name and
+properties and no register operands exists, and holds no known value
+otherwise.
+
+What it does not check: register assignments and lifetimes (the MIR
+verifier does), the semantics of rewritten instructions (a commuted `cmov`
+or `cmp` keeps the checker quiet whether or not its condition codes were
+adjusted), and memory other than the spill slots. See
+doc/regalloc_check.md.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, fields
+
+from ir.ir import (
+    Block,
+    BlockArgument,
+    BlockEdge,
+    Operation,
+    OperationName,
+    Value,
+    successor_blocks,
+)
+from ir.verify import describe_block, describe_operation
+from mir.arbitrary import is_arbitrary
+from mir.mifunction import MIFunction, get_value_name
+from mir.mioperation import FixedRegisterResult, RegisterClassResult
+
+type Contents = frozenset[Value]
+type Location = Value | object
+type FlowState = dict[Location, Contents]
+
+_UNKNOWN: Contents = frozenset()
+
+
+@dataclass(slots=True, frozen=True)
+class Move:
+    """Results receive operands: `(operand index, result index)` pairs.
+
+    All operands are read before any result is written, so a swap is a
+    `Move` with two crossed pairs.
+    """
+
+    pairs: tuple[tuple[int, int], ...]
+
+
+@dataclass(slots=True, frozen=True)
+class SlotStore:
+    """Store operand `operand` into the spill slot `slot` (any hashable key)."""
+
+    slot: object
+    operand: int
+
+
+@dataclass(slots=True, frozen=True)
+class SlotLoad:
+    """Result `result` receives the contents of the spill slot `slot`."""
+
+    slot: object
+    result: int
+
+
+type Transfer = Move | SlotStore | SlotLoad
+
+
+@dataclass(slots=True, frozen=True)
+class SlotRead:
+    """A replacement operation reading an operand from the spill slot `slot`."""
+
+    slot: object
+
+
+# Where a replacement operation reads an operand of the operation it replaced:
+# its own operand at that index, a spill slot, or nowhere (not a register).
+type OperandSource = int | SlotRead | None
+
+
+@dataclass(slots=True)
+class ValueFlowHooks:
+    # What an operation the allocator inserted does with values; None for
+    # anything else, such as a rematerialization.
+    classify: Callable[[Operation], Transfer | None]
+    # The pairs of operand positions allocation may swap in an operation,
+    # taken before allocation.
+    commutable: Callable[[Operation], tuple[tuple[int, int], ...]] = field(
+        default=lambda _: ()
+    )
+    # Given the name an operation had before allocation and the operation
+    # the allocator replaced it with, such as a memory form reading an operand
+    # from its spill slot: where the replacement may read each of the original
+    # operands, one tuple per possibility.
+    replacement_operands: Callable[
+        [OperationName, Operation], Sequence[tuple[OperandSource, ...]]
+    ] = field(default=lambda *_: ())
+
+
+@dataclass(slots=True, frozen=True)
+class _Recipe:
+    """An operation's name, properties and results, kept apart from the
+    operation itself: removing an unused one invalidates it."""
+
+    name: OperationName
+    properties: object
+    results: tuple[Value, ...]
+
+
+@dataclass(slots=True)
+class ValueFlowSnapshot:
+    """Register value flow of a function before allocation."""
+
+    # Per operation, the value each operand refers to; None where the operand
+    # is not a register (state) or ARBITRARY.
+    operands: dict[Operation, tuple[Value | None, ...]] = field(default_factory=dict)
+    commutable: dict[Operation, tuple[tuple[int, int], ...]] = field(
+        default_factory=dict
+    )
+    # The operation and name that define each register result: the allocator
+    # may replace an operation, moving its results to the replacement.
+    definitions: dict[Value, Operation] = field(default_factory=dict)
+    operation_names: dict[Operation, OperationName] = field(default_factory=dict)
+    # Per edge, the value it feeds into each register argument of its target,
+    # where that is not ARBITRARY.
+    incoming: dict[BlockEdge, dict[BlockArgument, Value]] = field(default_factory=dict)
+    arguments: dict[Block, tuple[BlockArgument, ...]] = field(default_factory=dict)
+    # Where each of them was: allocation may remove one.
+    argument_blocks: dict[BlockArgument, Block] = field(default_factory=dict)
+    # Operations without register operands or ordering: their results are the
+    # same every time they execute, and they may be rematerialized.
+    invariant: dict[OperationName, list[_Recipe]] = field(default_factory=dict)
+    # Operations that may disappear, being invariant, and what they were
+    # called: removal invalidates them.
+    removable: dict[Operation, str] = field(default_factory=dict)
+    invariant_values: set[Value] = field(default_factory=set)
+    # Names as printed before allocation; removed values lose theirs.
+    names: dict[Value, str] = field(default_factory=dict)
+
+
+def _is_register_value(value: Value) -> bool:
+    return isinstance(
+        value.type, (FixedRegisterResult, RegisterClassResult)
+    ) and not is_arbitrary(value)
+
+
+def _still_argument(argument: BlockArgument, block: Block) -> bool:
+    arguments = block.arguments
+    return argument.index < len(arguments) and arguments[argument.index] is argument
+
+
+def _is_invariant(operation: Operation) -> bool:
+    """No register operand and no ordering: state operands are ARBITRARY."""
+    return all(is_arbitrary(operand.value) for operand in operation.operands)
+
+
+def snapshot_value_flow(
+    function: MIFunction, hooks: ValueFlowHooks
+) -> ValueFlowSnapshot:
+    snapshot = ValueFlowSnapshot()
+    names = snapshot.names
+    # Name blocks and values in the order the MIR printer mentions them, so
+    # that messages use the names of a printout made before allocation.
+    for block in function.blocks:
+        get_value_name(block)
+        for argument in block.arguments:
+            names[argument] = get_value_name(argument)
+        for operation in block.operations:
+            for result in operation.results:
+                names[result] = get_value_name(result)
+            for operand in operation.operands:
+                names[operand.value] = get_value_name(operand.value)
+        for edge in block.outs:
+            get_value_name(edge.dest)
+            for edge_operand in edge.operands:
+                names[edge_operand.value] = get_value_name(edge_operand.value)
+
+    for block in function.blocks:
+        arguments = tuple(
+            argument for argument in block.arguments if _is_register_value(argument)
+        )
+        snapshot.arguments[block] = arguments
+        for argument in arguments:
+            snapshot.argument_blocks[argument] = block
+        for edge in block.ins:
+            snapshot.incoming[edge] = {
+                argument: value
+                for argument in arguments
+                if _is_register_value(value := edge.operands[argument.index].value)
+            }
+        for operation in block.operations:
+            snapshot.operands[operation] = tuple(
+                operand.value if _is_register_value(operand.value) else None
+                for operand in operation.operands
+            )
+            snapshot.operation_names[operation] = operation.name
+            for result in operation.results:
+                if _is_register_value(result):
+                    snapshot.definitions[result] = operation
+            if swaps := hooks.commutable(operation):
+                snapshot.commutable[operation] = swaps
+            if _is_invariant(operation):
+                snapshot.removable[operation] = describe_operation(operation)
+            if _is_invariant(operation) and any(
+                _is_register_value(result) for result in operation.results
+            ):
+                results = tuple(operation.results)
+                snapshot.invariant.setdefault(operation.name, []).append(
+                    _Recipe(operation.name, operation.properties, results)
+                )
+                snapshot.invariant_values.update(results)
+    return snapshot
+
+
+def _same_properties(first: object, second: object) -> bool:
+    """Equal properties, apart from the operand constraints that come with the
+    operands."""
+    if type(first) is not type(second):
+        return False
+    if first is None or not hasattr(first, "__dataclass_fields__"):
+        return first == second
+    return all(
+        getattr(first, f.name) == getattr(second, f.name)
+        for f in fields(first)  # ty: ignore[invalid-argument-type]
+        if f.name != "operand_constraints"
+    )
+
+
+def _live_ins(function: MIFunction) -> dict[Block, set[Value]]:
+    """Register values of the allocated function live into each block."""
+    uses: dict[Block, set[Value]] = {}
+    definitions: dict[Block, set[Value]] = {}
+    for block in function.blocks:
+        defined: set[Value] = set(block.arguments)
+        used: set[Value] = set()
+        for operation in block.operations:
+            for operand in operation.operands:
+                value = operand.value
+                if value not in defined and _is_register_value(value):
+                    used.add(value)
+            defined.update(operation.results)
+        for edge in block.outs:
+            for edge_operand in edge.operands:
+                value = edge_operand.value
+                if value not in defined and _is_register_value(value):
+                    used.add(value)
+        uses[block] = used
+        definitions[block] = defined
+    live_in: dict[Block, set[Value]] = {block: set() for block in function.blocks}
+    worklist = deque(reversed(function.blocks))
+    queued = set(worklist)
+    while worklist:
+        block = worklist.popleft()
+        queued.remove(block)
+        live = set(uses[block])
+        for successor in successor_blocks(block):
+            live.update(live_in[successor] - definitions[block])
+        if live == live_in[block]:
+            continue
+        live_in[block] = live
+        for edge in block.ins:
+            if edge.source not in queued:
+                worklist.append(edge.source)
+                queued.add(edge.source)
+    return live_in
+
+
+@dataclass(slots=True, frozen=True)
+class _Moved:
+    source: Value
+
+
+@dataclass(slots=True, frozen=True)
+class _Loaded:
+    slot: object
+    block: Block
+
+
+@dataclass(slots=True, frozen=True)
+class _Joined:
+    block: Block
+    index: int
+
+
+type _Source = _Moved | _Loaded | _Joined
+
+# How far a lost value is traced back, in steps.
+_TRACE_LIMIT = 12
+
+
+@dataclass(slots=True)
+class _Checker:
+    function: MIFunction
+    snapshot: ValueFlowSnapshot
+    hooks: ValueFlowHooks
+    live_ins: dict[Block, set[Value]]
+    exit_states: dict[Block, FlowState] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    # Where each value that holds no known value came from, for messages.
+    origins: dict[Value, str] = field(default_factory=dict)
+    # The state being checked, for messages.
+    current: FlowState = field(default_factory=dict)
+    # Original operations a replacement took the place of.
+    replaced: set[Operation] = field(default_factory=set)
+    # How each inserted value got its contents, to trace a loss back with.
+    sources: dict[Value, _Source] = field(default_factory=dict)
+    # The error reported for each wrong value, and how many more reads of it
+    # there were.
+    reported: dict[Value, int] = field(default_factory=dict)
+    repeats: dict[Value, int] = field(default_factory=dict)
+    traced: set[Value] = field(default_factory=set)
+    # Every spill slot the function stores to.
+    slots: set[object] = field(default_factory=set)
+
+    def name(self, value: Value) -> str:
+        name = self.snapshot.names.get(value)
+        return name if name is not None else get_value_name(value)
+
+    def describe(self, contents: Contents) -> str:
+        if not contents:
+            return "nothing known"
+        return "{" + ", ".join(sorted(self.name(value) for value in contents)) + "}"
+
+    def kill(self, state: FlowState, value: Value) -> None:
+        """A new instance of `value` makes every copy of the old one stale."""
+        if value in self.snapshot.invariant_values:
+            return
+        for location, contents in state.items():
+            if value in contents:
+                state[location] = contents - {value}
+
+    def join(
+        self,
+        block: Block,
+        contents: Callable[[BlockEdge], Contents | None],
+    ) -> Contents:
+        """What a location holds at the top of `block`, given what it holds at
+        the end of each incoming edge (None where that is not known yet).
+
+        What every edge agrees on, less this block's own original arguments:
+        an argument reaching its own block again is a previous instance.
+        Plus each original argument whose incoming value every edge carries.
+        """
+        own = self.snapshot.arguments.get(block, ())
+        result: Contents | None = None
+        matched = set(own)
+        for edge in block.ins:
+            incoming = contents(edge)
+            if incoming is None:
+                continue
+            result = incoming if result is None else result & incoming
+            expected = self.snapshot.incoming.get(edge)
+            if expected is None:
+                matched.clear()
+                continue
+            # An ARBITRARY incoming value leaves the argument undefined on
+            # that edge: whatever the edge carries will do.
+            matched = {
+                argument
+                for argument in matched
+                if argument not in expected or expected[argument] in incoming
+            }
+        if result is None:
+            return frozenset(matched)
+        return (result - set(own)) | matched
+
+    def entry_state(self, block: Block) -> FlowState:
+        states = {edge: self.exit_states.get(edge.source) for edge in block.ins}
+        state: FlowState = {}
+        if block is self.function.entry():
+            for argument in self.snapshot.arguments.get(block, ()):
+                state[argument] = frozenset((argument,))
+            return state
+        known = [s for s in states.values() if s is not None]
+        if not known:
+            return state
+        locations: set[Location] = set(self.live_ins[block])
+        if self.snapshot.arguments.get(block):
+            # A slot no predecessor has filled so far may still hold one of
+            # this block's arguments: the edges not seen yet may fill it.
+            locations.update(self.slots)
+        else:
+            for exit_state in known:
+                locations.update(
+                    location
+                    for location in exit_state
+                    if not isinstance(location, Value)
+                )
+        for location in locations:
+            contents = self.join(
+                block,
+                lambda edge, location=location: (
+                    None
+                    if (exit_state := states[edge]) is None
+                    else exit_state.get(location, _UNKNOWN)
+                ),
+            )
+            if contents:
+                state[location] = contents
+        own = set(self.snapshot.arguments.get(block, ()))
+        for argument in block.arguments:
+            if not _is_register_value(argument):
+                continue
+            if argument in own:
+                state[argument] = frozenset((argument,))
+                continue
+            index = argument.index
+            state[argument] = self.join(
+                block,
+                lambda edge, index=index: (
+                    None
+                    if (exit_state := states[edge]) is None
+                    else exit_state.get(edge.operands[index].value, _UNKNOWN)
+                ),
+            )
+            self.origins[argument] = f"argument of {describe_block(block)}"
+            self.sources[argument] = _Joined(block, index)
+        return state
+
+    def transfer(self, block: Block, state: FlowState, check: bool) -> None:
+        snapshot = self.snapshot
+        for operation in block.operations:
+            expected = snapshot.operands.get(operation)
+            if expected is not None:
+                if check:
+                    self.check_operation(operation, expected, state)
+                for result in operation.results:
+                    if _is_register_value(result):
+                        self.kill(state, result)
+                        state[result] = frozenset((result,))
+                continue
+            replaced = next(
+                (
+                    snapshot.definitions[result]
+                    for result in operation.results
+                    if result in snapshot.definitions
+                ),
+                None,
+            )
+            if replaced is not None:
+                self.replaced.add(replaced)
+                if check:
+                    self.check_replacement(operation, replaced, state)
+                for result in operation.results:
+                    if _is_register_value(result):
+                        self.kill(state, result)
+                        state[result] = frozenset((result,))
+                continue
+            kind = self.hooks.classify(operation)
+            if isinstance(kind, Move):
+                moved = [
+                    (
+                        operation.results[result],
+                        state.get(operation.operands[operand].value, _UNKNOWN),
+                    )
+                    for operand, result in kind.pairs
+                ]
+                for (operand, _), (result, contents) in zip(
+                    kind.pairs, moved, strict=True
+                ):
+                    state[result] = contents
+                    self.origins[result] = describe_operation(operation)
+                    self.sources[result] = _Moved(operation.operands[operand].value)
+            elif isinstance(kind, SlotStore):
+                value = operation.operands[kind.operand].value
+                state[kind.slot] = state.get(value, _UNKNOWN)
+            elif isinstance(kind, SlotLoad):
+                result = operation.results[kind.result]
+                state[result] = state.get(kind.slot, _UNKNOWN)
+                self.origins[result] = f"reload by {describe_operation(operation)}"
+                self.sources[result] = _Loaded(kind.slot, block)
+            else:
+                self.rematerialized(operation, state)
+
+    def rematerialized(self, operation: Operation, state: FlowState) -> None:
+        candidates = []
+        if _is_invariant(operation):
+            candidates = [
+                recipe
+                for recipe in self.snapshot.invariant.get(operation.name, ())
+                if _same_properties(recipe.properties, operation.properties)
+                and len(recipe.results) == len(operation.results)
+            ]
+        for number, result in enumerate(operation.results):
+            if not _is_register_value(result):
+                continue
+            state[result] = frozenset(recipe.results[number] for recipe in candidates)
+            self.origins[result] = f"inserted {describe_operation(operation)}"
+
+    def check_operation(
+        self,
+        operation: Operation,
+        expected: tuple[Value | None, ...],
+        state: FlowState,
+    ) -> None:
+        operands = operation.operands
+        where = f"{describe_block(operation.block)}: {describe_operation(operation)}"
+        if len(operands) != len(expected):
+            self.errors.append(
+                f"{where} has {len(operands)} operands, {len(expected)} before "
+                "allocation"
+            )
+            return
+        actual = [state.get(operand.value, _UNKNOWN) for operand in operands]
+
+        def holds(order: Iterable[int]) -> bool:
+            return all(
+                value is None or value in actual[index]
+                for value, index in zip(expected, order, strict=True)
+            )
+
+        straight = range(len(operands))
+        if holds(straight):
+            return
+        for first, second in self.snapshot.commutable.get(operation, ()):
+            order = list(straight)
+            order[first], order[second] = second, first
+            if holds(order):
+                return
+        for index, value in enumerate(expected):
+            if value is not None and value not in actual[index]:
+                self.mismatch(f"{where} operand {index}", value, operands[index].value)
+
+    def check_replacement(
+        self, operation: Operation, replaced: Operation, state: FlowState
+    ) -> None:
+        """`operation` took the place of `replaced`, reading its operands
+        from registers or spill slots."""
+        expected = self.snapshot.operands[replaced]
+        name = self.snapshot.operation_names[replaced]
+        operands = operation.operands
+
+        def contents(source: OperandSource) -> Contents:
+            if isinstance(source, SlotRead):
+                return state.get(source.slot, _UNKNOWN)
+            if source is None or source >= len(operands):
+                return _UNKNOWN
+            return state.get(operands[source].value, _UNKNOWN)
+
+        mappings = self.hooks.replacement_operands(name, operation)
+
+        def source(mapping: tuple[OperandSource, ...], index: int) -> OperandSource:
+            return mapping[index] if index < len(mapping) else None
+
+        for mapping in mappings:
+            if all(
+                value is None or value in contents(source(mapping, index))
+                for index, value in enumerate(expected)
+            ):
+                return
+        where = (
+            f"{describe_block(operation.block)}: {describe_operation(operation)} "
+            f"replacing {name.name}"
+        )
+        if not mappings:
+            self.errors.append(f"{where} is not a known replacement")
+            return
+        for index, value in enumerate(expected):
+            read = source(mappings[0], index)
+            if value is None or value in contents(read):
+                continue
+            if isinstance(read, SlotRead):
+                self.errors.append(
+                    "\n    ".join(
+                        [
+                            f"{where} operand {index}: expected {self.name(value)}, "
+                            f"read from a slot holding {self.describe(contents(read))}",
+                            *self.trace_slot(read.slot, operation.block, value),
+                        ]
+                    )
+                )
+            elif read is None:
+                self.errors.append(
+                    f"{where} operand {index}: expected {self.name(value)}, not read"
+                )
+            else:
+                self.mismatch(f"{where} operand {index}", value, operands[read].value)
+
+    def value_story(self, value: Value, contents: Contents) -> str:
+        """A value that did not hold what it should, with what it holds."""
+        origin = self.origins.get(value)
+        text = self.name(value)
+        if origin is not None:
+            text += f" ({origin})"
+        return f"{text} holding {self.describe(contents)}"
+
+    def mismatch(
+        self,
+        where: str,
+        expected: Value,
+        actual: Value,
+        contents: Contents | None = None,
+    ) -> None:
+        """Report that `actual` does not hold `expected`, with how it lost it:
+        once per wrong value, counting the other reads of it."""
+        if actual in self.reported:
+            self.repeats[actual] = self.repeats.get(actual, 0) + 1
+            return
+        if contents is None:
+            contents = self.current.get(actual, _UNKNOWN)
+        self.reported[actual] = len(self.errors)
+        lines = [
+            f"{where}: expected {self.name(expected)}, got "
+            f"{self.value_story(actual, contents)}",
+            *self.trace(actual, expected),
+        ]
+        self.errors.append("\n    ".join(lines))
+
+    def trace(self, value: Value, expected: Value) -> list[str]:
+        """Where `value` should have received `expected` and did not."""
+        lines: list[str] = []
+        for _ in range(_TRACE_LIMIT):
+            if value in self.traced:
+                lines.append(f"{self.name(value)}: traced above")
+                break
+            self.traced.add(value)
+            source = self.sources.get(value)
+            if isinstance(source, _Moved):
+                value = source.source
+            elif isinstance(source, _Loaded):
+                lines.append(
+                    f"{self.name(value)} is reloaded in {describe_block(source.block)}"
+                )
+                lines.extend(self.trace_slot(source.slot, source.block, expected))
+                break
+            elif isinstance(source, _Joined):
+                block = source.block
+                parts = []
+                lost: Value | None = None
+                for edge in block.ins:
+                    incoming = edge.operands[source.index].value
+                    contents = self.exit_states.get(edge.source, {}).get(
+                        incoming, _UNKNOWN
+                    )
+                    parts.append(
+                        f"from {describe_block(edge.source)} "
+                        f"{self.name(incoming)} {self.describe(contents)}"
+                    )
+                    if lost is None and expected not in contents:
+                        lost = incoming
+                lines.append(
+                    f"{self.name(value)} joins at {describe_block(block)}: "
+                    + ", ".join(parts)
+                )
+                if lost is None or lost is value:
+                    break
+                value = lost
+            else:
+                break
+        return lines
+
+    def trace_slot(self, slot: object, block: Block, expected: Value) -> list[str]:
+        """A path on which the slot read in `block` does not receive
+        `expected`: back from `block` over predecessors that do not supply it,
+        to where `expected` is defined or the function is entered."""
+        if expected in self.entry_state(block).get(slot, _UNKNOWN):
+            return [
+                f"the slot holds it at the top of {describe_block(block)} "
+                "and is overwritten before the read"
+            ]
+        definition = self.definition_block(expected)
+        previous: dict[Block, Block | None] = {block: None}
+        worklist = deque((block,))
+        start: Block | None = None
+        while worklist:
+            current = worklist.popleft()
+            if current is definition or not current.ins:
+                start = current
+                break
+            for edge in current.ins:
+                source = edge.source
+                exit_state = self.exit_states.get(source)
+                if source in previous or exit_state is None:
+                    continue
+                if expected in exit_state.get(slot, _UNKNOWN):
+                    continue
+                previous[source] = current
+                worklist.append(source)
+        if start is None:
+            return ["the slot loses it around a cycle"]
+        path = [start]
+        while (following := previous[path[-1]]) is not None:
+            path.append(following)
+        names = [describe_block(b) for b in path]
+        if len(names) > 8:
+            names = [*names[:4], "...", *names[-3:]]
+        where = (
+            f"from its definition in {names[0]}"
+            if start is definition
+            else f"from function entry {names[0]}"
+        )
+        return [f"no store to the slot on the path {where}: " + " -> ".join(names)]
+
+    def definition_block(self, value: Value) -> Block | None:
+        if isinstance(value, BlockArgument):
+            return self.snapshot.argument_blocks.get(value)
+        definition = self.snapshot.definitions.get(value)
+        return None if definition is None else definition._block
+
+    def check_edges(self, block: Block, state: FlowState) -> None:
+        """Each original argument receives its original incoming value."""
+        for edge in block.outs:
+            expected = self.snapshot.incoming.get(edge)
+            target = edge.dest
+            for argument in self.snapshot.arguments.get(target, ()):
+                if not _still_argument(argument, target):
+                    continue  # removed: its uses are checked instead
+                if expected is None:
+                    self.errors.append(
+                        f"edge {describe_block(block)} -> {describe_block(target)}"
+                        f" is new and feeds original argument {self.name(argument)}"
+                    )
+                    continue
+                if argument not in expected:
+                    continue  # ARBITRARY
+                value = edge.operands[argument.index].value
+                if expected[argument] not in state.get(value, _UNKNOWN):
+                    self.mismatch(
+                        f"edge {describe_block(block)} -> {describe_block(target)}"
+                        f" argument {self.name(argument)}",
+                        expected[argument],
+                        value,
+                        state.get(value, _UNKNOWN),
+                    )
+
+    def run(self) -> None:
+        function = self.function
+        for block in function.blocks:
+            for operation in block.operations:
+                if operation not in self.snapshot.operands and isinstance(
+                    kind := self.hooks.classify(operation), SlotStore
+                ):
+                    self.slots.add(kind.slot)
+        order = _reverse_postorder(function)
+        worklist = deque(order)
+        queued = set(order)
+        while worklist:
+            block = worklist.popleft()
+            queued.discard(block)
+            state = self.entry_state(block)
+            self.transfer(block, state, check=False)
+            if self.exit_states.get(block) == state:
+                continue
+            self.exit_states[block] = state
+            for successor in successor_blocks(block):
+                if successor not in queued:
+                    worklist.append(successor)
+                    queued.add(successor)
+        for block in order:
+            state = self.entry_state(block)
+            self.current = state
+            self.transfer(block, state, check=True)
+            self.check_edges(block, state)
+        for value, repeats in self.repeats.items():
+            index = self.reported[value]
+            first, _, rest = self.errors[index].partition("\n")
+            more = f"  ({repeats} more read{'s' if repeats > 1 else ''} of it)"
+            self.errors[index] = first + more + ("\n" + rest if rest else "")
+        live = {
+            operation for block in function.blocks for operation in block.operations
+        }
+        for operation in self.snapshot.operands:
+            if (
+                operation not in live
+                and operation not in self.snapshot.removable
+                and operation not in self.replaced
+            ):
+                name = self.snapshot.operation_names[operation].name
+                self.errors.append(
+                    f"{name}, reading registers or ordered by state, was removed"
+                )
+
+
+def _reverse_postorder(function: MIFunction) -> list[Block]:
+    entry = function.entry()
+    seen = {entry}
+    order: list[Block] = []
+    stack = [(entry, iter(successor_blocks(entry)))]
+    while stack:
+        block, successors = stack[-1]
+        for successor in successors:
+            if successor not in seen:
+                seen.add(successor)
+                stack.append((successor, iter(successor_blocks(successor))))
+                break
+        else:
+            stack.pop()
+            order.append(block)
+    order.reverse()
+    return order
+
+
+def check_value_flow(
+    function: MIFunction, snapshot: ValueFlowSnapshot, hooks: ValueFlowHooks
+) -> list[str]:
+    """Differences in value flow from `snapshot`, as messages; empty if none."""
+    checker = _Checker(function, snapshot, hooks, _live_ins(function))
+    checker.run()
+    return checker.errors

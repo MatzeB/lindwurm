@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OpOperand, OpResult, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
 from ir.mutate import invalidate_operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
     FixedRegisterResult,
+    MIOperandSpec,
     MIOperation,
     MIOperationName,
     MIOperationProperties,
@@ -23,6 +24,14 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from regalloc.check import (
+    Move,
+    OperandSource,
+    SlotLoad,
+    SlotRead,
+    SlotStore,
+    Transfer,
+)
 from target.mutate import CommutationInfo
 from target.registers import RegisterClass
 
@@ -35,6 +44,9 @@ from .gen.instructions import (
     I_MOVAPSrr,
     I_MOVUPSmr,
     I_MOVUPSrm,
+    I_VMOVAPSrr,
+    I_VMOVUPSmr,
+    I_VMOVUPSrm,
     I_XCHG64rr,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
@@ -460,3 +472,124 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     insert_before(before, operation)
 
     return result_value
+
+
+_COPIES = frozenset({I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr})
+_SLOT_STORES = frozenset({I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr})
+_SLOT_LOADS = frozenset({I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm})
+
+
+def _spill_slot(operation: Operation, spec: MIOperandSpec) -> StackObject | None:
+    """The allocator slot a memory operand addresses, if it is nothing else."""
+    assert spec.name is not None
+    properties = getattr(operation.properties, spec.name)
+    address = properties.address
+    if (
+        address is None
+        or address.relocation is not RelocationType.STACK_ADDRESS
+        or address.offset != 0
+        or properties.base != -1
+        or properties.index != -1
+    ):
+        return None
+    slot = address.symbol_or_stackaddress
+    return slot if isinstance(slot, StackObject) else None
+
+
+def classify_transfer(operation: Operation) -> Transfer | None:
+    """What an instruction the allocator inserted does with values, for
+    regalloc/check.py: the copies, swaps, spills and reloads made above,
+    also in the VEX forms use_vex_moves() gives them."""
+    op = operation.name
+    if op in _COPIES:
+        assert isinstance(op, MIOperationName)
+        src = cast(ReadRegister, op.OP_src)
+        dst = cast(WriteRegister, op.RES_dst)
+        return Move(((src.operand_index, dst.result_index),))
+    if op is I_XCHG64rr:
+        src1 = cast(ReadRegister, I_XCHG64rr.OP_src1)
+        src2 = cast(ReadRegister, I_XCHG64rr.OP_src2)
+        dst1 = cast(WriteRegister, I_XCHG64rr.RES_dst1)
+        dst2 = cast(WriteRegister, I_XCHG64rr.RES_dst2)
+        # dst1 receives what src2 held, dst2 what src1 held.
+        return Move(
+            (
+                (src1.operand_index, dst2.result_index),
+                (src2.operand_index, dst1.result_index),
+            )
+        )
+    if op in _SLOT_STORES:
+        assert isinstance(op, MIOperationName)
+        slot = _spill_slot(operation, op.OP_dst)
+        if slot is not None:
+            return SlotStore(slot, cast(ReadRegister, op.OP_src).operand_index)
+    if op in _SLOT_LOADS:
+        assert isinstance(op, MIOperationName)
+        slot = _spill_slot(operation, op.OP_src)
+        if slot is not None:
+            return SlotLoad(slot, cast(WriteRegister, op.RES_dst).result_index)
+    return None
+
+
+def commutable_operands(operation: Operation) -> tuple[tuple[int, int], ...]:
+    """The operands allocation may swap, for regalloc/check.py."""
+    return tuple((info.index0, info.index1) for info in can_commute(operation))
+
+
+def _fold_mappings() -> dict[
+    tuple[MIOperationName, MIOperationName], list[tuple[str, dict[str, str]]]
+]:
+    """RELOAD_FOLDS by register and memory form: the folded operand of the
+    register form, and the renames of the others."""
+    mappings: dict[
+        tuple[MIOperationName, MIOperationName], list[tuple[str, dict[str, str]]]
+    ] = {}
+    for (register, folded), (memory, renames) in RELOAD_FOLDS.items():
+        mappings.setdefault((register, memory), []).append((folded, renames))
+    return mappings
+
+
+_FOLD_MAPPINGS = _fold_mappings()
+
+
+def replacement_operands(
+    original: OperationName, operation: Operation
+) -> list[tuple[OperandSource, ...]]:
+    """Where a memory form fold_reload() made reads the operands of the
+    register form `original`, for regalloc/check.py."""
+    memory = operation.name
+    assert isinstance(original, MIOperationName)
+    assert isinstance(memory, MIOperationName)
+    address = next(
+        (spec for spec in memory.operands_results if isinstance(spec, AddressOperand)),
+        None,
+    )
+    slot = None if address is None else _spill_slot(operation, address)
+    if slot is None:
+        return []
+    count = (
+        max(
+            (
+                spec.operand_index
+                for spec in original.operands_results
+                if isinstance(spec, (ReadRegister, ReadState))
+            ),
+            default=-1,
+        )
+        + 1
+    )
+    result: list[tuple[OperandSource, ...]] = []
+    for folded, renames in _FOLD_MAPPINGS.get((original, memory), ()):
+        reads = {
+            renames.get(spec.name, spec.name): spec.operand_index
+            for spec in memory.operands_results
+            if isinstance(spec, ReadRegister) and spec.name is not None
+        }
+        mapping: list[OperandSource] = [None] * count
+        for spec in original.operands_results:
+            if isinstance(spec, ReadRegister) and spec.name is not None:
+                mapping[spec.operand_index] = (
+                    SlotRead(slot) if spec.name == folded else reads.get(spec.name)
+                )
+        result.append(tuple(mapping))
+    return result

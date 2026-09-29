@@ -45,6 +45,7 @@ shaped the way they are, and what is left:
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
+| `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
 | `doc/x86_emit.md` | x86 assembly emission: ELF and Mach-O from the target triple, the format descriptor, global data (layout, relocations, sections, linkage), cross-target `llpc` |
@@ -137,7 +138,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Full pipeline to ELF-style assembly (`--stop-after=PASS` outputs MIR at that pass, `-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag) |
+| `cg_test.py` | Full pipeline to ELF-style assembly (`--stop-after=PASS` outputs MIR at that pass, `-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag, `--check-regalloc` checks allocation's value flow) |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 | `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |

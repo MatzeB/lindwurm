@@ -1,0 +1,104 @@
+# Checking register allocation's value flow
+
+`regalloc/check.py` is a debugging aid: `cg_test.py --check-regalloc`
+snapshots each function before `x86_allocate_registers` and checks the result
+after it and again after `hoist_edge_moves`. It proves that every operand
+still receives the value it referred to before allocation, however that value
+travelled: through copies, swaps, spill slots, rematerializations and block
+arguments the allocator added or removed.
+
+## What the MIR verifier leaves open
+
+The verifier (doc/mir_verify.md) checks the allocated function on its own:
+register constraints, ties, and that no two live values overlap in a register.
+Final MIR is still SSA, so a wrong value cannot come from a register that was
+overwritten. It can come from the allocator's own bookkeeping:
+
+- a reload from a slot that was never filled on some path, or that holds
+  another value (a coalesced slot, or a slot filled on the wrong edge),
+- a use rewritten to the wrong copy, reload or rematerialization, including
+  one of the value's previous loop iteration,
+- a block argument the allocator added being fed a different value on one
+  edge,
+- operands exchanged in an operation that does not commute.
+
+All of these verify, because every value involved is correctly allocated. The
+verifier does not look into stack slots, and it cannot know which value an
+inserted reload or copy stands for.
+
+## The check
+
+The snapshot records, for each operation, the value behind each register
+operand, and for each edge the value it feeds into each register argument of
+its target. Allocation keeps the identity of operations, blocks and edges,
+so the snapshot is enough; the function is not copied. Values are named in
+the MIR printer's order at snapshot time, so messages use the names of a
+printout made before allocation (`--stop-before=x86.regalloc.x86_allocate_registers`).
+
+After allocation, a forward dataflow maps each location to the set of
+original values it is known to hold. A location is an SSA value of the
+allocated function or a spill slot.
+
+- An original operation defines its results as themselves.
+- A copy or swap passes on what its operands hold; a spill store passes a
+  value's set into its slot, a reload out of it.
+- Anything else the allocator inserted is a rematerialization when an
+  original operation with the same name and properties, no register operands
+  and no ordering exists (its state operands are ARBITRARY); it holds those
+  operations' results. Otherwise it holds nothing known.
+- An operation that replaced an original one, recognized by taking over its
+  results, such as a memory form reading a folded reload, has its operands
+  checked through `replacement_operands`, which says where it reads each of
+  the original's operands.
+
+At a block entry, a location holds what every incoming edge agrees on. It
+also holds an original argument of that block if every edge carries the
+argument's incoming value, or leaves the argument undefined (an ARBITRARY
+incoming value). This covers arguments the allocator demoted to a slot, and
+arguments it added: their contents come from the edge operands in the same
+way.
+
+### Stale instances
+
+A value defined inside a loop is a new instance on each iteration. A copy made
+before the redefinition still holds the old one, although it has the same
+name. So the definition of an original value, and the entry into the block of
+an original argument, removes that value from every location that held it.
+Values of rematerializable operations are exempt: every instance is the same.
+
+### Optimism
+
+Loops make the dataflow a fixpoint, computed from the optimistic side: an edge
+whose source has not been processed yet does not constrain a join. That has to
+hold for slots too. A block with original arguments therefore considers every
+spill slot at its entry, not only the slots its processed predecessors have
+filled: the header of a loop whose argument lives in a slot filled only on the
+back edge would otherwise start out with nothing known and never recover, as
+the joins inside the loop keep each other pessimistic.
+
+## Reports
+
+Each wrong value is reported once, at its first read, with a count of the
+other reads. The report traces back where the value was lost: through copies,
+through the edges into an argument the allocator added, and for a reload, a
+path from the definition of the expected value to the reload that stores
+nothing into the slot. That path is usually the missing spill.
+
+## Limits
+
+- It checks value flow only. Register lifetimes and constraints are the
+  verifier's; the semantics of rewritten instructions are not checked, so a
+  commuted `cmov` or `cmp` passes whether or not its conditions were
+  adjusted.
+- Memory other than spill slots is not modeled. A target has to recognize
+  the slots its spills and reloads address (`classify`).
+- An original operation may disappear only if it reads no register and is
+  not ordered by state; anything else counts as an error.
+- The cost is a dataflow over all live values and slots, which is fine for a
+  debugging option but not for the default pipeline.
+
+## Future work
+
+The same snapshot would carry over to later passes that keep instruction
+identity: late combine and frame lowering replace spills and reloads with
+pushes and pops, which `classify` would have to learn.

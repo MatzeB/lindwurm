@@ -46,6 +46,11 @@ from passes.run import (
     run_pass,
     run_pass_transform,
 )
+from regalloc.check import (
+    ValueFlowSnapshot,
+    check_value_flow,
+    snapshot_value_flow,
+)
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from x86.combine import x86_combine
@@ -65,7 +70,7 @@ from x86.passes import (
 from x86.policy import function_policy, x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
-from x86.regalloc import x86_allocate_registers
+from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
 
 
@@ -91,10 +96,16 @@ class CGContext:
     select_diamonds: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
+    # Check that allocation preserved value flow (regalloc/check.py).
+    check_regalloc: bool = False
+    value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
         ctx.hooks_after.insert(0, verify_mir)
+        if self.check_regalloc:
+            ctx.hooks_before.append(partial(before_value_flow, self))
+            ctx.hooks_after.insert(1, partial(after_value_flow, self))
         if self.regalloc_cost_out is not None or self.regalloc_costs is not None:
             cost_ctx = _RegallocCostContext(self, X86CostModel())
             ctx.hooks_before.append(partial(before_regalloc, cost_ctx))
@@ -129,6 +140,38 @@ def verify_mir(_ctx: PassRunContext, name: str, value: object) -> None:
     with context_str(verify_ctx, f"after {name}"):
         check_function(verify_ctx, value)
     if print_verify_errors(verify_ctx, "Function check failed:"):
+        sys.exit(1)
+
+
+# The passes whose results preserve the value flow from before allocation.
+_VALUE_FLOW_PASSES = (pass_name(x86_allocate_registers), pass_name(hoist_edge_moves))
+
+
+def before_value_flow(
+    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    if name != pass_name(x86_allocate_registers):
+        return
+    assert isinstance(value, MIFunction)
+    ctx.value_flow = snapshot_value_flow(value, VALUE_FLOW_HOOKS)
+
+
+def after_value_flow(
+    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    """Check value flow after each pass that keeps it, once verified."""
+    if name not in _VALUE_FLOW_PASSES:
+        return
+    assert isinstance(value, MIFunction)
+    snapshot = ctx.value_flow
+    assert snapshot is not None
+    errors = check_value_flow(value, snapshot, VALUE_FLOW_HOOKS)
+    if name == _VALUE_FLOW_PASSES[-1]:
+        ctx.value_flow = None
+    if errors:
+        print(f"Value flow check failed after {name} in {value.name}:", file=stderr)
+        for error in errors:
+            print(f"  {error}", file=stderr)
         sys.exit(1)
 
 
@@ -295,6 +338,12 @@ def _main() -> None:
         help="assembly/object format (default: infer Mach-O from the target triple)",
     )
     parser.add_argument(
+        "--check-regalloc",
+        default=False,
+        action="store_true",
+        help="check that register allocation preserves value flow (slow)",
+    )
+    parser.add_argument(
         "--stop-after",
         metavar="PASS_OR_INDEX",
         type=_pass_specifier,
@@ -454,6 +503,7 @@ def _main() -> None:
             regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
             emit_cost_out=sys.stderr if args.emit_cost else None,
             register_pressure_out=sys.stderr if args.register_pressure else None,
+            check_regalloc=args.check_regalloc,
         )
         # Selection adds its constants to the module and writes them out itself.
         module_globals = list(llvm_module.globals)
