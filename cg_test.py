@@ -84,6 +84,7 @@ class CGContext:
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
     demand_placement: bool = False
     regalloc: Literal["current", "two-phase"] = "current"
+    carry_loop_invariants: bool = True
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
     parallel_loads: bool = True
@@ -218,7 +219,14 @@ def cg_function(
             policy,
             ctx.count_clobbers,
         )
-        run_pass(run_ctx, x86_allocate_registers, function, policy, ctx.regalloc)
+        run_pass(
+            run_ctx,
+            x86_allocate_registers,
+            function,
+            policy,
+            ctx.regalloc,
+            ctx.carry_loop_invariants,
+        )
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
             x86_late_combine,
@@ -324,6 +332,13 @@ def _main() -> None:
         "normal scheduler's register need (doc/scheduling.md)",
     )
     parser.add_argument(
+        "--carry-loop-invariants",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="keep the invariants a loop has room for in registers of their "
+        "own through it (regalloc/loop_invariants.py; default: on)",
+    )
+    parser.add_argument(
         "--register-pressure",
         action="store_true",
         help="report block/function GPR and XMM pressure before allocation to stderr",
@@ -397,6 +412,7 @@ def _main() -> None:
             object_format,
             demand_placement=args.demand_placement,
             regalloc=args.regalloc,
+            carry_loop_invariants=args.carry_loop_invariants,
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,

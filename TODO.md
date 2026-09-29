@@ -159,35 +159,22 @@ reads an unspillable register; the definition of one follows its users.
 
 Left to do:
 
-- In the allocator, restore a value once in front of a loop rather than at
-  every use inside it. `_restore_loop_live_ins()` plans one restore at the
-  entry of a hot single-entry loop when a register is free there; otherwise
-  reloads and rematerializations stay block-local, and a value that left its
-  register before the loop is restored in every block of the loop that uses
-  it. Only clobbers inside the loop rule the restore out, but the value must
-  get its original register back, and that is often taken at the header:
-  nsieve-bits' base pointer (RAX) and huffbench's loop bound (R13) are
-  reloaded in every iteration for this. Shootout/sieve still rebuilds
-  `leaq main.flags(%rip)` in both inner
-  loops after the `memset` call of the outer one. The restored copy would
-  have to enter the loop as a new definition through a block argument, the
-  way `_materialize_edge_restores()` threads restores made on edges, and the
-  decision needs block frequencies and the pressure inside the loop. Which
-  values to carry into a loop, and at which loop of a nest, is a heuristic
-  that wants its own round with the benchmarks at hand.
-
-  The pressure is the missing piece: decide upfront how many values can
-  survive a whole iteration. libfirm computes the maximal pressure of every
-  loop per register class (`beloopana.c`), and its Belady spiller fills the
-  start workset of a loop header (`decide_start_workset()` in
-  `bespillbelady.c`) with the live-ins the loop reads, nearest next use
-  first, as long as the loop's pressure leaves room; the rest stay in
-  memory for the whole loop. Here that means a per-loop pressure analysis
-  like the one the two-phase allocator's first phase already runs on
-  liveness (`regalloc/belady.py`), counting a call's clobbers against the
-  registers that survive it. Its result chooses the invariants to restore at
-  the entry, and they then need registers kept free for them through the
-  loop rather than the original register happening to be free at the header.
+- Loop invariants: `regalloc/loop_invariants.py` carries the invariants a
+  loop has room for in a register of their own (doc/regalloc.md, "Carrying
+  invariants through loops"). Left out so far:
+  - Rematerializable invariants are carried only through loops without
+    calls. In a loop with one, the clone made on the way in got a register
+    the call clobbers, while the allocator's handling of loop constants
+    keeps the original in one that survives (test/regalloc_loop_constants.ll).
+    Deciding the clone's register with the same preference would lift that.
+  - The callee-saved register an argument needs across a call in the loop
+    costs a save and a restore per call of the function, which the choice
+    does not weigh against the reloads it saves.
+  - The room comes from bank-wide counts measured before any split; a loop
+    whose peak is set by fixed registers or a subclass can still spill the
+    argument. libfirm's Belady spiller also lets values the loop does not
+    read stay in registers when there is room left (`decide_start_workset()`
+    in `bespillbelady.c`); here the allocator sends those to memory.
 - Demand placement (`doc/demand_placement.md`) duplicates an operation
   instead of sinking it to the common dominator of its uses, but is off by
   default: a block argument joining copies of a constant loses the

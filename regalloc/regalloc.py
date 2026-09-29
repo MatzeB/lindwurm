@@ -17,6 +17,7 @@ from analysis.block_frequency import (
     compute_block_frequencies,
     compute_branch_probabilities,
 )
+from analysis.register_pressure import PressureBank
 from graph.dfs import postorder
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
@@ -53,7 +54,14 @@ from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
 from .flow import FlowCursor, FlowInfo, Hint, compute_flow
-from .liveness import LivenessInfo, LiveValues, ValueSet, print_liveness
+from .liveness import (
+    LivenessInfo,
+    LiveValues,
+    ValueSet,
+    compute_liveness,
+    print_liveness,
+)
+from .loop_invariants import CarriedValue, carry_loop_invariants
 
 DEBUG = False
 
@@ -254,6 +262,15 @@ class RegAllocContext:
     # Reconciliation can restore a live-through value without a PHI operand to
     # repoint. Retain its new definition until final SSA links are rebuilt.
     edge_restores: dict[tuple[Operation, Value], Value] = field(default_factory=dict)
+    # Banks to measure a loop's pressure in, to carry invariants through loops
+    # (regalloc/loop_invariants.py). Empty leaves invariants as they are.
+    pressure_banks: tuple[PressureBank, ...] = ()
+    # Header arguments standing in for a value throughout a loop. They hold
+    # its bits, so they share its stack slot.
+    carried: dict[BlockArgument, CarriedValue] = field(default_factory=dict, repr=False)
+    # Carried arguments whose shared slot was filled before their loop: the
+    # store of the value they stand in for serves them too.
+    filled_on_entry: ValueSet = field(default_factory=set, repr=False)
 
 
 def get_register(value: Value) -> Register:
@@ -1665,10 +1682,17 @@ def reconcile_edge(
     def scratch_register(transfer: Transfer) -> Register:
         """A register free to clobber, for a value that has to pass through one."""
         value_type = transfer.source.type
-        assert isinstance(value_type, RegisterClassResult)
+        # A value fixed to one register, an incoming argument say, passes
+        # through any register a copy of it may use.
+        register_class = (
+            value_type.register_class
+            if isinstance(value_type, RegisterClassResult)
+            else ctx.copy_register_class(transfer.source)
+        )
+        assert register_class is not None
         while True:
             blocked = blocked_registers()
-            for register in value_type.register_class:
+            for register in register_class:
                 if _clobbered(ctx.unallocatable_units, register):
                     continue
                 if not _clobbered(blocked, register):
@@ -1921,6 +1945,18 @@ def _entry_state(
     )
     assigned_units = state.assigned_units() | ctx.unallocatable_units
     for argument in arguments:
+        carried = ctx.carried.get(argument)
+        if (
+            carried is not None
+            and carried.value in model.in_memory
+            and ctx.spill_leader.get(argument)
+            is ctx.spill_leader.get(carried.value, carried.value)
+        ):
+            # The slot it shares already holds its bits: losing the register
+            # inside the loop needs no store.
+            _stack_object(ctx, argument)
+            state.in_memory.add(argument)
+            ctx.filled_on_entry.add(argument)
         argument_type = argument.type
         if isinstance(argument_type, FixedRegisterResult):
             # Entry and exit arguments are pinned by the calling convention.
@@ -2302,7 +2338,7 @@ def _emit_deferred_spills(ctx: RegAllocContext) -> None:
     for value in sorted(ctx.displaced, key=lambda value: ctx.value_order[value]):
         # Turned out at a boundary and nowhere else, so it has no eviction point
         # of its own.
-        if value in ctx.spill_points:
+        if value in ctx.spill_points or value in ctx.filled_on_entry:
             continue
         edges = ctx.displaced_edges.get(value, [])
         if edges and sum(_weight(ctx, edge.block) for edge in edges) < _weight(
@@ -2339,7 +2375,11 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
     Check every member when merging groups, not only the endpoints of an edge.
     This does not coalesce registers or change which values are spilled.
     """
-    pairs: list[tuple[Value, Value]] = []
+    # A carried argument goes first into the slot of the value it stands in
+    # for: it is the same bits, and the slot is filled before the loop.
+    pairs: list[tuple[Value, Value]] = [
+        (carried.value, argument) for argument, carried in ctx.carried.items()
+    ]
     for block in function.blocks:
         for edge in block.outs:
             for operand, argument in zip(
@@ -2348,6 +2388,7 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
                 source = operand.value
                 if (
                     source is not argument
+                    and argument not in ctx.carried
                     and isinstance(source.type, RegisterClassResult)
                     and isinstance(argument.type, RegisterClassResult)
                     and source.type.register_class is argument.type.register_class
@@ -2375,6 +2416,9 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
             )
             interfere(live)
         interfere(live | candidates.intersection(block.arguments))
+    for argument, carried in ctx.carried.items():
+        conflicts[argument].discard(carried.value)
+        conflicts[carried.value].discard(argument)
 
     groups = {value: {value} for value in candidates}
     leaders = {value: value for value in candidates}
@@ -2535,6 +2579,16 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 continue
             if not any(value in ctx.exit_states[block].in_memory for block in members):
                 continue
+            if value in ctx.carried and all(
+                value in ctx.entry_states[block].register
+                and value in ctx.exit_states[block].register
+                for block in members
+            ):
+                # Carried through an enclosing loop, which has room for it,
+                # and nothing in this one took its register: there is
+                # nothing to restore on the back edges, only a reload to add
+                # after the loop.
+                continue
             changed = False
             for block in members:
                 changed |= forget(block, value)
@@ -2568,6 +2622,18 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             loop_info, successor_blocks, target_weight=edge_target_weight
         ),
     )
+    if ctx.pressure_banks:
+        ctx.carried, changed = carry_loop_invariants(
+            function,
+            ctx.pressure_banks,
+            loop_info,
+            ctx.frequencies,
+            ctx.copy_register_class,
+            _is_rematerializable,
+            ctx.rematerialize,
+        )
+        if changed:
+            ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)

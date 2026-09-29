@@ -1,6 +1,6 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py -o - ${TESTDIR}/regalloc_loop_restore.ll
+  $ cg_test.py --no-carry-loop-invariants -o - ${TESTDIR}/regalloc_loop_restore.ll
   .text
   .globl\tsum (esc)
   .p2align\t4, 0x90 (esc)
@@ -48,6 +48,71 @@
   \tcallq\treport@PLT (esc)
   \tmovq\t32(%rsp), %rsi (esc)
   \tmovups\t48(%rsp), %xmm1 (esc)
+  \tjmp\t.LBB0_4 (esc)
+  .Lfunc_end0:
+  .size\tsum, .Lfunc_end0-sum (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
+  .type\t.Lconst.sum.f64.40b7700000000000,@object (esc)
+  .Lconst.sum.f64.40b7700000000000:
+  \t.quad\t4663319084467748864 (esc)
+  .size\t.Lconst.sum.f64.40b7700000000000, 8 (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)
+
+  $ cg_test.py -o - ${TESTDIR}/regalloc_loop_restore.ll
+  .text
+  .globl\tsum (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tsum,@function (esc)
+  sum:
+  \tsubq\t$104, %rsp (esc)
+  \tmovq\t%r15, (%rsp) (esc)
+  \tmovq\t%r14, 8(%rsp) (esc)
+  \tmovq\t%r13, 16(%rsp) (esc)
+  \tmovq\t%r12, 24(%rsp) (esc)
+  \tmovq\t%rdx, 32(%rsp) (esc)
+  \tmovups\t%xmm0, 48(%rsp) (esc)
+  \tmovq\t%rsi, 64(%rsp) (esc)
+  \tmovq\t%rdi, 72(%rsp) (esc)
+  \tcallq\tclock@PLT (esc)
+  \txorl\t%eax, %eax (esc)
+  \tmovq\t%rax, %r13 (esc)
+  \tmovq\t64(%rsp), %r14 (esc)
+  \tmovq\t72(%rsp), %r15 (esc)
+  \tmovq\t32(%rsp), %r12 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \tmovq\t%r15, %rax (esc)
+  \tmovups\t48(%rsp), %xmm0 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_2:
+  \tmovaps\t%xmm0, %xmm1 (esc)
+  \taddsd\t(%rax), %xmm1 (esc)
+  \tmovups\t%xmm1, 80(%rsp) (esc)
+  \taddq\t$8, %rax (esc)
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcmpq\t%r14, %rax (esc)
+  \tjne\t.LBB0_2 (esc)
+  \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
+  \tjp\t.LBB0_6 (esc)
+  \tjne\t.LBB0_6 (esc)
+  .LBB0_4:
+  \tincl\t%r13d (esc)
+  \tcmpl\t%r12d, %r13d (esc)
+  \tjl\t.LBB0_1 (esc)
+  \tcallq\tclock@PLT (esc)
+  \tmovups\t80(%rsp), %xmm0 (esc)
+  \tmovq\t24(%rsp), %r12 (esc)
+  \tmovq\t16(%rsp), %r13 (esc)
+  \tmovq\t8(%rsp), %r14 (esc)
+  \tmovq\t(%rsp), %r15 (esc)
+  \taddq\t$104, %rsp (esc)
+  \tretq (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_6:
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcallq\treport@PLT (esc)
+  \tmovups\t80(%rsp), %xmm1 (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tsum, .Lfunc_end0-sum (esc)

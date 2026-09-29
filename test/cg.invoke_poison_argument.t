@@ -7,21 +7,19 @@
   .type\tpoison_argument,@function (esc)
   poison_argument:
   \tsubq\t$24, %rsp (esc)
-  \tmovq\t%rdi, (%rsp) (esc)
+  \tmovq\t%r15, (%rsp) (esc)
   \tmovq\t%rbx, 8(%rsp) (esc)
   \txorl\t%ebx, %ebx (esc)
-  \tjmp\t.LBB0_2 (esc)
+  \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \tmovq\t(%rsp), %rdi (esc)
-  .LBB0_2:
   \tmovq\t%rbx, %rdi (esc)
   \tmovq\t%rbx, %rsi (esc)
-  \tmovq\t(%rsp), %rax (esc)
-  \tcallq\t*%rax (esc)
+  \tcallq\t*%r15 (esc)
   \tjmp\t.LBB0_1 (esc)
-  .LBB0_3:
+  .LBB0_2:
   \tmovq\t8(%rsp), %rbx (esc)
+  \tmovq\t(%rsp), %r15 (esc)
   \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:

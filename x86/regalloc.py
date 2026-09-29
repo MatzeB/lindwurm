@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Literal
 
+from analysis.register_pressure import PressureBank
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase
 
 from .gen import registers
-from .gen.registers import R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
+from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 from .mutate import (
     can_commute,
     copy_register_class,
@@ -42,6 +43,7 @@ def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
     allocator: Literal["current", "two-phase"] = "current",
+    carry_loop_invariants: bool = True,
 ) -> None:
     unallocatable_units = 0
     for register in RESERVED:
@@ -54,6 +56,20 @@ def x86_allocate_registers(
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
     liveness = compute_liveness(unallocatable_modeled, function)
+    # What the allocator hands out, to measure a loop's room for invariants in.
+    pressure_banks = (
+        (
+            PressureBank(
+                "GPR",
+                tuple(
+                    r for r in CLS_GR64 if not r.register_units & unallocatable_units
+                ),
+            ),
+            PressureBank("XMM", CLS_VR128.members),
+        )
+        if carry_loop_invariants
+        else ()
+    )
     ctx = RegAllocContext(
         liveness=liveness,
         unallocatable_units=unallocatable_units,
@@ -66,6 +82,7 @@ def x86_allocate_registers(
         reload=reload,
         swap=swap,
         copy_register_class=copy_register_class,
+        pressure_banks=pressure_banks,
     )
     if allocator == "two-phase":
         allocate_two_phase(ctx, function, make_jump)

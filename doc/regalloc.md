@@ -187,6 +187,12 @@ memory assignment propagates through unused exit blocks when all predecessors
 already supply memory, placing restores closer to that use. A path bypassing
 the loop can retain its original register assignment.
 
+A value carried through an enclosing loop (below) that keeps its register
+throughout a loop is left alone: its loop was chosen to have room for it,
+nothing has to be restored on the back edges, and forgetting the register
+would only add a reload after the loop. Its slot is also filled already when
+it entered in memory, so a boundary that displaces it stores nothing.
+
 This cleanup does not replay allocation or recover registers that earlier
 decisions reserved unnecessarily. It only changes unused boundary obligations.
 Loop members and original uses are cached once per allocation and reused for
@@ -236,10 +242,70 @@ contains the complete dataflow. This works for both GPRs and XMMs.
 This is conservative placement, not general region allocation. It skips
 multiple-entry loops, does not choose a different register when the original
 one is taken at the header, and does not reserve the register against
-subsequent pressure. A different register needs the restored copy to enter
-the loop as a new definition: a value keeps one register for its whole life,
-and a block's entry state names original values only. Hard constraints and
-later evictions can still require additional restores.
+subsequent pressure. A value keeps one register for its whole life, and a
+block's entry state names original values only, so a different register
+needs a new definition, which the next section provides before allocation
+starts. Hard constraints and later evictions can still require additional
+restores.
+
+## Carrying invariants through loops
+
+`regalloc/loop_invariants.py` runs right before allocation and splits chosen
+loop invariants at the loop header: the header gets a new argument, the entry
+edge feeds it the value, every back edge the argument itself. SSA
+construction (`ir/ssa_construction.py`) then gives every read the nearest
+definition: inside the loop the argument, after the loop the argument too,
+joined with the value by a new argument where a path around the loop meets
+it. The value therefore dies on the edge into the loop. To the allocator the
+argument is an ordinary loop phi. It places it in whichever register suits,
+restores it once on the entry edge if the value arrives in memory, and keeps
+it there around the loop, where a live-in could only have its original
+register back. Where the value arrives in a register, the argument takes
+that register over and nothing moves.
+
+Renaming only the reads inside the loop is not enough: a value also read
+after the loop would stay live through it next to its copy, taking a second
+register, and the copy would cost a move on every entry. Heapsort's inner
+loop showed both.
+
+How many invariants a loop can take comes from its register pressure, the way
+libfirm's Belady spiller bounds its start working set with `beloopana`. The
+per-block peaks of `analysis/register_pressure.py`, which count call clobbers
+and fixed operands, give the loop's peak per bank. Every value live into the
+header and defined outside is live at every point of the loop, so the peak
+less their number is the pressure of what the loop computes itself, and the
+bank's capacity less that is the room for invariants. Invariants an enclosing
+loop carries already take their share of it; the rest goes to the ones read
+most often, weighted by block frequency, as long as that weight exceeds the
+entry's: restoring once at the entry has to be cheaper than restoring at the
+reads. Outer loops choose first, so a value used in an inner loop can travel
+through the whole nest in one register. An invariant the loop does not read
+counts against the room but is never carried; the allocator sends it to
+memory for the loop as before.
+
+The argument shares the slot of what the entry edge passes it, since they
+hold the same bits. Slot coalescing pairs them first and ignores their
+interference, but checks everything else against both. Where that value is in
+memory at the end of the preheader, the argument starts out in memory too, so
+losing its register inside the loop needs a reload later but no store.
+
+A rematerializable value gets no header argument: a phi of a constant loses
+the recipe, and evicting it inside the loop would need a store. Its definition
+is cloned at the end of the block entering the loop instead, and the loop
+reads the clone, which is rematerializable itself. The original stays for the
+reads outside the loop, if there are any, since dropping it costs nothing.
+Reads in a fixed register do not count towards the choice: they need a copy
+or a clone of their own either way. Loops with a call are left to the
+allocator's handling of loop constants, which keeps them in registers the call
+does not clobber; a clone made on the way in got a clobbered one and was
+rebuilt on every round. Multiple-entry loops and loops that run no more often than their entry are skipped. The
+pressure is measured once, before any split, and bank-wide: fixed registers
+and subclasses can still make the allocator spill the argument inside the
+loop, which then costs a reload per read as it did before. Across a call in
+the loop the argument needs a callee-saved register; the count leaves room
+for that, but the save and restore it costs the function are not weighed
+against the reloads it saves.
+`cg_test.py --no-carry-loop-invariants` turns the split off.
 
 ## Measurements
 

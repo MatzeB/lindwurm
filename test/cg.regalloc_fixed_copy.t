@@ -1,6 +1,6 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py -o - ${TESTDIR}/regalloc_fixed_copy.ll
+  $ cg_test.py --no-carry-loop-invariants -o - ${TESTDIR}/regalloc_fixed_copy.ll
   .text
   .globl\tinit_array (esc)
   .p2align\t4, 0x90 (esc)

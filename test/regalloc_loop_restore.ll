@@ -4,6 +4,12 @@
 ; executed @report of the outer loop. Only a clobber inside the loop rules
 ; the restore out (_restore_loop_live_ins() in regalloc/regalloc.py): the
 ; inner loop has `cmpq %rsi, ...` with no reload of %end.
+;
+; Carrying loop invariants (regalloc/loop_invariants.py), on by default, goes
+; further: the outer loop has room for %begin, %end and %iterations, so they
+; travel through it in callee-saved registers, the inner loop keeps them
+; there, and only %init, a double no register keeps across a call, is
+; reloaded for each round of the outer loop.
 
 declare i64 @clock()
 declare void @report(double)

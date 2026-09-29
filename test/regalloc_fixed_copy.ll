@@ -1,7 +1,8 @@
 ; Reduced from Polybench 2mm init_array. The DIV of the urem in %bb102 reads
 ; the zero for EDX from another register, which the allocator copies into
 ; RDX; the divisor, in memory, then has to be reloaded into another
-; register than that copy, which the same operation reads.
+; register than that copy, which the same operation reads. The test turns
+; off carrying loop invariants, which keeps the divisor in a register.
 
 define void @init_array(i32 %arg, i32 %arg1, i32 %arg2, i32 %arg3, ptr %arg6, ptr %arg7) {
 bb:
