@@ -40,6 +40,7 @@ from regalloc.regalloc import (
     _stack_object,
     reconcile_edge,
 )
+from regalloc_test import R0 as TRACE_R0
 from regalloc_test import Trace, _context
 from target.registers import Register, RegisterClass, RegisterUnits
 
@@ -315,6 +316,76 @@ def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
         blocks["entry"].terminator(),
     )
     assert not trace.emitted
+
+
+@pytest.mark.parametrize("phi", [False, True])
+@pytest.mark.parametrize("already_stored", [False, True])
+def test_register_match_also_supplies_required_stack_copy(
+    phi: bool, already_stored: bool
+) -> None:
+    trace = Trace()
+    ctx = _context(trace)
+    value = trace.value("value", R0)
+    target = trace.value("argument", R0) if phi else value
+    ctx.spill_leader[target] = value
+    slot = _stack_object(ctx, value)
+    _, blocks = _function({"entry": ()})
+    reconcile_edge(
+        ctx,
+        AllocState(
+            register={value: R0}, in_memory={value} if already_stored else set()
+        ),
+        AllocState(register={target: R0}, in_memory={target}),
+        [Transfer(value, target)],
+        blocks["entry"].terminator(),
+    )
+    assert trace.emitted == (
+        [] if already_stored else [f"store {trace.slot(slot)}, value:r0"]
+    )
+    assert ctx.spill_infos[target] is slot
+
+
+def test_register_match_records_deferred_stack_requirement() -> None:
+    trace = Trace()
+    ctx = _context(trace)
+    value = trace.value("value", R0)
+    ctx.displaced.add(value)
+    _stack_object(ctx, value)
+    _, blocks = _function({"entry": ()})
+    terminator = blocks["entry"].terminator()
+    reconcile_edge(
+        ctx,
+        AllocState(register={value: R0}),
+        AllocState(register={value: R0}, in_memory={value}),
+        [Transfer(value, value)],
+        terminator,
+    )
+    # A register-only predecessor of a register+memory join needs a store
+    # even though no register move is required. Deferred placement must see
+    # this edge, or a later eviction may reload an uninitialized slot.
+    assert not trace.emitted
+    assert len(ctx.displaced_edges[value]) == 1
+    assert ctx.displaced_edges[value][0].insertion_point() is terminator
+
+
+def test_memory_phi_supplies_both_register_and_distinct_stack_slot() -> None:
+    trace = Trace()
+    ctx = _context(trace)
+    source, target = trace.value("source"), trace.value("target", TRACE_R0)
+    source_slot = _stack_object(ctx, source)
+    target_slot = _stack_object(ctx, target)
+    _, blocks = _function({"entry": ()})
+    reconcile_edge(
+        ctx,
+        AllocState(in_memory={source}),
+        AllocState(register={target: TRACE_R0}, in_memory={target}),
+        [Transfer(source, target)],
+        blocks["entry"].terminator(),
+    )
+    assert len(trace.emitted) == 3
+    assert trace.emitted[0].endswith(f", {trace.slot(source_slot)}")
+    assert trace.emitted[1].startswith(f"store {trace.slot(target_slot)}, ")
+    assert trace.emitted[2].endswith(f", {trace.slot(source_slot)}")
 
 
 def test_eviction_prices_existing_stack_copy_before_next_use_distance() -> None:

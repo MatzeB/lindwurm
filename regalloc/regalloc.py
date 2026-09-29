@@ -84,6 +84,8 @@ class AllocState:
     value the instructions on the other side of the edge refer to, so a boundary
     register is always the one that value was assigned at its definition.
     Copies, reloads and rematerializations made inside a block are block-local.
+    At entry, both locations are promises: every predecessor must supply the
+    stack copy as well as the register when both are present.
     """
 
     register: dict[Value, Register] = field(default_factory=dict)
@@ -1581,6 +1583,48 @@ def reconcile_edge(
     def holder(value: Value) -> Register | None:
         return copied.get(value) or source.register.get(value)
 
+    def transfer_memory(transfer: Transfer, source_register: Register | None) -> None:
+        """Satisfy the destination's stack copy independently of its register.
+
+        A join can inherit both copies from one predecessor even when another
+        has only the register. Subsequent eviction may rely on the stack copy,
+        so matching registers alone is not sufficient to reconcile that edge.
+        """
+        if transfer.source in source.in_memory and ctx.spill_leader.get(
+            transfer.source, transfer.source
+        ) is ctx.spill_leader.get(transfer.target, transfer.target):
+            # Record the target alias for later reloads without allocating
+            # slots for unrelated transfers while merely inspecting them.
+            _stack_object(ctx, transfer.target)
+            return
+        if transfer.source is transfer.target and (
+            transfer.source in source.in_memory
+            or transfer.source in ctx.displaced
+            or _is_rematerializable(transfer.source)
+        ):
+            # The same slot is already filled -- by this point, or from the
+            # definition for a value some boundary displaced -- or the
+            # successor can recreate the same SSA value whenever it needs it.
+            if (
+                transfer.source in ctx.displaced
+                and source_register is not None
+                and transfer.source not in source.in_memory
+                and not _is_rematerializable(transfer.source)
+            ):
+                # The edge first needs a valid stack copy here, whether or
+                # not it keeps the register: deferred placement may store it
+                # ahead of whatever register moves this edge still emits.
+                operations = at.block.operations
+                index = operations.index(at)
+                ctx.displaced_edges.setdefault(transfer.source, []).append(
+                    SpillPoint(at.block, operations[index - 1] if index else None)
+                )
+            return
+        if source_register is not None:
+            stores.append(transfer)
+        else:
+            memory_moves.append(transfer)
+
     for transfer in transfers:
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
@@ -1591,40 +1635,9 @@ def reconcile_edge(
             # terminator can fix a mismatch.
             assert source_register is target_register and target_register is not None
             continue
+        if target_register is None or transfer.target in target.in_memory:
+            transfer_memory(transfer, source_register)
         if target_register is None:
-            if transfer.source in source.in_memory and ctx.spill_leader.get(
-                transfer.source, transfer.source
-            ) is ctx.spill_leader.get(transfer.target, transfer.target):
-                # Record the target alias for later reloads without allocating
-                # slots for unrelated transfers while merely inspecting them.
-                _stack_object(ctx, transfer.target)
-                continue
-            if transfer.source is transfer.target and (
-                transfer.source in source.in_memory
-                or transfer.source in ctx.displaced
-                or _is_rematerializable(transfer.source)
-            ):
-                # The same slot is already filled -- by this point, or from the
-                # definition for a value some boundary displaced -- or the
-                # successor can recreate the same SSA value whenever it needs it.
-                if (
-                    transfer.source in ctx.displaced
-                    and source_register is not None
-                    and transfer.source not in source.in_memory
-                    and not _is_rematerializable(transfer.source)
-                ):
-                    # The edge leaves the register here, ahead of whatever it
-                    # still emits: _emit_deferred_spills() may store it here.
-                    operations = at.block.operations
-                    index = operations.index(at)
-                    ctx.displaced_edges.setdefault(transfer.source, []).append(
-                        SpillPoint(at.block, operations[index - 1] if index else None)
-                    )
-                continue
-            if source_register is not None:
-                stores.append(transfer)
-            else:
-                memory_moves.append(transfer)
             continue
         if source_register is target_register:
             # Already in place, and a block argument keeps the operand it has.

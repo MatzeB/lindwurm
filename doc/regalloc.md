@@ -251,6 +251,15 @@ This removes substantial load/store traffic in loops with more phis than
 registers. Interfering values, including simultaneously live destination
 arguments, retain separate slots.
 
+Register and stack locations are independent requirements at a block boundary.
+A join may inherit both copies from one predecessor while another holds only
+the register. Reconciliation must fill the missing stack copy even when the
+register already matches: later eviction can discard that register without
+another store. For deferred spills, this edge joins the recorded placement
+points; ordinary phi transfers store into the destination's slot before any
+register moves. A shared slot needs no store only when the incoming state
+already guarantees its contents.
+
 ## Restoring a loop invariant
 
 At a hot single-entry loop header, a value arriving in memory may reclaim its
