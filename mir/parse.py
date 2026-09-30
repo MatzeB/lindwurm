@@ -20,8 +20,10 @@ from .mifunction import (
 )
 from .mioperation import (
     FixedRegisterOperand,
+    MIOperationProperties,
     RegisterClassOperand,
     add_mi_operand,
+    is_mi_operation,
     operand_constraints,
 )
 from .mistack import StackObject
@@ -106,6 +108,7 @@ class Parser:
     block_lines: dict[str, int] = field(init=False, default_factory=dict)
     stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
     jump_tables: dict[int, MIJumpTable] = field(init=False, default_factory=dict)
+    dialect_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
 
     # ---------------------------------------------------------------- tokens
@@ -148,7 +151,7 @@ class Parser:
     def maybe_name(self, text: str) -> bool:
         """Consume the identifier `text` if that is what comes next."""
         token = self.token
-        if isinstance(token, Name) and token.text == text:
+        if type(token) is Name and token.text == text:
             self.advance()
             return True
         return False
@@ -220,6 +223,7 @@ class Parser:
         self.stack_objects = {}
         self.jump_tables = {}
         self.deferred = []
+        self.dialect_state = {}
         return function
 
     def _parse_function(self) -> MIFunction:
@@ -232,7 +236,7 @@ class Parser:
         }
         while isinstance(self.token, Name):
             text = self.token.text
-            property = keywords.get(text)
+            property = keywords.get(text) if type(self.token) is Name else None
             if property is not None:
                 function.add_property(property)
             elif function.name:
@@ -468,7 +472,8 @@ class Parser:
             # A cleared operand carries no constraint to print, so there is
             # none to read back either.
             operation.add_operand(None)
-            operand_constraints(operation).append(None)
+            if isinstance(operation.properties, MIOperationProperties):
+                operand_constraints(operation).append(None)
             return
 
         line = self.scanner.token_line
@@ -488,6 +493,12 @@ class Parser:
             self.defer(lambda: self._resolve_value(operand, name, line))
             return
 
+        if not is_mi_operation(operation):
+            operand = operation.add_operand()
+            if isinstance(operation.properties, MIOperationProperties):
+                operand_constraints(operation).append(None)
+            self.defer(partial(self._resolve_value, operand, name, line))
+            return
         raise self.fail(f"expected a constraint for operand '{name}'")
 
     def _parse_edge(self, block: Block) -> None:

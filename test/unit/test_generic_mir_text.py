@@ -1,0 +1,195 @@
+"""Generic MIR text retains typed values and semantic operation attributes."""
+
+from __future__ import annotations
+
+from io import StringIO
+
+import pytest
+
+from ir.ir import Operation
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
+from isel.llvm2mir import llvm2mir
+from isel.model import LegalizedScalarType, LLVMValueType
+from llvm_ir.constants import ConstantFP, ConstantInt
+from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate
+from llvm_ir.types import IntegerType, PointerType
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.parse import ParseError
+from mir.print import print_function
+from mir.verify import MIVerifyContext, check_function
+from x86.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.gen.registers import R_RDI, X86SubReg
+from x86.legalize import X86_SCALAR_LEGALIZATION
+from x86.parse import parse_mir
+from x86.print import print_context
+
+
+def _text(function: MIFunction) -> str:
+    output = StringIO()
+    print_function(print_context(output), function)
+    return output.getvalue()
+
+
+def _roundtrip(function: MIFunction) -> MIFunction:
+    text = _text(function)
+    (parsed,) = parse_mir(StringIO(text))
+    assert _text(parsed) == text
+    ctx = MIVerifyContext()
+    check_function(ctx, parsed)
+    assert not ctx.errors
+    return parsed
+
+
+def _ops(function: MIFunction, name: object) -> list[Operation]:
+    return [op for block in function for op in block if op.name is name]
+
+
+def test_memory_flags_gep_and_constant_payloads() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(ptr %p, i32 %x) {
+          %address = getelementptr inbounds i32, ptr %p, i32 %x
+          %loaded = load atomic volatile i32, ptr %address acquire, align 4
+          %sum = add nsw i32 %loaded, -7
+          %test = icmp slt i32 %sum, 42
+          %result = select i1 %test, i32 %sum, i32 %x
+          store volatile i32 %result, ptr %p, align 8
+          ret i32 %result
+        }
+    """)
+    )
+    assert module is not None
+    function = _roundtrip(llvm2mir(module.functions[0]))
+    (load,) = _ops(function, ops.I_Load)
+    assert g.attr(load, "volatile") is True
+    assert g.attr(load, "align") == 4
+    assert g.attr(load, "ordering") is AtomicOrdering.ACQUIRE
+    assert g.attr(_ops(function, ops.I_Store)[0], "align") == 8
+    assert g.attr(_ops(function, ops.I_ICmp)[0], "pred") is Predicate.SLT
+    assert g.attr(_ops(function, ops.I_Add)[0], "flags") == FLAG_NSW
+    gep = _ops(function, ops.I_GetElementPtr)[0]
+    assert g.attr(gep, "inbounds") is True
+    assert g.attr(gep, "source_element_type") == IntegerType(32)
+    constants = [g.payload(op) for op in _ops(function, ops.I_Constant)]
+    assert sorted(c.value for c in constants if isinstance(c, ConstantInt)) == [-7, 42]
+
+
+def test_carrier_identity_and_abi_annotations() -> None:
+    module = parse(
+        StringIO("""
+        declare signext i5 @callee(i5 signext)
+        define signext i5 @f(i5 signext %x) {
+          %result = call signext i5 @callee(i5 signext %x)
+          ret i5 %result
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    layout = module.get_data_layout()
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    materialize_x86_abi(function)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
+    parsed = _roundtrip(function)
+    typ = parsed.entry().arguments[1].type
+    assert isinstance(typ, LegalizedScalarType)
+    assert typ.source_type == IntegerType(5) and typ.carrier_bits == 32
+    assert typ.register_constraint is not None
+    assert typ.register_constraint.register is R_RDI
+    assert typ.abi_extension is not None and typ.abi_extension.extent_bits == 32
+    call = _ops(parsed, ops.I_Call)[0]
+    assert g.attr(call, "function_type").return_type == IntegerType(5)
+    assert g.attr(call, "calling_convention") == 0
+    assert g.attr(call, "forwards_variadic_arguments") is False
+    assert g.attr(call, "argument_attributes")[0][0].name == "signext"
+    # No width suffix was previously printed when the two widths matched.
+    plain = parse_mir(StringIO("mi_function f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n"))[
+        0
+    ]
+    x, y = plain.entry().arguments
+    assert isinstance(x.type, LLVMValueType)
+    assert isinstance(y.type, LegalizedScalarType)
+    (constrained,) = parse_mir(
+        StringIO("mi_function f {\nentry(x:i32<i32>[%RAX@sub_32bit]) {\n}\n}\n")
+    )
+    constrained = _roundtrip(constrained)
+    typ = constrained.entry().arguments[0].type
+    assert isinstance(typ, LegalizedScalarType) and typ.register_constraint is not None
+    assert typ.register_constraint.subregister_index is X86SubReg.sub_32bit
+
+
+def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
+    module = parse(
+        StringIO("""
+        define double @"scheduled"(i1 %"true") {
+        "frame":
+          %"odd name" = select i1 %"true", double 0x8000000000000000,
+              double 0x7FF8000000000042
+          ret double %"odd name"
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    select = _ops(function, ops.I_Select)[0]
+    g.set_attribute(select, "note", 'true\n"quoted"\\text\t')
+    parsed = _roundtrip(function)
+    assert parsed.name == "scheduled" and parsed.entry().name == "frame"
+    assert g.attr(_ops(parsed, ops.I_Select)[0], "note") == 'true\n"quoted"\\text\t'
+    constants = [g.payload(op) for op in _ops(parsed, ops.I_Constant)]
+    assert {c.bits for c in constants if isinstance(c, ConstantFP)} == {
+        0x8000000000000000,
+        0x7FF8000000000042,
+    }
+
+
+def test_symbol_properties_and_type_identity() -> None:
+    module = parse(
+        StringIO("""
+        @"odd global" = internal constant i32 12
+        define ptr @f() { ret ptr @"odd global" }
+    """)
+    )
+    assert module is not None
+    parsed = _roundtrip(llvm2mir(module.functions[0]))
+    symbol = g.payload(_ops(parsed, ops.I_Global)[0])
+    assert symbol.name == "odd global" and symbol.dso_local
+    assert symbol.has_local_linkage()
+    text = (
+        "mi_function f {\n"
+        'entry(x:llvm("%T"), y:llvm("%T"), p:i64<ptr addrspace(3)>) {\n}\n}\n'
+    )
+    first, second = parse_mir(StringIO(text + text))
+    a, b, p = first.entry().arguments
+    assert isinstance(a.type, LLVMValueType) and isinstance(b.type, LLVMValueType)
+    assert a.type.llvm_type is b.type.llvm_type
+    other = second.entry().arguments[0].type
+    assert isinstance(other, LLVMValueType) and other.llvm_type is not a.type.llvm_type
+    assert isinstance(p.type, LegalizedScalarType)
+    assert p.type.source_type == PointerType(3)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "x:i0 = I_UndefValue",
+        "x:i8<i32> = I_UndefValue",
+        "x:i32[zeroext=8] = I_UndefValue",
+        "x:i32 = I_IntConstant [value=1, value=2]",
+        "x:i32 = I_IntConstant [value=true]",
+        "x:double = I_FloatConstant [bits=-1]",
+        'x:i32 = I_Constant [constant="i32 7 garbage"]',
+        "x:i32 = I_Add [flags=(badflag)]",
+        "x:i32 = NotAnOpcode",
+        "x:GR64 = MOV64rr missing",
+        "x:i32 = I_Add a:i32, b:i32",
+    ],
+)
+def test_malformed_generic_mir_is_rejected(line: str) -> None:
+    with pytest.raises(ParseError):
+        parse_mir(StringIO("mi_function f {\nentry {\n" + line + "\n}\n}\n"))

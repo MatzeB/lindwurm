@@ -39,6 +39,44 @@ one predecessor. Constants and global references become definitions in the
 entry block. No machine instruction has been chosen and the function
 does not have MIR's `SCHEDULED` property.
 
+## Generic MIR text
+
+`isel/model.py` holds semantic types and retained attributes; `isel/text.py`
+prints and parses the generic dialect through the MIR hooks. The target reader
+registers both generic and machine opcodes. Generic operands may be bare SSA
+names; machine operands still require their constraints. Both use the same
+explicit `    > destination: values` block exits.
+
+Types distinguish transfer from legalization even when the widths agree:
+
+- `i32` is an LLVM logical type; `i32<i32>` is a legalized 32-bit carrier.
+- `i32<i5>` retains a five-bit integer in a 32-bit carrier.
+- `i64<ptr addrspace(3)>` retains a pointer's address space.
+- `i32<i5>[%RDI,signext=32]` also records its ABI register and extension.
+- Vectors, arrays, and literal structs use LLVM syntax. Identified types use
+  `llvm("%name")`, avoiding ambiguity with fixed-register constraints.
+
+Properties are named, for example `I_Load [align=4, ordering=AtomicOrdering(ACQUIRE),
+volatile=true] pointer, state`. Predicate enums, arithmetic flags, memory widths,
+GEP element types, call signatures, calling conventions and argument attributes
+survive parsing as typed attributes. Attribute-group contents are flattened into
+call attributes. Native integer constants use `[value=-7]`; native floating-point
+constants use `[bits=0x...]`. Opaque LLVM constants use a quoted typed literal,
+such as `[constant="i32 -7"]`, read by `llvm_parse/fragments.py`. Symbol payloads
+also record linkage, visibility and preemption properties. Printing constants
+does not depend on installing LLVM `str()` helpers.
+
+Names requiring quoting, including names that collide with structural keywords,
+roundtrip through the same scanner. Strings escape quotes, backslashes and
+newlines. Duplicate attributes, malformed carriers, bad ABI annotations, unknown
+opcodes and trailing tokens in LLVM literals are errors.
+
+This format supports verified graph and text roundtrips at every MIR phase. It
+is not yet a complete compilation checkpoint: LLVM module definitions (including
+named struct bodies and symbol initializers), debug metadata, definedness facts,
+constant-pool ownership and ABI planning objects are not serialized. Rebuilding
+those is required before arbitrary generic-phase dumps can resume compilation.
+
 The generic rewrite pass walks the transferred MIR operations to a fixed point
 and applies local rules. A rule inserts new operations before its anchor, replaces all
 uses of the old result, and removes the old operation. Generated operations

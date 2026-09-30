@@ -8,7 +8,6 @@ there are no graph, instruction, value, or use-list views.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
 from typing import Any, TypeGuard, overload
 
 from ir.ir import (
@@ -29,6 +28,8 @@ from isel.llvm2mir import (
     LLVMValueType,
     constant_operation_name,
 )
+from isel.model import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
+from isel.model import GenericAttributes as GenericAttributes
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
@@ -36,7 +37,6 @@ from llvm_ir.instructions import shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type, typ_void
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 
 # Use Value for SSA operands and Operation for instruction rules. SourceValue
@@ -44,12 +44,6 @@ from mir.mistate import type_state
 # LLVM values here are exclusively opaque constant/global payloads, including
 # the children of constant expressions. They never represent instruction SSA.
 type SourceValue = Value | Operation | Constant | GlobalValue
-
-
-@dataclass(slots=True)
-class GenericAttributes(MIOperationProperties):
-    attributes: dict[str, Any] = field(default_factory=dict)
-    source: object = field(default=None, repr=False)
 
 
 def defining_op(value: SourceValue | None) -> Operation | None:
@@ -153,17 +147,6 @@ def value_type(value: SourceValue) -> Type:
     source = value.owner.properties
     assert isinstance(source, LLVMSource)
     return source.value.type
-
-
-_DEFAULT_ATTRIBUTES = {
-    "flags": 0,
-    "metadata": (),
-    "attributes": (),
-    "attribute_groups": (),
-    "align": None,
-    "volatile": False,
-    "ordering": None,
-}
 
 
 def attr(value: SourceValue, name: str, default: Any = None) -> Any:

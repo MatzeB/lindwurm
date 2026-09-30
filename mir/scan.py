@@ -27,6 +27,11 @@ class Name(Token):
 
 
 @dataclass(slots=True, frozen=True, repr=False)
+class QuotedName(Name):
+    """A quoted identifier or string; never a bare keyword."""
+
+
+@dataclass(slots=True, frozen=True, repr=False)
 class Number(Token):
     """An integer literal: decimal, hexadecimal, or explicitly signed."""
 
@@ -40,6 +45,9 @@ class OperandIndex(Token):
     index: int = 0
 
 
+LESS = Token("<")
+LBRACKET = Token("[")
+RBRACKET = Token("]")
 LPAREN = Token("(")
 RPAREN = Token(")")
 LBRACE = Token("{")
@@ -57,6 +65,9 @@ EOS = Token("end of input")
 ERROR = Token("error")
 
 SINGLE_CHAR_TOKENS = {
+    "<": LESS,
+    "[": LBRACKET,
+    "]": RBRACKET,
     "(": LPAREN,
     ")": RPAREN,
     "{": LBRACE,
@@ -198,12 +209,13 @@ class Scanner:
             if c == "\\":
                 self._next()
                 c = self._c
-                if c not in ('"', "\\"):
+                if c not in ('"', "\\", "n", "r", "t"):
                     return self._error(f"unknown escape '\\{c}' in a quoted name")
+                c = {"n": "\n", "r": "\r", "t": "\t"}.get(c, c)
             chars += c
             self._next()
         self._next()
-        return Name(chars)
+        return QuotedName(chars)
 
     def _scan_operand_index(self) -> Token:
         number = self._scan_number(negative=False)
@@ -242,7 +254,13 @@ def quote_name(name: str) -> str:
     in quotes otherwise."""
     if name and name[0] in IDENTIFIER_START and all(c in IDENTIFIER_REST for c in name):
         return name
+    return quote_string(name)
+
+
+def quote_string(name: str) -> str:
+    """A quoted string, including when its contents resemble an identifier."""
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
     return f'"{escaped}"'
 
 

@@ -35,6 +35,7 @@ from .mioperation import (
     operand_constraints,
 )
 from .mistate import StateType
+from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
 
 
@@ -59,7 +60,10 @@ class MIValueNames:
             if block is not None and isinstance(block.parent, MIFunction)
             else None
         )
-        return get_value_name(value)
+        name = get_value_name(value)
+        if isinstance(value, Block) and name in ("frame", "jump_tables"):
+            return quote_string(name)
+        return quote_name(name)
 
 
 def _print_contents_type(out: PrintContext, type: StackContentsType) -> None:
@@ -184,7 +188,9 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
 def print_function(out: PrintContext, function: MIFunction) -> None:
     out.write("mi_function")
     if function.name:
-        out.write(f" {function.name}")
+        name = function.name
+        reserved = {keyword for _, keyword in FUNCTION_PROPERTY_KEYWORDS}
+        out.write(" " + (quote_string(name) if name in reserved else quote_name(name)))
     for property, keyword in FUNCTION_PROPERTY_KEYWORDS:
         if function.has_property(property):
             out.write(f" {keyword}")

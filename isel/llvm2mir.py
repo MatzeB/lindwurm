@@ -12,7 +12,7 @@ their calls unobservable to later passes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from io import StringIO
 from typing import TextIO
 
@@ -36,32 +36,37 @@ from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep, signed_index
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
-    FLAG_KEYWORDS,
     Alloca,
     CallBase,
-    ComparisonOp,
     InlineAsm,
     Load,
     MetadataAsValue,
     Phi,
-    Predicate,
     Return,
 )
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
-from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
 from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_type as llvm_print_type
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction, set_value_name
-from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
+from mir.scan import quote_string
 from mir.state_join import join_states
 
 from . import generic_ops as ops
-from .abi_extensions import ABIExtension
+from .model import (
+    GeneratedSource as GeneratedSource,
+)
+from .model import (
+    LegalizedScalarType as LegalizedScalarType,
+)
+from .model import (
+    LLVMSource,
+    LLVMValueType,
+)
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -70,6 +75,7 @@ from .state import (
     is_parallel_load,
     llvm_instruction_needs_state,
 )
+from .text import print_attributes as print_attributes
 
 LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.Alloca: ops.I_Alloca,
@@ -146,50 +152,6 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.InlineAsm: ops.I_InlineAsm,
     llvm_instructions.MetadataAsValue: ops.I_MetadataAsValue,
 }
-
-
-@dataclass(slots=True, frozen=True)
-class LLVMValueType(RegisterValueType):
-    """A logical type, optionally constrained to an ABI register."""
-
-    llvm_type: LLVMType
-    abi_extension: ABIExtension | None = field(
-        default=None, kw_only=True, compare=False
-    )
-
-
-@dataclass(slots=True, frozen=True)
-class LegalizedScalarType(RegisterValueType):
-    """An integer register carrier retaining its logical integer/pointer type.
-
-    Integer carriers define the low source-width bits; other bits may be
-    unspecified. Pointer address spaces remain part of source_type, with
-    pointer and index widths determined independently by the data layout.
-    """
-
-    source_type: IntegerType | PointerType
-    carrier_bits: int
-    abi_extension: ABIExtension | None = field(
-        default=None, kw_only=True, compare=False
-    )
-
-
-@dataclass(slots=True)
-class LLVMSource:
-    """Information not represented by MIR's SSA operands and CFG edges."""
-
-    value: LLVMValue = field(repr=False)
-
-
-@dataclass(slots=True)
-class GeneratedSource:
-    """A generic rewrite result with the original LLVM location and flags."""
-
-    origin: LLVMValue = field(repr=False)
-    flags: int = 0
-    predicate: Predicate | None = None
-    operation_bits: int | None = None
-    memory_bits: int | None = None
 
 
 def constant_operation_name(value: Constant) -> OperationName:
@@ -683,67 +645,31 @@ def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, LLVMValueType):
         formatted = StringIO()
         llvm_print_type(llvm_print_context(formatted), value_type.llvm_type)
-        out.write(f":{formatted.getvalue()}")
+        text = formatted.getvalue()
+        if text.startswith(("%", "target(")) or isinstance(
+            value_type.llvm_type, FunctionType
+        ):
+            text = f"llvm({quote_string(text)})"
+        out.write(f":{text}")
     elif isinstance(value_type, LegalizedScalarType):
         out.write(f":i{value_type.carrier_bits}")
         source_type = value_type.source_type
-        if not (
-            isinstance(source_type, IntegerType)
-            and source_type.bits == value_type.carrier_bits
-        ):
-            formatted = StringIO()
-            llvm_print_type(llvm_print_context(formatted), source_type)
-            out.write(f"<{formatted.getvalue()}>")
+        formatted = StringIO()
+        llvm_print_type(llvm_print_context(formatted), source_type)
+        out.write(f"<{formatted.getvalue()}>")
     else:
         mir_print_type(out, value_type)
     if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
         details = []
         if (constraint := value_type.register_constraint) is not None:
-            details.append(f"%{constraint.register.name}")
+            register = f"%{constraint.register.name}"
+            if constraint.subregister_index is not None:
+                register += f"@{constraint.subregister_index.name}"
+            details.append(register)
         if (extension := value_type.abi_extension) is not None:
             details.append(f"{extension.kind.value}ext={extension.extent_bits}")
         if details:
             out.write(f"[{','.join(details)}]")
-
-
-def print_attributes(out: PrintContext, operation: Operation) -> None:
-    source = operation.properties
-    if isinstance(source, ops.FloatConstant):
-        out.write(f" [bits=0x{source.bits:x}]")
-        return
-    if isinstance(source, ops.IntConstant):
-        out.write(f" [{source.value}]")
-        return
-    if isinstance(source, GeneratedSource):
-        details = []
-        if source.operation_bits is not None:
-            details.append(f"op{source.operation_bits}")
-        if source.memory_bits is not None:
-            details.append(f"mem{source.memory_bits}")
-        if source.predicate is not None:
-            details.append(source.predicate.name.lower())
-        details.extend(
-            keyword for flag, keyword in FLAG_KEYWORDS.items() if source.flags & flag
-        )
-        if details:
-            out.write(f" [{' '.join(details)}]")
-        return
-    if not isinstance(source, LLVMSource):
-        return
-    value = source.value
-    if isinstance(value, GlobalValue):
-        out.write(f" [@{value.name}]")
-    elif isinstance(value, (Constant, InlineAsm)):
-        out.write(f" [{value!s}]")
-    elif isinstance(value, Instruction):
-        details = []
-        if isinstance(value, ComparisonOp):
-            details.append(value.pred.name.lower())
-        details.extend(
-            keyword for flag, keyword in FLAG_KEYWORDS.items() if value.flags & flag
-        )
-        if details:
-            out.write(f" [{' '.join(details)}]")
 
 
 def print_context(out: TextIO) -> PrintContext:

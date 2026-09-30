@@ -39,12 +39,12 @@ objects, and callee-save values required by the existing machine passes.
 `x86/lowering.py` owns the convenience LLVM-to-generic-to-x86 pipeline;
 callers wanting per-phase hooks use `cg_test.py`.
 
-Coverage is transitional: the rule families below describe the intended
-behavior and the ported machine patterns, but LLVM-only preparation passes
-are no longer invoked. Generic MIR replacements for vector scalarization,
-wide memory splitting, strength reduction, and several
-intrinsic expansions remain to be added. Some backend tests therefore still
-fail; they are kept as migration coverage rather than disabled.
+Coverage is transitional. Vector and memory legalization run on generic MIR;
+loop strength reduction remains an explicit LLVM pass before transfer.
+`x86/parse.py` accepts both dialects, including the `I_X86FloatNeg`,
+`I_X86FloatAbs`, and `I_X86FPToUI64` preparation operations, so every MIR
+boundary can be inspected with `mir_test.py`. Generic types and attributes
+are described in `doc/isel.md`; the machine syntax below is unchanged.
 
 ## Non-negative integer-to-float conversions
 

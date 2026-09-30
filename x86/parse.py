@@ -4,6 +4,7 @@ from dataclasses import Field, fields
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
+from isel import text as generic_text
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -23,6 +24,7 @@ from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIn
 from mir.state_join import STATE_JOIN
 from target.registers import Register, RegisterClass
 
+from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
@@ -48,6 +50,12 @@ def _operation_names() -> dict[str, OperationName]:
         if isinstance(value, MIOperationName):
             result[value.name] = value
     result.update((opcode.name, opcode) for opcode in FP80_OPCODES)
+    result.update(generic_text.OPERATIONS)
+    result.update(
+        (op.name, op)
+        for op in vars(generic_ops).values()
+        if isinstance(op, OperationName)
+    )
     return result
 
 
@@ -110,6 +118,10 @@ def _parse_subregister_index(parse: Parser) -> X86SubReg | None:
 
 def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
     """The `print_type` / `print_operand_constraint` hooks, read backwards."""
+    if (generic_type := generic_text.parse_value_type(parse)) is not None:
+        if not for_result:
+            raise parse.fail("operand annotations must be machine constraints")
+        return generic_type
     if parse.maybe_name("state"):
         return type_state
 
@@ -262,7 +274,7 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
 def parse_properties(parse: Parser, name: OperationName) -> Any:
     """The `print_attributes` hook read backwards, including its `|`."""
     if not isinstance(name, MIOperationName):
-        return None
+        return generic_text.parse_properties(parse, name)
 
     # `MIOperationName.properties_type` is declared as a bare `type`; every
     # opcode's is in fact a properties dataclass, which is what makes the

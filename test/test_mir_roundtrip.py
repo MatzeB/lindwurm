@@ -17,6 +17,7 @@ from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.print import print_function
+from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
 from x86.emit import x86_symbol_names
 from x86.parse import parse_mir
@@ -78,6 +79,9 @@ def _dump(path: Path) -> str:
 def _reprint(text: str) -> str:
     out = StringIO()
     for function in parse_mir(StringIO(text)):
+        verify = MIVerifyContext()
+        check_function(verify, function)
+        assert not verify.errors
         print_function(print_context(out), function)
     return out.getvalue()
 

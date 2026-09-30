@@ -107,8 +107,8 @@ def test_detached_objects_print_without_a_function() -> None:
     operation = Operation(OperationName("step"))
     operation.add_result(type_state)
     operation.add_operand(None)
-    assert str(operation) == "$disconnected$:state = step $None"
-    assert str(Block()) == "  $disconnected$ {\n  }\n"
+    assert str(operation) == '"$disconnected$":state = step $None'
+    assert str(Block()) == '  "$disconnected$" {\n  }\n'
     assert str(MIFunction(container=None)) == "mi_function {\n}\n"
 
 

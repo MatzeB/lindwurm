@@ -14,6 +14,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
 from mir.print import print_function
 from passes.run import PassRunContext
 from x86.parse import parse_mir
@@ -556,6 +557,11 @@ def test_i64_conversions(fp_library: ctypes.CDLL, suffix: str, precision: int) -
         assert to_unsigned(value) == int(value)
 
 
+def _dump_mir(ctx: PassRunContext, _name: str, value: object) -> None:
+    if isinstance(value, MIFunction):
+        print_function(print_context(ctx.print_out), value)
+
+
 def test_float_mir_roundtrip() -> None:
     module = parse(StringIO(_source()))
     assert module is not None
@@ -567,7 +573,7 @@ def test_float_mir_roundtrip() -> None:
             CGContext(
                 StringIO(),
                 {},
-                pass_context=PassRunContext(print_out=output, print_after=["*"]),
+                pass_context=PassRunContext(print_out=output, hooks_after=[_dump_mir]),
             ),
             function,
             number,
