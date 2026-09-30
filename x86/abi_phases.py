@@ -1,23 +1,24 @@
 """Plan x86 ABI locations from LLVM types and expose simple register boundaries.
 
 This is the first slice of ABI conversion. Register-only scalar functions,
-ordinary calls, and returns gain explicit register boundary markers. Exports
-retain generic value types; selection constrains consuming operands. Calls still
-carry their original state operand/result. Stack arguments, aggregates,
-variadics, invokes, and special calling conventions remain generic.
+ordinary calls, and returns receive register constraints directly on their
+arguments, operands and results. Semantic types and incoming extension facts
+remain attached to values; only required extensions introduce operations. Calls
+keep their original state operand/result. Stack arguments, aggregates, variadics,
+invokes, and special calling conventions remain generic.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Operation, Value
 from isel import generic as g
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.cconv import CallingConvention
 from isel.legalize import extend_before
-from isel.llvm2mir import LLVMSource
+from isel.llvm2mir import LegalizedScalarType, LLVMValueType
 from isel.rewrite import source_origin
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
@@ -32,9 +33,8 @@ from llvm_ir.types import (
     typ_void,
 )
 from llvm_ir.types import Type as LLVMType
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
-from mir.mioperation import FixedRegisterResult
+from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
 from target.registers import Register
 
 from .cconv import decide_calling_conv
@@ -60,12 +60,6 @@ class ABICallPlan:
     argument_extensions: tuple[ABIExtension | None, ...]
     return_extension: ABIExtension | None
     materialized: bool = False
-
-
-@dataclass(slots=True, frozen=True)
-class ABITransfer:
-    register: Register
-    extension: ABIExtension | None = None
 
 
 def _scalar_type(typ: LLVMType) -> bool:
@@ -201,44 +195,26 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
     function.abi_plan = plan
 
 
-def _import_after(
-    block: Block,
-    anchor: Operation,
-    source: Value,
+def _constrain_result(
+    value: Value,
     register: Register,
-    extension: ABIExtension | None,
-) -> Value:
-    previous_uses = tuple(source.uses)
-    original_type = source.type
-    source.type = FixedRegisterResult(register)
-    operation = Operation(ops.I_ABIImport, block, ABITransfer(register, extension))
-    operation.add_operand(source)
-    result = operation.add_result(original_type)
-    block.operations.insert(block.operations.index(anchor) + 1, operation)
-    for use in previous_uses:
-        use.set(result)
-    return result
+    extension: ABIExtension | None = None,
+) -> None:
+    typ = value.type
+    assert isinstance(typ, (LLVMValueType, LegalizedScalarType))
+    value.type = replace(
+        typ, register_constraint=FixedRegisterResult(register), abi_extension=extension
+    )
 
 
-def _export_before(
-    block: Block,
-    anchor: Operation,
-    source: Value,
-    register: Register,
-    extension: ABIExtension | None,
-    origin: LLVMValue,
+def _extend_argument(
+    anchor: Operation, value: Value, extension: ABIExtension | None
 ) -> Value:
-    if extension is not None:
-        source = extend_before(
-            anchor, source, extension.kind, extension.extent_bits, origin
-        )
-    operation = Operation(ops.I_ABIExport, block, ABITransfer(register, extension))
-    operation.add_operand(source)
-    # A fixed result would reserve the physical register across arbitrary
-    # unscheduled operations. The eventual call/return use owns the constraint.
-    result = operation.add_result(source.type)
-    block.operations.insert(block.operations.index(anchor), operation)
-    return result
+    if extension is None:
+        return value
+    return extend_before(
+        anchor, value, extension.kind, extension.extent_bits, source_origin(anchor)
+    )
 
 
 def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
@@ -249,24 +225,14 @@ def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
         isinstance(location, int) for location in convention.argument_locations
     ):
         return False
-    for index, (argument, location, extension) in enumerate(
-        zip(
-            entry.arguments[1:],
-            convention.argument_locations,
-            plan.entry_extensions,
-            strict=True,
-        )
+    for argument, location, extension in zip(
+        entry.arguments[1:],
+        convention.argument_locations,
+        plan.entry_extensions,
+        strict=True,
     ):
         assert isinstance(location, Register)
-        previous_uses = tuple(argument.uses)
-        original_type = argument.type
-        argument.type = FixedRegisterResult(location)
-        operation = Operation(ops.I_ABIImport, entry, ABITransfer(location, extension))
-        operation.add_operand(argument)
-        result = operation.add_result(original_type)
-        entry.operations.insert(index, operation)
-        for use in previous_uses:
-            use.set(result)
+        _constrain_result(argument, location, extension)
     return True
 
 
@@ -284,20 +250,15 @@ def _returns(function: MIFunction, plan: ABIPlan) -> bool:
     for edge in exit_block.ins:
         if len(edge.operands) != 2 or edge.source.terminator().name is not ops.I_Return:
             return False
+    _constrain_result(exit_block.arguments[1], register)
     for edge in exit_block.ins:
-        terminator = edge.source.terminator()
-        value = edge.operands[1].value
-        source = terminator.properties
-        assert isinstance(source, LLVMSource)
-        exported = _export_before(
-            edge.source,
-            terminator,
-            value,
-            register,
-            plan.return_extension,
-            source.value,
+        edge.operands[1].set(
+            _extend_argument(
+                edge.source.terminator(),
+                edge.operands[1].value,
+                plan.return_extension,
+            )
         )
-        edge.operands[1].set(exported)
     return True
 
 
@@ -307,13 +268,19 @@ def _calls(plan: ABIPlan) -> None:
             continue
         assert call in call.block.operations, "ABI call plan is stale"
         convention = call_plan.convention
-        origin = source_origin(call)
         if (
             len(convention.return_values) > 1
             or any(isinstance(loc, int) for loc in convention.argument_locations)
             or len(call.operands) < 1 + len(g.call_arguments(call))
         ):
             continue
+        properties = call.properties
+        if not isinstance(properties, g.GenericAttributes):
+            properties = g.GenericAttributes(source=properties)
+            call.properties = properties
+        constraints = properties.operand_constraints
+        assert not constraints
+        constraints.extend([None] * len(call.operands))
         for index, (register, extension) in enumerate(
             zip(
                 convention.argument_locations,
@@ -323,29 +290,19 @@ def _calls(plan: ABIPlan) -> None:
             start=1,
         ):
             assert isinstance(register, Register)
-            value = call.operands[index].value
-            exported = _export_before(
-                call.block,
-                call,
-                value,
-                register,
-                extension,
-                origin,
-            )
-            call.operands[index].set(exported)
-        if convention.return_values and call.results:
-            _import_after(
-                call.block,
-                call,
-                call.results[0],
-                convention.return_values[0],
-                call_plan.return_extension,
+            operand = call.operands[index]
+            operand.set(_extend_argument(call, operand.value, extension))
+            constraints[index] = FixedRegisterOperand(register)
+        if convention.return_values:
+            assert call.results
+            _constrain_result(
+                call.results[0], convention.return_values[0], call_plan.return_extension
             )
         call_plan.materialized = True
 
 
 def materialize_x86_abi(function: MIFunction) -> None:
-    """Insert explicit fixed-register transfers for the supported ABI subset."""
+    """Assign register constraints and insert required outgoing extensions."""
     plan = function.abi_plan
     if not isinstance(plan, ABIPlan):
         raise ValueError("ABI locations must be planned before materialization")

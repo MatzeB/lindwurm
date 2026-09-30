@@ -31,11 +31,12 @@ from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
-from mir.mioperation import FixedRegisterResult
+from mir.mioperation import FixedRegisterOperand, RegisterValueType, operand_constraints
 from mir.mistate import StateType
 from mir.verify import MIVerifyContext, check_function
+from target.registers import Register
 from x86.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
-from x86.gen.registers import R_RAX, R_RDI
+from x86.gen.registers import R_RAX, R_RDI, R_RSI
 from x86.legalize import X86_SCALAR_LEGALIZATION, X86ScalarLegalization
 
 
@@ -48,6 +49,22 @@ def _check(function: MIFunction) -> None:
 def _owner(value: Value) -> Operation:
     assert isinstance(value, OpResult)
     return value.owner
+
+
+def _register(value: Value) -> Register | None:
+    typ = value.type
+    assert isinstance(typ, RegisterValueType)
+    return (
+        typ.register_constraint.register
+        if typ.register_constraint is not None
+        else None
+    )
+
+
+def _call_register(call: Operation, index: int) -> Register:
+    constraint = operand_constraints(call)[index + 1]
+    assert isinstance(constraint, FixedRegisterOperand)
+    return constraint.expected_register
 
 
 def _skip_add(
@@ -173,16 +190,14 @@ def test_i5_add_and_register_return() -> None:
     assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     entry = function.entry()
-    assert isinstance(entry.arguments[1].type, FixedRegisterResult)
-    assert entry.arguments[1].type.register is R_RDI
+    assert _register(entry.arguments[1]) is R_RDI
     assert len([op for op in entry if op.name is ops.I_Add]) == 1
     assert not any(op.name is ops.I_And for op in entry)
     result = next(op for op in entry if op.name is ops.I_Add).results[0]
     assert result.type == LegalizedScalarType(IntegerType(5), 32)
-    exported = _owner(entry.outs[0].operands[1].value)
-    assert exported.properties.register is R_RAX
-    assert not isinstance(exported.results[0].type, FixedRegisterResult)
-    assert any(op.name is ops.I_ABIExport for op in entry)
+    assert entry.outs[0].operands[1].value is result
+    assert _register(function.exit().arguments[1]) is R_RAX
+    assert entry.arguments[1].type == LegalizedScalarType(IntegerType(5), 32)
     _check(function)
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
 
@@ -206,21 +221,96 @@ def test_scalar_call_register_transfers_preserve_state() -> None:
     materialize_x86_abi(function)
     entry = function.entry()
     call = next(op for op in entry if op.name is ops.I_Call)
-    assert isinstance(entry.arguments[1].type, FixedRegisterResult)
-    assert entry.arguments[1].type.register is R_RDI
-    argument_type = call.operands[1].value.type
-    assert not isinstance(argument_type, FixedRegisterResult)
-    assert _owner(call.operands[1].value).properties.register is R_RDI
-    assert isinstance(call.results[0].type, FixedRegisterResult)
-    assert call.results[0].type.register is R_RAX
+    assert _register(entry.arguments[1]) is R_RDI
+    assert call.operands[1].value is entry.arguments[1]
+    assert _call_register(call, 0) is R_RDI
+    assert _register(call.results[0]) is R_RAX
+    assert call.results[0].type == LegalizedScalarType(IntegerType(32), 32)
+    assert entry.outs[0].operands[1].value is call.results[0]
+    assert _register(function.exit().arguments[1]) is R_RAX
     assert isinstance(call.operands[-1].value.type, StateType)
     assert isinstance(call.results[-1].type, StateType)
-    assert len([op for op in entry if op.name is ops.I_ABIImport]) == 2
-    assert len([op for op in entry if op.name is ops.I_ABIExport]) == 2
+    assert [op.name for op in entry] == [ops.I_Global, ops.I_Call, ops.I_Return]
     _check(function)
     before = len(entry.operations)
     materialize_x86_abi(function)
     assert len(entry.operations) == before
+
+
+@pytest.mark.parametrize("types_first", [False, True])
+def test_abi_constraints_preserve_types_extension_facts_and_ssa(
+    types_first: bool,
+) -> None:
+    module = parse(
+        StringIO("""
+        declare signext i8 @g(i8 signext, i8 signext)
+        define signext i8 @f(i8 signext %x) {
+          %result = call i8 @g(i8 %x, i8 %x)
+          ret i8 %result
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    entry = function.entry()
+    original_operations = tuple(entry.operations)
+    call = next(op for op in entry if op.name is ops.I_Call)
+    argument = entry.arguments[1]
+    result = call.results[0]
+    plan_x86_abi(function, source)
+    if types_first:
+        legalize_scalar_types(
+            function, X86_SCALAR_LEGALIZATION, module.get_data_layout()
+        )
+    materialize_x86_abi(function)
+    _check(function)
+    if not types_first:
+        legalize_scalar_types(
+            function, X86_SCALAR_LEGALIZATION, module.get_data_layout()
+        )
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
+    assert tuple(entry.operations) == original_operations
+    assert call.operands[1].value is argument
+    assert call.operands[2].value is argument
+    assert _register(argument) is R_RDI
+    assert _call_register(call, 0) is R_RDI
+    assert _call_register(call, 1) is R_RSI
+    assert entry.outs[0].operands[1].value is result
+    assert _register(result) is R_RAX
+    for value in (argument, result):
+        assert value.type == LegalizedScalarType(IntegerType(8), 32)
+        assert known_extended(value, ExtensionKind.SIGN, 32)
+        assert not known_extended(value, ExtensionKind.ZERO, 32)
+    printed = StringIO()
+    print_type(print_context(printed), argument.type)
+    assert printed.getvalue() == ":i32<i8>[%RDI,signext=32]"
+    _check(function)
+
+
+def test_generic_call_constraints_are_verified() -> None:
+    module = parse(
+        StringIO("""
+        declare void @g(i32)
+        define void @f(i32 %x) { call void @g(i32 %x) ret void }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    materialize_x86_abi(function)
+    call = next(op for op in function.entry() if op.name is ops.I_Call)
+    constraints = operand_constraints(call)
+    constraints.pop()
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert any("Number of constraints" in error for error in context.errors)
+    constraints.append(None)
+    call.operands[1].set(function.entry().arguments[0])
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert any("value is not a register value" in error for error in context.errors)
 
 
 def test_unsupported_builtin_call_stays_generic() -> None:
@@ -242,8 +332,8 @@ def test_unsupported_builtin_call_stays_generic() -> None:
     assert not plan.calls
     materialize_x86_abi(function)
     call = next(op for op in function.entry() if op.name is ops.I_Call)
-    assert not isinstance(call.operands[1].value.type, FixedRegisterResult)
-    assert not any(op.name is ops.I_ABIExport for op in function.entry())
+    assert not operand_constraints(call)
+    assert call.operands[1].value is function.entry().arguments[1]
     _check(function)
 
 
@@ -490,13 +580,11 @@ def test_abi_extensions_are_planned_and_materialized() -> None:
     entry = function.entry()
     call = next(op for op in entry if op.name is ops.I_Call)
     # The unannotated %y needs an extension for the call's zeroext argument.
-    call_export = _owner(call.operands[1].value)
-    assert call_export.name is ops.I_ABIExport
-    assert _owner(call_export.operands[0].value).name is ops.I_ZExt
+    assert _owner(call.operands[1].value).name is ops.I_ZExt
+    assert _call_register(call, 0) is R_RDI
     # The incoming %x already has the required sign extension for the return.
-    ret_export = _owner(entry.outs[0].operands[1].value)
-    assert ret_export.name is ops.I_ABIExport
-    assert _owner(ret_export.operands[0].value).name is ops.I_ABIImport
+    assert entry.outs[0].operands[1].value is entry.arguments[1]
+    assert _register(function.exit().arguments[1]) is R_RAX
     _check(function)
 
 
@@ -509,13 +597,12 @@ def test_return_signext_is_inserted_when_input_has_no_guarantee() -> None:
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
-    exported = _owner(function.entry().outs[0].operands[1].value)
-    assert exported.name is ops.I_ABIExport
-    assert _owner(exported.operands[0].value).name is ops.I_SExt
+    extension = _owner(function.entry().outs[0].operands[1].value)
+    assert extension.name is ops.I_SExt
     _check(function)
 
 
-def test_signed_comparison_uses_matching_abi_import_guarantee() -> None:
+def test_signed_comparison_uses_matching_entry_guarantee() -> None:
     module = parse(
         StringIO("""
         define i1 @f(i5 signext %x) {
@@ -532,7 +619,7 @@ def test_signed_comparison_uses_matching_abi_import_guarantee() -> None:
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
-    assert _owner(compare.operands[0].value).name is ops.I_ABIImport
+    assert compare.operands[0].value is function.entry().arguments[1]
     assert not any(op.name is ops.I_SExt for op in function.entry())
     _check(function)
 
@@ -560,9 +647,8 @@ def test_abi_changing_parameter_attributes_stay_generic(attribute: str) -> None:
     assert not plan.calls  # Declaration attributes also apply to direct calls.
     materialize_x86_abi(function)
     assert not plan.entry_materialized and not plan.returns_materialized
-    assert not any(
-        op.name in (ops.I_ABIImport, ops.I_ABIExport) for op in function.entry()
-    )
+    assert _register(function.entry().arguments[1]) is None
+    assert all(not operand_constraints(op) for op in function.entry())
     _check(function)
 
 
@@ -584,7 +670,7 @@ def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
     assert isinstance(plan, ABIPlan)
     assert plan.function is None and not plan.calls
     materialize_x86_abi(function)
-    assert not any(op.name is ops.I_ABIExport for op in function.entry())
+    assert all(not operand_constraints(op) for op in function.entry())
     _check(function)
 
 
@@ -609,10 +695,12 @@ def test_direct_call_inherits_declaration_extensions() -> None:
     call = next(op for op in function.entry() if op.name is ops.I_Call)
     assert plan.calls[call].materialized
     assert plan.entry_materialized and plan.returns_materialized
-    exported = _owner(call.operands[1].value)
-    assert _owner(exported.operands[0].value).name is ops.I_ZExt
-    imports = [op for op in function.entry() if op.name is ops.I_ABIImport]
-    assert imports[-1].properties.extension.kind is ExtensionKind.SIGN
+    assert _owner(call.operands[1].value).name is ops.I_ZExt
+    typ = call.results[0].type
+    assert isinstance(typ, LegalizedScalarType)
+    assert typ.abi_extension is not None
+    assert typ.abi_extension.kind is ExtensionKind.SIGN
+    assert function.entry().outs[0].operands[1].value is call.results[0]
     # The declared return guarantee satisfies our outgoing signext contract.
     assert not any(op.name is ops.I_SExt for op in function.entry())
     assert not function.entry().terminator().operands

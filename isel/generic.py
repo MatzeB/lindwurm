@@ -36,6 +36,7 @@ from llvm_ir.instructions import shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type, typ_void
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 
 # Use Value for SSA operands and Operation for instruction rules. SourceValue
@@ -46,7 +47,7 @@ type SourceValue = Value | Operation | Constant | GlobalValue
 
 
 @dataclass(slots=True)
-class GenericAttributes:
+class GenericAttributes(MIOperationProperties):
     attributes: dict[str, Any] = field(default_factory=dict)
     source: object = field(default=None, repr=False)
 

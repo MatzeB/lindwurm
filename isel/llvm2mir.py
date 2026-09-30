@@ -54,12 +54,14 @@ from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_type as llvm_print_type
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction, set_value_name
+from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
 from mir.state_join import join_states
 
 from . import generic_ops as ops
+from .abi_extensions import ABIExtension
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -146,15 +148,18 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
 }
 
 
-@dataclass(slots=True)
-class LLVMValueType(Type):
-    """The LLVM type, before target register constraints replace it."""
+@dataclass(slots=True, frozen=True)
+class LLVMValueType(RegisterValueType):
+    """A logical type, optionally constrained to an ABI register."""
 
     llvm_type: LLVMType
+    abi_extension: ABIExtension | None = field(
+        default=None, kw_only=True, compare=False
+    )
 
 
 @dataclass(slots=True, frozen=True)
-class LegalizedScalarType(Type):
+class LegalizedScalarType(RegisterValueType):
     """An integer register carrier retaining its logical integer/pointer type.
 
     Integer carriers define the low source-width bits; other bits may be
@@ -164,6 +169,9 @@ class LegalizedScalarType(Type):
 
     source_type: IntegerType | PointerType
     carrier_bits: int
+    abi_extension: ABIExtension | None = field(
+        default=None, kw_only=True, compare=False
+    )
 
 
 @dataclass(slots=True)
@@ -688,6 +696,14 @@ def print_type(out: PrintContext, value_type: Type) -> None:
             out.write(f"<{formatted.getvalue()}>")
     else:
         mir_print_type(out, value_type)
+    if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
+        details = []
+        if (constraint := value_type.register_constraint) is not None:
+            details.append(f"%{constraint.register.name}")
+        if (extension := value_type.abi_extension) is not None:
+            details.append(f"{extension.kind.value}ext={extension.extent_bits}")
+        if details:
+            out.write(f"[{','.join(details)}]")
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:

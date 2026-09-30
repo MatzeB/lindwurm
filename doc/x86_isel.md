@@ -32,8 +32,9 @@ Logical address spaces remain available for ABI and intrinsic validation.
 Integer comparisons, casts, and memory accesses still use their logical
 widths where required, independently of their carrier width.
 
-The selector honors generic ABI imports/exports and explicit state edges.
-Its output still includes the register constraints, call clobbers, stack
+The selector copies generic ABI constraints from entry/exit arguments and
+call operands/results, and preserves explicit state edges. Its output includes
+the register constraints, call clobbers, stack
 objects, and callee-save values required by the existing machine passes.
 `x86/lowering.py` owns the convenience LLVM-to-generic-to-x86 pipeline;
 callers wanting per-phase hooks use `cg_test.py`.
@@ -155,7 +156,7 @@ is chosen. Internal edges carry state; final edges carry the original or
 computed block arguments. Reachability cleanup removes bypassed blocks unless
 another reachable edge needs them. LLVM remains unchanged. There is no planned
 predecessor map or switch-plan storage in the selector: it walks `block.ins`.
-The lowered graph is printable with `--stop-after=lower_x86_switches`.
+The lowered graph is printable with `--stop-after=x86.lower_switch.lower_x86_switches`.
 
 `I_BitTest` exposes a word bit test returning i1, which selection uses as `bt`
 flags directly for branches and conditional moves. `I_JumpTable` takes a bounded
@@ -431,8 +432,9 @@ of narrow values take one of their own width.
 
 ## Internal extended precision
 
-`x86/fp80.py` supports internal `x86_fp80` values without rounding them to
-binary64. Their 80 meaningful bits occupy the low bits of ordinary VR128 SSA
+`x86/_isel_fp80.py` selects internal `x86_fp80` values without rounding them to
+binary64. Opcode and scratch-property definitions live in `x86/fp80.py`, so the
+MIR parser can load them without importing instruction selection. Their 80 meaningful bits occupy the low bits of ordinary VR128 SSA
 values, so existing copies, phis and spills preserve the full representation.
 Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences:
 store XMM inputs into a private frame scratch area, compute with x87, store the

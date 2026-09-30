@@ -9,7 +9,7 @@ traversed. Generic expansions finish before this context is created.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ir.ir import (
     Block,
@@ -29,6 +29,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     RegisterClassOperand,
     RegisterClassResult,
+    RegisterValueType,
 )
 from mir.mistate import type_state
 from target.registers import Register, RegisterClass
@@ -165,8 +166,20 @@ def isel_begin_function[Context: ISelContext](
         arguments.append(argument)
 
     return_values: list[BlockArgument] = []
-    for return_value_register in calling_convention.return_values:
+    for index, return_value_register in enumerate(
+        calling_convention.return_values, start=1
+    ):
         constraint = FixedRegisterResult(return_value_register)
+        source_type = (
+            source.exit().arguments[index].type
+            if index < len(source.exit().arguments)
+            else None
+        )
+        if (
+            isinstance(source_type, RegisterValueType)
+            and source_type.register_constraint is not None
+        ):
+            constraint = replace(source_type.register_constraint)
         argument = exit.add_argument(constraint)
         argument.name = constraint.register.name
         return_values.append(argument)

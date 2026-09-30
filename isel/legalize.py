@@ -11,6 +11,7 @@ simplification remains a later concern.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from ir.ir import Operation, OperationName, OpResult, Value
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
@@ -24,7 +25,7 @@ from mir.mifunction import MIFunction
 
 from . import generic as g
 from . import generic_ops as ops
-from .abi_extensions import ABIExtension, ExtensionKind
+from .abi_extensions import ExtensionKind
 from .llvm2mir import GeneratedSource, LegalizedScalarType, LLVMSource, LLVMValueType
 
 
@@ -51,7 +52,11 @@ def _legalize_scalar_type(
     legalized = legalize_type(typ.llvm_type, policy, layout)
     if not isinstance(legalized, LegalizedScalarType):
         return False
-    value.type = legalized
+    value.type = replace(
+        legalized,
+        register_constraint=typ.register_constraint,
+        abi_extension=typ.abi_extension,
+    )
     return True
 
 
@@ -152,6 +157,16 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
         return False
     if bits >= width:
         return True
+    typ = value.type
+    if isinstance(typ, (LLVMValueType, LegalizedScalarType)):
+        extension = typ.abi_extension
+        if (
+            extension is not None
+            and extension.kind is kind
+            and extension.source_bits == bits
+            and extension.extent_bits >= width
+        ):
+            return True
     constant = g.int_constant(value)
     if constant is not None:
         # Legalized integer constants materialize their parser-normalized
@@ -167,14 +182,6 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
             (mask := g.int_constant(operand.value)) is not None
             and mask == (1 << bits) - 1
             for operand in owner.operands
-        )
-    if owner.name is ops.I_ABIImport:
-        extension = getattr(owner.properties, "extension", None)
-        return (
-            isinstance(extension, ABIExtension)
-            and extension.kind is kind
-            and extension.source_bits == bits
-            and extension.extent_bits >= width
         )
     return False
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import cast
 
 from ir.ir import (
@@ -76,6 +76,7 @@ from mir.mioperation import (
     ReadState,
     RegisterClassOperand,
     RegisterClassResult,
+    RegisterValueType,
     WriteRegister,
     add_mi_operand,
     new_mi_operation,
@@ -91,11 +92,11 @@ from x86.policy import X86Policy, decide_frame_pointer
 from . import (
     _isel_dynamic_stack,
     _isel_eh,
+    _isel_fp80,
     _isel_fp_select,
     _isel_intrinsics,
     _isel_switch,
     _isel_vectors,
-    fp80,
     vex,
 )
 from ._isel_address import AddressMatch, match_address
@@ -903,7 +904,15 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         arguments, convention.argument_locations, strict=True
     ):
         if not isinstance(location, int):
-            isel_map_value(ctx, llvm_arg, register_values[location])
+            argument = register_values[location]
+            source_type = llvm_arg.type
+            if (
+                isinstance(source_type, RegisterValueType)
+                and source_type.register_constraint is not None
+            ):
+                argument.type = replace(source_type.register_constraint)
+                argument.name = source_type.register_constraint.register.name
+            isel_map_value(ctx, llvm_arg, argument)
             continue
         slot = StackObject(8, 8, incoming_offset=8 + location)
         op = (
@@ -1463,12 +1472,23 @@ def _isel_call(
         _isel_address_op(ctx, operation, op.OP_dst, address)
     elif not isinstance(g.payload(llvm_target), LLVMGlobalValue):
         _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
-    for argument, register in zip(
-        g.call_arguments(llvm_call), calling_convention.argument_locations, strict=True
+    constraints = operand_constraints(llvm_call)
+    for index, (argument, register) in enumerate(
+        zip(
+            g.call_arguments(llvm_call),
+            calling_convention.argument_locations,
+            strict=True,
+        ),
+        start=1,
     ):
         if isinstance(register, int):
             continue
-        operand_constraint = FixedRegisterOperand(register)
+        constraint = constraints[index] if constraints else None
+        operand_constraint = (
+            replace(constraint)
+            if isinstance(constraint, FixedRegisterOperand)
+            else FixedRegisterOperand(register)
+        )
         _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
 
     if llvm_function_type.variable_arguments:
@@ -1490,9 +1510,18 @@ def _isel_call(
         isel_map_state(ctx, llvm_load, result_state)
     isel_map_state(ctx, llvm_call, result_state)
 
+    result_constraints = [
+        FixedRegisterResult(register) for register in calling_convention.return_values
+    ]
+    if len(result_constraints) == 1:
+        source_type = g.result_value(llvm_call).type
+        if (
+            isinstance(source_type, RegisterValueType)
+            and source_type.register_constraint is not None
+        ):
+            result_constraints[0] = replace(source_type.register_constraint)
     results = tuple(
-        add_reg_res_direct(operation, FixedRegisterResult(register))
-        for register in calling_convention.return_values
+        add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
     if _isel_eh.struct_members(g.value_type(llvm_call)) is not None:
         # One value per member; an invoke passes them on along its normal
@@ -2077,7 +2106,8 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     if [operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]]:
         if (
-            g.value_block(llvm_return).outs[0].operands[1].value
+            g.value_type(call) is llvm_typ_void
+            or g.value_block(llvm_return).outs[0].operands[1].value
             is not g.result_value(call)
             or len(g.data_uses(call)) != 1
             or g.value_type(call)
@@ -2085,6 +2115,25 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
                 LLVMFunctionType, g.source_function(function).value_type
             ).return_type
         ):
+            return None
+        result_type = g.result_value(call).type
+        result_constraint = (
+            result_type.register_constraint
+            if isinstance(result_type, RegisterValueType)
+            else None
+        )
+        if result_constraint is None:
+            result_constraint = FixedRegisterResult(
+                ctx.calling_convention.return_values[0]
+            )
+        return_constraint = ctx.return_values[0].type
+        assert isinstance(return_constraint, FixedRegisterResult)
+        if (
+            result_constraint.register is not return_constraint.register
+            or result_constraint.subregister_index
+            is not return_constraint.subregister_index
+        ):
+            # A tail jump cannot move the callee's result after it returns.
             return None
     elif g.value_type(call) is not llvm_typ_void:
         return None
@@ -4149,11 +4198,6 @@ def _state_alloca(ctx: X86ISel, value: Operation) -> Value | Forward:
     return _isel_builtin_state(ctx, value)
 
 
-def _value_forward(_ctx: X86ISel, value: Operation) -> Forward:
-    assert len(g.data_inputs(value)) == 1
-    return Forward(g.input_value(value, 0))
-
-
 def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, value)) is not None:
         return result
@@ -4212,7 +4256,7 @@ def _isel_specialized_value(
     ctx: X86ISel, operation: Operation
 ) -> Value | Forward | None:
     """Type-specific lowering shared by arithmetic, casts, and value patterns."""
-    if (result := fp80.select_value(ctx, operation)) is not None:
+    if (result := _isel_fp80.select_value(ctx, operation)) is not None:
         return result
     return _isel_vectors.select_value(ctx, operation)
 
@@ -4222,7 +4266,7 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value | Forward:
     constant = g.payload(operation)
     assert isinstance(constant, LLVMConstant)
     assert not isinstance(constant, (LLVMGlobalValue, LLVMUndefValue))
-    if (result := fp80.select_value(ctx, constant)) is not None:
+    if (result := _isel_fp80.select_value(ctx, constant)) is not None:
         return result
     if (result := _isel_vectors.select_constant(ctx, constant)) is not None:
         return result
@@ -4278,8 +4322,6 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Global: _isel_global,
     generic_ops.I_UndefValue: _isel_undef_value,
     generic_ops.I_PoisonValue: _isel_undef_value,
-    generic_ops.I_ABIImport: _value_forward,
-    generic_ops.I_ABIExport: _value_forward,
     generic_ops.I_Freeze: _value_freeze,
     generic_ops.I_SDiv: _value_divrem,
     generic_ops.I_UDiv: _value_divrem,
@@ -4394,7 +4436,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
             "X86 ISel requires little-endian data and 64-bit pointers/indices"
         )
     require_vector_features(graph, policy)
-    fp80.require_features(graph, policy)
+    _isel_fp80.require_features(graph, policy)
     ctx = isel_begin_function(
         X86ISel,
         calling_convention=calling_convention,

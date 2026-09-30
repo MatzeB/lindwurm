@@ -196,7 +196,7 @@ as a valid refinement. A native-width integer compare
 can use 8, 16, 32, or 64 bits even when its values live in wider carriers.
 Odd-width comparisons use the carrier width, inserting sign or zero extension
 as required by the predicate. A local proof avoids constructing an extension
-for constants, mask results, and matching ABI import guarantees. This is not
+for constants, mask results, and matching incoming ABI guarantees. This is not
 yet a general instruction simplifier.
 
 Integer loads and stores use the target's native memory widths independently
@@ -208,23 +208,23 @@ Other operations and flags remain generic until rules can preserve their
 meaning.
 
 `materialize_x86_abi()` handles the first register-only scalar subset. Entry
-parameters become fixed-register block arguments followed by `I_ABIImport`;
-calls receive `I_ABIExport` values for register arguments and expose a
-fixed-register result followed by `I_ABIImport`; returns export their value
-toward the return register. Exports retain generic result types and record
-the desired location as a marker. Selection puts fixed-register constraints
-on call/return uses, so no exported SSA definition reserves a physical
-register across unrelated operations. These markers are SSA dependencies,
-and the original call state operands and results stay in place. Stack
-arguments, variadics, invokes, tail calls, aggregates, and special calling
-conventions stay generic. The call operation is not yet a selected x86
-instruction; its ABI plan retains clobbers for the later selection phase.
+arguments and call results carry fixed-register result constraints alongside
+their semantic types. Call argument operands carry fixed-register operand
+constraints; exit block arguments constrain the values on return edges. The
+original SSA values and call state operands/results stay in place. Selection
+copies these constraints to machine MIR, where allocation handles any required
+moves at constrained uses. Stack arguments, variadics, invokes, tail calls,
+aggregates, and special calling conventions stay generic. The call operation
+is not yet a selected x86 instruction; its ABI plan retains clobbers for later
+selection.
+
 ABI planning also records parameter, call, and return `signext`/`zeroext`
-requirements. Materialization inserts the required extensions before outgoing
-call arguments and returns; imports record guarantees made by callers and
-callees. The x86 policy currently extends narrow values to 32 bits for this
-contract. ABI materialization runs before operation legalization so those
-guarantees can avoid redundant extensions in comparisons.
+requirements. Materialization inserts required extensions before outgoing call
+arguments and returns. Entry argument and call result types retain incoming
+extension guarantees through scalar type legalization. The x86 policy currently
+extends narrow values to 32 bits for this contract. ABI materialization runs
+before operation legalization so those guarantees can avoid redundant
+extensions in comparisons. No import/export marker operations are needed.
 
 The passes are separate stop points for inspecting MIR. Their current
 legality is deliberately partial; target selection must check for remaining

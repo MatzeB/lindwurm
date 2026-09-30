@@ -60,6 +60,7 @@ from .mioperation import (
     ReferencesOperands,
     RegisterClassOperand,
     RegisterClassResult,
+    RegisterValueType,
     is_mi_operation,
     operand_constraints,
 )
@@ -117,6 +118,8 @@ def _check_register_class(
 
 
 def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> None:
+    if isinstance(constraint, RegisterValueType):
+        constraint = constraint.register_constraint
     if isinstance(constraint, StackContentsType):
         if constraint.stack_object.model is not StackModel.CONTENTS_SSA:
             ctx.error("Stack contents value requires contents-SSA object model")
@@ -139,6 +142,11 @@ def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> N
 
 def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None:
     value_type = value.type
+    if isinstance(value_type, RegisterValueType):
+        if ctx.registers_assigned:
+            ctx.error("Generic register value remains after register allocation")
+        constraint = value_type.register_constraint
+        return constraint.register if constraint is not None else None
     if isinstance(value_type, FixedRegisterResult):
         return value_type.register
     if isinstance(value_type, RegisterClassResult):
@@ -308,6 +316,8 @@ def _check_block_edge_operand(
     operand: BlockEdgeOperand,
 ) -> None:
     argument_constraint = argument.type
+    if isinstance(argument_constraint, RegisterValueType):
+        argument_constraint = argument_constraint.register_constraint
     # Whether the calling convention pinned the register or the allocator picked
     # it, an incoming operand has to be in it, so both kinds of argument are
     # checked. Before allocation neither end has a register and every comparison
@@ -431,7 +441,9 @@ def _check_operation(
 
         operands = operation.operands
         num_operands = len(operands)
-        if is_mi_operation(operation) and num_constraints != num_operands:
+        if (
+            is_mi_operation(operation) or constraints
+        ) and num_constraints != num_operands:
             ctx.error("Number of constraints does not match number of operands")
         if operation.has_trait(MI_CLOBBERS):
             clobbers = getattr(properties, "clobbers", None)
@@ -559,7 +571,12 @@ def _check_register_definitions(
             isinstance(value, Value)
             and isinstance(
                 value.type,
-                (FixedRegisterResult, RegisterClassResult, StackContentsType),
+                (
+                    FixedRegisterResult,
+                    RegisterClassResult,
+                    RegisterValueType,
+                    StackContentsType,
+                ),
             )
             and value not in definitions
         )

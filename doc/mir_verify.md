@@ -56,6 +56,14 @@ one left behind after deleting its dispatch block. See
 - Invalid tie indices and clobber masks produce diagnostics, and structural
   or constraint errors prevent the lifetime scan from using malformed data.
 
+Before selection, generic MIR keeps semantic types deriving from
+`RegisterValueType`. Their optional fixed-register result constraint describes
+an ABI boundary without discarding the semantic type. Generic calls can carry
+operand constraints in `MIOperationProperties` too; a nonempty constraint list
+must cover every operand. The verifier checks those constraints and accepts
+generic register values at constrained uses before allocation. Selection
+converts them to ordinary machine result constraints before allocation.
+
 ## Lifetime checks
 
 The verifier first solves backward liveness to a fixed point across **all**

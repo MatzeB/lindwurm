@@ -36,6 +36,18 @@ class FixedRegisterResult(Type):
     subregister_index: SubRegIndex | None = None
 
 
+@dataclass(slots=True, frozen=True, kw_only=True)
+class RegisterValueType(Type):
+    """A semantic register value type with an optional boundary constraint.
+
+    Generic MIR retains its semantic type until instruction selection. A fixed
+    location constrains the definition (or an incoming edge for block arguments),
+    without requiring a copy operation or changing that semantic type.
+    """
+
+    register_constraint: FixedRegisterResult | None = field(default=None, compare=False)
+
+
 @dataclass(slots=True)
 class RegisterClassOperand(Type):
     subregister_index: SubRegIndex | None = field(init=False, default=None)
@@ -199,11 +211,11 @@ def is_mi_operation(operation: Operation) -> bool:
 def operand_constraints(
     operation: Operation,
 ) -> list[OperandConstraintType | None]:
-    if not is_mi_operation(operation):
-        return []
     properties = operation.properties
-    assert isinstance(properties, MIOperationProperties)
-    return properties.operand_constraints
+    if isinstance(properties, MIOperationProperties):
+        return properties.operand_constraints
+    assert not is_mi_operation(operation)
+    return []
 
 
 def clobbered_register_units(operation: MIOperation) -> RegisterUnits:

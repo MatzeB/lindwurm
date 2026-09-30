@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from io import StringIO
 
 import pytest
@@ -19,12 +20,25 @@ from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
-from mir.mioperation import is_mi_operation
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    RegisterValueType,
+    is_mi_operation,
+    operand_constraints,
+)
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.verify import MIVerifyContext, check_function
 from x86._isel_address import match_address
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
-from x86.gen.instructions import I_LEA64r, I_MOV32mi, I_MOV32rm, I_XOR32ri
+from x86.gen.instructions import (
+    I_CALL64pcrel32,
+    I_LEA64r,
+    I_MOV32mi,
+    I_MOV32rm,
+    I_XOR32ri,
+)
+from x86.gen.registers import R_RAX, R_RCX, R_RDI, R_RDX, R_RSI
 from x86.isel import VALUE_RULES, x86_select_instructions
 from x86.isel_context import X86ISel
 from x86.legalize import X86_SCALAR_LEGALIZATION
@@ -419,3 +433,73 @@ def test_widened_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> Non
     names = [op.name.name for block in selected for op in block]
     assert "MOVZX32rm8" in names
     assert not any(name in names for name in ("ADD32rm", "SUB32rm", "IMUL32rm"))
+
+
+def test_selection_copies_materialized_abi_constraints() -> None:
+    source, function = _prepare("""
+        declare i32 @g(i32)
+        define i32 @f(i32 %x) {
+          %result = call i32 @g(i32 %x)
+          %sum = add i32 %result, 1
+          ret i32 %sum
+        }
+    """)
+    (call,) = _operations(function, ops.I_Call)
+    # Exercise the MIR boundary contract independently of the original signature.
+    entry_type = function.entry().arguments[1].type
+    result_type = call.results[0].type
+    exit_type = function.exit().arguments[1].type
+    assert isinstance(entry_type, RegisterValueType)
+    assert isinstance(result_type, RegisterValueType)
+    assert isinstance(exit_type, RegisterValueType)
+    function.entry().arguments[1].type = replace(
+        entry_type, register_constraint=FixedRegisterResult(R_RSI)
+    )
+    call.results[0].type = replace(
+        result_type, register_constraint=FixedRegisterResult(R_RDX)
+    )
+    function.exit().arguments[1].type = replace(
+        exit_type, register_constraint=FixedRegisterResult(R_RCX)
+    )
+    constraints = operand_constraints(call)
+    argument_constraint = FixedRegisterOperand(R_RDI)
+    constraints[1] = argument_constraint
+    selected = _select(source, function)
+    selected_entry_type = selected.entry().arguments[1].type
+    selected_exit_type = selected.exit().arguments[1].type
+    assert isinstance(selected_entry_type, FixedRegisterResult)
+    assert selected_entry_type.register is R_RSI
+    assert isinstance(selected_exit_type, FixedRegisterResult)
+    assert selected_exit_type.register is R_RCX
+    (selected_call,) = _operations(selected, I_CALL64pcrel32)
+    assert any(
+        isinstance(result.type, FixedRegisterResult) and result.type.register is R_RDX
+        for result in selected_call.results
+    )
+    fixed_operands = [
+        constraint
+        for constraint in operand_constraints(selected_call)
+        if isinstance(constraint, FixedRegisterOperand)
+    ]
+    assert len(fixed_operands) == 1
+    assert fixed_operands[0].expected_register is R_RDI
+    assert fixed_operands[0] is not argument_constraint
+    argument_constraint.expected_register = R_RAX
+    assert fixed_operands[0].expected_register is R_RDI
+
+
+def test_tail_call_requires_matching_result_and_exit_constraints() -> None:
+    source, function = _prepare("""
+        declare i32 @g(i32)
+        define i32 @f(i32 %x) {
+          %result = call i32 @g(i32 %x)
+          ret i32 %result
+        }
+    """)
+    typ = function.exit().arguments[1].type
+    assert isinstance(typ, RegisterValueType)
+    function.exit().arguments[1].type = replace(
+        typ, register_constraint=FixedRegisterResult(R_RCX)
+    )
+    selected = _select(source, function)
+    assert len(_operations(selected, I_CALL64pcrel32)) == 1
