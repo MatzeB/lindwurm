@@ -131,6 +131,9 @@ class GlobalObject(GlobalValue):
     # `!kind !node` attachments, in source order. A kind may repeat.
     metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class SanitizerFlag(Enum):
     """Per global sanitizer settings. The value is the keyword."""

@@ -93,6 +93,9 @@ class PoisonValue(UndefValue):
 class ConstantDataSequential(ConstantData):
     data_elements: bytes
 
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
 
 class ConstantDataArray(ConstantDataSequential):
     """An array of `i8` (or `b8`) spelled as a string: `c"..."`."""
