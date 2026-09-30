@@ -425,6 +425,30 @@ registers"). Left:
   for size, which would replace the `sub $8`/`add $8` after an even number
   of pushes.
 
+## Sharing frame space between objects that are not live together
+
+Frame layout (`x86_layout_frame()`) gives every stack object its own space
+for the whole function. Instruction selection drops `llvm.lifetime.start`
+and `llvm.lifetime.end`, and every spilled value gets a slot of its own
+beyond the structural sharing of the allocator (coalesced values, phi
+slots). LLVM merges allocas whose lifetimes do not overlap (StackColoring,
+from the lifetime markers) and spill slots whose live ranges do not
+(StackSlotColoring). SQLite's `sqlite3VdbeExec` has 37 allocas of 602 bytes,
+mostly locals of separate opcode cases, and about 730 bytes of spill slots:
+a 1336-byte frame against llc's 344. Left:
+
+- Carry the lifetime markers through instruction selection as pseudo
+  operations on their stack objects, pinned in the state chain.
+- Compute when each alloca slot is in use, from its first use rather than
+  its start marker, falling back to the marker for slots used before it
+  (LLVM's "degenerate" slots): placement and rematerialization may move an
+  address computation, now a free-moving LEA, out of the marked region.
+- Compute live ranges of spill slots from their stores and reloads, and
+  whether two can be live at once.
+- Pack non-interfering slots into shared space in frame layout, before
+  pushes are decided; keep outgoing and incoming argument areas and pushed
+  callee-saved slots as they are.
+
 ## Global data: what is left
 
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
