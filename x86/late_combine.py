@@ -7,8 +7,8 @@ the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 
 Register-unit liveness is initialized lazily at the first rewrite that needs
-dead EFLAGS, then updated through every preceding instruction. See
-_flags_live_at_exits for the conservative block-boundary policy.
+dead EFLAGS, then updated through every preceding instruction. A demand-driven
+register query supplies precise block-exit seeds for EFLAGS alone.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult
+from mir.register_liveness import RegisterLivenessQuery
 from mir.registers import assigned_register, step_backward
 
 from .gen.instructions import (
@@ -162,21 +163,6 @@ def _match_zero(operation: Operation) -> Replacement | None:
     return I_MOV32r0, (), None
 
 
-def _flags_live_at_exits(function: MIFunction) -> bool:
-    # TODO: Compute precise inter-block register-unit liveness. Normally flags
-    # are local, but MIR permits cross-block uses. If any exist, conservatively
-    # mark EFLAGS live at every exit, including blocks only carrying them through.
-    for block in function.blocks:
-        values = [*block.arguments, *(r for op in block.operations for r in op.results)]
-        for value in values:
-            if assigned_register(value) is R_EFLAGS and any(
-                not isinstance(use, OpOperand) or use.owner.block is not block
-                for use in value.uses
-            ):
-                return True
-    return False
-
-
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving schedule and register assignments.
 
@@ -188,7 +174,9 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         REGISTERS_ASSIGNED
     ):
         raise ValueError("Late combining requires scheduled, allocated MIR")
-    flags_live_at_exits: bool | None = None
+    # Rewrites preserve EFLAGS boundary liveness: new definitions only appear
+    # where flags are dead, and existing flag consumers keep their inputs.
+    flags_liveness: RegisterLivenessQuery | None = None
     for block in function.blocks:
         live_units: int | None = None
         operations = block.operations.copy()
@@ -206,14 +194,11 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 match = _match_incdec(operation)
             if needs_dead_flags:
                 if live_units is None:
-                    if flags_live_at_exits is None:
-                        flags_live_at_exits = _flags_live_at_exits(function)
-                    live_units = R_EFLAGS.register_units if flags_live_at_exits else 0
-                    for edge in block.outs:
-                        for operand in edge.operands:
-                            register = assigned_register(operand.value)
-                            if register is not None:
-                                live_units |= register.register_units
+                    if flags_liveness is None:
+                        flags_liveness = RegisterLivenessQuery(
+                            function, frozenset({R_EFLAGS})
+                        )
+                    live_units = flags_liveness.live_out(block)
                     for later in reversed(operations[index + 1 :]):
                         live_units = step_backward(later, live_units)
                 if live_units & R_EFLAGS.register_units:

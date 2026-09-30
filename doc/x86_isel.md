@@ -675,10 +675,13 @@ The register-unit helper `mir.registers.step_backward()` kills definitions
 and clobbers before adding reads. The first rewrite that needs dead EFLAGS
 initializes liveness
 by scanning the block suffix backward; subsequent instructions update it as
-the pass walks toward the beginning. Exit seeds include outgoing edge operands.
-EFLAGS is assumed dead at block exits unless the function has a cross-block
-flag use, in which case all exits conservatively keep it live. Precise
-inter-block analysis is a TODO.
+the pass walks toward the beginning. One `RegisterLivenessQuery` tracks EFLAGS
+for the whole pass. It searches successors to the first read, definition or
+clobber, includes outgoing edge operands, and caches summaries and reachability
+proofs for later block queries. Cross-block flag uses therefore constrain only
+the paths that carry them. The rewrites preserve boundary flag liveness: new
+flag definitions appear only where flags are dead, and existing flag consumers
+retain their inputs, so cached answers remain valid during this pass.
 
 ## Stack
 

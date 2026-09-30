@@ -118,6 +118,40 @@ API requires actual SSA definitions, not bare external Values. Register-bank
 compatibility, ties, early clobbers and physical-register clobbers remain the
 client's responsibility. It does not interpret a state token as spill contents.
 
+For post-allocation passes that only need a few physical registers,
+`mir/register_liveness.py` supplies `RegisterLivenessQuery(function, registers)`.
+Its `live_out(block)` returns the requested register units live after the
+terminator, including outgoing edge operands. This complements the sparse SSA
+analyses; it neither enumerates SSA values nor constructs their reachability
+index. It requires scheduled, correctly allocated MIR and uses the same whole
+assigned-register units as `mir.registers.step_backward()`.
+
+The query searches successors forward. A lazy block summary records units read
+before any write and units passed through untouched. Reads precede result writes
+and clobbers, including for tied operands and call arguments. Even unused writes
+kill their units. Block arguments define their assignments at entry; incoming
+edge operands read the source assignments at predecessor exit, even if a
+destination argument is unused. Aliases are handled by overlapping unit masks.
+A summary stops scanning once all requested units have been read or killed.
+
+A read on any path proves a unit live; other paths then need no searching for
+that unit. Writes terminate individual paths. Per-unit visited masks terminate
+cycles, including disconnected components and loops without exits. Completed
+exit answers and block summaries persist across queries. Positive witnesses
+propagate back along searched paths and become cached entry facts; an exhausted
+search caches deadness at visited entries for units for which no read was found.
+An early successful search must not mark unexplored alternatives dead. Later
+queries from other blocks can stop at these entry facts, saving CFG traversal
+as well as instruction scans.
+
+The caches grow as blocks are queried, without a function-wide upfront scan.
+One cold query can still visit the whole reachable CFG, with temporary work
+proportional to the visited blocks and edges per tracked unit. Unlike
+`SSALivenessQuery`, these caches include instruction-dependent facts: rebuild
+after changes unless the pass preserves boundary liveness for the tracked units.
+The analysis does not verify register allocation and does not discover implicit
+machine reads absent from MIR operands.
+
 The reachability summaries can use quadratic space in the block count.
 Queries inspect current uses and may visit multiple backedge summaries; they
 are not constant-time. Clients needing many complete live sets should keep

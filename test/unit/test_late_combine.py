@@ -329,3 +329,29 @@ def test_zero_move_stays_where_flags_are_live() -> None:
     x86_late_combine(function)
     _verify(function)
     assert _print(function) == before
+
+
+def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
+    function = _parse("""mi_function precise scheduled registers_assigned {
+      entry(s:state, x:%RAX) {
+        f:%EFLAGS = CMP64ri32 5 | x:GR64
+        z:RCX@sub_32bit = MOV32ri 0
+        JMP_1
+      use: s, z
+      }
+      use(s1:state, zero:%RCX@sub_32bit) {
+        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        z1:RAX@sub_32bit = MOV32ri 0
+        JMP_1
+      done: s1, z1, c
+      }
+      done(s2:state, result:%RAX@sub_32bit, condition:%RDX@sub_8bit) {
+        RET64
+      exit: s2, result, condition
+      }
+      exit(s3:state, result1:%RAX@sub_32bit, condition1:%RDX@sub_8bit) { }
+    }""")
+    x86_late_combine(function)
+    _verify(function)
+    assert function.blocks[0].operations[1].name.name == "MOV32ri"
+    assert function.blocks[1].operations[1].name.name == "MOV32r0"
