@@ -25,7 +25,7 @@ def test_fixed_branch_retains_its_instruction_and_label(
     instruction: str, next_target: str
 ) -> None:
     not_taken_body = (
-        "JMP_1\n  taken: s2" if next_target == "same" else "RET64\n  exit: s2"
+        "JMP_1\n    > taken: s2" if next_target == "same" else "RET64\n    > exit: s2"
     )
     function = parse_mir(
         StringIO(f"""mi_function example scheduled registers_assigned {{

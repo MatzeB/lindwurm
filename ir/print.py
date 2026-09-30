@@ -150,7 +150,7 @@ def print_block(out: PrintContext, block: Block) -> None:
         print_operation(out, operation)
 
     for out_edge in block.outs:
-        out.write("  ")
+        out.write("    > ")
         print_value_name(out, out_edge.dest)
         out.write(": ")
         sep = ""

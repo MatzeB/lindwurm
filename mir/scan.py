@@ -47,6 +47,7 @@ RBRACE = Token("}")
 COMMA = Token(",")
 COLON = Token(":")
 EQUAL = Token("=")
+GREATER = Token(">")
 PIPE = Token("|")
 AT = Token("@")
 PERCENT = Token("%")
@@ -63,6 +64,7 @@ SINGLE_CHAR_TOKENS = {
     ",": COMMA,
     ":": COLON,
     "=": EQUAL,
+    ">": GREATER,
     "|": PIPE,
     "@": AT,
     "%": PERCENT,

@@ -32,6 +32,7 @@ from .scan import (
     DOLLAR,
     EOS,
     EQUAL,
+    GREATER,
     LBRACE,
     LPAREN,
     NEWLINE,
@@ -386,7 +387,14 @@ class Parser:
         self.expect(LBRACE)
         self.skip_newlines()
         while self.token is not RBRACE:
-            if block.operations and block.operations[-1].has_trait(TERMINATOR):
+            if self.maybe(GREATER):
+                if not block.operations or not block.operations[-1].has_trait(
+                    TERMINATOR
+                ):
+                    raise self.fail("block exit must follow a terminator")
+                self._parse_edge(block)
+            elif block.operations and block.operations[-1].has_trait(TERMINATOR):
+                # Accept older MIR inputs without the explicit edge marker.
                 self._parse_edge(block)
             else:
                 self._parse_operation(block)

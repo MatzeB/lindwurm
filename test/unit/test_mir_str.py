@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from pathlib import Path
 
 import pytest
 
@@ -10,9 +11,10 @@ from ir.ir import Block, Operation, OperationName
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import type_state
-from mir.print import setup_dunder_str
+from mir.print import print_function, setup_dunder_str
 from x86.gen.instructions import I_MOV32ri
 from x86.isel import x86_select_instructions
+from x86.parse import parse_mir
 from x86.policy import x86_policy
 from x86.print import print_context
 
@@ -43,7 +45,10 @@ def test_generic_mir_strings_and_reprs() -> None:
     setup_dunder_str()
     expected_operation = "output:state = step input"
     expected_block = (
-        "  entry(input:state) {\n    output:state = step input\n  exit: output\n  }\n"
+        "  entry(input:state) {\n"
+        "    output:state = step input\n"
+        "    > exit: output\n"
+        "  }\n"
     )
     assert str(operation) == expected_operation
     assert str(entry) == expected_block
@@ -105,3 +110,16 @@ def test_detached_objects_print_without_a_function() -> None:
     assert str(operation) == "$disconnected$:state = step $None"
     assert str(Block()) == "  $disconnected$ {\n  }\n"
     assert str(MIFunction(container=None)) == "mi_function {\n}\n"
+
+
+def test_explicit_block_exits_reparse() -> None:
+    path = Path(__file__).parents[1] / "schedule.mir"
+    with path.open() as stream:
+        (function,) = parse_mir(stream)
+    printed = StringIO()
+    print_function(print_context(printed), function)
+    assert "\n    > exit:" in printed.getvalue()
+    (reparsed,) = parse_mir(StringIO(printed.getvalue()))
+    again = StringIO()
+    print_function(print_context(again), reparsed)
+    assert again.getvalue() == printed.getvalue()
