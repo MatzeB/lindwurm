@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from ir.ir import KEEP, Operation, Type, Value
+from ir.ir import KEEP, Operation, OpResult, Type, Value
 from target.registers import Register
 
 from .mifunction import FRAME_LOWERED, MIFunction
@@ -63,6 +63,14 @@ FRAME_SETUP = mioperation_name(
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )
+
+
+def is_frame_ready(value: object) -> bool:
+    """Whether `value` is the frame-ready state of FrameSetup. Reading it only
+    orders an operation after the frame exists, which holds wherever the
+    entry dominates: unlike a memory state, it neither confines the operation
+    to its block nor keeps it from being recomputed elsewhere."""
+    return isinstance(value, OpResult) and value.owner.name is FRAME_SETUP
 
 
 def frame_setup(function: MIFunction) -> Value:

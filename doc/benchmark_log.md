@@ -35,6 +35,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: static allocas addressed directly (SQLite)
+
+Implementation: the commit adding this entry, on `280d002`. Loads and
+stores address a static alloca's slot as `N(%rsp)`, and a stack slot's LEA
+moves and is rematerialized. `MultiSource/Applications/sqlite3`, output
+checked against the reference, instructions counted exactly with
+`scripts/bench.py --callgrind`:
+
+| | instructions | static `(%rsp)` accesses |
+|---|---|---|
+| `280d002` | 18.80G | 31,569 |
+| this change | 18.14G | 30,447 |
+| llc | 15.18G | 11,787 |
+
+`sqlite3VdbeExec` no longer computes and spills 34 alloca addresses at its
+entry: 1440 stack accesses instead of 2006, 6286 instructions instead of
+7071, a frame of 1336 bytes instead of 1640. Cycles, one undisturbed run on
+a machine not otherwise quiet: 5.08G against llc's 4.33G.
+
 ## 2026-09-29: MultiSource/Applications/sqlite3
 
 Implementation: `e8e8431`, following the switch-width correction in

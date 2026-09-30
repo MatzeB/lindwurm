@@ -37,8 +37,10 @@ def _slots(function: MIFunction) -> list[StackObject]:
             properties = operation.properties.src
             assert isinstance(properties, AddressProperties)
             address = properties.address
-            if address is not None and isinstance(
-                address.symbol_or_stackaddress, StackObject
+            if (
+                address is not None
+                and isinstance(address.symbol_or_stackaddress, StackObject)
+                and all(slot is not address.symbol_or_stackaddress for slot in result)
             ):
                 result.append(address.symbol_or_stackaddress)
     return result

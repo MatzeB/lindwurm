@@ -65,6 +65,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from mir.mistack import is_frame_ready
 from mir.mistate import AntiDependencyType, StateType
 from mir.traits import UNSCHEDULED
 from target.registers import Register
@@ -109,7 +110,9 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
     and what orders against memory, may trap or has an effect must not run on
     paths it was not on. A state operand of the ARBITRARY value orders
     nothing, and a state result nobody reads orders nothing either: a load
-    from the constant pool has both and is free to move. An operation
+    from the constant pool has both and is free to move. Neither does the
+    frame-ready state of FrameSetup, which holds in every block: the address
+    of a stack slot moves as freely. An operation
     reading an unspillable register stays because that value cannot follow
     it across a block boundary; its definition is brought to it instead, see
     _sink(). An UNSCHEDULED operation has no position to move: ARBITRARY,
@@ -126,7 +129,7 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
         if not isinstance(value, Value):
             return True
         if isinstance(value.type, (StateType, AntiDependencyType)):
-            if not is_arbitrary(value):
+            if not is_arbitrary(value) and not is_frame_ready(value):
                 return True
         elif _is_unspillable(value.type, registers):
             return True

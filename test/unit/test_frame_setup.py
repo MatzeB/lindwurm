@@ -24,7 +24,7 @@ from x86.combine import x86_combine
 from x86.cost import X86CostModel
 from x86.cse import X86CSE
 from x86.emit import x86_emit_function
-from x86.frame import x86_layout_frame
+from x86.frame import stack_addresses, x86_layout_frame
 from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
 from x86.isel import x86_select_instructions
 from x86.mutate import make_jump, reload, spill
@@ -56,7 +56,7 @@ def _schedule(function: MIFunction) -> None:
         make_jump(block)
 
 
-def test_alloca_addresses_depend_on_one_shared_setup() -> None:
+def test_alloca_accesses_depend_on_one_shared_setup() -> None:
     function = _select("""
         define i64 @test(i64 %value) {
             %a = alloca i64
@@ -71,9 +71,12 @@ def test_alloca_addresses_depend_on_one_shared_setup() -> None:
     assert isinstance(state, OpResult)
     setup = state.owner
     assert setup.operands[0].value is function.entry().arguments[0]
-    addresses = [op for op in function.entry().operations if op.name is I_LEA64r]
-    assert len(addresses) == 2
-    assert all(any(arg.value is state for arg in op.operands) for op in addresses)
+    # The loads and stores address the slots directly, without a LEA.
+    accesses = [op for op, _, _ in stack_addresses(function)]
+    assert [op.name for op in accesses].count(I_MOV64mr) == 2
+    assert [op.name for op in accesses].count(I_MOV64rm) == 1
+    assert not any(op.name is I_LEA64r for op in function.entry().operations)
+    assert all(any(arg.value is state for arg in op.operands) for op in accesses)
     _schedule(function)
     assert (
         next(op for op in function.entry().operations if op.name is not ANY_STATE_OP)

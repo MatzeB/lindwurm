@@ -145,8 +145,12 @@ only the MIR CFG reflects the switch plans.
   modulo 2^32; memory addresses always use 64 bits.
 
 Users: loads, stores, folded loads, arithmetic LEAs (`_isel_arithmetic_lea()`)
-and standalone addresses (`_isel_address()`). Allocas are not folded yet; each
-is a LEA of its stack slot.
+and standalone addresses (`_isel_address()`). A static alloca as the base,
+or as an index of scale 1, becomes the stack slot itself
+(`_isel_address_op()`): `stack.N+52(,%idx,s)`, which frame lowering turns
+into a displacement off RSP, as LLVM's x86 `selectAddr()` folds a frame
+index. Only an alloca's address as a value, passed to a call or stored,
+takes a LEA.
 
 ## Folding loads
 
@@ -678,10 +682,15 @@ inter-block analysis is a TODO.
 
 ## Stack
 
-Static allocas in the entry block become stack objects addressed by a LEA;
-their offsets are assigned by frame layout after register allocation.
-The LEA depends on the function's `FrameSetup` state, as do direct accesses to
-incoming/outgoing argument slots and the varargs save area. Calls also depend
+Static allocas in the entry block become stack objects, one each
+(`_alloca_slot()`), which loads and stores address directly (see
+"Addresses"); their offsets are assigned by frame layout after register
+allocation. Every access and LEA of a stack object depends on the function's
+`FrameSetup` state, as do direct accesses to incoming/outgoing argument
+slots and the varargs save area. That state holds in every block the entry
+dominates, so it neither pins a LEA of a stack slot to its block
+(`doc/placement.md`) nor keeps the allocator from recreating it instead of
+spilling it: an alloca's address is computed where it is used. Calls also depend
 on setup because even a call without stack arguments needs an aligned stack.
 Register allocation reuses the same setup for spills, creating it if needed.
 

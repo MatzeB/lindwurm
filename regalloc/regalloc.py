@@ -46,7 +46,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from mir.mistack import StackObject
+from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
@@ -307,9 +307,10 @@ def _is_rematerializable(value: Value) -> bool:
     Immediates and constant addresses are carried in operation properties, not
     register operands, so this recognizes them without naming target opcodes.
     Requiring one register result, other results only states nobody reads,
-    and no operands but the ARBITRARY state excludes flags, memory/state
-    dependencies, tied instructions, and every computation that reads a
-    register. A load from the constant pool qualifies: nothing orders it.
+    and no operands but the ARBITRARY or frame-ready state excludes flags,
+    memory/state dependencies, tied instructions, and every computation that
+    reads a register. A load from the constant pool qualifies: nothing orders
+    it; so does the address of a stack slot.
     """
     if not isinstance(value, OpResult):
         return False
@@ -326,7 +327,8 @@ def _is_rematerializable(value: Value) -> bool:
             for result in operation.results
         )
         and all(
-            isinstance(operand.value.type, StateType) and is_arbitrary(operand.value)
+            isinstance(operand.value.type, StateType)
+            and (is_arbitrary(operand.value) or is_frame_ready(operand.value))
             for operand in operation.operands
         )
     )

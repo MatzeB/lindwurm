@@ -450,17 +450,36 @@ def _isel_address_op(
     properties.address = address.address
     properties.scale = address.scale
     llvm_base = address.llvm_base
+    llvm_index = address.llvm_index
+    if (
+        not _is_static_alloca(ctx, llvm_base)
+        and address.scale == 0
+        and _is_static_alloca(ctx, llvm_index)
+    ):
+        llvm_base, llvm_index = llvm_index, llvm_base
+    slot = None
+    if _is_static_alloca(ctx, llvm_base):
+        # A static alloca is a fixed offset from the stack pointer, which
+        # frame lowering makes the base: N(%rsp), as LLVM's frame indices.
+        assert isinstance(llvm_base, LLVMAlloca)
+        assert address.address is None or address.address.symbol_or_stackaddress is None
+        slot = _alloca_slot(ctx, llvm_base)
+        offset = address.address.offset if address.address is not None else 0
+        properties.address = _stack_address(slot, offset)
+        llvm_base = None
     if llvm_base is not None:
         constraint = RegisterClassOperand(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.base = operand.number
         isel_set_or_enqueue(ctx, operand, llvm_base)
-    llvm_index = address.llvm_index
     if llvm_index is not None:
         constraint = RegisterClassOperand(CLS_GR64)
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
         isel_set_or_enqueue(ctx, operand, llvm_index)
+    if slot is not None:
+        # As add_address_op(): a direct stack access needs the frame set up.
+        add_mi_operand(operation, type_state, frame_setup(ctx.function))
 
 
 def _state_ref_value(ctx: X86ISel, reference: StateRef) -> Value | Forward:
@@ -3348,10 +3367,11 @@ def _isel_ptradd(
     return _isel_address(ctx, block, llvm_ptradd)
 
 
-def _isel_alloca(ctx: X86ISel, llvm_alloca: LLVMAlloca) -> Value:
-    if _isel_dynamic_stack.is_dynamic_alloca(llvm_alloca, ctx.llvm_function):
-        # Selected up front, in program order (_select_function()).
-        raise AssertionError("A dynamic alloca is selected before the rest")
+def _alloca_slot(ctx: X86ISel, llvm_alloca: LLVMAlloca) -> StackObject:
+    """The frame slot of a static alloca."""
+    slot = ctx.alloca_slots.get(llvm_alloca)
+    if slot is not None:
+        return slot
     if llvm_alloca.inalloca or llvm_alloca.swifterror:
         raise ValueError("inalloca and swifterror allocations are not supported")
     pointer_type = llvm_alloca.type
@@ -3373,12 +3393,22 @@ def _isel_alloca(ctx: X86ISel, llvm_alloca: LLVMAlloca) -> Value:
         raise ValueError("Alloca size exceeds the supported signed 32-bit frame size")
     # Zero-size objects may have an address too. Reserve a byte so frame layout
     # still establishes the required alignment, including in leaf functions.
-    stack_object = StackObject(max(1, size), alignment, name=llvm_alloca.name)
-    address = ConstantAddress(
-        offset=0,
-        relocation=RelocationType.STACK_ADDRESS,
-        symbol_or_stackaddress=stack_object,
+    slot = StackObject(max(1, size), alignment, name=llvm_alloca.name)
+    ctx.alloca_slots[llvm_alloca] = slot
+    return slot
+
+
+def _is_static_alloca(ctx: X86ISel, value: LLVMValue | None) -> bool:
+    return isinstance(value, LLVMAlloca) and not _isel_dynamic_stack.is_dynamic_alloca(
+        value, ctx.llvm_function
     )
+
+
+def _isel_alloca(ctx: X86ISel, llvm_alloca: LLVMAlloca) -> Value:
+    if _isel_dynamic_stack.is_dynamic_alloca(llvm_alloca, ctx.llvm_function):
+        # Selected up front, in program order (_select_function()).
+        raise AssertionError("A dynamic alloca is selected before the rest")
+    address = _stack_address(_alloca_slot(ctx, llvm_alloca))
     operation = new_mi_operation(I_LEA64r, ctx.entry)
     add_address_op(operation, I_LEA64r.OP_src, address, base=None, index=None, scale=0)
     return add_reg_res(operation, I_LEA64r.RES_dst)
