@@ -9,7 +9,7 @@ import pytest
 from ir.ir import Operation, OperationName, Value
 from isel import generic as g
 from isel import generic_ops as ops
-from isel.legalize import legalize_integer_operations, legalize_scalar_types
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
@@ -150,7 +150,7 @@ def test_loop_arguments_and_current_mir_opcode() -> None:
     )
     layout = source.parent.get_data_layout()
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     assert all(g.attr(op, "operation_bits") == 32 for op in _ops(function, ops.I_Sub))
 
 
@@ -166,7 +166,7 @@ def test_scalar_memory_preserves_lane_alignment_through_integer_legalization() -
     assert _legalize(source, function)
     layout = source.parent.get_data_layout()
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     for name in (ops.I_Load, ops.I_Store):
         operations = _ops(function, name)
         assert [g.attr(op, "align") for op in operations] == [8, 2, 4]

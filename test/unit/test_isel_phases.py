@@ -14,7 +14,7 @@ from isel.abi_extensions import ExtensionKind
 from isel.legalize import (
     ScalarLegalizationPolicy,
     known_extended,
-    legalize_integer_operations,
+    legalize_scalar_operations,
     legalize_scalar_types,
 )
 from isel.llvm2mir import (
@@ -102,7 +102,7 @@ def test_pointer_carriers_preserve_logical_types_and_edge_values() -> None:
         assert g.value_type(value) == PointerType(0)
         assert g.pointer_address_space(value) == 0
         assert not known_extended(value, ExtensionKind.ZERO, 64)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for block in function for op in block if op.name is ops.I_ICmp)
     assert isinstance(compare.properties, LLVMSource)
     for block in function:
@@ -170,7 +170,7 @@ def test_i5_add_and_register_return() -> None:
     assert legalize_scalar_types(
         function, X86_SCALAR_LEGALIZATION, module.get_data_layout()
     )
-    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     entry = function.entry()
     assert isinstance(entry.arguments[1].type, FixedRegisterResult)
@@ -184,7 +184,7 @@ def test_i5_add_and_register_return() -> None:
     assert not isinstance(exported.results[0].type, FixedRegisterResult)
     assert any(op.name is ops.I_ABIExport for op in entry)
     _check(function)
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
 
 
 def test_scalar_call_register_transfers_preserve_state() -> None:
@@ -202,7 +202,7 @@ def test_scalar_call_register_transfers_preserve_state() -> None:
     function = llvm2mir(source)
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     entry = function.entry()
     call = next(op for op in entry if op.name is ops.I_Call)
@@ -261,7 +261,7 @@ def test_i5_memory_accesses_use_bytes_and_normalize_store() -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     block = function.entry()
     load = next(op for op in block if op.name is ops.I_Load)
     store = next(op for op in block if op.name is ops.I_Store)
@@ -300,13 +300,13 @@ def test_integer_constants_lose_llvm_payload_after_legalization(
     function = llvm2mir(module.functions[0])
     constant = next(op for op in function.entry() if op.name is ops.I_Constant)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     assert constant.name is ops.I_IntConstant
     assert constant.properties == ops.IntConstant(expected)
     value = constant.results[0]
     assert known_extended(value, ExtensionKind.ZERO, 64) is zero_extended
     assert known_extended(value, ExtensionKind.SIGN, 64) is sign_extended
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
 
 
@@ -330,7 +330,7 @@ def test_pointer_constants_follow_target_type_legalization(
     assert legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout) is (
         address_space == 0
     )
-    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION) is (
+    assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION) is (
         address_space == 0
     )
     if address_space == 0:
@@ -348,7 +348,7 @@ def test_pointer_constants_follow_target_type_legalization(
         assert constant.name is original_name
         assert isinstance(value.type, LLVMValueType)
     assert g.pointer_address_space(value) == address_space
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
 
 
@@ -365,9 +365,7 @@ def test_undefined_integer_legalization(literal: str, bits: int) -> None:
     )
     original_name = constant.name
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION) is (
-        bits <= 64
-    )
+    assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION) is (bits <= 64)
     if bits <= 64:
         assert constant.name is ARBITRARY
         assert constant.results[0].type == LegalizedScalarType(
@@ -377,7 +375,7 @@ def test_undefined_integer_legalization(literal: str, bits: int) -> None:
         assert constant.properties.register_class is None
     else:
         assert constant.name is original_name
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
 
 
@@ -388,7 +386,7 @@ def test_native_i8_comparison_uses_byte_width_without_extension() -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
     assert isinstance(compare.properties, GeneratedSource)
     assert compare.properties.operation_bits == 8
@@ -409,7 +407,7 @@ def test_unsigned_comparison_extends_at_consumer() -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
     assert _owner(compare.operands[0].value).name is ops.I_ZExt
     assert not any(op.name is ops.I_And for op in function.entry())
@@ -431,7 +429,7 @@ def test_target_can_override_one_legalizer() -> None:
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     policy = X86ScalarLegalization()
     policy.set_legalizer(ops.I_Add, _skip_add)
-    legalize_integer_operations(function, policy)
+    legalize_scalar_operations(function, policy)
     add = next(op for op in function.entry() if op.name is ops.I_Add)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
     assert isinstance(add.properties, LLVMSource)
@@ -447,7 +445,7 @@ def test_binary_handler_asserts_operand_shape() -> None:
     remove_operands(add, 1, 1)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     with pytest.raises(AssertionError):
-        legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+        legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
 
 
 @pytest.mark.parametrize("bits", [24, 128])
@@ -460,7 +458,7 @@ def test_unsupported_memory_access_stays_generic(bits: int) -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     load = next(op for op in function.entry() if op.name is ops.I_Load)
     assert isinstance(load.properties, LLVMSource)
     _check(function)
@@ -487,7 +485,7 @@ def test_abi_extensions_are_planned_and_materialized() -> None:
     assert plan.return_extension is not None
     assert plan.return_extension.kind is ExtensionKind.SIGN
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     entry = function.entry()
     call = next(op for op in entry if op.name is ops.I_Call)
@@ -510,7 +508,7 @@ def test_return_signext_is_inserted_when_input_has_no_guarantee() -> None:
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     exported = _owner(function.entry().outs[0].operands[1].value)
     assert exported.name is ops.I_ABIExport
     assert _owner(exported.operands[0].value).name is ops.I_SExt
@@ -532,7 +530,7 @@ def test_signed_comparison_uses_matching_abi_import_guarantee() -> None:
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
     assert _owner(compare.operands[0].value).name is ops.I_ABIImport
     assert not any(op.name is ops.I_SExt for op in function.entry())
@@ -658,12 +656,12 @@ def test_binary_legalization_records_width_and_drops_poison_flags(bits: int) -> 
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
-    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     for operation in function.entry():
         if operation.name in (ops.I_Add, ops.I_Xor):
             assert isinstance(operation.properties, GeneratedSource)
             assert operation.properties.operation_bits == (32 if bits <= 32 else 64)
             assert operation.properties.flags == 0
     assert not any(op.name is ops.I_And for op in function.entry())
-    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)

@@ -62,24 +62,20 @@ from isel.mir_state import (
     read_states,
 )
 from llvm_ir.constants import Constant as LLVMConstant
-from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import PtrAddConstantExpr as LLVMPtrAddConstantExpr
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
-from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.instructions import FLAG_NNEG
 from llvm_ir.instructions import Predicate as LLVMPredicate
-from llvm_ir.linkage import Linkage as LLVMLinkage
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
-from llvm_ir.unnamed_addr import UnnamedAddr as LLVMUnnamedAddr
-from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -466,6 +462,11 @@ def _set_or_enqueue_state(
 
 
 def _state_input(ctx: X86ISel, instruction: Operation) -> StateRef:
+    # Late constant legalization can introduce a load after read_states().
+    inputs = [op.value for op in instruction.operands if op.value.type is type_state]
+    if inputs:
+        assert len(inputs) == 1
+        return inputs[0]
     return ctx.state_plan.inputs[instruction]
 
 
@@ -633,12 +634,21 @@ def _match_load_address_operand(
     ctx: X86ISel,
     source_value: Value,
 ) -> tuple[Operation, AddressMatch] | None:
-    if not isinstance(source_value, OpResult) or len(source_value.uses) != 1:
+    if not isinstance(source_value, OpResult):
         return None
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
         return None
     if g.attr(load, "ordering") is not None or g.attr(load, "volatile"):
+        return None
+    if is_arbitrary(_state_input(ctx, load)) and all(
+        not result.uses for result in load.results if result.type is type_state
+    ):
+        # An independent read may be duplicated at any user, including across
+        # blocks. Its unused state output never needs contraction. This covers
+        # legalized constant-pool loads without recognizing their payload.
+        return load, match_address(load.operands[0].value, ctx.data_layout)
+    if len(source_value.uses) != 1:
         return None
     use = source_value.uses[0]
     if not isinstance(use, OpOperand):
@@ -1172,28 +1182,6 @@ def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
     register_form, addend_form, factor_form = FMA_FORMS[
         "SS" if width == 32 else "SD", negated
     ]
-    # A constant addend is the memory operand of the `213` form, a constant
-    # factor that of the `132` form, which multiplies the tied operand with
-    # memory and adds the other one: a * b + c with b from memory.
-    if _pool_constant(c) is None and _pool_constant(a) is not None:
-        a, b = b, a
-    constant_addend = _pool_constant(c)
-    constant_factor = None if constant_addend is not None else _pool_constant(b)
-    if constant_addend is not None or constant_factor is not None:
-        if constant_addend is not None:
-            op = addend_form
-            second, constant = b, constant_addend
-        else:
-            assert constant_factor is not None
-            op = factor_form
-            second, constant = c, constant_factor
-        operation = new_mi_operation(op, block)
-        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
-        _isel_reg_op(ctx, operation, op.OP_src1, a)
-        _isel_reg_op(ctx, operation, op.OP_src2, second)
-        _add_pool_operand(ctx, operation, op.OP_src3, constant)
-        add_state_res(operation, op.RES_state)
-        return add_reg_res(operation, op.RES_dst)
     folded = isel_fmuladd_load(
         ctx,
         block,
@@ -2327,74 +2315,17 @@ def _register_move(
     return add_reg_res(operation, op.RES_dst)
 
 
-def fp_constant_address(
-    ctx: X86ISel, bits: int, source_type: LLVMType
-) -> ConstantAddress:
-    """The address of a read-only copy of the floating-point constant `bits`
-    of `llvm_type`: a private constant global of the module, one per value
-    and function, listed in the function's constant pool, which emission
-    writes out after the function. Each function has its own, as LLVM's
-    `.LCPI` labels are, so that it does not depend on how or whether another
-    function was compiled."""
-    width = _float_bits(source_type)
-    name = f"const.{ctx.source.name}.f{width}.{bits:0{width // 4}x}"
-    module = g.source_function(ctx.source).parent
-    if name not in module.symbols:
-        constant = LLVMGlobalVariable(
-            type=source_type,
-            name=name,
-            linkage=LLVMLinkage.PRIVATE,
-            thread_local_mode=None,
-            constant=True,
-            initializer=LLVMConstantFP(type=source_type, bits=bits),
-            dso_local=True,
-            unnamed_addr=LLVMUnnamedAddr.GLOBAL,
-        )
-        module.add_global(constant)
-        ctx.function.constant_pool.append(constant)
-    return ConstantAddress(0, RelocationType.RIPREL, name)
-
-
 def _fp_bits_constant(ctx: X86ISel, bits: int, source_type: LLVMType) -> Value:
-    """The floating-point constant `bits` of `llvm_type` in a register: +0.0
-    as a zeroing idiom, anything else loaded from the constant pool, which
-    no store reaches, so the load needs no state and the allocator can
-    recreate it instead of spilling it (Agner Fog, "Optimizing subroutines
-    in assembly language", 13.8; doc/x86_isel.md)."""
-    if bits == 0:
-        operation = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
-        return add_reg_res(operation, x86_instructions.I_V_SET0.RES_dst)
-    op = I_MOVSSrm if _float_bits(source_type) == 32 else I_MOVSDrm
-    operation = new_mi_operation(op, ctx.entry)
-    add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
-    add_address_op(
-        operation, op.OP_src, fp_constant_address(ctx, bits, source_type), None, None, 1
+    """Select a newly exposed constant through the target legalization policy."""
+    block = isel_temporary_block(ctx, ctx.source.entry().terminator())
+    operation = Operation(
+        generic_ops.I_FloatConstant, block, generic_ops.FloatConstant(bits)
     )
-    add_state_res(operation, op.RES_state)
-    return add_reg_res(operation, op.RES_dst)
-
-
-def _pool_constant(value: Value) -> LLVMConstantFP | None:
-    """`value` if it is a floating-point constant to read from the constant
-    pool as a memory operand, which costs no instruction and no register, as
-    libfirm and GCC do; +0.0 stays a zeroing idiom."""
-    constant = g.payload(value)
-    if isinstance(constant, LLVMConstantFP) and constant.bits:
-        return constant
-    return None
-
-
-def _add_pool_operand(
-    ctx: X86ISel, operation: MIOperation, spec: MIOperandSpec, constant: LLVMConstantFP
-) -> None:
-    add_address_op(
-        operation,
-        spec,
-        fp_constant_address(ctx, constant.bits, constant.type),
-        None,
-        None,
-        1,
-    )
+    value = operation.add_result(LLVMValueType(source_type))
+    block.operations.append(operation)
+    result = _isel_value_now(ctx, value)
+    assert result is not None
+    return result
 
 
 def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
@@ -2409,36 +2340,21 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
         generic_ops.I_FDiv: (I_DIVSSrr, I_DIVSDrr, I_DIVSSrm, I_DIVSDrm),
     }
     lhs, rhs = g.data_inputs(instruction)
-    # Only the second operand can be in memory; addition and multiplication
-    # take a foldable first one there.
+    # Only the second operand can be in memory; commute add/mul when useful.
     if (
-        (
-            g.matches(instruction, generic_ops.I_FAdd)
-            or g.matches(instruction, generic_ops.I_FMul)
-        )
-        and _pool_constant(rhs) is None
-        and (_match_load_address_operand(ctx, rhs) is None)
-        and (
-            _pool_constant(lhs) is not None
-            or _match_load_address_operand(ctx, lhs) is not None
-        )
+        instruction.name in (generic_ops.I_FAdd, generic_ops.I_FMul)
+        and _match_load_address_operand(ctx, rhs) is None
+        and _match_load_address_operand(ctx, lhs) is not None
     ):
         lhs, rhs = rhs, lhs
-    constant = _pool_constant(rhs)
-    memory = None if constant is not None else _match_load_address_operand(ctx, rhs)
-    in_memory = constant is not None or memory is not None
-    op = choices[g.operation(instruction).name][(width == 64) + (2 if in_memory else 0)]
+    memory = _match_load_address_operand(ctx, rhs)
+    op = choices[instruction.name][(width == 64) + (2 if memory is not None else 0)]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
-    if constant is not None:
-        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
-    elif memory is not None:
+    if memory is not None:
         load, address = memory
         _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
     _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-    if constant is not None:
-        _add_pool_operand(ctx, operation, op.OP_src2, constant)
-        add_state_res(operation, op.RES_state)
-    elif memory is None:
+    if memory is None:
         _isel_reg_op(ctx, operation, op.OP_src2, rhs)
     else:
         _isel_address_op(ctx, operation, op.OP_src2, address)
@@ -2722,16 +2638,17 @@ def _isel_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
     lhs, rhs = g.data_inputs(instruction)
     if g.attr(instruction, "pred") in _FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
-    constant = _pool_constant(rhs)
-    if constant is not None:
+    memory = _match_load_address_operand(ctx, rhs)
+    if memory is not None:
         # Only the second operand can be in memory, and the predicate fixes
         # which one that is.
         op = I_UCOMISSrm if width == 32 else I_UCOMISDrm
         operation = new_mi_operation(op, block)
-        add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
+        load, address = memory
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
         _isel_reg_op(ctx, operation, op.OP_src1, lhs)
-        _add_pool_operand(ctx, operation, op.OP_src2, constant)
-        add_state_res(operation, op.RES_state)
+        _isel_address_op(ctx, operation, op.OP_src2, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
         return add_reg_res(operation, op.RES_EFLAGS)
     op = I_UCOMISSrr if width == 32 else I_UCOMISDrr
     operation = new_mi_operation(op, block)
@@ -4433,8 +4350,6 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value | Forward:
         return Forward(expanded)
     if (result := _isel_vectors.select_constant(ctx, constant)) is not None:
         return result
-    if isinstance(constant, LLVMConstantFP):
-        return _fp_bits_constant(ctx, constant.bits, constant.type)
     if isinstance(constant, LLVMPtrAddConstantExpr):
         block = isel_temporary_block(ctx, operation)
         expanded = g.emit(
@@ -4450,6 +4365,14 @@ def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
     return _isel_int_constant(
         ctx, value, 64 if value < 0 else _gpr_bits(operation.results[0])
     )
+
+
+def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
+    assert isinstance(operation.properties, generic_ops.FloatConstant)
+    assert g.value_type(operation) in (typ_float, typ_double)
+    assert operation.properties.bits == 0, "Nonzero FP constant requires legalization"
+    zero = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
+    return add_reg_res(zero, x86_instructions.I_V_SET0.RES_dst)
 
 
 def _isel_undef_value(ctx: X86ISel, operation: Operation) -> Value:
@@ -4478,6 +4401,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     ARBITRARY: _isel_undef_value,
     generic_ops.I_Constant: _isel_constant,
     generic_ops.I_IntConstant: _isel_native_int_constant,
+    generic_ops.I_FloatConstant: _isel_float_constant,
     generic_ops.I_Global: _isel_global,
     generic_ops.I_UndefValue: _isel_undef_value,
     generic_ops.I_PoisonValue: _isel_undef_value,
@@ -4617,6 +4541,9 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.state_plan = read_states(graph)
     try:
         function = _select_function(ctx)
+        # Include entries exposed by scratch expansions as well as the initial
+        # legalizer. Pool objects belong to MIR; the LLVM module stays unchanged.
+        function.constant_pool = list(graph.constant_pool)
         vex.select_vex(function, policy)
         function.policy = decide_frame_pointer(function, policy)
         return function

@@ -29,7 +29,7 @@ from isel.llvm2mir import (
     LLVMValueType,
     constant_operation_name,
 )
-from llvm_ir.constants import Constant, ConstantInt, UndefValue
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import shuffle_mask
@@ -103,6 +103,16 @@ def int_constant(value: SourceValue) -> int | None:
         return operation.properties.value
     constant = payload(value)
     return constant.value if isinstance(constant, ConstantInt) else None
+
+
+def float_constant_bits(value: SourceValue) -> int | None:
+    """Read exact floating-point bits from native or opaque constants."""
+    operation = defining_op(value)
+    if operation is not None and operation.name is ops.I_FloatConstant:
+        assert isinstance(operation.properties, ops.FloatConstant)
+        return operation.properties.bits
+    constant = payload(value)
+    return constant.bits if isinstance(constant, ConstantFP) else None
 
 
 @overload

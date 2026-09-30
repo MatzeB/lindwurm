@@ -250,26 +250,27 @@ their flags only for a `Cmp` of the same operands as a `Sub`
   Freeze of a scalar undef/poison explicitly materializes stable zero bits.
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
-  for sign-extendable ones, `movabs` otherwise. Floating-point +0.0 is a zeroing
-  idiom (`V_SET0`, `xorps`). Every other floating-point constant is a load
-  from the function's constant pool (`fp_constant_address()`): a private
-  constant global of the module, named after the function and the bits,
-  which emission writes after the function. The load takes the ARBITRARY
-  state, since no store reaches read-only data, so placement moves it like a
-  pure operation, CSE merges equal ones, and the allocator recreates it
-  instead of spilling it. Where an instruction takes a memory operand the
-  constant is folded into it instead (`_pool_constant()`): the second
-  operand of `addss`/`subss`/`mulss`/`divss` and their double forms, with
-  the first operand of an addition or multiplication swapped there; the
-  second operand of `ucomiss`/`ucomisd` where the predicate puts the
-  constant there; the addend of `vfmadd213` and a factor of `vfmadd132`,
-  which take an ordinary folded load as well (`isel_fmuladd_load()`). A
-  constant in memory costs no instruction and no register, as in libfirm
-  and GCC. Loads rather than an integer register and
-  `movd`/`movq`: Agner Fog ("Optimizing subroutines in assembly language",
-  13.8) calls a memory constant the most efficient way unless the data
-  cache misses, and the register route takes two instructions, the second
-  on port 5 only on Intel cores.
+  for sign-extendable ones, `movabs` otherwise.
+- Float constants are legalized by the `I_FloatConstant` rule registered in
+  `x86/legalize.py`. Positive zero stays an exact-bits constant selected as
+  `V_SET0`/`xorps`. Other scalar float/double constants become ordinary `I_Load`
+  operations, preserving negative zero and NaN payloads. Their addresses are
+  `I_Global` references to private read-only entries owned by
+  `MIFunction.constant_pool`. Entries are interned by format and exact encoding,
+  named after their function, and avoid collisions with source symbols. The
+  source LLVM module remains unchanged, including when compiling it repeatedly.
+  The rule runs after ABI planning, which supplies the source symbol namespace.
+- Pool loads take ARBITRARY state and have unused outgoing state. Placement,
+  CSE and rematerialization can therefore treat them as independent reads.
+  The regular load matcher can duplicate such a read at multiple users or
+  across blocks. Ordinary ordered reads retain the existing single-use and
+  dependency checks. Float arithmetic, comparisons and FMA use this common
+  matcher; there is no separate floating-point constant-pool operand path.
+  Add/multiply can commute a load into the right operand, comparisons respect
+  predicate operand order, and FMA uses its `213` addend or `132` factor form.
+  Constants exposed during selection, including sign masks and conversion
+  thresholds, go through the same legalization rule. Selection copies all
+  pool entries into the output MIR for emission beside the function.
 - Scalar constant-expression casts (`inttoptr`, `ptrtoint`/`ptrtoaddr`,
   `bitcast`, `trunc`) and add/sub/xor use temporary ordinary instructions through
   `isel/expand.py`. Their widths and wrapping flags follow ordinary selection;

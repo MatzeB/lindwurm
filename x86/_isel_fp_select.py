@@ -12,7 +12,6 @@ from ir.ir import Block, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import isel_parent
-from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
 from mir.mioperation import MIOperationName, new_mi_operation
@@ -126,9 +125,9 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     op = ins.I_CMPSSrri if single else ins.I_CMPSDrri
     mask = _binary(block, op, _value(ctx, lhs), _value(ctx, rhs), cc)
     # Positive zero is all zero bits; negative zero must take the full path.
-    if isinstance(g.payload(false), ConstantFP) and g.attr(false, "bits") == 0:
+    if g.float_constant_bits(false) == 0:
         return _binary(block, ins.I_ANDPSrr, mask, _value(ctx, true))
-    if isinstance(g.payload(true), ConstantFP) and g.attr(true, "bits") == 0:
+    if g.float_constant_bits(true) == 0:
         return _binary(block, ins.I_ANDNPSrr, mask, _value(ctx, false))
     first, second = _value(ctx, false), _value(ctx, true)
     if avx or X86Feature.FeatureSSE41 in ctx.policy.features:

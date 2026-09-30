@@ -692,6 +692,9 @@ def print_type(out: PrintContext, value_type: Type) -> None:
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
+    if isinstance(source, ops.FloatConstant):
+        out.write(f" [bits=0x{source.bits:x}]")
+        return
     if isinstance(source, ops.IntConstant):
         out.write(f" [{source.value}]")
         return

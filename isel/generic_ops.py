@@ -90,6 +90,7 @@ I_Xor = _name("Xor")
 I_UndefValue = _name("UndefValue")
 I_PoisonValue = _name("PoisonValue")
 I_IntConstant = _name("IntConstant")
+I_FloatConstant = _name("FloatConstant")
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,6 +102,13 @@ class IntConstant:
     """
 
     value: int
+
+
+@dataclass(slots=True, frozen=True)
+class FloatConstant:
+    """Exact encoding; the result type identifies the floating-point format."""
+
+    bits: int
 
 
 # Other constants and globals remain opaque definitions in the entry block.

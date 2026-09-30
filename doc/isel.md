@@ -11,7 +11,7 @@ strategies — are described in `doc/<target>_isel.md`.
 
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
 unscheduled MIR function. `cg_test.py` runs vector legalization, the generic
-rewrite, x86 ABI planning, scalar type legalization, x86 ABI materialization, and integer
+rewrite, x86 ABI planning, scalar type legalization, x86 ABI materialization, and scalar
 operation legalization, then x86 selection and the remaining machine passes
 through assembly emission. Verification runs after every phase; stop options
 can print either generic or selected MIR.
@@ -152,6 +152,22 @@ that signed value in the carrier, since extension proofs rely on it. Masks
 introduced by legalization also use `I_IntConstant`. Wider unsupported
 integers and aggregate or constant-expression payloads remain opaque.
 
+Scalar `float`/`double` constants become `I_FloatConstant`, whose `FloatConstant`
+properties retain the exact encoding. Their value type stays `LLVMValueType`:
+choosing a materialization does not change the floating-point representation.
+A target registers an `I_FloatConstant` handler in the same policy dictionary.
+The driver redispatches when a handler changes the opcode, so converting an
+opaque constant immediately reaches that handler. Remaining legal constants
+are left for selection; x86 expands nonzero encodings into ordinary `I_Load`
+operations. Negative zero, infinities and NaN payloads keep their exact bits.
+
+Pool entries belong to `MIFunction.constant_pool`, not to the source LLVM module.
+An address uses an ordinary `I_Global` with a legalized pointer result; a load
+uses ARBITRARY incoming state and leaves its outgoing state unused. Constants
+created during selection use the same policy through `legalize_scalar_constant()`.
+Selection preserves the MIR pool, including these late additions. The x86
+materialization policy and load folding are described in `doc/x86_isel.md`.
+
 Null pointers with a legalized scalar type also become `I_IntConstant(0)`;
 their result retains its logical pointer type and address space. Scalar
 `I_UndefValue` and `I_PoisonValue` become `ARBITRARY` once their result type
@@ -168,10 +184,11 @@ also supplies carrier types for aggregate members exposed during selection.
 legalizer functions. It installs the generic constant, undef/poison, binary,
 comparison, load, and store handlers by default. The x86 policy supplies
 width choices and can replace an individual entry through `set_legalizer()`. The
-driver dispatches once by operation name; each handler asserts its required
-operand and result shape.
+driver dispatches by operation name and redispatches after opcode changes;
+each handler asserts its required operand and result shape. Rewrites that
+cycle between opcodes are rejected.
 
-`legalize_integer_operations()` currently handles integer add, subtract,
+`legalize_scalar_operations()` handles constants and integer add, subtract,
 multiply, AND, OR, and XOR at narrow and native widths. Each handled operation
 gets explicit width properties. These operations preserve the low source bits
 without result masking; poison-producing flags such as `nsw`/`nuw` are dropped

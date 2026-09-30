@@ -1,12 +1,21 @@
-"""x86 scalar carriers and integer operation legality for generic MIR."""
+"""x86 scalar carriers, operation legality and float constant materialization."""
 
 from __future__ import annotations
 
-from ir.ir import OperationName
+from ir.ir import Operation, OperationName
+from isel import generic as g
 from isel import generic_ops as ops
 from isel.legalize import ScalarLegalizationPolicy
+from isel.llvm2mir import LegalizedScalarType, LLVMSource
+from llvm_ir.constants import ConstantFP
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import PointerType
+from llvm_ir.globals import GlobalVariable
+from llvm_ir.linkage import Linkage
+from llvm_ir.types import PointerType, Type, typ_double, typ_float
+from llvm_ir.unnamed_addr import UnnamedAddr
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
 
 _WIDENED_BINARY = (
     ops.I_Add,
@@ -18,7 +27,69 @@ _WIDENED_BINARY = (
 )
 
 
+def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVariable:
+    """Intern exact bits in the MIR pool, without modifying the LLVM module."""
+    assert typ in (typ_float, typ_double)
+    width = 32 if typ is typ_float else 64
+    assert 0 <= bits < 1 << width
+    base = f"const.{function.name}.f{width}.{bits:0{width // 4}x}"
+    symbols = g.source_function(function).parent.symbols
+    name, suffix = base, 0
+    while name in symbols:
+        suffix += 1
+        name = f"{base}.{suffix}"
+    for entry in function.constant_pool:
+        if isinstance(entry, GlobalVariable) and entry.name == name:
+            return entry
+    entry = GlobalVariable(
+        type=typ,
+        name=name,
+        linkage=Linkage.PRIVATE,
+        thread_local_mode=None,
+        constant=True,
+        initializer=ConstantFP(type=typ, bits=bits),
+        dso_local=True,
+        unnamed_addr=UnnamedAddr.GLOBAL,
+    )
+    entry.alignment = width // 8
+    function.constant_pool.append(entry)
+    return entry
+
+
+def _legalize_float_constant(
+    function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
+) -> bool:
+    assert not operation.operands and len(operation.results) == 1
+    assert isinstance(operation.properties, ops.FloatConstant)
+    typ = g.value_type(operation.results[0])
+    if typ not in (typ_float, typ_double):
+        return False
+    bits = operation.properties.bits
+    if bits == 0:
+        # +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
+        return False
+    entry = _float_pool_entry(function, typ, bits)
+    block = operation.block
+    address = Operation(ops.I_Global, block, LLVMSource(entry))
+    pointer = address.add_result(LegalizedScalarType(PointerType(0), 64))
+    arbitrary = Operation(ARBITRARY, block, ArbitraryProperties())
+    state = arbitrary.add_result(type_state)
+    position = block.operations.index(operation)
+    block.operations[position:position] = (address, arbitrary)
+    # Keep the data result identity, including its current type and uses.
+    operation.name = ops.I_Load
+    operation.properties = g.GenericAttributes({"align": entry.alignment})
+    operation.add_operand(pointer)
+    operation.add_operand(state)
+    operation.add_result(type_state)  # Unused: nothing can modify the pool.
+    return True
+
+
 class X86ScalarLegalization(ScalarLegalizationPolicy):
+    def __init__(self) -> None:
+        super().__init__()
+        self.set_legalizer(ops.I_FloatConstant, _legalize_float_constant)
+
     def carrier_bits(self, source_bits: int) -> int | None:
         if 1 <= source_bits <= 32:
             return 32

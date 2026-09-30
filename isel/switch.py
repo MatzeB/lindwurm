@@ -428,6 +428,7 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
             if op.name
             not in (
                 generic_ops.I_Constant,
+                generic_ops.I_FloatConstant,
                 generic_ops.I_IntConstant,
                 generic_ops.I_Global,
                 generic_ops.I_UndefValue,
@@ -457,7 +458,13 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
         if value_type != phi_type:
             return None
         integer = _integer_constant(value)
-        value = g.payload(value) if isinstance(value, IRValue) else value
+        floating = (
+            g.float_constant_bits(value)
+            if isinstance(value, IRValue)
+            else value.bits
+            if isinstance(value, ConstantFP)
+            else None
+        )
         if (
             integer is not None
             and isinstance(phi_type, IntegerType)
@@ -465,11 +472,11 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
         ):
             values.append(integer % (1 << phi_type.bits))
         elif (
-            isinstance(value, ConstantFP)
+            floating is not None
             and is_floating_point_type(phi_type)
             and phi_type in policy.storage_types
         ):
-            values.append(value.bits)
+            values.append(floating)
         else:
             return None
     return _Outcome(

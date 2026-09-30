@@ -12,7 +12,7 @@ import pytest
 import cg_test
 from cg_test import CGContext, cg_function
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.legalize import legalize_integer_operations, legalize_scalar_types
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
@@ -108,7 +108,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         plan_x86_abi,
         legalize_scalar_types,
         materialize_x86_abi,
-        legalize_integer_operations,
+        legalize_scalar_operations,
         cg_test.x86_select_instructions,
     ]
     first = [event for event in events if event[2] == "f"]

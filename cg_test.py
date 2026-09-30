@@ -31,7 +31,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.legalize import legalize_integer_operations, legalize_scalar_types
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -292,7 +292,7 @@ def cg_function(
         run_pass(ctx.pass_context, materialize_x86_abi, function)
         run_pass(
             ctx.pass_context,
-            legalize_integer_operations,
+            legalize_scalar_operations,
             function,
             X86_SCALAR_LEGALIZATION,
         )
@@ -337,8 +337,7 @@ def cg_function(
         ctx.asm_out.write(str(stopped.value))
         return
 
-    # The constants selection added to the module are named and written out
-    # with the function that made them.
+    # MIR-owned pool entries are named and emitted with their function.
     constant_pool = [
         constant
         for constant in function.constant_pool

@@ -132,9 +132,9 @@ class MIFunction(Region):
     _frame_setup: Operation | None = field(init=False, default=None, repr=False)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
-    # Read-only data instruction selection made for this function, such as
-    # floating-point constants its code loads: globals of the LLVM module that
-    # emission writes out next to the function (LLVM's MachineConstantPool).
+    # Read-only data owned by this MIR function, including constants created
+    # during legalization. Selection preserves the entries and emission writes
+    # them beside the function; they are not added to the source LLVM module.
     constant_pool: list[object] = field(init=False, default_factory=list, repr=False)
     # The target's policy for this function, with what depends on the selected
     # code decided; instruction selection sets it (x86: function_policy()).

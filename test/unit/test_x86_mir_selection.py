@@ -10,7 +10,7 @@ from ir.ir import Operation, OperationName, OpOperand, OpResult, Value
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
-from isel.legalize import legalize_integer_operations, legalize_scalar_types
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LegalizedScalarType, LLVMSource, llvm2mir
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
@@ -47,7 +47,7 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
-    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     return source, function
 
 
@@ -249,7 +249,8 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         ("x86_fp80", "poison", ops.I_PoisonValue),
         ("i5", "-3", ops.I_IntConstant),
         ("i32", "42", ops.I_IntConstant),
-        ("double", "1.5", ops.I_Constant),
+        ("double", "0.0", ops.I_FloatConstant),
+        ("double", "1.5", ops.I_Load),
         ("ptr", "null", ops.I_IntConstant),
         ("ptr", "undef", ARBITRARY),
         ("ptr", "poison", ARBITRARY),

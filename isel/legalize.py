@@ -1,4 +1,4 @@
-"""Scalar type and integer operation legalization driven by a target policy.
+"""Scalar type and operation legalization driven by a target policy.
 
 The carrier retains the logical integer/pointer type and target register width.
 Integer consumers extend when high bits matter. Pointers retain their address
@@ -13,10 +13,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Operation, OperationName, OpResult, Value
-from llvm_ir.constants import ConstantInt, ConstantPointerNull
+from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import ICmp, Predicate, Store
-from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
@@ -81,14 +81,16 @@ def legalize_scalar_constant(
     Reuse the target's type choices and operation handlers for opaque aggregate
     and constant-expression children materialized as new MIR definitions.
     """
-    if operation.name not in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+    if operation.name not in (
+        ops.I_Constant,
+        ops.I_FloatConstant,
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+    ):
         return False
     assert not operation.operands and len(operation.results) == 1
     changed = _legalize_scalar_type(operation.results[0], policy, layout)
-    legalizer = policy.legalizers.get(operation.name)
-    if legalizer is not None:
-        changed |= legalizer(function, operation, policy)
-    return changed
+    return _legalize_operation(function, operation, policy) or changed
 
 
 def _properties(operation: Operation) -> object:
@@ -133,6 +135,10 @@ def _legalize_constant(
     source = operation.properties
     assert isinstance(source, LLVMSource)
     constant = source.value
+    if isinstance(constant, ConstantFP) and constant.type in (typ_float, typ_double):
+        operation.name = ops.I_FloatConstant
+        operation.properties = ops.FloatConstant(constant.bits)
+        return True
     if isinstance(constant, ConstantInt):
         assert isinstance(constant.type, IntegerType)
         if policy.carrier_bits(constant.type.bits) is None:
@@ -358,7 +364,7 @@ type Legalizer = Callable[[MIFunction, Operation, ScalarLegalizationPolicy], boo
 
 
 class ScalarLegalizationPolicy:
-    """Target scalar carrier choices and overridable integer operation handlers."""
+    """Target scalar carrier choices and overridable scalar operation handlers."""
 
     __slots__ = ("legalizers",)
 
@@ -401,14 +407,28 @@ class ScalarLegalizationPolicy:
         raise NotImplementedError
 
 
-def legalize_integer_operations(
+def _legalize_operation(
+    function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
+) -> bool:
+    """Redispatch when a rewrite changes opcode, e.g. Constant -> FloatConstant."""
+    changed = False
+    seen: set[OperationName] = set()
+    while (rule := policy.legalizers.get(operation.name)) is not None:
+        name = operation.name
+        assert name not in seen, "Cycle in scalar legalization rules"
+        seen.add(name)
+        changed |= rule(function, operation, policy)
+        if operation.name is name:
+            break
+    return changed
+
+
+def legalize_scalar_operations(
     function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
-    """Apply supported scalar operation and memory width rules."""
+    """Apply target scalar operation, constant and memory rules."""
     changed = False
     for block in function:
         for operation in tuple(block.operations):
-            legalizer = policy.legalizers.get(operation.name)
-            if legalizer is not None:
-                changed |= legalizer(function, operation, policy)
+            changed |= _legalize_operation(function, operation, policy)
     return changed
