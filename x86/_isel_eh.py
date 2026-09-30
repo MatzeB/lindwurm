@@ -30,7 +30,7 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
-from ir.ir import Block, BlockArgument, Value
+from ir.ir import Block, BlockArgument, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import isel_block, isel_map_value, isel_temporary_block, isel_unique_name
@@ -39,7 +39,6 @@ from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.constants import ConstantStruct as LLVMConstantStruct
-from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
@@ -72,7 +71,7 @@ def _constant_members(
 ) -> list[g.SourceValue]:
     """The members of a constant struct, those of `zeroinitializer` zeros."""
     if isinstance(g.payload(constant), LLVMConstantStruct):
-        return list(g.data_inputs(constant))
+        return list(g.data_inputs(g.payload(constant)))
     zeros: list[g.SourceValue] = []
     for member in members:
         if isinstance(member, IntegerType):
@@ -108,14 +107,14 @@ def aggregate_parts(ctx: X86ISel, source_value: g.SourceValue) -> tuple[Value, .
         assert parent is not None
         isel._add_block_arguments(ctx, parent)
         parts = ctx.aggregate_parts[g.result_value(source_value)]
-    elif isinstance(g.payload(source_value), LLVMUndefValue):
+    elif g.is_undef_or_poison(source_value):
         parts = tuple(_undef_value(ctx, member) for member in members)
     elif g.matches(source_value, generic_ops.I_Call):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
-        isel._isel_call(ctx, source_value)
+        isel._isel_call(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[g.result_value(source_value)]
     elif g.matches(source_value, generic_ops.I_Invoke):
-        select_invoke(ctx, source_value)
+        select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[g.result_value(source_value)]
     elif isinstance(
         g.payload(source_value), (LLVMConstantStruct, LLVMConstantAggregateZero)
@@ -165,12 +164,10 @@ def parameter_block_arguments(
     return list(parts)
 
 
-def edge_values(
-    ctx: X86ISel, source_block: Block, source_dest: Block
-) -> list[g.SourceValue]:
+def edge_values(ctx: X86ISel, source_block: Block, source_dest: Block) -> list[Value]:
     """What the edge from `llvm_block` passes to the phis of `llvm_dest`, a
     struct member by member."""
-    values: list[g.SourceValue] = []
+    values: list[Value] = []
     for phi in source_dest.arguments[1:]:
         value = g.incoming_value(phi, source_block)
         if struct_members(g.value_type(phi)) is None:
@@ -204,7 +201,7 @@ def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, .
     return parts
 
 
-def select_invoke(ctx: X86ISel, llvm_invoke: g.SourceValue) -> Value:
+def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     """The call as terminator, its normal edge and its landing pad."""
     known = ctx.state_map.get(g.operation(llvm_invoke))
     if known is not None:
@@ -231,7 +228,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: g.SourceValue) -> Value:
     )
 
     # The normal edge, with the result where the destination can have it.
-    values: list[g.SourceValue] = []
+    values: list[Value] = []
     for value in edge_values(ctx, source_block, normal):
         if value is g.result_value(llvm_invoke):
             assert result is not None
@@ -284,7 +281,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: g.SourceValue) -> Value:
     return state
 
 
-def select_resume(ctx: X86ISel, llvm_resume: g.SourceValue) -> Value:
+def select_resume(ctx: X86ISel, llvm_resume: Operation) -> Value:
     """`_Unwind_Resume(exception)`, which does not return."""
     (aggregate,) = g.data_inputs(llvm_resume)
     block = isel_temporary_block(ctx, llvm_resume)

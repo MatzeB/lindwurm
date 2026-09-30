@@ -27,7 +27,7 @@ class StatePlan:
     previous: dict[Operation, Operation | None] = field(default_factory=dict)
 
 
-def load_fold_would_cycle(load: g.SourceValue, consumer: g.SourceValue) -> bool:
+def load_fold_would_cycle(load: Operation, consumer: Operation) -> bool:
     """Check other data inputs against a load moved into its consumer.
 
     Generic MIR is unscheduled: list order cannot exclude a later definition
@@ -36,14 +36,9 @@ def load_fold_would_cycle(load: g.SourceValue, consumer: g.SourceValue) -> bool:
     """
     pending = [
         operand.value
-        for operand in g.operation(consumer).operands
+        for operand in consumer.operands
         if operand.value.type is not type_state
-        and (
-            not (
-                isinstance(operand.value, OpResult)
-                and operand.value.owner is g.defining_op(load)
-            )
-        )
+        and (not (isinstance(operand.value, OpResult) and operand.value.owner is load))
     ]
     seen: set[Value] = set()
     while pending:
@@ -52,7 +47,7 @@ def load_fold_would_cycle(load: g.SourceValue, consumer: g.SourceValue) -> bool:
             continue
         seen.add(value)
         if isinstance(value, OpResult):
-            if value.owner is g.defining_op(load):
+            if value.owner is load:
                 return True
             pending.extend(operand.value for operand in value.owner.operands)
     return False
@@ -97,16 +92,15 @@ def read_states(graph: MIFunction) -> StatePlan:
 
 
 def contract_load_state(
-    plan: StatePlan, load: g.SourceValue, consumer: g.SourceValue
+    plan: StatePlan, load: Operation, consumer: Operation
 ) -> Value | None:
     """The consumer input with a folded load replaced by that load's input."""
-    operation = g.operation(load)
-    outputs = [value for value in operation.results if value.type is type_state]
+    outputs = [value for value in load.results if value.type is type_state]
     if not outputs:
-        return plan.inputs[g.operation(consumer)]
+        return plan.inputs[consumer]
     (output,) = outputs
-    incoming = plan.inputs[g.operation(load)]
-    reference = plan.inputs[g.operation(consumer)]
+    incoming = plan.inputs[load]
+    reference = plan.inputs[consumer]
     pending = [reference]
     retained: list[Value] = []
     while pending:
@@ -127,7 +121,7 @@ def contract_load_state(
             continue
         seen.add(value)
         if isinstance(value, OpResult):
-            if value.owner is operation:
+            if value.owner is load:
                 return None
             pending.extend(operand.value for operand in value.owner.operands)
-    return join_states(g.operation(consumer).block, retained)
+    return join_states(consumer.block, retained)

@@ -6,6 +6,8 @@ Register constraints and target instructions arrive in later phases.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ir.ir import TERMINATOR, OperationName
 
 
@@ -84,7 +86,24 @@ I_And = _name("And")
 I_Or = _name("Or")
 I_Xor = _name("Xor")
 
-# Constants and globals are opaque definitions in the entry block.
+# Undef and poison have no payload; their result carries their type.
+I_UndefValue = _name("UndefValue")
+I_PoisonValue = _name("PoisonValue")
+I_IntConstant = _name("IntConstant")
+
+
+@dataclass(slots=True, frozen=True)
+class IntConstant:
+    """Signed integer value to materialize in the result's carrier type.
+
+    Narrow iN constants retain their signed source value (i1 stays 0 or 1),
+    making their carrier extension explicit without an LLVM constant payload.
+    """
+
+    value: int
+
+
+# Other constants and globals remain opaque definitions in the entry block.
 I_Constant = _name("Constant")
 I_Global = _name("Global")
 I_InlineAsm = _name("InlineAsm")

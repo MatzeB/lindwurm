@@ -31,7 +31,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.legalize import legalize_integer_operations, legalize_integer_types
+from isel.legalize import legalize_integer_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -66,7 +66,7 @@ from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
-from x86.legalize import X86_INTEGER_LEGALIZATION
+from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.passes import (
     x86_place_operations,
     x86_schedule,
@@ -270,25 +270,22 @@ def cg_function(
             no_code_intrinsic_state=ctx.no_code_intrinsic_state,
             parallel_read_calls=ctx.parallel_read_calls,
         )
-        run_pass(
-            ctx.pass_context,
-            rewrite_generic_mir,
-            function,
-            DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT),
-        )
+        layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
+        run_pass(ctx.pass_context, rewrite_generic_mir, function, layout)
         run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
         run_pass(
             ctx.pass_context,
-            legalize_integer_types,
+            legalize_scalar_types,
             function,
-            X86_INTEGER_LEGALIZATION,
+            X86_SCALAR_LEGALIZATION,
+            layout,
         )
         run_pass(ctx.pass_context, materialize_x86_abi, function)
         run_pass(
             ctx.pass_context,
             legalize_integer_operations,
             function,
-            X86_INTEGER_LEGALIZATION,
+            X86_SCALAR_LEGALIZATION,
         )
         function = run_pass_transform(
             run_ctx, x86_select_instructions, function, policy

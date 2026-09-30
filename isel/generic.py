@@ -7,9 +7,9 @@ there are no graph, instruction, value, or use-list views.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, TypeGuard
+from typing import Any, TypeGuard, overload
 
 from ir.ir import (
     TERMINATOR,
@@ -24,11 +24,12 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel.llvm2mir import (
     GeneratedSource,
-    LegalizedIntegerType,
+    LegalizedScalarType,
     LLVMSource,
     LLVMValueType,
+    constant_operation_name,
 )
-from llvm_ir.constants import Constant
+from llvm_ir.constants import Constant, ConstantInt, UndefValue
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import shuffle_mask
@@ -36,6 +37,8 @@ from llvm_ir.types import IntegerType, PointerType, Type, typ_void
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
+# Use Value for SSA operands and Operation for instruction rules. SourceValue
+# is for helpers shared with payload selection and scratch-expression builders.
 # LLVM values here are exclusively opaque constant/global payloads, including
 # the children of constant expressions. They never represent instruction SSA.
 type SourceValue = Value | Operation | Constant | GlobalValue
@@ -58,8 +61,20 @@ def opcode(value: SourceValue) -> OperationName | None:
     return operation.name if operation is not None else None
 
 
-def matches(value: object, *names: OperationName) -> TypeGuard[SourceValue]:
-    if not isinstance(value, (Value, Operation, Constant, GlobalValue)):
+@overload
+def matches(value: Value, *names: OperationName) -> TypeGuard[Value]: ...
+
+
+@overload
+def matches(value: Operation | None, *names: OperationName) -> TypeGuard[Operation]: ...
+
+
+@overload
+def matches(value: object, *names: OperationName) -> TypeGuard[Value | Operation]: ...
+
+
+def matches(value: object, *names: OperationName) -> TypeGuard[Value | Operation]:
+    if not isinstance(value, (Value, Operation)):
         return False
     return opcode(value) in names
 
@@ -70,6 +85,31 @@ def payload(value: SourceValue | None) -> Any:
         assert isinstance(operation.properties, LLVMSource)
         return operation.properties.value
     return value
+
+
+def is_undef_or_poison(value: SourceValue) -> bool:
+    """Selection may choose bits for either, including opaque aggregate lanes."""
+    return matches(value, ops.I_UndefValue, ops.I_PoisonValue) or isinstance(
+        payload(value), UndefValue
+    )
+
+
+def int_constant(value: SourceValue) -> int | None:
+    """Read a native integer constant or an opaque LLVM integer payload."""
+    operation = defining_op(value)
+    if operation is not None and operation.name is ops.I_IntConstant:
+        assert isinstance(operation.properties, ops.IntConstant)
+        return operation.properties.value
+    constant = payload(value)
+    return constant.value if isinstance(constant, ConstantInt) else None
+
+
+@overload
+def result_value(value: Value | Operation) -> Value: ...
+
+
+@overload
+def result_value(value: SourceValue) -> Value | Constant | GlobalValue: ...
 
 
 def result_value(value: SourceValue) -> Value | Constant | GlobalValue:
@@ -89,8 +129,8 @@ def value_type(value: SourceValue) -> Type:
     typ = value.type
     if isinstance(typ, LLVMValueType):
         return typ.llvm_type
-    if isinstance(typ, LegalizedIntegerType):
-        return IntegerType(typ.source_bits)
+    if isinstance(typ, LegalizedScalarType):
+        return typ.source_type
     if isinstance(value, BlockArgument):
         function = value.owner.parent
         assert isinstance(function, MIFunction)
@@ -143,7 +183,15 @@ def attr(value: SourceValue, name: str, default: Any = None) -> Any:
     return getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
 
 
-def data_inputs(value: SourceValue) -> list[SourceValue]:
+@overload
+def data_inputs(value: Value | Operation) -> list[Value]: ...
+
+
+@overload
+def data_inputs(value: SourceValue) -> Sequence[SourceValue]: ...
+
+
+def data_inputs(value: SourceValue) -> Sequence[SourceValue]:
     if isinstance(value, (Constant, GlobalValue)):
         return [constant_operand(operand) for operand in value.operands]
     operation = defining_op(value)
@@ -153,6 +201,14 @@ def data_inputs(value: SourceValue) -> list[SourceValue]:
         for operand in operation.operands
         if operand.value.type is not type_state
     ]
+
+
+@overload
+def input_value(value: Value | Operation, index: int) -> Value: ...
+
+
+@overload
+def input_value(value: SourceValue, index: int) -> SourceValue: ...
 
 
 def input_value(value: SourceValue, index: int) -> SourceValue:
@@ -176,7 +232,15 @@ def value_block(value: SourceValue) -> Block:
     return operation.block
 
 
-def call_arguments(value: SourceValue) -> list[SourceValue]:
+@overload
+def call_arguments(value: Value | Operation) -> list[Value]: ...
+
+
+@overload
+def call_arguments(value: SourceValue) -> Sequence[SourceValue]: ...
+
+
+def call_arguments(value: SourceValue) -> Sequence[SourceValue]:
     return data_inputs(value)[1 : 1 + attr(value, "num_arguments")]
 
 
@@ -210,9 +274,9 @@ def as_value(block: Block, value: SourceValue) -> Value:
         return value
     assert isinstance(value, (Constant, GlobalValue))
     operation = Operation(
-        ops.I_Global if isinstance(value, GlobalValue) else ops.I_Constant,
+        constant_operation_name(value),
         block,
-        LLVMSource(value),
+        None if isinstance(value, UndefValue) else LLVMSource(value),
     )
     result = operation.add_result(LLVMValueType(value.type))
     _append_operation(block, operation)
@@ -293,8 +357,8 @@ def pointer_address_space(value: SourceValue) -> int:
     return typ.address_space_id
 
 
-def checked_value(value: object) -> SourceValue:
-    assert isinstance(value, (Value, Operation, Constant, GlobalValue))
+def checked_value(value: object) -> Value:
+    assert isinstance(value, Value)
     return value
 
 

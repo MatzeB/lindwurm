@@ -9,13 +9,14 @@ are not yet supported. Ordinary LLVM FP environment rules apply.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ir.ir import BlockArgument, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import Forward, isel_parent
-from llvm_ir.constants import ConstantFP, UndefValue
+from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
 from mir.mifunction import MIFunction
@@ -205,7 +206,7 @@ def _select(
     ctx: X86ISel,
     anchor: g.SourceValue,
     opcode: MIOperationName,
-    operands: list[g.SourceValue],
+    operands: Sequence[g.SourceValue],
 ) -> Value:
     operation = new_mi_operation(opcode, isel_parent(ctx, anchor))
     add_state_op(operation, opcode.OP_state, frame_setup(ctx.function))
@@ -255,14 +256,14 @@ def select_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
             Predicate.FCMP_FALSE,
             Predicate.FCMP_TRUE,
         ):
-            return isel._isel_constant(
+            return isel._isel_int_constant(
                 ctx, int(g.attr(value, "pred") is Predicate.FCMP_TRUE), 32
             )
         return compare(ctx, value)
     if g.value_type(value) is typ_x86_fp80:
         if isinstance(g.payload(value), ConstantFP):
             return vectors._bits(ctx, g.attr(value, "bits"))
-        if isinstance(g.payload(value), UndefValue):
+        if g.is_undef_or_poison(value):
             return vectors._bits(ctx, 0)
         if g.matches(value, generic_ops.I_Freeze):
             return Forward(g.input_value(value, 0))

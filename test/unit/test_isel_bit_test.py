@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 
+from ir.ir import Operation
 from isel import generic as g
 from isel import generic_ops
 from isel.llvm2mir import llvm2mir
@@ -11,7 +12,7 @@ from llvm_parse.parser import parse
 from x86.isel import _match_bit_test, _strip_count_mask
 
 
-def _instructions(body: str, arguments: str) -> dict[str, g.SourceValue]:
+def _instructions(body: str, arguments: str) -> dict[str, Operation]:
     module = parse(StringIO(f"define void @f({arguments}) {{\n{body}\nret void\n}}"))
     assert module is not None
     function = next(iter(module.functions))
@@ -24,7 +25,7 @@ def _instructions(body: str, arguments: str) -> dict[str, g.SourceValue]:
     }
 
 
-def _and(values: dict[str, g.SourceValue], name: str) -> g.SourceValue:
+def _and(values: dict[str, Operation], name: str) -> Operation:
     value = values[name]
     assert g.matches(value, generic_ops.I_And)
     return value
@@ -41,14 +42,22 @@ def test_count_mask_goes_only_at_register_width() -> None:
         """,
         "i32 %n, i64 %l, i8 %b",
     )
-    assert _strip_count_mask(values["m32"], 32, 32) is g.input_value(values["m32"], 0)
-    assert _strip_count_mask(values["m63"], 64, 64) is g.input_value(values["m63"], 0)
+    assert _strip_count_mask(values["m32"].results[0], 32, 32) is g.input_value(
+        values["m32"], 0
+    )
+    assert _strip_count_mask(values["m63"].results[0], 64, 64) is g.input_value(
+        values["m63"], 0
+    )
     # Every low bit kept: `& 255` modulo 32 is `& 31`.
-    assert _strip_count_mask(values["m255"], 32, 32) is g.input_value(values["m255"], 0)
+    assert _strip_count_mask(values["m255"].results[0], 32, 32) is g.input_value(
+        values["m255"], 0
+    )
     # A narrower mask changes the count.
-    assert _strip_count_mask(values["m15"], 32, 32) is values["m15"]
+    assert (
+        _strip_count_mask(values["m15"].results[0], 32, 32) is values["m15"].results[0]
+    )
     # A narrow value: the instruction would read bits the mask removes.
-    assert _strip_count_mask(values["m7"], 8, 32) is values["m7"]
+    assert _strip_count_mask(values["m7"].results[0], 8, 32) is values["m7"].results[0]
 
 
 def test_bit_test_shapes() -> None:

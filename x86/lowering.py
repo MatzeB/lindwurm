@@ -7,14 +7,14 @@ selection itself accepts only MIR; this driver owns the LLVM frontend.
 from __future__ import annotations
 
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.legalize import legalize_integer_operations, legalize_integer_types
+from isel.legalize import legalize_integer_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel import x86_select_instructions
-from x86.legalize import X86_INTEGER_LEGALIZATION
+from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.policy import X86Policy
 
 
@@ -28,7 +28,7 @@ def lower_to_x86(
     )
     rewrite_generic_mir(function, layout)
     plan_x86_abi(function, source)
-    legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
     materialize_x86_abi(function)
-    legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
+    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
     return x86_select_instructions(function, policy)

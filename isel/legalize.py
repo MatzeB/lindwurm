@@ -1,7 +1,8 @@
-"""Partial scalar integer legalization driven by a target legality policy.
+"""Scalar type and integer operation legalization driven by a target policy.
 
-The carrier records both the source width and the target register width.
-Only the low source bits are defined; consumers extend when high bits matter.
+The carrier retains the logical integer/pointer type and target register width.
+Integer consumers extend when high bits matter. Pointers retain their address
+space, and the target chooses their carrier using the module's data layout.
 Memory access and comparison widths are separate choices. Local extension
 proofs avoid creating obvious redundant SExt/ZExt operations; broader
 simplification remains a later concern.
@@ -13,20 +14,22 @@ from collections.abc import Callable
 
 from ir.ir import Operation, OperationName, OpResult, Value
 from llvm_ir.constants import ConstantInt
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import ICmp, Load, Predicate, Store
-from llvm_ir.types import IntegerType
+from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 
+from . import generic as g
 from . import generic_ops as ops
 from .abi_extensions import ABIExtension, ExtensionKind
-from .llvm2mir import GeneratedSource, LegalizedIntegerType, LLVMSource, LLVMValueType
+from .llvm2mir import GeneratedSource, LegalizedScalarType, LLVMSource, LLVMValueType
 
 
-def legalize_integer_types(
-    function: MIFunction, policy: IntegerLegalizationPolicy
+def legalize_scalar_types(
+    function: MIFunction, policy: ScalarLegalizationPolicy, layout: DataLayout
 ) -> bool:
-    """Widen non-native scalar integer SSA types, retaining their source width."""
+    """Assign integer/pointer carriers while preserving each logical source type."""
     changed = False
     values: list[Value] = [
         argument for block in function for argument in block.arguments
@@ -34,14 +37,18 @@ def legalize_integer_types(
     values.extend(result for block in function for op in block for result in op.results)
     for value in values:
         typ = value.type
-        if not isinstance(typ, LLVMValueType) or not isinstance(
-            typ.llvm_type, IntegerType
-        ):
+        if not isinstance(typ, LLVMValueType):
             continue
-        width = policy.carrier_bits(typ.llvm_type.bits)
-        if width is None or width == typ.llvm_type.bits:
+        source_type = typ.llvm_type
+        if isinstance(source_type, IntegerType):
+            width = policy.carrier_bits(source_type.bits)
+        elif isinstance(source_type, PointerType):
+            width = policy.pointer_carrier_bits(source_type, layout)
+        else:
             continue
-        value.type = LegalizedIntegerType(typ.llvm_type.bits, width)
+        if width is None:
+            continue
+        value.type = LegalizedScalarType(source_type, width)
         changed = True
     return changed
 
@@ -57,22 +64,30 @@ def _source(operation: Operation) -> tuple[LLVMValue, int] | None:
 
 def _logical_bits(value: Value) -> int | None:
     typ = value.type
-    if isinstance(typ, LegalizedIntegerType):
-        return typ.source_bits
+    if isinstance(typ, LegalizedScalarType) and isinstance(
+        typ.source_type, IntegerType
+    ):
+        return typ.source_type.bits
     if isinstance(typ, LLVMValueType) and isinstance(typ.llvm_type, IntegerType):
         return typ.llvm_type.bits
     return None
 
 
-def _constant(value: Value) -> ConstantInt | None:
-    if not isinstance(value, OpResult):
-        return None
-    owner = value.owner
-    source = owner.properties
-    if owner.name is ops.I_Constant and isinstance(source, LLVMSource):
-        constant = source.value
-        return constant if isinstance(constant, ConstantInt) else None
-    return None
+def _legalize_constant(
+    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
+) -> bool:
+    assert not operation.operands and len(operation.results) == 1
+    source = operation.properties
+    assert isinstance(source, LLVMSource)
+    constant = source.value
+    if not isinstance(constant, ConstantInt):
+        return False
+    assert isinstance(constant.type, IntegerType)
+    if policy.carrier_bits(constant.type.bits) is None:
+        return False
+    operation.name = ops.I_IntConstant
+    operation.properties = ops.IntConstant(constant.value)
+    return True
 
 
 def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
@@ -81,20 +96,20 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
         return False
     if bits >= width:
         return True
-    constant = _constant(value)
+    constant = g.int_constant(value)
     if constant is not None:
         # Legalized integer constants materialize their parser-normalized
         # signed value in the carrier, not just the low source bits.
         if kind is ExtensionKind.ZERO:
-            return 0 <= constant.value < 1 << bits
-        return -(1 << (bits - 1)) <= constant.value < 1 << (bits - 1)
+            return 0 <= constant < 1 << bits
+        return -(1 << (bits - 1)) <= constant < 1 << (bits - 1)
     if not isinstance(value, OpResult):
         return False
     owner = value.owner
     if kind is ExtensionKind.ZERO and owner.name is ops.I_And:
         return any(
-            (mask := _constant(operand.value)) is not None
-            and mask.value == (1 << bits) - 1
+            (mask := g.int_constant(operand.value)) is not None
+            and mask == (1 << bits) - 1
             for operand in owner.operands
         )
     if owner.name is ops.I_ABIImport:
@@ -109,19 +124,15 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
 
 
 def _masked_value(
-    anchor: Operation, value: Value, typ: LegalizedIntegerType, origin: LLVMValue
+    anchor: Operation, value: Value, typ: LegalizedScalarType, origin: LLVMValue
 ) -> Value:
+    assert isinstance(typ.source_type, IntegerType)
     block = anchor.block
     index = block.operations.index(anchor)
     mask = Operation(
-        ops.I_Constant,
+        ops.I_IntConstant,
         block,
-        LLVMSource(
-            ConstantInt(
-                type=IntegerType(typ.carrier_bits),
-                value=(1 << typ.source_bits) - 1,
-            )
-        ),
+        ops.IntConstant((1 << typ.source_type.bits) - 1),
     )
     mask_result = mask.add_result(LLVMValueType(IntegerType(typ.carrier_bits)))
     truncate = Operation(
@@ -155,7 +166,7 @@ def extend_before(
 
 
 def _legalize_binary(
-    _function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
+    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
     assert len(operation.results) == 1
     assert len(operation.operands) == 2
@@ -182,7 +193,7 @@ _SIGNED_PREDICATES = (
 
 
 def _legalize_compare(
-    _function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
+    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
@@ -220,7 +231,7 @@ def _legalize_compare(
 
 
 def _legalize_load(
-    _function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
+    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
     assert len(operation.operands) in (1, 2)
     assert len(operation.results) in (1, 2)
@@ -242,7 +253,7 @@ def _legalize_load(
 
 
 def _legalize_store(
-    _function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
+    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
     assert len(operation.operands) in (2, 3)
     assert len(operation.results) in (0, 1)
@@ -262,7 +273,7 @@ def _legalize_store(
     if width != typ.bits:
         value = operation.operands[Store.OP_value].value
         value_type = value.type
-        if isinstance(value_type, LegalizedIntegerType) and not known_extended(
+        if isinstance(value_type, LegalizedScalarType) and not known_extended(
             value, ExtensionKind.ZERO, width
         ):
             operation.operands[Store.OP_value].set(
@@ -272,16 +283,17 @@ def _legalize_store(
     return True
 
 
-type Legalizer = Callable[[MIFunction, Operation, IntegerLegalizationPolicy], bool]
+type Legalizer = Callable[[MIFunction, Operation, ScalarLegalizationPolicy], bool]
 
 
-class IntegerLegalizationPolicy:
-    """Target choices and overridable handlers for scalar integer operations."""
+class ScalarLegalizationPolicy:
+    """Target scalar carrier choices and overridable integer operation handlers."""
 
     __slots__ = ("legalizers",)
 
     def __init__(self) -> None:
         self.legalizers: dict[OperationName, Legalizer] = {
+            ops.I_Constant: _legalize_constant,
             ops.I_Add: _legalize_binary,
             ops.I_Sub: _legalize_binary,
             ops.I_Mul: _legalize_binary,
@@ -300,6 +312,12 @@ class IntegerLegalizationPolicy:
     def carrier_bits(self, source_bits: int) -> int | None:
         raise NotImplementedError
 
+    def pointer_carrier_bits(
+        self, source_type: PointerType, layout: DataLayout
+    ) -> int | None:
+        """Leave unsupported pointer representations for a later phase."""
+        return None
+
     def binary_bits(self, name: OperationName, source_bits: int) -> int | None:
         raise NotImplementedError
 
@@ -311,7 +329,7 @@ class IntegerLegalizationPolicy:
 
 
 def legalize_integer_operations(
-    function: MIFunction, policy: IntegerLegalizationPolicy
+    function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
     """Apply supported scalar operation and memory width rules."""
     changed = False

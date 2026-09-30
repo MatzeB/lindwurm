@@ -264,7 +264,7 @@ def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | Non
     for argument in arguments:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
-        if not isinstance(g.payload(argument), ConstantInt):
+        if g.int_constant(argument) is None:
             argument = g.emit(block, generic_ops.I_Freeze, typ, (argument,))
 
         operands.append(argument)

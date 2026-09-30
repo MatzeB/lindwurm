@@ -1,10 +1,12 @@
-"""x86 scalar integer legality choices for the generic MIR legalizer."""
+"""x86 scalar carriers and integer operation legality for generic MIR."""
 
 from __future__ import annotations
 
 from ir.ir import OperationName
 from isel import generic_ops as ops
-from isel.legalize import IntegerLegalizationPolicy
+from isel.legalize import ScalarLegalizationPolicy
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.types import PointerType
 
 _WIDENED_BINARY = (
     ops.I_Add,
@@ -16,13 +18,20 @@ _WIDENED_BINARY = (
 )
 
 
-class X86IntegerLegalization(IntegerLegalizationPolicy):
+class X86ScalarLegalization(ScalarLegalizationPolicy):
     def carrier_bits(self, source_bits: int) -> int | None:
         if 1 <= source_bits <= 32:
             return 32
         if source_bits <= 64:
             return 64
         return None
+
+    def pointer_carrier_bits(
+        self, source_type: PointerType, layout: DataLayout
+    ) -> int | None:
+        if source_type.address_space_id != 0 or layout.pointer_size_bits(0) != 64:
+            return None
+        return 64
 
     def comparison_bits(self, source_bits: int) -> int | None:
         if source_bits in (8, 16, 32, 64):
@@ -46,4 +55,4 @@ class X86IntegerLegalization(IntegerLegalizationPolicy):
         return 32 if source_bits < 32 else None
 
 
-X86_INTEGER_LEGALIZATION = X86IntegerLegalization()
+X86_SCALAR_LEGALIZATION = X86ScalarLegalization()

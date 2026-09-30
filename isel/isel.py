@@ -128,7 +128,7 @@ class ISelContext:
     )
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
-    memory_flags: dict[g.SourceValue, Value] = field(default_factory=dict, repr=False)
+    memory_flags: dict[Value, Value] = field(default_factory=dict, repr=False)
     state_plan: StatePlan = field(default_factory=StatePlan, repr=False)
     state_joins: dict[Value, Value] = field(default_factory=dict, repr=False)
 

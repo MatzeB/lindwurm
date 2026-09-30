@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from ir.ir import OpResult
+from isel import generic as g
+from isel import generic_ops as ops
 from isel.generic_ops import (
     I_Add,
     I_Alloca,
@@ -24,7 +27,13 @@ from isel.generic_ops import (
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC, LLVMSource, llvm2mir
 from llvm_ir.basic_block import Instruction
-from llvm_ir.constants import Constant, ConstantExpr, ConstantInt
+from llvm_ir.constants import (
+    Constant,
+    ConstantExpr,
+    ConstantInt,
+    PoisonValue,
+    UndefValue,
+)
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Add
 from llvm_ir.types import IntegerType
@@ -132,6 +141,44 @@ def test_constants_and_globals_are_opaque_values() -> None:
     assert isinstance(constants[0].properties.value, ConstantExpr)
     assert constants[0].operands == []
     assert globals[0].operands == []
+
+
+def test_undef_and_poison_have_distinct_native_definitions() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f() {
+          %a = freeze i32 undef
+          %b = freeze i32 poison
+          %result = add i32 %a, %b
+          ret i32 %result
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    freezes = [op for op in function.entry() if op.name is ops.I_Freeze]
+    for freeze, name, constant_class in zip(
+        freezes,
+        (ops.I_UndefValue, ops.I_PoisonValue),
+        (UndefValue, PoisonValue),
+        strict=True,
+    ):
+        operand = freeze.operands[0].value
+        assert isinstance(operand, OpResult)
+        definition = operand.owner
+        assert definition.name is name
+        assert definition.properties is None and not definition.operands
+        assert g.value_type(operand) == IntegerType(32)
+        assert g.payload(operand) is operand
+        # Scratch builders use the same representation as frontend transfer.
+        scratch = g.as_value(function.entry(), constant_class(IntegerType(32)))
+        assert isinstance(scratch, OpResult)
+        assert scratch.owner.name is name
+        assert scratch.owner.properties is None
+    assert not rewrite_generic_mir(function, module.get_data_layout())
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
 
 
 def test_transfer_existing_llvm_corpus() -> None:

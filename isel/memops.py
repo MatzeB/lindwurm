@@ -173,7 +173,7 @@ def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | 
         target = g.payload(value.operands[0].value)
         arguments = g.call_arguments(value)
         types = [g.value_type(argument) for argument in arguments]
-        volatile = g.payload(arguments[-1])
+        volatile = g.int_constant(arguments[-1])
         typ = g.value_type(value)
         function_type = g.attr(value, "function_type")
         bundles = g.attr(value, "bundles")
@@ -183,7 +183,11 @@ def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | 
         target = value.operands[Call.OP_target]
         arguments = value.arguments
         types = [argument.type for argument in arguments]
-        volatile = arguments[-1] if arguments else None
+        volatile = (
+            arguments[-1].value
+            if arguments and isinstance(arguments[-1], ConstantInt)
+            else None
+        )
         typ = value.type
         function_type = value.function_type
         bundles = value.bundles
@@ -213,11 +217,11 @@ def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | 
         typ is not typ_void
         or types != expected
         or function_type.variable_arguments
-        or not isinstance(volatile, ConstantInt)
+        or volatile is None
     ):
         raise ValueError(f"Invalid memory intrinsic {name}")
     if (
-        volatile.value != 0
+        volatile != 0
         or length_type.bits > size_bits
         or bundles
         or convention != 0

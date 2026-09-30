@@ -215,7 +215,7 @@ def _known_defined(operand: Value) -> bool:
     if not isinstance(operand, OpResult):
         return False
     producer = operand.owner
-    if producer.name is ops.I_Freeze or producer.name is ops.I_Global:
+    if producer.name in (ops.I_Freeze, ops.I_Global, ops.I_IntConstant):
         return True
     source = producer.properties
     if producer.name is ops.I_Constant and isinstance(source, LLVMSource):

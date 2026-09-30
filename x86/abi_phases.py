@@ -36,7 +36,7 @@ from mir.mioperation import FixedRegisterResult
 from target.registers import Register
 
 from .cconv import decide_calling_conv
-from .legalize import X86_INTEGER_LEGALIZATION
+from .legalize import X86_SCALAR_LEGALIZATION
 
 
 @dataclass(slots=True)
@@ -130,7 +130,7 @@ def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension
         if "zeroext" in kinds
         else None
     )
-    extent = X86_INTEGER_LEGALIZATION.abi_extension_bits(typ.bits)
+    extent = X86_SCALAR_LEGALIZATION.abi_extension_bits(typ.bits)
     if kind is None or extent is None:
         return None
     return ABIExtension(kind, typ.bits, extent)

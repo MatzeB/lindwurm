@@ -27,7 +27,7 @@ Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 
 from __future__ import annotations
 
-from ir.ir import Block, Value
+from ir.ir import Block, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import (
@@ -37,7 +37,6 @@ from isel.isel import (
     isel_parent,
     isel_temporary_block,
 )
-from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
@@ -114,9 +113,9 @@ def _integer_bits(source_type: LLVMType, name: str) -> int:
     return source_type.bits
 
 
-def _zero_is_poison(llvm_call: g.SourceValue, name: str) -> bool:
+def _zero_is_poison(llvm_call: Operation, name: str) -> bool:
     flag = g.call_arguments(llvm_call)[1]
-    if not isinstance(g.payload(flag), LLVMConstantInt):
+    if g.int_constant(flag) is None:
         raise ValueError(f"Invalid {name}: the zero flag is not a constant")
     return g.attr(flag, "value") != 0
 
@@ -144,7 +143,7 @@ def _bit_scan(
     fallback_value = (
         isel.isel_undef_value(ctx, CLS_GR64)
         if fallback is None
-        else isel._isel_constant(ctx, fallback, 32)
+        else isel._isel_int_constant(ctx, fallback, 32)
     )
     add_reg_op(operation, op.OP_fallback, fallback_value)
     if g.is_selected(source, ctx.function):
@@ -156,11 +155,11 @@ def _bit_scan(
     return result
 
 
-def _ctlz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.value_type(llvm_call), name)
     fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     block = isel_parent(ctx, llvm_call)
-    source: g.SourceValue = g.call_arguments(llvm_call)[0]
+    source: Value = g.call_arguments(llvm_call)[0]
     if bits == 8:
         source = isel._isel_extended(ctx, block, source, 8, 32, signed=False)
     index = _bit_scan(ctx, _BSR[32 if bits == 8 else bits], block, source, fallback)
@@ -168,7 +167,7 @@ def _ctlz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
     return _binary_immediate(xor, block, index, bits - 1)
 
 
-def _cttz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.value_type(llvm_call), name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
     block = isel_parent(ctx, llvm_call)
@@ -186,7 +185,7 @@ def _cttz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
     return _bit_scan(ctx, _BSF[32], block, marked, None)
 
 
-def _bswap(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+def _bswap(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.value_type(llvm_call), name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
@@ -214,7 +213,7 @@ def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> 
     return result
 
 
-def _bitreverse(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.value_type(llvm_call), name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
@@ -233,7 +232,7 @@ def _bitreverse(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
     for shift, pattern in ((4, 0x0F), (2, 0x33), (1, 0x55)):
         mask = int.from_bytes(bytes([pattern]) * (bits // 8), "little")
         if wide:
-            mask_value = isel._isel_constant(ctx, mask, 64)
+            mask_value = isel._isel_int_constant(ctx, mask, 64)
             low = _combine(insn.I_AND64rr, block, value, mask_value)
         else:
             low = _binary_immediate(insn.I_AND32ri, block, value, mask)
@@ -248,7 +247,7 @@ def _bitreverse(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
 
 
 def _with_overflow(
-    ctx: X86ISel, llvm_call: g.SourceValue, name: str, kind: str
+    ctx: X86ISel, llvm_call: Operation, name: str, kind: str
 ) -> tuple[Value, Value]:
     source_type = g.value_type(llvm_call)
     if not isinstance(source_type, StructType) or len(source_type.contained_types) != 2:
@@ -280,7 +279,7 @@ def _with_overflow(
 
 
 def _libm_call(
-    ctx: X86ISel, llvm_call: g.SourceValue, function_name: str
+    ctx: X86ISel, llvm_call: Operation, function_name: str
 ) -> tuple[Value | Forward, Value]:
     block = isel_temporary_block(ctx, llvm_call)
     function_type = FunctionType(
@@ -316,7 +315,7 @@ def _libm_call(
     return state, result
 
 
-def _next_instruction(llvm_call: g.SourceValue) -> g.SourceValue:
+def _next_instruction(llvm_call: Operation) -> Operation:
     source_block = g.value_block(llvm_call)
     assert isinstance(source_block, Block)
     instructions = source_block.operations
@@ -324,7 +323,7 @@ def _next_instruction(llvm_call: g.SourceValue) -> g.SourceValue:
 
 
 def select_intrinsic(
-    ctx: X86ISel, llvm_call: g.SourceValue, name: str
+    ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
     """The state and value of the intrinsic `name`, or None when it is not
     one of this module's."""

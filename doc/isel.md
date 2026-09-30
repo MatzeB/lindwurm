@@ -17,11 +17,13 @@ through assembly emission. Verification runs after every phase; stop options
 can print either generic or selected MIR.
 The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
-classes: `Add` becomes `I_Add`, for example. All non-global constants use
-`I_Constant`, and LLVM global values use `I_Global`; either operation holds
-its source object without copying the constant-expression operands. Every
-operation retains its original LLVM value as properties so flags, predicates,
-attributes, metadata and other details remain available to subsequent lowering.
+classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct
+`I_UndefValue` and `I_PoisonValue` operations with no operands or payload; their
+single result carries the type. Other constants use `I_Constant`, and LLVM
+global values use `I_Global`; either operation holds its source object without
+copying the constant-expression operands. Instruction operations retain their
+original LLVM value as properties so flags, predicates, attributes, metadata
+and other details remain available to subsequent lowering.
 LLVM types initially remain attached to SSA values. Later phases can replace
 them with legalized carrier types or fixed register constraints.
 `LLVM_TO_GENERIC` in `isel/llvm2mir.py` maps LLVM classes to these generic
@@ -30,8 +32,8 @@ operation names explicitly; the generic operations do not import LLVM classes.
 The transfer creates a MIR block per LLVM block, an ABI exit block, entry
 arguments for LLVM parameters, and block arguments for phis. Incoming phi
 values move onto the corresponding CFG edges, including duplicate edges from
-one predecessor. Constants and global references become opaque definitions
-in the entry block. No machine instruction has been chosen and the function
+one predecessor. Constants and global references become definitions in the
+entry block. No machine instruction has been chosen and the function
 does not have MIR's `SCHEDULED` property.
 
 The generic rewrite pass walks the transferred MIR operations to a fixed point
@@ -81,21 +83,35 @@ call entry is diagnosed. `ABIPlan.materialized` means the pass ran, while
 `entry_materialized`, `returns_materialized`, and each call plan's
 `materialized` flag record the actual converted boundaries.
 
-`isel/legalize.py:legalize_integer_types()` asks the target for each integer
-carrier width. The initial x86 policy in `x86/legalize.py` uses 32 bits for
-source widths up to 32, and 64 bits for widths up to 64.
-`LegalizedIntegerType` keeps both widths; the MIR printer spells an i5 in a
-32-bit carrier as `:i32<i5>`. Only the low source-width bits are meaningful;
-higher carrier bits are unspecified. Consumers extend when they need those
-bits. This changes SSA values, including block
-arguments and edge destinations, together. It does not change an operation's
-source-width meaning. Values wider than 64 bits remain unchanged for later
-rules. The target selector must materialize a legalized `ConstantInt` from its
-parser-normalized signed value in the carrier; the local extension proof for
-constants relies on that representation.
+`isel/legalize.py:legalize_scalar_types()` asks the target for integer and
+pointer carrier widths, using an explicit `DataLayout` for pointers.
+`LegalizedScalarType(source_type, carrier_bits)` retains the logical integer
+or pointer type, including a pointer's address space. The MIR printer spells
+an i5 in a 32-bit carrier as `:i32<i5>` and a pointer in a 64-bit carrier as
+`:i64<ptr>`. Native-width integers print simply as `:i32` or `:i64`.
+For integers, only the low source-width bits are meaningful; higher carrier
+bits are unspecified. Consumers extend when they need those bits. This
+changes SSA values, including block arguments and edge destinations,
+together. It does not change an operation's source-type meaning.
 
-`IntegerLegalizationPolicy` owns a dictionary from `OperationName` to
-legalizer functions. It installs the generic binary, comparison, load, and
+The initial x86 policy in `x86/legalize.py` uses 32 bits for integer source
+widths up to 32, and 64 bits for widths up to 64. It gives address-space-zero
+pointers a 64-bit carrier when the data layout specifies 64-bit pointers.
+Pointer carrier widths are independent of GEP index widths. Unsupported
+integer widths and pointer representations remain unchanged for later rules.
+The base policy leaves pointers unchanged; targets opt in through
+`pointer_carrier_bits()`.
+
+Operation legalization converts supported scalar integer constants
+from `I_Constant` to `I_IntConstant`. Its `IntConstant` properties hold the
+parser-normalized signed integer (i1 remains 0 or 1), with no LLVM payload;
+the result retains its logical and carrier type. Selection must materialize
+that signed value in the carrier, since extension proofs rely on it. Masks
+introduced by legalization also use `I_IntConstant`. Wider unsupported
+integers and aggregate or constant-expression payloads remain opaque.
+
+`ScalarLegalizationPolicy` owns a dictionary from `OperationName` to
+legalizer functions. It installs the generic constant, binary, comparison, load, and
 store handlers by default. The x86 policy supplies width choices and can
 replace an individual entry through `set_legalizer()`. The
 driver dispatches once by operation name; each handler asserts its required
@@ -207,7 +223,11 @@ operation's name and read its SSA operands; uses are the actual `OpOperand`
 and `BlockEdgeOperand` objects. Block parameters and CFG edges are consumed
 directly. Selection maps source SSA results to output values, and source
 operations to output states. No graph, instruction, parameter, or use views
-are created.
+are created. Rule arguments and matched loads/stores use `Operation`; SSA
+operands and computed values use `Value`. The broader `SourceValue` union is
+reserved for helpers that also accept opaque constant/global payloads or
+scratch-expression operations. Operand queries preserve native `Value` types
+when their input is MIR.
 
 `isel/generic.py` shares small opcode, logical-type, and constant-payload
 queries. Opaque LLVM constants/globals and retained non-SSA attributes remain

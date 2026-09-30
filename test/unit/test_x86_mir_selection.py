@@ -6,26 +6,28 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OpOperand, OpResult, Value
+from ir.ir import Operation, OperationName, OpOperand, OpResult, Value
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
-from isel.legalize import legalize_integer_operations, legalize_integer_types
+from isel.legalize import legalize_integer_operations, legalize_scalar_types
 from isel.llvm2mir import LLVMSource, llvm2mir
-from llvm_ir.constants import ConstantInt
+from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import is_mi_operation
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.verify import MIVerifyContext, check_function
+from x86._isel_address import match_address
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
-from x86.gen.instructions import I_MOV32mi, I_MOV32rm, I_XOR32ri
+from x86.gen.instructions import I_LEA64r, I_MOV32mi, I_MOV32rm, I_XOR32ri
 from x86.isel import VALUE_RULES, x86_select_instructions
 from x86.isel_context import X86ISel
-from x86.legalize import X86_INTEGER_LEGALIZATION
+from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.policy import x86_policy
 
 
@@ -36,9 +38,9 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     function = llvm2mir(source, parallel_loads=parallel_loads)
     rewrite_generic_mir(function, module.get_data_layout())
     plan_x86_abi(function, source)
-    legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
-    legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
+    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
     return source, function
 
 
@@ -70,7 +72,7 @@ def test_selection_uses_current_opcode_and_operands() -> None:
     add.name = ops.I_Xor
     constant = add.operands[1].value
     assert isinstance(constant, OpResult)
-    constant.owner.properties = LLVMSource(ConstantInt(IntegerType(32), 99))
+    constant.owner.properties = ops.IntConstant(99)
     # The source's SSA can differ after transfer. It is only provenance now.
     set_operand(
         source.basic_blocks[0].instructions[0], 1, ConstantInt(IntegerType(32), 123)
@@ -155,10 +157,24 @@ def test_load_fold_checks_unscheduled_dependencies() -> None:
     assert len(_operations(selected, I_MOV32rm)) == 1
 
 
-def test_rules_receive_original_mir_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    source, function = _prepare(
-        "define i32 @f(i32 %x) { %sum = add i32 %x, 7 ret i32 %sum }"
-    )
+@pytest.mark.parametrize(
+    "text",
+    [
+        "define i32 @f(i32 %x) { %sum = add i32 %x, 7 ret i32 %sum }",
+        """
+    define void @f(ptr %p) {
+      %x = load <4 x i32>, ptr %p
+      %sum = add <4 x i32> %x, %x
+      store <4 x i32> %sum, ptr %p
+      ret void
+    }
+    """,
+    ],
+)
+def test_rules_receive_original_mir_operations(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    source, function = _prepare(text)
     (add,) = _operations(function, ops.I_Add)
     original = VALUE_RULES[ops.I_Add]
     seen: list[Operation] = []
@@ -173,6 +189,106 @@ def test_rules_receive_original_mir_operations(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setitem(VALUE_RULES, ops.I_Add, select)
     _select(source, function)
     assert seen == [add]
+
+
+def test_address_terms_are_native_values() -> None:
+    source, function = _prepare("""
+        define i64 @f(i64 %x, i64 %y) {
+          %scaled = shl i64 %y, 2
+          %sum = add i64 %x, %scaled
+          %result = add i64 %sum, 24
+          ret i64 %result
+        }
+    """)
+    first, result = _operations(function, ops.I_Add)
+    (shift,) = _operations(function, ops.I_Shl)
+    address = match_address(
+        result.results[0], source.parent.get_data_layout(), fold_root=True
+    )
+    assert address.base is first.operands[0].value
+    assert address.index is shift.operands[0].value
+    assert address.scale == 2
+    assert address.address is not None and address.address.offset == 24
+    _select(source, function)
+
+
+def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
+    source, function = _prepare(
+        "@g = internal global i64 0\ndefine ptr @f() { ret ptr @g }"
+    )
+    (reference,) = _operations(function, ops.I_Global)
+    assert isinstance(reference.properties, LLVMSource)
+    constant = PtrAddConstantExpr(
+        reference.properties.value, ConstantInt(IntegerType(64), 24)
+    )
+    reference.name = ops.I_Constant
+    reference.properties = LLVMSource(constant)
+    selected = _select(source, function)
+    (lea,) = _operations(selected, I_LEA64r)
+    address = lea.properties.src.address
+    assert address.symbol_or_stackaddress == "g" and address.offset == 24
+
+
+@pytest.mark.parametrize(
+    "typ, literal, name",
+    [
+        ("i32", "undef", ops.I_UndefValue),
+        ("i32", "poison", ops.I_PoisonValue),
+        ("double", "undef", ops.I_UndefValue),
+        ("double", "poison", ops.I_PoisonValue),
+        ("<4 x i32>", "undef", ops.I_UndefValue),
+        ("<4 x i32>", "poison", ops.I_PoisonValue),
+        ("x86_fp80", "undef", ops.I_UndefValue),
+        ("x86_fp80", "poison", ops.I_PoisonValue),
+        ("i5", "-3", ops.I_IntConstant),
+        ("i32", "42", ops.I_IntConstant),
+        ("double", "1.5", ops.I_Constant),
+        ("ptr", "null", ops.I_Constant),
+        ("ptr", "undef", ops.I_UndefValue),
+        ("ptr", "poison", ops.I_PoisonValue),
+        ("ptr", "@global", ops.I_Global),
+        ("i64", "ptrtoint (ptr @global to i64)", ops.I_Constant),
+        ("<2 x ptr>", "<ptr @global, ptr null>", ops.I_Constant),
+        ("<4 x i32>", "<i32 1, i32 undef, i32 poison, i32 4>", ops.I_Constant),
+    ],
+)
+def test_constant_rules_receive_native_operations(
+    monkeypatch: pytest.MonkeyPatch, typ: str, literal: str, name: OperationName
+) -> None:
+    if typ.startswith("<"):
+        body = (
+            f"define void @f(ptr %out) {{ store {typ} {literal}, ptr %out ret void }}"
+        )
+    elif typ == "x86_fp80":
+        body = (
+            f"define double @f() {{ %x = fptrunc x86_fp80 {literal} to double "
+            "ret double %x }"
+        )
+    else:
+        body = f"define {typ} @f() {{ ret {typ} {literal} }}"
+    source, function = _prepare(f"@global = global i32 0\n{body}")
+    (constant,) = _operations(function, name)
+    original = VALUE_RULES[name]
+    seen: list[Operation] = []
+
+    def select(ctx: X86ISel, operation: Operation) -> Value | Forward | None:
+        seen.append(operation)
+        return original(ctx, operation)
+
+    monkeypatch.setitem(VALUE_RULES, name, select)
+    _select(source, function)
+    assert constant in seen
+
+
+@pytest.mark.parametrize("literal", ["undef", "poison"])
+def test_freeze_undefined_scalar_materializes_stable_value(literal: str) -> None:
+    source, function = _prepare(
+        f"define i32 @f() {{ %x = freeze i32 {literal} ret i32 %x }}"
+    )
+    selected = _select(source, function)
+    returned = selected.exit().ins[0].operands[1].value
+    assert isinstance(returned, OpResult)
+    assert returned.owner.name is not ARBITRARY
 
 
 @pytest.mark.parametrize(

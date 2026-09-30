@@ -410,6 +410,12 @@ def _transfer(destination: BasicBlock, predecessor: BasicBlock) -> Action:
     return Transfer(destination, predecessor, tuple(incoming))
 
 
+def _integer_constant(value: object) -> int | None:
+    if isinstance(value, IRValue):
+        return g.int_constant(value)
+    return value.value if isinstance(value, ConstantInt) else None
+
+
 def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
     if not policy.allow_constant_results or not isinstance(action, Transfer):
         return None
@@ -418,7 +424,14 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
         instructions = [
             op
             for op in block
-            if op.name not in (generic_ops.I_Constant, generic_ops.I_Global)
+            if op.name
+            not in (
+                generic_ops.I_Constant,
+                generic_ops.I_IntConstant,
+                generic_ops.I_Global,
+                generic_ops.I_UndefValue,
+                generic_ops.I_PoisonValue,
+            )
         ]
         if (
             len(instructions) == 1
@@ -437,16 +450,18 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
         return None
     values = []
     for phi, value in action.incoming:
-        value = g.payload(value) if isinstance(value, IRValue) else value
         phi_type = g.value_type(phi) if isinstance(phi, BlockArgument) else phi.type
-        if not isinstance(value, (ConstantInt, ConstantFP)) or value.type != phi_type:
+        value_type = g.value_type(value) if isinstance(value, IRValue) else value.type
+        if value_type != phi_type:
             return None
+        integer = _integer_constant(value)
+        value = g.payload(value) if isinstance(value, IRValue) else value
         if (
-            isinstance(value, ConstantInt)
+            integer is not None
             and isinstance(phi_type, IntegerType)
             and phi_type.bits in policy.result_widths
         ):
-            values.append(value.value % (1 << phi_type.bits))
+            values.append(integer % (1 << phi_type.bits))
         elif (
             isinstance(value, ConstantFP)
             and is_floating_point_type(phi_type)
@@ -994,11 +1009,16 @@ def plan_switch(
     undefined = set()
     for i in range(2, len(operands), 2):
         value, dest = operands[i : i + 2]
-        if not isinstance(value, ConstantInt) or value.type != selector_type:
+        integer = _integer_constant(value)
+        if integer is None:
+            raise ValueError("Switch cases must be constants of the selector type")
+        assert not isinstance(value, Block)
+        value_type = g.value_type(value) if isinstance(value, IRValue) else value.type
+        if value_type != selector_type:
             raise ValueError("Switch cases must be constants of the selector type")
         if not isinstance(dest, BasicBlock):
             raise ValueError("Switch case destination must be a basic block")
-        number = _signed(value.value, bits)
+        number = _signed(integer, bits)
         if number in seen:
             raise ValueError("Duplicate switch case")
         seen.add(number)
@@ -1019,8 +1039,8 @@ def plan_switch(
         raise ValueError("Weight supplied for a nonexistent switch case")
     domain = _Domain(domain.low, domain.high, frozenset(undefined))
     ordered = tuple(sorted(cases, key=lambda c: c.value))
-    if isinstance(selector, ConstantInt):
-        value = _signed(selector.value, bits)
+    if (integer := _integer_constant(selector)) is not None:
+        value = _signed(integer, bits)
         if not domain.low <= value <= domain.high:
             raise ValueError("Constant selector contradicts switch facts")
         root = (

@@ -25,6 +25,7 @@ from llvm_ir.constants import (
     ConstantExprOpcode,
     ConstantInt,
     GetElementPtrConstantExpr,
+    PoisonValue,
     PtrAddConstantExpr,
     UndefValue,
 )
@@ -134,6 +135,8 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.And: ops.I_And,
     llvm_instructions.Or: ops.I_Or,
     llvm_instructions.Xor: ops.I_Xor,
+    UndefValue: ops.I_UndefValue,
+    PoisonValue: ops.I_PoisonValue,
     Constant: ops.I_Constant,
     GlobalValue: ops.I_Global,
     llvm_instructions.InlineAsm: ops.I_InlineAsm,
@@ -149,10 +152,15 @@ class LLVMValueType(Type):
 
 
 @dataclass(slots=True, frozen=True)
-class LegalizedIntegerType(Type):
-    """Low source_bits are meaningful; the remaining carrier bits are unspecified."""
+class LegalizedScalarType(Type):
+    """An integer register carrier retaining its logical integer/pointer type.
 
-    source_bits: int
+    Integer carriers define the low source-width bits; other bits may be
+    unspecified. Pointer address spaces remain part of source_type, with
+    pointer and index widths determined independently by the data layout.
+    """
+
+    source_type: IntegerType | PointerType
     carrier_bits: int
 
 
@@ -174,11 +182,17 @@ class GeneratedSource:
     memory_bits: int | None = None
 
 
+def constant_operation_name(value: Constant) -> OperationName:
+    if isinstance(value, PoisonValue):
+        return ops.I_PoisonValue
+    if isinstance(value, UndefValue):
+        return ops.I_UndefValue
+    return ops.I_Global if isinstance(value, GlobalValue) else ops.I_Constant
+
+
 def _operation_name(value: LLVMValue) -> OperationName:
-    if isinstance(value, GlobalValue):
-        return LLVM_TO_GENERIC[GlobalValue]
     if isinstance(value, Constant):
-        return LLVM_TO_GENERIC[Constant]
+        return constant_operation_name(value)
     name = LLVM_TO_GENERIC.get(type(value))
     if name is None:
         raise NotImplementedError(f"LLVM-to-MIR transfer of {type(value).__name__}")
@@ -413,7 +427,11 @@ class _Transfer:
         if not isinstance(source, (Constant, InlineAsm, MetadataAsValue)):
             raise ValueError(f"No MIR value for {type(source).__name__}")
         entry = self.function.entry()
-        operation = Operation(_operation_name(source), entry, LLVMSource(source))
+        operation = Operation(
+            _operation_name(source),
+            entry,
+            None if isinstance(source, UndefValue) else LLVMSource(source),
+        )
         entry.operations.insert(0, operation)
         result = operation.add_result(LLVMValueType(source.type))
         self.values[source] = result
@@ -622,14 +640,25 @@ def print_type(out: PrintContext, value_type: Type) -> None:
         formatted = StringIO()
         llvm_print_type(llvm_print_context(formatted), value_type.llvm_type)
         out.write(f":{formatted.getvalue()}")
-    elif isinstance(value_type, LegalizedIntegerType):
-        out.write(f":i{value_type.carrier_bits}<i{value_type.source_bits}>")
+    elif isinstance(value_type, LegalizedScalarType):
+        out.write(f":i{value_type.carrier_bits}")
+        source_type = value_type.source_type
+        if not (
+            isinstance(source_type, IntegerType)
+            and source_type.bits == value_type.carrier_bits
+        ):
+            formatted = StringIO()
+            llvm_print_type(llvm_print_context(formatted), source_type)
+            out.write(f"<{formatted.getvalue()}>")
     else:
         mir_print_type(out, value_type)
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
+    if isinstance(source, ops.IntConstant):
+        out.write(f" [{source.value}]")
+        return
     if isinstance(source, GeneratedSource):
         details = []
         if source.operation_bits is not None:

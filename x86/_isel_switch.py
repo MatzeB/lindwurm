@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Block, IROperand, Value
+from ir.ir import Block, IROperand, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import isel_block, isel_unique_name
@@ -154,7 +154,7 @@ def _signed64(value: int) -> int:
 @dataclass(slots=True)
 class _SwitchContext:
     isel: X86ISel = field(repr=False)
-    switch: g.SourceValue = field(repr=False)
+    switch: Operation = field(repr=False)
     root: Block = field(repr=False)
     # Sign-extended to `width`.
     selector: Value = field(repr=False)
@@ -168,7 +168,7 @@ def _signed(value: int, bits: int) -> int:
 
 
 def _constant(ctx: _SwitchContext, value: int) -> Value:
-    return isel._isel_constant(ctx.isel, value, 64)
+    return isel._isel_int_constant(ctx.isel, value, 64)
 
 
 def _binary(
@@ -457,7 +457,7 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     new_mi_operation(insn.I_JMP_1, block)
 
 
-def select_switch(ctx: X86ISel, switch: g.SourceValue) -> Value:
+def select_switch(ctx: X86ISel, switch: Operation) -> Value:
     plan = ctx.switch_plans[g.operation(switch)]
     block = isel_block(ctx, g.value_block(switch))
     width = 32 if plan.bits <= 32 else 64

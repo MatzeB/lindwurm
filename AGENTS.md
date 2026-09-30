@@ -76,7 +76,7 @@ commit they measure. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 The active `cg_test.py` path starts with `parse` → `llvm2mir` →
-`rewrite_generic_mir` → `plan_x86_abi` → `legalize_integer_types` →
+`rewrite_generic_mir` → `plan_x86_abi` → `legalize_scalar_types` →
 `materialize_x86_abi` → `legalize_integer_operations`, then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →

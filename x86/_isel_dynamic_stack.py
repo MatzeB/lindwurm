@@ -56,8 +56,9 @@ _I64 = IntegerType(64)
 
 
 def is_dynamic_alloca(alloca: g.SourceValue, function: MIFunction) -> bool:
-    return g.value_block(alloca) is not g.source_blocks(function)[0] or not isinstance(
-        g.payload(g.input_value(alloca, 0)), LLVMConstantInt
+    return (
+        g.value_block(alloca) is not g.source_blocks(function)[0]
+        or g.int_constant(g.input_value(alloca, 0)) is None
     )
 
 
@@ -105,7 +106,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
         count = g.input_value(alloca, 0)
         size: g.SourceValue
-        if isinstance(g.payload(count), LLVMConstantInt):
+        if g.int_constant(count) is not None:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             # Unsigned, like any alloca count.
@@ -178,7 +179,7 @@ def select_dynamic_alloca(ctx: X86ISel, alloca: g.SourceValue) -> Value:
     block = isel_parent(ctx, alloca)
     entry_rsp = _entry_stack_pointer(ctx)
     size = g.input_value(alloca, 0)
-    if isinstance(g.payload(size), LLVMConstantInt):
+    if g.int_constant(size) is not None:
         op = insn.I_SUB64ri32
         operation = new_mi_operation(
             op, block, op.properties_type(src2=g.attr(size, "value"))

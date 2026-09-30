@@ -15,6 +15,9 @@ operation name and pass native MIR operations to rules. Compound patterns
 inspect defining operations, SSA values, real use lists, and block edges
 directly. LLVM constants, types, and retained instruction attributes remain
 frontend payloads. They do not provide the operand or state graph for selection.
+Every value operation, including constants, enters the same `VALUE_RULES`
+dispatch. Arithmetic and conversion handlers choose scalar, vector, or fp80
+lowering internally; there is no type-based interception before opcode dispatch.
 
 The selector honors generic ABI imports/exports and explicit state edges.
 Its output still includes the register constraints, call clobbers, stack
@@ -144,8 +147,12 @@ only the MIR CFG reflects the switch plans.
 
 ## Addresses
 
-`match_address()` turns an LLVM pointer or integer expression into
-`base + index << scale + displacement`, possibly with a symbol:
+`match_address()` takes a native MIR pointer or integer `Value` and produces
+`base + index << scale + displacement`, possibly with a symbol. `AddressMatch`
+holds `Value | None` for `base` and `index`; callers matching an operation
+pass its result. The matcher does not mutate MIR. Opaque pointer constant
+expressions remain values until selection expands them into scratch generic
+operations, whose operands can then participate in address matching.
 
 - It opens `PtrAdd` (the byte offsets GEP preparation produces), `add`, `sub`
   by a constant, `shl` and `mul` by suitable constants, and pointer/integer
@@ -216,7 +223,15 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 
 ## Constants and global addresses
 
-- Integer constants are materialized in the entry block by `_isel_constant()`:
+- `I_Constant`, `I_IntConstant`, `I_Global`, `I_UndefValue`, and `I_PoisonValue`
+  have entries in `VALUE_RULES`, like arithmetic operations. `_isel_constant()`
+  interprets opaque LLVM payloads; `_isel_native_int_constant()` reads a MIR
+  integer. Constant-expression and aggregate children encountered as raw LLVM
+  constants get scratch MIR definitions before entering opcode dispatch.
+  Undef and poison stay distinct until selection, where both may choose any
+  bits: scalar values use `ARBITRARY`, while vectors and fp80 materialize zero.
+  Freeze of a scalar undef/poison explicitly materializes stable zero bits.
+- Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
   for sign-extendable ones, `movabs` otherwise. Floating-point +0.0 is a zeroing
   idiom (`V_SET0`, `xorps`). Every other floating-point constant is a load

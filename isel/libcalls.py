@@ -8,6 +8,7 @@ to that intrinsic. They must never enter the ordinary generic state walk.
 
 from __future__ import annotations
 
+from ir.ir import Operation
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import ISelContext, isel_temporary_block
@@ -24,7 +25,7 @@ def expand_memory_intrinsic(
     *,
     size_type: IntegerType,
     int_type: IntegerType,
-) -> g.SourceValue | None:
+) -> Operation | None:
     """Lower nonvolatile memcpy/memmove/memset in address space zero.
 
     Return None for inline/atomic variants, volatile accesses, other address

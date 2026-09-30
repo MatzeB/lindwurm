@@ -18,14 +18,13 @@ from __future__ import annotations
 from ir.ir import BlockArgument
 from isel import generic as g
 from isel import generic_ops
-from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 
 _DEPTH = 12
 
 
 def _unsigned_constant(value: g.SourceValue) -> int | None:
-    if not isinstance(g.payload(value), ConstantInt):
+    if g.int_constant(value) is None:
         return None
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
