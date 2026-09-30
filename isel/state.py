@@ -17,7 +17,7 @@ retaining sibling loads and rejecting newly introduced state/data cycles.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from llvm_ir import instructions as llvm
@@ -99,6 +99,8 @@ def _is_pure(instruction: Instruction) -> bool:
 @dataclass(slots=True)
 class StatePlan:
     inputs: dict[Instruction, StateRef] = field(default_factory=dict, repr=False)
+    independent: set[Instruction] = field(default_factory=set, repr=False)
+    transparent: set[Instruction] = field(default_factory=set, repr=False)
     # State immediately before control transfer. Stateful terminators consume
     # it themselves and supply their own outgoing states through target hooks.
     ends: dict[BasicBlock, StateRef] = field(default_factory=dict, repr=False)
@@ -217,6 +219,11 @@ def compute_state_plan(
     *,
     parallel_loads: bool = True,
     serial_blocks: Iterable[BasicBlock] = (),
+    independent: Callable[[Instruction], bool] | None = None,
+    transparent: Callable[[Instruction], bool] | None = None,
+    parallel_read: Callable[[Instruction], bool] | None = None,
+    extra_ordered: Callable[[Instruction], bool] | None = None,
+    extra_pure: Callable[[Instruction], bool] | None = None,
 ) -> StatePlan:
     """Linear-time plan; require explicit target handling of unknown effects."""
     plan = StatePlan()
@@ -232,20 +239,35 @@ def compute_state_plan(
                 state = _flush(block, base, pending)
                 plan.inputs[instruction] = state
                 plan.ends[block] = state
+            elif transparent is not None and transparent(instruction):
+                plan.transparent.add(instruction)
+            elif independent is not None and independent(instruction):
+                plan.independent.add(instruction)
             elif (
-                parallel_loads and block not in serial and is_parallel_load(instruction)
+                parallel_loads
+                and block not in serial
+                and (
+                    is_parallel_load(instruction)
+                    or (parallel_read is not None and parallel_read(instruction))
+                )
             ):
                 plan.inputs[instruction] = base
                 pending.append(instruction)
-            elif llvm_instruction_needs_state(instruction):
+            elif llvm_instruction_needs_state(instruction) or (
+                extra_ordered is not None and extra_ordered(instruction)
+            ):
                 plan.inputs[instruction] = _flush(block, base, pending)
                 base = instruction
                 pending = []
-            elif not _is_pure(instruction):
+            elif not _is_pure(instruction) and not (
+                extra_pure is not None and extra_pure(instruction)
+            ):
                 raise NotImplementedError(
                     f"No state classification for {type(instruction).__name__}"
                 )
-            if llvm_instruction_needs_state(instruction):
+            if llvm_instruction_needs_state(instruction) or (
+                extra_ordered is not None and extra_ordered(instruction)
+            ):
                 previous = instruction
         assert block in plan.ends, "State planning requires a block terminator"
     return plan

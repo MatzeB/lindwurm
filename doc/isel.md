@@ -7,6 +7,78 @@ target-independent machinery in `isel/` and the design decisions behind it.
 Target-specific details — register model, addressing modes, patterns and
 strategies — are described in `doc/<target>_isel.md`.
 
+## Generic MIR transfer (current first phase)
+
+`isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
+unscheduled MIR function. `cg_test.py` runs this one pass, verifies its result,
+prints it, and stops while the later selector phases are rebuilt. The generic
+names in `isel/generic_ops.py` currently correspond to many LLVM instruction
+classes: `Add` becomes `I_Add`, for example. All non-global constants use
+`I_Constant`, and LLVM global values use `I_Global`; either operation holds
+its source object without copying the constant-expression operands. Every
+operation retains its original LLVM value as properties so flags, predicates,
+attributes, metadata and other details remain available to subsequent lowering.
+LLVM types remain attached to SSA values until a target assigns register
+constraints.
+`LLVM_TO_GENERIC` in `isel/llvm2mir.py` maps LLVM classes to these generic
+operation names explicitly; the generic operations do not import LLVM classes.
+
+The transfer creates a MIR block per LLVM block, an ABI exit block, entry
+arguments for LLVM parameters, and block arguments for phis. Incoming phi
+values move onto the corresponding CFG edges, including duplicate edges from
+one predecessor. Constants and global references become opaque definitions
+in the entry block. No machine instruction has been chosen and the function
+does not have MIR's `SCHEDULED` property.
+
+Every block starts with a `StateType` argument. The transfer uses
+`isel/state.py:compute_state_plan()` to wire effects. Ordinary non-atomic,
+non-volatile loads can share their incoming state; their state results join
+before the next ordered effect or block exit. `--serial-state` keeps loads
+strictly ordered. Stores, atomic operations, fences, `va_arg`, and effects
+without a specific proof remain ordered. Each outgoing edge carries the
+final state to its destination's state argument; returns carry it to the
+ABI exit. An invoke's state result feeds both its normal and unwind edges.
+
+All the following policies are on by default and independently selectable.
+`--constant-load-state` gives a load an `ARBITRARY` state input when it reads
+a defined, local, non-TLS constant global without atomic or volatile access.
+`--pure-call-state` does the same for
+an ordinary direct call with no operand bundles whose attributes guarantee
+`speculatable`, `willreturn`, `nounwind`, and `memory(none)` (or `readnone`).
+These operations keep a state result, but the result does not enter the
+ordered chain. Their state inputs let later placement and scheduling treat
+them as independent. Arbitrary pointer loads and calls with only `readnone`
+are still ordered; `!invariant.load` alone does not establish that a load is
+safe to execute on another path. Each switch has a `--no-...` form and can
+be set independently in `CGContext` or `llvm2mir()`.
+
+`--safe-div-state` detaches scalar integer division
+or remainder with a constant nonzero divisor, or unsigned division/remainder
+with a divisor formed by OR-ing a nonzero constant mask, uses `ARBITRARY`
+state and produces no state result. Signed division/remainder also has the
+`INT_MIN / -1` overflow case, so a divisor of `-1` qualifies only with a
+constant dividend that is not `INT_MIN`. Unproved operations stay on the
+ordered state chain. This is a local proof; it does not yet use ranges or
+control-flow facts.
+
+`--fixed-alloca-state` leaves a constant-size alloca in the entry block without
+a state operand or result; dynamic and non-entry allocas stay ordered.
+`--transparent-intrinsics` does likewise for direct, void, bundle-free
+`llvm.assume`, `llvm.dbg.*`, and `llvm.lifetime.start/end` calls. Their generic
+operations and data operands remain available to later passes.
+`--constant-load-state` also recognizes constant-offset GEPs, byte pointer
+adds, and pointer bitcasts rooted at a local constant global. The load must
+fit inside the global's allocated size and meet its alignment under the
+module data layout; otherwise it stays on the ordinary load state group.
+`--parallel-read-calls` lets direct, bundle-free calls marked
+`speculatable`, `willreturn`, `nounwind`, `nosync`, and `memory(read)` (or
+`readonly`) share the incoming state with ordinary loads. Their state results
+join before the next ordered effect. `--serial-state` disables this grouping
+along with parallel loads.
+
+The sections below describe the previous selector and the later passes that
+will be reconnected as this phased design grows.
+
 ## Before and after
 
 A target's selector first runs `isel_preparation()` (`isel/preparation.py`),

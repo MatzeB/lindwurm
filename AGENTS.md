@@ -1,8 +1,8 @@
 # AGENTS.md — llparse
 
-LLVM IR parser and experimental x86-64 backend: parses `.ll` text into an
-SSA-based IR, then lowers it through instruction selection, scheduling and
-register allocation to assembly.
+LLVM IR parser and experimental x86-64 backend. The backend is being rebuilt
+in phases; `cg_test.py` currently parses `.ll` and prints unscheduled,
+generic MIR after `isel/llvm2mir.py`.
 
 ## Quick start
 
@@ -28,7 +28,7 @@ the task complete.
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction |
 | `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `verify.py`, `print.py` |
-| `isel/`, `scheduler/`, `regalloc/` | Target-independent instruction selection, instruction/block scheduling, register allocation |
+| `isel/`, `scheduler/`, `regalloc/` | LLVM-to-MIR transfer and later target-independent instruction selection, scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `target/` | Target abstraction: register descriptions, MIR mutation helpers |
 | `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
@@ -41,7 +41,7 @@ shaped the way they are, and what is left:
 
 | Document | Covers |
 |---|---|
-| `doc/isel.md` | Instruction selection, generic part: GEP preparation, driver, worklists, state chain, block arguments |
+| `doc/isel.md` | LLVM-to-MIR transfer, state chain, block arguments, and the earlier generic selector design |
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
@@ -75,15 +75,18 @@ commit they measure. Other notes: `analysis/README.md`,
 
 ## Compilation pipeline
 
+The currently active `cg_test.py` path is `parse` → `llvm2mir` → MIR
+verification → MIR printing. Later code-generation passes remain in the tree
+while the phased selector is rebuilt. The former assembly path was:
+
 `parse` → `x86_select_instructions` → `x86_combine` →
 `split_critical_edges` → `place_operations` → `schedule_function` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
-See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed
-by `check_function()` from `mir/verify.py`, so a pass that leaves the IR malformed
-fails immediately rather than later.
+See `cg_test.py:cg_function()` for the active usage. Its transfer result is
+checked by `check_function()` from `mir/verify.py` before printing.
 
 The surrounding passes and callee-save value model make allocation tractable:
 
@@ -142,7 +145,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Full pipeline to ELF-style assembly (`--stop-after=PASS` outputs MIR at that pass, `-v` dumps IR after each pass, `-d MODULE` sets that module's `DEBUG` flag, `--check-regalloc` checks allocation's value flow) |
+| `cg_test.py` | Current LLVM-to-MIR transfer and verified MIR printing; `--stop-before=isel.llvm2mir.llvm2mir` prints the LLVM input |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 | `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |

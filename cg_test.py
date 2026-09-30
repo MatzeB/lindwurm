@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compile LLVM IR, using passes.run for printing, verification and stop points.
+"""Print the first LLVM-to-MIR transfer phase while selection is rebuilt.
 
-Pass options use global indexes or module-qualified names; "*" prints every pass.
-Stopping before instruction selection writes LLVM IR; other stops write MIR.
+The pass runner still provides printing, verification, and stop points.  The
+remaining command-line options are retained for existing callers but do not
+run later code-generation phases in this transitional version.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import partial
 from sys import stderr
 from typing import Literal, TextIO
@@ -30,9 +31,9 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
-from llvm_ir.data_layout import DataLayout
+from isel.llvm2mir import llvm2mir
+from isel.llvm2mir import print_context as llvm_mir_print_context
 from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
@@ -43,7 +44,6 @@ from passes.run import (
     PassPipelineStopped,
     PassRunContext,
     pass_name,
-    run_pass,
     run_pass_transform,
 )
 from regalloc.check import (
@@ -53,26 +53,13 @@ from regalloc.check import (
 )
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
-from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
-from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
-from x86.emit_data import DEFAULT_DATA_LAYOUT, x86_emit_globals
-from x86.false_dependencies import x86_break_false_dependencies
-from x86.frame import x86_layout_frame
-from x86.gen.features import X86Feature
-from x86.isel import x86_select_instructions
-from x86.late_combine import x86_late_combine
+from x86.emit import name_unnamed_globals, x86_symbol_names
 from x86.passes import (
-    x86_place_operations,
     x86_schedule,
-    x86_split_critical_edges,
 )
-from x86.policy import function_policy, x86_policy
-from x86.print import print_context
-from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
-from x86.stack_ssa import x86_reconstruct_stack_contents
 
 
 @dataclass(slots=True)
@@ -94,6 +81,12 @@ class CGContext:
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
     parallel_loads: bool = True
+    constant_load_state: bool = True
+    pure_call_state: bool = True
+    safe_div_state: bool = True
+    fixed_alloca_state: bool = True
+    no_code_intrinsic_state: bool = True
+    parallel_read_calls: bool = True
     select_diamonds: bool = True
     stack_coloring: bool = True
     register_pressure_out: TextIO | None = None
@@ -237,93 +230,28 @@ def after_block_layout(
 
 
 def cg_function(
-    ctx: CGContext, llvm_function: LLVMFunction, function_number: int
+    ctx: CGContext, llvm_function: LLVMFunction, _function_number: int
 ) -> None:
-    # Also support callers which bypass the command-line entry point.
+    """Print the first, generic MIR phase while selection is rebuilt."""
     llvm_setup_dunder_str()
-    mir_setup_dunder_str(print_context)
-    run_ctx = ctx.pass_context
-    policy = x86_policy(llvm_function)
-    if not ctx.select_diamonds:
-        policy = replace(policy, select_diamonds=False)
+    mir_setup_dunder_str(llvm_mir_print_context)
     try:
         function = run_pass_transform(
-            run_ctx,
-            x86_select_instructions,
+            ctx.pass_context,
+            llvm2mir,
             llvm_function,
-            policy,
             parallel_loads=ctx.parallel_loads,
+            constant_load_state=ctx.constant_load_state,
+            pure_call_state=ctx.pure_call_state,
+            safe_div_state=ctx.safe_div_state,
+            fixed_alloca_state=ctx.fixed_alloca_state,
+            no_code_intrinsic_state=ctx.no_code_intrinsic_state,
+            parallel_read_calls=ctx.parallel_read_calls,
         )
-        # Selection decided what depends on the code it selected.
-        policy = function_policy(function)
-        run_pass(run_ctx, x86_combine, function)
-        run_pass(run_ctx, x86_split_critical_edges, function)
-        run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
-        run_pass(
-            run_ctx,
-            x86_schedule,
-            function,
-            ctx.scheduler,
-            policy,
-            ctx.count_clobbers,
-        )
-        run_pass(
-            run_ctx,
-            x86_allocate_registers,
-            function,
-            policy,
-            ctx.regalloc,
-            ctx.carry_loop_invariants,
-        )
-        run_pass(run_ctx, x86_reconstruct_stack_contents, function)
-        run_pass(run_ctx, hoist_edge_moves, function)
-        run_pass(run_ctx, x86_late_combine, function, policy)
-        run_pass(
-            run_ctx,
-            x86_layout_frame,
-            function,
-            policy,
-            stack_coloring=ctx.stack_coloring,
-        )
-        run_pass(run_ctx, x86_prologue_epilogue, function, policy)
-        run_pass(run_ctx, layout_blocks, function, policy.loop_alignment)
-        run_pass(run_ctx, x86_break_false_dependencies, function)
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))
         return
-
-    # The constants selection added to the module are named and written out
-    # with the function that made them.
-    constant_pool = [
-        constant
-        for constant in function.constant_pool
-        if isinstance(constant, LLVMGlobalVariable)
-    ]
-    ctx.symbol_names.update(x86_symbol_names(constant_pool, ctx.object_format))
-
-    x86_emit_function(
-        ctx.asm_out,
-        llvm_function.name,
-        function,
-        function_number=function_number,
-        linkage=llvm_function.linkage,
-        symbol_names=ctx.symbol_names,
-        alignment=policy.function_alignment,
-        object_format=ctx.object_format,
-        visibility=llvm_function.visibility,
-        avx=X86Feature.FeatureAVX in policy.features,
-    )
-    if constant_pool:
-        x86_emit_globals(
-            ctx.asm_out,
-            constant_pool,
-            ctx.symbol_names,
-            object_format=ctx.object_format,
-            data_layout=DataLayout(
-                llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT
-            ),
-            footer=False,
-        )
+    ctx.asm_out.write(str(function))
 
 
 def _pass_specifier(value: str) -> str | int:
@@ -353,13 +281,13 @@ def _main() -> None:
         "--stop-after",
         metavar="PASS_OR_INDEX",
         type=_pass_specifier,
-        help="end after this pass and write verified MIR instead of assembly",
+        help="end after this pass and write verified MIR",
     )
     parser.add_argument(
         "--stop-before",
         metavar="PASS_OR_INDEX",
         type=_pass_specifier,
-        help="end before this pass and write its input IR instead of assembly",
+        help="end before this pass and write its input IR",
     )
     for option, when in (("--print-before", "before"), ("--print-after", "after")):
         parser.add_argument(
@@ -412,6 +340,43 @@ def _main() -> None:
         dest="parallel_loads",
         action="store_false",
         help="keep ordinary loads on a serial state chain for comparison",
+    )
+    parser.add_argument(
+        "--constant-load-state",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="detach safe loads of local constant globals from memory state",
+    )
+    parser.add_argument(
+        "--pure-call-state",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="detach speculatable memory-free calls from memory state",
+    )
+    parser.add_argument(
+        "--safe-div-state",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="detach integer divisions proved unable to trap",
+    )
+    parser.add_argument(
+        "--fixed-alloca-state",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="omit state dependencies from fixed-size entry allocas",
+    )
+    parser.add_argument(
+        "--transparent-intrinsics",
+        dest="no_code_intrinsic_state",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="omit state dependencies from selected no-code intrinsics",
+    )
+    parser.add_argument(
+        "--parallel-read-calls",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="group speculatable read-only calls with ordinary loads",
     )
     parser.add_argument(
         "--no-select-diamonds",
@@ -486,6 +451,12 @@ def _main() -> None:
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,
+            constant_load_state=args.constant_load_state,
+            pure_call_state=args.pure_call_state,
+            safe_div_state=args.safe_div_state,
+            fixed_alloca_state=args.fixed_alloca_state,
+            no_code_intrinsic_state=args.no_code_intrinsic_state,
+            parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
             stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
@@ -518,22 +489,12 @@ def _main() -> None:
             register_pressure_out=sys.stderr if args.register_pressure else None,
             check_regalloc=args.check_regalloc,
         )
-        # Selection adds its constants to the module and writes them out itself.
-        module_globals = list(llvm_module.globals)
         function_number = 0
         for llvm_function in llvm_module.functions:
             if not llvm_function:
                 continue
             cg_function(cg_context, llvm_function, function_number)
             function_number += 1
-        if args.stop_after is None and args.stop_before is None:
-            x86_emit_globals(
-                asm_out,
-                module_globals,
-                symbol_names,
-                object_format=object_format,
-                data_layout=DataLayout(llvm_module.data_layout or DEFAULT_DATA_LAYOUT),
-            )
 
 
 if __name__ == "__main__":

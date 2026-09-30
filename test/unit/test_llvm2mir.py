@@ -1,0 +1,424 @@
+"""The initial LLVM transfer preserves SSA and serial side-effect order."""
+
+from __future__ import annotations
+
+from io import StringIO
+from pathlib import Path
+
+from isel.generic_ops import (
+    I_Add,
+    I_Alloca,
+    I_Call,
+    I_Constant,
+    I_Global,
+    I_Load,
+    I_SDiv,
+    I_SRem,
+    I_Store,
+    I_UDiv,
+    I_URem,
+)
+from isel.llvm2mir import LLVM_TO_GENERIC, LLVMSource, llvm2mir
+from llvm_ir.constants import Constant, ConstantExpr, ConstantInt
+from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import Add
+from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
+from mir.mistate import StateType
+from mir.state_join import STATE_JOIN
+from mir.verify import MIVerifyContext, check_function
+
+
+def test_transfer_phi_constants_and_state_edges() -> None:
+    assert LLVM_TO_GENERIC[Add] is I_Add
+    assert issubclass(ConstantInt, Constant)
+    assert LLVM_TO_GENERIC[Constant] is I_Constant
+    assert LLVM_TO_GENERIC[GlobalValue] is I_Global
+    module = parse(
+        StringIO("""
+        define i32 @f(ptr %p, i1 %test) {
+        entry:
+          %a = load i32, ptr %p
+          store i32 %a, ptr %p
+          br i1 %test, label %left, label %right
+        left:
+          %b = add i32 %a, 1
+          br label %join
+        right:
+          br label %join
+        join:
+          %v = phi i32 [ %b, %left ], [ %a, %right ]
+          ret i32 %v
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    entry, left, right, join, exit_block = function.blocks
+    load = next(op for op in entry if op.name is I_Load)
+    store = next(op for op in entry if op.name is I_Store)
+    add = next(op for op in left if op.name is I_Add)
+
+    assert isinstance(load.properties, LLVMSource)
+    assert load.operands[-1].value is entry.arguments[0]
+    assert store.operands[-1].value is load.results[-1]
+    assert entry.outs[0].operands[0].value is store.results[-1]
+    assert left.outs[0].operands[1].value is add.results[0]
+    assert right.outs[0].operands[1].value is load.results[0]
+    assert join.outs[0].operands[0].value is join.arguments[0]
+    assert join.outs[0].operands[1].value is join.arguments[1]
+    assert isinstance(exit_block.arguments[0].type, StateType)
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
+def test_invoke_threads_state_to_normal_and_unwind_edges() -> None:
+    source = Path(__file__).parents[1] / "invoke.ll"
+    with source.open() as stream:
+        module = parse(stream)
+    assert module is not None
+    function = llvm2mir(module.functions[-1])
+    call_block = next(block for block in function if block.name == "call")
+    invoke = call_block.terminator()
+    state = invoke.results[-1]
+    assert len(call_block.outs) == 2
+    assert all(edge.operands[0].value is state for edge in call_block.outs)
+    assert call_block.outs[0].operands[1].value is invoke.results[0]
+
+
+def test_duplicate_edges_share_a_single_phi_input() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(i1 %choice, i32 %value) {
+        entry:
+          br i1 %choice, label %join, label %join
+        join:
+          %result = phi i32 [ %value, %entry ]
+          ret i32 %result
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    entry = function.entry()
+    assert len(entry.outs) == 2
+    assert entry.outs[0].operands[1].value is entry.arguments[2]
+    assert entry.outs[1].operands[1].value is entry.arguments[2]
+
+
+def test_constants_and_globals_are_opaque_values() -> None:
+    module = parse(
+        StringIO("""
+        @g = global i32 1
+        define i64 @f() {
+          %value = load i32, ptr @g
+          ret i64 ptrtoint (ptr @g to i64)
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    constants = [op for op in function.entry() if op.name is I_Constant]
+    globals = [op for op in function.entry() if op.name is I_Global]
+    assert len(constants) == len(globals) == 1
+    assert isinstance(constants[0].properties, LLVMSource)
+    assert isinstance(constants[0].properties.value, ConstantExpr)
+    assert constants[0].operands == []
+    assert globals[0].operands == []
+
+
+def test_transfer_existing_llvm_corpus() -> None:
+    test_directory = Path(__file__).parents[1]
+    count = 0
+    for path in sorted(test_directory.glob("*.ll")):
+        with path.open() as stream:
+            module = parse(stream)
+        assert module is not None, path
+        for source in module.functions:
+            if not source:
+                continue
+            for function in (
+                llvm2mir(source),
+                llvm2mir(
+                    source,
+                    parallel_loads=False,
+                    constant_load_state=False,
+                    pure_call_state=False,
+                    safe_div_state=False,
+                    fixed_alloca_state=False,
+                    no_code_intrinsic_state=False,
+                    parallel_read_calls=False,
+                ),
+            ):
+                ctx = MIVerifyContext()
+                check_function(ctx, function)
+                assert not ctx.errors, (path, source.name, ctx.errors)
+            count += 1
+    assert count >= 700
+
+
+def test_parallel_loads_join_before_ordered_effect() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(ptr %p, ptr %q) {
+          %a = load i32, ptr %p
+          %b = load i32, ptr %q
+          %sum = add i32 %a, %b
+          store i32 %sum, ptr %p
+          ret i32 %sum
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    block = function.entry()
+    loads = [op for op in block if op.name is I_Load]
+    store = next(op for op in block if op.name is I_Store)
+    join = next(op for op in block if op.name is STATE_JOIN)
+    assert all(load.operands[-1].value is block.arguments[0] for load in loads)
+    assert {operand.value for operand in join.operands} == {
+        load.results[-1] for load in loads
+    }
+    assert store.operands[-1].value is join.results[0]
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+    serial = llvm2mir(module.functions[0], parallel_loads=False).entry()
+    serial_loads = [op for op in serial if op.name is I_Load]
+    serial_store = next(op for op in serial if op.name is I_Store)
+    assert serial_loads[1].operands[-1].value is serial_loads[0].results[-1]
+    assert serial_store.operands[-1].value is serial_loads[1].results[-1]
+    assert not any(op.name is STATE_JOIN for op in serial)
+
+
+def test_independent_state_policies() -> None:
+    module = parse(
+        StringIO("""
+        @constant = internal constant i32 7, align 4
+        @mutable = internal global i32 8, align 4
+        declare i32 @pure(i32) nounwind willreturn speculatable memory(none)
+        declare i32 @read(i32) nounwind willreturn memory(none)
+        define i32 @f(ptr %p) {
+          store i32 1, ptr %p
+          %a = load i32, ptr @constant, align 4
+          %b = load i32, ptr @mutable, align 4
+          %c = call i32 @pure(i32 %a)
+          %d = call i32 @read(i32 %b)
+          ret i32 %d
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source, constant_load_state=True, pure_call_state=True)
+    block = function.entry()
+    store = next(op for op in block if op.name is I_Store)
+    loads = [op for op in block if op.name is I_Load]
+    calls = [op for op in block if op.name is I_Call]
+    arbitrary = next(op for op in block if op.name is ARBITRARY).results[0]
+    assert loads[0].operands[-1].value is arbitrary
+    assert loads[1].operands[-1].value is store.results[-1]
+    assert calls[0].operands[-1].value is arbitrary
+    assert calls[1].operands[-1].value is loads[1].results[-1]
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+    default = llvm2mir(
+        source,
+        parallel_loads=False,
+        constant_load_state=False,
+        pure_call_state=False,
+    ).entry()
+    default_loads = [op for op in default if op.name is I_Load]
+    default_calls = [op for op in default if op.name is I_Call]
+    assert (
+        default_loads[0].operands[-1].value
+        is next(op for op in default if op.name is I_Store).results[-1]
+    )
+    assert default_calls[0].operands[-1].value is default_loads[1].results[-1]
+    assert not any(op.name is ARBITRARY for op in default)
+
+
+def test_proven_safe_divisions_have_no_state_result() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(ptr %p, i32 %x, i32 %y) {
+          store i32 1, ptr %p
+          %nonzero = or i32 %y, 1
+          %a = udiv i32 %x, 3
+          %b = urem i32 %x, %nonzero
+          %c = sdiv i32 %x, 2
+          %d = sdiv i32 2, -1
+          %e = srem i32 %x, -1
+          %f = udiv i32 %x, %y
+          %g = udiv i32 %x, 0
+          ret i32 %a
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[0]
+    function = llvm2mir(source, safe_div_state=True)
+    block = function.entry()
+    arbitrary = next(op for op in block if op.name is ARBITRARY).results[0]
+    store = next(op for op in block if op.name is I_Store)
+    divisions = [op for op in block if op.name in (I_UDiv, I_URem, I_SDiv, I_SRem)]
+    assert len(divisions) == 7
+    for op in divisions[:4]:
+        assert len(op.results) == 1
+        assert op.operands[-1].value is arbitrary
+    assert divisions[4].operands[-1].value is store.results[-1]
+    assert divisions[5].operands[-1].value is divisions[4].results[-1]
+    assert divisions[6].operands[-1].value is divisions[5].results[-1]
+    assert block.outs[0].operands[0].value is divisions[6].results[-1]
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+    serial = llvm2mir(source, safe_div_state=False).entry()
+    serial_divisions = [
+        op for op in serial if op.name in (I_UDiv, I_URem, I_SDiv, I_SRem)
+    ]
+    assert all(len(op.results) == 2 for op in serial_divisions)
+    assert not any(op.name is ARBITRARY for op in serial)
+
+
+def test_fixed_entry_alloca_and_no_code_intrinsics_are_transparent() -> None:
+    module = parse(
+        StringIO("""
+        declare void @llvm.assume(i1)
+        declare void @llvm.lifetime.start.p0(i64, ptr)
+        define void @f(i32 %n, i1 %condition) {
+        entry:
+          %fixed = alloca i32
+          %dynamic = alloca i32, i32 %n
+          call void @llvm.assume(i1 %condition)
+          call void @llvm.lifetime.start.p0(i64 4, ptr %fixed)
+          br label %next
+        next:
+          %later = alloca i32
+          ret void
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source, fixed_alloca_state=True, no_code_intrinsic_state=True)
+    entry, following, _ = function.blocks
+    allocas = [op for op in entry if op.name is I_Alloca]
+    calls = [op for op in entry if op.name is I_Call]
+    assert len(allocas[0].results) == 1
+    assert len(allocas[0].operands) == 1
+    assert len(allocas[1].results) == 2
+    assert allocas[1].operands[-1].value is entry.arguments[0]
+    assert all(len(call.results) == 0 for call in calls)
+    assert all(
+        all(not isinstance(operand.value.type, StateType) for operand in call.operands)
+        for call in calls
+    )
+    assert entry.outs[0].operands[0].value is allocas[1].results[-1]
+    later = next(op for op in following if op.name is I_Alloca)
+    assert len(later.results) == 2
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+    serial = llvm2mir(source, fixed_alloca_state=False, no_code_intrinsic_state=False)
+    assert len(next(op for op in serial.entry() if op.name is I_Alloca).results) == 2
+    assert all(len(op.results) == 1 for op in serial.entry() if op.name is I_Call)
+
+
+def test_constant_global_gep_load_checks_bounds_and_alignment() -> None:
+    module = parse(
+        StringIO("""
+        @table = internal constant [4 x i32] [i32 1, i32 2, i32 3, i32 4], align 16
+        define i32 @f() {
+          %inside = getelementptr [4 x i32], ptr @table, i32 0, i32 2
+          %a = load i32, ptr %inside, align 4
+          %outside = getelementptr [4 x i32], ptr @table, i32 0, i32 4
+          %b = load i32, ptr %outside, align 4
+          %unaligned = getelementptr i8, ptr @table, i32 1
+          %c = load i32, ptr %unaligned, align 4
+          ret i32 %a
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0], constant_load_state=True)
+    entry = function.entry()
+    loads = [op for op in entry if op.name is I_Load]
+    arbitrary = next(op for op in entry if op.name is ARBITRARY).results[0]
+    assert loads[0].operands[-1].value is arbitrary
+    assert loads[1].operands[-1].value is entry.arguments[0]
+    assert loads[2].operands[-1].value is entry.arguments[0]
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
+def test_speculatable_read_only_call_joins_load_group() -> None:
+    module = parse(
+        StringIO("""
+        declare i32 @read(ptr) nounwind willreturn speculatable nosync memory(read)
+        declare i32 @sync(ptr) nounwind willreturn speculatable memory(read)
+        define i32 @f(ptr %p, ptr %q) {
+          %a = load i32, ptr %p
+          %b = call i32 @read(ptr %q)
+          store i32 %a, ptr %p
+          %c = call i32 @sync(ptr %q)
+          ret i32 %c
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source, parallel_read_calls=True)
+    entry = function.entry()
+    load = next(op for op in entry if op.name is I_Load)
+    calls = [op for op in entry if op.name is I_Call]
+    store = next(op for op in entry if op.name is I_Store)
+    join = next(op for op in entry if op.name is STATE_JOIN)
+    assert load.operands[-1].value is entry.arguments[0]
+    assert calls[0].operands[-1].value is entry.arguments[0]
+    assert {operand.value for operand in join.operands} == {
+        load.results[-1],
+        calls[0].results[-1],
+    }
+    assert store.operands[-1].value is join.results[0]
+    assert calls[1].operands[-1].value is store.results[-1]
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+    serial = llvm2mir(source, parallel_read_calls=True, parallel_loads=False).entry()
+    serial_load = next(op for op in serial if op.name is I_Load)
+    serial_call = next(op for op in serial if op.name is I_Call)
+    assert serial_call.operands[-1].value is serial_load.results[-1]
+
+
+def test_no_code_marker_does_not_split_load_group() -> None:
+    module = parse(
+        StringIO("""
+        declare void @llvm.assume(i1)
+        define i32 @f(ptr %p, ptr %q, i1 %condition) {
+          %a = load i32, ptr %p
+          call void @llvm.assume(i1 %condition)
+          %b = load i32, ptr %q
+          store i32 %a, ptr %p
+          ret i32 %b
+        }
+    """)
+    )
+    assert module is not None
+    block = llvm2mir(module.functions[-1]).entry()
+    loads = [op for op in block if op.name is I_Load]
+    marker = next(op for op in block if op.name is I_Call)
+    join = next(op for op in block if op.name is STATE_JOIN)
+    assert all(load.operands[-1].value is block.arguments[0] for load in loads)
+    assert not marker.results
+    assert {operand.value for operand in join.operands} == {
+        load.results[-1] for load in loads
+    }
