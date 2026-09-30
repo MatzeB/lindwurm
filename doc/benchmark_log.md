@@ -35,6 +35,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: Spill-slot coloring
+
+Implementation: `ea5bb9d`. Compare the default with `--no-stack-coloring` on
+this same revision; both reconstruct contents SSA and select callee-save
+pushes identically. Only frame offset sharing is disabled in the baseline.
+
+Recompiled both cached LLVM IR translation units of
+`MultiSource/Applications/sqlite3` through `cg_test.py`, linked the resulting
+assembly with `cc -no-pie ... -lm`, and ran the suite's generated SQL commands
+using `-init sqlite3rc :memory:`. Both binaries exit successfully and match
+`sqlite3.reference_output` using the suite's `fpcmp-target -r 1.0e-9`, including
+the harness's appended `exit 0` line.
+
+| `sqlite3VdbeExec` | Coloring off | Coloring on |
+|---|---:|---:|
+| Frame bytes, including callee-save pushes | 1,704 | 1,432 |
+| Explicit `sub rsp` bytes | 1,656 | 1,384 |
+| Callee-save pushes | 6 | 6 |
+| Function machine-code bytes (`nm -S`) | 35,955 | 35,955 |
+
+The frame saves 272 bytes (16.0%). This is a static footprint measurement;
+no runtime speedup is claimed. Allocas still have separate offsets. These
+numbers describe this branch's current selection/allocation, not a comparison
+with the independently advancing main branch or llc.
+
+Inputs were read from the cached `build/bench/ir/`
+`MultiSource_Applications_sqlite3` directory of the main worktree, without
+modifying it. SHA-256:
+
+- `0_sqlite3.ll`: `76ab408f784fb3a305c551a7f2e4c7a082832348d761d09f649cf1e7bf2622d6`
+- `1_shell.ll`: `da8ef550916063301f1c865e5650fd35282841b955aff40341a2b9f01b614fd8`
+
+Local artifacts (not checked in) are under `build/stack-coloring/`: the
+`sqlite-colored` and `sqlite-uncolored` binaries and their assembly, plus
+`sqlite-run/` with copied inputs, both outputs, and comparison logs. An earlier
+cached scheduled MIR also provided an isolated frame-layout check through
+`measure.py`; the table above uses the complete fresh compilations.
+
 ## 2026-09-29: Demand-driven physical-register exit liveness
 
 Implementation: `2fb6cdc`. `RegisterLivenessQuery` now supplies precise EFLAGS
