@@ -30,7 +30,7 @@ inherited from tied results. A CFG worklist propagates summaries across edges,
 translating destination arguments to their incoming values. Both computations
 are iterative, including for long tied chains and cyclic control flow. Queries
 binary-search cached suffixes rather than traversing the remaining program.
-Liveness seeds every block, including closed cycles and paths ending in traps.
+Liveness considers every block, including closed cycles and paths ending in traps.
 
 Summaries distinguish:
 
@@ -48,6 +48,37 @@ change registers there. Uses and preferences propagate through the phi, but
 its later clobbers do not constrain the incoming register. Fixed-register exit
 arguments remain ABI reads at the edge. All hard constraints, operand pinning,
 register-unit conflicts and clobber repair remain authoritative.
+
+## Sparse SSA liveness
+
+`regalloc/liveness.py` computes block live-in/out sets with a use-driven
+predecessor walk, following libfirm's sparse liveness construction. An
+instruction use outside its definition block makes the value live in there;
+an edge operand makes it live out of the source block. Propagation walks
+predecessors until it reaches the SSA definition or a boundary already marked
+for this value. Uses local to the definition need no boundary facts. The walk
+is iterative and visits each value/block boundary at most once, without
+resimulating block instructions to a fixed point.
+
+Block arguments are definitions at block entry; edge operands are uses after
+the source terminator's results. Even an unused destination argument requires
+its incoming edge transfer. ARBITRARY values are never live. The existing
+exclusion of fixed-register operand values applies to instruction uses, not
+edge obligations. Bare Values without an SSA owner are external definitions.
+Disconnected components, closed cycles and traps are handled by inspecting
+uses in every block, rather than starting from returns.
+
+Live sets remain ordered dictionaries: roots are discovered in reverse block
+and instruction order, with edge operands before instruction operands. The
+predecessor walk follows explicit edge order. No decision depends on object
+addresses or use-list insertion order. Membership agrees with the old dense
+fixed-point analysis, but discovery order can differ and affect allocator
+tie-breaking. Tests compare against an independent dense solver.
+
+This analysis requires SSA definition/use relationships. It does not infer
+the lifetime of mutable spill-slot contents from their frame-ready state.
+The CFG-precomputed, on-demand liveness queries in libfirm's `irlivechk.c`
+are a separate possible extension; this implementation stores boundary sets.
 
 ## Choosing locations
 

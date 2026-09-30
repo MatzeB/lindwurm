@@ -1,9 +1,17 @@
+"""Sparse SSA liveness at block boundaries.
+
+Instruction uses propagate backwards through predecessors to their definition;
+edge operands are uses after their source terminator, even if the destination
+argument has no users. Each value/block boundary is visited at most once.
+Requires valid SSA definitions and edges; it does not inspect physical-register
+contents or mutable spill slots. See doc/regalloc.md for the analysis contract.
+"""
+
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 
-from ir.ir import Block, Value, predecessor_blocks
+from ir.ir import Block, BlockArgument, OpResult, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
@@ -47,34 +55,6 @@ def liveness_step_backward(
             live_values[value] = None
 
 
-def _simulate_block(
-    exclude: set[Register], block: Block, live_at_end: LiveValues
-) -> LiveValues:
-    live_values = dict(live_at_end)
-    for operation in reversed(block.operations):
-        liveness_step_backward(exclude, operation, live_values)
-
-    for argument in block.arguments:
-        live_values.pop(argument, None)
-
-    return live_values
-
-
-def _merge_succ_liveness(liveness: LivenessInfo, block: Block) -> LiveValues:
-    result: LiveValues = {}
-    for edge in block.outs:
-        # An edge operand without defined bits transfers nothing and keeps
-        # nothing alive.
-        for operand in edge.operands:
-            if not is_arbitrary(operand.value):
-                result[operand.value] = None
-        info = liveness.get(edge.dest)
-        if info is None:
-            continue
-        result.update(info.live_in)
-    return result
-
-
 def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
     print("Liveness: ")
     for block in function.blocks:
@@ -87,41 +67,60 @@ def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
 
 
 def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessInfo:
-    liveness: LivenessInfo = {}
-    worklist: deque[Block] = deque()
-    in_worklist: set[Block] = set()
+    """Compute live-in/out sets without repeatedly simulating instructions.
 
-    # Seed every block, including closed cycles that cannot reach an exit or
-    # trap. Reverse order usually brings successor facts to predecessors first.
-    for block in reversed(function.blocks):
-        worklist.append(block)
-        in_worklist.add(block)
+    Local uses need no boundary facts. Other uses seed a predecessor walk,
+    stopped by the SSA definition or an already visited boundary. Scan uses
+    in deterministic program order, not mutable use-list or set order. Bare
+    Values are treated as external definitions, as in the instruction walk.
+    """
+    liveness = {block: BlockLiveness({}, {}) for block in function.blocks}
+    predecessors = {
+        block: [edge.source for edge in block.ins] for block in function.blocks
+    }
 
-    while worklist:
-        block = worklist.popleft()
-        in_worklist.remove(block)
-        block_info = liveness.get(block)
-
-        live_out = _merge_succ_liveness(liveness, block)
-        if block_info is not None:
-            if live_out == block_info.live_out:
-                continue
-            block_info.live_out = live_out
-
-        live_in = _simulate_block(exclude, block, live_out)
-
-        if block_info is None:
-            block_info = BlockLiveness(live_in, live_out)
-            liveness[block] = block_info
-        elif block_info.live_in == live_in:
-            continue
+    def propagate(value: Value, block: Block, at_end: bool) -> None:
+        if is_arbitrary(value):
+            return
+        if isinstance(value, BlockArgument):
+            definition = value.owner
+        elif isinstance(value, OpResult):
+            definition = value.owner.block
         else:
-            block_info.live_in = live_in
-
-        for predecessor in predecessor_blocks(block):
-            if predecessor in in_worklist:
+            definition = None
+        if at_end:
+            pending = [block]
+        else:
+            if block is definition or value in liveness[block].live_in:
+                return
+            liveness[block].live_in[value] = None
+            pending = list(predecessors[block])
+        while pending:
+            current = pending.pop()
+            info = liveness[current]
+            if value in info.live_out:
                 continue
-            in_worklist.add(predecessor)
-            worklist.append(predecessor)
+            info.live_out[value] = None
+            if current is definition or value in info.live_in:
+                continue
+            info.live_in[value] = None
+            pending.extend(predecessors[current])
 
+    # Edges read terminator results, so an edge use in the definition block
+    # still needs live_out. Its destination argument is a separate definition.
+    # Visit all blocks: traps, closed cycles and disconnected components too.
+    for block in reversed(function.blocks):
+        for edge in block.outs:
+            for operand in edge.operands:
+                propagate(operand.value, block, True)
+        for operation in reversed(block.operations):
+            for operand in operation.operands:
+                value = operand.value
+                value_type = value.type
+                if (
+                    isinstance(value_type, FixedRegisterOperand)
+                    and value_type.expected_register in exclude
+                ):
+                    continue
+                propagate(value, block, False)
     return liveness
