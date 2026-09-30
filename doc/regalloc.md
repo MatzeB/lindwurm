@@ -119,7 +119,8 @@ compatibility, ties, early clobbers and physical-register clobbers remain the
 client's responsibility. It does not interpret a state token as spill contents.
 
 For post-allocation passes that only need a few physical registers,
-`mir/register_liveness.py` supplies `RegisterLivenessQuery(function, registers)`.
+`regalloc/post_regalloc_liveness.py` supplies
+`RegisterLivenessQuery(function, registers)`.
 Its `live_out(block)` returns the requested register units live after the
 terminator, including outgoing edge operands. This complements the sparse SSA
 analyses; it neither enumerates SSA values nor constructs their reachability

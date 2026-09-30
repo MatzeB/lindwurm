@@ -17,8 +17,8 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult
-from mir.register_liveness import RegisterLivenessQuery
 from mir.registers import assigned_register, step_backward
+from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen.instructions import (
     I_ADD32ri,
@@ -176,7 +176,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         raise ValueError("Late combining requires scheduled, allocated MIR")
     # Rewrites preserve EFLAGS boundary liveness: new definitions only appear
     # where flags are dead, and existing flag consumers keep their inputs.
-    flags_liveness: RegisterLivenessQuery | None = None
+    flags_liveness = RegisterLivenessQuery(function, frozenset({R_EFLAGS}))
     for block in function.blocks:
         live_units: int | None = None
         operations = block.operations.copy()
@@ -194,10 +194,6 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 match = _match_incdec(operation)
             if needs_dead_flags:
                 if live_units is None:
-                    if flags_liveness is None:
-                        flags_liveness = RegisterLivenessQuery(
-                            function, frozenset({R_EFLAGS})
-                        )
                     live_units = flags_liveness.live_out(block)
                     for later in reversed(operations[index + 1 :]):
                         live_units = step_backward(later, live_units)
