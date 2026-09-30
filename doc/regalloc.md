@@ -102,12 +102,28 @@ registers hold values the loop never reads. This is a heuristic; preserving
 constants can add saves and restores outside the loop, and pressure can still
 force recreation.
 
-Stores are deferred until all evictions are known. For one eviction the
-allocator chooses the less frequent of the definition and the recorded
-eviction point, preferring the latter on ties. Multiple evictions and boundary
-displacements still use the dominating definition. These are positions known
-to hold the original physical value; SSA dominance alone would not justify
-moving a store to an arbitrary intervening block.
+Stores are deferred until all evictions are known. The store has to come
+before every point where the slot is first needed: each eviction point, and
+each edge that brought the value into a boundary that displaced it while the
+edge still had it in its register. On every other path the slot is already
+full. The allocator takes the least frequent of these placements, preferring
+the later one on ties:
+
+- the one eviction point, if that is the only need;
+- the recorded edges, for a value only boundaries displaced;
+- the top of a block below the definition that dominates all needs and has
+  the value in its register on entry (`_dominating_top()`). It walks the
+  dominator tree from the needs' nearest common dominator up to the
+  definition. The recorded entry state proves the register holds the
+  original value on every path into that block; SSA dominance alone would
+  not justify moving a store to an arbitrary intervening block;
+- the definition, which dominates all of them.
+
+The dominating block matters for arguments and callee-saved entry values,
+which the entry defines. With the store at the definition, a function whose
+early exits need neither value still paid for the frame, the stores and the
+reloads on every call. With the store below those exits, shrink-wrapping
+moves the frame there too (`doc/x86_isel.md`, "Shrink-wrapping").
 
 ## Tied operands and commutation
 

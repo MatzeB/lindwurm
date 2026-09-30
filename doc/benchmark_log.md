@@ -35,6 +35,26 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: spill stores below early exits (SQLite)
+
+Implementation: the commit adding this entry, on `ac775db`. A deferred spill
+store may go to the top of a block below the definition that dominates all
+points needing the slot. `MultiSource/Applications/sqlite3`, output checked
+against the reference, instructions counted exactly with
+`scripts/bench.py --callgrind`:
+
+| | instructions |
+|---|---|
+| `ac775db` | 18.14G |
+| this change | 17.75G |
+| llc | 15.18G |
+
+Functions that mostly return early (`sqlite3VdbeChangeEncoding`, 10.2M
+calls; `applyNumericAffinity`; `sqlite3VdbeMemRelease`) no longer store
+their arguments and callee-saved registers, and so no longer set up a frame,
+before those exits. Cycles, one run on a machine not otherwise quiet: 5.03G
+against llc's 4.34G.
+
 ## 2026-09-29: static allocas addressed directly (SQLite)
 
 Implementation: the commit adding this entry, on `280d002`. Loads and

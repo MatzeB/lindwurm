@@ -19,6 +19,7 @@ from analysis.block_frequency import (
 )
 from analysis.register_pressure import PressureBank
 from graph.dfs import postorder
+from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
     Block,
@@ -2568,55 +2569,115 @@ def _after_definition(value: Value) -> Operation:
     return _top_of(successor)
 
 
-def _emit_deferred_spills(ctx: RegAllocContext) -> None:
+def _dominating_top(
+    ctx: RegAllocContext,
+    dominators: DominatorTree[Block],
+    value: Value,
+    needs: list[SpillPoint],
+) -> tuple[Operation, float] | None:
+    """The least frequent block top that serves every point in `needs`.
+
+    Such a block dominates all of them, lies below the definition, and has
+    `value` in its register on entry, which the recorded entry state proves
+    for every path into it: a store at its top reads the right bits. Walk the
+    dominator tree from the points' nearest common dominator up to the
+    definition's block, preferring the deepest block among equally frequent
+    ones.
+    """
+    definition = _definition_block(value)
+    block = needs[0].block
+    for need in needs[1:]:
+        block = dominators.nearest_common_dominator(block, need.block)
+    best: tuple[Operation, float] | None = None
+    while block is not definition:
+        state = ctx.entry_states.get(block)
+        if (
+            state is not None
+            and value in state.register
+            and value not in state.in_memory
+            and (best is None or _weight(ctx, block) < best[1])
+        ):
+            best = (_top_of(block), _weight(ctx, block))
+        parent = dominators.immediate_dominator(block)
+        if parent is None:
+            break
+        block = parent
+    return best
+
+
+def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     """Fill the slot of every value that was evicted, now that all points known.
 
     The definition and recorded eviction point both still hold the original
     physical value. Arbitrary intervening positions need a separate proof of
     register availability, even though the SSA definition dominates them.
+    Whatever point it takes, the store has to come before every eviction
+    point and before every edge that displaced the value at a boundary while
+    it was still in its register: those are all the places its slot is first
+    needed. The least frequent of these serves:
 
     - The one eviction point, when that is all there is. Nothing else reaches
       the slot, so the store belongs where the need arose -- often a path that
       is taken rarely, such as the call a value happens to cross.
-    - The definition otherwise, which dominates every eviction point and so
-      serves all of them with one store rather than one store each.
+    - For a value only boundaries displaced, the edges into those boundaries
+      that still had it in its register, which reconcile_edge() recorded.
+      Every path to where it is expected in memory crosses one of them: back
+      edges have it in memory already. A store on each of them serves when
+      together they run less often than the other choices -- the entry of a
+      loop only some calls reach, for a callee-saved register the loop needs.
+    - The top of a block below the definition that dominates all of them,
+      where the value is still in its register (_dominating_top()). Early
+      exits then need no store, and so no frame: the entry keeps a value that
+      only the paths past them spill in its register.
+    - The definition, which dominates every point.
 
-    For a single eviction choose the less frequent of these two safe points,
-    preferring the later store on ties. Multiple evictions still require the
-    dominating definition.
-
-    A value a boundary displaced, and nothing evicted, goes into memory on the
-    edges into that boundary that still had it in its register, which
-    reconcile_edge() recorded. Every path to where it is expected in memory
-    crosses one of them: back edges have it in memory already. A store on
-    each of them serves when together they run less often than the
-    definition -- the entry of a loop only some calls reach, for a callee-saved
-    register the loop needs.
+    On ties the later point wins, which leaves the earlier paths alone.
     """
-    for value, points in ctx.spill_points.items():
-        at = (
-            points[0].insertion_point()
-            if len(points) == 1
-            and value not in ctx.displaced
-            and _weight(ctx, points[0].block) <= _weight(ctx, _definition_block(value))
-            else _after_definition(value)
-        )
-        ctx.spill(at, value, ctx.spill_infos[value])
+    dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
     # Sorted, because `displaced` is a set of values: iterating it directly would
     # emit these in a different order from one run to the next.
-    for value in sorted(ctx.displaced, key=lambda value: ctx.value_order[value]):
-        # Turned out at a boundary and nowhere else, so it has no eviction point
-        # of its own.
-        if value in ctx.spill_points or value in ctx.filled_on_entry:
-            continue
-        edges = ctx.displaced_edges.get(value, [])
-        if edges and sum(_weight(ctx, edge.block) for edge in edges) < _weight(
-            ctx, _definition_block(value)
-        ):
-            for edge in edges:
-                ctx.spill(edge.insertion_point(), value, ctx.spill_infos[value])
-        else:
-            ctx.spill(_after_definition(value), value, ctx.spill_infos[value])
+    displaced_only = sorted(
+        (
+            value
+            for value in ctx.displaced
+            if value not in ctx.spill_points and value not in ctx.filled_on_entry
+        ),
+        key=lambda value: ctx.value_order[value],
+    )
+    for value in [*ctx.spill_points, *displaced_only]:
+        points = ctx.spill_points.get(value, [])
+        edges = ctx.displaced_edges.get(value, []) if value in ctx.displaced else []
+        definition = _weight(ctx, _definition_block(value))
+        # Candidates as (weight, preference, insertion points); later
+        # positions prefer lower numbers.
+        choices: list[tuple[float, int, list[Operation]]] = [
+            (definition, 3, [_after_definition(value)])
+        ]
+        if len(points) == 1 and value not in ctx.displaced:
+            choices.append(
+                (_weight(ctx, points[0].block), 0, [points[0].insertion_point()])
+            )
+        if not points and edges:
+            choices.append(
+                (
+                    sum(_weight(ctx, edge.block) for edge in edges),
+                    1,
+                    [edge.insertion_point() for edge in edges],
+                )
+            )
+        # Complete: a slot is first expected full after an eviction, or at a
+        # boundary that displaced the value, where an edge either records
+        # that it still had the register or brings it in memory already.
+        needs = [*points, *edges]
+        if needs:
+            top = _dominating_top(ctx, dominators, value, needs)
+            if top is not None:
+                choices.append((top[1], 2, [top[0]]))
+        _, _, positions = min(choices, key=lambda choice: choice[:2])
+        for at in positions:
+            ctx.spill(at, value, ctx.spill_infos[value])
 
 
 def _snapshot(state: RegAllocState) -> AllocState:
@@ -2940,7 +3001,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
 
     # Last, so that every eviction point is on record before the stores that
     # have to reach them are placed.
-    _emit_deferred_spills(ctx)
+    _emit_deferred_spills(ctx, function)
     _check_demoted_arguments(ctx)
     _materialize_edge_restores(ctx, function)
     # A later spill may have made an entire preservation chain unnecessary.

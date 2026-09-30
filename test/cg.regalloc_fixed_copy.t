@@ -8,11 +8,11 @@
   init_array:
   \tpushq\t%rbx (esc)
   \tsubq\t$16, %rsp (esc)
-  \tmovq\t%r9, (%rsp) (esc)
-  \tmovq\t%rdx, 8(%rsp) (esc)
+  \tmovq\t%rdx, (%rsp) (esc)
   \tmovl\t%edx, %r10d (esc)
   \tmovsd\t.Lconst.init_array.f64.7ff8000000000000(%rip), %xmm0 (esc)
   \txorl\t%r11d, %r11d (esc)
+  \tmovq\t%r9, 8(%rsp) (esc)
   \tmovq\t%r11, %r9 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -43,7 +43,7 @@
   \ttestb\t%r11b, %r11b (esc)
   \tje\t.LBB0_16 (esc)
   \ttestb\t%r11b, %r11b (esc)
-  \tmovq\t8(%rsp), %rdx (esc)
+  \tmovq\t(%rsp), %rdx (esc)
   \tjne\t.LBB0_9 (esc)
   \tmovq\t%rdi, %rax (esc)
   \tmovq\t%rdx, %rcx (esc)
@@ -55,7 +55,7 @@
   .LBB0_9:
   \txorps\t%xmm0, %xmm0 (esc)
   \tmovq\t%r11, %r8 (esc)
-  \tmovq\t(%rsp), %r9 (esc)
+  \tmovq\t8(%rsp), %r9 (esc)
   \t.p2align\t4 (esc)
   .LBB0_10:
   \tmovq\t%r11, %r10 (esc)
@@ -67,7 +67,7 @@
   \tje\t.LBB0_11 (esc)
   \tmovq\t%r11, %r10 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
-  \tmovq\t(%rsp), %r9 (esc)
+  \tmovq\t8(%rsp), %r9 (esc)
   .LBB0_13:
   \ttestb\t%r11b, %r11b (esc)
   \tjne\t.LBB0_15 (esc)
