@@ -13,6 +13,7 @@ from ir.ir import (
     OperationName,
     OpOperand,
     OpResult,
+    Type,
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -44,7 +45,9 @@ from isel.isel import (
     isel_temporary_block,
     make_operand_constraint,
 )
+from isel.legalize import legalize_scalar_constant
 from isel.libcalls import expand_memory_intrinsic
+from isel.llvm2mir import LegalizedScalarType, LLVMValueType
 from isel.magic_division import (
     bounded_unsigned_division,
     is_power_of_two,
@@ -60,8 +63,6 @@ from isel.mir_state import (
 )
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
-from llvm_ir.constants import ConstantInt as LLVMConstantInt
-from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.constants import PtrAddConstantExpr as LLVMPtrAddConstantExpr
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
@@ -73,7 +74,6 @@ from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.linkage import Linkage as LLVMLinkage
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
-from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
@@ -337,6 +337,7 @@ from .gen.registers import (
 )
 from .instruction_lists import FLAG_PRODUCERS, FMA_FORMS
 from .isel_context import VarArgs, X86ISel
+from .legalize import X86_SCALAR_LEGALIZATION
 from .operands import (
     CCODE,
     CCODE_INVERTED,
@@ -363,8 +364,9 @@ def _isel_reg_op_direct(
     ctx: X86ISel,
     operation: MIOperation,
     constraint: OperandConstraintType,
-    source_value: g.SourceValue,
+    source_value: Value,
 ) -> OpOperand:
+    assert isinstance(source_value, Value)
     adjust_register_operand(constraint)
     operand = add_mi_operand(operation, constraint)
     isel_set_or_enqueue(ctx, operand, source_value)
@@ -375,7 +377,7 @@ def _isel_reg_op(
     ctx: X86ISel,
     operation: MIOperation,
     operand_spec: MIOperandSpec,
-    source_value: g.SourceValue,
+    source_value: Value,
 ) -> OpOperand:
     assert isinstance(operand_spec, ReadRegister)
     assert operand_spec.operand_index == len(operation.operands)
@@ -478,7 +480,12 @@ def _isel_state_op(
     _set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), state)
 
 
-def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
+def _register_class_for_type(mir_type: Type) -> RegisterClass:
+    if isinstance(mir_type, LegalizedScalarType):
+        assert mir_type.carrier_bits in (32, 64)
+        return CLS_GR64
+    assert isinstance(mir_type, LLVMValueType)
+    ir_type = mir_type.llvm_type
     if isinstance(ir_type, LLVMVectorType):
         vector_bits(ir_type)
         return CLS_VR128
@@ -486,8 +493,6 @@ def _register_class_for_type(ir_type: LLVMType) -> RegisterClass:
         return CLS_VR128
     if isinstance(ir_type, LLVMIntegerType):
         assert ir_type.bits <= 64
-        return CLS_GR64
-    if isinstance(ir_type, LLVMPointerType):
         return CLS_GR64
     raise Exception("TODO unhandled type")
 
@@ -575,16 +580,14 @@ LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
 }
 
 
-def _match_immediate_simple(source_value: g.SourceValue) -> int | None:
-    if isinstance(
-        g.payload(source_value), LLVMConstantPointerNull
-    ) or g.is_undef_or_poison(source_value):
+def _match_immediate_simple(source_value: Value) -> int | None:
+    if g.is_undef_or_poison(source_value):
         # Any value does for undef and poison; see `_isel_undef_value()`.
         return 0
     return g.int_constant(source_value)
 
 
-def _match_immediate(source_value: g.SourceValue, size: int) -> int | None:
+def _match_immediate(source_value: Value, size: int) -> int | None:
     value = _match_immediate_simple(source_value)
     if value is None:
         return None
@@ -599,17 +602,23 @@ def _match_immediate(source_value: g.SourceValue, size: int) -> int | None:
     return value
 
 
-def _gpr_bits(source_type: LLVMType) -> int:
-    if isinstance(source_type, LLVMPointerType):
-        return 64
+def _gpr_bits(value: Value) -> int:
+    """Logical integer width, or the legalized carrier width for pointers.
+
+    Narrow integer comparisons, casts, and memory accesses still need their
+    logical width independently of the register carrying their value.
+    """
+    source_type = g.value_type(value)
     if isinstance(source_type, LLVMIntegerType):
         return source_type.bits
-    raise Exception("Expected an integer or pointer type")
+    if isinstance(value.type, LegalizedScalarType):
+        return value.type.carrier_bits
+    raise ValueError("Expected an integer or legalized scalar value")
 
 
-def _match_arithmetic_immediate(source_value: g.SourceValue) -> int | None:
+def _match_arithmetic_immediate(source_value: Value) -> int | None:
     """64-bit arithmetic and stores sign-extend their 32-bit immediate."""
-    if _gpr_bits(g.value_type(source_value)) != 64:
+    if _gpr_bits(source_value) != 64:
         return _match_immediate(source_value, 32)
     value = _match_immediate_simple(source_value)
     if value is None:
@@ -662,7 +671,7 @@ def _isel_funnel_shift(
     left: bool,
 ) -> Value:
     """Select `fshl`/`fshr`, using a rotate when both sources are equal."""
-    bits = _gpr_bits(g.value_type(source_value))
+    bits = _gpr_bits(source_value.results[0])
     if bits == 32:
         if first is second:
             immediate, variable = (
@@ -805,7 +814,7 @@ def _match_or_funnel_shift(
 
     first, left_count = g.data_inputs(lhs)
     second, right_count = g.data_inputs(rhs)
-    bits = _gpr_bits(g.value_type(llvm_or))
+    bits = _gpr_bits(llvm_or.results[0])
     if bits not in (32, 64):
         return None
 
@@ -1036,10 +1045,7 @@ class _MemoryAccess:
 
 
 def _va_pointer(value: Value) -> None:
-    if (
-        not isinstance(g.value_type(value), LLVMPointerType)
-        or g.pointer_address_space(value) != 0
-    ):
+    if g.pointer_address_space(value) != 0:
         raise ValueError("SysV varargs require pointers in address space zero")
 
 
@@ -1086,11 +1092,11 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
     floating = result_type in (typ_float, typ_double)
     if floating:
         bits = 32 if result_type is typ_float else 64
-    elif isinstance(result_type, LLVMPointerType):
-        _va_pointer(g.result_value(instruction))
-        bits = 64
     elif isinstance(result_type, LLVMIntegerType) and 0 < result_type.bits <= 64:
         bits = result_type.bits
+    elif isinstance(instruction.results[0].type, LegalizedScalarType):
+        _va_pointer(instruction.results[0])
+        bits = instruction.results[0].type.carrier_bits
     else:
         raise ValueError(
             "va_arg currently supports only integers up to 64 bits, pointers, "
@@ -1319,7 +1325,7 @@ def _isel_builtin(
     if target_name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
         replacement = expand_minmax(ctx, llvm_call)
         assert replacement is not None
-        bits = _gpr_bits(g.value_type(llvm_call))
+        bits = _gpr_bits(llvm_call.results[0])
         if not 1 <= bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {bits}")
         result = _isel_value_now(ctx, replacement)
@@ -1338,14 +1344,13 @@ def _isel_builtin(
             g.value_type(llvm_call) is not llvm_typ_void
             or g.attr(llvm_call, "function_type").variable_arguments
             or len(arguments) != 1
-            or (not isinstance(g.value_type(arguments[0]), LLVMPointerType))
+            or g.pointer_address_space(arguments[0]) is None
         ):
             raise ValueError(f"Invalid va_end intrinsic {target_name}")
-        pointer_type = g.value_type(arguments[0])
-        assert isinstance(pointer_type, LLVMPointerType)
+        address_space = g.pointer_address_space(arguments[0])
         if target_name not in (
             "llvm.va_end",
-            f"llvm.va_end.p{pointer_type.address_space_id}",
+            f"llvm.va_end.p{address_space}",
         ):
             raise ValueError(f"Invalid va_end intrinsic {target_name}")
         # X86 va_end needs no cleanup. This is an ABI-specific decision, not
@@ -1355,24 +1360,7 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
-        arguments = g.call_arguments(llvm_call)
-        if g.value_type(llvm_call) is not llvm_typ_void or len(arguments) not in (1, 2):
-            raise ValueError(f"Invalid lifetime intrinsic {target_name}")
-        pointer_type = g.value_type(arguments[-1])
-        if not isinstance(pointer_type, LLVMPointerType):
-            raise ValueError(f"Invalid lifetime pointer in {target_name}")
-        names = ("llvm.lifetime.start", "llvm.lifetime.end")
-        if target_name not in names and target_name not in (
-            f"{name}.p{pointer_type.address_space_id}" for name in names
-        ):
-            raise ValueError(f"Invalid lifetime intrinsic {target_name}")
-        if len(arguments) == 2:
-            # Older LLVM versions include an immediate i64 byte count.
-            size = arguments[0]
-            if g.int_constant(size) is None or g.value_type(size) != LLVMIntegerType(
-                64
-            ):
-                raise ValueError(f"Invalid lifetime size in {target_name}")
+        # LLVM-to-MIR transfer validates the signature before state planning.
         # Slots live for the entire frame until we implement lifetime-based
         # reuse. Do not materialize a pointer used only by these markers.
         return _isel_builtin_state(ctx, llvm_call), None
@@ -1399,7 +1387,7 @@ def _isel_builtin(
         # INT_MIN again with OF set, so the less-than test keeps it: the
         # wrapped result `abs` has without its poison flag.
         source_value = source_operands[1]
-        bits = _gpr_bits(g.value_type(source_value))
+        bits = _gpr_bits(source_value)
         if bits > 64:
             raise Exception("abs width not supported")
         block = isel_parent(ctx, llvm_call)
@@ -1808,8 +1796,11 @@ REUSE_FLAGS: bool = True
 
 
 def _isel_value_now(ctx: X86ISel, source_value: g.SourceValue) -> Value | None:
-    """The value `llvm_value` selects to, selecting it right away rather than
-    through the worklist, the way the driver loop would."""
+    """Select immediately using the worklist's forwarding protocol.
+
+    This boundary also accepts scratch operations and opaque constant children;
+    _isel_value normalizes them before dispatching native operation rules.
+    """
     while True:
         value = ctx.value_map.get(g.result_value(source_value))
         if value is None:
@@ -1914,11 +1905,11 @@ def _reuse_flags(
     return producer.results[-1]
 
 
-def _is_zero(source_value: g.SourceValue) -> bool:
+def _is_zero(source_value: Value) -> bool:
     return _match_immediate_simple(source_value) == 0
 
 
-def _is_all_ones(source_value: g.SourceValue, bits: int) -> bool:
+def _is_all_ones(source_value: Value, bits: int) -> bool:
     value = _match_immediate_simple(source_value)
     return value is not None and value & ((1 << bits) - 1) == (1 << bits) - 1
 
@@ -2007,7 +1998,7 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
     """
     pred = g.attr(llvm_icmp, "pred")
     lhs, rhs = g.data_inputs(llvm_icmp)
-    bits = _gpr_bits(g.value_type(lhs))
+    bits = _gpr_bits(lhs)
     if not 1 <= bits <= 64:
         raise ValueError("Comparison width not supported")
     block = isel_parent(ctx, llvm_icmp)
@@ -2326,7 +2317,7 @@ def _float_bits(source_type: LLVMType) -> int:
 
 
 def _register_move(
-    ctx: X86ISel, block: Block, op: MIOperationName, value: g.SourceValue
+    ctx: X86ISel, block: Block, op: MIOperationName, value: Value
 ) -> Value:
     operation = new_mi_operation(op, block)
     if g.is_selected(value, ctx.function):
@@ -2787,7 +2778,7 @@ def _isel_bitwise(
 ) -> Value:
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
-    bits = _gpr_bits(g.value_type(llvm_binop))
+    bits = _gpr_bits(llvm_binop.results[0])
     if bits <= 32:
         # Narrower values use the 32-bit forms: the low bits of the result
         # depend only on the low bits of the operands (doc/x86_isel.md).
@@ -2890,7 +2881,7 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     if _match_immediate_simple(lhs) is not None:
         lhs, rhs = rhs, lhs
     block = isel_parent(ctx, llvm_mul)
-    bits = _gpr_bits(g.value_type(llvm_mul))
+    bits = _gpr_bits(llvm_mul.results[0])
     if bits > 64:
         raise Exception("Multiply width not supported")
     wide = bits > 32
@@ -2960,7 +2951,7 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
 
 
 def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
-    bits = _gpr_bits(g.value_type(llvm_binop))
+    bits = _gpr_bits(llvm_binop.results[0])
     source_value = g.result_value(llvm_binop)
     address = match_address(source_value, ctx.data_layout, bits=bits, fold_root=True)
     if address.base is source_value or address.index is source_value:
@@ -2978,7 +2969,7 @@ def _isel_add_sub(
     `lea` allows: three-address, no flags, no tie."""
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
-    bits = _gpr_bits(g.value_type(llvm_binop))
+    bits = _gpr_bits(llvm_binop.results[0])
     if bits > 64 or 32 < bits < 64:
         raise Exception("Add/subtract width not supported")
     # Narrower values use the 32-bit forms, whose low result bits depend only
@@ -3422,9 +3413,9 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
         return slot
     if g.attr(llvm_alloca, "inalloca") or g.attr(llvm_alloca, "swifterror"):
         raise ValueError("inalloca and swifterror allocations are not supported")
-    pointer_type = g.value_type(llvm_alloca)
-    assert isinstance(pointer_type, LLVMPointerType)
-    if pointer_type.address_space_id != 0:
+    address_space = g.pointer_address_space(llvm_alloca)
+    assert address_space is not None
+    if address_space != 0:
         raise ValueError("Alloca in a nonzero address space is not supported")
     count = g.input_value(llvm_alloca, 0)
     assert g.int_constant(count) is not None
@@ -3450,7 +3441,7 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
 
 def _is_static_alloca(ctx: X86ISel, value: Value | None) -> bool:
     return g.matches(value, generic_ops.I_Alloca) and (
-        not _isel_dynamic_stack.is_dynamic_alloca(value, ctx.source)
+        not _isel_dynamic_stack.is_dynamic_alloca(g.operation(value), ctx.source)
     )
 
 
@@ -3511,7 +3502,7 @@ def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Valu
 
 def _isel_inttoptr(ctx: X86ISel, llvm_inttoptr: Operation) -> Value | Forward:
     llvm_op = g.input_value(llvm_inttoptr, 0)
-    bits = _gpr_bits(g.value_type(llvm_op))
+    bits = _gpr_bits(llvm_op)
     if bits == 64:
         return Forward(llvm_op)
     # Narrow integer-to-pointer conversions zero-extend. Merely forwarding a
@@ -3929,10 +3920,10 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         if g.attr(llvm_load, "ordering") is not None:
             raise ValueError("Atomic floating-point loads are not implemented")
         bits = _float_bits(source_type)
-    elif isinstance(source_type, LLVMPointerType):
-        bits = 64
     elif isinstance(source_type, LLVMIntegerType):
-        bits = getattr(llvm_load, "memory_bits", None) or source_type.bits
+        bits = g.attr(llvm_load, "memory_bits") or source_type.bits
+    elif isinstance(llvm_load.results[0].type, LegalizedScalarType):
+        bits = llvm_load.results[0].type.carrier_bits
     else:
         raise Exception("TODO: load non-integer type")
 
@@ -4014,7 +4005,7 @@ def _zero_comparison(llvm_icmp: Operation, value: Value) -> CCODE | None:
         ccode = CCODE_INVERTED[ccode]
     if lhs is not value:
         return None
-    bits = _gpr_bits(g.value_type(value))
+    bits = _gpr_bits(value)
     if ccode is CCODE.GREATER and _is_all_ones(rhs, bits):
         return CCODE.NOT_SIGN
     if not _is_zero(rhs):
@@ -4185,7 +4176,7 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
         if vector
         else _float_bits(source_type)
         if floating
-        else _gpr_bits(source_type)
+        else _gpr_bits(llvm_store_value)
     )
     mi = None if floating or vector else _match_arithmetic_immediate(llvm_store_value)
     # An integer narrower than its store size is stored zero-extended to it,
@@ -4197,7 +4188,7 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
         bits = 8 if bits < 8 else 16
     if mi is not None:
         if odd:
-            mi &= (1 << _gpr_bits(source_type)) - 1
+            mi &= (1 << _gpr_bits(llvm_store_value)) - 1
         if bits < 32:
             # An immediate of the store's own width, not 32 bits of it.
             mi &= (1 << bits) - 1
@@ -4241,7 +4232,7 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     block = isel_parent(ctx, llvm_store)
     extended = (
         _isel_zero_extended_to(
-            ctx, block, llvm_store_value, _gpr_bits(source_type), bits
+            ctx, block, llvm_store_value, _gpr_bits(llvm_store_value), bits
         )
         if odd
         else None
@@ -4306,7 +4297,7 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
     bits = (
         _float_bits(g.value_type(llvm_select))
         if floating
-        else _gpr_bits(g.value_type(llvm_select))
+        else _gpr_bits(llvm_select.results[0])
     )
     if bits > 64:
         raise ValueError("Unsupported select width")
@@ -4379,7 +4370,7 @@ def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
     if g.is_undef_or_poison(operand):
         if g.value_type(value) in (typ_float, typ_double):
             return _fp_bits_constant(ctx, 0, g.value_type(value))
-        return _isel_int_constant(ctx, 0, _gpr_bits(g.value_type(value)))
+        return _isel_int_constant(ctx, 0, _gpr_bits(value.results[0]))
     return Forward(operand)
 
 
@@ -4440,16 +4431,10 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value | Forward:
         return result
     if (expanded := expand_constant_expression(ctx, constant)) is not None:
         return Forward(expanded)
-    if (result := _isel_vectors.select_value(ctx, constant)) is not None:
+    if (result := _isel_vectors.select_constant(ctx, constant)) is not None:
         return result
     if isinstance(constant, LLVMConstantFP):
         return _fp_bits_constant(ctx, constant.bits, constant.type)
-    if isinstance(constant, LLVMConstantInt):
-        return _isel_int_constant(
-            ctx, constant.value, 64 if constant.value < 0 else _gpr_bits(constant.type)
-        )
-    if isinstance(constant, LLVMConstantPointerNull):
-        return _isel_int_constant(ctx, 0, 64)
     if isinstance(constant, LLVMPtrAddConstantExpr):
         block = isel_temporary_block(ctx, operation)
         expanded = g.emit(
@@ -4463,7 +4448,7 @@ def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.IntConstant)
     value = operation.properties.value
     return _isel_int_constant(
-        ctx, value, 64 if value < 0 else _gpr_bits(g.value_type(operation))
+        ctx, value, 64 if value < 0 else _gpr_bits(operation.results[0])
     )
 
 
@@ -4475,7 +4460,7 @@ def _isel_undef_value(ctx: X86ISel, operation: Operation) -> Value:
         return _isel_vectors._bits(ctx, 0)
     if typ is typ_x86_fp80:
         return _isel_vectors._bits(ctx, 0)
-    return isel_undef_value(ctx, _register_class_for_type(typ))
+    return isel_undef_value(ctx, _register_class_for_type(operation.results[0].type))
 
 
 def _isel_global(ctx: X86ISel, operation: Operation) -> Value:
@@ -4490,6 +4475,7 @@ type ValueRule = Callable[[X86ISel, Operation], Value | Forward | None]
 type StateRule = Callable[[X86ISel, Operation], Value | Forward]
 
 VALUE_RULES: dict[OperationName, ValueRule] = {
+    ARBITRARY: _isel_undef_value,
     generic_ops.I_Constant: _isel_constant,
     generic_ops.I_IntConstant: _isel_native_int_constant,
     generic_ops.I_Global: _isel_global,
@@ -4579,6 +4565,9 @@ def _isel_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
     if isinstance(value, BlockArgument):
         return _isel_parameter(ctx, value)
     operation = g.operation(value)
+    legalize_scalar_constant(
+        ctx.source, operation, X86_SCALAR_LEGALIZATION, ctx.data_layout
+    )
     rule = VALUE_RULES.get(operation.name)
     if rule is None:
         raise NotImplementedError(f"No x86 value rewrite for {operation.name.name}")

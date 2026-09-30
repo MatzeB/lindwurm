@@ -8,7 +8,7 @@ See doc/x86_isel.md for predicate, min/max and subtarget choices.
 
 from __future__ import annotations
 
-from ir.ir import Block, Value
+from ir.ir import Block, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import isel_parent
@@ -50,7 +50,7 @@ _SWAPPED_MINMAX = {
 }
 
 
-def _value(ctx: X86ISel, value: g.SourceValue) -> Value:
+def _value(ctx: X86ISel, value: Value) -> Value:
     result = isel._isel_value_now(ctx, value)
     assert result is not None
     return result
@@ -71,7 +71,7 @@ def _binary(
 
 
 def _minmax(
-    ctx: X86ISel, select: g.SourceValue, compare: g.SourceValue, block: Block
+    ctx: X86ISel, select: Operation, compare: Operation, block: Block
 ) -> Value | None:
     _, true, false = g.data_inputs(select)
     lhs, rhs = g.data_inputs(compare)
@@ -95,7 +95,7 @@ def _minmax(
     return _binary(block, op, _value(ctx, true), _value(ctx, false))
 
 
-def select_fp(ctx: X86ISel, select: g.SourceValue) -> Value | None:
+def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     """Return an XMM select, or None for the existing GPR/CMOV lowering."""
     if g.value_type(select) not in (typ_float, typ_double):
         return None
@@ -111,7 +111,7 @@ def select_fp(ctx: X86ISel, select: g.SourceValue) -> Value | None:
             ctx, true if g.attr(compare, "pred") is Predicate.FCMP_TRUE else false
         )
     block = isel_parent(ctx, select)
-    if (result := _minmax(ctx, select, compare, block)) is not None:
+    if (result := _minmax(ctx, select, g.operation(compare), block)) is not None:
         return result
     avx = X86Feature.FeatureAVX in ctx.policy.features
     cc, swap = _MASK_PREDICATES[g.attr(compare, "pred")]

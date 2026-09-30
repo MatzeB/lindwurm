@@ -11,11 +11,11 @@ from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
 from isel.legalize import legalize_integer_operations, legalize_scalar_types
-from isel.llvm2mir import LLVMSource, llvm2mir
+from isel.llvm2mir import LegalizedScalarType, LLVMSource, llvm2mir
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
-from llvm_ir.types import IntegerType
+from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
@@ -29,6 +29,7 @@ from x86.isel import VALUE_RULES, x86_select_instructions
 from x86.isel_context import X86ISel
 from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.policy import x86_policy
+from x86.vector_legalize import legalize_x86_vectors
 
 
 def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFunction]:
@@ -36,6 +37,12 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     assert module is not None
     source = next(function for function in module.functions if function.basic_blocks)
     function = llvm2mir(source, parallel_loads=parallel_loads)
+    legalize_x86_vectors(
+        function,
+        module.get_data_layout(),
+        x86_policy(source),
+        parallel_loads=parallel_loads,
+    )
     rewrite_generic_mir(function, module.get_data_layout())
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
@@ -232,8 +239,8 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
 @pytest.mark.parametrize(
     "typ, literal, name",
     [
-        ("i32", "undef", ops.I_UndefValue),
-        ("i32", "poison", ops.I_PoisonValue),
+        ("i32", "undef", ARBITRARY),
+        ("i32", "poison", ARBITRARY),
         ("double", "undef", ops.I_UndefValue),
         ("double", "poison", ops.I_PoisonValue),
         ("<4 x i32>", "undef", ops.I_UndefValue),
@@ -243,9 +250,9 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         ("i5", "-3", ops.I_IntConstant),
         ("i32", "42", ops.I_IntConstant),
         ("double", "1.5", ops.I_Constant),
-        ("ptr", "null", ops.I_Constant),
-        ("ptr", "undef", ops.I_UndefValue),
-        ("ptr", "poison", ops.I_PoisonValue),
+        ("ptr", "null", ops.I_IntConstant),
+        ("ptr", "undef", ARBITRARY),
+        ("ptr", "poison", ARBITRARY),
         ("ptr", "@global", ops.I_Global),
         ("i64", "ptrtoint (ptr @global to i64)", ops.I_Constant),
         ("<2 x ptr>", "<ptr @global, ptr null>", ops.I_Constant),
@@ -278,6 +285,54 @@ def test_constant_rules_receive_native_operations(
     monkeypatch.setitem(VALUE_RULES, name, select)
     _select(source, function)
     assert constant in seen
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "define i64 @f() { ret i64 ptrtoint (ptr null to i64) }",
+        "define void @f(ptr %out) { "
+        "store <2 x ptr> <ptr null, ptr null>, ptr %out ret void }",
+        "define {ptr, i32} @f() { ret {ptr, i32} zeroinitializer }",
+    ],
+)
+def test_expanded_null_constants_enter_integer_dispatch(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    source, function = _prepare(text)
+    original = VALUE_RULES[ops.I_IntConstant]
+    seen: list[int] = []
+
+    def select(ctx: X86ISel, operation: Operation) -> Value | Forward | None:
+        typ = operation.results[0].type
+        if isinstance(typ, LegalizedScalarType) and isinstance(
+            typ.source_type, PointerType
+        ):
+            assert operation.properties == ops.IntConstant(0)
+            seen.append(typ.carrier_bits)
+        return original(ctx, operation)
+
+    monkeypatch.setitem(VALUE_RULES, ops.I_IntConstant, select)
+    _select(source, function)
+    assert seen and all(bits == 64 for bits in seen)
+
+
+def test_pointer_load_store_and_phi_use_legalized_values() -> None:
+    source, function = _prepare("""
+        define ptr @f(ptr %address, ptr %fallback, i1 %condition) {
+          %loaded = load ptr, ptr %address
+          store ptr null, ptr %address
+          br i1 %condition, label %yes, label %no
+        yes:
+          br label %join
+        no:
+          br label %join
+        join:
+          %value = phi ptr [%loaded, %yes], [%fallback, %no]
+          ret ptr %value
+        }
+    """)
+    _select(source, function)
 
 
 @pytest.mark.parametrize("literal", ["undef", "poison"])

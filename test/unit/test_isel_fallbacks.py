@@ -37,6 +37,62 @@ def _compile(source: str) -> str:
     return output.getvalue()
 
 
+def _vector_source() -> str:
+    return """
+        define void @wide_add(ptr %p, ptr %out) {
+            %a = load <4 x double>, ptr %p, align 1
+            %b = fadd <4 x double> %a, %a
+            store <4 x double> %b, ptr %out, align 1
+            ret void
+        }
+        define i64 @vector_loop(i32 %count) {
+        entry: br label %loop
+        loop:
+            %i = phi i32 [0, %entry], [%next, %loop]
+            %v = phi <4 x i64> [zeroinitializer, %entry], [%added, %loop]
+            %added = add <4 x i64> %v, <i64 1, i64 2, i64 3, i64 4>
+            %next = add i32 %i, 1
+            %again = icmp ult i32 %next, %count
+            br i1 %again, label %loop, label %exit
+        exit:
+            %r = call i64 @llvm.vector.reduce.add.v4i64(<4 x i64> %added)
+            ret i64 %r
+        }
+        declare i64 @llvm.vector.reduce.add.v4i64(<4 x i64>)
+        define void @narrow_load_shuffle(ptr %p, ptr %out) {
+            %v = load <2 x i8>, ptr %p, align 1
+            %w = shufflevector <2 x i8> %v, <2 x i8> zeroinitializer,
+                              <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+            store <4 x i8> %w, ptr %out, align 1
+            ret void
+        }
+        define i16 @pack(i8 %x, i8 %y) {
+            %a = insertelement <2 x i8> poison, i8 %x, i32 0
+            %b = insertelement <2 x i8> %a, i8 %y, i32 1
+            %r = bitcast <2 x i8> %b to i16
+            ret i16 %r
+        }
+        define void @vector_select_shift(ptr %p, ptr %q, ptr %out) {
+            %a = load <4 x i32>, ptr %p, align 1
+            %b = load <4 x i32>, ptr %q, align 1
+            %shifted = lshr <4 x i32> %a, %b
+            %cmp = icmp ult <4 x i32> %a, <i32 10, i32 10, i32 10, i32 10>
+            %r = select <4 x i1> %cmp, <4 x i32> %a, <4 x i32> %shifted
+            store <4 x i32> %r, ptr %out, align 1
+            ret void
+        }
+        declare <4 x i64> @llvm.masked.gather.v4i64.v4p0(
+            <4 x ptr>, i32 immarg, <4 x i1>, <4 x i64>)
+        define i64 @gather(ptr %p) {
+            %ptrs = getelementptr i64, ptr %p, <4 x i64> <i64 3, i64 0, i64 2, i64 1>
+            %v = call <4 x i64> @llvm.masked.gather.v4i64.v4p0(<4 x ptr> %ptrs, i32 1,
+                    <4 x i1> <i1 true, i1 true, i1 true, i1 true>, <4 x i64> poison)
+            %r = call i64 @llvm.vector.reduce.add.v4i64(<4 x i64> %v)
+            ret i64 %r
+        }
+    """
+
+
 def _source() -> str:
     source = """
         define i64 @constant_expression() {
@@ -97,57 +153,6 @@ def _source() -> str:
             %selected = select i1 %c, x86_fp80 %negative, x86_fp80 %b
             %r = fptrunc x86_fp80 %selected to double
             ret double %r
-        }
-        define void @wide_add(ptr %p, ptr %out) {
-            %a = load <4 x double>, ptr %p, align 1
-            %b = fadd <4 x double> %a, %a
-            store <4 x double> %b, ptr %out, align 1
-            ret void
-        }
-        define i64 @vector_loop(i32 %count) {
-        entry: br label %loop
-        loop:
-            %i = phi i32 [0, %entry], [%next, %loop]
-            %v = phi <4 x i64> [zeroinitializer, %entry], [%added, %loop]
-            %added = add <4 x i64> %v, <i64 1, i64 2, i64 3, i64 4>
-            %next = add i32 %i, 1
-            %again = icmp ult i32 %next, %count
-            br i1 %again, label %loop, label %exit
-        exit:
-            %r = call i64 @llvm.vector.reduce.add.v4i64(<4 x i64> %added)
-            ret i64 %r
-        }
-        declare i64 @llvm.vector.reduce.add.v4i64(<4 x i64>)
-        define void @narrow_load_shuffle(ptr %p, ptr %out) {
-            %v = load <2 x i8>, ptr %p, align 1
-            %w = shufflevector <2 x i8> %v, <2 x i8> zeroinitializer,
-                              <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-            store <4 x i8> %w, ptr %out, align 1
-            ret void
-        }
-        define i16 @pack(i8 %x, i8 %y) {
-            %a = insertelement <2 x i8> poison, i8 %x, i32 0
-            %b = insertelement <2 x i8> %a, i8 %y, i32 1
-            %r = bitcast <2 x i8> %b to i16
-            ret i16 %r
-        }
-        define void @vector_select_shift(ptr %p, ptr %q, ptr %out) {
-            %a = load <4 x i32>, ptr %p, align 1
-            %b = load <4 x i32>, ptr %q, align 1
-            %shifted = lshr <4 x i32> %a, %b
-            %cmp = icmp ult <4 x i32> %a, <i32 10, i32 10, i32 10, i32 10>
-            %r = select <4 x i1> %cmp, <4 x i32> %a, <4 x i32> %shifted
-            store <4 x i32> %r, ptr %out, align 1
-            ret void
-        }
-        declare <4 x i64> @llvm.masked.gather.v4i64.v4p0(
-            <4 x ptr>, i32 immarg, <4 x i1>, <4 x i64>)
-        define i64 @gather(ptr %p) {
-            %ptrs = getelementptr i64, ptr %p, <4 x i64> <i64 3, i64 0, i64 2, i64 1>
-            %v = call <4 x i64> @llvm.masked.gather.v4i64.v4p0(<4 x ptr> %ptrs, i32 1,
-                    <4 x i1> <i1 true, i1 true, i1 true, i1 true>, <4 x i64> poison)
-            %r = call i64 @llvm.vector.reduce.add.v4i64(<4 x i64> %v)
-            ret i64 %r
         }
     """
     for bits in (8, 16, 32, 64):
@@ -333,26 +338,49 @@ def test_extended_comparisons(library: ctypes.CDLL) -> None:
                 assert fn(x, y) == int(result), (pred, x, y)
 
 
-def test_vector_fallback(library: ctypes.CDLL) -> None:
+@pytest.fixture(scope="module", params=("ours", "llvm"))
+def vector_library(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ctypes.CDLL:
+    cc = shutil.which("clang")
+    if cc is None or sys.platform != "linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and clang")
+    directory = tmp_path_factory.mktemp("isel-vector-fallbacks")
+    path = directory / ("code.s" if request.param == "ours" else "code.ll")
+    source = _vector_source()
+    path.write_text(_compile(source) if request.param == "ours" else source)
+    shared = directory / "code.so"
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(path), "-o", str(shared)],
+        check=True,
+        capture_output=True,
+    )
+    return ctypes.CDLL(str(shared))
+
+
+def test_vector_fallback(vector_library: ctypes.CDLL) -> None:
     a, out = (ctypes.c_double * 4)(1.0, 2.0, -3.0, 4.0), (ctypes.c_double * 4)()
-    library.wide_add(a, out)
+    vector_library.wide_add(a, out)
     assert list(out) == [2.0, 4.0, -6.0, 8.0]
     bytes_in, bytes_out = (ctypes.c_uint8 * 2)(128, 255), (ctypes.c_uint8 * 4)()
-    library.narrow_load_shuffle(bytes_in, bytes_out)
+    vector_library.narrow_load_shuffle(bytes_in, bytes_out)
     assert list(bytes_out) == [128, 255, 0, 0]
-    library.vector_loop.restype = ctypes.c_int64
-    assert library.vector_loop(10) == 100
-    library.pack.argtypes, library.pack.restype = [ctypes.c_uint8] * 2, ctypes.c_uint16
-    assert library.pack(0xFE, 0x80) == 0x80FE
+    vector_library.vector_loop.restype = ctypes.c_int64
+    assert vector_library.vector_loop(10) == 100
+    vector_library.pack.argtypes, vector_library.pack.restype = (
+        [ctypes.c_uint8] * 2,
+        ctypes.c_uint16,
+    )
+    assert vector_library.pack(0xFE, 0x80) == 0x80FE
     a, b, out = (
         (ctypes.c_uint32 * 4)(7, 0x80000000, 1000, 9),
         (ctypes.c_uint32 * 4)(1, 31, 2, 3),
         (ctypes.c_uint32 * 4)(),
     )
-    library.vector_select_shift(a, b, out)
+    vector_library.vector_select_shift(a, b, out)
     assert list(out) == [7, 1, 250, 9]
-    library.gather.restype = ctypes.c_int64
-    assert library.gather((ctypes.c_int64 * 4)(7, -5, 99, -17)) == 84
+    vector_library.gather.restype = ctypes.c_int64
+    assert vector_library.gather((ctypes.c_int64 * 4)(7, -5, 99, -17)) == 84
 
 
 def test_extended_precision_mir_roundtrip() -> None:

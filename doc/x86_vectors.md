@@ -42,32 +42,31 @@ Spectral-norm now passes vector selection but still requires dynamic stack
 allocation. N-body and salsa20 are in the default benchmark set. N-body also
 requires the numeric aggregate global emission described in `x86_emit.md`.
 
-## Scalar fallback before preparation
+## Scalar fallback in generic MIR
 
-`x86/vector.py:lower_unsupported_vectors()` selects the generic
-`isel/scalarize.py` fallback for a function containing unsupported local fixed
-vector computations: wide arithmetic/phis, short byte vectors, i1 masks,
-comparisons/selects, vector GEPs, per-lane shifts, and integer-to-FP casts with
-lanes other than i32. Functions that use supported SSE2 patterns keep packed
-selection; wide load/extract/store patterns keep the existing chunked lowering.
+`x86/vector_legalize.py:X86VectorLegalization` supplies the policy for
+`isel/vector_legalize.py`. The separate MIR pass runs after LLVM-to-MIR transfer
+and before generic rewrites, scalar legalization and ABI materialization.
+It replaces the earlier LLVM transformations in `isel/scalarize.py` and
+`x86/vector.py`.
 
-The fallback replaces the function's vector graph with scalar lanes, caching
-phi results before following backedges. It handles arithmetic, same-lane-count
-casts, comparisons, selects, constant-index inserts/extracts, shuffles, integer
-reductions, vector-to-integer bit packing, and all-active masked gathers. GEPs
-become scalar GEPs before ordinary preparation normalizes their addresses.
-Vector loads/stores become exact-size scalar accesses at the original program
-point; alignment is reduced for each lane's offset. State planning runs later
-and can expose parallel ordinary loads. The old graph is disconnected before
-its instructions are erased, including cycles through phis.
+The scalar fallback covers wide arithmetic/phis, short byte vectors, i1 masks,
+comparisons/selects, vector GEPs, per-lane shifts, integer division/remainder,
+and integer-to-FP casts with lanes other than i32. Supported SSE2 patterns keep
+packed selection; wide load/extract/store graphs keep chunked memory lowering.
+Reductions and all-active masked gathers also request scalar fallback.
 
-This is a correctness fallback, not a vector cost model. One unsupported pattern
-scalarizes the whole function's local vector graph, potentially losing otherwise
-useful packed operations. Vector ABI values, volatile/atomic or packed-bit memory,
-variable lane indices, inactive gather lanes, unsupported vector intrinsics and
-vector values referenced by metadata are rejected. Lane-count-changing bitcasts
-also need more legalization. Splitting into legal packed chunks and selecting
-real mask operations are the next optimization steps.
+This is an initial correctness policy: one unsupported pattern scalarizes the
+function's local vector graph, potentially losing useful packed operations.
+The generic pass owns lane expansion, cyclic block arguments, byte offsets and
+state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
+MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
+the resulting operations and supplies integer/pointer carriers afterward.
+
+Vector ABI splitting, volatile/atomic or packed-bit memory, variable lane
+indices, inactive gathers and unsupported vector intrinsics are rejected.
+Lane-count-changing bitcasts need more legalization. Selecting native mask
+operations and splitting wide arithmetic into packed chunks remain future work.
 
 ## AVX encodings
 
@@ -183,32 +182,26 @@ Unsupported operations still receive diagnostics.
 
 ## Wide memory legalization
 
-`x86/vector.py::lower_wide_vector_memory()` runs after generic LLVM preparation
-and before selection builds state chains. It preserves the CFG. A wide load can
-feed constant-index extracts, shuffles whose results fit one XMM register, or
-wide stores. Stores can also consume wide constant vectors. Other wide producers
-and consumers are rejected. Pieces are 128 bits with a final 32/64-bit piece if
-needed; other tails require a later legalization step.
+The vector MIR pass splits wide ordinary memory into 128-bit pieces and a
+final 32/64-bit piece when needed. Shapes with other tails use the scalar
+fallback. A wide load can feed constant-index extracts, shuffles whose results
+fit one XMM register, wide stores and block arguments. Stores can also consume
+wide constants.
 
-Pieces of a load are created on demand at the original load's position and
-shared among its users. An unused piece of an ordinary load can be discarded;
-no retained piece reaches outside the original access. This matters both for
-page boundaries and for interleaved writes. Wide stores emit exact-size pieces
-at the original store's position. Conservative piece alignment follows the
-original alignment and byte offset. Subsequent selection threads every retained
-access through the ordinary state chain.
+Load pieces are created on demand and shared among users. No retained piece
+reads outside the original access; an unused piece can be discarded. Wide
+stores cover the original byte range exactly. Piece alignment follows the
+original alignment (or its data-layout default) and byte offset.
 
-Splitting volatile/atomic memory is explicitly rejected: the initial pass does
-not claim to preserve the access-count or atomicity requirements. Narrow volatile
-accesses retain one access. For future general legalization, precreate pieces
-for phis, then fill their incoming operands to handle cycles; preserve lane order
-across differently shaped bitcasts, and keep ABI legalization separate.
+All pieces preserve the existing MIR state dependencies. Load outputs are
+joined, or chained when parallel loads are disabled. Stores always remain
+serial, and the last store supplies the replacement state. Volatile/atomic
+splitting is rejected; supported narrow volatile accesses retain one access.
 
-The pass scans instruction operands once, memoizes `(value, piece)` results and
-emits at most one load per demanded piece. Shuffle fallback is linear in output
-lanes. Current LLVM list insertion can still be quadratic in the length of a
-large basic block; a future general legalizer should build replacement block
-lists in batches. SIMD instruction selection itself is bounded by lane count.
+The pass memoizes `(value, piece)` results. Shuffle fallback is linear in the
+number of output lanes. Insertion into Python operation lists can still be
+quadratic for very large blocks; batching replacement lists is a possible
+later improvement.
 
 ## Validation and future quality work
 

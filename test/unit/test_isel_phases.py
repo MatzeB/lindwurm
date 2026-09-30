@@ -29,6 +29,7 @@ from isel.llvm2mir import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistate import StateType
@@ -305,6 +306,77 @@ def test_integer_constants_lose_llvm_payload_after_legalization(
     value = constant.results[0]
     assert known_extended(value, ExtensionKind.ZERO, 64) is zero_extended
     assert known_extended(value, ExtensionKind.SIGN, 64) is sign_extended
+    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    _check(function)
+
+
+@pytest.mark.parametrize("literal", ["undef", "poison", "null"])
+@pytest.mark.parametrize("address_space", [0, 3])
+def test_pointer_constants_follow_target_type_legalization(
+    literal: str, address_space: int
+) -> None:
+    typ = "ptr" if address_space == 0 else f"ptr addrspace({address_space})"
+    module = parse(StringIO(f"define {typ} @f() {{ ret {typ} {literal} }}"))
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    constant = next(
+        op
+        for op in function.entry()
+        if op.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue)
+    )
+    original_name = constant.name
+    value = constant.results[0]
+    layout = module.get_data_layout()
+    assert legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout) is (
+        address_space == 0
+    )
+    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION) is (
+        address_space == 0
+    )
+    if address_space == 0:
+        assert value.type == LegalizedScalarType(PointerType(0), 64)
+        if literal == "null":
+            assert constant.name is ops.I_IntConstant
+            assert constant.properties == ops.IntConstant(0)
+            assert g.int_constant(value) == 0
+        else:
+            assert constant.name is ARBITRARY
+            assert isinstance(constant.properties, ArbitraryProperties)
+            assert constant.properties.register_class is None
+            assert g.is_undef_or_poison(value)
+    else:
+        assert constant.name is original_name
+        assert isinstance(value.type, LLVMValueType)
+    assert g.pointer_address_space(value) == address_space
+    assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    _check(function)
+
+
+@pytest.mark.parametrize("literal", ["undef", "poison"])
+@pytest.mark.parametrize("bits", [1, 5, 32, 64, 128])
+def test_undefined_integer_legalization(literal: str, bits: int) -> None:
+    module = parse(StringIO(f"define i{bits} @f() {{ ret i{bits} {literal} }}"))
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    constant = next(
+        op
+        for op in function.entry()
+        if op.name in (ops.I_UndefValue, ops.I_PoisonValue)
+    )
+    original_name = constant.name
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
+    assert legalize_integer_operations(function, X86_SCALAR_LEGALIZATION) is (
+        bits <= 64
+    )
+    if bits <= 64:
+        assert constant.name is ARBITRARY
+        assert constant.results[0].type == LegalizedScalarType(
+            IntegerType(bits), 32 if bits <= 32 else 64
+        )
+        assert isinstance(constant.properties, ArbitraryProperties)
+        assert constant.properties.register_class is None
+    else:
+        assert constant.name is original_name
     assert not legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
 

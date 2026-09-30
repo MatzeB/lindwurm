@@ -13,11 +13,13 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Operation, OperationName, OpResult, Value
-from llvm_ir.constants import ConstantInt
+from llvm_ir.constants import ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import ICmp, Load, Predicate, Store
+from llvm_ir.instructions import ICmp, Predicate, Store
 from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 
 from . import generic as g
@@ -36,25 +38,76 @@ def legalize_scalar_types(
     ]
     values.extend(result for block in function for op in block for result in op.results)
     for value in values:
-        typ = value.type
-        if not isinstance(typ, LLVMValueType):
-            continue
-        source_type = typ.llvm_type
-        if isinstance(source_type, IntegerType):
-            width = policy.carrier_bits(source_type.bits)
-        elif isinstance(source_type, PointerType):
-            width = policy.pointer_carrier_bits(source_type, layout)
-        else:
-            continue
-        if width is None:
-            continue
-        value.type = LegalizedScalarType(source_type, width)
-        changed = True
+        changed |= _legalize_scalar_type(value, policy, layout)
     return changed
 
 
-def _source(operation: Operation) -> tuple[LLVMValue, int] | None:
+def _legalize_scalar_type(
+    value: Value, policy: ScalarLegalizationPolicy, layout: DataLayout
+) -> bool:
+    typ = value.type
+    if not isinstance(typ, LLVMValueType):
+        return False
+    legalized = legalize_type(typ.llvm_type, policy, layout)
+    if not isinstance(legalized, LegalizedScalarType):
+        return False
+    value.type = legalized
+    return True
+
+
+def legalize_type(
+    source_type: LLVMType, policy: ScalarLegalizationPolicy, layout: DataLayout
+) -> LLVMValueType | LegalizedScalarType:
+    """Choose a MIR type, also for members exposed by aggregate expansion."""
+    if isinstance(source_type, IntegerType):
+        width = policy.carrier_bits(source_type.bits)
+    elif isinstance(source_type, PointerType):
+        width = policy.pointer_carrier_bits(source_type, layout)
+    else:
+        return LLVMValueType(source_type)
+    if width is None:
+        return LLVMValueType(source_type)
+    return LegalizedScalarType(source_type, width)
+
+
+def legalize_scalar_constant(
+    function: MIFunction,
+    operation: Operation,
+    policy: ScalarLegalizationPolicy,
+    layout: DataLayout,
+) -> bool:
+    """Legalize constants exposed by expansions after the whole-function passes.
+
+    Reuse the target's type choices and operation handlers for opaque aggregate
+    and constant-expression children materialized as new MIR definitions.
+    """
+    if operation.name not in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+        return False
+    assert not operation.operands and len(operation.results) == 1
+    changed = _legalize_scalar_type(operation.results[0], policy, layout)
+    legalizer = policy.legalizers.get(operation.name)
+    if legalizer is not None:
+        changed |= legalizer(function, operation, policy)
+    return changed
+
+
+def _properties(operation: Operation) -> object:
     source = operation.properties
+    while isinstance(source, g.GenericAttributes):
+        source = source.source
+    return source
+
+
+def _set_source(operation: Operation, source: GeneratedSource) -> None:
+    properties = operation.properties
+    if isinstance(properties, g.GenericAttributes):
+        properties.source = source
+    else:
+        operation.properties = source
+
+
+def _source(operation: Operation) -> tuple[LLVMValue, int] | None:
+    source = _properties(operation)
     if isinstance(source, LLVMSource):
         return source.value, getattr(source.value, "flags", 0)
     if isinstance(source, GeneratedSource) and source.operation_bits is None:
@@ -80,13 +133,33 @@ def _legalize_constant(
     source = operation.properties
     assert isinstance(source, LLVMSource)
     constant = source.value
-    if not isinstance(constant, ConstantInt):
-        return False
-    assert isinstance(constant.type, IntegerType)
-    if policy.carrier_bits(constant.type.bits) is None:
+    if isinstance(constant, ConstantInt):
+        assert isinstance(constant.type, IntegerType)
+        if policy.carrier_bits(constant.type.bits) is None:
+            return False
+        value = constant.value
+    elif isinstance(constant, ConstantPointerNull):
+        typ = operation.results[0].type
+        if not isinstance(typ, LegalizedScalarType):
+            return False
+        assert isinstance(typ.source_type, PointerType)
+        value = 0
+    else:
         return False
     operation.name = ops.I_IntConstant
-    operation.properties = ops.IntConstant(constant.value)
+    operation.properties = ops.IntConstant(value)
+    return True
+
+
+def _legalize_undefined(
+    _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
+) -> bool:
+    assert not operation.operands and len(operation.results) == 1
+    assert operation.properties is None
+    if not isinstance(operation.results[0].type, LegalizedScalarType):
+        return False
+    operation.name = ARBITRARY
+    operation.properties = ArbitraryProperties()
     return True
 
 
@@ -180,7 +253,7 @@ def _legalize_binary(
         return False
     # Wrapping arithmetic and bitwise operations depend only on low bits.
     # Dropping poison-producing nsw/nuw flags is a valid refinement.
-    operation.properties = GeneratedSource(source[0], operation_bits=width)
+    _set_source(operation, GeneratedSource(source[0], operation_bits=width))
     return True
 
 
@@ -197,7 +270,7 @@ def _legalize_compare(
 ) -> bool:
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
-    source = operation.properties
+    source = _properties(operation)
     if isinstance(source, LLVMSource) and isinstance(source.value, ICmp):
         origin = source.value
         predicate = origin.pred
@@ -224,8 +297,8 @@ def _legalize_compare(
         )
         for operand in operation.operands:
             operand.set(extend_before(operation, operand.value, kind, width, origin))
-    operation.properties = GeneratedSource(
-        origin, predicate=predicate, operation_bits=width
+    _set_source(
+        operation, GeneratedSource(origin, predicate=predicate, operation_bits=width)
     )
     return True
 
@@ -235,20 +308,19 @@ def _legalize_load(
 ) -> bool:
     assert len(operation.operands) in (1, 2)
     assert len(operation.results) in (1, 2)
-    source = operation.properties
-    if not isinstance(source, LLVMSource):
+    source = _source(operation)
+    if source is None or g.attr(operation, "memory_bits") is not None:
         return False
-    origin = source.value
-    assert isinstance(origin, Load)
-    typ = origin.type
+    origin = source[0]
+    typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType):
         return False
     width = policy.memory_bits(typ.bits)
     if width is None:
         return False
-    if origin.ordering is not None and width != typ.bits:
+    if g.attr(operation, "ordering") is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
-    operation.properties = GeneratedSource(origin, memory_bits=width)
+    _set_source(operation, GeneratedSource(origin, memory_bits=width))
     return True
 
 
@@ -257,18 +329,17 @@ def _legalize_store(
 ) -> bool:
     assert len(operation.operands) in (2, 3)
     assert len(operation.results) in (0, 1)
-    source = operation.properties
-    if not isinstance(source, LLVMSource):
+    source = _source(operation)
+    if source is None or g.attr(operation, "memory_bits") is not None:
         return False
-    origin = source.value
-    assert isinstance(origin, Store)
-    typ = origin.operands[Store.OP_value].type
+    origin = source[0]
+    typ = g.value_type(operation.operands[Store.OP_value].value)
     if not isinstance(typ, IntegerType):
         return False
     width = policy.memory_bits(typ.bits)
     if width is None:
         return False
-    if origin.ordering is not None and width != typ.bits:
+    if g.attr(operation, "ordering") is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
     if width != typ.bits:
         value = operation.operands[Store.OP_value].value
@@ -279,7 +350,7 @@ def _legalize_store(
             operation.operands[Store.OP_value].set(
                 _masked_value(operation, value, value_type, origin)
             )
-    operation.properties = GeneratedSource(origin, memory_bits=width)
+    _set_source(operation, GeneratedSource(origin, memory_bits=width))
     return True
 
 
@@ -294,6 +365,8 @@ class ScalarLegalizationPolicy:
     def __init__(self) -> None:
         self.legalizers: dict[OperationName, Legalizer] = {
             ops.I_Constant: _legalize_constant,
+            ops.I_UndefValue: _legalize_undefined,
+            ops.I_PoisonValue: _legalize_undefined,
             ops.I_Add: _legalize_binary,
             ops.I_Sub: _legalize_binary,
             ops.I_Mul: _legalize_binary,

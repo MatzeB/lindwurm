@@ -34,6 +34,8 @@ from ir.ir import Block, BlockArgument, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import isel_block, isel_map_value, isel_temporary_block, isel_unique_name
+from isel.legalize import legalize_type
+from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import ConstantAggregateZero as LLVMConstantAggregateZero
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
@@ -52,6 +54,7 @@ from . import isel
 from .gen import instructions as insn
 from .gen.registers import CLS_GR64, R_RAX, R_RDX
 from .isel_context import X86ISel
+from .legalize import X86_SCALAR_LEGALIZATION
 from .operands import add_state_op, add_state_res
 
 
@@ -63,16 +66,22 @@ def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
 
 
 def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
-    return isel.isel_undef_value(ctx, isel._register_class_for_type(source_type))
+    typ = legalize_type(source_type, X86_SCALAR_LEGALIZATION, ctx.data_layout)
+    return isel.isel_undef_value(ctx, isel._register_class_for_type(typ))
 
 
 def _constant_members(
-    constant: g.SourceValue, members: tuple[LLVMType, ...]
-) -> list[g.SourceValue]:
+    constant: LLVMConstantStruct | LLVMConstantAggregateZero,
+    members: tuple[LLVMType, ...],
+) -> list[LLVMConstant]:
     """The members of a constant struct, those of `zeroinitializer` zeros."""
-    if isinstance(g.payload(constant), LLVMConstantStruct):
-        return list(g.data_inputs(g.payload(constant)))
-    zeros: list[g.SourceValue] = []
+    if isinstance(constant, LLVMConstantStruct):
+        elements: list[LLVMConstant] = []
+        for element in constant.operands:
+            assert isinstance(element, LLVMConstant)
+            elements.append(element)
+        return elements
+    zeros: list[LLVMConstant] = []
     for member in members:
         if isinstance(member, IntegerType):
             zeros.append(LLVMConstantInt(type=member, value=0))
@@ -83,16 +92,16 @@ def _constant_members(
     return zeros
 
 
-def _constant_part(ctx: X86ISel, constant: g.SourceValue) -> Value:
+def _constant_part(ctx: X86ISel, constant: LLVMConstant) -> Value:
     value = isel._isel_value_now(ctx, constant)
     if value is None:
         raise Exception(f"Cannot select the struct member {constant}")
     return value
 
 
-def aggregate_parts(ctx: X86ISel, source_value: g.SourceValue) -> tuple[Value, ...]:
+def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     """The values the members of the struct `llvm_value` select to."""
-    known = ctx.aggregate_parts.get(g.result_value(source_value))
+    known = ctx.aggregate_parts.get(source_value)
     if known is not None:
         return known
     members = struct_members(g.value_type(source_value))
@@ -106,22 +115,22 @@ def aggregate_parts(ctx: X86ISel, source_value: g.SourceValue) -> tuple[Value, .
         parent = g.value_block(source_value)
         assert parent is not None
         isel._add_block_arguments(ctx, parent)
-        parts = ctx.aggregate_parts[g.result_value(source_value)]
+        parts = ctx.aggregate_parts[source_value]
     elif g.is_undef_or_poison(source_value):
         parts = tuple(_undef_value(ctx, member) for member in members)
     elif g.matches(source_value, generic_ops.I_Call):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, g.operation(source_value))
-        parts = ctx.aggregate_parts[g.result_value(source_value)]
+        parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
-        parts = ctx.aggregate_parts[g.result_value(source_value)]
+        parts = ctx.aggregate_parts[source_value]
     elif isinstance(
-        g.payload(source_value), (LLVMConstantStruct, LLVMConstantAggregateZero)
+        constant := g.payload(source_value),
+        (LLVMConstantStruct, LLVMConstantAggregateZero),
     ):
         parts = tuple(
-            _constant_part(ctx, part)
-            for part in _constant_members(source_value, members)
+            _constant_part(ctx, part) for part in _constant_members(constant, members)
         )
     elif g.matches(source_value, generic_ops.I_InsertValue):
         aggregate, member = g.data_inputs(source_value)
@@ -135,11 +144,11 @@ def aggregate_parts(ctx: X86ISel, source_value: g.SourceValue) -> tuple[Value, .
         raise Exception(
             f"No ISEL pattern for struct value {type(source_value).__name__}"
         )
-    ctx.aggregate_parts[g.result_value(source_value)] = parts
+    ctx.aggregate_parts[source_value] = parts
     return parts
 
 
-def extract_value(ctx: X86ISel, source_value: g.SourceValue) -> Value:
+def extract_value(ctx: X86ISel, source_value: Operation) -> Value:
     (aggregate,) = g.data_inputs(source_value)
     if len(g.attr(source_value, "indices")) != 1:
         raise Exception("extractvalue of a nested struct")
@@ -152,12 +161,18 @@ def parameter_block_arguments(
     """The block arguments a phi selects to: one per member of a struct."""
     members = struct_members(g.value_type(llvm_phi))
     if members is None:
-        register_class = isel._register_class_for_type(g.value_type(llvm_phi))
+        register_class = isel._register_class_for_type(llvm_phi.type)
         argument = block.add_argument(RegisterClassResult(register_class))
         isel_map_value(ctx, llvm_phi, argument)
         return [argument]
     parts = tuple(
-        block.add_argument(RegisterClassResult(isel._register_class_for_type(member)))
+        block.add_argument(
+            RegisterClassResult(
+                isel._register_class_for_type(
+                    legalize_type(member, X86_SCALAR_LEGALIZATION, ctx.data_layout)
+                )
+            )
+        )
         for member in members
     )
     ctx.aggregate_parts[g.result_value(llvm_phi)] = parts

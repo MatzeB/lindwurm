@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from ir.ir import Operation, OpOperand, Value
 from isel import generic as g
 from isel import generic_ops
-from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType
@@ -187,7 +186,7 @@ def _normalize_terms(
         constant = g.int_constant(value)
         if constant is not None:
             total += constant * (1 << scale)
-        elif not isinstance(g.payload(value), ConstantPointerNull):
+        else:
             registers.append((value, scale))
     total = _signed(total, bits)
     if -(1 << 31) <= total < 1 << 31:

@@ -34,6 +34,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type, typ_void
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
@@ -89,7 +90,7 @@ def payload(value: SourceValue | None) -> Any:
 
 def is_undef_or_poison(value: SourceValue) -> bool:
     """Selection may choose bits for either, including opaque aggregate lanes."""
-    return matches(value, ops.I_UndefValue, ops.I_PoisonValue) or isinstance(
+    return matches(value, ops.I_UndefValue, ops.I_PoisonValue, ARBITRARY) or isinstance(
         payload(value), UndefValue
     )
 
@@ -168,7 +169,7 @@ def attr(value: SourceValue, name: str, default: Any = None) -> Any:
     operation = defining_op(value)
     assert operation is not None
     source = operation.properties
-    if isinstance(source, GenericAttributes):
+    while isinstance(source, GenericAttributes):
         if name in source.attributes:
             return source.attributes[name]
         source = source.source
@@ -351,10 +352,10 @@ def integer_bits(value: SourceValue) -> int:
     return typ.bits
 
 
-def pointer_address_space(value: SourceValue) -> int:
+def pointer_address_space(value: SourceValue) -> int | None:
+    """The logical pointer address space, or None for a non-pointer value."""
     typ = value_type(value)
-    assert isinstance(typ, PointerType)
-    return typ.address_space_id
+    return typ.address_space_id if isinstance(typ, PointerType) else None
 
 
 def checked_value(value: object) -> Value:

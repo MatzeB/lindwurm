@@ -134,7 +134,7 @@ def _bit_scan(
     ctx: X86ISel,
     op: MIOperationName,
     block: Block,
-    source: g.SourceValue,
+    source: Value,
     fallback: int | None,
 ) -> Value:
     """BSR or BSF of `source`, giving `fallback` for zero: an ARBITRARY value

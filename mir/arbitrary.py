@@ -1,12 +1,13 @@
 """`ARBITRARY`: a value whose bits nobody may rely on.
 
-What LLVM's IMPLICIT_DEF is for, but never live. Instruction selection uses
-it for `undef` and `poison`, where any bits are correct, and on edges into a
-landing pad, whose fixed-register arguments the unwinder sets. It emits no
-code.
+What LLVM's IMPLICIT_DEF is for, but never live. Scalar legalization uses
+it for `undef` and `poison`, retaining their legalized result type until
+instruction selection assigns a register class. Selection also uses it on
+edges into a landing pad, whose fixed-register arguments the unwinder sets.
+It emits no code.
 
-There is one per register class, in the start block: KEEP keeps it there
-when nothing reads it and away from CSE, and as UNSCHEDULED it has no
+After selection there is one per register class, in the start block: KEEP
+keeps it there when nothing reads it and away from CSE, and as UNSCHEDULED it has no
 position of its own, which also keeps placement from moving it. The result
 carries its class in its own type; the class is a property too, so the
 definitions of different classes print apart.

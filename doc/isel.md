@@ -10,8 +10,8 @@ strategies — are described in `doc/<target>_isel.md`.
 ## Generic MIR transfer (current first phase)
 
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
-unscheduled MIR function. `cg_test.py` runs the generic rewrite, x86 ABI
-planning, integer type legalization, x86 ABI materialization, and integer
+unscheduled MIR function. `cg_test.py` runs vector legalization, the generic
+rewrite, x86 ABI planning, scalar type legalization, x86 ABI materialization, and integer
 operation legalization, then x86 selection and the remaining machine passes
 through assembly emission. Verification runs after every phase; stop options
 can print either generic or selected MIR.
@@ -64,6 +64,48 @@ created by the `llvm.abs` expansion in the same pass. Parameter definedness
 is recorded on the transferred SSA value; replacing a Freeze operand never
 reuses the old LLVM operand as evidence.
 
+## Vector legalization
+
+`isel/vector_legalize.py:legalize_vectors()` operates on unscheduled generic
+MIR before scalar type legalization and ABI materialization. A target's
+`VectorLegalizationPolicy` chooses which operations require scalar fallback
+and the legal packed pieces for wide memory. The x86 entry point is
+`x86/vector_legalize.py:legalize_x86_vectors()`; it also checks features before
+rewrites can remove vector operations. Both codegen drivers run this phase,
+and `--stop-after=legalize_x86_vectors` exposes its result.
+
+The initial fallback scalarizes the function's local vector graph when an
+operation needs it. Otherwise, wide loads, stores, extracts and narrow shuffles
+use packed pieces. Constants are split lazily. The `Context` dataclass carries
+the policy, layout, piece cache and produced states; module-level functions
+perform the rewrites directly on MIR operations and values. LLVM SSA is never
+modified or consulted for current operands.
+
+Block argument pieces are created before expanding incoming edge operands,
+including backedges and mutually dependent arguments. Each memory piece uses
+its exact byte range and alignment adjusted for its offset. A split load keeps
+its original incoming state, and a state join replaces its old output. With
+`parallel_loads=False`, the pieces instead form a serial chain. Split stores
+and potentially trapping lane operations always form a serial chain. Reductions
+forward the incoming state; all-active gathers use the same rules as split
+loads. Arbitrary incoming state on an independent load remains arbitrary.
+
+The pass currently handles scalar arithmetic, same-lane-count casts,
+comparisons/selects, constant-index lane operations, vector GEPs (directly to
+scalar byte offsets), integer reductions, little-endian vector-to-integer bit
+packing, and all-active gathers. It rejects scalable vectors, vector ABI
+splitting, volatile/atomic splitting, packed-bit memory, variable lane indices,
+inactive gather lanes and unsupported vector calls. Scalar legalization then
+assigns carriers and legalizes the newly exposed scalar operations; memory
+widths are derived from their MIR types and piece alignment is preserved.
+
+Keep this phase separate for now. Vector legalization changes the number of
+SSA values, block arguments and state outputs, while scalar legalization mostly
+changes carriers and local operations. Sharing the pass runner and generic
+operation representation already makes them compose. A future conversion
+driver could coordinate both policies, but fusing their graph mutation now
+would make intermediate verification and debugging harder.
+
 ## First legalization and ABI phases
 
 `x86/abi_phases.py:plan_x86_abi()` classifies the source function signature
@@ -110,10 +152,22 @@ that signed value in the carrier, since extension proofs rely on it. Masks
 introduced by legalization also use `I_IntConstant`. Wider unsupported
 integers and aggregate or constant-expression payloads remain opaque.
 
+Null pointers with a legalized scalar type also become `I_IntConstant(0)`;
+their result retains its logical pointer type and address space. Scalar
+`I_UndefValue` and `I_PoisonValue` become `ARBITRARY` once their result type
+is legalized. These definitions have no register class until selection.
+Unsupported types keep their original operations. A freeze consuming an
+arbitrary value must still choose stable bits.
+
+Constants exposed later from opaque aggregates or constant expressions use
+`legalize_scalar_constant()` before selection dispatch. It shares the type
+choices and operation handlers with the whole-function passes. `legalize_type()`
+also supplies carrier types for aggregate members exposed during selection.
+
 `ScalarLegalizationPolicy` owns a dictionary from `OperationName` to
-legalizer functions. It installs the generic constant, binary, comparison, load, and
-store handlers by default. The x86 policy supplies width choices and can
-replace an individual entry through `set_legalizer()`. The
+legalizer functions. It installs the generic constant, undef/poison, binary,
+comparison, load, and store handlers by default. The x86 policy supplies
+width choices and can replace an individual entry through `set_legalizer()`. The
 driver dispatches once by operation name; each handler asserts its required
 operand and result shape.
 
@@ -199,6 +253,11 @@ a state operand or result; dynamic and non-entry allocas stay ordered.
 `--transparent-intrinsics` does likewise for direct, void, bundle-free
 `llvm.assume`, `llvm.dbg.*`, and `llvm.lifetime.start/end` calls. Their generic
 operations and data operands remain available to later passes.
+Lifetime intrinsic calls are validated during LLVM-to-MIR transfer, before
+state planning and scalar type legalization, regardless of the transparency
+policy. Both the pointer-only and older constant-i64-size-plus-pointer forms
+are accepted. X86 selection only discards the already validated markers;
+unused transparent calls need not reach selection at all.
 `--constant-load-state` also recognizes constant-offset GEPs, byte pointer
 adds, and pointer bitcasts rooted at a local constant global. The load must
 fit inside the global's allocated size and meet its alignment under the
@@ -252,8 +311,9 @@ state flow, CFG structure, and dominance before the next machine pass.
 
 This is an ongoing migration. Native scalar, floating-point, vector, call,
 switch, and exception rule families have been ported, but their full coverage
-has not been restored. LLVM-only preparation such as vector scalarization,
-wide vector memory splitting, select diamonds, strength reduction, small
+has not been restored. Vector scalarization and wide vector memory splitting
+now run as a MIR phase. LLVM-only preparation such as select diamonds, strength
+reduction, small
 memory expansion, relative-load expansion, and store merging is no longer
 implicitly run by selection. Those transformations need generic MIR phases.
 Opaque GEP constant expressions and some intrinsic/ABI cases also remain

@@ -1,0 +1,222 @@
+"""MIR vector legalization preserves SSA, state dependencies and byte ranges."""
+
+from __future__ import annotations
+
+from io import StringIO
+
+import pytest
+
+from ir.ir import Operation, OperationName, Value
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.legalize import legalize_integer_operations, legalize_scalar_types
+from isel.llvm2mir import llvm2mir
+from llvm_ir.function import Function
+from llvm_ir.types import IntegerType, VectorType, typ_double
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from mir.state_join import STATE_JOIN
+from mir.verify import MIVerifyContext, check_function
+from x86.legalize import X86_SCALAR_LEGALIZATION
+from x86.policy import x86_policy
+from x86.vector_legalize import legalize_x86_vectors
+
+
+def _transfer(source: str) -> tuple[Function, MIFunction]:
+    module = parse(StringIO(source))
+    assert module is not None
+    function = next(f for f in module.functions if f.basic_blocks)
+    return function, llvm2mir(function)
+
+
+def _ops(function: MIFunction, name: OperationName) -> list[Operation]:
+    return [op for block in function for op in block if op.name is name]
+
+
+def _state(operation: Operation) -> Value:
+    return next(v.value for v in operation.operands if v.value.type is type_state)
+
+
+def _legalize(source: Function, function: MIFunction, *, parallel: bool = True) -> bool:
+    changed = legalize_x86_vectors(
+        function,
+        source.parent.get_data_layout(),
+        x86_policy(source),
+        parallel_loads=parallel,
+    )
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+    return changed
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_wide_memory_state_and_exact_tail(parallel: bool) -> None:
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load <3 x double>, ptr %p, align 32
+            store <3 x double> %v, ptr %q, align 32
+            store i8 7, ptr %p
+            ret void
+        }
+    """)
+    original = tuple((op, tuple(op.operands)) for block in source for op in block)
+    assert _legalize(source, function, parallel=parallel)
+    loads = _ops(function, ops.I_Load)
+    stores = _ops(function, ops.I_Store)
+    assert [g.value_type(op) for op in loads] == [
+        VectorType(typ_double, 2),
+        VectorType(typ_double, 1),
+    ]
+    assert [g.attr(op, "align") for op in loads] == [32, 16]
+    assert [g.attr(op, "align") for op in stores[:2]] == [32, 16]
+    assert _state(loads[0]) is function.entry().arguments[0]
+    assert _state(loads[1]) is (_state(loads[0]) if parallel else loads[0].results[-1])
+    if parallel:
+        (join,) = _ops(function, STATE_JOIN)
+        assert {v.value for v in join.operands} == {op.results[-1] for op in loads}
+        assert _state(stores[0]) is join.results[0]
+    else:
+        assert not _ops(function, STATE_JOIN)
+        assert _state(stores[0]) is loads[-1].results[-1]
+    assert _state(stores[1]) is stores[0].results[0]
+    assert _state(stores[2]) is stores[1].results[0]
+    assert original == tuple(
+        (op, tuple(op.operands)) for block in source for op in block
+    )
+    assert not _legalize(source, function, parallel=parallel)
+
+
+def test_only_demanded_wide_load_piece_is_read() -> None:
+    source, function = _transfer("""
+        define double @f(ptr %p) {
+            %v = load <14 x double>, ptr %p, align 8
+            %r = extractelement <14 x double> %v, i32 13
+            ret double %r
+        }
+    """)
+    assert _legalize(source, function)
+    (load,) = _ops(function, ops.I_Load)
+    assert g.value_type(load) == VectorType(typ_double, 2)
+    (address,) = _ops(function, ops.I_PtrAdd)
+    assert g.int_constant(g.data_inputs(address)[1]) == 96
+    (extract,) = _ops(function, ops.I_ExtractElement)
+    assert g.int_constant(g.data_inputs(extract)[1]) == 1
+
+
+def test_supported_packed_graph_is_untouched() -> None:
+    source, function = _transfer("""
+        define void @f(ptr %p) {
+            %v = load <4 x i32>, ptr %p
+            %r = add <4 x i32> %v, %v
+            store <4 x i32> %r, ptr %p
+            ret void
+        }
+    """)
+    original = tuple(op for block in function for op in block)
+    assert not _legalize(source, function)
+    assert tuple(op for block in function for op in block) == original
+
+
+def test_loop_arguments_and_current_mir_opcode() -> None:
+    source, function = _transfer("""
+        declare i8 @llvm.vector.reduce.add.v2i8(<2 x i8>)
+        define i8 @f(i1 %again) {
+        entry: br label %loop
+        loop:
+            %a = phi <2 x i8> [zeroinitializer, %entry], [%next, %loop]
+            %b = phi <2 x i8> [<i8 1, i8 2>, %entry], [%a, %loop]
+            %next = add <2 x i8> %a, %b
+            br i1 %again, label %loop, label %end
+        end:
+            %r = call i8 @llvm.vector.reduce.add.v2i8(<2 x i8> %next)
+            ret i8 %r
+        }
+    """)
+    (add,) = _ops(function, ops.I_Add)
+    add.name = ops.I_Sub
+    assert _legalize(source, function)
+    loop = next(block for block in function if block.name == "loop")
+    assert len(loop.arguments) == 5  # state, two lanes each for a and b
+    assert all(len(edge.operands) == 5 for edge in loop.ins)
+    assert len(_ops(function, ops.I_Sub)) == 2
+    assert not any(
+        isinstance(g.value_type(r), VectorType)
+        for block in function
+        for op in block
+        for r in op.results
+        if r.type is not type_state
+    )
+    layout = source.parent.get_data_layout()
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    assert all(g.attr(op, "operation_bits") == 32 for op in _ops(function, ops.I_Sub))
+
+
+def test_scalar_memory_preserves_lane_alignment_through_integer_legalization() -> None:
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load <3 x i16>, ptr %p, align 8
+            %r = add <3 x i16> %v, %v
+            store <3 x i16> %r, ptr %q, align 8
+            ret void
+        }
+    """)
+    assert _legalize(source, function)
+    layout = source.parent.get_data_layout()
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    legalize_integer_operations(function, X86_SCALAR_LEGALIZATION)
+    for name in (ops.I_Load, ops.I_Store):
+        operations = _ops(function, name)
+        assert [g.attr(op, "align") for op in operations] == [8, 2, 4]
+        assert [g.attr(op, "memory_bits") for op in operations] == [16, 16, 16]
+    assert [g.attr(op, "operation_bits") for op in _ops(function, ops.I_Add)] == [
+        32
+    ] * 3
+
+
+def test_division_lanes_remain_in_the_state_chain() -> None:
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load <2 x i32>, ptr %p
+            %r = sdiv <2 x i32> <i32 42, i32 77>, %v
+            store <2 x i32> %r, ptr %q
+            ret void
+        }
+    """)
+    assert _legalize(source, function)
+    first, second = _ops(function, ops.I_SDiv)
+    assert g.value_type(first) == IntegerType(32)
+    assert _state(second) is first.results[-1]
+    assert _state(_ops(function, ops.I_Store)[0]) is second.results[-1]
+
+
+@pytest.mark.parametrize(
+    "body,match",
+    [
+        ("%v = load volatile <4 x double>, ptr %p\n ret void", "volatile or atomic"),
+        (
+            "store volatile <4 x double> zeroinitializer, ptr %p\n ret void",
+            "volatile or atomic",
+        ),
+        ("%v = load <3 x i5>, ptr %p\n ret void", "packed vector memory"),
+        ("%v = load <vscale x 4 x i32>, ptr %p\n ret void", "scalable"),
+    ],
+)
+def test_rejected_memory_forms(body: str, match: str) -> None:
+    source, function = _transfer(f"define void @f(ptr %p) {{ {body} }}")
+    with pytest.raises(ValueError, match=match):
+        _legalize(source, function)
+
+
+def test_scalar_fallback_does_not_hide_missing_features() -> None:
+    source, function = _transfer("""
+        define i16 @f(ptr %p) "target-features"="-sse2" {
+            %v = load <2 x i8>, ptr %p
+            %r = bitcast <2 x i8> %v to i16
+            ret i16 %r
+        }
+    """)
+    with pytest.raises(ValueError, match="requires SSE2"):
+        _legalize(source, function)

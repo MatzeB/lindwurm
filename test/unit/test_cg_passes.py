@@ -19,6 +19,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.vector_legalize import legalize_x86_vectors
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
 
@@ -102,6 +103,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         cg_function(ctx, function, index)
     phases = [
         llvm2mir,
+        legalize_x86_vectors,
         rewrite_generic_mir,
         plan_x86_abi,
         legalize_scalar_types,
@@ -111,7 +113,9 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     ]
     first = [event for event in events if event[2] == "f"]
     second = [event for event in events if event[2] == "g"]
-    assert [name for _, name, _ in first[:7]] == [pass_name(phase) for phase in phases]
+    assert [name for _, name, _ in first[: len(phases)]] == [
+        pass_name(phase) for phase in phases
+    ]
     assert [name for _, name, _ in second] == [name for _, name, _ in first]
     assert [index for index, _, _ in events] == list(range(len(events)))
     assert second[0][0] == len(first)

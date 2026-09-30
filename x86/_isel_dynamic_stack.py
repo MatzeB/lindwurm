@@ -55,9 +55,9 @@ STACK_ALIGNMENT = 16
 _I64 = IntegerType(64)
 
 
-def is_dynamic_alloca(alloca: g.SourceValue, function: MIFunction) -> bool:
+def is_dynamic_alloca(alloca: Operation, function: MIFunction) -> bool:
     return (
-        g.value_block(alloca) is not g.source_blocks(function)[0]
+        alloca.block is not function.entry()
         or g.int_constant(g.input_value(alloca, 0)) is None
     )
 
@@ -86,14 +86,14 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     }
     serial = 0
 
-    def emit(anchor: g.SourceValue, new: g.SourceValue) -> g.SourceValue:
+    def emit(anchor: Operation, new: Operation) -> Value:
         nonlocal serial
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
         names.add(name)
         g.set_attribute(new, "name", name)
         g.insert_before(anchor, new)
-        return new
+        return new.results[0]
 
     for alloca in allocas:
         if g.attr(alloca, "inalloca") or g.attr(alloca, "swifterror"):
@@ -105,7 +105,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             raise ValueError("Alloca alignment above 16 bytes requires realignment")
         element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
         count = g.input_value(alloca, 0)
-        size: g.SourceValue
+        size: Value
         if g.int_constant(count) is not None:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
@@ -115,25 +115,25 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
                 raise ValueError("Alloca size exceeds a signed 32-bit immediate")
-            size = LLVMConstantInt(type=_I64, value=total)
+            size = g.as_value(alloca.block, LLVMConstantInt(type=_I64, value=total))
         else:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
                 count = emit(
                     alloca,
-                    g.emit(g.value_block(alloca), generic_ops.I_ZExt, _I64, (count,)),
+                    g.emit(alloca.block, generic_ops.I_ZExt, _I64, (count,)),
                 )
             elif count_type.bits > 64:
                 count = emit(
                     alloca,
-                    g.emit(g.value_block(alloca), generic_ops.I_Trunc, _I64, (count,)),
+                    g.emit(alloca.block, generic_ops.I_Trunc, _I64, (count,)),
                 )
             if element_size != 1:
                 count = emit(
                     alloca,
                     g.emit(
-                        g.value_block(alloca),
+                        alloca.block,
                         generic_ops.I_Mul,
                         _I64,
                         (
@@ -145,7 +145,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             rounded = emit(
                 alloca,
                 g.emit(
-                    g.value_block(alloca),
+                    alloca.block,
                     generic_ops.I_Add,
                     _I64,
                     (
@@ -157,7 +157,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             size = emit(
                 alloca,
                 g.emit(
-                    g.value_block(alloca),
+                    alloca.block,
                     generic_ops.I_And,
                     _I64,
                     (
@@ -172,7 +172,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     return True
 
 
-def select_dynamic_alloca(ctx: X86ISel, alloca: g.SourceValue) -> Value:
+def select_dynamic_alloca(ctx: X86ISel, alloca: Operation) -> Value:
     """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
     subtraction reads the entry's RSP until `thread_stack_pointer()`."""
     ctx.function.add_property(DYNAMIC_STACK)

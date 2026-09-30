@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from ir.ir import BlockArgument, Value
+from ir.ir import BlockArgument, Operation, Value
 from isel import generic as g
 from isel import generic_ops
 from isel.isel import Forward, isel_parent
@@ -206,7 +206,7 @@ def _select(
     ctx: X86ISel,
     anchor: g.SourceValue,
     opcode: MIOperationName,
-    operands: Sequence[g.SourceValue],
+    operands: Sequence[Value],
 ) -> Value:
     operation = new_mi_operation(opcode, isel_parent(ctx, anchor))
     add_state_op(operation, opcode.OP_state, frame_setup(ctx.function))
@@ -240,7 +240,7 @@ def _select(
     return result
 
 
-def compare(ctx: X86ISel, instruction: g.SourceValue) -> Value:
+def compare(ctx: X86ISel, instruction: Value | Operation) -> Value:
     lhs, rhs = g.data_inputs(instruction)
     if g.attr(instruction, "pred") in isel._FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
@@ -268,9 +268,9 @@ def select_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
         if g.matches(value, generic_ops.I_Freeze):
             return Forward(g.input_value(value, 0))
         if g.opcode(value) in _BINARY:
-            assert g.defining_op(value) is not None
+            operation = g.operation(value)
             return _select(
-                ctx, value, _BINARY[g.operation(value).name], g.data_inputs(value)
+                ctx, operation, _BINARY[operation.name], g.data_inputs(operation)
             )
         if (
             g.matches(value, generic_ops.I_FPExt)

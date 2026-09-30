@@ -16,6 +16,7 @@ from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel import x86_select_instructions
 from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.policy import X86Policy
+from x86.vector_legalize import legalize_x86_vectors
 
 
 def lower_to_x86(
@@ -26,6 +27,7 @@ def lower_to_x86(
         source.parent.data_layout
         or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
     )
+    legalize_x86_vectors(function, layout, policy, parallel_loads=parallel_loads)
     rewrite_generic_mir(function, layout)
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)

@@ -343,6 +343,75 @@ def test_proven_safe_divisions_have_no_state_result() -> None:
     assert not any(op.name is ARBITRARY for op in serial)
 
 
+@pytest.mark.parametrize("transparent", [False, True])
+@pytest.mark.parametrize("stem", ["start", "end"])
+@pytest.mark.parametrize(
+    "result_type,suffix,parameters,arguments",
+    [
+        ("void", "p0", "i32, ptr", "i32 4, ptr %p"),
+        ("void", "p0", "i64, ptr", "i64 %n, ptr %p"),
+        ("void", "p0", "i64, ptr", "i64 undef, ptr %p"),
+        ("void", "p0", "i64", "i64 4"),
+        ("void", "p1", "ptr", "ptr %p"),
+        ("void", "p0", "", ""),
+        ("i32", "p0", "ptr", "ptr %p"),
+        ("void", "p0", "ptr, ...", "ptr %p"),
+    ],
+)
+def test_lifetime_validation_precedes_state_policy(
+    transparent: bool,
+    stem: str,
+    result_type: str,
+    suffix: str,
+    parameters: str,
+    arguments: str,
+) -> None:
+    name = f"llvm.lifetime.{stem}.{suffix}"
+    call_type = f"{result_type} ({parameters})" if "..." in parameters else result_type
+    module = parse(
+        StringIO(f"""
+        declare {result_type} @{name}({parameters})
+        define void @f(ptr %p, i64 %n) {{
+          call {call_type} @{name}({arguments})
+          ret void
+        }}
+    """)
+    )
+    assert module is not None
+    with pytest.raises(ValueError, match="Invalid lifetime"):
+        llvm2mir(module.functions[-1], no_code_intrinsic_state=transparent)
+
+
+@pytest.mark.parametrize("transparent", [False, True])
+@pytest.mark.parametrize("stem", ["start", "end"])
+@pytest.mark.parametrize("with_size", [False, True])
+@pytest.mark.parametrize("address_space", [0, 1])
+def test_lifetime_signatures_keep_original_pointer_types(
+    transparent: bool, stem: str, with_size: bool, address_space: int
+) -> None:
+    typ = "ptr" if address_space == 0 else f"ptr addrspace({address_space})"
+    name = f"llvm.lifetime.{stem}.p{address_space}"
+    parameters = f"i64, {typ}" if with_size else typ
+    arguments = f"i64 -1, {typ} %p" if with_size else f"{typ} %p"
+    module = parse(
+        StringIO(f"""
+        declare void @{name}({parameters})
+        define void @f({typ} %p) {{
+          call void @{name}({arguments})
+          ret void
+        }}
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[-1], no_code_intrinsic_state=transparent)
+    call = next(op for op in function.entry() if op.name is I_Call)
+    assert len(call.results) == (0 if transparent else 1)
+    assert g.pointer_address_space(g.call_arguments(call)[-1]) == address_space
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
 def test_fixed_entry_alloca_and_no_code_intrinsics_are_transparent() -> None:
     module = parse(
         StringIO("""

@@ -1,0 +1,709 @@
+"""Legalize fixed vectors in unscheduled generic MIR using a target policy.
+
+Run before scalar type/operation legalization and ABI materialization. Legal
+packed operations stay intact; unsupported graphs become scalar lanes, while
+wide memory-only graphs split into target-sized pieces. Block arguments and
+edges carry the pieces through loops. Loads keep their incoming state and join
+piece outputs; stores and potentially trapping lane operations remain serial.
+The LLVM graph is retained only as provenance and is never modified.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import gcd
+
+from ir.ir import Operation, OperationName, OpResult, Value
+from ir.mutate import (
+    invalidate_operation,
+    remove_block_argument,
+    remove_operands,
+    replace_uses_with,
+)
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.llvm2mir import LLVMValueType
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantVector,
+    PoisonValue,
+    UndefValue,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.gep import signed_index
+from llvm_ir.types import (
+    ArrayType,
+    IntegerType,
+    PointerType,
+    StructType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_void,
+)
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from mir.state_join import join_states
+
+_CONSTANTS = {ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue}
+_LANEWISE = {
+    ops.I_Add,
+    ops.I_Sub,
+    ops.I_Mul,
+    ops.I_UDiv,
+    ops.I_SDiv,
+    ops.I_URem,
+    ops.I_SRem,
+    ops.I_And,
+    ops.I_Or,
+    ops.I_Xor,
+    ops.I_Shl,
+    ops.I_LShr,
+    ops.I_AShr,
+    ops.I_FAdd,
+    ops.I_FSub,
+    ops.I_FMul,
+    ops.I_FDiv,
+    ops.I_FRem,
+    ops.I_FNeg,
+    ops.I_Freeze,
+    ops.I_ICmp,
+    ops.I_FCmp,
+    ops.I_Select,
+    ops.I_Trunc,
+    ops.I_ZExt,
+    ops.I_SExt,
+    ops.I_FPTrunc,
+    ops.I_FPExt,
+    ops.I_FPToSI,
+    ops.I_FPToUI,
+    ops.I_SIToFP,
+    ops.I_UIToFP,
+    ops.I_PtrToInt,
+    ops.I_IntToPtr,
+    ops.I_PtrToAddr,
+    ops.I_AddrSpaceCast,
+    ops.I_BitCast,
+}
+_REDUCTIONS = {
+    "add": ops.I_Add,
+    "mul": ops.I_Mul,
+    "and": ops.I_And,
+    "or": ops.I_Or,
+    "xor": ops.I_Xor,
+}
+
+
+class VectorLegalizationPolicy:
+    """Target choices, separate from the scalar carrier/operation policy."""
+
+    __slots__ = ()
+
+    def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
+        """Whether this operation requires the scalar fallback for its graph."""
+        raise NotImplementedError
+
+    def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
+        """Legal packed pieces for ordinary memory/extract/shuffle graphs."""
+        raise NotImplementedError
+
+
+def _inputs(operation: Operation) -> list[Value]:
+    inputs = g.data_inputs(operation)
+    return inputs[:2] if operation.name is ops.I_ShuffleVector else inputs
+
+
+def _state_input(operation: Operation) -> Value | None:
+    states = [v.value for v in operation.operands if v.value.type is type_state]
+    assert len(states) <= 1
+    return states[0] if states else None
+
+
+def _index(value: Value) -> int:
+    index = g.int_constant(value)
+    if index is None:
+        raise ValueError("Vector indices must be constant")
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    return index & ((1 << typ.bits) - 1)
+
+
+def _call_name(operation: Operation) -> str:
+    return g.attr(g.data_inputs(operation)[0], "name", "") or ""
+
+
+@dataclass(slots=True)
+class Context:
+    function: MIFunction = field(repr=False)
+    policy: VectorLegalizationPolicy
+    layout: DataLayout
+    scalar: bool
+    parallel_loads: bool
+    cache: dict[tuple[Value, int], Value] = field(default_factory=dict, repr=False)
+    states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
+
+
+def _piece_types(ctx: Context, typ: VectorType) -> tuple[Type, ...]:
+    if typ.scalable:
+        raise ValueError("Cannot legalize scalable vectors")
+    if ctx.scalar:
+        return (typ.element_type,) * typ.num_elements
+    return ctx.policy.pieces(typ, ctx.layout)
+
+
+def _split(ctx: Context, value: Value) -> bool:
+    if value.type is type_state:
+        return False
+    typ = g.value_type(value)
+    return isinstance(typ, VectorType) and _piece_types(ctx, typ) != (typ,)
+
+
+def _affected(ctx: Context, operation: Operation) -> bool:
+    return operation.name not in _CONSTANTS and any(
+        _split(ctx, v)
+        for v in (
+            *[r for r in operation.results if r.type is not type_state],
+            *_inputs(operation),
+        )
+    )
+
+
+def _validate(ctx: Context, operation: Operation) -> None:
+    name = operation.name
+    if name in (ops.I_Load, ops.I_Store):
+        if (
+            g.attr(operation, "volatile")
+            or g.attr(operation, "ordering") is not None
+            or g.attr(operation, "elementwise", False)
+        ):
+            raise ValueError("Cannot split volatile or atomic vector memory")
+        typ = (
+            g.value_type(operation)
+            if name is ops.I_Load
+            else g.value_type(g.data_inputs(operation)[0])
+        )
+        assert isinstance(typ, VectorType)
+        if sum(
+            ctx.layout.store_size(t) for t in _piece_types(ctx, typ)
+        ) != ctx.layout.store_size(typ):
+            raise ValueError("Cannot scalarize packed vector memory")
+    elif name in (ops.I_ExtractElement, ops.I_InsertElement):
+        _index(g.data_inputs(operation)[-1])
+    elif name is ops.I_ShuffleVector:
+        assert g.vector_mask(operation) is not None
+    elif ctx.scalar and name in _LANEWISE | {ops.I_GetElementPtr}:
+        pass
+    elif ctx.scalar and name is ops.I_Call:
+        target = _call_name(operation)
+        args = g.call_arguments(operation)
+        if target.startswith("llvm.masked.gather."):
+            assert len(args) == 4
+            mask = g.payload(args[2])
+            if not isinstance(mask, ConstantVector) or not all(
+                isinstance(v, ConstantInt) and v.value == 1 for v in mask.operands
+            ):
+                raise ValueError("Cannot scalarize a gather with inactive lanes")
+            if g.int_constant(args[1]) is None:
+                raise ValueError("Gather alignment must be constant")
+        elif target.startswith("llvm.vector.reduce."):
+            if target.split(".")[3] not in _REDUCTIONS or len(args) != 1:
+                raise ValueError(f"Cannot scalarize vector reduction {target}")
+        else:
+            raise ValueError(f"Cannot scalarize vector call {target}")
+    else:
+        raise ValueError(f"Cannot legalize vector operation {name.name}")
+
+
+def _constant(anchor: Operation, constant: Constant) -> Value:
+    value = g.as_value(anchor.block, constant)
+    g.insert_before(anchor, value)
+    return value
+
+
+def _integer(anchor: Operation, value: int, bits: int = 32) -> Value:
+    return _constant(anchor, ConstantInt(IntegerType(bits), signed_index(value, bits)))
+
+
+def _emit(
+    ctx: Context,
+    anchor: Operation,
+    name: OperationName,
+    typ: Type,
+    inputs: list[Value],
+    *,
+    state: Value | None = None,
+    align: int | None = None,
+) -> Operation:
+    # Attributes describe the new instruction; LLVM source is provenance.
+    attrs: dict[str, object] = {}
+    if align is not None:
+        attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
+    operation = Operation(
+        name, anchor.block, g.GenericAttributes(attrs, anchor.properties)
+    )
+    for value in inputs:
+        operation.add_operand(value)
+    if typ is not typ_void:
+        operation.add_result(LLVMValueType(typ))
+    if state is not None:
+        operation.add_operand(state)
+        result = operation.add_result(type_state)
+        ctx.states.setdefault(anchor, []).append(result)
+    anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
+    return operation
+
+
+def _address(ctx: Context, anchor: Operation, base: Value, offset: int) -> Value:
+    if offset == 0:
+        return base
+    typ = g.value_type(base)
+    assert isinstance(typ, PointerType)
+    index = _integer(anchor, offset, ctx.layout.index_size_bits(typ.address_space_id))
+    return _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+
+
+def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
+    align = g.attr(operation, "align")
+    if not align:
+        typ = (
+            g.value_type(operation)
+            if operation.name is ops.I_Load
+            else g.value_type(g.data_inputs(operation)[0])
+        )
+        align = ctx.layout.abi_alignment(typ)
+    assert isinstance(align, int) and align > 0
+    return gcd(align, offset)
+
+
+def _load_state(ctx: Context, operation: Operation) -> Value | None:
+    previous = ctx.states.get(operation)
+    if previous and not ctx.parallel_loads:
+        return previous[-1]
+    return _state_input(operation)
+
+
+def _piece(ctx: Context, value: Value, number: int) -> Value:
+    typ = g.value_type(value)
+    if not isinstance(typ, VectorType) or not _split(ctx, value):
+        assert number == 0 or ctx.scalar
+        return value
+    key = (value, number)
+    if key in ctx.cache:
+        return ctx.cache[key]
+    assert isinstance(value, OpResult), "Block argument pieces must be precreated"
+    anchor = value.owner
+    if not 0 <= number < len(_piece_types(ctx, typ)):
+        assert ctx.scalar
+        return _constant(anchor, PoisonValue(typ.element_type))
+    parts = _piece_types(ctx, typ)
+    part_type = parts[number]
+    offset = sum(ctx.layout.store_size(t) for t in parts[:number])
+    start = (
+        number
+        if ctx.scalar
+        else sum(t.num_elements for t in parts[:number] if isinstance(t, VectorType))
+    )
+    source = g.payload(value)
+    inputs = g.data_inputs(anchor)
+    name = anchor.name
+    if isinstance(source, ConstantVector):
+        if ctx.scalar:
+            element = source.operands[number]
+            assert isinstance(element, Constant)
+            result = _constant(anchor, element)
+        else:
+            assert isinstance(part_type, VectorType)
+            result = _constant(
+                anchor,
+                ConstantVector(
+                    part_type,
+                    source.operands[start : start + part_type.num_elements],
+                ),
+            )
+    elif isinstance(source, ConstantAggregateZero):
+        if isinstance(part_type, VectorType):
+            zero: Constant = ConstantAggregateZero(part_type)
+        elif isinstance(part_type, PointerType):
+            zero = ConstantPointerNull(part_type)
+        elif part_type in (typ_float, typ_double):
+            zero = ConstantFP(part_type, bits=0)
+        else:
+            assert isinstance(part_type, IntegerType)
+            zero = ConstantInt(part_type, 0)
+        result = _constant(anchor, zero)
+    elif name in (ops.I_UndefValue, ops.I_PoisonValue):
+        result = _constant(
+            anchor,
+            (PoisonValue if name is ops.I_PoisonValue else UndefValue)(part_type),
+        )
+    elif name is ops.I_Load:
+        result = _emit(
+            ctx,
+            anchor,
+            name,
+            part_type,
+            [_address(ctx, anchor, inputs[0], offset)],
+            state=_load_state(ctx, anchor),
+            align=_alignment(ctx, anchor, offset),
+        ).results[0]
+    elif ctx.scalar and name is ops.I_InsertElement:
+        index = _index(inputs[2])
+        result = (
+            _constant(anchor, PoisonValue(part_type))
+            if index >= typ.num_elements
+            else inputs[1]
+            if number == index
+            else _piece(ctx, inputs[0], number)
+        )
+    elif ctx.scalar and name is ops.I_ShuffleVector:
+        mask = g.vector_mask(anchor)
+        assert mask is not None
+        index = mask[number]
+        source_type = g.value_type(inputs[0])
+        assert isinstance(source_type, VectorType)
+        result = (
+            _constant(anchor, PoisonValue(part_type))
+            if index is None
+            else _piece(
+                ctx,
+                inputs[index // source_type.num_elements],
+                index % source_type.num_elements,
+            )
+        )
+    elif ctx.scalar and name is ops.I_GetElementPtr:
+        result = _gep(ctx, anchor, [_piece(ctx, v, number) for v in inputs], part_type)
+    elif ctx.scalar and name is ops.I_Call:
+        args = g.call_arguments(anchor)
+        align = g.int_constant(args[1])
+        assert align is not None
+        result = _emit(
+            ctx,
+            anchor,
+            ops.I_Load,
+            part_type,
+            [_piece(ctx, args[0], number)],
+            state=_load_state(ctx, anchor),
+            align=align,
+        ).results[0]
+    elif ctx.scalar and name in _LANEWISE:
+        if any(
+            isinstance(t := g.value_type(v), VectorType)
+            and t.num_elements != typ.num_elements
+            for v in inputs
+        ):
+            raise ValueError("Cannot scalarize a vector cast that changes lane count")
+        state = _state_input(anchor)
+        if state is not None and ctx.states.get(anchor):
+            state = ctx.states[anchor][-1]
+        result = _emit(
+            ctx,
+            anchor,
+            name,
+            part_type,
+            [_piece(ctx, v, number) for v in inputs],
+            state=state,
+        ).results[0]
+    else:
+        raise ValueError(f"Cannot legalize vector source {name.name}")
+    ctx.cache[key] = result
+    return result
+
+
+def _gep(ctx: Context, anchor: Operation, inputs: list[Value], typ: Type) -> Value:
+    assert isinstance(typ, PointerType)
+    base = inputs[0]
+    current = g.attr(anchor, "source_element_type")
+    assert isinstance(current, Type)
+    ctx.layout.alloc_size(current)
+    bits = ctx.layout.index_size_bits(typ.address_space_id)
+    index_type = IntegerType(bits)
+    for position, index in enumerate(inputs[1:]):
+        if position == 0:
+            stride = ctx.layout.alloc_size(current)
+        elif isinstance(current, StructType):
+            field = g.int_constant(index)
+            assert field is not None and g.value_type(index) == IntegerType(32)
+            assert 0 <= field < len(current.element_types)
+            base = _address(
+                ctx,
+                anchor,
+                base,
+                ctx.layout.struct_layout(current).field_offsets[field],
+            )
+            current = current.element_types[field]
+            continue
+        elif isinstance(current, (ArrayType, VectorType)):
+            container = current
+            current = current.element_type
+            stride = (
+                ctx.layout.store_size(current)
+                if isinstance(container, VectorType)
+                else ctx.layout.alloc_size(current)
+            )
+            if (
+                isinstance(container, VectorType)
+                and isinstance(current, IntegerType)
+                and current.bits % 8
+            ):
+                raise ValueError("GEP vector element is not byte-addressable")
+        else:
+            raise ValueError("GEP index descends into a non-aggregate type")
+        source_type = g.value_type(index)
+        assert isinstance(source_type, IntegerType)
+        if source_type.bits != bits:
+            name = ops.I_SExt if source_type.bits < bits else ops.I_Trunc
+            index = _emit(ctx, anchor, name, index_type, [index]).results[0]
+        if stride != 1:
+            index = _emit(
+                ctx,
+                anchor,
+                ops.I_Mul,
+                index_type,
+                [index, _integer(anchor, stride, bits)],
+            ).results[0]
+        base = _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+    return base
+
+
+def _lane(
+    ctx: Context, anchor: Operation, value: Value, number: int
+) -> tuple[Value, int]:
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if not 0 <= number < typ.num_elements:
+        part_type = _piece_types(ctx, typ)[0]
+        return _constant(anchor, PoisonValue(part_type)), 0
+    for index, part_type in enumerate(_piece_types(ctx, typ)):
+        assert isinstance(part_type, VectorType)
+        if number < part_type.num_elements:
+            return _piece(ctx, value, index), number
+        number -= part_type.num_elements
+    raise AssertionError("Invalid vector lane")
+
+
+def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Value:
+    if ctx.scalar:
+        typ = g.value_type(value)
+        assert isinstance(typ, VectorType)
+        if number >= typ.num_elements:
+            return _constant(anchor, PoisonValue(typ.element_type))
+        return _piece(ctx, value, number)
+    piece, index = _lane(ctx, anchor, value, number)
+    typ = g.value_type(piece)
+    assert isinstance(typ, VectorType)
+    return _emit(
+        ctx,
+        anchor,
+        ops.I_ExtractElement,
+        typ.element_type,
+        [piece, _integer(anchor, index)],
+    ).results[0]
+
+
+def _shuffle(ctx: Context, anchor: Operation) -> Value:
+    mask = g.vector_mask(anchor)
+    assert mask is not None
+    inputs = g.data_inputs(anchor)
+    source_type = g.value_type(inputs[0])
+    assert isinstance(source_type, VectorType)
+    selected = [
+        None
+        if i is None
+        else _lane(
+            ctx,
+            anchor,
+            inputs[i // source_type.num_elements],
+            i % source_type.num_elements,
+        )
+        for i in mask
+    ]
+    sources = list(dict.fromkeys(item[0] for item in selected if item is not None))
+    typ = g.value_type(anchor)
+    if 1 <= len(sources) <= 2 and all(
+        g.value_type(v) == g.value_type(sources[0]) for v in sources
+    ):
+        a, b = sources[0], sources[-1]
+        at = g.value_type(a)
+        assert isinstance(at, VectorType)
+        indices = [
+            UndefValue(IntegerType(32))
+            if item is None
+            else ConstantInt(
+                IntegerType(32),
+                item[1] + (at.num_elements if item[0] is not a else 0),
+            )
+            for item in selected
+        ]
+        new_mask = _constant(
+            anchor,
+            ConstantVector(VectorType(IntegerType(32), len(indices)), indices),
+        )
+        return _emit(ctx, anchor, ops.I_ShuffleVector, typ, [a, b, new_mask]).results[0]
+    result = _constant(anchor, PoisonValue(typ))
+    for number, item in enumerate(selected):
+        if item is None:
+            continue
+        element = _extract(ctx, anchor, *item)
+        result = _emit(
+            ctx,
+            anchor,
+            ops.I_InsertElement,
+            typ,
+            [result, element, _integer(anchor, number)],
+        ).results[0]
+    return result
+
+
+def _rewrite(ctx: Context, operation: Operation) -> None:
+    name = operation.name
+    inputs = g.data_inputs(operation)
+    typ = g.value_type(operation)
+    result: Value
+    if name is ops.I_Store:
+        vector, ptr = inputs
+        vector_type = g.value_type(vector)
+        assert isinstance(vector_type, VectorType)
+        state = _state_input(operation)
+        assert state is not None
+        offset = 0
+        for n, part_type in enumerate(_piece_types(ctx, vector_type)):
+            new = _emit(
+                ctx,
+                operation,
+                name,
+                typ_void,
+                [_piece(ctx, vector, n), _address(ctx, operation, ptr, offset)],
+                state=state,
+                align=_alignment(ctx, operation, offset),
+            )
+            state = new.results[0]
+            offset += ctx.layout.store_size(part_type)
+        return
+    if name is ops.I_ExtractElement:
+        result = _extract(ctx, operation, inputs[0], _index(inputs[1]))
+    elif not ctx.scalar and name is ops.I_ShuffleVector:
+        result = _shuffle(ctx, operation)
+    elif isinstance(typ, VectorType):
+        if ctx.scalar:
+            for n in range(typ.num_elements):
+                _piece(ctx, operation.results[0], n)
+        return
+    elif name is ops.I_Call:
+        vector = g.call_arguments(operation)[0]
+        vector_type = g.value_type(vector)
+        assert isinstance(vector_type, VectorType)
+        opcode = _REDUCTIONS[_call_name(operation).split(".")[3]]
+        result = _piece(ctx, vector, 0)
+        for n in range(1, vector_type.num_elements):
+            result = _emit(
+                ctx, operation, opcode, typ, [result, _piece(ctx, vector, n)]
+            ).results[0]
+    elif name is ops.I_BitCast:
+        vector = inputs[0]
+        vt = g.value_type(vector)
+        if not (
+            ctx.layout.little_endian
+            and isinstance(vt, VectorType)
+            and isinstance(vt.element_type, IntegerType)
+            and isinstance(typ, IntegerType)
+        ):
+            raise ValueError("Cannot scalarize this vector-to-scalar bitcast")
+        result = _integer(operation, 0, typ.bits)
+        for n in range(vt.num_elements):
+            part = _piece(ctx, vector, n)
+            if vt.element_type != typ:
+                part = _emit(ctx, operation, ops.I_ZExt, typ, [part]).results[0]
+            if n:
+                part = _emit(
+                    ctx,
+                    operation,
+                    ops.I_Shl,
+                    typ,
+                    [
+                        part,
+                        _integer(operation, n * vt.element_type.bits, typ.bits),
+                    ],
+                ).results[0]
+            result = _emit(ctx, operation, ops.I_Or, typ, [result, part]).results[0]
+    else:
+        raise ValueError(f"Cannot legalize vector user {name.name}")
+    replace_uses_with(operation.results[0], result)
+
+
+def _run(ctx: Context) -> bool:
+    operations = [op for block in ctx.function for op in block]
+    affected = [op for op in operations if _affected(ctx, op)]
+    arguments = [
+        arg for block in ctx.function for arg in block.arguments if _split(ctx, arg)
+    ]
+    if not affected and not arguments:
+        return False
+    for argument in arguments:
+        if argument.owner in (ctx.function.entry(), ctx.function.blocks[-1]):
+            raise ValueError("Vector ABI values cannot be scalarized or split")
+    for operation in affected:
+        _validate(ctx, operation)
+    # Publish all block argument pieces before following any loop backedge.
+    for argument in arguments:
+        typ = g.value_type(argument)
+        assert isinstance(typ, VectorType)
+        for n, part_type in enumerate(_piece_types(ctx, typ)):
+            ctx.cache[argument, n] = argument.owner.add_argument(
+                LLVMValueType(part_type)
+            )
+    for argument in arguments:
+        typ = g.value_type(argument)
+        assert isinstance(typ, VectorType)
+        for edge in argument.owner.ins:
+            old = edge.operands[argument.index].value
+            for n in range(len(_piece_types(ctx, typ))):
+                edge.add_operand(_piece(ctx, old, n))
+    for operation in affected:
+        _rewrite(ctx, operation)
+    for operation in affected:
+        states = [r for r in operation.results if r.type is type_state]
+        if states:
+            assert len(states) == 1
+            outputs = ctx.states.get(operation, ())
+            parallel = ctx.parallel_loads and (
+                operation.name is ops.I_Load
+                or (
+                    operation.name is ops.I_Call
+                    and _call_name(operation).startswith("llvm.masked.gather.")
+                )
+            )
+            replacement = join_states(
+                operation.block,
+                outputs if parallel else outputs[-1:],
+                fallback=_state_input(operation),
+            )
+            replace_uses_with(states[0], replacement)
+    # Disconnect the old graph before removing vector arguments and cycles.
+    for operation in affected:
+        remove_operands(operation, 0, len(operation.operands))
+    for argument in arguments:
+        remove_block_argument(argument)
+    assert all(not argument.uses for argument in arguments)
+    for operation in affected:
+        invalidate_operation(operation)
+    for operation in operations:
+        if operation.name in _CONSTANTS and not any(r.uses for r in operation.results):
+            invalidate_operation(operation)
+    return True
+
+
+def legalize_vectors(
+    function: MIFunction,
+    policy: VectorLegalizationPolicy,
+    layout: DataLayout,
+    *,
+    parallel_loads: bool = True,
+) -> bool:
+    """Apply target vector choices before generic scalar legalization."""
+    scalar = any(policy.scalarize(op, layout) for block in function for op in block)
+    return _run(Context(function, policy, layout, scalar, parallel_loads))

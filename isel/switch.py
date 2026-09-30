@@ -44,6 +44,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from llvm_ir.values import Value as LLVMValue
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 
 BasicBlock = LLVMBasicBlock | Block
@@ -431,6 +432,7 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
                 generic_ops.I_Global,
                 generic_ops.I_UndefValue,
                 generic_ops.I_PoisonValue,
+                ARBITRARY,
             )
         ]
         if (

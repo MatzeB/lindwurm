@@ -15,9 +15,22 @@ operation name and pass native MIR operations to rules. Compound patterns
 inspect defining operations, SSA values, real use lists, and block edges
 directly. LLVM constants, types, and retained instruction attributes remain
 frontend payloads. They do not provide the operand or state graph for selection.
+Register-operand builders accept only MIR `Value`s. Constants from opaque
+aggregate payloads are selected at the expansion boundary before reaching them.
+In `x86/isel.py`, `SourceValue` is confined to `_isel_value()` and
+`_isel_value_now()`, the worklist and immediate selection entry points.
+Instruction handlers take `Operation`; operand and width helpers take `Value`.
+The `_isel_*` helper modules use these same native types; their opaque constant
+helpers accept LLVM `Constant`s explicitly. Vector operation selection and
+opaque vector constant selection have separate entry points.
 Every value operation, including constants, enters the same `VALUE_RULES`
 dispatch. Arithmetic and conversion handlers choose scalar, vector, or fp80
 lowering internally; there is no type-based interception before opcode dispatch.
+
+Scalar pointer register and memory widths come from `LegalizedScalarType`.
+Logical address spaces remain available for ABI and intrinsic validation.
+Integer comparisons, casts, and memory accesses still use their logical
+widths where required, independently of their carrier width.
 
 The selector honors generic ABI imports/exports and explicit state edges.
 Its output still includes the register constraints, call clobbers, stack
@@ -223,13 +236,17 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 
 ## Constants and global addresses
 
-- `I_Constant`, `I_IntConstant`, `I_Global`, `I_UndefValue`, and `I_PoisonValue`
-  have entries in `VALUE_RULES`, like arithmetic operations. `_isel_constant()`
-  interprets opaque LLVM payloads; `_isel_native_int_constant()` reads a MIR
+- `I_Constant`, `I_IntConstant`, `I_Global`, `ARBITRARY`, `I_UndefValue`, and
+  `I_PoisonValue` have entries in `VALUE_RULES`, like arithmetic operations.
+  `_isel_constant()` interprets opaque LLVM payloads;
+  `_isel_native_int_constant()` reads a MIR
   integer. Constant-expression and aggregate children encountered as raw LLVM
-  constants get scratch MIR definitions before entering opcode dispatch.
-  Undef and poison stay distinct until selection, where both may choose any
-  bits: scalar values use `ARBITRARY`, while vectors and fp80 materialize zero.
+  constants get scratch MIR definitions and scalar legalization before entering
+  opcode dispatch. Null pointers and supported integer constants therefore use
+  `I_IntConstant` even when first exposed during selection.
+  Scalar legalization turns supported undef/poison into `ARBITRARY` and null
+  pointers into `I_IntConstant(0)`. Selection assigns arbitrary values their
+  register class; remaining vector and fp80 undef/poison materialize zero.
   Freeze of a scalar undef/poison explicitly materializes stable zero bits.
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`

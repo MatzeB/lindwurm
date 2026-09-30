@@ -78,6 +78,7 @@ from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
 from x86.stack_ssa import x86_reconstruct_stack_contents
+from x86.vector_legalize import legalize_x86_vectors
 
 
 @dataclass(slots=True)
@@ -271,6 +272,14 @@ def cg_function(
             parallel_read_calls=ctx.parallel_read_calls,
         )
         layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
+        run_pass(
+            ctx.pass_context,
+            legalize_x86_vectors,
+            function,
+            layout,
+            policy,
+            parallel_loads=ctx.parallel_loads,
+        )
         run_pass(ctx.pass_context, rewrite_generic_mir, function, layout)
         run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
         run_pass(

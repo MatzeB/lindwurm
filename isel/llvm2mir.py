@@ -6,6 +6,8 @@ state dependencies preserve LLVM's observable order for later selection and
 scheduling. Optional policies detach provably independent loads and calls.
 The original LLVM value is retained as operation properties for flags,
 predicates, attributes, and other details that later lowering must interpret.
+Lifetime intrinsic signatures are checked before state policies can make
+their calls unobservable to later passes.
 """
 
 from __future__ import annotations
@@ -323,6 +325,37 @@ def _parallel_read_call(instruction: Instruction) -> bool:
     )
 
 
+def _validate_lifetime_intrinsic(instruction: Instruction) -> None:
+    if not isinstance(instruction, CallBase):
+        return
+    target = instruction.operands[CallBase.OP_target]
+    if not isinstance(target, Function):
+        return
+    name = target.name
+    stems = ("llvm.lifetime.start", "llvm.lifetime.end")
+    if not name.startswith(stems):
+        return
+    arguments = instruction.arguments
+    if (
+        instruction.type is not typ_void
+        or instruction.function_type.variable_arguments
+        or len(arguments) not in (1, 2)
+    ):
+        raise ValueError(f"Invalid lifetime intrinsic {name}")
+    pointer_type = arguments[-1].type
+    if not isinstance(pointer_type, PointerType):
+        raise ValueError(f"Invalid lifetime pointer in {name}")
+    if name not in stems and name not in (
+        f"{stem}.p{pointer_type.address_space_id}" for stem in stems
+    ):
+        raise ValueError(f"Invalid lifetime intrinsic {name}")
+    if len(arguments) == 2:
+        # The older signature carries an immediate i64 byte count.
+        size = arguments[0]
+        if not isinstance(size, ConstantInt) or size.type != IntegerType(64):
+            raise ValueError(f"Invalid lifetime size in {name}")
+
+
 def _no_code_intrinsic(instruction: Instruction) -> bool:
     if (
         not isinstance(instruction, llvm_instructions.Call)
@@ -475,6 +508,9 @@ def llvm2mir(
     """Copy a defined LLVM function into unscheduled MIR with planned state."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
+    for block in llvm_function.basic_blocks:
+        for instruction in block:
+            _validate_lifetime_intrinsic(instruction)
     layout = (
         llvm_function.parent.get_data_layout() if constant_load_state else DataLayout()
     )
