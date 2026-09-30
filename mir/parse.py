@@ -302,9 +302,18 @@ class Parser:
                 while self.token is COMMA:
                     self.advance()
                     kind = self.expect_name(
-                        "'incoming', 'outgoing', 'offset' or 'pushed'"
+                        "'incoming', 'outgoing', 'offset', 'pushed' "
+                        "or 'does_not_escape'"
                     )
                     self.expect(EQUAL)
+                    if kind == "does_not_escape":
+                        escape = self.expect_name("'true' or 'false'")
+                        if escape not in ("true", "false"):
+                            raise self.fail(
+                                "expected 'true' or 'false' for does_not_escape"
+                            )
+                        stack_object.does_not_escape = escape == "true"
+                        continue
                     if kind == "pushed":
                         register_name = self.expect_name("a register")
                         register = self.context.lookup_register(register_name)

@@ -42,6 +42,10 @@ class StackObject:
     # epilogue pops again, instead of the spills and reloads that fill and
     # read it. Frame layout decides it and puts the slot at the top.
     pushed: Register | None = None
+    # Conservative unless the creator or an escape analysis proves otherwise.
+    # This describes the object's address, not pointer values stored inside it.
+    # Nonescaping objects still need access/liveness analysis before slot reuse.
+    does_not_escape: bool = False
 
 
 @runtime_checkable

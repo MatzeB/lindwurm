@@ -135,6 +135,8 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
             f"    {name}: size={stack_object.size_bytes}, "
             f"align={stack_object.alignment}"
         )
+        if stack_object.does_not_escape:
+            out.write(", does_not_escape=true")
         if stack_object.incoming_offset is not None:
             out.write(f", incoming={stack_object.incoming_offset}")
         if stack_object.outgoing_offset is not None:

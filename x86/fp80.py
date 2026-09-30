@@ -213,7 +213,9 @@ def _select(
     ):
         isel._isel_reg_op(ctx, operation, spec, value)
     if ctx.fp80_scratch is None:
-        ctx.fp80_scratch = StackObject(48, 16, name="fp80.scratch")
+        ctx.fp80_scratch = StackObject(
+            48, 16, name="fp80.scratch", does_not_escape=True
+        )
     for spec, offset in (
         (opcode.OP_a, 0),
         (opcode.OP_b, 16),

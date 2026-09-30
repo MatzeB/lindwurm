@@ -341,7 +341,7 @@ def make_spill_slot(value: Value) -> StackObject:
     """
     # Preserve the complete modeled register, including XMM upper lanes.
     size = 16 if _is_xmm(value) else 8
-    return StackObject(size_bytes=size, alignment=size)
+    return StackObject(size_bytes=size, alignment=size, does_not_escape=True)
 
 
 def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:

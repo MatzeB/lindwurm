@@ -211,6 +211,15 @@ eviction.
 
 ## Frame setup and spill ordering
 
+`StackObject.does_not_escape` proves that the object's address cannot escape,
+regardless of whether it contains a pointer. It defaults to false, including
+for allocas and older MIR text. The x86 spill-slot factory and private fp80
+scratch storage set it to true. MIR frame declarations preserve this as
+`does_not_escape=true`.
+This is an input to future stack coloring, not permission to reuse the slot:
+access completeness, content liveness and special frame requirements still
+need to be checked. No escape analysis or lifetime shortening runs yet.
+
 Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
 `FrameSetup` if selection did not already need a frame. Entry spills are
 inserted after setup. The token guarantees that the frame exists; it does not
