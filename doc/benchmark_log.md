@@ -35,6 +35,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: Demand-driven physical-register exit liveness
+
+Implementation: `2fb6cdc`. `RegisterLivenessQuery` now supplies precise EFLAGS
+exit seeds to late combine, retaining summaries and live/dead entry proofs
+across block queries. The former implementation used one conservative
+function-wide cross-block-use check.
+
+Liveness-only wall times on CPython 3.14.2, shared machine, unpinned; no
+whole-compiler or generated-code speedup is inferred. Parsing and allocation
+are excluded. Nine trials rotate algorithm order; each trial averages 30
+Richards runs or three SQLite runs. Each demand run constructs fresh query
+objects, then reuses them across its block queries. Medians in milliseconds:
+
+| Input | Full sparse SSA sets + EFLAGS filtering | Query all exits | Old conservative check, relevant functions | Query only exits needed by late combine |
+|---|---:|---:|---:|---:|
+| Richards, 15 functions | 0.803 | 0.561 | 0.202 | 0.086 |
+| SQLite `sqlite3VdbeExec` | 12.454 | 10.076 | 3.639 | 2.828 |
+
+Richards has 159 blocks and 788 allocated operations; SQLite has 1,396 blocks
+and 7,781 operations. Late combine needs EFLAGS queries in only 16 and 312
+blocks, respectively, identified by its coalesced-LEA and zero-move matchers
+outside the timed region. The conservative baseline runs only for functions
+with such candidates. The full-set and all-exit columns cover all functions
+and blocks and illustrate the additional cost of eager coverage.
+
+Every queried exit agrees with projecting the full sparse SSA live-out sets
+onto EFLAGS. These inputs have no cross-block live flags; the all-exit runs
+cache 144 and 1,395 dead entry facts, respectively. Positive witness reuse and
+precision improvements with cross-block flags are covered by synthetic CFG
+and late-combine regression tests, not these timing inputs. In particular,
+the precise all-exit analysis is more expensive than the old conservative
+check; limiting queries to actual candidates makes it cheaper here.
+
+Local reproduction artifacts (not checked in):
+
+- `build/sparse-liveness/benchmark_register_queries.py`; run with
+  `PYTHONPATH=$PWD .venv/bin/python`.
+- `build/sparse-liveness/register-query-benchmark.log` contains raw medians.
+- Richards: `build/richards-regalloc/allocated.mir`, SHA-256
+  `fbfdf5affd15ef3d87cd1aa40d2a00af0c6261545cd3079b332985416f883cc2`.
+- SQLite: `build/sparse-liveness/sqlite-allocated.mir`, SHA-256
+  `0a3193d66b0e38b4d1966a8b92a765786b6bf09582004bd92471978991b513c9`.
+  Produced by allocating the scheduled SQLite snapshot documented below.
+
 ## 2026-09-29: SSA liveness construction and direct queries
 
 Implementation: `7f64c98`, following sparse set construction in `2db74ea`.
