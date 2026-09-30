@@ -40,7 +40,7 @@ def lower_to_x86(
     legalize_x86_vectors(function, layout, policy, parallel_loads=parallel_loads)
     lower_x86_switches(function, layout, policy)
     lower_x86_mir(function, layout, policy)
-    rewrite_generic_mir(function, layout)
+    rewrite_generic_mir(function, layout, merge_store_bytes=8)
     lower_x86_selects(function, policy)
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)

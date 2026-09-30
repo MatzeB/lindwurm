@@ -377,10 +377,12 @@ result uses ordinary pointer-add and load selection.
 This is an ongoing migration. Native scalar, floating-point, vector, call,
 switch, and exception rule families have been ported, but their full coverage
 has not been restored. Vector scalarization and wide vector memory splitting
-now run as a MIR phase, as does bounded memory intrinsic expansion. Loop strength reduction remains an explicit LLVM preparation pass before
-transfer; store merging still needs a generic MIR phase.
-Opaque GEP constant expressions and some intrinsic/ABI cases also remain
-gaps. Existing failing backend tests are retained to track that work.
+now run as a MIR phase, as does bounded memory intrinsic expansion. Loop
+strength reduction remains an explicit LLVM preparation pass before transfer. Store merging and floating-point negation propagation now operate
+on generic MIR as well; opaque constant GEPs expand before scalar legalization.
+Selection removes unused internal block arguments (including unused aggregate
+fields) and drops pool entries whose users were absorbed into instructions.
+Entry/exit interfaces and state arguments are preserved.
 
 The sections below retain the earlier algorithms as migration background.
 The active LLVM preparation runs only scalar GEP expansion for loops and
@@ -587,14 +589,19 @@ instruction legalization remain separate from this pass.
 
 ## Store merging
 
-x86 selection also merges stores of integer constants to adjacent addresses
-(`isel/store_merging.py`, after LLVM's MergeConsecutiveStores): two stores
-off the same base, one right after the other in memory order and the second
-starting where the first ends, become one store of both constants' bytes, up
-to 8 of them, so that Dhrystone's `Array1Glob[8] = 7; Array1Glob[9] = 7`
-is one 64-bit store of a constant in a register. Nothing between them may
-touch memory or trap; volatile and atomic stores stay as they are. LLVM
-also merges stores of loaded values and stores that are not adjacent in
+Generic MIR rewriting optionally merges stores of integer constants to
+adjacent addresses (`isel/store_merging.py`, after LLVM's
+MergeConsecutiveStores): two stores
+off the same base, linked by an exclusively used state result in the same
+block and adjacent in address order, become one store of both constants'
+bytes, up to the target limit (8 bytes for x86), so that Dhrystone's
+`Array1Glob[8] = 7; Array1Glob[9] = 7` is one 64-bit store of a constant
+in a register. Nothing between them may
+touch memory or trap; volatile and atomic stores stay as they are. Physical
+operation order is irrelevant: a state fork, join, intervening load, or block
+edge prevents contraction. The lower address supplies the alignment. The
+pass runs after GEP expansion and before scalar legalization, and currently
+supports only little-endian layouts. LLVM also merges stores of loaded values and stores that are not adjacent in
 program order where alias analysis allows; this does neither.
 
 ## Selection on demand

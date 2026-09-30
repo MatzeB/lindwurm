@@ -960,3 +960,19 @@ integers wider than 64 bits in the calling convention, more than one return
 value, non-zero address spaces for `PtrAdd`, and data layouts other than
 64-bit little-endian. `scripts/backend_inventory.py` measures what the
 benchmarks run into.
+
+
+### Preselection cleanup
+
+Before lowering floating-point helpers, targets with FMA enable generic MIR
+negation propagation (`isel/negation.py`). Negations move through products and
+lane-zero splats only when all uses of the new negated result lead to
+`llvm.fmuladd` factors. Other uses retain their original sign flip. Product
+flags are preserved and multiplication is not reassociated.
+
+After selection, unused internal block arguments are removed with their edge
+operands. This eliminates transfers of unused aggregate fields, including the
+selector field when a landing pad only resumes unwinding. Entry/exit arguments
+and state arguments stay intact. Constant-pool cleanup examines selected
+address operands, retaining folded memory references while dropping unused
+sign masks absorbed by FMA.

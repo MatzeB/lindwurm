@@ -1,123 +1,122 @@
-"""Merge stores of constants to adjacent addresses, after LLVM's
-MergeConsecutiveStores.
+"""Merge adjacent constant stores in unscheduled generic MIR.
 
-`merge_constant_stores(function, max_bytes)` replaces two stores of integer
-constants, one right after the other in memory order, whose addresses are
-the same base plus constants with the second starting where the first ends
-(or the other way round), by one store of both constants' bytes at the lower
-address: `store i32 7, a; store i32 7, a+4` becomes `store i64
-0x0000000700000007, a`. It repeats until nothing merges, so four `i16`
-stores become one `i64`. Only sizes of 2, 4 and up to `max_bytes` come out,
-both halves the same size.
-
-Between the two stores nothing may read or write memory or trap
-(`llvm_instruction_needs_state()`); the merged
-store takes the place of the second one. Volatile and atomic stores are
-left alone. The data layout is little-endian, which the targets check. The
-merged store keeps the lower address's alignment, which x86 does not need.
+Run after GEP/constant-expression expansion and before scalar legalization.
+Only a direct, exclusively used state edge between stores in the same block
+can be contracted. This preserves read forks, joins, traps and observations
+of either store. The target supplies the maximum access size; only little
+endian layouts and equal power-of-two halves are supported.
 """
 
 from __future__ import annotations
 
-from llvm_ir.basic_block import BasicBlock
-from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
-from llvm_ir.function import Function
-from llvm_ir.instructions import PtrAdd, Store
-from llvm_ir.transform import erase_instruction, insert_before
-from llvm_ir.types import IntegerType
-from llvm_ir.values import Value
+from ir.ir import Operation, OpResult, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.rewrite import emit_before, input_state
+from llvm_ir.constants import ConstantInt
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.globals import GlobalValue
+from llvm_ir.types import IntegerType, PointerType, typ_void
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
 
-from .state import llvm_instruction_needs_state
 
-
-def _base_offset(pointer: Value) -> tuple[Value, int]:
-    """The pointer as a base plus a constant byte offset."""
+def _base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
     offset = 0
-    while isinstance(pointer, (PtrAdd, PtrAddConstantExpr)):
-        base, amount = pointer.operands
-        if not isinstance(amount, ConstantInt):
+    typ = g.value_type(pointer)
+    assert isinstance(typ, PointerType)
+    # Adding offsets across a narrow index wrap needs further reasoning.
+    if layout.index_size_bits(typ.address_space_id) != layout.pointer_size_bits(
+        typ.address_space_id
+    ):
+        return pointer, 0
+    while g.matches(pointer, ops.I_PtrAdd):
+        base, amount = g.data_inputs(pointer)
+        value = g.int_constant(amount)
+        if value is None:
             break
-        assert isinstance(amount.type, IntegerType)
-        bits = amount.type.bits
-        value = amount.value & ((1 << bits) - 1)
-        if value >> (bits - 1):
-            value -= 1 << bits
         offset += value
         pointer = base
     return pointer, offset
 
 
-def _mergeable(store: Store) -> tuple[Value, int, int, int] | None:
-    """Base, offset, size in bytes and unsigned value of a store of an
-    integer constant of 1, 2 or 4 bytes; None for any other store."""
-    if store.volatile or store.ordering is not None:
+def _mergeable(
+    store: Operation, layout: DataLayout
+) -> tuple[Value, int, int, int] | None:
+    if g.attr(store, "volatile") or g.attr(store, "ordering") is not None:
         return None
-    value = store.operands[Store.OP_value]
-    typ = value.type
-    if not isinstance(value, ConstantInt) or not isinstance(typ, IntegerType):
+    value, pointer = g.data_inputs(store)
+    typ = g.value_type(value)
+    constant = g.int_constant(value)
+    if (
+        constant is None
+        or not isinstance(typ, IntegerType)
+        or typ.bits not in (8, 16, 32)
+    ):
         return None
-    if typ.bits not in (8, 16, 32):
-        return None
-    size = typ.bits // 8
-    base, offset = _base_offset(store.operands[Store.OP_ptr])
-    return base, offset, size, value.value & ((1 << typ.bits) - 1)
+    base, offset = _base_offset(pointer, layout)
+    return base, offset, typ.bits // 8, constant & ((1 << typ.bits) - 1)
 
 
-def _same_base(first: Value, second: Value) -> bool:
-    """Constants are not uniqued: two copies of a global's address are its
-    global, but equal constant expressions differ."""
-    return first is second
-
-
-def _merge_block(block: BasicBlock, max_bytes: int) -> bool:
-    changed = False
-    previous: Store | None = None
-    for instruction in list(block.instructions):
-        if not isinstance(instruction, Store):
-            if llvm_instruction_needs_state(instruction):
-                previous = None
-            continue
-        merged = (
-            _merged(previous, instruction, max_bytes) if previous is not None else None
-        )
-        if previous is None or merged is None:
-            previous = instruction
-            continue
-        insert_before(instruction, merged)
-        erase_instruction(previous)
-        erase_instruction(instruction)
-        previous = merged
-        changed = True
-    return changed
-
-
-def _merged(first: Store, second: Store, max_bytes: int) -> Store | None:
-    a = _mergeable(first)
-    b = _mergeable(second)
+def _merge(second: Operation, layout: DataLayout, max_bytes: int) -> bool:
+    state = input_state(second)
+    if not isinstance(state, OpResult) or len(state.uses) != 1:
+        return False
+    first = state.owner
+    if first.name is not ops.I_Store or first.block is not second.block:
+        return False
+    a, b = _mergeable(first, layout), _mergeable(second, layout)
     if a is None or b is None:
-        return None
+        return False
     base_a, offset_a, size, value_a = a
     base_b, offset_b, size_b, value_b = b
-    if size != size_b or 2 * size > max_bytes or not _same_base(base_a, base_b):
-        return None
+    same_base = base_a is base_b or (
+        isinstance(g.payload(base_a), GlobalValue)
+        and g.payload(base_a) is g.payload(base_b)
+    )
+    if size != size_b or 2 * size > max_bytes or not same_base:
+        return False
     if offset_b == offset_a + size:
-        low, high, pointer, align = value_a, value_b, first, first.align
+        low, high, pointer = value_a, value_b, first
     elif offset_a == offset_b + size:
-        low, high, pointer, align = value_b, value_a, second, second.align
+        low, high, pointer = value_b, value_a, second
     else:
-        return None
+        return False
     typ = IntegerType(16 * size)
-    constant = ConstantInt(type=typ, value=low | high << (8 * size))
-    if constant.value >> (typ.bits - 1):
-        # ConstantInt holds the signed value of its width.
-        constant = ConstantInt(type=typ, value=constant.value - (1 << typ.bits))
-    return Store(None, constant, pointer.operands[Store.OP_ptr], align)
+    bits = low | high << (8 * size)
+    if bits >> (typ.bits - 1):
+        bits -= 1 << typ.bits
+    merged = emit_before(
+        second,
+        ops.I_Store,
+        typ_void,
+        (ConstantInt(typ, bits), g.input_value(pointer, 1)),
+        align=g.attr(pointer, "align"),
+    )
+    merged.add_operand(input_state(first))
+    result = merged.add_result(type_state)
+    assert len(first.results) == len(second.results) == 1
+    replace_uses_with(second.results[0], result)
+    invalidate_operation(second)
+    invalidate_operation(first)
+    return True
 
 
-def merge_constant_stores(function: Function, max_bytes: int) -> bool:
-    """Merge in place; whether anything changed."""
+def merge_constant_stores(
+    function: MIFunction, layout: DataLayout, max_bytes: int
+) -> bool:
+    """Contract eligible store pairs to a fixed point, preserving state order."""
+    if not layout.little_endian or max_bytes < 2:
+        return False
     changed = False
-    for block in function:
-        while _merge_block(block, max_bytes):
-            changed = True
+    again = True
+    while again:
+        again = False
+        for block in function:
+            for operation in tuple(block.operations):
+                if operation.name is ops.I_Store and _merge(
+                    operation, layout, max_bytes
+                ):
+                    again = changed = True
     return changed

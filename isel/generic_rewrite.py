@@ -39,6 +39,7 @@ from mir.mistate import StateType
 from . import generic_ops as ops
 from .llvm2mir import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
+from .store_merging import merge_constant_stores
 
 
 @dataclass(slots=True)
@@ -270,8 +271,13 @@ def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
 REWRITE_RULES = (_rewrite_gep, _rewrite_abs, _rewrite_freeze, _rewrite_relative_load)
 
 
-def rewrite_generic_mir(function: MIFunction, layout: DataLayout) -> bool:
-    """Rewrite supported generic operations in place; return whether changed."""
+def rewrite_generic_mir(
+    function: MIFunction, layout: DataLayout, *, merge_store_bytes: int = 0
+) -> bool:
+    """Rewrite supported generic operations in place; return whether changed.
+
+    A nonzero target limit enables constant store merging after GEP expansion.
+    """
     ctx = RewriteContext(function, layout)
     changed = False
     again = True
@@ -284,4 +290,5 @@ def rewrite_generic_mir(function: MIFunction, layout: DataLayout) -> bool:
                         changed = True
                         again = True
                         break
+    changed |= merge_constant_stores(function, layout, merge_store_bytes)
     return changed

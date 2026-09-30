@@ -64,6 +64,7 @@ from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
+from mir.dead_arguments import remove_unused_block_arguments
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -87,6 +88,7 @@ from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
 from x86.abi_phases import ABIPlan
+from x86.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
 from . import (
@@ -3865,8 +3867,20 @@ def _same_address(ctx: X86ISel, first: Value, second: Value) -> bool:
     if first is second:
         return True
     layout = ctx.data_layout
-    return match_address(first, layout, fold_root=True) == match_address(
-        second, layout, fold_root=True
+    a = match_address(first, layout, fold_root=True)
+    b = match_address(second, layout, fold_root=True)
+    return (
+        a.address == b.address
+        and a.scale == b.scale
+        and _same_address_term(a.base, b.base)
+        and _same_address_term(a.index, b.index)
+    )
+
+
+def _same_address_term(first: Value | None, second: Value | None) -> bool:
+    return first is second or (
+        isinstance(g.payload(first), LLVMGlobalValue)
+        and g.payload(first) is g.payload(second)
     )
 
 
@@ -4447,7 +4461,9 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.name = ir_function.name
     ctx.state_plan = read_states(graph)
     function = _select_function(ctx)
+    remove_unused_block_arguments(function)
     function.constant_pool = list(graph.constant_pool)
+    prune_constant_pool(function)
     vex.select_vex(function, policy)
     function.policy = decide_frame_pointer(function, policy)
     return function

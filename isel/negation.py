@@ -1,135 +1,118 @@
-"""Move floating-point negations out to the multiply-adds that absorb them.
+"""Move generic MIR negations to multiply-add factors that absorb them.
 
-`fmul (fneg x), y` becomes `fneg (fmul x, y)`, and a splat of `fneg x` the
-`fneg` of the splat of `x`, as LLVM's instcombine canonicalizes. Flipping the
-sign commutes exactly with a multiplication and with moving lanes. A
-multiply-add of a negated factor is one instruction on a target with fused
-negative multiply-adds, x86's `vfnmadd`. Elsewhere the negation would only
-move, or double where it has two users, so a target asks for the rewrite, and
-it is done only where every use ends in such a factor.
+Targets with negative fused multiply-adds request this before lowering FNeg.
+Multiplication and lane splats commute with sign flips; other uses keep the
+original negation. No reassociation of floating-point arithmetic is involved.
 """
 
 from __future__ import annotations
 
-from llvm_ir.basic_block import Instruction
-from llvm_ir.constants import ConstantAggregateZero, ConstantInt, UndefValue
-from llvm_ir.function import Function
+from ir.ir import Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.rewrite import emit_before
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import Call, FMul, FNeg, InsertElement, ShuffleVector
-from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with
-from llvm_ir.values import Value
+from mir.mifunction import MIFunction
 
 
-def _is_fmuladd_factor(user: object, index: int) -> bool:
-    """Whether operand `index` of `user` is a factor of an `llvm.fmuladd`."""
-    if not isinstance(user, Call) or index not in (1, 2):
+def _is_fmuladd_factor(user: Operation, index: int) -> bool:
+    if user.name is not ops.I_Call or index not in (1, 2):
         return False
-    target = user.operands[Call.OP_target]
-    return isinstance(target, GlobalValue) and target.name.startswith("llvm.fmuladd.")
+    target = g.payload(g.input_value(user, 0))
+    return isinstance(target, GlobalValue) and (target.name or "").startswith(
+        "llvm.fmuladd."
+    )
 
 
-def _splat_of(insert: object, index: int) -> ShuffleVector | None:
-    """The shuffle splatting lane 0 of `insert`, whose element is at `index`."""
+def _splat_of(insert: Operation, index: int) -> Operation | None:
     if (
-        not isinstance(insert, InsertElement)
-        or index != InsertElement.OP_element
-        or not isinstance(insert.operands[InsertElement.OP_vector], UndefValue)
-        or not isinstance(
-            position := insert.operands[InsertElement.OP_index], ConstantInt
-        )
-        or position.value != 0
-        or len(insert.uses) != 1
+        insert.name is not ops.I_InsertElement
+        or index != 1
+        or not g.is_undef_or_poison(g.input_value(insert, 0))
+        or g.int_constant(g.input_value(insert, 2)) != 0
+        or len(insert.results[0].uses) != 1
     ):
         return None
-    shuffle = insert.uses[0].user
+    use = insert.results[0].uses[0]
+    if not isinstance(use, OpOperand):
+        return None
+    shuffle = use.owner
     if (
-        not isinstance(shuffle, ShuffleVector)
-        or insert.uses[0].index != ShuffleVector.OP_first
-        or not isinstance(shuffle.operands[ShuffleVector.OP_second], UndefValue)
-        or not isinstance(
-            shuffle.operands[ShuffleVector.OP_mask], ConstantAggregateZero
-        )
+        shuffle.name is not ops.I_ShuffleVector
+        or use.number != 0
+        or not g.is_undef_or_poison(g.input_value(shuffle, 1))
+        or (mask := g.vector_mask(shuffle)) is None
+        or any(lane != 0 for lane in mask)
     ):
         return None
     return shuffle
 
 
 def _absorbed(value: Value) -> bool:
-    """Whether a negation of `value` ends up in multiply-add factors only."""
-    for use in value.uses:
-        user, index = use.user, use.index
-        if _is_fmuladd_factor(user, index):
+    """Every use must lead to a fused multiply-add factor, without phi cycles."""
+    pending = [value]
+    visited: set[Value] = set()
+    while pending:
+        current = pending.pop()
+        if current in visited:
             continue
-        if isinstance(user, FMul) and _absorbed(user):
-            continue
-        shuffle = _splat_of(user, index)
-        if shuffle is not None and _absorbed(shuffle):
-            continue
-        return False
+        visited.add(current)
+        for use in current.uses:
+            if not isinstance(use, OpOperand):
+                return False
+            user, index = use.owner, use.number
+            if _is_fmuladd_factor(user, index):
+                continue
+            if user.name is ops.I_FMul:
+                pending.append(user.results[0])
+            elif (shuffle := _splat_of(user, index)) is not None:
+                pending.append(shuffle.results[0])
+            else:
+                return False
     return True
 
 
-def _negate(anchor: Instruction, value: Value) -> FNeg:
-    negation = FNeg(value.type, None, value)
-    insert_before(anchor, negation)
-    return negation
+def _negate_result(operation: Operation) -> Operation:
+    # Redirect uses before adding the negation's own input. Do not move the
+    # old FNeg's nnan/ninf promises to a product that might overflow or become
+    # NaN even when the original input satisfied those promises.
+    replacement = emit_before(
+        operation,
+        ops.I_FNeg,
+        g.value_type(operation),
+        (),
+        flags=0,
+    )
+    replace_uses_with(operation.results[0], replacement.results[0])
+    replacement.add_operand(operation.results[0])
+    return replacement
 
 
-def push_negations(function: Function) -> bool:
-    """Rewrite `function` in place; return whether anything changed."""
+def push_negations(function: MIFunction) -> bool:
+    """Rewrite unscheduled generic MIR in place; return whether it changed."""
     changed = False
-    worklist = [
-        instruction
-        for block in function
-        for instruction in block.instructions
-        if isinstance(instruction, FNeg)
-    ]
+    worklist = [op for block in function for op in block if op.name is ops.I_FNeg]
     while worklist:
         negation = worklist.pop()
-        if negation._parent is None:
-            continue
-        source = negation.operands[FNeg.OP_value]
-        for use in list(negation.uses):
-            user, index = use.user, use.index
-            if not isinstance(user, Instruction) or user._parent is None:
+        source = g.input_value(negation, 0)
+        for use in list(negation.results[0].uses):
+            if not isinstance(use, OpOperand):
                 continue
-            if isinstance(user, FMul) and _absorbed(user):
-                lhs, rhs = user.operands
-                product = FMul(
-                    None,
-                    user.type,
-                    source if index == FMul.OP_lhs else lhs,
-                    source if index == FMul.OP_rhs else rhs,
-                )
-                product.flags = user.flags
-                insert_before(user, product)
-                replacement = _negate(user, product)
-                replace_all_uses_with(user, replacement)
-                erase_instruction(user)
-            elif (shuffle := _splat_of(user, index)) is not None and _absorbed(shuffle):
-                insert = InsertElement(
-                    None,
-                    user.operands[InsertElement.OP_vector],
-                    source,
-                    user.operands[InsertElement.OP_index],
-                )
-                insert_before(shuffle, insert)
-                splat = ShuffleVector(
-                    None,
-                    insert,
-                    shuffle.operands[ShuffleVector.OP_second],
-                    shuffle.operands[ShuffleVector.OP_mask],
-                )
-                insert_before(shuffle, splat)
-                replacement = _negate(shuffle, splat)
-                replace_all_uses_with(shuffle, replacement)
-                erase_instruction(shuffle)
-                erase_instruction(user)
+            user, index = use.owner, use.number
+            if user.name is ops.I_FMul and _absorbed(user.results[0]):
+                use.set(source)
+                replacement = _negate_result(user)
+            elif (shuffle := _splat_of(user, index)) is not None and _absorbed(
+                shuffle.results[0]
+            ):
+                use.set(source)
+                replacement = _negate_result(shuffle)
             else:
                 continue
-            replacement.flags = negation.flags
             worklist.append(replacement)
             changed = True
-        if not negation.uses:
-            erase_instruction(negation)
+        if not negation.results[0].uses:
+            invalidate_operation(negation)
+            changed = True
     return changed

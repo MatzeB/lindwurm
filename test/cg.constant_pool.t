@@ -38,10 +38,10 @@
   .size\tseries, .Lfunc_end0-series (esc)
   .section\t.rodata (esc)
   .p2align\t3 (esc)
-  .type\t.Lconst.series.f64.3ff4000000000000,@object (esc)
-  .Lconst.series.f64.3ff4000000000000:
-  \t.quad\t4608308318706860032 (esc)
-  .size\t.Lconst.series.f64.3ff4000000000000, 8 (esc)
+  .type\t.Lconst.series.f64.412e848000000000,@object (esc)
+  .Lconst.series.f64.412e848000000000:
+  \t.quad\t4696837146684686336 (esc)
+  .size\t.Lconst.series.f64.412e848000000000, 8 (esc)
   .section\t.rodata (esc)
   .p2align\t3 (esc)
   .type\t.Lconst.series.f64.4008000000000000,@object (esc)
@@ -50,16 +50,16 @@
   .size\t.Lconst.series.f64.4008000000000000, 8 (esc)
   .section\t.rodata (esc)
   .p2align\t3 (esc)
+  .type\t.Lconst.series.f64.3ff4000000000000,@object (esc)
+  .Lconst.series.f64.3ff4000000000000:
+  \t.quad\t4608308318706860032 (esc)
+  .size\t.Lconst.series.f64.3ff4000000000000, 8 (esc)
+  .section\t.rodata (esc)
+  .p2align\t3 (esc)
   .type\t.Lconst.series.f64.3fe0000000000000,@object (esc)
   .Lconst.series.f64.3fe0000000000000:
   \t.quad\t4602678819172646912 (esc)
   .size\t.Lconst.series.f64.3fe0000000000000, 8 (esc)
-  .section\t.rodata (esc)
-  .p2align\t3 (esc)
-  .type\t.Lconst.series.f64.412e848000000000,@object (esc)
-  .Lconst.series.f64.412e848000000000:
-  \t.quad\t4696837146684686336 (esc)
-  .size\t.Lconst.series.f64.412e848000000000, 8 (esc)
   .text
   .globl\tscale (esc)
   .p2align\t4, 0x90 (esc)

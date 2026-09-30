@@ -15,7 +15,6 @@ from copy import copy
 from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
 from isel.metadata import metadata_values
-from isel.negation import push_negations
 from isel.selects import SelectLoweringPolicy, lower_selects
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
@@ -54,7 +53,6 @@ def isel_preparation(
     strength_reduction: StrengthReductionPolicy | None = None,
     *,
     selects: SelectLoweringPolicy | None = None,
-    fused_negation: bool = False,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
@@ -63,9 +61,7 @@ def isel_preparation(
     `strength_reduction` policy, loop strength reduction follows
     (`isel/strength_reduction.py`); without, the two fixed rewrites of
     `isel/induction.py`. Then `selects` can turn profitable selects into
-    diamonds, before state planning sees the resulting CFG. Last, with
-    `fused_negation`, negations move out into multiply-add factors
-    (`isel/negation.py`).
+    diamonds, before state planning sees the resulting CFG.
     """
     lowered = lower_geps(function, data_layout)
     if strength_reduction is not None:
@@ -77,9 +73,7 @@ def isel_preparation(
         rotated = rotate_induction_updates(function)
         reduced = counted or rotated
     diamonds = selects is not None and lower_selects(function, selects)
-    # A target with negative multiply-adds absorbs negated factors.
-    negated = fused_negation and push_negations(function)
-    return lowered or reduced or diamonds or negated
+    return lowered or reduced or diamonds
 
 
 def lower_geps(

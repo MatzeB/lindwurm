@@ -297,7 +297,9 @@ def cg_function(
         )
         run_pass(ctx.pass_context, lower_x86_switches, function, layout, policy)
         run_pass(ctx.pass_context, lower_x86_mir, function, layout, policy)
-        run_pass(ctx.pass_context, rewrite_generic_mir, function, layout)
+        run_pass(
+            ctx.pass_context, rewrite_generic_mir, function, layout, merge_store_bytes=8
+        )
         run_pass(ctx.pass_context, lower_x86_selects, function, policy)
         run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
         run_pass(

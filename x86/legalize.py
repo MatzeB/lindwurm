@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import fields, is_dataclass
+
 from ir.ir import Operation, OperationName
 from isel import generic as g
 from isel import generic_ops as ops
@@ -16,6 +18,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
+from x86.operands import AddressProperties, ConstantAddress
 
 _WIDENED_BINARY = (
     ops.I_Add,
@@ -127,3 +130,32 @@ class X86ScalarLegalization(ScalarLegalizationPolicy):
 
 
 X86_SCALAR_LEGALIZATION = X86ScalarLegalization()
+
+
+def prune_constant_pool(function: MIFunction) -> None:
+    """Drop constants whose only users were absorbed during selection.
+
+    Inspect final address properties, including folded memory operands; a
+    folded load need not have an individually selected global-address value.
+    Pool entries currently contain scalar literals and cannot reference each
+    other.
+    """
+    symbols: set[str] = set()
+    for block in function:
+        for operation in block:
+            properties = operation.properties
+            if not is_dataclass(properties) or isinstance(properties, type):
+                continue
+            for field in fields(properties):
+                address = getattr(properties, field.name)
+                if isinstance(address, AddressProperties):
+                    address = address.address
+                if isinstance(address, ConstantAddress) and isinstance(
+                    address.symbol_or_stackaddress, str
+                ):
+                    symbols.add(address.symbol_or_stackaddress)
+    function.constant_pool[:] = [
+        entry
+        for entry in function.constant_pool
+        if not isinstance(entry, GlobalVariable) or entry.name in symbols
+    ]

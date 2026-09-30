@@ -192,6 +192,16 @@ def _masked_value(
     assert isinstance(typ.source_type, IntegerType)
     block = anchor.block
     index = block.operations.index(anchor)
+    constant = g.int_constant(value)
+    if constant is not None:
+        folded = Operation(
+            ops.I_IntConstant,
+            block,
+            ops.IntConstant(constant & ((1 << typ.source_type.bits) - 1)),
+        )
+        result = folded.add_result(typ)
+        block.operations.insert(index, folded)
+        return result
     mask = Operation(
         ops.I_IntConstant,
         block,

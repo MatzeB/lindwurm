@@ -20,6 +20,7 @@ from isel.expand import (
     expand_minmax,
 )
 from isel.libcalls import expand_memory_intrinsic
+from isel.negation import push_negations
 from isel.rewrite import emit_before, input_state, replace_call, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -299,6 +300,8 @@ def _lower_resume(operation: Operation) -> bool:
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
+    if X86Feature.FeatureFMA in policy.features:
+        changed |= push_negations(function)
     again = True
     while again:
         again = False

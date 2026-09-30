@@ -1,14 +1,15 @@
 The bits of a register above a narrow value are unspecified, so whatever
 reads them extends the value first: a right shift zero- or sign-extends its
-operand, `abs` sign-extends it, and `zext` masks odd widths. A comparison is 0
-or 1 in the whole register already, so extending it is free. So is anything
-else whose register is extended that way already, as `isel/extension.py` knows:
+operand, `abs` tests the original sign bit, and `zext` masks odd widths. A
+comparison is 0 or 1 in the whole register already, so extending it is free.
+So is anything else whose register is extended that way already, as
+`isel/extension.py` knows:
 a narrow load, a 32-bit result, a loop variable through its block argument.
 
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o narrow_ops.s ${TESTDIR}/isel_narrow_ops.ll
-  $ rg '^(_\w+:|\t(mov[sz]\w+|and[lq]|mov[lq]|lea[lq]|sh[lr][lq]|add[lq]|sar[lq]|neg[lq]|cmov\w+|set\w+)\t)' narrow_ops.s
+  $ rg '^(_\w+:|\t(mov[sz]\w+|and[lq]|mov[lq]|lea[lq]|sh[lr][lq]|add[lq]|sub[lq]|test[bwlq]|xor[lq]|sar[lq]|neg[lq]|cmov\w+|set\w+)\t)' narrow_ops.s
   _lshr8:
   \tmovzbl\t%dil, %eax (esc)
   \tshrl\t$1, %eax (esc)
@@ -35,23 +36,25 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   \tshrq\t$5, %rdi (esc)
   \tandq\t%rdi, %rax (esc)
   _abs8:
-  \tmovsbl\t%dil, %eax (esc)
-  \tmovq\t%rax, %rcx (esc)
-  \tnegl\t%ecx (esc)
-  \tcmovgel\t%ecx, %eax (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tnegl\t%eax (esc)
+  \ttestb\t%dil, %dil (esc)
+  \tcmovnsl\t%edi, %eax (esc)
   _abs16:
-  \tmovswl\t%di, %eax (esc)
-  \tmovq\t%rax, %rcx (esc)
-  \tnegl\t%ecx (esc)
-  \tcmovgel\t%ecx, %eax (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tnegl\t%eax (esc)
+  \ttestw\t%di, %di (esc)
+  \tcmovnsl\t%edi, %eax (esc)
   _abs32:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
-  \tcmovll\t%edi, %eax (esc)
+  \ttestl\t%edi, %edi (esc)
+  \tcmovnsl\t%edi, %eax (esc)
   _abs64:
-  \tmovq\t%rdi, %rax (esc)
-  \tnegq\t%rax (esc)
-  \tcmovlq\t%rdi, %rax (esc)
+  \txorl\t%eax, %eax (esc)
+  \tsubq\t%rdi, %rax (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tcmovnsq\t%rdi, %rax (esc)
   _zext_compare:
   \tsetl\t%al (esc)
   \tmovzbl\t%al, %eax (esc)
@@ -70,6 +73,7 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   _zext_add32:
   \tleal\t(%rdi,%rsi), %eax (esc)
   _zext_loop:
+  \txorl\t%eax, %eax (esc)
   \tmovq\t%rax, %rcx (esc)
   \taddq\t%rax, %rcx (esc)
   \tmovq\t%rcx, %rax (esc)
