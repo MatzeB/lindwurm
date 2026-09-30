@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from unittest.mock import patch
 
 import pytest
 
@@ -159,6 +160,11 @@ def test_queries_match_dense_register_dataflow(seed: int) -> None:
         for block in blocks:
             assert query.live_out(block) == expected[block] & mask
             assert query.live_out(block) == expected[block] & mask
+            live = expected[block]
+            for operation in reversed(block.operations):
+                assert query.live_after(operation) == live & mask
+                assert query.live_after(operation) == live & mask
+                live = step_backward(operation, live)
 
 
 def test_partial_write_does_not_kill_other_units() -> None:
@@ -242,3 +248,68 @@ def test_early_success_does_not_cache_unsearched_branch_as_dead() -> None:
     query = RegisterLivenessQuery(function, frozenset({LOW}))
     assert query.live_out(root) == 1
     assert query.live_out(left) == 1
+
+
+def test_instruction_queries_share_one_lazy_backward_scan() -> None:
+    function, (block,) = _graph([()])
+    first = _append(block, writes=(PAIR,))
+    middle = _append(block, reads=(LOW,))
+    last = _append(block, reads=(HIGH,))
+    query = RegisterLivenessQuery(function, frozenset({PAIR}))
+    with patch(
+        "regalloc.post_regalloc_liveness.step_backward", wraps=step_backward
+    ) as step:
+        assert query.live_after(last) == 0
+        step.assert_not_called()
+        assert query.live_after(middle) == 2
+        assert query.live_after(middle) == 2
+        assert step.call_count == 1
+        assert query.live_after(first) == 3
+        assert step.call_count == 2
+
+
+def test_changing_blocks_resets_cursor_but_retains_exit_cache() -> None:
+    function, (first, second) = _graph([(1,), ()])
+    define = _append(first, writes=(LOW,))
+    use = _append(second, reads=(LOW,))
+    query = RegisterLivenessQuery(function, frozenset({LOW}))
+    assert query.live_after(define) == 1
+    assert query.live_after(use) == 0
+    with patch.object(RegisterLivenessQuery, "_edge_reads", side_effect=AssertionError):
+        assert query.live_after(define) == 1
+
+
+def test_forward_query_requires_explicit_cursor_reset() -> None:
+    function, (block,) = _graph([()])
+    first = _append(block, writes=(LOW,))
+    last = _append(block, reads=(LOW,))
+    query = RegisterLivenessQuery(function, frozenset({LOW}))
+    assert query.live_after(first) == 1
+    with pytest.raises(ValueError, match="reverse schedule order"):
+        query.live_after(last)
+    query.reset_cursor()
+    assert query.live_after(last) == 0
+
+
+def test_cursor_steps_across_current_replacement() -> None:
+    function, (block,) = _graph([()])
+    define = _append(block, writes=(PAIR,))
+    original = _append(block, reads=(LOW,))
+    query = RegisterLivenessQuery(function, frozenset({PAIR}))
+    assert query.live_after(original) == 0
+    replacement = _operation()
+    replacement.block = block
+    _read(replacement, HIGH)
+    block.operations[-1] = replacement
+    assert query.live_after(replacement) == 0
+    assert query.live_after(define) == 2
+
+
+def test_instruction_count_change_restarts_cursor() -> None:
+    function, (block,) = _graph([()])
+    define = _append(block, writes=(PAIR,))
+    _append(block, reads=(LOW,))
+    query = RegisterLivenessQuery(function, frozenset({PAIR}))
+    assert query.live_after(define) == 1
+    _append(block, reads=(HIGH,))
+    assert query.live_after(define) == 3

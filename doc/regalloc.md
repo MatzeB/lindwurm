@@ -118,6 +118,12 @@ API requires actual SSA definitions, not bare external Values. Register-bank
 compatibility, ties, early clobbers and physical-register clobbers remain the
 client's responsibility. It does not interpret a state token as spill contents.
 
+The reachability summaries can use quadratic space in the block count.
+Queries inspect current uses and may visit multiple backedge summaries; they
+are not constant-time. Clients needing many complete live sets should keep
+using `compute_liveness()`. The query object is useful when clients need
+individual answers, especially while changing instructions with a fixed CFG.
+
 For post-allocation passes that only need a few physical registers,
 `regalloc/post_regalloc_liveness.py` supplies
 `RegisterLivenessQuery(function, registers)`.
@@ -153,11 +159,21 @@ after changes unless the pass preserves boundary liveness for the tracked units.
 The analysis does not verify register allocation and does not discover implicit
 machine reads absent from MIR operands.
 
-The reachability summaries can use quadratic space in the block count.
-Queries inspect current uses and may visit multiple backedge summaries; they
-are not constant-time. Clients needing many complete live sets should keep
-using `compute_liveness()`. The query object is useful when clients need
-individual answers, especially while changing instructions with a fixed CFG.
+`live_after(operation)` adds instruction-point queries using a backward cursor.
+Within a block, queries must follow reverse schedule order; repeated queries at
+the same instruction are allowed. The first query starts at `live_out(block)`
+and scans only the suffix after that instruction. Later queries scan just the
+gap to the requested point, reading the current instruction list. The cursor
+stays after the requested instruction, so a subsequent scan sees its replacement
+if the caller rewrites it. No instruction-position map or per-instruction
+liveness table is built.
+
+Changing blocks resets the cursor automatically while retaining all boundary
+caches. A change in instruction count also restarts the cursor. A forward query
+within the same block raises an error; `reset_cursor()` explicitly permits a
+fresh scan. Same-size edits must preserve liveness at the current cursor, or
+the caller must reset it. These local resets do not invalidate boundary facts;
+changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 

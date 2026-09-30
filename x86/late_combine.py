@@ -6,9 +6,8 @@ MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 
-Register-unit liveness is initialized lazily at the first rewrite that needs
-dead EFLAGS, then updated through every preceding instruction. A demand-driven
-register query supplies precise block-exit seeds for EFLAGS alone.
+Rewrite matchers query EFLAGS liveness after their instruction on demand.
+The shared register query caches block-exit facts and advances a backward cursor.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult
-from mir.registers import assigned_register, step_backward
+from mir.registers import assigned_register
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen.instructions import (
@@ -52,7 +51,9 @@ def _incdec(wide: bool, amount: int) -> MIOperationName:
     )
 
 
-def _match_lea(operation: Operation, policy: X86Policy) -> Replacement | None:
+def _match_lea(
+    operation: Operation, policy: X86Policy, flags_liveness: RegisterLivenessQuery
+) -> Replacement | None:
     if len(operation.results) != 1:
         return None
     address = operation.properties.src
@@ -86,10 +87,12 @@ def _match_lea(operation: Operation, policy: X86Policy) -> Replacement | None:
         sources = sources[::-1]
     wide = operation.name is I_LEA64r
     if len(sources) == 2:
-        if amount != 0:
+        if amount != 0 or flags_liveness.live_after(operation):
             return None
         return (I_ADD64rr if wide else I_ADD32rr), sources, None
     if amount == 0 or not -(1 << 31) <= amount < (1 << 31):
+        return None
+    if flags_liveness.live_after(operation):
         return None
     if amount in (-1, 1) and policy.use_inc_dec:
         return _incdec(wide, amount), sources, None
@@ -132,7 +135,7 @@ def _match_incdec(operation: Operation) -> Replacement | None:
     return _incdec(wide, amount), (source,), None
 
 
-def _replace(operation: Operation, match: Replacement) -> Operation:
+def _replace(operation: Operation, match: Replacement) -> None:
     opcode, sources, immediate = match
     properties = (
         opcode.properties_type()
@@ -153,12 +156,15 @@ def _replace(operation: Operation, match: Replacement) -> Operation:
     if len(operation.results) == 2:
         replace_uses_with(operation.results[1], flags)
     invalidate_operation(operation)
-    return replacement
 
 
-def _match_zero(operation: Operation) -> Replacement | None:
+def _match_zero(
+    operation: Operation, flags_liveness: RegisterLivenessQuery
+) -> Replacement | None:
     """`movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes."""
     if operation.name is not I_MOV32ri or operation.properties.src != 0:
+        return None
+    if flags_liveness.live_after(operation):
         return None
     return I_MOV32r0, (), None
 
@@ -174,33 +180,18 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         REGISTERS_ASSIGNED
     ):
         raise ValueError("Late combining requires scheduled, allocated MIR")
-    # Rewrites preserve EFLAGS boundary liveness: new definitions only appear
-    # where flags are dead, and existing flag consumers keep their inputs.
+    # Rewrites preserve EFLAGS liveness at boundaries and the query cursor:
+    # new definitions only appear where flags are dead, and existing flag
+    # consumers keep their inputs. The cursor sees replacements as it advances.
     flags_liveness = RegisterLivenessQuery(function, frozenset({R_EFLAGS}))
     for block in function.blocks:
-        live_units: int | None = None
-        operations = block.operations.copy()
-        for index in range(len(operations) - 1, -1, -1):
-            operation = operations[index]
+        for operation in reversed(block.operations.copy()):
             match = None
-            needs_dead_flags = False
             if operation.name in (I_LEA64_32r, I_LEA64r):
-                match = _match_lea(operation, policy)
-                needs_dead_flags = match is not None
+                match = _match_lea(operation, policy, flags_liveness)
             elif operation.name is I_MOV32ri:
-                match = _match_zero(operation)
-                needs_dead_flags = match is not None
+                match = _match_zero(operation, flags_liveness)
             elif policy.use_inc_dec:
                 match = _match_incdec(operation)
-            if needs_dead_flags:
-                if live_units is None:
-                    live_units = flags_liveness.live_out(block)
-                    for later in reversed(operations[index + 1 :]):
-                        live_units = step_backward(later, live_units)
-                if live_units & R_EFLAGS.register_units:
-                    match = None
             if match is not None:
-                operation = _replace(operation, match)
-                operations[index] = operation
-            if live_units is not None:
-                live_units = step_backward(operation, live_units)
+                _replace(operation, match)

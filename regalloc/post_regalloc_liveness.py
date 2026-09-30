@@ -1,19 +1,20 @@
-"""Demand-driven block-exit liveness for a small set of assigned registers.
+"""Demand-driven liveness for a small set of assigned registers.
 
 Search forward to the first read or write of each requested register unit.
 Cache block transfer summaries and completed queries, not SSA live sets.
-Requires scheduled, correctly allocated MIR. Rebuild after mutation unless
-it preserves block-boundary liveness for the tracked units. See doc/regalloc.md.
+Instruction queries retain a backward cursor, reset when blocks change.
+Requires scheduled, correctly allocated MIR. Rebuild after mutation unless it
+preserves the cached boundary and cursor facts for tracked units. See doc/regalloc.md.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Block
+from ir.ir import Block, Operation
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import clobbered_register_units
-from mir.registers import assigned_register
+from mir.registers import assigned_register, step_backward
 from target.registers import Register, RegisterUnits
 
 
@@ -29,6 +30,10 @@ class RegisterLivenessQuery:
     _exits: dict[Block, int] = field(default_factory=dict, init=False, repr=False)
     _live_in: dict[Block, int] = field(default_factory=dict, init=False, repr=False)
     _dead_in: dict[Block, int] = field(default_factory=dict, init=False, repr=False)
+    _cursor_block: Block | None = field(default=None, init=False, repr=False)
+    _cursor_index: int = field(default=0, init=False, repr=False)
+    _cursor_length: int = field(default=0, init=False, repr=False)
+    _cursor_live: RegisterUnits = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.function.has_property(SCHEDULED) or not self.function.has_property(
@@ -152,4 +157,52 @@ class RegisterLivenessQuery:
             if proven := units & dead:
                 self._dead_in[current] = self._dead_in.get(current, 0) | proven
         self._exits[block] = live
+        return live
+
+    def reset_cursor(self) -> None:
+        """Forget local scan progress, retaining cached block-boundary facts."""
+        self._cursor_block = None
+
+    def _start_cursor(self, block: Block) -> None:
+        self._cursor_block = block
+        self._cursor_index = self._cursor_length = len(block.operations)
+        self._cursor_live = self.live_out(block)
+
+    def _scan_to(self, operation: Operation) -> RegisterUnits | None:
+        operations = operation.block.operations
+        while self._cursor_index:
+            current = operations[self._cursor_index - 1]
+            if current is operation:
+                # Keep the cursor after this operation: the next query must
+                # step across its replacement if the caller rewrites it.
+                return self._cursor_live
+            self._cursor_live = step_backward(current, self._cursor_live) & self._units
+            self._cursor_index -= 1
+        return None
+
+    def live_after(self, operation: Operation) -> RegisterUnits:
+        """Requested units live immediately after an instruction.
+
+        Reverse-order queries share one backward scan; repeated queries at
+        the same point do no work. Changing blocks or their instruction count
+        restarts from live_out. Queries within one block must follow reverse
+        schedule order; call reset_cursor to explicitly start another scan.
+
+        Boundary facts and liveness at the cached cursor must survive edits.
+        Earlier instructions may be replaced in place: the scan reads the
+        current list. Call reset_cursor after other local reorderings/edits
+        that preserve boundary facts, or rebuild if those facts changed too.
+        """
+        block = operation.block
+        if (
+            block is not self._cursor_block
+            or len(block.operations) != self._cursor_length
+        ):
+            self._start_cursor(block)
+        live = self._scan_to(operation)
+        if live is None:
+            raise ValueError(
+                "Instruction queries require reverse schedule order within "
+                "a block; call reset_cursor() to start a fresh scan"
+            )
         return live

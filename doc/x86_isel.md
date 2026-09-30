@@ -671,17 +671,20 @@ for zeroing, where EFLAGS is dead; emission writes it as `xorl %r, %r`, which
 is shorter and which the CPU handles at register renaming. Where the flags are
 live, between a compare and its branch for instance, the `movl` stays.
 
-The register-unit helper `mir.registers.step_backward()` kills definitions
-and clobbers before adding reads. The first rewrite that needs dead EFLAGS
-initializes liveness
-by scanning the block suffix backward; subsequent instructions update it as
-the pass walks toward the beginning. One `RegisterLivenessQuery` tracks EFLAGS
-for the whole pass. It searches successors to the first read, definition or
-clobber, includes outgoing edge operands, and caches summaries and reachability
-proofs for later block queries. Cross-block flag uses therefore constrain only
-the paths that carry them. The rewrites preserve boundary flag liveness: new
-flag definitions appear only where flags are dead, and existing flag consumers
-retain their inputs, so cached answers remain valid during this pass.
+One `RegisterLivenessQuery` tracks EFLAGS for the whole pass. LEA and zero-move
+matchers call `live_after(operation)` themselves once the other match conditions
+hold. Its backward cursor scans only as far as each query needs, killing writes
+and clobbers before adding reads. Queries follow the pass's reverse schedule
+order; changing blocks automatically resets the cursor. The cursor reads the
+current instruction list so it sees replacements when advancing past them.
+
+Block-exit seeds search successors to the first read, definition or clobber,
+include outgoing edge operands, and cache summaries and reachability proofs
+for later block queries. Cross-block flag uses therefore constrain only the
+paths that carry them. Rewrites preserve boundary flag liveness and liveness
+at the cursor: new flag definitions appear only where flags are dead, and
+existing flag consumers retain their inputs. No separate liveness walk or
+dead-flags marker is needed in the pass driver.
 
 ## Stack
 
