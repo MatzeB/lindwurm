@@ -1,31 +1,32 @@
-"""The matchers behind `bt` and dropped count masks, on LLVM IR."""
+"""The matchers behind `bt` and dropped count masks, on generic MIR."""
 
 from __future__ import annotations
 
 from io import StringIO
 
+from isel import generic as g
+from isel import generic_ops
 from isel.llvm2mir import llvm2mir
-from isel.mir_patterns import And, Graph, ICmp, Instruction
 from llvm_parse.parser import parse
 from x86.isel import _match_bit_test, _strip_count_mask
 
 
-def _instructions(body: str, arguments: str) -> dict[str, Instruction]:
+def _instructions(body: str, arguments: str) -> dict[str, g.SourceValue]:
     module = parse(StringIO(f"define void @f({arguments}) {{\n{body}\nret void\n}}"))
     assert module is not None
     function = next(iter(module.functions))
-    graph = Graph(llvm2mir(function), function)
+    graph = llvm2mir(function)
     return {
-        instruction.name: instruction
-        for block in graph.basic_blocks
-        for instruction in block.instructions
-        if instruction.name
+        g.attr(instruction, "name"): instruction
+        for block in g.source_blocks(graph)
+        for instruction in block.operations
+        if g.attr(instruction, "name")
     }
 
 
-def _and(values: dict[str, Instruction], name: str) -> And:
+def _and(values: dict[str, g.SourceValue], name: str) -> g.SourceValue:
     value = values[name]
-    assert isinstance(value, And)
+    assert g.matches(value, generic_ops.I_And)
     return value
 
 
@@ -40,10 +41,10 @@ def test_count_mask_goes_only_at_register_width() -> None:
         """,
         "i32 %n, i64 %l, i8 %b",
     )
-    assert _strip_count_mask(values["m32"], 32, 32) is values["m32"].operands[0]
-    assert _strip_count_mask(values["m63"], 64, 64) is values["m63"].operands[0]
+    assert _strip_count_mask(values["m32"], 32, 32) is g.input_value(values["m32"], 0)
+    assert _strip_count_mask(values["m63"], 64, 64) is g.input_value(values["m63"], 0)
     # Every low bit kept: `& 255` modulo 32 is `& 31`.
-    assert _strip_count_mask(values["m255"], 32, 32) is values["m255"].operands[0]
+    assert _strip_count_mask(values["m255"], 32, 32) is g.input_value(values["m255"], 0)
     # A narrower mask changes the count.
     assert _strip_count_mask(values["m15"], 32, 32) is values["m15"]
     # A narrow value: the instruction would read bits the mask removes.
@@ -65,13 +66,16 @@ def test_bit_test_shapes() -> None:
         """,
         "i32 %x, i32 %n, i64 %y, i64 %l",
     )
-    n = values["bit"].operands[1]
+    n = g.input_value(values["bit"], 1)
     a, b, c, d = (_and(values, name) for name in "abcd")
-    assert isinstance(values["g"], ICmp)
-    assert _match_bit_test(a, 32) == (a.operands[0], n)
-    assert _match_bit_test(b, 32) == (b.operands[1], n)
-    assert _match_bit_test(c, 64) == (values["s"].operands[0], values["s"].operands[1])
+    assert g.matches(values["g"], generic_ops.I_ICmp)
+    assert _match_bit_test(a, 32) == (g.input_value(a, 0), n)
+    assert _match_bit_test(b, 32) == (g.input_value(b, 1), n)
+    assert _match_bit_test(c, 64) == (
+        g.input_value(values["s"], 0),
+        g.input_value(values["s"], 1),
+    )
     # A high constant bit that `test` cannot encode; low ones stay `test`.
-    assert _match_bit_test(d, 64) == (d.operands[0], 40)
+    assert _match_bit_test(d, 64) == (g.input_value(d, 0), 40)
     assert _match_bit_test(_and(values, "e"), 64) is None
     assert _match_bit_test(_and(values, "f"), 32) is None

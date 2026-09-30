@@ -1,30 +1,18 @@
 """Match x86 base + index * scale + displacement expressions without rewriting IR.
 
 Arithmetic LEAs and memory operands use the same matcher. Each accepted step
-opens one LLVM expression while keeping a representable address; a step which
+opens one generic MIR expression while keeping a representable address; a step which
 would need another register or an unencodable displacement leaves that value
 to be computed separately. Matching is bounded and does not reassociate the
-LLVM IR or transfer its overflow flags to different operations.
+MIR or transfer its overflow flags to different operations.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from isel.mir_patterns import (
-    Add,
-    ICmp,
-    Instruction,
-    IntToPtr,
-    Load,
-    Mul,
-    PtrAdd,
-    PtrToInt,
-    Shl,
-    Store,
-    Sub,
-    Value,
-)
+from isel import generic as g
+from isel import generic_ops
 from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
@@ -36,8 +24,8 @@ from .operands import ConstantAddress, RelocationType
 @dataclass(slots=True)
 class AddressMatch:
     address: ConstantAddress | None
-    llvm_base: Value | None
-    llvm_index: Value | None
+    llvm_base: g.SourceValue | None
+    llvm_index: g.SourceValue | None
     scale: int  # log2 of the index multiplier
 
 
@@ -46,63 +34,67 @@ def _signed(value: int, bits: int) -> int:
     return value - (1 << bits) if value >= 1 << (bits - 1) else value
 
 
-def sub_has_comparison(sub: Sub) -> bool:
+def sub_has_comparison(sub: g.SourceValue) -> bool:
     """Keep SUB when CSE can share its flags with a local input comparison.
 
     This is independent of selection order and constant interning. Comparisons
     of the arithmetic result are intentionally outside this match: sharing
     those flags requires additional predicate and overflow reasoning.
     """
-    lhs, rhs = sub.operands
-    for use in lhs.uses:
-        comparison = use.user
+    lhs, rhs = g.data_inputs(sub)
+    for use in g.data_uses(lhs):
+        comparison = use.owner
         if (
-            not isinstance(comparison, ICmp)
-            or comparison.parent is not sub.parent
-            or not comparison.uses
+            not g.matches(comparison, generic_ops.I_ICmp)
+            or g.value_block(comparison) is not g.value_block(sub)
+            or (not g.data_uses(comparison))
         ):
             continue
-        compare_lhs, compare_rhs = comparison.operands
+        compare_lhs, compare_rhs = g.data_inputs(comparison)
         if compare_lhs is not lhs:
             continue
         if compare_rhs is rhs:
             return True
-        if isinstance(rhs, ConstantInt) and isinstance(compare_rhs, ConstantInt):
-            assert isinstance(rhs.type, IntegerType)
-            if _signed(rhs.value, rhs.type.bits) == _signed(
-                compare_rhs.value, rhs.type.bits
+        if isinstance(g.payload(rhs), ConstantInt) and isinstance(
+            g.payload(compare_rhs), ConstantInt
+        ):
+            assert isinstance(g.value_type(rhs), IntegerType)
+            if _signed(g.attr(rhs, "value"), g.integer_bits(rhs)) == _signed(
+                g.attr(compare_rhs, "value"), g.integer_bits(rhs)
             ):
                 return True
     return False
 
 
-def _single_local_use(value: Instruction) -> bool:
-    if len(value.uses) != 1:
+def _single_local_use(value: g.SourceValue) -> bool:
+    if len(g.data_uses(value)) != 1:
         return False
-    user = value.uses[0].user
-    return isinstance(user, Instruction) and user.parent is value.parent
+    user = g.data_uses(value)[0].owner
+    return g.defining_op(user) is not None and g.value_block(user) is g.value_block(
+        value
+    )
 
 
-def _only_addressed(value: Instruction) -> bool:
+def _only_addressed(value: g.SourceValue) -> bool:
     """Whether every use of `value` is the address of a load or store: then
     no instruction needs it as a value, and each access can compute it in
     its address mode, where it costs nothing. Its operands dominate it and
     so every access, in whichever block."""
-    for use in value.uses:
-        user = use.user
-        if not isinstance(user, Instruction):
+    for use in g.data_uses(value):
+        user = use.owner
+        if g.defining_op(user) is None:
             return False
-        if isinstance(user, Load) and use.index == Load.OP_ptr:
+        if g.matches(user, generic_ops.I_Load) and use.number == 0:
             continue
-        if isinstance(user, Store) and use.index == Store.OP_ptr:
+        if g.matches(user, generic_ops.I_Store) and use.number == 1:
             continue
         return False
     return True
 
 
 def _expand_multiple(
-    value: Value, factor: int, scale: int
-) -> tuple[list[tuple[Value, int]], int] | None:
+    value: g.SourceValue, factor: int, scale: int
+) -> tuple[list[tuple[g.SourceValue, int]], int] | None:
     """`value * factor` as address terms: a power of two is a scale, and one
     more than that is the same register as base and scaled index."""
     if factor <= 0:
@@ -116,19 +108,21 @@ def _expand_multiple(
 
 
 def _expand(
-    value: Value, scale: int, bits: int, data_layout: DataLayout, *, force: bool
-) -> tuple[list[tuple[Value, int]], int] | None:
+    value: g.SourceValue, scale: int, bits: int, data_layout: DataLayout, *, force: bool
+) -> tuple[list[tuple[g.SourceValue, int]], int] | None:
     """Return replacement terms and a displacement, or keep this value intact."""
-    value_type = value.type
+    value_type = g.value_type(value)
     if not (
         (isinstance(value_type, IntegerType) and value_type.bits == bits)
         or (isinstance(value_type, PointerType) and bits == 64)
     ):
         return None
 
-    if isinstance(value, (IntToPtr, PtrToInt)):
-        source = value.operands[0]
-        source_type = source.type
+    if g.matches(value, generic_ops.I_IntToPtr) or g.matches(
+        value, generic_ops.I_PtrToInt
+    ):
+        source = g.input_value(value, 0)
+        source_type = g.value_type(source)
         # Only transparent, equal-width casts can disappear. In particular,
         # (i32 arithmetic) -> pointer must wrap before zero extension.
         if bits == 64 and (
@@ -138,63 +132,66 @@ def _expand(
             return [(source, scale)], 0
         return None
 
-    if isinstance(value, (PtrAdd, PtrAddConstantExpr)):
+    if g.matches(value, generic_ops.I_PtrAdd) or isinstance(
+        g.payload(value), PtrAddConstantExpr
+    ):
         if (
-            isinstance(value, PtrAdd)
-            and not (force or _single_local_use(value))
-            # A constant offset is a displacement, free in every address that
-            # uses it: sharing it would take a LEA and a register.
-            and not isinstance(value.operands[1], ConstantInt)
-            and not _only_addressed(value)
+            g.matches(value, generic_ops.I_PtrAdd)
+            and (not (force or _single_local_use(value)))
+            and (not isinstance(g.payload(g.input_value(value, 1)), ConstantInt))
+            and (not _only_addressed(value))
         ):
             return None
         assert isinstance(value_type, PointerType)
-        base, offset = value.operands
+        base, offset = g.data_inputs(value)
         if (
             value_type.address_space_id != 0
             or data_layout.index_size_bits(value_type.address_space_id) != 64
-            or not isinstance(offset.type, IntegerType)
-            or offset.type.bits != 64
+            or (not isinstance(g.value_type(offset), IntegerType))
+            or (g.integer_bits(offset) != 64)
         ):
             raise ValueError(
                 "X86 PtrAdd requires address space zero and 64-bit indices"
             )
         return [(base, scale), (offset, scale)], 0
 
-    if not isinstance(value, Instruction) or not (force or _single_local_use(value)):
+    if g.defining_op(value) is None or not (force or _single_local_use(value)):
         return None
-    if isinstance(value, (Add, Sub)):
-        lhs, rhs = value.operands
+    if g.matches(value, generic_ops.I_Add) or g.matches(value, generic_ops.I_Sub):
+        lhs, rhs = g.data_inputs(value)
         # Keep an arithmetic operation which can consume a load directly.
-        if isinstance(rhs, Load) and len(rhs.uses) == 1:
+        if g.matches(rhs, generic_ops.I_Load) and len(g.data_uses(rhs)) == 1:
             return None
-        if isinstance(value, Add):
+        if g.matches(value, generic_ops.I_Add):
             return [(lhs, scale), (rhs, scale)], 0
-        if isinstance(rhs, ConstantInt) and not sub_has_comparison(value):
-            return [(lhs, scale)], -_signed(rhs.value, bits) * (1 << scale)
-    elif isinstance(value, Shl):
-        lhs, rhs = value.operands
-        if isinstance(rhs, ConstantInt) and 0 <= rhs.value < bits:
-            return [(lhs, scale + rhs.value)], 0
-    elif isinstance(value, Mul):
-        lhs, rhs = value.operands
-        if isinstance(lhs, ConstantInt):
+        if isinstance(g.payload(rhs), ConstantInt) and (not sub_has_comparison(value)):
+            return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))
+    elif g.matches(value, generic_ops.I_Shl):
+        lhs, rhs = g.data_inputs(value)
+        if isinstance(g.payload(rhs), ConstantInt) and 0 <= g.attr(rhs, "value") < bits:
+            return ([(lhs, scale + g.attr(rhs, "value"))], 0)
+    elif g.matches(value, generic_ops.I_Mul):
+        lhs, rhs = g.data_inputs(value)
+        if isinstance(g.payload(lhs), ConstantInt):
             lhs, rhs = rhs, lhs
-        if isinstance(rhs, ConstantInt) and not isinstance(lhs, ConstantInt):
-            return _expand_multiple(lhs, rhs.value, scale)
+        if isinstance(g.payload(rhs), ConstantInt) and (
+            not isinstance(g.payload(lhs), ConstantInt)
+        ):
+            return _expand_multiple(lhs, g.attr(rhs, "value"), scale)
     return None
 
 
 def _normalize_terms(
-    terms: list[tuple[Value, int]], offset: int, bits: int
-) -> tuple[list[tuple[Value, int]], int]:
+    terms: list[tuple[g.SourceValue, int]], offset: int, bits: int
+) -> tuple[list[tuple[g.SourceValue, int]], int]:
     """Collect constants when their sum fits; otherwise leave them as registers."""
-    registers: list[tuple[Value, int]] = []
+    registers: list[tuple[g.SourceValue, int]] = []
     total = offset
     for value, scale in terms:
-        if isinstance(value, ConstantInt):
-            total += value.value * (1 << scale)
-        elif not isinstance(value, ConstantPointerNull):
+        constant = g.payload(value)
+        if isinstance(constant, ConstantInt):
+            total += constant.value * (1 << scale)
+        elif not isinstance(constant, ConstantPointerNull):
             registers.append((value, scale))
     total = _signed(total, bits)
     if -(1 << 31) <= total < 1 << 31:
@@ -202,13 +199,15 @@ def _normalize_terms(
     return terms, offset
 
 
-def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch | None:
+def _encode_terms(
+    terms: list[tuple[g.SourceValue, int]], offset: int
+) -> AddressMatch | None:
     if not -(1 << 31) <= offset < 1 << 31:
         return None
     if len(terms) > 2 or any(scale > 3 for _, scale in terms):
         return None
-    base: Value | None = None
-    index: Value | None = None
+    base: g.SourceValue | None = None
+    index: g.SourceValue | None = None
     scale = 0
     for value, term_scale in terms:
         if term_scale == 0 and base is None:
@@ -223,12 +222,17 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
         base, scale = index, 0
 
     address = ConstantAddress(offset=offset) if offset else None
-    if isinstance(base, GlobalValue) and base.dso_local and index is None:
+    if (
+        base is not None
+        and isinstance(g.payload(base), GlobalValue)
+        and g.attr(base, "dso_local")
+        and (index is None)
+    ):
         # RIP-relative addressing cannot have an index. With an index (or a
         # preemptable symbol), leave the symbol to be materialized separately.
         address = ConstantAddress(
             offset=offset,
-            symbol_or_stackaddress=base.name,
+            symbol_or_stackaddress=g.attr(base, "name"),
             relocation=RelocationType.RIPREL,
         )
         base = None
@@ -236,7 +240,11 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
 
 
 def match_address(
-    value: Value, data_layout: DataLayout, *, bits: int = 64, fold_root: bool = False
+    value: g.SourceValue,
+    data_layout: DataLayout,
+    *,
+    bits: int = 64,
+    fold_root: bool = False,
 ) -> AddressMatch:
     """Cover a local expression with an address, retaining shared intermediates.
 

@@ -57,12 +57,12 @@ def test_i5_add_and_register_return() -> None:
     assert isinstance(entry.arguments[1].type, FixedRegisterResult)
     assert entry.arguments[1].type.register is R_RDI
     assert len([op for op in entry if op.name is ops.I_Add]) == 1
-    assert len([op for op in entry if op.name is ops.I_And]) == 1
-    normalized = next(op for op in entry if op.name is ops.I_And).results[0]
-    assert normalized.type == LegalizedIntegerType(5, 32)
-    exit_type = function.exit().arguments[1].type
-    assert isinstance(exit_type, FixedRegisterResult)
-    assert exit_type.register is R_RAX
+    assert not any(op.name is ops.I_And for op in entry)
+    result = next(op for op in entry if op.name is ops.I_Add).results[0]
+    assert result.type == LegalizedIntegerType(5, 32)
+    exported = _owner(entry.outs[0].operands[1].value)
+    assert exported.properties.register is R_RAX
+    assert not isinstance(exported.results[0].type, FixedRegisterResult)
     assert any(op.name is ops.I_ABIExport for op in entry)
     _check(function)
     assert not legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
@@ -90,8 +90,8 @@ def test_scalar_call_register_transfers_preserve_state() -> None:
     assert isinstance(entry.arguments[1].type, FixedRegisterResult)
     assert entry.arguments[1].type.register is R_RDI
     argument_type = call.operands[1].value.type
-    assert isinstance(argument_type, FixedRegisterResult)
-    assert argument_type.register is R_RDI
+    assert not isinstance(argument_type, FixedRegisterResult)
+    assert _owner(call.operands[1].value).properties.register is R_RDI
     assert isinstance(call.results[0].type, FixedRegisterResult)
     assert call.results[0].type.register is R_RAX
     assert isinstance(call.operands[-1].value.type, StateType)
@@ -174,7 +174,7 @@ def test_native_i8_comparison_uses_byte_width_without_extension() -> None:
     _check(function)
 
 
-def test_unsigned_comparison_reuses_narrow_result_mask() -> None:
+def test_unsigned_comparison_extends_at_consumer() -> None:
     module = parse(
         StringIO("""
         define i1 @f(i5 %x) {
@@ -189,8 +189,8 @@ def test_unsigned_comparison_reuses_narrow_result_mask() -> None:
     legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
     legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
-    assert _owner(compare.operands[0].value).name is ops.I_And
-    assert not any(op.name is ops.I_ZExt for op in function.entry())
+    assert _owner(compare.operands[0].value).name is ops.I_ZExt
+    assert not any(op.name is ops.I_And for op in function.entry())
     _check(function)
 
 
@@ -228,15 +228,20 @@ def test_binary_handler_asserts_operand_shape() -> None:
         legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
 
 
-def test_i24_memory_access_fails_before_selection() -> None:
+@pytest.mark.parametrize("bits", [24, 128])
+def test_unsupported_memory_access_stays_generic(bits: int) -> None:
     module = parse(
-        StringIO("define i24 @f(ptr %p) { %v = load i24, ptr %p ret i24 %v }")
+        StringIO(
+            f"define i{bits} @f(ptr %p) {{ %v = load i{bits}, ptr %p ret i{bits} %v }}"
+        )
     )
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
-    with pytest.raises(ValueError, match="i24 memory access"):
-        legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
+    assert not legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
+    load = next(op for op in function.entry() if op.name is ops.I_Load)
+    assert isinstance(load.properties, LLVMSource)
+    _check(function)
 
 
 def test_abi_extensions_are_planned_and_materialized() -> None:
@@ -309,4 +314,134 @@ def test_signed_comparison_uses_matching_abi_import_guarantee() -> None:
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
     assert _owner(compare.operands[0].value).name is ops.I_ABIImport
     assert not any(op.name is ops.I_SExt for op in function.entry())
+    _check(function)
+
+
+@pytest.mark.parametrize(
+    "attribute", ["byval(i64)", "sret(i64)", "inreg", "nest", "swifterror"]
+)
+def test_abi_changing_parameter_attributes_stay_generic(attribute: str) -> None:
+    module = parse(
+        StringIO(f"""
+        declare void @g(ptr {attribute})
+        define void @f(ptr {attribute} %p) {{
+          call void @g(ptr %p)
+          ret void
+        }}
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    plan = function.abi_plan
+    assert isinstance(plan, ABIPlan)
+    assert plan.function is None
+    assert not plan.calls  # Declaration attributes also apply to direct calls.
+    materialize_x86_abi(function)
+    assert not plan.entry_materialized and not plan.returns_materialized
+    assert not any(
+        op.name in (ops.I_ABIImport, ops.I_ABIExport) for op in function.entry()
+    )
+    _check(function)
+
+
+def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
+    module = parse(
+        StringIO("""
+        declare i32 @printf(ptr, ...)
+        define fastcc i32 @f(ptr %format) {
+          %r = call i32 (ptr, ...) @printf(ptr %format, double 1.0)
+          ret i32 %r
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    plan = function.abi_plan
+    assert isinstance(plan, ABIPlan)
+    assert plan.function is None and not plan.calls
+    materialize_x86_abi(function)
+    assert not any(op.name is ops.I_ABIExport for op in function.entry())
+    _check(function)
+
+
+def test_direct_call_inherits_declaration_extensions() -> None:
+    module = parse(
+        StringIO("""
+        declare signext i8 @g(i8 zeroext)
+        define signext i8 @f(i8 %x) {
+          %r = call i8 @g(i8 %x)
+          ret i8 %r
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
+    materialize_x86_abi(function)
+    plan = function.abi_plan
+    assert isinstance(plan, ABIPlan)
+    call = next(op for op in function.entry() if op.name is ops.I_Call)
+    assert plan.calls[call].materialized
+    assert plan.entry_materialized and plan.returns_materialized
+    exported = _owner(call.operands[1].value)
+    assert _owner(exported.operands[0].value).name is ops.I_ZExt
+    imports = [op for op in function.entry() if op.name is ops.I_ABIImport]
+    assert imports[-1].properties.extension.kind is ExtensionKind.SIGN
+    # The declared return guarantee satisfies our outgoing signext contract.
+    assert not any(op.name is ops.I_SExt for op in function.entry())
+    assert not function.entry().terminator().operands
+    _check(function)
+
+
+def test_partial_materialization_records_each_boundary() -> None:
+    module = parse(
+        StringIO("""
+        declare void @g(i64, i64, i64, i64, i64, i64, i64)
+        define i64 @f(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g) {
+          call void @g(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g)
+          ret i64 %a
+        }
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    materialize_x86_abi(function)
+    plan = function.abi_plan
+    assert isinstance(plan, ABIPlan)
+    assert plan.materialized and not plan.entry_materialized
+    assert plan.returns_materialized
+    assert all(not call.materialized for call in plan.calls.values())
+    _check(function)
+
+
+@pytest.mark.parametrize("bits", [1, 5, 8, 16, 32, 64])
+def test_binary_legalization_records_width_and_drops_poison_flags(bits: int) -> None:
+    module = parse(
+        StringIO(f"""
+        define i{bits} @f(i{bits} %a, i{bits} %b) {{
+          %sum = add nsw nuw i{bits} %a, %b
+          %result = xor i{bits} %sum, %b
+          ret i{bits} %result
+        }}
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    legalize_integer_types(function, X86_INTEGER_LEGALIZATION)
+    assert legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
+    for operation in function.entry():
+        if operation.name in (ops.I_Add, ops.I_Xor):
+            assert isinstance(operation.properties, GeneratedSource)
+            assert operation.properties.operation_bits == (32 if bits <= 32 else 64)
+            assert operation.properties.flags == 0
+    assert not any(op.name is ops.I_And for op in function.entry())
+    assert not legalize_integer_operations(function, X86_INTEGER_LEGALIZATION)
     _check(function)

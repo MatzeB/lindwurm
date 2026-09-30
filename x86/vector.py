@@ -8,7 +8,7 @@ use scalar legalization when needed; volatile/atomic splitting is unsupported.
 
 from __future__ import annotations
 
-from isel.mir_patterns import Graph
+from isel import generic as g
 from isel.scalarize import scalarize_vectors
 from llvm_ir import instructions as llvm
 from llvm_ir.basic_block import Instruction
@@ -38,6 +38,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from llvm_ir.values import Value
+from mir.mifunction import MIFunction
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
@@ -116,7 +117,7 @@ def lane_index(index: ConstantInt) -> int:
     return index.value & ((1 << typ.bits) - 1)
 
 
-def require_vector_features(function: Function | Graph, policy: X86Policy) -> None:
+def require_vector_features(function: Function | MIFunction, policy: X86Policy) -> None:
     """The complete initial vector lowering requires SSE2, even for float lanes.
 
     Constants, general shuffles and integer lanes can use SSE2 instructions.
@@ -126,12 +127,22 @@ def require_vector_features(function: Function | Graph, policy: X86Policy) -> No
     required = X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
     if required in policy.features:
         return
-    if any(
-        isinstance(value.type, VectorType)
-        for block in function
-        for instruction in block
-        for value in (instruction, *instruction.operands)
-    ):
+    has_vectors = False
+    if isinstance(function, MIFunction):
+        has_vectors = any(
+            isinstance(g.value_type(value), VectorType)
+            for block in function
+            for instruction in block
+            for value in (instruction, *g.data_inputs(instruction))
+        )
+    else:
+        has_vectors = any(
+            isinstance(value.type, VectorType)
+            for block in function
+            for instruction in block
+            for value in (instruction, *instruction.operands)
+        )
+    if has_vectors:
         raise ValueError(
             f"@{function.name}: X86 vector selection requires SSE2 (and SSE)"
         )

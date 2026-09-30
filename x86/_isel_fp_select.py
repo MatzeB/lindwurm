@@ -9,9 +9,9 @@ See doc/x86_isel.md for predicate, min/max and subtarget choices.
 from __future__ import annotations
 
 from ir.ir import Block, Value
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import isel_parent
-from isel.mir_patterns import FCmp, Select
-from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
@@ -50,7 +50,7 @@ _SWAPPED_MINMAX = {
 }
 
 
-def _value(ctx: X86ISel, value: GenericValue) -> Value:
+def _value(ctx: X86ISel, value: g.SourceValue) -> Value:
     result = isel._isel_value_now(ctx, value)
     assert result is not None
     return result
@@ -70,10 +70,12 @@ def _binary(
     return add_reg_res(operation, op.RES_dst)
 
 
-def _minmax(ctx: X86ISel, select: Select, compare: FCmp, block: Block) -> Value | None:
-    _, true, false = select.operands
-    lhs, rhs = compare.operands
-    pred = compare.pred
+def _minmax(
+    ctx: X86ISel, select: g.SourceValue, compare: g.SourceValue, block: Block
+) -> Value | None:
+    _, true, false = g.data_inputs(select)
+    lhs, rhs = g.data_inputs(compare)
+    pred = g.attr(compare, "pred")
     if pred not in _SWAPPED_MINMAX:
         return None
     if lhs is false and rhs is true:
@@ -86,45 +88,47 @@ def _minmax(ctx: X86ISel, select: Select, compare: FCmp, block: Block) -> Value 
     minimum = pred in (Predicate.OLT, Predicate.ULE)
     if pred in (Predicate.ULE, Predicate.UGE):
         true, false = false, true
-    if select.type is typ_float:
+    if g.value_type(select) is typ_float:
         op = ins.I_MINSSrr if minimum else ins.I_MAXSSrr
     else:
         op = ins.I_MINSDrr if minimum else ins.I_MAXSDrr
     return _binary(block, op, _value(ctx, true), _value(ctx, false))
 
 
-def select_fp(ctx: X86ISel, select: Select) -> Value | None:
+def select_fp(ctx: X86ISel, select: g.SourceValue) -> Value | None:
     """Return an XMM select, or None for the existing GPR/CMOV lowering."""
-    if select.type not in (typ_float, typ_double):
+    if g.value_type(select) not in (typ_float, typ_double):
         return None
-    compare, true, false = select.operands
+    compare, true, false = g.data_inputs(select)
     if (
-        not isinstance(compare, FCmp)
-        or len(compare.uses) != 1
-        or compare.operands[0].type is not select.type
+        not g.matches(compare, generic_ops.I_FCmp)
+        or len(g.data_uses(compare)) != 1
+        or g.value_type(g.input_value(compare, 0)) is not g.value_type(select)
     ):
         return None
-    if compare.pred in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE):
-        return _value(ctx, true if compare.pred is Predicate.FCMP_TRUE else false)
+    if g.attr(compare, "pred") in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE):
+        return _value(
+            ctx, true if g.attr(compare, "pred") is Predicate.FCMP_TRUE else false
+        )
     block = isel_parent(ctx, select)
     if (result := _minmax(ctx, select, compare, block)) is not None:
         return result
     avx = X86Feature.FeatureAVX in ctx.policy.features
-    cc, swap = _MASK_PREDICATES[compare.pred]
+    cc, swap = _MASK_PREDICATES[g.attr(compare, "pred")]
     if cc >= 8 and not avx:
         return None
-    lhs, rhs = compare.operands
+    lhs, rhs = g.data_inputs(compare)
     if swap:
         lhs, rhs = rhs, lhs
-    single = select.type is typ_float
+    single = g.value_type(select) is typ_float
     # Emit legacy forms here; select_vex removes ties and chooses VEX forms.
     # Extended predicates only reach that rewrite in AVX-enabled functions.
     op = ins.I_CMPSSrri if single else ins.I_CMPSDrri
     mask = _binary(block, op, _value(ctx, lhs), _value(ctx, rhs), cc)
     # Positive zero is all zero bits; negative zero must take the full path.
-    if isinstance(false, ConstantFP) and false.bits == 0:
+    if isinstance(g.payload(false), ConstantFP) and g.attr(false, "bits") == 0:
         return _binary(block, ins.I_ANDPSrr, mask, _value(ctx, true))
-    if isinstance(true, ConstantFP) and true.bits == 0:
+    if isinstance(g.payload(true), ConstantFP) and g.attr(true, "bits") == 0:
         return _binary(block, ins.I_ANDNPSrr, mask, _value(ctx, false))
     first, second = _value(ctx, false), _value(ctx, true)
     if avx or X86Feature.FeatureSSE41 in ctx.policy.features:

@@ -34,13 +34,10 @@ class X86IntegerLegalization(IntegerLegalizationPolicy):
             return None
         return self.carrier_bits(source_bits)
 
-    def memory_bits(self, source_bits: int) -> int:
+    def memory_bits(self, source_bits: int) -> int | None:
         access_bits = ((source_bits + 7) // 8) * 8
         if access_bits not in (8, 16, 32, 64):
-            raise ValueError(
-                f"x86 cannot legalize i{source_bits} memory access "
-                f"({access_bits} bits) yet"
-            )
+            return None
         return access_bits
 
     def abi_extension_bits(self, source_bits: int) -> int | None:

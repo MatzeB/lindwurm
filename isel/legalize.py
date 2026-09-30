@@ -1,6 +1,7 @@
 """Partial scalar integer legalization driven by a target legality policy.
 
 The carrier records both the source width and the target register width.
+Only the low source bits are defined; consumers extend when high bits matter.
 Memory access and comparison widths are separate choices. Local extension
 proofs avoid creating obvious redundant SExt/ZExt operations; broader
 simplification remains a later concern.
@@ -11,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Operation, OperationName, OpResult, Value
-from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.constants import ConstantInt
 from llvm_ir.instructions import ICmp, Load, Predicate, Store
 from llvm_ir.types import IntegerType
@@ -123,7 +123,7 @@ def _masked_value(
             )
         ),
     )
-    mask_result = mask.add_result(typ)
+    mask_result = mask.add_result(LLVMValueType(IntegerType(typ.carrier_bits)))
     truncate = Operation(
         ops.I_And,
         block,
@@ -155,44 +155,21 @@ def extend_before(
 
 
 def _legalize_binary(
-    function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
+    _function: MIFunction, operation: Operation, policy: IntegerLegalizationPolicy
 ) -> bool:
     assert len(operation.results) == 1
     assert len(operation.operands) == 2
-    result = operation.results[0]
-    typ = result.type
+    bits = _logical_bits(operation.results[0])
     source = _source(operation)
-    if (
-        not isinstance(typ, LegalizedIntegerType)
-        or source is None
-        or source[1]
-        or any(operand.value.type != typ for operand in operation.operands)
-    ):
+    if bits is None or source is None:
         return False
-    width = policy.binary_bits(operation.name, typ.source_bits)
-    if width is None or width != typ.carrier_bits:
+    assert all(_logical_bits(operand.value) == bits for operand in operation.operands)
+    width = policy.binary_bits(operation.name, bits)
+    if width is None:
         return False
-
-    block = operation.block
-    origin = source[0]
-    index = block.operations.index(operation)
-    wide = Operation(
-        operation.name,
-        block,
-        GeneratedSource(origin, operation_bits=typ.carrier_bits),
-    )
-    for operand in operation.operands:
-        wide.add_operand(operand.value)
-    wide_result = wide.add_result(typ)
-
-    block.operations.insert(index, wide)
-    normalized = _masked_value(operation, wide_result, typ, origin)
-
-    replace_uses_with(result, normalized)
-    name = function.value_names.pop(id(result), None)
-    if name is not None:
-        function.value_names[id(normalized)] = name
-    invalidate_operation(operation)
+    # Wrapping arithmetic and bitwise operations depend only on low bits.
+    # Dropping poison-producing nsw/nuw flags is a valid refinement.
+    operation.properties = GeneratedSource(source[0], operation_bits=width)
     return True
 
 
@@ -213,7 +190,6 @@ def _legalize_compare(
     if isinstance(source, LLVMSource) and isinstance(source.value, ICmp):
         origin = source.value
         predicate = origin.pred
-        flags = origin.flags
     elif (
         isinstance(source, GeneratedSource)
         and source.operation_bits is None
@@ -221,10 +197,7 @@ def _legalize_compare(
     ):
         origin = source.origin
         predicate = source.predicate
-        flags = source.flags
     else:
-        return False
-    if flags:
         return False
     bits = _logical_bits(operation.operands[0].value)
     if bits is None or bits != _logical_bits(operation.operands[1].value):
@@ -260,6 +233,8 @@ def _legalize_load(
     if not isinstance(typ, IntegerType):
         return False
     width = policy.memory_bits(typ.bits)
+    if width is None:
+        return False
     if origin.ordering is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
     operation.properties = GeneratedSource(origin, memory_bits=width)
@@ -280,6 +255,8 @@ def _legalize_store(
     if not isinstance(typ, IntegerType):
         return False
     width = policy.memory_bits(typ.bits)
+    if width is None:
+        return False
     if origin.ordering is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
     if width != typ.bits:
@@ -329,7 +306,7 @@ class IntegerLegalizationPolicy:
     def comparison_bits(self, source_bits: int) -> int | None:
         raise NotImplementedError
 
-    def memory_bits(self, source_bits: int) -> int:
+    def memory_bits(self, source_bits: int) -> int | None:
         raise NotImplementedError
 
 

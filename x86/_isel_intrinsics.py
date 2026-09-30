@@ -28,6 +28,8 @@ Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 from __future__ import annotations
 
 from ir.ir import Block, Value
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import (
     Forward,
     isel_map_state,
@@ -35,13 +37,9 @@ from isel.isel import (
     isel_parent,
     isel_temporary_block,
 )
-from isel.mir_patterns import BasicBlock as GenericBlock
-from isel.mir_patterns import Call as GenericCall
-from isel.mir_patterns import Instruction as GenericInstruction
-from isel.mir_patterns import Unreachable as GenericUnreachable
-from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
@@ -116,11 +114,11 @@ def _integer_bits(source_type: LLVMType, name: str) -> int:
     return source_type.bits
 
 
-def _zero_is_poison(llvm_call: GenericCall, name: str) -> bool:
-    flag = llvm_call.arguments[1]
-    if not isinstance(flag, LLVMConstantInt):
+def _zero_is_poison(llvm_call: g.SourceValue, name: str) -> bool:
+    flag = g.call_arguments(llvm_call)[1]
+    if not isinstance(g.payload(flag), LLVMConstantInt):
         raise ValueError(f"Invalid {name}: the zero flag is not a constant")
-    return flag.value != 0
+    return g.attr(flag, "value") != 0
 
 
 def _binary_immediate(
@@ -137,7 +135,7 @@ def _bit_scan(
     ctx: X86ISel,
     op: MIOperationName,
     block: Block,
-    source: Value | GenericValue,
+    source: g.SourceValue,
     fallback: int | None,
 ) -> Value:
     """BSR or BSF of `source`, giving `fallback` for zero: an ARBITRARY value
@@ -149,7 +147,7 @@ def _bit_scan(
         else isel._isel_constant(ctx, fallback, 32)
     )
     add_reg_op(operation, op.OP_fallback, fallback_value)
-    if isinstance(source, Value):
+    if g.is_selected(source, ctx.function):
         add_reg_op(operation, op.OP_src, source)
     else:
         isel._isel_reg_op(ctx, operation, op.OP_src, source)
@@ -158,11 +156,11 @@ def _bit_scan(
     return result
 
 
-def _ctlz(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
-    bits = _integer_bits(llvm_call.type, name)
+def _ctlz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+    bits = _integer_bits(g.value_type(llvm_call), name)
     fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     block = isel_parent(ctx, llvm_call)
-    source: Value | GenericValue = llvm_call.arguments[0]
+    source: g.SourceValue = g.call_arguments(llvm_call)[0]
     if bits == 8:
         source = isel._isel_extended(ctx, block, source, 8, 32, signed=False)
     index = _bit_scan(ctx, _BSR[32 if bits == 8 else bits], block, source, fallback)
@@ -170,11 +168,11 @@ def _ctlz(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
     return _binary_immediate(xor, block, index, bits - 1)
 
 
-def _cttz(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
-    bits = _integer_bits(llvm_call.type, name)
+def _cttz(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+    bits = _integer_bits(g.value_type(llvm_call), name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
     block = isel_parent(ctx, llvm_call)
-    source_value = llvm_call.arguments[0]
+    source_value = g.call_arguments(llvm_call)[0]
     if bits >= 32:
         fallback = None if zero_is_poison else bits
         return _bit_scan(ctx, _BSF[bits], block, source_value, fallback)
@@ -188,10 +186,10 @@ def _cttz(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
     return _bit_scan(ctx, _BSF[32], block, marked, None)
 
 
-def _bswap(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
-    bits = _integer_bits(llvm_call.type, name)
+def _bswap(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+    bits = _integer_bits(g.value_type(llvm_call), name)
     block = isel_parent(ctx, llvm_call)
-    (source_value,) = llvm_call.arguments
+    (source_value,) = g.call_arguments(llvm_call)
     if bits == 16:
         op = insn.I_ROL16ri
         operation = new_mi_operation(op, block, op.properties_type(src2=8))
@@ -216,10 +214,10 @@ def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> 
     return result
 
 
-def _bitreverse(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
-    bits = _integer_bits(llvm_call.type, name)
+def _bitreverse(ctx: X86ISel, llvm_call: g.SourceValue, name: str) -> Value:
+    bits = _integer_bits(g.value_type(llvm_call), name)
     block = isel_parent(ctx, llvm_call)
-    (source_value,) = llvm_call.arguments
+    (source_value,) = g.call_arguments(llvm_call)
     if bits == 8:
         value = isel._isel_value_now(ctx, source_value)
         assert value is not None
@@ -250,9 +248,9 @@ def _bitreverse(ctx: X86ISel, llvm_call: GenericCall, name: str) -> Value:
 
 
 def _with_overflow(
-    ctx: X86ISel, llvm_call: GenericCall, name: str, kind: str
+    ctx: X86ISel, llvm_call: g.SourceValue, name: str, kind: str
 ) -> tuple[Value, Value]:
-    source_type = llvm_call.type
+    source_type = g.value_type(llvm_call)
     if not isinstance(source_type, StructType) or len(source_type.contained_types) != 2:
         raise ValueError(f"Invalid {name}")
     bits = _integer_bits(source_type.contained_types[0], name)
@@ -261,7 +259,7 @@ def _with_overflow(
     if op is None:
         raise ValueError(f"Unsupported width in {name}")
     block = isel_parent(ctx, llvm_call)
-    first, second = llvm_call.arguments
+    first, second = g.call_arguments(llvm_call)
     operation = new_mi_operation(op, block)
     if op is insn.I_MUL64r:
         isel._isel_reg_op(ctx, operation, op.OP_RAX, first)
@@ -282,11 +280,13 @@ def _with_overflow(
 
 
 def _libm_call(
-    ctx: X86ISel, llvm_call: GenericCall, function_name: str
+    ctx: X86ISel, llvm_call: g.SourceValue, function_name: str
 ) -> tuple[Value | Forward, Value]:
     block = isel_temporary_block(ctx, llvm_call)
     function_type = FunctionType(
-        llvm_call.type, tuple(arg.type for arg in llvm_call.arguments), False
+        g.value_type(llvm_call),
+        tuple(g.value_type(arg) for arg in g.call_arguments(llvm_call)),
+        False,
     )
     function = LLVMFunction(
         type=PointerType(0),
@@ -294,25 +294,37 @@ def _libm_call(
         linkage=Linkage.EXTERNAL,
         value_type=function_type,
     )
-    call = GenericCall(
-        block, function_type, function, tuple(llvm_call.arguments), False
+    call = g.emit(
+        block,
+        generic_ops.I_Call,
+        function_type.return_type,
+        (function, *g.call_arguments(llvm_call)),
+        function_type=function_type,
+        num_arguments=len(g.call_arguments(llvm_call)),
+        tail_kind=TailCallKind.NONE,
+        argument_attributes=(),
+        return_attributes=(),
+        attributes=(),
+        attribute_groups=(),
+        calling_convention=0,
+        bundles=[],
+        forwards_variadic_arguments=False,
     )
-    block.append(call)
     state, result = isel._isel_call(ctx, call, state_anchor=llvm_call)
     assert result is not None
     isel_map_state(ctx, llvm_call, state)
     return state, result
 
 
-def _next_instruction(llvm_call: GenericCall) -> GenericInstruction:
-    source_block = llvm_call.parent
-    assert isinstance(source_block, GenericBlock)
-    instructions = source_block.instructions
-    return instructions[instructions.index(llvm_call) + 1]
+def _next_instruction(llvm_call: g.SourceValue) -> g.SourceValue:
+    source_block = g.value_block(llvm_call)
+    assert isinstance(source_block, Block)
+    instructions = source_block.operations
+    return instructions[instructions.index(g.operation(llvm_call)) + 1]
 
 
 def select_intrinsic(
-    ctx: X86ISel, llvm_call: GenericCall, name: str
+    ctx: X86ISel, llvm_call: g.SourceValue, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
     """The state and value of the intrinsic `name`, or None when it is not
     one of this module's."""
@@ -327,8 +339,10 @@ def select_intrinsic(
         }[base]
         result = select(ctx, llvm_call, name)
     elif base in _OVERFLOW and parts[2:4] == ["with", "overflow"]:
-        if llvm_call not in ctx.aggregate_parts:
-            ctx.aggregate_parts[llvm_call] = _with_overflow(ctx, llvm_call, name, base)
+        if g.result_value(llvm_call) not in ctx.aggregate_parts:
+            ctx.aggregate_parts[g.result_value(llvm_call)] = _with_overflow(
+                ctx, llvm_call, name, base
+            )
         return isel._isel_builtin_state(ctx, llvm_call), None
     elif base in _LIBM and len(parts) == 3 and parts[2] in ("f32", "f64"):
         function_name = base + ("f" if parts[2] == "f32" else "")
@@ -336,7 +350,7 @@ def select_intrinsic(
         isel_map_value(ctx, llvm_call, result)
         return state, result
     elif base == "trap":
-        if not isinstance(_next_instruction(llvm_call), GenericUnreachable):
+        if not g.matches(_next_instruction(llvm_call), generic_ops.I_Unreachable):
             raise ValueError("llvm.trap is only supported before unreachable")
         return isel._isel_builtin_state(ctx, llvm_call), None
     elif base == "invariant" and parts[2:3] == ["start"]:

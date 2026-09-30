@@ -58,7 +58,9 @@ A third rule removes `I_Freeze` when its operand is already defined: a simple
 non-poison constant or global address, an earlier Freeze result, a `noundef`
 function parameter, or a call result marked `noundef`. It retains Freezes of
 possible `undef` or `poison` values. The fixed-point walk also checks Freezes
-created by the `llvm.abs` expansion in the same pass.
+created by the `llvm.abs` expansion in the same pass. Parameter definedness
+is recorded on the transferred SSA value; replacing a Freeze operand never
+reuses the old LLVM operand as evidence.
 
 ## First legalization and ABI phases
 
@@ -69,12 +71,23 @@ stack locations, return registers, and call clobbers on the `MIFunction`.
 Unsupported signatures remain without a function plan, and special calls
 remain without a call plan. This is partial conversion: no later pass may
 infer that every call has been lowered merely because ABI planning ran.
+ABI-changing attributes such as `byval`, `sret`, `inreg`, `nest`, and
+`swifterror` leave the boundary generic, as do variadics and non-C calling
+conventions. Direct calls combine call-site and declaration attributes.
+
+Planning and materialization remain separate inspection points. No SSA
+rewrite may replace calls between them without rebuilding the plan; a stale
+call entry is diagnosed. `ABIPlan.materialized` means the pass ran, while
+`entry_materialized`, `returns_materialized`, and each call plan's
+`materialized` flag record the actual converted boundaries.
 
 `isel/legalize.py:legalize_integer_types()` asks the target for each integer
 carrier width. The initial x86 policy in `x86/legalize.py` uses 32 bits for
 source widths up to 32, and 64 bits for widths up to 64.
 `LegalizedIntegerType` keeps both widths; the MIR printer spells an i5 in a
-32-bit carrier as `:i32<i5>`. This changes SSA values, including block
+32-bit carrier as `:i32<i5>`. Only the low source-width bits are meaningful;
+higher carrier bits are unspecified. Consumers extend when they need those
+bits. This changes SSA values, including block
 arguments and edge destinations, together. It does not change an operation's
 source-width meaning. Values wider than 64 bits remain unchanged for later
 rules. The target selector must materialize a legalized `ConstantInt` from its
@@ -88,9 +101,11 @@ replace an individual entry through `set_legalizer()`. The
 driver dispatches once by operation name; each handler asserts its required
 operand and result shape.
 
-`legalize_integer_operations()` currently handles flag-free narrow add,
-subtract, multiply, AND, OR, and XOR. It performs the operation in the carrier
-and masks the result back to the source width. A native-width integer compare
+`legalize_integer_operations()` currently handles integer add, subtract,
+multiply, AND, OR, and XOR at narrow and native widths. Each handled operation
+gets explicit width properties. These operations preserve the low source bits
+without result masking; poison-producing flags such as `nsw`/`nuw` are dropped
+as a valid refinement. A native-width integer compare
 can use 8, 16, 32, or 64 bits even when its values live in wider carriers.
 Odd-width comparisons use the carrier width, inserting sign or zero extension
 as required by the predicate. A local proof avoids constructing an extension
@@ -99,9 +114,9 @@ yet a general instruction simplifier.
 
 Integer loads and stores use the target's native memory widths independently
 of their value carrier. Thus an i5 load or store accesses one byte; an i5
-store masks its value before writing. An i24 access needs three bytes and is
-currently rejected with a legalization error. Atomic odd-width accesses are
-also rejected. The load/store state edges stay on the original operation.
+store masks its value before writing. An i24 access needs three bytes and,
+like an i128 access, remains generic for a later splitting rule. Atomic
+odd-width accesses are rejected. The load/store state edges stay on the original operation.
 Other operations and flags remain generic until rules can preserve their
 meaning.
 
@@ -109,7 +124,10 @@ meaning.
 parameters become fixed-register block arguments followed by `I_ABIImport`;
 calls receive `I_ABIExport` values for register arguments and expose a
 fixed-register result followed by `I_ABIImport`; returns export their value
-to the exit block's fixed return register. These copies are SSA dependencies,
+toward the return register. Exports retain generic result types and record
+the desired location as a marker. Selection puts fixed-register constraints
+on call/return uses, so no exported SSA definition reserves a physical
+register across unrelated operations. These markers are SSA dependencies,
 and the original call state operands and results stay in place. Stack
 arguments, variadics, invokes, tail calls, aggregates, and special calling
 conventions stay generic. The call operation is not yet a selected x86
@@ -132,7 +150,11 @@ before the next ordered effect or block exit. `--serial-state` keeps loads
 strictly ordered. Stores, atomic operations, fences, `va_arg`, and effects
 without a specific proof remain ordered. Each outgoing edge carries the
 final state to its destination's state argument; returns carry it to the
-ABI exit. An invoke's state result feeds both its normal and unwind edges.
+ABI exit, with return data carried only on that edge. An invoke's state
+result feeds both its normal and unwind edges. Edge-less exits such as
+`unreachable` and `resume` consume the final state directly. Funclet pads
+are explicitly ordered, and adding an opcode mapping alone never classifies
+an instruction as pure.
 
 All the following policies are on by default and independently selectable.
 `--constant-load-state` gives a load an `ARBITRARY` state input when it reads
@@ -180,14 +202,20 @@ longer accepts an LLVM function. `x86/lowering.py:lower_to_x86()` is a
 convenience pipeline for clients starting with LLVM; `cg_test.py` runs the
 same phases separately for verification, printing, and stop points.
 
-`isel/mir_patterns.py` supplies typed, identity-preserving views for the
-ported patterns. An instruction view borrows a MIR operation; its operands
-and uses come from MIR, and a parameter view borrows a block argument. Block
-views read MIR edges. Constants and globals expose their opaque frontend
-payloads. The originating LLVM instruction supplies attributes and provenance,
-never the current operands or CFG. Builders used by local expansions create
-generic MIR operations in scratch blocks. This lets existing compound patterns
-be migrated without recreating LLVM SSA or introducing a second state planner.
+Rules receive native MIR `Operation` objects. Nested patterns test the defining
+operation's name and read its SSA operands; uses are the actual `OpOperand`
+and `BlockEdgeOperand` objects. Block parameters and CFG edges are consumed
+directly. Selection maps source SSA results to output values, and source
+operations to output states. No graph, instruction, parameter, or use views
+are created.
+
+`isel/generic.py` shares small opcode, logical-type, and constant-payload
+queries. Opaque LLVM constants/globals and retained non-SSA attributes remain
+frontend payloads; their instruction operands and use lists are never the
+selection graph. Local expansions build native generic operations in scratch
+blocks, whose actual operand uses are removed during cleanup. Because input
+and output both contain MIR values, paths accepting either check which
+function owns a value before deciding whether it needs selection.
 
 `isel/mir_state.py` reads explicit state operands, block state arguments, and
 edge state values. Selection materializes existing `StateJoin` nodes and

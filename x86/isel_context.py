@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ir.ir import Operation
 from isel.isel import ISelContext
-from isel.mir_patterns import Alloca
 from mir.mistack import StackObject
 
 from .policy import DEFAULT_POLICY, X86Policy
@@ -32,4 +32,4 @@ class X86ISel(ISelContext):
     varargs: VarArgs | None = None
     fp80_scratch: StackObject | None = None
     # The frame slot of each static alloca selected so far.
-    alloca_slots: dict[Alloca, StackObject] = field(default_factory=dict)
+    alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)

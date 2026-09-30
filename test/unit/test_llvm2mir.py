@@ -5,10 +5,13 @@ from __future__ import annotations
 from io import StringIO
 from pathlib import Path
 
+import pytest
+
 from isel.generic_ops import (
     I_Add,
     I_Alloca,
     I_Call,
+    I_CleanupPad,
     I_Constant,
     I_Global,
     I_Load,
@@ -20,9 +23,11 @@ from isel.generic_ops import (
 )
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC, LLVMSource, llvm2mir
+from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import Constant, ConstantExpr, ConstantInt
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Add
+from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mistate import StateType
@@ -427,3 +432,74 @@ def test_no_code_marker_does_not_split_load_group() -> None:
     assert {operand.value for operand in join.operands} == {
         load.results[-1] for load in loads
     }
+
+
+def test_edgeless_exits_keep_preceding_effects_live() -> None:
+    for terminator in ("unreachable", "resume {ptr, i32} zeroinitializer"):
+        module = parse(
+            StringIO(f"""
+            declare void @g()
+            define void @f(ptr %p) {{
+              store i32 42, ptr %p
+              call void @g()
+              {terminator}
+            }}
+        """)
+        )
+        assert module is not None
+        function = llvm2mir(module.functions[-1])
+        entry = function.entry()
+        call = next(op for op in entry if op.name is I_Call)
+        assert entry.terminator().operands[-1].value is call.results[-1]
+        assert not entry.outs
+        ctx = MIVerifyContext()
+        check_function(ctx, function)
+        assert not ctx.errors
+
+
+def test_funclet_pad_is_ordered() -> None:
+    module = parse(
+        StringIO("""
+        define void @f() {
+          %pad = cleanuppad within none []
+          unreachable
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    pad = next(op for op in function.entry() if op.name is I_CleanupPad)
+    assert pad.operands[-1].value is function.entry().arguments[0]
+    assert function.entry().terminator().operands[-1].value is pad.results[-1]
+
+
+def test_missing_live_phi_input_is_rejected() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(i1 %c) {
+        entry:
+          br i1 %c, label %left, label %join
+        left:
+          br label %join
+        join:
+          %v = phi i32 [ 7, %left ]
+          ret i32 %v
+        }
+    """)
+    )
+    assert module is not None
+    with pytest.raises(ValueError, match="Missing incoming value for live phi"):
+        llvm2mir(module.functions[0])
+
+
+def test_opcode_mapping_does_not_imply_purity(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = parse(StringIO("define void @f() { ret void }"))
+    assert module is not None
+    source = module.functions[0]
+    block = source.basic_blocks[0]
+    block.instructions.insert(0, Instruction(IntegerType(32), (), block))
+    monkeypatch.setitem(LLVM_TO_GENERIC, Instruction, I_Add)
+    with pytest.raises(
+        NotImplementedError, match="No state classification for Instruction"
+    ):
+        llvm2mir(source)

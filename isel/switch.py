@@ -1,4 +1,4 @@
-"""Plan switch lowering without changing LLVM IR or constructing machine IR.
+"""Plan switch lowering from LLVM IR or generic MIR without mutating either.
 
 `plan_switch` returns an immutable decision tree. Targets supply capabilities
 and heuristic costs, then materialize the chosen tree. Integer and floating
@@ -10,7 +10,7 @@ take `miss` on failure. ComputeValues additionally tests `valid_mask`, if any,
 before evaluating its expressions. An omitted check applies only on that node's
 path, not to arbitrary inputs to the original switch.
 
-Transfers retain LLVM phi bindings and predecessor provenance. Constant-result
+Transfers retain phi/block-argument bindings and predecessor provenance. Constant-result
 recognition bypasses only a single empty branch block, or uses an existing
 direct edge to a common phi block. Plans borrow IR objects and must be discarded
 if the inspected IR or module data layout changes.
@@ -25,7 +25,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from isel import mir_patterns as mir
+from ir.ir import Block, BlockArgument, Operation
+from ir.ir import Value as IRValue
+from isel import generic as g
+from isel import generic_ops
 from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.constants import ConstantFP, ConstantInt
 from llvm_ir.data_layout import DataLayout
@@ -41,12 +44,13 @@ from llvm_ir.types import (
     typ_float,
 )
 from llvm_ir.values import Value as LLVMValue
+from mir.mifunction import MIFunction
 
-BasicBlock = LLVMBasicBlock | mir.BasicBlock
-Br = LLVMBr | mir.Br
-Phi = LLVMPhi | mir.Parameter
-Switch = LLVMSwitch | mir.Switch
-Value = LLVMValue | mir.Node
+BasicBlock = LLVMBasicBlock | Block
+Br = LLVMBr
+Phi = LLVMPhi | BlockArgument
+Switch = LLVMSwitch | Operation
+Value = LLVMValue | IRValue
 
 
 @dataclass(slots=True, frozen=True)
@@ -387,12 +391,13 @@ def _signed(value: int, bits: int) -> int:
 
 def _transfer(destination: BasicBlock, predecessor: BasicBlock) -> Action:
     incoming = []
-    if isinstance(destination, mir.BasicBlock):
-        assert isinstance(predecessor, mir.BasicBlock)
+    if isinstance(destination, Block):
+        assert isinstance(predecessor, Block)
         incoming = [
-            (arg, arg.get_operand_for(predecessor)) for arg in destination.arguments
+            (arg, g.incoming_value(arg, predecessor))
+            for arg in destination.arguments[1:]
         ]
-        if isinstance(destination.terminator(), mir.Unreachable):
+        if destination.terminator().name is generic_ops.I_Unreachable:
             return Unreachable()
         return Transfer(destination, predecessor, tuple(incoming))
     assert isinstance(predecessor, LLVMBasicBlock)
@@ -409,7 +414,19 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
     if not policy.allow_constant_results or not isinstance(action, Transfer):
         return None
     block = action.destination
-    if len(block.instructions) == 1:
+    if isinstance(block, Block):
+        instructions = [
+            op
+            for op in block
+            if op.name not in (generic_ops.I_Constant, generic_ops.I_Global)
+        ]
+        if (
+            len(instructions) == 1
+            and instructions[0].name is generic_ops.I_Br
+            and len(block.outs) == 1
+        ):
+            action = _transfer(block.outs[0].dest, block)
+    elif len(block.instructions) == 1:
         branch = block.instructions[0]
         if isinstance(branch, Br) and len(branch.operands) == 1:
             target = branch.operands[0]
@@ -420,18 +437,20 @@ def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
         return None
     values = []
     for phi, value in action.incoming:
-        if value.type != phi.type:
+        value = g.payload(value) if isinstance(value, IRValue) else value
+        phi_type = g.value_type(phi) if isinstance(phi, BlockArgument) else phi.type
+        if not isinstance(value, (ConstantInt, ConstantFP)) or value.type != phi_type:
             return None
         if (
             isinstance(value, ConstantInt)
-            and isinstance(phi.type, IntegerType)
-            and phi.type.bits in policy.result_widths
+            and isinstance(phi_type, IntegerType)
+            and phi_type.bits in policy.result_widths
         ):
-            values.append(value.value % (1 << phi.type.bits))
+            values.append(value.value % (1 << phi_type.bits))
         elif (
             isinstance(value, ConstantFP)
-            and is_floating_point_type(phi.type)
-            and phi.type in policy.storage_types
+            and is_floating_point_type(phi_type)
+            and phi_type in policy.storage_types
         ):
             values.append(value.bits)
         else:
@@ -804,7 +823,9 @@ class _Planner:
         table_bytes = 0
         for column, phi in enumerate(first.phis):
             choice = self.expression(
-                phi.type, tuple(row[column] for row in contents), tuple(required)
+                g.value_type(phi) if isinstance(phi, BlockArgument) else phi.type,
+                tuple(row[column] for row in contents),
+                tuple(required),
             )
             if choice is None:
                 return None
@@ -906,15 +927,33 @@ def plan_switch(
     outside the plan's contract. Unsupported result patterns retain ordinary
     dispatch; selector widths are arbitrary positive integers in the planner.
     """
-    operands = switch.operands
+    if isinstance(switch, Operation):
+        selector = switch.operands[0].value
+        operands = [selector, switch.block.outs[0].dest]
+        for operand, edge in zip(
+            switch.operands[1:], switch.block.outs[1:], strict=True
+        ):
+            operands.extend((g.payload(operand.value), edge.dest))
+        predecessor = switch.block
+        function = predecessor.parent
+        assert isinstance(function, MIFunction)
+        layout = g.source_function(function).parent.get_data_layout()
+    else:
+        operands = switch.operands
+        predecessor = switch.parent
+        layout = switch.parent.parent.parent.get_data_layout()
     if len(operands) < 2 or len(operands) % 2:
         raise ValueError("Malformed switch operands")
     selector, default_dest = operands[:2]
-    if not isinstance(selector.type, IntegerType) or selector.type.bits <= 0:
+    assert not isinstance(selector, Block)
+    selector_type = (
+        g.value_type(selector) if isinstance(selector, IRValue) else selector.type
+    )
+    if not isinstance(selector_type, IntegerType) or selector_type.bits <= 0:
         raise ValueError("Switch selector must have a positive integer width")
     if not isinstance(default_dest, BasicBlock):
         raise ValueError("Switch default must be a basic block")
-    bits = selector.type.bits
+    bits = selector_type.bits
     facts = facts or SwitchFacts()
     low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     domain = _Domain(
@@ -941,7 +980,7 @@ def plan_switch(
 
     def action(block: BasicBlock) -> Action:
         if block not in actions:
-            actions[block] = _transfer(block, switch.parent)
+            actions[block] = _transfer(block, predecessor)
         return actions[block]
 
     def outcome(target: Action) -> _Outcome | None:
@@ -955,7 +994,7 @@ def plan_switch(
     undefined = set()
     for i in range(2, len(operands), 2):
         value, dest = operands[i : i + 2]
-        if not isinstance(value, ConstantInt) or value.type != selector.type:
+        if not isinstance(value, ConstantInt) or value.type != selector_type:
             raise ValueError("Switch cases must be constants of the selector type")
         if not isinstance(dest, BasicBlock):
             raise ValueError("Switch case destination must be a basic block")
@@ -995,12 +1034,13 @@ def plan_switch(
             default,
             outcome(default),
             policy,
-            switch.parent.parent.parent.get_data_layout(),
+            layout,
             0.0 if isinstance(default, Unreachable) else facts.default_weight / scale,
             domain.size() - len(ordered),
             policy.max_search_states,
         )
         root = planner.solve(ordered, domain, peel=True).node
+    assert isinstance(selector, (LLVMValue, IRValue))
     return SwitchPlan(selector, bits, root)
 
 

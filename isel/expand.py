@@ -8,60 +8,75 @@ handles the original instruction's state separately.
 
 from __future__ import annotations
 
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import ISelContext, isel_temporary_block
-from isel.mir_patterns import (
-    Add,
-    And,
-    BitCast,
-    Call,
-    FAdd,
-    FMul,
-    Freeze,
-    ICmp,
-    IntToPtr,
-    LShr,
-    PtrToInt,
-    Select,
-    Sub,
-    Trunc,
-    Value,
-    Xor,
-)
 from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
 
 
-def expand_integer_intrinsic(ctx: ISelContext, value: Value) -> Value | None:
+def expand_integer_intrinsic(
+    ctx: ISelContext, value: g.SourceValue
+) -> g.SourceValue | None:
     """Baseline expansions for unsigned saturating subtract and population count."""
-    if not isinstance(value, Call) or not isinstance(value.type, IntegerType):
+    if not g.matches(value, generic_ops.I_Call) or not isinstance(
+        g.value_type(value), IntegerType
+    ):
         return None
-    typ = value.type
-    name = value.operands[Call.OP_target].name
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    name = g.attr(g.input_value(value, 0), "name")
     if name not in (f"llvm.usub.sat.i{typ.bits}", f"llvm.ctpop.i{typ.bits}"):
         return None
     count = 2 if name.startswith("llvm.usub") else 1
     if (
         typ.bits not in (8, 16, 32, 64)
-        or len(value.arguments) != count
-        or any(v.type != typ for v in value.arguments)
-        or value.function_type.variable_arguments
+        or len(g.call_arguments(value)) != count
+        or any(g.value_type(v) != typ for v in g.call_arguments(value))
+        or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     block = isel_temporary_block(ctx, value)
-    operands: list[Value] = []
-    for argument in value.arguments:
-        frozen = Freeze(typ, block, argument)
-        block.append(frozen)
+    operands: list[g.SourceValue] = []
+    for argument in g.call_arguments(value):
+        frozen = g.emit(block, generic_ops.I_Freeze, typ, (argument,))
+
         operands.append(frozen)
     if count == 2:
         lhs, rhs = operands
-        difference = Sub(block, typ, lhs, rhs)
-        block.append(difference)
-        underflow = ICmp(block, Predicate.ULT, lhs, rhs)
-        block.append(underflow)
-        result = Select(block, underflow, ConstantInt(typ, 0), difference)
-        block.append(result)
+        difference = g.emit(
+            block,
+            generic_ops.I_Sub,
+            typ,
+            (
+                lhs,
+                rhs,
+            ),
+        )
+
+        underflow = g.emit(
+            block,
+            generic_ops.I_ICmp,
+            IntegerType(1),
+            (
+                lhs,
+                rhs,
+            ),
+            pred=Predicate.ULT,
+        )
+
+        result = g.emit(
+            block,
+            generic_ops.I_Select,
+            g.value_type(ConstantInt(typ, 0)),
+            (
+                underflow,
+                ConstantInt(typ, 0),
+                difference,
+            ),
+        )
+
         return result
     result = operands[0]
     shift = 1
@@ -69,59 +84,110 @@ def expand_integer_intrinsic(ctx: ISelContext, value: Value) -> Value | None:
         mask = ConstantInt(
             typ, sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
         )
-        upper = LShr(block, typ, result, ConstantInt(typ, shift))
-        block.append(upper)
-        lower = And(block, typ, result, mask)
-        block.append(lower)
-        upper = And(block, typ, upper, mask)
-        block.append(upper)
-        result = Add(block, typ, lower, upper)
-        block.append(result)
+        upper = g.emit(
+            block,
+            generic_ops.I_LShr,
+            typ,
+            (
+                result,
+                ConstantInt(typ, shift),
+            ),
+        )
+
+        lower = g.emit(
+            block,
+            generic_ops.I_And,
+            typ,
+            (
+                result,
+                mask,
+            ),
+        )
+
+        upper = g.emit(
+            block,
+            generic_ops.I_And,
+            typ,
+            (
+                upper,
+                mask,
+            ),
+        )
+
+        result = g.emit(
+            block,
+            generic_ops.I_Add,
+            typ,
+            (
+                lower,
+                upper,
+            ),
+        )
+
         shift *= 2
     return result
 
 
-def expand_constant_expression(ctx: ISelContext, value: Value) -> Value | None:
+def expand_constant_expression(
+    ctx: ISelContext, value: g.SourceValue
+) -> g.SourceValue | None:
     """Select scalar constant casts/arithmetic using ordinary instruction rules.
 
     Keep global initializers intact. Scratch instructions live at entry like
     other materialized constants and are removed by ISel's normal cleanup.
     GEP expressions are handled separately by preparation/address matching.
     """
-    if not isinstance(value, ConstantExpr) or isinstance(value.type, VectorType):
+    if not isinstance(g.payload(value), ConstantExpr) or isinstance(
+        g.value_type(value), VectorType
+    ):
         return None
     casts = {
-        ConstantExprOpcode.INTTOPTR: IntToPtr,
-        ConstantExprOpcode.PTRTOINT: PtrToInt,
-        ConstantExprOpcode.PTRTOADDR: PtrToInt,
-        ConstantExprOpcode.BITCAST: BitCast,
-        ConstantExprOpcode.TRUNC: Trunc,
+        ConstantExprOpcode.INTTOPTR: generic_ops.I_IntToPtr,
+        ConstantExprOpcode.PTRTOINT: generic_ops.I_PtrToInt,
+        ConstantExprOpcode.PTRTOADDR: generic_ops.I_PtrToInt,
+        ConstantExprOpcode.BITCAST: generic_ops.I_BitCast,
+        ConstantExprOpcode.TRUNC: generic_ops.I_Trunc,
     }
     binary = {
-        ConstantExprOpcode.ADD: Add,
-        ConstantExprOpcode.SUB: Sub,
-        ConstantExprOpcode.XOR: Xor,
+        ConstantExprOpcode.ADD: generic_ops.I_Add,
+        ConstantExprOpcode.SUB: generic_ops.I_Sub,
+        ConstantExprOpcode.XOR: generic_ops.I_Xor,
     }
-    if value.opcode not in casts and value.opcode not in binary:
+    if g.attr(value, "opcode") not in casts and g.attr(value, "opcode") not in binary:
         return None
-    block = isel_temporary_block(ctx, ctx.source.basic_blocks[0].terminator())
-    if value.opcode in casts:
-        result = casts[value.opcode](value.type, block, value.operands[0])
+    block = isel_temporary_block(ctx, g.source_blocks(ctx.source)[0].terminator())
+    if g.attr(value, "opcode") in casts:
+        result = g.emit(
+            block,
+            casts[g.attr(value, "opcode")],
+            g.value_type(value),
+            (g.input_value(value, 0),),
+        )
     else:
-        result = binary[value.opcode](block, value.type, *value.operands)
-    result.flags = (FLAG_NSW if value.nsw else 0) | (FLAG_NUW if value.nuw else 0)
-    block.append(result)
+        result = g.emit(
+            block,
+            binary[g.attr(value, "opcode")],
+            g.value_type(value),
+            g.data_inputs(value),
+        )
+    g.set_attribute(
+        result,
+        "flags",
+        (FLAG_NSW if g.attr(value, "nsw") else 0)
+        | (FLAG_NUW if g.attr(value, "nuw") else 0),
+    )
+
     return result
 
 
-def expand_fmuladd(ctx: ISelContext, value: Value) -> Value | None:
+def expand_fmuladd(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
     """Expand scalar fmuladd when the target chooses separate mul/add.
 
     This is not valid for llvm.fma, which requires a single rounding.
     """
-    if not isinstance(value, Call):
+    if not g.matches(value, generic_ops.I_Call):
         return None
-    name = value.operands[Call.OP_target].name
+    name = g.attr(g.input_value(value, 0), "name")
     if name not in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
         return None
     typ = {
@@ -130,30 +196,48 @@ def expand_fmuladd(ctx: ISelContext, value: Value) -> Value | None:
         "llvm.fmuladd.f80": typ_x86_fp80,
     }[name]
     if (
-        value.type is not typ
-        or len(value.arguments) != 3
-        or any(argument.type is not typ for argument in value.arguments)
-        or value.function_type.variable_arguments
+        g.value_type(value) is not typ
+        or len(g.call_arguments(value)) != 3
+        or any(
+            g.value_type(argument) is not typ for argument in g.call_arguments(value)
+        )
+        or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
     block = isel_temporary_block(ctx, value)
-    a, b, c = value.arguments
-    product = FMul(block, typ, a, b)
-    block.append(product)
-    result = FAdd(block, typ, product, c)
-    block.append(result)
+    a, b, c = g.call_arguments(value)
+    product = g.emit(
+        block,
+        generic_ops.I_FMul,
+        typ,
+        (
+            a,
+            b,
+        ),
+    )
+
+    result = g.emit(
+        block,
+        generic_ops.I_FAdd,
+        typ,
+        (
+            product,
+            c,
+        ),
+    )
+
     return result
 
 
-def expand_minmax(ctx: ISelContext, value: Value) -> Value | None:
+def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
     """Expand scalar integer min/max to a comparison and select.
 
     Width legalization belongs to the target's ordinary comparison selector.
     Malformed recognized intrinsics are rejected before allocating expressions.
     """
-    if not isinstance(value, Call):
+    if not g.matches(value, generic_ops.I_Call):
         return None
-    name = value.operands[Call.OP_target].name
+    name = g.attr(g.input_value(value, 0), "name")
     if name is None:
         return None
     stem = name.rsplit(".", 1)[0]
@@ -165,65 +249,122 @@ def expand_minmax(ctx: ISelContext, value: Value) -> Value | None:
     }
     if stem not in predicates:
         return None
-    typ = value.type
-    arguments = value.arguments
+    typ = g.value_type(value)
+    arguments = g.call_arguments(value)
     if (
         not isinstance(typ, IntegerType)
         or name != f"{stem}.i{typ.bits}"
         or len(arguments) != 2
-        or any(argument.type != typ for argument in arguments)
-        or value.function_type.variable_arguments
+        or any(g.value_type(argument) != typ for argument in arguments)
+        or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Invalid integer min/max intrinsic {name}")
     block = isel_temporary_block(ctx, value)
-    operands: list[Value] = []
+    operands: list[g.SourceValue] = []
     for argument in arguments:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
-        if not isinstance(argument, ConstantInt):
-            argument = Freeze(typ, block, argument)
-            block.append(argument)
+        if not isinstance(g.payload(argument), ConstantInt):
+            argument = g.emit(block, generic_ops.I_Freeze, typ, (argument,))
+
         operands.append(argument)
     lhs, rhs = operands
-    condition = ICmp(block, predicates[stem], lhs, rhs)
-    block.append(condition)
-    result = Select(block, condition, lhs, rhs)
-    block.append(result)
+    condition = g.emit(
+        block,
+        generic_ops.I_ICmp,
+        IntegerType(1),
+        (
+            lhs,
+            rhs,
+        ),
+        pred=predicates[stem],
+    )
+
+    result = g.emit(
+        block,
+        generic_ops.I_Select,
+        g.value_type(lhs),
+        (
+            condition,
+            lhs,
+            rhs,
+        ),
+    )
+
     return result
 
 
-def expand_abs_difference(ctx: ISelContext, value: Value) -> Value | None:
+def expand_abs_difference(
+    ctx: ISelContext, value: g.SourceValue
+) -> g.SourceValue | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
-    if not isinstance(value, Call):
+    if not g.matches(value, generic_ops.I_Call):
         return None
-    typ = value.type
+    typ = g.value_type(value)
     if not isinstance(typ, IntegerType):
         return None
-    if value.operands[Call.OP_target].name != f"llvm.abs.i{typ.bits}":
+    if g.attr(g.input_value(value, 0), "name") != f"llvm.abs.i{typ.bits}":
         return None
-    arguments = value.arguments
+    arguments = g.call_arguments(value)
     if len(arguments) != 2:
         return None
     difference = arguments[0]
-    if not isinstance(difference, Sub) or not difference.flags & FLAG_NSW:
+    if (
+        not g.matches(difference, generic_ops.I_Sub)
+        or not g.attr(difference, "flags") & FLAG_NSW
+    ):
         return None
-    lhs, rhs = difference.operands
+    lhs, rhs = g.data_inputs(difference)
     block = isel_temporary_block(ctx, value)
     # Duplicated operands must have consistent values even if they are undef.
-    lhs = Freeze(typ, block, lhs)
-    block.append(lhs)
-    rhs = Freeze(typ, block, rhs)
-    block.append(rhs)
-    forward = Sub(block, typ, lhs, rhs)
-    block.append(forward)
+    lhs = g.emit(block, generic_ops.I_Freeze, typ, (lhs,))
+
+    rhs = g.emit(block, generic_ops.I_Freeze, typ, (rhs,))
+
+    forward = g.emit(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (
+            lhs,
+            rhs,
+        ),
+    )
+
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
-    reverse = Sub(block, typ, rhs, lhs)
-    block.append(reverse)
+    reverse = g.emit(
+        block,
+        generic_ops.I_Sub,
+        typ,
+        (
+            rhs,
+            lhs,
+        ),
+    )
+
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
-    condition = ICmp(block, Predicate.SLT, reverse, ConstantInt(typ, 0))
-    block.append(condition)
-    result = Select(block, condition, forward, reverse)
-    block.append(result)
+    condition = g.emit(
+        block,
+        generic_ops.I_ICmp,
+        IntegerType(1),
+        (
+            reverse,
+            ConstantInt(typ, 0),
+        ),
+        pred=Predicate.SLT,
+    )
+
+    result = g.emit(
+        block,
+        generic_ops.I_Select,
+        g.value_type(forward),
+        (
+            condition,
+            forward,
+            reverse,
+        ),
+    )
+
     return result

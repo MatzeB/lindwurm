@@ -51,6 +51,8 @@ def llvm_instruction_needs_state(instruction: Instruction) -> bool:
             llvm.AtomicCmpXchg,
             llvm.AtomicRMW,
             llvm.Fence,
+            llvm.CatchPad,
+            llvm.CleanupPad,
         ),
     )
 

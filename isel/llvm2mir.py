@@ -150,7 +150,7 @@ class LLVMValueType(Type):
 
 @dataclass(slots=True, frozen=True)
 class LegalizedIntegerType(Type):
-    """A source-width integer represented in a wider target carrier."""
+    """Low source_bits are meaningful; the remaining carrier bits are unspecified."""
 
     source_bits: int
     carrier_bits: int
@@ -170,7 +170,6 @@ class GeneratedSource:
     origin: LLVMValue = field(repr=False)
     flags: int = 0
     predicate: Predicate | None = None
-    input_source: LLVMValue | None = field(default=None, repr=False)
     operation_bits: int | None = None
     memory_bits: int | None = None
 
@@ -438,6 +437,8 @@ def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
     if occurrence >= len(matches):
         # Some parsed test inputs contain a dead, malformed phi with no input
         # on a real predecessor.  An unspecified incoming value is undefined.
+        if phi.uses:
+            raise ValueError("Missing incoming value for live phi")
         return UndefValue(type=phi.type)
     return matches[occurrence]
 
@@ -478,7 +479,6 @@ def llvm2mir(
             parallel_read_calls and _parallel_read_call(instruction)
         ),
         extra_ordered=lambda instruction: isinstance(instruction, Alloca),
-        extra_pure=lambda instruction: type(instruction) in LLVM_TO_GENERIC,
     )
     function = MIFunction(None)
     function.name = llvm_function.name
@@ -515,6 +515,8 @@ def llvm2mir(
     for source in llvm_function.arguments:
         argument = entry.add_argument(LLVMValueType(source.type))
         values[source] = argument
+        if any(a.name == "noundef" and not a.is_string for a in source.attributes):
+            function.defined_values.add(argument)
         if source.name:
             set_value_name(argument, source.name)
     exit_block.add_argument(type_state)
@@ -560,7 +562,10 @@ def llvm2mir(
             if isinstance(instruction, Phi):
                 continue
             operation = operations[instruction]
-            for operand in instruction.operands:
+            # Returns carry their data on the ABI exit edge only.
+            for operand in (
+                () if isinstance(instruction, Return) else instruction.operands
+            ):
                 if not isinstance(operand, BasicBlock):
                     operation.add_operand(transfer.value(operand))
             if _effectful(instruction) and instruction not in plan.transparent:
@@ -569,6 +574,15 @@ def llvm2mir(
                     operation.add_operand(transfer.arbitrary_state)
                 else:
                     operation.add_operand(transfer.state(plan.inputs[instruction]))
+            elif (
+                instruction.is_terminator
+                and not any(
+                    isinstance(operand, BasicBlock) for operand in instruction.operands
+                )
+                and not isinstance(instruction, Return)
+            ):
+                # Edge-less exits must keep all preceding effects live.
+                operation.add_operand(transfer.state(plan.inputs[instruction]))
         terminator = source.terminator()
         transfer.state_out[source] = (
             operations[terminator].results[-1]

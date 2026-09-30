@@ -31,21 +31,13 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import isel_map_value, isel_parent
-from isel.mir_patterns import Add as GenericAdd
-from isel.mir_patterns import Alloca as GenericAlloca
-from isel.mir_patterns import And as GenericAnd
-from isel.mir_patterns import Graph as SourceGraph
-from isel.mir_patterns import Instruction as GenericInstruction
-from isel.mir_patterns import Mul as GenericMul
-from isel.mir_patterns import Trunc as GenericTrunc
-from isel.mir_patterns import Value as GenericValue
-from isel.mir_patterns import ZExt as GenericZExt
-from isel.mir_patterns import insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
-from mir.mifunction import DYNAMIC_STACK
+from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -63,115 +55,134 @@ STACK_ALIGNMENT = 16
 _I64 = IntegerType(64)
 
 
-def is_dynamic_alloca(alloca: GenericAlloca, function: SourceGraph) -> bool:
-    return alloca.parent is not function.basic_blocks[0] or not isinstance(
-        alloca.operands[GenericAlloca.OP_num_elements], LLVMConstantInt
+def is_dynamic_alloca(alloca: g.SourceValue, function: MIFunction) -> bool:
+    return g.value_block(alloca) is not g.source_blocks(function)[0] or not isinstance(
+        g.payload(g.input_value(alloca, 0)), LLVMConstantInt
     )
 
 
-def lower_dynamic_allocas(function: SourceGraph, layout: DataLayout) -> bool:
+def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     """Rewrite each dynamic alloca into an `alloca i8` of its size in bytes,
     a multiple of 16; whether there was one."""
     allocas = [
         instruction
         for block in function
         for instruction in block
-        if isinstance(instruction, GenericAlloca)
+        if g.matches(instruction, generic_ops.I_Alloca)
         and is_dynamic_alloca(instruction, function)
     ]
     if not allocas:
         return False
     names = {
         value.name
-        for value in (*function.arguments, *function.basic_blocks)
+        for value in (*function.entry().arguments[1:], *g.source_blocks(function))
         if value.name
     } | {
-        instruction.name
+        g.attr(instruction, "name")
         for block in function
         for instruction in block
-        if instruction.name
+        if g.attr(instruction, "name")
     }
     serial = 0
 
-    def emit(anchor: GenericInstruction, new: GenericInstruction) -> GenericInstruction:
+    def emit(anchor: g.SourceValue, new: g.SourceValue) -> g.SourceValue:
         nonlocal serial
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
         names.add(name)
-        new.name = name
-        insert_before(anchor, new)
+        g.set_attribute(new, "name", name)
+        g.insert_before(anchor, new)
         return new
 
     for alloca in allocas:
-        if alloca.inalloca or alloca.swifterror:
+        if g.attr(alloca, "inalloca") or g.attr(alloca, "swifterror"):
             raise ValueError("inalloca and swifterror allocations are not supported")
-        alignment = alloca.align or layout.abi_alignment(alloca.allocated_type)
+        alignment = g.attr(alloca, "align") or layout.abi_alignment(
+            g.attr(alloca, "allocated_type")
+        )
         if alignment > STACK_ALIGNMENT:
             raise ValueError("Alloca alignment above 16 bytes requires realignment")
-        element_size = layout.alloc_size(alloca.allocated_type)
-        count = alloca.operands[GenericAlloca.OP_num_elements]
-        size: GenericValue
-        if isinstance(count, LLVMConstantInt):
-            count_type = count.type
+        element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
+        count = g.input_value(alloca, 0)
+        size: g.SourceValue
+        if isinstance(g.payload(count), LLVMConstantInt):
+            count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             # Unsigned, like any alloca count.
-            elements = count.value & ((1 << count_type.bits) - 1)
+            elements = g.attr(count, "value") & (1 << count_type.bits) - 1
             total = element_size * elements
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
                 raise ValueError("Alloca size exceeds a signed 32-bit immediate")
             size = LLVMConstantInt(type=_I64, value=total)
         else:
-            count_type = count.type
+            count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = emit(alloca, GenericZExt(_I64, None, count))
+                count = emit(
+                    alloca,
+                    g.emit(g.value_block(alloca), generic_ops.I_ZExt, _I64, (count,)),
+                )
             elif count_type.bits > 64:
-                count = emit(alloca, GenericTrunc(_I64, None, count))
+                count = emit(
+                    alloca,
+                    g.emit(g.value_block(alloca), generic_ops.I_Trunc, _I64, (count,)),
+                )
             if element_size != 1:
                 count = emit(
                     alloca,
-                    GenericMul(
-                        None,
+                    g.emit(
+                        g.value_block(alloca),
+                        generic_ops.I_Mul,
                         _I64,
-                        count,
-                        LLVMConstantInt(type=_I64, value=element_size),
+                        (
+                            count,
+                            LLVMConstantInt(type=_I64, value=element_size),
+                        ),
                     ),
                 )
             rounded = emit(
                 alloca,
-                GenericAdd(
-                    None,
+                g.emit(
+                    g.value_block(alloca),
+                    generic_ops.I_Add,
                     _I64,
-                    count,
-                    LLVMConstantInt(type=_I64, value=STACK_ALIGNMENT - 1),
+                    (
+                        count,
+                        LLVMConstantInt(type=_I64, value=STACK_ALIGNMENT - 1),
+                    ),
                 ),
             )
             size = emit(
                 alloca,
-                GenericAnd(
-                    None,
+                g.emit(
+                    g.value_block(alloca),
+                    generic_ops.I_And,
                     _I64,
-                    rounded,
-                    LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
+                    (
+                        rounded,
+                        LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
+                    ),
                 ),
             )
-        set_operand(alloca, GenericAlloca.OP_num_elements, size)
-        set_attribute(alloca, "allocated_type", IntegerType(8))
-        set_attribute(alloca, "align", STACK_ALIGNMENT)
+        g.set_operand(alloca, 0, size)
+        g.set_attribute(alloca, "allocated_type", IntegerType(8))
+        g.set_attribute(alloca, "align", STACK_ALIGNMENT)
     return True
 
 
-def select_dynamic_alloca(ctx: X86ISel, alloca: GenericAlloca) -> Value:
+def select_dynamic_alloca(ctx: X86ISel, alloca: g.SourceValue) -> Value:
     """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
     subtraction reads the entry's RSP until `thread_stack_pointer()`."""
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
     entry_rsp = _entry_stack_pointer(ctx)
-    size = alloca.operands[GenericAlloca.OP_num_elements]
-    if isinstance(size, LLVMConstantInt):
+    size = g.input_value(alloca, 0)
+    if isinstance(g.payload(size), LLVMConstantInt):
         op = insn.I_SUB64ri32
-        operation = new_mi_operation(op, block, op.properties_type(src2=size.value))
+        operation = new_mi_operation(
+            op, block, op.properties_type(src2=g.attr(size, "value"))
+        )
         add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
     else:
         op = insn.I_SUB64rr
@@ -191,7 +202,7 @@ def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
     adjustments: list[Operation] = []
     for block in function:
         for instruction in block:
-            if isinstance(instruction, GenericAlloca) and is_dynamic_alloca(
+            if g.matches(instruction, generic_ops.I_Alloca) and is_dynamic_alloca(
                 instruction, function
             ):
                 pointer = select_dynamic_alloca(ctx, instruction)

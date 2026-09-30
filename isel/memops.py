@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import gcd
 
-from isel.mir_patterns import Call as MIRCall
+from ir.ir import Operation
+from isel import generic as g
+from isel import generic_ops
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -156,16 +158,37 @@ def _chunks(
     return chunks
 
 
-def memory_intrinsic_routine(value: Value | MIRCall, size_bits: int) -> str | None:
+def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | None:
     """Match nonvolatile address-space-zero calls with lengths <= size_bits.
 
     Shared by preparation and the libcall fallback. Unsupported overloads,
     bundles and calling conventions need their own lowering; malformed types
     on a recognized overload are errors.
     """
-    if not isinstance(value, (Call, MIRCall)):
+    if not isinstance(value, (Call, Operation)):
         return None
-    target = value.operands[Call.OP_target]
+    if isinstance(value, Operation):
+        if value.name is not generic_ops.I_Call:
+            return None
+        target = g.payload(value.operands[0].value)
+        arguments = g.call_arguments(value)
+        types = [g.value_type(argument) for argument in arguments]
+        volatile = g.payload(arguments[-1])
+        typ = g.value_type(value)
+        function_type = g.attr(value, "function_type")
+        bundles = g.attr(value, "bundles")
+        convention = g.attr(value, "calling_convention")
+        tail_kind = g.attr(value, "tail_kind")
+    else:
+        target = value.operands[Call.OP_target]
+        arguments = value.arguments
+        types = [argument.type for argument in arguments]
+        volatile = arguments[-1] if arguments else None
+        typ = value.type
+        function_type = value.function_type
+        bundles = value.bundles
+        convention = value.calling_convention
+        tail_kind = value.tail_kind
     if not isinstance(target, Function):
         return None
     name = target.name or ""
@@ -186,20 +209,19 @@ def memory_intrinsic_routine(value: Value | MIRCall, size_bits: int) -> str | No
         length_type,
         IntegerType(1),
     ]
-    arguments = value.arguments
     if (
-        value.type is not typ_void
-        or [argument.type for argument in arguments] != expected
-        or value.function_type.variable_arguments
-        or not isinstance(arguments[-1], ConstantInt)
+        typ is not typ_void
+        or types != expected
+        or function_type.variable_arguments
+        or not isinstance(volatile, ConstantInt)
     ):
         raise ValueError(f"Invalid memory intrinsic {name}")
     if (
-        arguments[-1].value != 0
+        volatile.value != 0
         or length_type.bits > size_bits
-        or value.bundles
-        or value.calling_convention != 0
-        or value.tail_kind is TailCallKind.MUSTTAIL
+        or bundles
+        or convention != 0
+        or tail_kind is TailCallKind.MUSTTAIL
     ):
         return None
     return routine

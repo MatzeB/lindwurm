@@ -6,9 +6,10 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OpResult
+from ir.ir import Operation, OpOperand, OpResult, Value
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
+from isel.isel import Forward
 from isel.legalize import legalize_integer_operations, legalize_integer_types
 from isel.llvm2mir import LLVMSource, llvm2mir
 from llvm_ir.constants import ConstantInt
@@ -22,7 +23,8 @@ from mir.mistate import ANY_STATE_OP, type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.gen.instructions import I_MOV32mi, I_MOV32rm, I_XOR32ri
-from x86.isel import x86_select_instructions
+from x86.isel import VALUE_RULES, x86_select_instructions
+from x86.isel_context import X86ISel
 from x86.legalize import X86_INTEGER_LEGALIZATION
 from x86.policy import x86_policy
 
@@ -151,3 +153,73 @@ def test_load_fold_checks_unscheduled_dependencies() -> None:
     # The call consumes the load's state and defines the other ADD input.
     # Folding the load into ADD would create a cycle despite list adjacency.
     assert len(_operations(selected, I_MOV32rm)) == 1
+
+
+def test_rules_receive_original_mir_operations(monkeypatch: pytest.MonkeyPatch) -> None:
+    source, function = _prepare(
+        "define i32 @f(i32 %x) { %sum = add i32 %x, 7 ret i32 %sum }"
+    )
+    (add,) = _operations(function, ops.I_Add)
+    original = VALUE_RULES[ops.I_Add]
+    seen: list[Operation] = []
+
+    def select(ctx: X86ISel, operation: Operation) -> Value | Forward | None:
+        assert operation is add
+        assert operation.operands is add.operands
+        assert operation.results[0].uses is add.results[0].uses
+        seen.append(operation)
+        return original(ctx, operation)
+
+    monkeypatch.setitem(VALUE_RULES, ops.I_Add, select)
+    _select(source, function)
+    assert seen == [add]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        """
+    define void @f(ptr %a, ptr %b, ptr %out) {
+      %x = load <4 x i32>, ptr %a, align 16
+      %y = load <4 x i32>, ptr %b, align 16
+      %z = add <4 x i32> %x, %y
+      store <4 x i32> %z, ptr %out, align 16
+      ret void
+    }
+    """,
+        """
+    define double @f(double %a, double %b) {
+      %x = fmul double %a, %b
+      ret double %x
+    }
+    """,
+        """
+    define i32 @f(i32 %x) {
+      switch i32 %x, label %default [i32 0, label %zero i32 1, label %one]
+    zero:
+      ret i32 10
+    one:
+      ret i32 20
+    default:
+      ret i32 30
+    }
+    """,
+        """
+    declare i32 @llvm.smin.i32(i32, i32)
+    define i32 @f(i32 %a, i32 %b) {
+      %x = call i32 @llvm.smin.i32(i32 %a, i32 %b)
+      ret i32 %x
+    }
+    """,
+    ],
+)
+def test_native_mir_rule_families(text: str) -> None:
+    source, function = _prepare(text)
+    _select(source, function)
+    # Expansions may not leave uses in detached scratch blocks.
+    for block in function:
+        for operation in block:
+            for result in operation.results:
+                for use in result.uses:
+                    if isinstance(use, OpOperand):
+                        assert use.owner.block in function.blocks

@@ -9,11 +9,12 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
+from isel import generic as g
 from isel.isel import ISelContext
 from isel.libcalls import expand_memory_intrinsic
-from isel.mir_patterns import Call, Value
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
@@ -116,7 +117,7 @@ def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -
     module = _parse(_source("memset", 32))
     function = module.functions[-1]
     before = _print(module)
-    values: set[Value] = set(function.arguments)
+    values: set[LLVMValue] = set(function.arguments)
     for block in function:
         for instruction in block:
             values.add(instruction)
@@ -125,14 +126,18 @@ def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -
     contexts: list[ISelContext] = []
 
     def expand(
-        ctx: ISelContext, value: Value, *, size_type: IntegerType, int_type: IntegerType
-    ) -> Call | None:
+        ctx: ISelContext,
+        value: g.SourceValue,
+        *,
+        size_type: IntegerType,
+        int_type: IntegerType,
+    ) -> g.SourceValue | None:
         result = expand_memory_intrinsic(
             ctx, value, size_type=size_type, int_type=int_type
         )
         assert result is not None
-        assert result.type == PointerType(0)
-        assert [v.type for v in result.arguments] == [
+        assert g.value_type(result) == PointerType(0)
+        assert [g.value_type(v) for v in g.call_arguments(result)] == [
             PointerType(0),
             IntegerType(32),
             IntegerType(64),

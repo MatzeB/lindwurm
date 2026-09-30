@@ -18,9 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ir.ir import Block, IROperand, Value
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import isel_block, isel_unique_name
-from isel.mir_patterns import BasicBlock as GenericBlock
-from isel.mir_patterns import Switch
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -73,19 +73,19 @@ POLICY = SwitchLoweringPolicy(
 )
 
 
-def _destinations(root: Strategy) -> tuple[GenericBlock, ...]:
+def _destinations(root: Strategy) -> tuple[Block, ...]:
     """The LLVM destinations actually retained by a scalar plan."""
-    destinations: dict[GenericBlock, None] = {}
+    destinations: dict[Block, None] = {}
     pending = [root]
     while pending:
         node = pending.pop()
         if isinstance(node, Transfer):
-            assert isinstance(node.destination, GenericBlock)
+            assert isinstance(node.destination, Block)
             destinations[node.destination] = None
         elif isinstance(node, If):
             pending.extend((node.no, node.yes))
         elif isinstance(node, ComputeValues):
-            assert isinstance(node.destination, GenericBlock)
+            assert isinstance(node.destination, Block)
             destinations[node.destination] = None
             if node.requires_range_check or node.valid_mask is not None:
                 pending.append(node.miss)
@@ -102,17 +102,17 @@ def _destinations(root: Strategy) -> tuple[GenericBlock, ...]:
     return tuple(destinations)
 
 
-def prepare_switches(ctx: X86ISel) -> tuple[GenericBlock, ...] | None:
+def prepare_switches(ctx: X86ISel) -> tuple[Block, ...] | None:
     """Build the planned CFG, retaining shared blocks and no-exit regions."""
-    for block in ctx.source:
+    for block in g.source_blocks(ctx.source):
         terminator = block.terminator()
-        if not isinstance(terminator, Switch):
+        if not g.matches(terminator, generic_ops.I_Switch):
             continue
-        typ = terminator.operands[0].type
+        typ = g.value_type(g.input_value(terminator, 0))
         if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
             raise ValueError("X86 switch selectors require integer widths 1 through 64")
-        ctx.switch_plans[terminator] = plan_switch(
-            terminator,
+        ctx.switch_plans[g.operation(terminator)] = plan_switch(
+            g.operation(terminator),
             replace(
                 POLICY,
                 allow_jump_tables=ctx.policy.jump_tables,
@@ -122,8 +122,8 @@ def prepare_switches(ctx: X86ISel) -> tuple[GenericBlock, ...] | None:
     if not ctx.switch_plans:
         return None
 
-    predecessors: dict[GenericBlock, list[GenericBlock]] = {}
-    pending = [ctx.source.basic_blocks[0]]
+    predecessors: dict[Block, list[Block]] = {}
+    pending = [g.source_blocks(ctx.source)[0]]
     reachable = set()
     while pending:
         block = pending.pop()
@@ -133,9 +133,11 @@ def prepare_switches(ctx: X86ISel) -> tuple[GenericBlock, ...] | None:
         predecessors.setdefault(block, [])
         terminator = block.terminator()
         successors = (
-            _destinations(ctx.switch_plans[terminator].root)
-            if isinstance(terminator, Switch)
-            else block.successors()
+            _destinations(ctx.switch_plans[g.operation(terminator)].root)
+            if g.matches(terminator, generic_ops.I_Switch)
+            else [
+                edge.dest for edge in block.outs if edge.dest is not ctx.source.exit()
+            ]
         )
         for dest in dict.fromkeys(successors):
             predecessors.setdefault(dest, []).append(block)
@@ -152,7 +154,7 @@ def _signed64(value: int) -> int:
 @dataclass(slots=True)
 class _SwitchContext:
     isel: X86ISel = field(repr=False)
-    switch: Switch = field(repr=False)
+    switch: g.SourceValue = field(repr=False)
     root: Block = field(repr=False)
     # Sign-extended to `width`.
     selector: Value = field(repr=False)
@@ -266,11 +268,7 @@ def _index(
 
 def _state(ctx: _SwitchContext, block: Block, operand: IROperand) -> None:
     if block is ctx.root:
-        isel._set_or_enqueue_block_end(
-            ctx.isel,
-            operand,
-            ctx.switch.parent,
-        )
+        isel._set_or_enqueue_block_end(ctx.isel, operand, g.value_block(ctx.switch))
     else:
         operand.set(block.arguments[0])
 
@@ -369,15 +367,15 @@ def _jump_table(
     jump = new_mi_operation(op, block)
     add_reg_op(jump, op.OP_dst, target)
     for action in actions:
-        assert isinstance(action.predecessor, GenericBlock)
-        assert isinstance(action.destination, GenericBlock)
+        assert isinstance(action.predecessor, Block)
+        assert isinstance(action.destination, Block)
         isel._isel_jumptarget(
             ctx.isel,
             action.predecessor,
             action.destination,
             source=block,
             state=state,
-            values=tuple(value for _, value in action.incoming),
+            values=tuple(g.checked_value(value) for _, value in action.incoming),
         )
 
 
@@ -388,15 +386,15 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         add_state_res(operation, insn.I_TRAP.RES_state)
         return
     if isinstance(node, Transfer):
-        assert isinstance(node.predecessor, GenericBlock)
-        assert isinstance(node.destination, GenericBlock)
+        assert isinstance(node.predecessor, Block)
+        assert isinstance(node.destination, Block)
         isel._isel_jumptarget(
             ctx.isel,
             node.predecessor,
             node.destination,
             source=block,
             state=None if block is ctx.root else block.arguments[0],
-            values=tuple(value for _, value in node.incoming),
+            values=tuple(g.checked_value(value) for _, value in node.incoming),
         )
         new_mi_operation(insn.I_JMP_1, block)
         return
@@ -447,10 +445,10 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         _expression(ctx, block, expr, index, node.index.size)
         for expr in node.expressions
     )
-    assert isinstance(node.destination, GenericBlock)
+    assert isinstance(node.destination, Block)
     isel._isel_jumptarget(
         ctx.isel,
-        ctx.switch.parent,
+        g.value_block(ctx.switch),
         node.destination,
         source=block,
         state=None if block is ctx.root else block.arguments[0],
@@ -459,16 +457,16 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
     new_mi_operation(insn.I_JMP_1, block)
 
 
-def select_switch(ctx: X86ISel, switch: Switch) -> Value:
-    plan = ctx.switch_plans[switch]
-    block = isel_block(ctx, switch.parent)
+def select_switch(ctx: X86ISel, switch: g.SourceValue) -> Value:
+    plan = ctx.switch_plans[g.operation(switch)]
+    block = isel_block(ctx, g.value_block(switch))
     width = 32 if plan.bits <= 32 else 64
     if plan.bits < width:
         selector = isel._isel_extended(
-            ctx, block, plan.selector, plan.bits, width, signed=True
+            ctx, block, g.checked_value(plan.selector), plan.bits, width, signed=True
         )
     else:
-        selector = isel._isel_value_now(ctx, plan.selector)
+        selector = isel._isel_value_now(ctx, g.checked_value(plan.selector))
         if selector is None:
             raise ValueError("Cannot select switch operand")
     _emit(

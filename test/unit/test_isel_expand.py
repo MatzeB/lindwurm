@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
+from isel import generic as g
+from isel import generic_ops
 from isel.expand import expand_abs_difference, expand_minmax
 from isel.isel import ISelContext
-from isel.mir_patterns import Freeze, Select, Sub, Value
 from llvm_ir.module import Module
+from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
@@ -67,7 +69,7 @@ def test_temporary_expressions_are_released(
     module = _parse(source)
     function = module.functions[-1]
     original = _print(module)
-    values: set[Value] = set(function.arguments)
+    values: set[LLVMValue] = set(function.arguments)
     for block in function:
         values.add(block)
         for instruction in block:
@@ -76,16 +78,18 @@ def test_temporary_expressions_are_released(
     uses = {value: list(value.uses) for value in values}
     contexts: list[ISelContext] = []
 
-    def expand(ctx: ISelContext, value: Value) -> Value | None:
+    def expand(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
         result = helper(ctx, value)
-        assert isinstance(result, Select)
+        assert g.matches(result, generic_ops.I_Select)
         contexts.append(ctx)
-        block = result.parent
+        block = g.value_block(result)
         assert block not in function.basic_blocks
         assert block in ctx.temporary_blocks
         assert block is not None
-        assert sum(isinstance(i, Freeze) for i in block) == 2
-        assert all(i.flags == 0 for i in block if isinstance(i, Sub))
+        assert sum(g.matches(i, generic_ops.I_Freeze) for i in block) == 2
+        assert all(
+            g.attr(i, "flags") == 0 for i in block if g.matches(i, generic_ops.I_Sub)
+        )
         if fail:
             raise RuntimeError("failure after expansion")
         return result

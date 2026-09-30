@@ -11,9 +11,10 @@ function names, which outlive line numbers.
 
 `x86_select_instructions()` accepts legalized generic `MIFunction` input and
 returns unscheduled x86 MIR. `VALUE_RULES` and `STATE_RULES` dispatch by generic
-operation name. Pattern helpers use typed views of the current MIR graph;
-LLVM constants, types, and retained instruction attributes remain frontend
-payloads. They do not provide the operand or state graph for selection.
+operation name and pass native MIR operations to rules. Compound patterns
+inspect defining operations, SSA values, real use lists, and block edges
+directly. LLVM constants, types, and retained instruction attributes remain
+frontend payloads. They do not provide the operand or state graph for selection.
 
 The selector honors generic ABI imports/exports and explicit state edges.
 Its output still includes the register constraints, call clobbers, stack

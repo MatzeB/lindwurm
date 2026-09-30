@@ -31,7 +31,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     assert isinstance(multiply.properties, GeneratedSource)
     assert multiply.properties.flags & FLAG_NSW
     assert ptr_add.operands[1].value is multiply.results[0]
-    assert block.terminator().operands[0].value is ptr_add.results[0]
+    assert block.outs[0].operands[1].value is ptr_add.results[0]
     assert not rewrite_generic_mir(function, module.get_data_layout())
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -70,7 +70,7 @@ def test_abs_rewrites_and_forwards_original_call_state() -> None:
     assert subtractions[0].properties.flags == 0
     assert subtractions[1].properties.flags == FLAG_NSW
     selects = [op for op in block if op.name is ops.I_Select]
-    assert block.terminator().operands[0].value is selects[-1].results[0]
+    assert block.outs[0].operands[1].value is selects[-1].results[0]
     store = next(op for op in block if op.name is ops.I_Store)
     assert block.outs[0].operands[0].value is store.results[-1]
     ctx = MIVerifyContext()
@@ -101,7 +101,7 @@ def test_freeze_removes_only_proven_defined_inputs() -> None:
     block = function.entry()
     freezes = [op for op in block if op.name is ops.I_Freeze]
     assert len(freezes) == 3
-    assert block.terminator().operands[0].value is block.arguments[1]
+    assert block.outs[0].operands[1].value is block.arguments[1]
     assert not rewrite_generic_mir(function, module.get_data_layout())
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -122,6 +122,29 @@ def test_abs_generated_freeze_uses_noundef_parameter_proof() -> None:
     function = llvm2mir(module.functions[-1])
     assert rewrite_generic_mir(function, module.get_data_layout())
     assert not any(op.name is ops.I_Freeze for op in function.entry())
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
+def test_freeze_definedness_follows_current_mir_operand() -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(i32 noundef %defined, i32 %unknown) {
+          %frozen = freeze i32 %defined
+          ret i32 %frozen
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    freeze = next(op for op in function.entry() if op.name is ops.I_Freeze)
+    freeze.operands[0].set(function.entry().arguments[2])
+    rewrite_generic_mir(function, module.get_data_layout())
+    assert freeze in function.entry().operations
+    freeze.operands[0].set(function.entry().arguments[1])
+    rewrite_generic_mir(function, module.get_data_layout())
+    assert freeze not in function.entry().operations
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors

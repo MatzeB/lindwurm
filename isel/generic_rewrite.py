@@ -23,18 +23,16 @@ from llvm_ir.constants import (
     ConstantPointerNull,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.function import Argument, Function
+from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     Call,
-    Freeze,
     GetElementPtr,
     Predicate,
 )
 from llvm_ir.types import IntegerType, typ_i1
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -56,7 +54,6 @@ class RewriteContext:
         *,
         flags: int = 0,
         predicate: Predicate | None = None,
-        input_source: LLVMValue | None = None,
     ) -> Value:
         source = anchor.properties
         if isinstance(source, LLVMSource):
@@ -67,7 +64,7 @@ class RewriteContext:
         operation = Operation(
             name,
             anchor.block,
-            GeneratedSource(origin, flags, predicate, input_source),
+            GeneratedSource(origin, flags, predicate),
         )
         for value in operands:
             operation.add_operand(value)
@@ -182,7 +179,6 @@ def _rewrite_abs(ctx: RewriteContext, operation: Operation) -> bool:
         ops.I_Freeze,
         (input_value,),
         value_type,
-        input_source=call.arguments[0],
     )
     zero = ctx.constant(operation, typ, 0)
     negative = ctx.emit(
@@ -237,32 +233,25 @@ def _known_defined(operand: Value) -> bool:
     if producer.name is ops.I_Call and isinstance(source, LLVMSource):
         call = source.value
         if isinstance(call, Call):
-            target = call.operands[Call.OP_target]
+            target = producer.operands[Call.OP_target].value
+            declaration = (
+                target.owner.properties
+                if isinstance(target, OpResult) and target.owner.name is ops.I_Global
+                else None
+            )
             return _noundef(call.return_attributes) or (
-                isinstance(target, Function) and _noundef(target.return_attributes)
+                isinstance(declaration, LLVMSource)
+                and isinstance(declaration.value, Function)
+                and _noundef(declaration.value.return_attributes)
             )
     return False
-
-
-def _freeze_source_argument(operation: Operation) -> Argument | None:
-    source = operation.properties
-    if isinstance(source, LLVMSource) and isinstance(source.value, Freeze):
-        value = source.value.operands[0]
-    elif isinstance(source, GeneratedSource):
-        value = source.input_source
-    else:
-        return None
-    return value if isinstance(value, Argument) else None
 
 
 def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_Freeze:
         return False
     operand = operation.operands[0].value
-    argument = _freeze_source_argument(operation)
-    if not _known_defined(operand) and not (
-        argument is not None and _noundef(argument.attributes)
-    ):
+    if operand not in ctx.function.defined_values and not _known_defined(operand):
         return False
     ctx.replace(operation, operand)
     return True

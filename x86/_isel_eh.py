@@ -30,17 +30,10 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
-from ir.ir import Block, Value
+from ir.ir import Block, BlockArgument, Value
+from isel import generic as g
+from isel import generic_ops
 from isel.isel import isel_block, isel_map_value, isel_temporary_block, isel_unique_name
-from isel.mir_patterns import BasicBlock as GenericBlock
-from isel.mir_patterns import Call as GenericCall
-from isel.mir_patterns import ExtractValue as GenericExtractValue
-from isel.mir_patterns import InsertValue as GenericInsertValue
-from isel.mir_patterns import Invoke as GenericInvoke
-from isel.mir_patterns import LandingPad as GenericLandingPad
-from isel.mir_patterns import Parameter as GenericParameter
-from isel.mir_patterns import Resume as GenericResume
-from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantAggregateZero as LLVMConstantAggregateZero
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
@@ -48,6 +41,7 @@ from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.constants import ConstantStruct as LLVMConstantStruct
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
@@ -74,12 +68,12 @@ def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
 
 
 def _constant_members(
-    constant: GenericValue, members: tuple[LLVMType, ...]
-) -> list[GenericValue]:
+    constant: g.SourceValue, members: tuple[LLVMType, ...]
+) -> list[g.SourceValue]:
     """The members of a constant struct, those of `zeroinitializer` zeros."""
-    if isinstance(constant, LLVMConstantStruct):
-        return list(constant.operands)
-    zeros: list[GenericValue] = []
+    if isinstance(g.payload(constant), LLVMConstantStruct):
+        return list(g.data_inputs(constant))
+    zeros: list[g.SourceValue] = []
     for member in members:
         if isinstance(member, IntegerType):
             zeros.append(LLVMConstantInt(type=member, value=0))
@@ -90,47 +84,49 @@ def _constant_members(
     return zeros
 
 
-def _constant_part(ctx: X86ISel, constant: GenericValue) -> Value:
+def _constant_part(ctx: X86ISel, constant: g.SourceValue) -> Value:
     value = isel._isel_value_now(ctx, constant)
     if value is None:
         raise Exception(f"Cannot select the struct member {constant}")
     return value
 
 
-def aggregate_parts(ctx: X86ISel, source_value: GenericValue) -> tuple[Value, ...]:
+def aggregate_parts(ctx: X86ISel, source_value: g.SourceValue) -> tuple[Value, ...]:
     """The values the members of the struct `llvm_value` select to."""
-    known = ctx.aggregate_parts.get(source_value)
+    known = ctx.aggregate_parts.get(g.result_value(source_value))
     if known is not None:
         return known
-    members = struct_members(source_value.type)
+    members = struct_members(g.value_type(source_value))
     if members is None:
-        raise Exception(f"Not a struct of scalars: {source_value.type}")
-    if isinstance(source_value, GenericLandingPad):
-        parent = source_value.parent
+        raise Exception(f"Not a struct of scalars: {g.value_type(source_value)}")
+    if g.matches(source_value, generic_ops.I_LandingPad):
+        parent = g.value_block(source_value)
         assert parent is not None
         parts = landing_block_arguments(ctx, parent)
-    elif isinstance(source_value, GenericParameter):
-        parent = source_value.parent
+    elif isinstance(source_value, BlockArgument):
+        parent = g.value_block(source_value)
         assert parent is not None
         isel._add_block_arguments(ctx, parent)
-        parts = ctx.aggregate_parts[source_value]
-    elif isinstance(source_value, LLVMUndefValue):
+        parts = ctx.aggregate_parts[g.result_value(source_value)]
+    elif isinstance(g.payload(source_value), LLVMUndefValue):
         parts = tuple(_undef_value(ctx, member) for member in members)
-    elif isinstance(source_value, GenericCall):
+    elif g.matches(source_value, generic_ops.I_Call):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, source_value)
-        parts = ctx.aggregate_parts[source_value]
-    elif isinstance(source_value, GenericInvoke):
+        parts = ctx.aggregate_parts[g.result_value(source_value)]
+    elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, source_value)
-        parts = ctx.aggregate_parts[source_value]
-    elif isinstance(source_value, (LLVMConstantStruct, LLVMConstantAggregateZero)):
+        parts = ctx.aggregate_parts[g.result_value(source_value)]
+    elif isinstance(
+        g.payload(source_value), (LLVMConstantStruct, LLVMConstantAggregateZero)
+    ):
         parts = tuple(
             _constant_part(ctx, part)
             for part in _constant_members(source_value, members)
         )
-    elif isinstance(source_value, GenericInsertValue):
-        aggregate, member = source_value.operands
-        (index,) = source_value.indices
+    elif g.matches(source_value, generic_ops.I_InsertValue):
+        aggregate, member = g.data_inputs(source_value)
+        (index,) = g.attr(source_value, "indices")
         replaced = list(aggregate_parts(ctx, aggregate))
         value = isel._isel_value_now(ctx, member)
         assert value is not None
@@ -140,24 +136,24 @@ def aggregate_parts(ctx: X86ISel, source_value: GenericValue) -> tuple[Value, ..
         raise Exception(
             f"No ISEL pattern for struct value {type(source_value).__name__}"
         )
-    ctx.aggregate_parts[source_value] = parts
+    ctx.aggregate_parts[g.result_value(source_value)] = parts
     return parts
 
 
-def extract_value(ctx: X86ISel, source_value: GenericExtractValue) -> Value:
-    (aggregate,) = source_value.operands
-    if len(source_value.indices) != 1:
+def extract_value(ctx: X86ISel, source_value: g.SourceValue) -> Value:
+    (aggregate,) = g.data_inputs(source_value)
+    if len(g.attr(source_value, "indices")) != 1:
         raise Exception("extractvalue of a nested struct")
-    return aggregate_parts(ctx, aggregate)[source_value.indices[0]]
+    return aggregate_parts(ctx, aggregate)[g.attr(source_value, "indices")[0]]
 
 
 def parameter_block_arguments(
-    ctx: X86ISel, block: Block, llvm_phi: GenericParameter
+    ctx: X86ISel, block: Block, llvm_phi: BlockArgument
 ) -> list[Value]:
     """The block arguments a phi selects to: one per member of a struct."""
-    members = struct_members(llvm_phi.type)
+    members = struct_members(g.value_type(llvm_phi))
     if members is None:
-        register_class = isel._register_class_for_type(llvm_phi.type)
+        register_class = isel._register_class_for_type(g.value_type(llvm_phi))
         argument = block.add_argument(RegisterClassResult(register_class))
         isel_map_value(ctx, llvm_phi, argument)
         return [argument]
@@ -165,39 +161,37 @@ def parameter_block_arguments(
         block.add_argument(RegisterClassResult(isel._register_class_for_type(member)))
         for member in members
     )
-    ctx.aggregate_parts[llvm_phi] = parts
+    ctx.aggregate_parts[g.result_value(llvm_phi)] = parts
     return list(parts)
 
 
 def edge_values(
-    ctx: X86ISel, source_block: GenericBlock, source_dest: GenericBlock
-) -> list[GenericValue | Value]:
+    ctx: X86ISel, source_block: Block, source_dest: Block
+) -> list[g.SourceValue]:
     """What the edge from `llvm_block` passes to the phis of `llvm_dest`, a
     struct member by member."""
-    values: list[GenericValue | Value] = []
-    for phi in source_dest.arguments:
-        value = phi.get_operand_for(source_block)
-        if struct_members(phi.type) is None:
+    values: list[g.SourceValue] = []
+    for phi in source_dest.arguments[1:]:
+        value = g.incoming_value(phi, source_block)
+        if struct_members(g.value_type(phi)) is None:
             values.append(value)
         else:
             values.extend(aggregate_parts(ctx, value))
     return values
 
 
-def landing_block_arguments(
-    ctx: X86ISel, source_block: GenericBlock
-) -> tuple[Value, ...]:
+def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, ...]:
     """The arguments of the IR's landing block that stand for its landingpad
     value, behind those of its phis: the exception pointer and the selector,
     passed on by the landing pads of the invokes that unwind to it."""
     landing_pad = next(
         instruction
-        for instruction in source_block.instructions
-        if not isinstance(instruction, GenericParameter)
+        for instruction in source_block.operations
+        if not isinstance(instruction, BlockArgument)
     )
-    if not isinstance(landing_pad, GenericLandingPad):
+    if not g.matches(landing_pad, generic_ops.I_LandingPad):
         raise Exception("An unwind destination starts with a landingpad")
-    known = ctx.aggregate_parts.get(landing_pad)
+    known = ctx.aggregate_parts.get(g.result_value(landing_pad))
     if known is not None:
         return known
     isel._add_block_arguments(ctx, source_block)
@@ -206,30 +200,30 @@ def landing_block_arguments(
         block.add_argument(RegisterClassResult(CLS_GR64)),
         block.add_argument(RegisterClassResult(CLS_GR64)),
     )
-    ctx.aggregate_parts[landing_pad] = parts
+    ctx.aggregate_parts[g.result_value(landing_pad)] = parts
     return parts
 
 
-def select_invoke(ctx: X86ISel, llvm_invoke: GenericInvoke) -> Value:
+def select_invoke(ctx: X86ISel, llvm_invoke: g.SourceValue) -> Value:
     """The call as terminator, its normal edge and its landing pad."""
-    known = ctx.state_map.get(llvm_invoke)
+    known = ctx.state_map.get(g.operation(llvm_invoke))
     if known is not None:
         assert isinstance(known, Value)
         return known
-    source_block = llvm_invoke.parent
+    source_block = g.value_block(llvm_invoke)
     assert source_block is not None
     block = isel_block(ctx, source_block)
-    normal = llvm_invoke.normal_destination
-    unwind = llvm_invoke.unwind_destination
-    assert isinstance(normal, GenericBlock) and isinstance(unwind, GenericBlock)
+    normal = g.value_block(llvm_invoke).outs[0].dest
+    unwind = g.value_block(llvm_invoke).outs[1].dest
+    assert isinstance(normal, Block) and isinstance(unwind, Block)
 
     state, result = isel._isel_call(ctx, llvm_invoke, invoke=True)
     assert isinstance(state, Value)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
-    struct = struct_members(llvm_invoke.type) is not None
+    struct = struct_members(g.value_type(llvm_invoke)) is not None
     results = (
-        ctx.aggregate_parts[llvm_invoke]
+        ctx.aggregate_parts[g.result_value(llvm_invoke)]
         if struct
         else ()
         if result is None
@@ -237,15 +231,15 @@ def select_invoke(ctx: X86ISel, llvm_invoke: GenericInvoke) -> Value:
     )
 
     # The normal edge, with the result where the destination can have it.
-    values: list[GenericValue | Value] = []
+    values: list[g.SourceValue] = []
     for value in edge_values(ctx, source_block, normal):
-        if value is llvm_invoke:
+        if value is g.result_value(llvm_invoke):
             assert result is not None
             value = result
         values.append(value)
     if results:
         predecessors = (
-            normal.predecessors()
+            [edge.source for edge in normal.ins]
             if ctx.predecessor_map is None
             else ctx.predecessor_map[normal]
         )
@@ -262,7 +256,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: GenericInvoke) -> Value:
                 )
             values.extend(results)
             if struct:
-                ctx.aggregate_parts[llvm_invoke] = tuple(arguments)
+                ctx.aggregate_parts[g.result_value(llvm_invoke)] = tuple(arguments)
             else:
                 isel_map_value(ctx, llvm_invoke, arguments[0])
         elif result is not None:
@@ -290,12 +284,14 @@ def select_invoke(ctx: X86ISel, llvm_invoke: GenericInvoke) -> Value:
     return state
 
 
-def select_resume(ctx: X86ISel, llvm_resume: GenericResume) -> Value:
+def select_resume(ctx: X86ISel, llvm_resume: g.SourceValue) -> Value:
     """`_Unwind_Resume(exception)`, which does not return."""
-    (aggregate,) = llvm_resume.operands
+    (aggregate,) = g.data_inputs(llvm_resume)
     block = isel_temporary_block(ctx, llvm_resume)
-    exception = GenericExtractValue(PointerType(0), block, aggregate, (0,))
-    block.append(exception)
+    exception = g.emit(
+        block, generic_ops.I_ExtractValue, PointerType(0), (aggregate,), indices=(0,)
+    )
+
     function_type = FunctionType(typ_void, (PointerType(0),), False)
     function = LLVMFunction(
         type=PointerType(0),
@@ -303,11 +299,29 @@ def select_resume(ctx: X86ISel, llvm_resume: GenericResume) -> Value:
         linkage=Linkage.EXTERNAL,
         value_type=function_type,
     )
-    call = GenericCall(block, function_type, function, (exception,), False)
-    block.append(call)
+    call = g.emit(
+        block,
+        generic_ops.I_Call,
+        function_type.return_type,
+        (
+            function,
+            *(exception,),
+        ),
+        function_type=function_type,
+        num_arguments=len((exception,)),
+        tail_kind=TailCallKind.TAIL if False else TailCallKind.NONE,
+        argument_attributes=(),
+        return_attributes=(),
+        attributes=(),
+        attribute_groups=(),
+        calling_convention=0,
+        bundles=[],
+        forwards_variadic_arguments=False,
+    )
+
     state, _result = isel._isel_call(ctx, call, state_anchor=llvm_resume)
     assert isinstance(state, Value)
-    source_block = llvm_resume.parent
+    source_block = g.value_block(llvm_resume)
     assert source_block is not None
     operation = new_mi_operation(insn.I_TRAP, isel_block(ctx, source_block))
     add_state_op(operation, insn.I_TRAP.OP_state, state)

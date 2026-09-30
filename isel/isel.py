@@ -1,9 +1,9 @@
 """Worklists and value mappings for generic MIR to constrained machine MIR.
 
-A source Graph borrows existing generic operands, block parameters, and edges.
+The source is the existing generic MIR function.
 The context builds a separate output function; target rules select demanded
 values and map explicit state results. No LLVM instruction graph is rebuilt or
-traversed. Scratch generic expansions use the same pattern accessors.
+traversed. Scratch expansions create ordinary generic MIR operations.
 """
 
 from __future__ import annotations
@@ -16,15 +16,11 @@ from ir.ir import (
     BlockArgument,
     BlockEdge,
     IROperand,
+    Operation,
     Value,
 )
+from isel import generic as g
 from isel.extension import KnownExtensions
-from isel.mir_patterns import BasicBlock as GenericBasicBlock
-from isel.mir_patterns import Graph as SourceGraph
-from isel.mir_patterns import Instruction as GenericInstruction
-from isel.mir_patterns import Switch as GenericSwitch
-from isel.mir_patterns import Value as GenericValue
-from isel.mir_patterns import erase_instruction
 from isel.mir_state import StatePlan
 from isel.switch import SwitchPlan
 from llvm_ir.data_layout import DataLayout
@@ -61,7 +57,7 @@ def make_result_constraint(
 
 @dataclass(slots=True, frozen=True)
 class Forward:
-    source_value: GenericValue
+    source_value: g.SourceValue
 
 
 @dataclass(slots=True, frozen=True)
@@ -72,13 +68,13 @@ class WorklistItem:
 @dataclass(slots=True, frozen=True)
 class WorklistSSAValue(WorklistItem):
     operand: IROperand
-    source_value: GenericValue
+    source_value: g.SourceValue
 
 
 @dataclass(slots=True, frozen=True)
 class WorklistStateValue(WorklistItem):
     operand: IROperand | None
-    instruction: GenericInstruction
+    instruction: Operation
 
 
 @dataclass(slots=True, frozen=True)
@@ -94,13 +90,13 @@ class ISelContext:
     `isel_begin_function()` can make the subclass without knowing them."""
 
     function: MIFunction
-    source: SourceGraph
+    source: MIFunction
     data_layout: DataLayout
     calling_convention: CallingConvention
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
-    value_map: dict[GenericValue | GenericBasicBlock, Value | Block]
-    state_map: dict[GenericInstruction, Value | Forward]
+    value_map: dict[g.SourceValue | Block, Value | Block]
+    state_map: dict[Operation, Value | Forward]
     names: set[str]
 
     entry: Block
@@ -112,20 +108,18 @@ class ISelContext:
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
     # Replacement expressions/calls, outside the input function's block list.
-    temporary_blocks: list[GenericBasicBlock] = field(default_factory=list, repr=False)
+    temporary_blocks: list[Block] = field(default_factory=list, repr=False)
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
-    switch_plans: dict[GenericSwitch, SwitchPlan] = field(
-        default_factory=dict, repr=False
-    )
+    switch_plans: dict[Operation, SwitchPlan] = field(default_factory=dict, repr=False)
     # The members of struct values, which select to one value each: a
     # landing pad's exception pointer and selector, and phis of them.
-    aggregate_parts: dict[GenericValue, tuple[Value, ...]] = field(
+    aggregate_parts: dict[g.SourceValue, tuple[Value, ...]] = field(
         default_factory=dict, repr=False
     )
-    predecessor_map: dict[GenericBasicBlock, tuple[GenericBasicBlock, ...]] | None = (
-        field(default=None, repr=False)
+    predecessor_map: dict[Block, tuple[Block, ...]] | None = field(
+        default=None, repr=False
     )
     # The one ARBITRARY value of each register class (mir/arbitrary.py), and
     # under None the one of the state type.
@@ -134,7 +128,7 @@ class ISelContext:
     )
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
-    memory_flags: dict[GenericValue, Value] = field(default_factory=dict, repr=False)
+    memory_flags: dict[g.SourceValue, Value] = field(default_factory=dict, repr=False)
     state_plan: StatePlan = field(default_factory=StatePlan, repr=False)
     state_joins: dict[Value, Value] = field(default_factory=dict, repr=False)
 
@@ -142,7 +136,7 @@ class ISelContext:
 def isel_begin_function[Context: ISelContext](
     context_type: type[Context],
     calling_convention: CallingConvention,
-    source: SourceGraph,
+    source: MIFunction,
     data_layout: DataLayout,
 ) -> Context:
     """A `context_type` for selecting `source`, with the function's
@@ -160,8 +154,8 @@ def isel_begin_function[Context: ISelContext](
     exit.name = "exit"
     function.blocks.append(exit)
 
-    value_map: dict[GenericValue | GenericBasicBlock, Value | Block] = {
-        source.basic_blocks[0]: entry,
+    value_map: dict[g.SourceValue | Block, Value | Block] = {
+        g.source_blocks(source)[0]: entry
     }
 
     entry_state = entry.add_argument(type_state)
@@ -216,15 +210,15 @@ def isel_begin_function[Context: ISelContext](
 
 
 def isel_map_value(
-    ctx: ISelContext, source_value: GenericValue, value: Value | Block
+    ctx: ISelContext, source_value: g.SourceValue, value: Value | Block
 ) -> None:
-    ctx.value_map[source_value] = value
+    ctx.value_map[g.result_value(source_value)] = value
 
 
 def isel_map_state(
-    ctx: ISelContext, instruction: GenericInstruction, value: Value | Forward
+    ctx: ISelContext, instruction: g.SourceValue, value: Value | Forward
 ) -> None:
-    ctx.state_map[instruction] = value
+    ctx.state_map[g.operation(instruction)] = value
 
 
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
@@ -238,7 +232,7 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
     return name
 
 
-def isel_block(ctx: ISelContext, source_block: GenericBasicBlock) -> Block:
+def isel_block(ctx: ISelContext, source_block: Block) -> Block:
     value_map = ctx.value_map
     block = value_map.get(source_block)
     if block is None:
@@ -251,15 +245,13 @@ def isel_block(ctx: ISelContext, source_block: GenericBasicBlock) -> Block:
     return block
 
 
-def isel_parent(ctx: ISelContext, instruction: GenericInstruction) -> Block:
-    source_block = instruction.parent
+def isel_parent(ctx: ISelContext, instruction: g.SourceValue) -> Block:
+    source_block = g.value_block(instruction)
     assert source_block is not None
     return isel_block(ctx, source_block)
 
 
-def isel_temporary_block(
-    ctx: ISelContext, anchor: GenericInstruction
-) -> GenericBasicBlock:
+def isel_temporary_block(ctx: ISelContext, anchor: g.SourceValue) -> Block:
     """Own temporary instructions selected into the same MIR block as anchor.
 
     Append instructions in dependency order. These blocks have no terminator
@@ -268,7 +260,7 @@ def isel_temporary_block(
     their original instruction as state anchor, never through the state walk.
     Operand uses are real during selection and removed by cleanup afterwards.
     """
-    block = ctx.source.block(Block(parent=ctx.source.function))
+    block = Block(parent=ctx.source)
     ctx.temporary_blocks.append(block)
     ctx.value_map[block] = isel_parent(ctx, anchor)
     return block
@@ -281,27 +273,28 @@ def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
     keep them: later passes over the function would see uses in none of its
     blocks."""
     for block in reversed(ctx.temporary_blocks):
-        for instruction in reversed(block.instructions.copy()):
-            erase_instruction(instruction)
+        for instruction in reversed(block.operations.copy()):
+            g.erase_instruction(instruction)
         ctx.value_map.pop(block, None)
     ctx.temporary_blocks.clear()
 
 
 def isel_enqueue_state_value(
-    ctx: ISelContext, operand: IROperand, instruction: GenericInstruction
+    ctx: ISelContext, operand: IROperand, instruction: g.SourceValue
 ) -> None:
     worklist = ctx.low_priority_worklist
-    worklist.append(WorklistStateValue(operand, instruction))
+    worklist.append(WorklistStateValue(operand, g.operation(instruction)))
 
 
-def isel_enqueue_terminator(ctx: ISelContext, instruction: GenericInstruction) -> None:
+def isel_enqueue_terminator(ctx: ISelContext, instruction: g.SourceValue) -> None:
     worklist = ctx.worklist
-    worklist.append(WorklistStateValue(None, instruction))
+    worklist.append(WorklistStateValue(None, g.operation(instruction)))
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: IROperand, source_value: GenericValue
+    ctx: ISelContext, operand: IROperand, source_value: g.SourceValue
 ) -> None:
+    source_value = g.result_value(source_value)
     assert operand._value is None
     value_map = ctx.value_map
     value = value_map.get(source_value)
@@ -314,8 +307,9 @@ def isel_set_or_enqueue(
 
 
 def isel_set(
-    ctx: ISelContext, operand: IROperand, source_value: GenericValue, value: Value
+    ctx: ISelContext, operand: IROperand, source_value: g.SourceValue, value: Value
 ) -> None:
+    source_value = g.result_value(source_value)
     assert operand._value is None
     value_map = ctx.value_map
     assert source_value not in value_map or value_map[source_value] is value

@@ -139,6 +139,8 @@ class MIFunction(Region):
     # The target's policy for this function, with what depends on the selected
     # code decided; instruction selection sets it (x86: function_policy()).
     policy: object = field(init=False, default=None, repr=False)
+    # Definedness facts tied to current generic SSA values, never source operands.
+    defined_values: set[Value] = field(init=False, default_factory=set, repr=False)
     # The source-signature ABI classification, before body types are legalized.
     abi_plan: object = field(init=False, default=None, repr=False)
 

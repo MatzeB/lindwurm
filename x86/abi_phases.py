@@ -1,7 +1,8 @@
 """Plan x86 ABI locations from LLVM types and expose simple register boundaries.
 
 This is the first slice of ABI conversion. Register-only scalar functions,
-ordinary calls, and returns gain explicit fixed-register values. Calls still
+ordinary calls, and returns gain explicit register boundary markers. Exports
+retain generic value types; selection constrains consuming operands. Calls still
 carry their original state operand/result. Stack arguments, aggregates,
 variadics, invokes, and special calling conventions remain generic.
 """
@@ -45,7 +46,10 @@ class ABIPlan:
     entry_extensions: tuple[ABIExtension | None, ...] = ()
     return_extension: ABIExtension | None = None
     calls: dict[Operation, ABICallPlan] = field(default_factory=dict)
+    # Whether materialization ran; individual boundaries may remain generic.
     materialized: bool = False
+    entry_materialized: bool = False
+    returns_materialized: bool = False
 
 
 @dataclass(slots=True)
@@ -53,6 +57,7 @@ class ABICallPlan:
     convention: CallingConvention
     argument_extensions: tuple[ABIExtension | None, ...]
     return_extension: ABIExtension | None
+    materialized: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -66,6 +71,49 @@ def _scalar_type(typ: LLVMType) -> bool:
         (isinstance(typ, IntegerType) and typ.bits <= 64)
         or isinstance(typ, PointerType)
         or typ in (typ_float, typ_double, typ_void)
+    )
+
+
+# These change placement or introduce hidden ABI operands. Keep the boundary
+# generic until its lowering is implemented, even when its LLVM type is scalar.
+_UNSUPPORTED_ATTRIBUTES = frozenset(
+    {
+        "byval",
+        "byref",
+        "sret",
+        "inreg",
+        "nest",
+        "swifterror",
+        "swiftself",
+        "swiftasync",
+        "inalloca",
+        "preallocated",
+        "returned",
+    }
+)
+
+
+def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
+    return not any(
+        not attr.is_string and attr.name in _UNSUPPORTED_ATTRIBUTES
+        for attr in attributes
+    )
+
+
+def _call_argument_attributes(call: Call, index: int) -> tuple[Attribute, ...]:
+    attributes = (
+        call.argument_attributes[index] if index < len(call.argument_attributes) else ()
+    )
+    target = call.operands[Call.OP_target]
+    if isinstance(target, Function) and index < len(target.arguments):
+        attributes += target.arguments[index].attributes
+    return attributes
+
+
+def _call_return_attributes(call: Call) -> tuple[Attribute, ...]:
+    target = call.operands[Call.OP_target]
+    return call.return_attributes + (
+        target.return_attributes if isinstance(target, Function) else ()
     )
 
 
@@ -94,7 +142,10 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
     assert isinstance(function_type, FunctionType)
     convention = None
     if (
-        not function_type.variable_arguments
+        source.calling_convention == 0
+        and not function_type.variable_arguments
+        and all(_supported_attributes(arg.attributes) for arg in source.arguments)
+        and _supported_attributes(source.return_attributes)
         and all(_scalar_type(typ) for typ in function_type.parameter_types)
         and _scalar_type(function_type.return_type)
     ):
@@ -117,6 +168,12 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
             if (
                 call.bundles
                 or call.forwards_variadic_arguments
+                or call.function_type.variable_arguments
+                or not _supported_attributes(_call_return_attributes(call))
+                or any(
+                    not _supported_attributes(_call_argument_attributes(call, index))
+                    for index in range(len(call.arguments))
+                )
                 or call.tail_kind is not TailCallKind.NONE
                 or call.calling_convention != 0
                 or not _scalar_type(call.type)
@@ -133,13 +190,11 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
                 tuple(
                     _extension(
                         arg.type,
-                        call.argument_attributes[index]
-                        if index < len(call.argument_attributes)
-                        else (),
+                        _call_argument_attributes(call, index),
                     )
                     for index, arg in enumerate(call.arguments)
                 ),
-                _extension(call.type, call.return_attributes),
+                _extension(call.type, _call_return_attributes(call)),
             )
     function.abi_plan = plan
 
@@ -177,24 +232,28 @@ def _export_before(
         )
     operation = Operation(ops.I_ABIExport, block, ABITransfer(register, extension))
     operation.add_operand(source)
-    result = operation.add_result(FixedRegisterResult(register))
+    # A fixed result would reserve the physical register across arbitrary
+    # unscheduled operations. The eventual call/return use owns the constraint.
+    result = operation.add_result(source.type)
     block.operations.insert(block.operations.index(anchor), operation)
     return result
 
 
-def _entry_registers(function: MIFunction, plan: ABIPlan) -> None:
+def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
     convention = plan.function
     assert convention is not None
     entry = function.entry()
     if len(convention.argument_locations) != len(entry.arguments) - 1 or any(
         isinstance(location, int) for location in convention.argument_locations
     ):
-        return
-    for argument, location, extension in zip(
-        entry.arguments[1:],
-        convention.argument_locations,
-        plan.entry_extensions,
-        strict=True,
+        return False
+    for index, (argument, location, extension) in enumerate(
+        zip(
+            entry.arguments[1:],
+            convention.argument_locations,
+            plan.entry_extensions,
+            strict=True,
+        )
     ):
         assert isinstance(location, Register)
         previous_uses = tuple(argument.uses)
@@ -203,23 +262,26 @@ def _entry_registers(function: MIFunction, plan: ABIPlan) -> None:
         operation = Operation(ops.I_ABIImport, entry, ABITransfer(location, extension))
         operation.add_operand(argument)
         result = operation.add_result(original_type)
-        entry.operations.insert(0, operation)
+        entry.operations.insert(index, operation)
         for use in previous_uses:
             use.set(result)
+    return True
 
 
-def _returns(function: MIFunction, plan: ABIPlan) -> None:
+def _returns(function: MIFunction, plan: ABIPlan) -> bool:
     convention = plan.function
     assert convention is not None
+    if not convention.return_values:
+        return True
     if len(convention.return_values) != 1:
-        return
+        return False
     exit_block = function.exit()
     if len(exit_block.arguments) != 2:
-        return
+        return False
     register = convention.return_values[0]
     for edge in exit_block.ins:
         if len(edge.operands) != 2 or edge.source.terminator().name is not ops.I_Return:
-            return
+            return False
     for edge in exit_block.ins:
         terminator = edge.source.terminator()
         value = edge.operands[1].value
@@ -234,11 +296,14 @@ def _returns(function: MIFunction, plan: ABIPlan) -> None:
             source.value,
         )
         edge.operands[1].set(exported)
-    exit_block.arguments[1].type = FixedRegisterResult(register)
+    return True
 
 
 def _calls(plan: ABIPlan) -> None:
     for call, call_plan in plan.calls.items():
+        if call_plan.materialized:
+            continue
+        assert call in call.block.operations, "ABI call plan is stale"
         convention = call_plan.convention
         source = call.properties
         assert isinstance(source, LLVMSource) and isinstance(source.value, Call)
@@ -276,6 +341,7 @@ def _calls(plan: ABIPlan) -> None:
                 convention.return_values[0],
                 call_plan.return_extension,
             )
+        call_plan.materialized = True
 
 
 def materialize_x86_abi(function: MIFunction) -> None:
@@ -286,7 +352,8 @@ def materialize_x86_abi(function: MIFunction) -> None:
     if plan.materialized:
         return
     if plan.function is not None:
-        _entry_registers(function, plan)
-        _returns(function, plan)
+        plan.entry_materialized = _entry_registers(function, plan)
     _calls(plan)
+    if plan.function is not None:
+        plan.returns_materialized = _returns(function, plan)
     plan.materialized = True
