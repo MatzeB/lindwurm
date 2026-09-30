@@ -943,6 +943,7 @@ def plan_switch(
     policy: SwitchLoweringPolicy,
     *,
     facts: SwitchFacts | None = None,
+    layout: DataLayout | None = None,
 ) -> SwitchPlan:
     """Plan all defined switch executions; malformed cases/facts raise ValueError.
 
@@ -961,11 +962,13 @@ def plan_switch(
         predecessor = switch.block
         function = predecessor.parent
         assert isinstance(function, MIFunction)
-        layout = g.source_function(function).parent.get_data_layout()
+        if layout is None:
+            layout = g.source_function(function).parent.get_data_layout()
     else:
         operands = switch.operands
         predecessor = switch.parent
-        layout = switch.parent.parent.parent.get_data_layout()
+        if layout is None:
+            layout = switch.parent.parent.parent.get_data_layout()
     if len(operands) < 2 or len(operands) % 2:
         raise ValueError("Malformed switch operands")
     selector, default_dest = operands[:2]

@@ -15,7 +15,7 @@ from collections.abc import Callable
 from ir.ir import Operation, OperationName, OpResult, Value
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import ICmp, Predicate, Store
+from llvm_ir.instructions import Predicate, Store
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
@@ -68,29 +68,6 @@ def legalize_type(
     if width is None:
         return LLVMValueType(source_type)
     return LegalizedScalarType(source_type, width)
-
-
-def legalize_scalar_constant(
-    function: MIFunction,
-    operation: Operation,
-    policy: ScalarLegalizationPolicy,
-    layout: DataLayout,
-) -> bool:
-    """Legalize constants exposed by expansions after the whole-function passes.
-
-    Reuse the target's type choices and operation handlers for opaque aggregate
-    and constant-expression children materialized as new MIR definitions.
-    """
-    if operation.name not in (
-        ops.I_Constant,
-        ops.I_FloatConstant,
-        ops.I_UndefValue,
-        ops.I_PoisonValue,
-    ):
-        return False
-    assert not operation.operands and len(operation.results) == 1
-    changed = _legalize_scalar_type(operation.results[0], policy, layout)
-    return _legalize_operation(function, operation, policy) or changed
 
 
 def _properties(operation: Operation) -> object:
@@ -276,19 +253,11 @@ def _legalize_compare(
 ) -> bool:
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
-    source = _properties(operation)
-    if isinstance(source, LLVMSource) and isinstance(source.value, ICmp):
-        origin = source.value
-        predicate = origin.pred
-    elif (
-        isinstance(source, GeneratedSource)
-        and source.operation_bits is None
-        and source.predicate is not None
-    ):
-        origin = source.origin
-        predicate = source.predicate
-    else:
+    source = _source(operation)
+    predicate = g.attr(operation, "pred")
+    if source is None or not isinstance(predicate, Predicate):
         return False
+    origin = source[0]
     bits = _logical_bits(operation.operands[0].value)
     if bits is None or bits != _logical_bits(operation.operands[1].value):
         return False

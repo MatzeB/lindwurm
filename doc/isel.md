@@ -301,17 +301,16 @@ directly. Selection maps source SSA results to output values, and source
 operations to output states. No graph, instruction, parameter, or use views
 are created. Rule arguments and matched loads/stores use `Operation`; SSA
 operands and computed values use `Value`. The broader `SourceValue` union is
-reserved for helpers that also accept opaque constant/global payloads or
-scratch-expression operations. Operand queries preserve native `Value` types
+reserved for helpers that also accept opaque constant/global payloads. Operand queries preserve native `Value` types
 when their input is MIR.
 
 `isel/generic.py` shares small opcode, logical-type, and constant-payload
 queries. Opaque LLVM constants/globals and retained non-SSA attributes remain
 frontend payloads; their instruction operands and use lists are never the
-selection graph. Local expansions build native generic operations in scratch
-blocks, whose actual operand uses are removed during cleanup. Because input
-and output both contain MIR values, paths accepting either check which
-function owns a value before deciding whether it needs selection.
+selection graph. Expansions build native generic operations in the input CFG
+before selection, so ordinary legalization and ABI planning see their results.
+Because input and output both contain MIR values, paths accepting either check
+which function owns a value before deciding whether it needs selection.
 
 `isel/mir_state.py` reads explicit state operands, block state arguments, and
 edge state values. Selection materializes existing `StateJoin` nodes and
@@ -329,9 +328,9 @@ state flow, CFG structure, and dominance before the next machine pass.
 This is an ongoing migration. Native scalar, floating-point, vector, call,
 switch, and exception rule families have been ported, but their full coverage
 has not been restored. Vector scalarization and wide vector memory splitting
-now run as a MIR phase. LLVM-only preparation such as select diamonds, strength
-reduction, small
-memory expansion, relative-load expansion, and store merging is no longer
+now run as a MIR phase, as does bounded memory intrinsic expansion. LLVM-only
+preparation such as select diamonds, strength reduction, relative-load expansion,
+and store merging is no longer
 implicitly run by selection. Those transformations need generic MIR phases.
 Opaque GEP constant expressions and some intrinsic/ABI cases also remain
 gaps. Existing failing backend tests are retained to track that work.
@@ -347,8 +346,7 @@ chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with, and loop counters whose exit test reads the old value get their update
 rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
-policies for general loop strength reduction, expanding small memory
-intrinsics into loads/stores, and exposing conditional computations by turning
+policies for general loop strength reduction and exposing conditional computations by turning
 selects into diamonds. A target with negated multiply-adds can also have
 negations moved out of products and splats into the factors of
 `llvm.fmuladd` (`isel/negation.py`), as LLVM's instcombine does; only where
@@ -480,9 +478,11 @@ take general GEPs; the explicit normal form is this project's choice.
 
 ## Small memory intrinsics
 
-`isel_preparation(..., memory=MemoryLoweringPolicy(...))` expands ordinary
-nonvolatile `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address
-space zero (`isel/memops.py`). The generic preparation defaults to no expansion.
+`isel/memops.py:lower_memory_intrinsics()` expands ordinary nonvolatile
+`llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
+It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector
+and scalar legalization. `--stop-after=lower_memory_intrinsics` exposes the
+result. The original LLVM function remains unchanged.
 The target supplies a `MemoryLoweringPolicy`: a byte limit, copy/set store
 budgets, and a descending tuple of `MemOpAccess(type, minimum_alignment)`.
 Types can be integer scalars or fixed integer vectors of any power-of-two byte
@@ -504,19 +504,28 @@ independently from call operands; absent alignment means one byte. `PtrAdd`
 offsets use the data layout's pointer index width. A zero-length call disappears
 without a memory access.
 
-Copies and moves emit all loads before any store. This preserves memmove with
-overlapping source/destination ranges, including when chunks overlap, and
-gives the state planner independent reads to join before the first write.
+The pass replaces each call's state output with explicit dependencies:
+
+- Memcpy gives every chunk the incoming state, threads its load into its store,
+  then joins all store outputs. Each load/store pair can be scheduled together
+  without keeping every loaded value live at once.
+- Memmove gives every load the incoming state, joins all load outputs, then
+  threads that join through a serial store sequence. The complete source range
+  is read before any write, preserving arbitrary overlap and overlapping tails.
+- Memset gives every store the incoming state and joins the store outputs.
+
+`parallel_loads=False` serializes memcpy/memset chunks and memmove loads;
+memmove still finishes all reads before its store sequence.
 Memset replicates constant bytes at compile time. Variable bytes use integer
 extension/multiplication for scalar patterns and insert/shuffle for vector
 splats, reusing each pattern across stores. Budgets bound code growth and the
 number of simultaneously live loaded values.
 
-Preparation runs before state planning, so the new memory operations use the
-same state, scheduling and selection machinery as explicit LLVM loads/stores.
-Only debug locations are copied: whole-copy metadata such as `tbaa.struct`
-cannot describe arbitrary slices unchanged. Names are unique, use lists are
-maintained, and a second invocation does nothing.
+The pass reads current MIR operands and replaces state uses through the normal
+IR mutation helpers. Generic loads/stores then use the ordinary legalization,
+scheduling and selection machinery. Only debug locations are copied: whole-copy
+metadata such as `tbaa.struct` cannot describe arbitrary slices unchanged.
+Use lists are maintained, and a second invocation does nothing.
 
 The intrinsic recognizer is shared with the libcall fallback. Inline and
 atomic variants, volatile accesses, other address spaces, operand bundles,
@@ -564,10 +573,10 @@ terminators of the blocks without successors — returns and `unreachable` —
 and everything else is selected because something already selected needs it.
 Components not covered by those roots, including closed loops, receive
 additional terminator roots.
-For functions with switch plans, x86 first computes their reachable CFG and
-seeds every reachable terminator, including no-exit loops. Its predecessor map
-accounts for original blocks bypassed by constant-result plans; see
-`doc/x86_isel.md`.
+Switch lowering in `isel/lower_switch.py` materializes each chosen plan into
+generic MIR before scalar legalization. Decisions, computed results and edge
+arguments are explicit; unreachable case blocks are removed. Selection uses
+ordinary block predecessors for these functions too, including closed loops.
 
 `ISelContext` (`isel/isel.py`) holds two maps and two worklists:
 
@@ -576,8 +585,6 @@ accounts for original blocks bypassed by constant-result plans; see
   below).
 - `worklist` for SSA values and terminators, and `low_priority_worklist` for
   the state chain.
-- Optional `switch_plans` and `predecessor_map` describe the CFG retained by
-  planned lowering, without changing LLVM's edges or phis.
 
 A target keeps its own state in a subclass with a default for every field it
 adds, and passes the class to `isel_begin_function()`, which makes the
@@ -623,40 +630,31 @@ The costs:
   they need to see what it became. That is safe because selection is memoized
   in `value_map`.
 
-## Optional expression expansion
+## Expression expansion before legalization
 
-`isel/expand.py` supplies reusable expression helpers that targets call on
-demand. A helper returns a replacement LLVM value, or `None` when its pattern
-does not match. The target chooses which expansions are worthwhile and selects
-the replacement through its ordinary matchers and worklists. There is no extra
-function walk or fixed-point optimization pass, and no temporary instructions
-are allocated for an unmatched pattern.
+`isel/expand.py` supplies pure expression builders; `isel/libcalls.py` supplies
+ordinary call builders. `isel/rewrite.py` inserts replacements in the anchor's
+real block and replaces data/state uses. There are no temporary blocks owned by
+instruction selection and no special state anchor for replacement calls.
 
-Replacement instructions live in blocks owned by `ISelContext`, outside the
-input function's CFG. `isel_temporary_block(ctx, anchor)` maps one to the same
-MIR block as its anchor. Append pure, non-trapping instructions in dependency
-order; phis and terminators must not go there. The original instruction's
-selector remains responsible for forwarding its state.
+A target chooses expansions in a MIR pass before ABI planning and scalar
+legalization. Pure expansions bypass the old state; libcalls replace its state
+output and participate in the normal state walk. Their argument conversions
+and result types are legalized normally, and ABI planning sees the actual MIR
+call signature and attributes. Global declarations used by generated calls are
+detached payloads; the input LLVM module is unchanged.
 
-`isel/libcalls.py` also builds temporary replacement calls. These need explicit
-selection using the original intrinsic as their state anchor: querying the
-temporary block's instruction order would lose the original memory dependence.
-The target maps the resulting state back to the original intrinsic. The call
-itself never enters the ordinary state worklist; its pure argument conversions
-use the ordinary value worklist. C integer types and the decision to call a
-library remain target choices. Temporary callee declarations are not inserted
-into the input module.
+Expansions must preserve integer overflow and poison semantics. Duplicating
+potentially undefined operands may require `freeze`. Logical widths remain
+available through legalization, while selectors use the chosen operation width
+for arithmetic and the logical width where comparisons or conversions need it.
+For example, `llvm.abs.i33` expands at i33 before legalization; its subtraction
+executes at the target's 64-bit width, and signed comparisons extend from i33.
 
-Temporary operands participate in LLVM use lists during selection, so matchers
-see their additional uses. The target calls `isel_clear_temporary_blocks()` in
-a `finally` block after selection drains its worklists. This releases the
-temporary uses on success or failure without changing the original CFG or
-instructions. Expansions must preserve integer overflow and poison semantics;
-duplicating potentially undefined operands may require `freeze`.
-
-This provides a place to build and match intermediate expressions before
-selecting machine instructions. Target-specific intermediate operations or an
-iterative rewrite engine can be added later if concrete patterns need them.
+There can eventually be expansions on both sides of legalization. The contract
+for a later rewrite is to produce legal operations or return new operations to
+the legalizer. The current expansions run early; selection consumes the result
+and creates target instructions, without constructing another generic graph.
 See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions.
 
 ## State dependencies
@@ -683,7 +681,7 @@ RMW/cmpxchg/fences (currently rejected explicitly by selection).
 - An edge carries the state at the end of its source block into the
   destination's state argument.
 - Reaching the start of a block on the chain queues the terminators of its
-  predecessors (from the planned CFG when present): that is how selection
+  predecessors in the current MIR CFG: that is how selection
   spreads backwards through the CFG. The driver additionally seeds components
   not covered by exit roots, including closed loops.
 - A pattern that folds a load takes the load's state operand and maps its own

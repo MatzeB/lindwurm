@@ -1,4 +1,4 @@
-"""Select `invoke`, `landingpad` and `resume` for x86/isel.py, and the struct
+"""Select `invoke` and `landingpad` for x86/isel.py, and the struct
 values they pass around.
 
 An invoke becomes the call as terminator with the INVOKE shape
@@ -23,7 +23,7 @@ A struct value selects to one value per member (`ISelContext.aggregate_parts`):
 the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
 constant structs, and the results of calls and invokes that return one in
 several registers (`x86/cconv.py`); `extractvalue` picks a member. `resume`
-calls `_Unwind_Resume` with the exception pointer and does not return.
+is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
 
 Nothing here emits unwind information yet; see TODO.md.
 """
@@ -33,18 +33,9 @@ from __future__ import annotations
 from ir.ir import Block, BlockArgument, Operation, Value
 from isel import generic as g
 from isel import generic_ops
-from isel.isel import isel_block, isel_map_value, isel_temporary_block, isel_unique_name
+from isel.isel import isel_block, isel_map_value, isel_unique_name
 from isel.legalize import legalize_type
-from llvm_ir.constants import Constant as LLVMConstant
-from llvm_ir.constants import ConstantAggregateZero as LLVMConstantAggregateZero
-from llvm_ir.constants import ConstantFP as LLVMConstantFP
-from llvm_ir.constants import ConstantInt as LLVMConstantInt
-from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
-from llvm_ir.constants import ConstantStruct as LLVMConstantStruct
-from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import TailCallKind
-from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType, typ_void
+from llvm_ir.types import PointerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.mifunction import set_landing_pad
 from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
@@ -55,7 +46,6 @@ from .gen import instructions as insn
 from .gen.registers import CLS_GR64, R_RAX, R_RDX
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
-from .operands import add_state_op, add_state_res
 
 
 def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
@@ -68,35 +58,6 @@ def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
 def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
     typ = legalize_type(source_type, X86_SCALAR_LEGALIZATION, ctx.data_layout)
     return isel.isel_undef_value(ctx, isel._register_class_for_type(typ))
-
-
-def _constant_members(
-    constant: LLVMConstantStruct | LLVMConstantAggregateZero,
-    members: tuple[LLVMType, ...],
-) -> list[LLVMConstant]:
-    """The members of a constant struct, those of `zeroinitializer` zeros."""
-    if isinstance(constant, LLVMConstantStruct):
-        elements: list[LLVMConstant] = []
-        for element in constant.operands:
-            assert isinstance(element, LLVMConstant)
-            elements.append(element)
-        return elements
-    zeros: list[LLVMConstant] = []
-    for member in members:
-        if isinstance(member, IntegerType):
-            zeros.append(LLVMConstantInt(type=member, value=0))
-        elif isinstance(member, PointerType):
-            zeros.append(LLVMConstantPointerNull(type=member))
-        else:
-            zeros.append(LLVMConstantFP(type=member, bits=0))
-    return zeros
-
-
-def _constant_part(ctx: X86ISel, constant: LLVMConstant) -> Value:
-    value = isel._isel_value_now(ctx, constant)
-    if value is None:
-        raise Exception(f"Cannot select the struct member {constant}")
-    return value
 
 
 def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
@@ -125,13 +86,6 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
-    elif isinstance(
-        constant := g.payload(source_value),
-        (LLVMConstantStruct, LLVMConstantAggregateZero),
-    ):
-        parts = tuple(
-            _constant_part(ctx, part) for part in _constant_members(constant, members)
-        )
     elif g.matches(source_value, generic_ops.I_InsertValue):
         aggregate, member = g.data_inputs(source_value)
         (index,) = g.attr(source_value, "indices")
@@ -250,11 +204,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
             value = result
         values.append(value)
     if results:
-        predecessors = (
-            [edge.source for edge in normal.ins]
-            if ctx.predecessor_map is None
-            else ctx.predecessor_map[normal]
-        )
+        predecessors = [edge.source for edge in normal.ins]
         if len(set(predecessors)) == 1:
             isel._add_block_arguments(ctx, normal)
             arguments: list[Value] = []
@@ -294,47 +244,3 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     )
     new_mi_operation(insn.I_JMP_1, pad)
     return state
-
-
-def select_resume(ctx: X86ISel, llvm_resume: Operation) -> Value:
-    """`_Unwind_Resume(exception)`, which does not return."""
-    (aggregate,) = g.data_inputs(llvm_resume)
-    block = isel_temporary_block(ctx, llvm_resume)
-    exception = g.emit(
-        block, generic_ops.I_ExtractValue, PointerType(0), (aggregate,), indices=(0,)
-    )
-
-    function_type = FunctionType(typ_void, (PointerType(0),), False)
-    function = LLVMFunction(
-        type=PointerType(0),
-        name="_Unwind_Resume",
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
-    call = g.emit(
-        block,
-        generic_ops.I_Call,
-        function_type.return_type,
-        (
-            function,
-            *(exception,),
-        ),
-        function_type=function_type,
-        num_arguments=len((exception,)),
-        tail_kind=TailCallKind.TAIL if False else TailCallKind.NONE,
-        argument_attributes=(),
-        return_attributes=(),
-        attributes=(),
-        attribute_groups=(),
-        calling_convention=0,
-        bundles=[],
-        forwards_variadic_arguments=False,
-    )
-
-    state, _result = isel._isel_call(ctx, call, state_anchor=llvm_resume)
-    assert isinstance(state, Value)
-    source_block = g.value_block(llvm_resume)
-    assert source_block is not None
-    operation = new_mi_operation(insn.I_TRAP, isel_block(ctx, source_block))
-    add_state_op(operation, insn.I_TRAP.OP_state, state)
-    return add_state_res(operation, insn.I_TRAP.RES_state)

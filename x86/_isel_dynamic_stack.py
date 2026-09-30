@@ -71,6 +71,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         for instruction in block
         if g.matches(instruction, generic_ops.I_Alloca)
         and is_dynamic_alloca(instruction, function)
+        and not g.attr(instruction, "dynamic_size_lowered", False)
     ]
     if not allocas:
         return False
@@ -91,6 +92,8 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
         names.add(name)
+        assert isinstance(new.properties, g.GenericAttributes)
+        new.properties.source = anchor.properties
         g.set_attribute(new, "name", name)
         g.insert_before(anchor, new)
         return new.results[0]
@@ -169,6 +172,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         g.set_operand(alloca, 0, size)
         g.set_attribute(alloca, "allocated_type", IntegerType(8))
         g.set_attribute(alloca, "align", STACK_ALIGNMENT)
+        g.set_attribute(alloca, "dynamic_size_lowered", True)
     return True
 
 

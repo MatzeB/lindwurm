@@ -16,8 +16,6 @@ yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/_isel_eh.py`).
-- `floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round` and the other
-  functions of `_LIBM` call libm, whose functions have the same semantics.
 - `trap` right before `unreachable` is left to the `ud2` of `unreachable`.
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
@@ -32,15 +30,10 @@ from isel import generic as g
 from isel import generic_ops
 from isel.isel import (
     Forward,
-    isel_map_state,
     isel_map_value,
     isel_parent,
-    isel_temporary_block,
 )
-from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import TailCallKind
-from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType
+from llvm_ir.types import IntegerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.mioperation import MIOperationName, new_mi_operation
 
@@ -52,26 +45,6 @@ from .operands import CCODE, add_reg_op, add_reg_res
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
 # calls `floor`, `llvm.floor.f32` calls `floorf`.
-_LIBM = frozenset(
-    (
-        "ceil",
-        "cos",
-        "exp",
-        "exp2",
-        "floor",
-        "log",
-        "log10",
-        "log2",
-        "nearbyint",
-        "pow",
-        "rint",
-        "round",
-        "sin",
-        "tan",
-        "trunc",
-    )
-)
-
 _BSR = {16: insn.I_BSR16rr, 32: insn.I_BSR32rr, 64: insn.I_BSR64rr}
 _BSF = {32: insn.I_BSF32rr, 64: insn.I_BSF64rr}
 
@@ -278,43 +251,6 @@ def _with_overflow(
     return value, isel._setcc(ctx, block, flags, condition)
 
 
-def _libm_call(
-    ctx: X86ISel, llvm_call: Operation, function_name: str
-) -> tuple[Value | Forward, Value]:
-    block = isel_temporary_block(ctx, llvm_call)
-    function_type = FunctionType(
-        g.value_type(llvm_call),
-        tuple(g.value_type(arg) for arg in g.call_arguments(llvm_call)),
-        False,
-    )
-    function = LLVMFunction(
-        type=PointerType(0),
-        name=function_name,
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
-    call = g.emit(
-        block,
-        generic_ops.I_Call,
-        function_type.return_type,
-        (function, *g.call_arguments(llvm_call)),
-        function_type=function_type,
-        num_arguments=len(g.call_arguments(llvm_call)),
-        tail_kind=TailCallKind.NONE,
-        argument_attributes=(),
-        return_attributes=(),
-        attributes=(),
-        attribute_groups=(),
-        calling_convention=0,
-        bundles=[],
-        forwards_variadic_arguments=False,
-    )
-    state, result = isel._isel_call(ctx, call, state_anchor=llvm_call)
-    assert result is not None
-    isel_map_state(ctx, llvm_call, state)
-    return state, result
-
-
 def _next_instruction(llvm_call: Operation) -> Operation:
     source_block = g.value_block(llvm_call)
     assert isinstance(source_block, Block)
@@ -343,11 +279,6 @@ def select_intrinsic(
                 ctx, llvm_call, name, base
             )
         return isel._isel_builtin_state(ctx, llvm_call), None
-    elif base in _LIBM and len(parts) == 3 and parts[2] in ("f32", "f64"):
-        function_name = base + ("f" if parts[2] == "f32" else "")
-        state, result = _libm_call(ctx, llvm_call, function_name)
-        isel_map_value(ctx, llvm_call, result)
-        return state, result
     elif base == "trap":
         if not g.matches(_next_instruction(llvm_call), generic_ops.I_Unreachable):
             raise ValueError("llvm.trap is only supported before unreachable")

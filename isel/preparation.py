@@ -1,8 +1,8 @@
 """Normalize LLVM IR for selection without introducing machine operations.
 
-`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, optionally expands
-small memory intrinsics (`isel/memops.py`), then reduces the strength of loop
-counters (`isel/strength_reduction.py`) or, without a target policy, rotates
+`isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then reduces the
+strength of loop counters (`isel/strength_reduction.py`) or, without a target
+policy, rotates
 their updates (`isel/induction.py`). An optional select policy then exposes
 conditional computation as diamonds (`isel/selects.py`). The transformations
 are target independent; policies decide which expansions are worthwhile.
@@ -14,7 +14,6 @@ from copy import copy
 
 from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
-from isel.memops import MemoryLoweringPolicy, lower_memory_intrinsics
 from isel.metadata import metadata_values
 from isel.negation import push_negations
 from isel.relative_loads import lower_relative_loads
@@ -55,16 +54,14 @@ def isel_preparation(
     data_layout: DataLayout,
     strength_reduction: StrengthReductionPolicy | None = None,
     *,
-    memory: MemoryLoweringPolicy | None = None,
     selects: SelectLoweringPolicy | None = None,
     fused_negation: bool = False,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
     GEPs are lowered first, so that the arithmetic of an array index is plain
-    integer code that uses the loop counter like any other user. With a
-    `memory` policy, small memory intrinsics become ordinary loads/stores.
-    With a target's `strength_reduction` policy, loop strength reduction follows
+    integer code that uses the loop counter like any other user. With a target's
+    `strength_reduction` policy, loop strength reduction follows
     (`isel/strength_reduction.py`); without, the two fixed rewrites of
     `isel/induction.py`. Then `selects` can turn profitable selects into
     diamonds, before state planning sees the resulting CFG. Last, with
@@ -73,8 +70,6 @@ def isel_preparation(
     """
     lowered = lower_geps(function, data_layout)
     lowered = lower_relative_loads(function, data_layout) or lowered
-    if memory is not None:
-        lowered = lower_memory_intrinsics(function, data_layout, memory) or lowered
     if strength_reduction is not None:
         reduced = strength_reduce(function, strength_reduction)
     else:

@@ -11,24 +11,27 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
+from ir.ir import Operation, Value
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.llvm2mir import llvm2mir
 from isel.memops import (
     SCALAR_ACCESSES,
     MemOpAccess,
     MemoryLoweringPolicy,
     lower_memory_intrinsics,
 )
-from isel.preparation import isel_preparation
-from isel.state import StateJoinRef, compute_state_plan
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.instructions import Call, Load, PtrAdd, Store
 from llvm_ir.metadata import MDTuple
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, VectorType
-from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.features import X86Feature
 from x86.lowering import lower_to_x86
@@ -66,74 +69,103 @@ def _print(module: Module) -> str:
     return output.getvalue()
 
 
-def _check_uses(function: Function) -> None:
-    visited: set[Value] = set()
+def _check_uses(function: MIFunction) -> None:
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
 
-    def visit(value: Value) -> None:
-        if value in visited:
-            return
-        visited.add(value)
-        for use in value.uses:
-            assert use.user.operands[use.index] is value
-        if isinstance(value, User):
-            for index, operand in enumerate(value.operands):
-                assert (
-                    sum(u.user is value and u.index == index for u in operand.uses) == 1
-                )
-                visit(operand)
 
-    for block in function:
-        for instruction in block:
-            assert instruction.parent is block
-            visit(instruction)
+def _state(operation: Operation) -> Value:
+    states = [o.value for o in operation.operands if o.value.type is type_state]
+    assert len(states) == 1
+    return states[0]
+
+
+def _join_inputs(value: Value) -> list[Value]:
+    operation = g.defining_op(value)
+    if operation is not None and operation.name is STATE_JOIN:
+        return [operand.value for operand in operation.operands]
+    return [value]
 
 
 @pytest.mark.parametrize("kind", ["memcpy", "memmove", "memset"])
 @pytest.mark.parametrize("size", [0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 63, 64])
-def test_exact_chunks_alignment_and_state(kind: str, size: int) -> None:
+@pytest.mark.parametrize("parallel", [False, True])
+def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) -> None:
     module = _module(_source(kind, str(size)))
-    function = _function(module)
-    block = function.basic_blocks[0]
-    call = block.instructions[0]
+    before = _print(module)
+    function = llvm2mir(_function(module), parallel_loads=parallel)
+    block = function.entry()
+    call = next(op for op in block if op.name is ops.I_Call)
+    incoming = _state(call)
+    destination = g.call_arguments(call)[0]
     assert lower_memory_intrinsics(
-        function, DataLayout(), MemoryLoweringPolicy(max_copy_stores=16)
+        function,
+        DataLayout(),
+        MemoryLoweringPolicy(max_copy_stores=16),
+        parallel_loads=parallel,
     )
-    assert call._parent is None and not call.operands
-    loads = [i for i in block if isinstance(i, Load)]
-    stores = [i for i in block if isinstance(i, Store)]
-    assert not any(isinstance(i, Call) for i in block)
+    assert call not in block.operations and not call.operands
+    loads = [op for op in block if op.name is ops.I_Load]
+    stores = [op for op in block if op.name is ops.I_Store]
+    assert not any(op.name is ops.I_Call for op in block)
     assert len(loads) == (0 if kind == "memset" else len(stores))
     offset = 0
     for index, store in enumerate(stores):
-        value, pointer = store.operands
-        assert isinstance(value.type, IntegerType)
-        width = value.type.bits // 8
+        value, pointer = g.data_inputs(store)
+        typ = g.value_type(value)
+        assert isinstance(typ, IntegerType)
+        width = typ.bits // 8
         assert width in (1, 2, 4, 8)
-        assert store.align == (16 if offset == 0 else min(16, offset & -offset))
+        assert g.attr(store, "align") == (
+            16 if offset == 0 else min(16, offset & -offset)
+        )
         if offset:
-            assert isinstance(pointer, PtrAdd)
-            delta = pointer.operands[1]
-            assert isinstance(delta, ConstantInt) and delta.value == offset
+            pointer_op = g.defining_op(pointer)
+            assert pointer_op is not None and pointer_op.name is ops.I_PtrAdd
+            assert g.int_constant(g.data_inputs(pointer_op)[1]) == offset
         else:
-            assert pointer is function.arguments[0]
+            assert pointer is destination
         if loads:
-            assert value is loads[index]
-            assert loads[index].align == 1
-            assert block.instructions.index(loads[-1]) < block.instructions.index(store)
+            assert value is loads[index].results[0]
+            assert g.attr(loads[index], "align") == 1
         offset += width
     assert offset == size
-    if len(loads) > 1:
-        plan = compute_state_plan(function)
-        assert all(plan.inputs[load] is block for load in loads)
-        join = plan.inputs[stores[0]]
-        assert isinstance(join, StateJoinRef) and join.inputs == tuple(loads)
+    if kind == "memmove" and stores:
+        # Every read must finish before the first write, including overlapping tails.
+        if parallel:
+            assert all(_state(load) is incoming for load in loads)
+            assert _join_inputs(_state(stores[0])) == [
+                load.results[-1] for load in loads
+            ]
+        else:
+            previous = incoming
+            for load in loads:
+                assert _state(load) is previous
+                previous = load.results[-1]
+            assert _state(stores[0]) is previous
+        for previous_store, store in itertools.pairwise(stores):
+            assert _state(store) is previous_store.results[0]
+        outgoing = stores[-1].results[0]
+    else:
+        previous = incoming
+        for index, store in enumerate(stores):
+            start = incoming if parallel else previous
+            if kind == "memcpy":
+                assert _state(loads[index]) is start
+                assert _state(store) is loads[index].results[-1]
+            else:
+                assert _state(store) is start
+            previous = store.results[0]
+        outgoing = block.outs[0].operands[0].value
+        if parallel and stores:
+            assert _join_inputs(outgoing) == [store.results[0] for store in stores]
+        else:
+            assert outgoing is previous
+    assert block.outs[0].operands[0].value is outgoing
     _check_uses(function)
-    before = _print(module)
     assert not lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
     assert _print(module) == before
-    reparsed = _module(before)
-    isel_preparation(_function(reparsed), DataLayout(), memory=MemoryLoweringPolicy())
-    _check_uses(_function(reparsed))
 
 
 @pytest.mark.parametrize("kind", ["memcpy", "memmove", "memset"])
@@ -158,19 +190,19 @@ def test_fallback_and_disabled_policy(kind: str, length: str, limit: int) -> Non
 @pytest.mark.parametrize("fill", [0, 127, 128, 255])
 def test_constant_fill_and_unsigned_length(bits: int, fill: int) -> None:
     module = _module(_source("memset", "15", bits=bits, fill=str(fill)))
-    function = _function(module)
+    function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
     for block in function:
         for instruction in block:
-            if isinstance(instruction, Store):
-                value = instruction.operands[0]
-                assert isinstance(value, ConstantInt) and isinstance(
-                    value.type, IntegerType
+            if instruction.name is ops.I_Store:
+                value = g.data_inputs(instruction)[0]
+                typ = g.value_type(value)
+                constant = g.int_constant(value)
+                assert isinstance(typ, IntegerType) and constant is not None
+                actual = constant & ((1 << typ.bits) - 1)
+                assert actual.to_bytes(typ.bits // 8, "little") == bytes([fill]) * (
+                    typ.bits // 8
                 )
-                actual = value.value & ((1 << value.type.bits) - 1)
-                assert actual.to_bytes(value.type.bits // 8, "little") == bytes(
-                    [fill]
-                ) * (value.type.bits // 8)
 
 
 @pytest.mark.parametrize(
@@ -210,33 +242,34 @@ def test_unsupported_forms_stay_unchanged(variant: str) -> None:
         source = source.replace("p0.p0", "p1.p1").replace("ptr", "ptr addrspace(1)")
     module = _module(source)
     before = _print(module)
-    assert not lower_memory_intrinsics(
-        _function(module), DataLayout(), MemoryLoweringPolicy()
-    )
+    function = llvm2mir(_function(module))
+    operations = tuple(function.entry().operations)
+    assert not lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert tuple(function.entry().operations) == operations
     assert _print(module) == before
-    _check_uses(_function(module))
+    _check_uses(function)
 
 
 def test_policy_access_width_and_non_integral_pointers() -> None:
     for kind in ("memcpy", "memmove", "memset"):
         module = _module(_source(kind, "7"))
         assert lower_memory_intrinsics(
-            _function(module), DataLayout("ni:1"), MemoryLoweringPolicy()
+            llvm2mir(_function(module)), DataLayout("ni:1"), MemoryLoweringPolicy()
         ) == (kind == "memset")
     module = _module(_source("memmove", "7"))
-    function = _function(module)
+    function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(
         function,
         DataLayout("p:64:64:64:32"),
         MemoryLoweringPolicy(accesses=SCALAR_ACCESSES[-2:]),
     )
-    loads = [i for block in function for i in block if isinstance(i, Load)]
-    assert [i.type for i in loads] == [IntegerType(16)] * 3 + [IntegerType(8)]
+    loads = [i for block in function for i in block if i.name is ops.I_Load]
+    assert [g.value_type(i) for i in loads] == [IntegerType(16)] * 3 + [IntegerType(8)]
     assert all(
-        i.operands[1].type == IntegerType(32)
+        g.value_type(g.data_inputs(i)[1]) == IntegerType(32)
         for block in function
         for i in block
-        if isinstance(i, PtrAdd)
+        if i.name is ops.I_PtrAdd
     )
     for policy in (
         lambda: MemoryLoweringPolicy(max_bytes=-1),
@@ -255,27 +288,60 @@ def test_metadata_alignment_and_name_collisions() -> None:
         "ptr %mem.prep.0, i64 15", "ptr align 4 %mem.prep.0, i64 15"
     )
     module = _module(source)
-    function = _function(module)
-    call = function.basic_blocks[0].instructions[0]
+    call = _function(module).basic_blocks[0].instructions[0]
     debug, alias = MDTuple(), MDTuple()
     call.metadata = [("dbg", debug), ("tbaa.struct", alias)]
+    function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
-    instructions = function.basic_blocks[0].instructions[:-1]
-    assert all(i.metadata == [("dbg", debug)] for i in instructions)
-    assert [i.align for i in instructions if isinstance(i, Load)] == [4, 4, 4, 2]
-    named = [i.name for i in instructions if i.name is not None]
-    assert len(named) == len(set(named)) and "mem.prep.0" not in named
+    instructions = [
+        op
+        for op in function.entry()
+        if op.name in (ops.I_Load, ops.I_Store, ops.I_PtrAdd)
+    ]
+    assert all(g.attr(i, "metadata") == [("dbg", debug)] for i in instructions)
+    assert [g.attr(i, "align") for i in instructions if i.name is ops.I_Load] == [
+        4,
+        4,
+        4,
+        2,
+    ]
     _check_uses(function)
 
 
-def test_generic_preparation_is_opt_in() -> None:
+def test_zero_budget_disables_mir_expansion() -> None:
     module = _module(_source("memcpy", "16"))
-    function = _function(module)
+    function = llvm2mir(_function(module))
     before = _print(module)
-    assert not isel_preparation(function, DataLayout())
+    assert not lower_memory_intrinsics(
+        function, DataLayout(), MemoryLoweringPolicy(max_bytes=0)
+    )
     assert _print(module) == before
-    assert isel_preparation(function, DataLayout(), memory=MemoryLoweringPolicy())
-    assert not any(isinstance(i, Call) for block in function for i in block)
+    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert not any(i.name is ops.I_Call for block in function for i in block)
+
+
+def test_expansion_uses_current_mir_operands() -> None:
+    module = _module(_source("memmove", "64"))
+    before = _print(module)
+    function = llvm2mir(_function(module))
+    call = next(op for op in function.entry() if op.name is ops.I_Call)
+    destination, source, length, _volatile = g.call_arguments(call)
+    replacement = g.as_value(call.block, ConstantInt(IntegerType(64), 3))
+    for operand in call.operands:
+        if operand.value is length:
+            operand.set(replacement)
+        elif operand.value is destination:
+            operand.set(source)
+        elif operand.value is source:
+            operand.set(destination)
+    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    loads = [op for op in function.entry() if op.name is ops.I_Load]
+    stores = [op for op in function.entry() if op.name is ops.I_Store]
+    assert [g.value_type(load) for load in loads] == [IntegerType(16), IntegerType(8)]
+    assert g.data_inputs(loads[0])[0] is destination
+    assert g.data_inputs(stores[0])[1] is source
+    _check_uses(function)
+    assert _print(module) == before
 
 
 def test_indirect_call_with_intrinsic_operand_name_is_not_an_intrinsic() -> None:
@@ -287,7 +353,7 @@ def test_indirect_call_with_intrinsic_operand_name_is_not_an_intrinsic() -> None
     """)
     before = _print(module)
     assert not lower_memory_intrinsics(
-        _function(module), DataLayout(), MemoryLoweringPolicy()
+        llvm2mir(_function(module)), DataLayout(), MemoryLoweringPolicy()
     )
     assert _print(module) == before
 
@@ -296,16 +362,24 @@ def test_indirect_call_with_intrinsic_operand_name_is_not_an_intrinsic() -> None
 @pytest.mark.parametrize("kind", ["memcpy", "memmove", "memset"])
 def test_policy_provides_wide_types(vector_bytes: int, kind: str) -> None:
     module = _module(_source(kind, str(vector_bytes * 2 + 1)))
-    function = _function(module)
+    function = llvm2mir(_function(module))
     vector = VectorType(IntegerType(32), vector_bytes // 4)
     policy = MemoryLoweringPolicy(
         max_bytes=256,
         accesses=(MemOpAccess(vector), *SCALAR_ACCESSES),
     )
     assert lower_memory_intrinsics(function, DataLayout(), policy)
-    stores = [i for block in function for i in block if isinstance(i, Store)]
-    assert [i.operands[0].type for i in stores] == [vector, vector, IntegerType(8)]
-    assert stores[0].operands[0] is stores[1].operands[0] if kind == "memset" else True
+    stores = [i for block in function for i in block if i.name is ops.I_Store]
+    assert [g.value_type(g.data_inputs(i)[0]) for i in stores] == [
+        vector,
+        vector,
+        IntegerType(8),
+    ]
+    assert (
+        g.data_inputs(stores[0])[0] is g.data_inputs(stores[1])[0]
+        if kind == "memset"
+        else True
+    )
     _check_uses(function)
     _module(_print(module))
 
@@ -327,23 +401,25 @@ def test_policy_provides_wide_types(vector_bytes: int, kind: str) -> None:
 )
 def test_x86_tail_chunks(kind: str, size: int, expected: list[tuple[int, int]]) -> None:
     module = _module(_source(kind, str(size)))
-    function = _function(module)
+    function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(
-        function, DataLayout(), memory_lowering_policy(x86_policy(function))
+        function, DataLayout(), memory_lowering_policy(x86_policy(_function(module)))
     )
     actual = []
     for block in function:
         for store in block:
-            if not isinstance(store, Store):
+            if store.name is not ops.I_Store:
                 continue
-            value, pointer = store.operands
-            assert isinstance(value.type, (IntegerType, VectorType))
+            value, pointer = g.data_inputs(store)
+            typ = g.value_type(value)
+            assert isinstance(typ, (IntegerType, VectorType))
             offset = 0
-            if isinstance(pointer, PtrAdd):
-                delta = pointer.operands[1]
-                assert isinstance(delta, ConstantInt)
-                offset = delta.value
-            width = MemOpAccess(value.type).size
+            pointer_op = g.defining_op(pointer)
+            if pointer_op is not None and pointer_op.name is ops.I_PtrAdd:
+                delta = g.int_constant(g.data_inputs(pointer_op)[1])
+                assert delta is not None
+                offset = delta
+            width = MemOpAccess(typ).size
             assert 0 <= offset <= size - width
             actual.append((offset, width))
     assert actual == expected
@@ -364,13 +440,14 @@ def test_slow_unaligned_vectors_and_tail_alignment(
     function = _function(_module(source))
     target = x86_policy(function)
     target = replace(target, features=target.features | X86Feature.TuningSlowUAMem16)
+    function = llvm2mir(function)
     assert lower_memory_intrinsics(
         function, DataLayout(), memory_lowering_policy(target)
     )
-    loads = [i for block in function for i in block if isinstance(i, Load)]
-    vectors = [i for i in loads if isinstance(i.type, VectorType)]
+    loads = [i for block in function for i in block if i.name is ops.I_Load]
+    vectors = [i for i in loads if isinstance(g.value_type(i), VectorType)]
     assert len(vectors) == vector_count
-    assert all(i.align >= 16 for i in vectors)
+    assert all(g.attr(i, "align") >= 16 for i in vectors)
 
 
 def test_disabled_sse2_uses_scalar_accesses() -> None:
@@ -380,15 +457,15 @@ def test_disabled_sse2_uses_scalar_accesses() -> None:
         function, replace(target, features=target.features & ~X86Feature.FeatureSSE2)
     )
     check_function(MIVerifyContext(), selected)
-    loads = [i for block in function for i in block if isinstance(i, Load)]
-    assert len(loads) == 8 and all(i.type == IntegerType(64) for i in loads)
+    loads = [op for block in selected for op in block if op.name.name == "MOV64rm"]
+    assert len(loads) == 8
 
 
 @pytest.mark.parametrize("kind,limit", [("memcpy", 8), ("memmove", 8), ("memset", 16)])
 def test_store_budget_is_checked_before_mutation(kind: str, limit: int) -> None:
     module = _module(_source(kind, str((limit + 1) * 16)))
-    function = _function(module)
-    target = replace(x86_policy(function), memory_inline_max_bytes=1024)
+    function = llvm2mir(_function(module))
+    target = replace(x86_policy(_function(module)), memory_inline_max_bytes=1024)
     before = _print(module)
     assert not lower_memory_intrinsics(
         function, DataLayout(), memory_lowering_policy(target)

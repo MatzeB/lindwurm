@@ -69,7 +69,7 @@
   \tcmpl\t$116, %r15d (esc)
   \tje\t.LBB0_13 (esc)
   .LBB0_8:
-  \tmovl\t64(%rsp), %eax (esc)
+  \tmovl\t56(%rsp), %eax (esc)
   \taddq\t$72, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r12 (esc)
@@ -93,7 +93,7 @@
   \tje\t.LBB0_5 (esc)
   \tjmp\t.LBB0_8 (esc)
   .LBB0_13:
-  \tmovzbl\t68(%rsp), %eax (esc)
+  \tmovzbl\t60(%rsp), %eax (esc)
   \tmovq\t%rbx, %rax (esc)
   \taddq\t$72, %rsp (esc)
   \tpopq\t%rbx (esc)
@@ -105,12 +105,12 @@
   \tretq (esc)
   \t.p2align\t4 (esc)
   .LBB0_14:
-  \tcmpl\t$0, %r15d (esc)
+  \ttestl\t%r15d, %r15d (esc)
   \tjne\t.LBB0_8 (esc)
   \tmovl\t$68, %edi (esc)
   \tmovq\t%rbx, %rsi (esc)
   \tcallq\temit@PLT (esc)
-  \tmovq\t56(%rsp), %rax (esc)
+  \tmovq\t64(%rsp), %rax (esc)
   \tmovq\t(%rsp), %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_16:

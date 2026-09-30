@@ -49,7 +49,7 @@
   .LBB1_9:
   \tjmp\td@PLT (esc)
   .LBB1_10:
-  \tcmpl\t$-100000, %edi (esc)
+  \tcmpl\t$4294867296, %edi (esc)
   \tjne\t.LBB1_3 (esc)
   \tjmp\ta@PLT (esc)
   .Lfunc_end1:
@@ -60,8 +60,7 @@
   .type\tnarrow,@function (esc)
   narrow:
   \tmovsbl\t%dil, %edi (esc)
-  \tmovq\t%rdi, %rax (esc)
-  \tsubl\t$-3, %eax (esc)
+  \tcmpl\t$4294967293, %edi (esc)
   \tjl\t.LBB2_4 (esc)
   \tcmpl\t$100, %edi (esc)
   \tjl\t.LBB2_6 (esc)
@@ -69,12 +68,13 @@
   \tjne\t.LBB2_5 (esc)
   \tjmp\tc@PLT (esc)
   .LBB2_4:
-  \tcmpl\t$-128, %edi (esc)
+  \tcmpl\t$4294967168, %edi (esc)
   \tje\t.LBB2_8 (esc)
   .LBB2_5:
   \tretq (esc)
   .LBB2_6:
-  \tcmpl\t$1, %eax (esc)
+  \taddl\t$3, %edi (esc)
+  \tcmpl\t$1, %edi (esc)
   \tja\t.LBB2_5 (esc)
   \tjmp\tb@PLT (esc)
   .LBB2_8:

@@ -1,9 +1,7 @@
-"""Optional LLVM intrinsic expansions to ordinary library calls.
+"""Build ordinary generic MIR libc calls before ABI planning/legalization.
 
-The target supplies the C ABI's integer types and chooses whether to use a
-libcall. Returned calls are temporary instructions: select them explicitly with
-the original intrinsic as their state anchor, then map the resulting state back
-to that intrinsic. They must never enter the ordinary generic state walk.
+The caller inserts state and replaces the original intrinsic. Calls and any
+argument extensions are ordinary operations in the input function.
 """
 
 from __future__ import annotations
@@ -11,8 +9,8 @@ from __future__ import annotations
 from ir.ir import Operation
 from isel import generic as g
 from isel import generic_ops
-from isel.isel import ISelContext, isel_temporary_block
 from isel.memops import memory_intrinsic_routine
+from isel.rewrite import emit_before
 from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
@@ -20,8 +18,7 @@ from llvm_ir.types import FunctionType, IntegerType, PointerType
 
 
 def expand_memory_intrinsic(
-    ctx: ISelContext,
-    value: g.SourceValue,
+    value: Operation,
     *,
     size_type: IntegerType,
     int_type: IntegerType,
@@ -45,13 +42,12 @@ def expand_memory_intrinsic(
     if int_type.bits < 8 or size_type.bits < 1:
         raise ValueError("Invalid C integer types for memory libcall")
 
-    block = isel_temporary_block(ctx, value)
     destination, source, length = arguments[:3]
     if routine == "memset" and int_type.bits > 8:
-        source = g.emit(block, generic_ops.I_ZExt, int_type, (source,))
+        source = emit_before(value, generic_ops.I_ZExt, int_type, (source,))
 
     if length_type.bits < size_type.bits:
-        length = g.emit(block, generic_ops.I_ZExt, size_type, (length,))
+        length = emit_before(value, generic_ops.I_ZExt, size_type, (length,))
 
     parameters = (pointer_type, g.value_type(source), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
@@ -61,17 +57,14 @@ def expand_memory_intrinsic(
         linkage=Linkage.EXTERNAL,
         value_type=function_type,
     )
-    call = g.emit(
-        block,
+    call = emit_before(
+        value,
         generic_ops.I_Call,
         function_type.return_type,
-        (
-            function,
-            *(destination, source, length),
-        ),
+        (function, destination, source, length),
         function_type=function_type,
-        num_arguments=len((destination, source, length)),
-        tail_kind=TailCallKind.TAIL if False else TailCallKind.NONE,
+        num_arguments=3,
+        tail_kind=TailCallKind.NONE,
         argument_attributes=(),
         return_attributes=(),
         attributes=(),

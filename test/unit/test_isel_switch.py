@@ -25,7 +25,7 @@ from isel.switch import (
 from llvm_ir.instructions import Switch
 from llvm_parse.parser import parse
 from passes.run import PassRunContext
-from x86._isel_switch import POLICY
+from x86.lower_switch import POLICY
 
 
 def _compile(source: str, stop_after: str | None = None) -> str:

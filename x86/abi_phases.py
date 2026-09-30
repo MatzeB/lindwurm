@@ -12,15 +12,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, Value
+from isel import generic as g
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.cconv import CallingConvention
 from isel.legalize import extend_before
 from isel.llvm2mir import LLVMSource
+from isel.rewrite import source_origin
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import Call, TailCallKind
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -100,19 +102,18 @@ def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
     )
 
 
-def _call_argument_attributes(call: Call, index: int) -> tuple[Attribute, ...]:
-    attributes = (
-        call.argument_attributes[index] if index < len(call.argument_attributes) else ()
-    )
-    target = call.operands[Call.OP_target]
+def _call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
+    all_attributes = g.attr(call, "argument_attributes", ())
+    attributes = all_attributes[index] if index < len(all_attributes) else ()
+    target = g.payload(g.input_value(call, 0))
     if isinstance(target, Function) and index < len(target.arguments):
         attributes += target.arguments[index].attributes
     return attributes
 
 
-def _call_return_attributes(call: Call) -> tuple[Attribute, ...]:
-    target = call.operands[Call.OP_target]
-    return call.return_attributes + (
+def _call_return_attributes(call: Operation) -> tuple[Attribute, ...]:
+    target = g.payload(g.input_value(call, 0))
+    return g.attr(call, "return_attributes", ()) + (
         target.return_attributes if isinstance(target, Function) else ()
     )
 
@@ -160,41 +161,42 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
         for operation in block:
             if operation.name is not ops.I_Call:
                 continue
-            origin = operation.properties
-            if not isinstance(origin, LLVMSource) or not isinstance(origin.value, Call):
-                continue
-            call = origin.value
-            target = call.operands[Call.OP_target]
+            call = operation
+            target = g.payload(g.input_value(call, 0))
             if (
-                call.bundles
-                or call.forwards_variadic_arguments
-                or call.function_type.variable_arguments
+                g.attr(call, "bundles")
+                or g.attr(call, "forwards_variadic_arguments")
+                or g.attr(call, "function_type").variable_arguments
                 or not _supported_attributes(_call_return_attributes(call))
                 or any(
                     not _supported_attributes(_call_argument_attributes(call, index))
-                    for index in range(len(call.arguments))
+                    for index in range(len(g.call_arguments(call)))
                 )
-                or call.tail_kind is not TailCallKind.NONE
-                or call.calling_convention != 0
-                or not _scalar_type(call.type)
-                or not all(_scalar_type(arg.type) for arg in call.arguments)
+                or g.attr(call, "tail_kind") is not TailCallKind.NONE
+                or g.attr(call, "calling_convention") != 0
+                or not _scalar_type(g.value_type(call))
+                or not all(
+                    _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
+                )
                 or (isinstance(target, GlobalValue) and target.name.startswith("llvm."))
             ):
                 continue
             plan.calls[operation] = ABICallPlan(
                 decide_calling_conv(
-                    call.function_type,
+                    g.attr(call, "function_type"),
                     for_call=True,
-                    argument_types=[arg.type for arg in call.arguments],
+                    argument_types=[
+                        g.value_type(arg) for arg in g.call_arguments(call)
+                    ],
                 ),
                 tuple(
                     _extension(
-                        arg.type,
+                        g.value_type(arg),
                         _call_argument_attributes(call, index),
                     )
-                    for index, arg in enumerate(call.arguments)
+                    for index, arg in enumerate(g.call_arguments(call))
                 ),
-                _extension(call.type, _call_return_attributes(call)),
+                _extension(g.value_type(call), _call_return_attributes(call)),
             )
     function.abi_plan = plan
 
@@ -305,13 +307,11 @@ def _calls(plan: ABIPlan) -> None:
             continue
         assert call in call.block.operations, "ABI call plan is stale"
         convention = call_plan.convention
-        source = call.properties
-        assert isinstance(source, LLVMSource) and isinstance(source.value, Call)
-        llvm_call = source.value
+        origin = source_origin(call)
         if (
             len(convention.return_values) > 1
             or any(isinstance(loc, int) for loc in convention.argument_locations)
-            or len(call.operands) < 1 + len(llvm_call.arguments)
+            or len(call.operands) < 1 + len(g.call_arguments(call))
         ):
             continue
         for index, (register, extension) in enumerate(
@@ -330,7 +330,7 @@ def _calls(plan: ABIPlan) -> None:
                 value,
                 register,
                 extension,
-                llvm_call.arguments[index - 1],
+                origin,
             )
             call.operands[index].set(exported)
         if convention.return_values and call.results:

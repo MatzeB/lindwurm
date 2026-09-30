@@ -1,24 +1,21 @@
-"""Optional expression expansions for demand-driven instruction selection.
+"""Generic expression builders used by MIR rewrites before legalization.
 
-Targets choose which helpers to call; there is no function walk or fixed-point
-rewrite driver. Return None when no pattern applies. Instructions belong to isel's
-temporary blocks, never the input CFG. Keep these expressions pure; the caller
-handles the original instruction's state separately.
+Return a replacement in the anchor's real block, or None when no rule applies.
+The caller replaces data/state uses and erases the original operation.
 """
 
 from __future__ import annotations
 
+from ir.ir import Operation
 from isel import generic as g
 from isel import generic_ops
-from isel.isel import ISelContext, isel_temporary_block
+from isel.rewrite import emit_before
 from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
 
 
-def expand_integer_intrinsic(
-    ctx: ISelContext, value: g.SourceValue
-) -> g.SourceValue | None:
+def expand_integer_intrinsic(value: Operation) -> Operation | None:
     """Baseline expansions for unsigned saturating subtract and population count."""
     if not g.matches(value, generic_ops.I_Call) or not isinstance(
         g.value_type(value), IntegerType
@@ -37,16 +34,15 @@ def expand_integer_intrinsic(
         or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
-    block = isel_temporary_block(ctx, value)
-    operands: list[g.SourceValue] = []
+    operands: list[Operation] = []
     for argument in g.call_arguments(value):
-        frozen = g.emit(block, generic_ops.I_Freeze, typ, (argument,))
+        frozen = emit_before(value, generic_ops.I_Freeze, typ, (argument,))
 
         operands.append(frozen)
     if count == 2:
         lhs, rhs = operands
-        difference = g.emit(
-            block,
+        difference = emit_before(
+            value,
             generic_ops.I_Sub,
             typ,
             (
@@ -55,8 +51,8 @@ def expand_integer_intrinsic(
             ),
         )
 
-        underflow = g.emit(
-            block,
+        underflow = emit_before(
+            value,
             generic_ops.I_ICmp,
             IntegerType(1),
             (
@@ -66,8 +62,8 @@ def expand_integer_intrinsic(
             pred=Predicate.ULT,
         )
 
-        result = g.emit(
-            block,
+        result = emit_before(
+            value,
             generic_ops.I_Select,
             g.value_type(ConstantInt(typ, 0)),
             (
@@ -84,8 +80,8 @@ def expand_integer_intrinsic(
         mask = ConstantInt(
             typ, sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
         )
-        upper = g.emit(
-            block,
+        upper = emit_before(
+            value,
             generic_ops.I_LShr,
             typ,
             (
@@ -94,8 +90,8 @@ def expand_integer_intrinsic(
             ),
         )
 
-        lower = g.emit(
-            block,
+        lower = emit_before(
+            value,
             generic_ops.I_And,
             typ,
             (
@@ -104,8 +100,8 @@ def expand_integer_intrinsic(
             ),
         )
 
-        upper = g.emit(
-            block,
+        upper = emit_before(
+            value,
             generic_ops.I_And,
             typ,
             (
@@ -114,8 +110,8 @@ def expand_integer_intrinsic(
             ),
         )
 
-        result = g.emit(
-            block,
+        result = emit_before(
+            value,
             generic_ops.I_Add,
             typ,
             (
@@ -128,16 +124,14 @@ def expand_integer_intrinsic(
     return result
 
 
-def expand_constant_expression(
-    ctx: ISelContext, value: g.SourceValue
-) -> g.SourceValue | None:
+def expand_constant_expression(value: Operation) -> Operation | None:
     """Select scalar constant casts/arithmetic using ordinary instruction rules.
 
-    Keep global initializers intact. Scratch instructions live at entry like
-    other materialized constants and are removed by ISel's normal cleanup.
-    GEP expressions are handled separately by preparation/address matching.
+    Keep global initializers intact; only expand an I_Constant in this function.
+    Child constants become ordinary MIR definitions and are expanded in turn.
     """
-    if not isinstance(g.payload(value), ConstantExpr) or isinstance(
+    constant = g.payload(value)
+    if not isinstance(constant, ConstantExpr) or isinstance(
         g.value_type(value), VectorType
     ):
         return None
@@ -155,20 +149,19 @@ def expand_constant_expression(
     }
     if g.attr(value, "opcode") not in casts and g.attr(value, "opcode") not in binary:
         return None
-    block = isel_temporary_block(ctx, g.source_blocks(ctx.source)[0].terminator())
     if g.attr(value, "opcode") in casts:
-        result = g.emit(
-            block,
+        result = emit_before(
+            value,
             casts[g.attr(value, "opcode")],
             g.value_type(value),
-            (g.input_value(value, 0),),
+            (g.input_value(constant, 0),),
         )
     else:
-        result = g.emit(
-            block,
+        result = emit_before(
+            value,
             binary[g.attr(value, "opcode")],
             g.value_type(value),
-            g.data_inputs(value),
+            g.data_inputs(constant),
         )
     g.set_attribute(
         result,
@@ -180,7 +173,7 @@ def expand_constant_expression(
     return result
 
 
-def expand_fmuladd(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
+def expand_fmuladd(value: Operation) -> Operation | None:
     """Expand scalar fmuladd when the target chooses separate mul/add.
 
     This is not valid for llvm.fma, which requires a single rounding.
@@ -204,10 +197,9 @@ def expand_fmuladd(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | No
         or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
-    block = isel_temporary_block(ctx, value)
     a, b, c = g.call_arguments(value)
-    product = g.emit(
-        block,
+    product = emit_before(
+        value,
         generic_ops.I_FMul,
         typ,
         (
@@ -216,8 +208,8 @@ def expand_fmuladd(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | No
         ),
     )
 
-    result = g.emit(
-        block,
+    result = emit_before(
+        value,
         generic_ops.I_FAdd,
         typ,
         (
@@ -229,10 +221,10 @@ def expand_fmuladd(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | No
     return result
 
 
-def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
+def expand_minmax(value: Operation) -> Operation | None:
     """Expand scalar integer min/max to a comparison and select.
 
-    Width legalization belongs to the target's ordinary comparison selector.
+    Width legalization follows this expansion.
     Malformed recognized intrinsics are rejected before allocating expressions.
     """
     if not g.matches(value, generic_ops.I_Call):
@@ -259,18 +251,17 @@ def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | Non
         or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Invalid integer min/max intrinsic {name}")
-    block = isel_temporary_block(ctx, value)
     operands: list[g.SourceValue] = []
     for argument in arguments:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
         if g.int_constant(argument) is None:
-            argument = g.emit(block, generic_ops.I_Freeze, typ, (argument,))
+            argument = emit_before(value, generic_ops.I_Freeze, typ, (argument,))
 
         operands.append(argument)
     lhs, rhs = operands
-    condition = g.emit(
-        block,
+    condition = emit_before(
+        value,
         generic_ops.I_ICmp,
         IntegerType(1),
         (
@@ -280,8 +271,8 @@ def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | Non
         pred=predicates[stem],
     )
 
-    result = g.emit(
-        block,
+    result = emit_before(
+        value,
         generic_ops.I_Select,
         g.value_type(lhs),
         (
@@ -294,9 +285,7 @@ def expand_minmax(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | Non
     return result
 
 
-def expand_abs_difference(
-    ctx: ISelContext, value: g.SourceValue
-) -> g.SourceValue | None:
+def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
     if not g.matches(value, generic_ops.I_Call):
         return None
@@ -315,14 +304,13 @@ def expand_abs_difference(
     ):
         return None
     lhs, rhs = g.data_inputs(difference)
-    block = isel_temporary_block(ctx, value)
     # Duplicated operands must have consistent values even if they are undef.
-    lhs = g.emit(block, generic_ops.I_Freeze, typ, (lhs,))
+    lhs = emit_before(value, generic_ops.I_Freeze, typ, (lhs,))
 
-    rhs = g.emit(block, generic_ops.I_Freeze, typ, (rhs,))
+    rhs = emit_before(value, generic_ops.I_Freeze, typ, (rhs,))
 
-    forward = g.emit(
-        block,
+    forward = emit_before(
+        value,
         generic_ops.I_Sub,
         typ,
         (
@@ -333,8 +321,8 @@ def expand_abs_difference(
 
     # The reverse subtraction must wrap: even a non-overflowing a-b may be
     # INT_MIN, whose negation is INT_MIN when abs's poison flag is false.
-    reverse = g.emit(
-        block,
+    reverse = emit_before(
+        value,
         generic_ops.I_Sub,
         typ,
         (
@@ -345,8 +333,8 @@ def expand_abs_difference(
 
     # Test the result's sign so selection can reuse the subtraction's flags.
     # For INT_MIN both differences are equal, so either arm is correct.
-    condition = g.emit(
-        block,
+    condition = emit_before(
+        value,
         generic_ops.I_ICmp,
         IntegerType(1),
         (
@@ -356,8 +344,8 @@ def expand_abs_difference(
         pred=Predicate.SLT,
     )
 
-    result = g.emit(
-        block,
+    result = emit_before(
+        value,
         generic_ops.I_Select,
         g.value_type(forward),
         (

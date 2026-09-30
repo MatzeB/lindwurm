@@ -1,14 +1,15 @@
 # Switch lowering: planner and backend design
 
-`isel/switch.py` implements a pure helper that takes an LLVM `Switch` and
+`isel/switch.py` implements a pure helper that takes an LLVM `Switch` or generic MIR `I_Switch` and
 returns a strategy: nested decisions,
 jump tables, bit tests, and computations replacing cases with constant results.
 Targets choose costs and legal operations and materialize the resulting plan.
 Constant-result recognition is part of this planner at every subtree, not a
 whole-switch optimization that must succeed before control-flow lowering starts.
 It consumes shared continuations already present in optimized LLVM IR. The
-planner and its semantic tests are implemented. X86 materializes comparison,
-mask, scalar-result and jump-table plans in `x86/_isel_switch.py`; see `doc/x86_isel.md`.
+planner and its semantic tests are implemented. `isel/lower_switch.py`
+materializes comparison, mask, scalar-result and jump-table plans as generic MIR.
+X86 supplies its policy in `x86/lower_switch.py`; see `doc/x86_isel.md`.
 Memory result tables remain future work.
 
 ```python
@@ -70,8 +71,8 @@ as universally good defaults.
 ## Public boundary
 
 The public API lives in `isel/switch.py`, independently of x86 instructions and
-MIR construction. X86 policy and scalar materialization live in
-`x86/_isel_switch.py`.
+MIR construction. X86 policy lives in `x86/lower_switch.py`; generic MIR
+materialization lives in `isel/lower_switch.py`.
 
 ```python
 def plan_switch(
@@ -79,6 +80,7 @@ def plan_switch(
     policy: SwitchLoweringPolicy,
     *,
     facts: SwitchFacts | None = None,
+    layout: DataLayout | None = None,
 ) -> SwitchPlan:
     ...
 ```
@@ -346,25 +348,31 @@ clearly stated legality rules.
 
 ## Integration with our selector and MIR
 
-The x86 switch state pattern delegates to `x86/_isel_switch.py`.
-`_isel_jumptarget()` accepts an actual MIR source, original LLVM predecessor,
-destination, current state and optional explicit phi values. Internal decision
-edges carry state; final edges carry original or computed phi inputs. The
-selector is selected once and dominates the generated decision blocks.
+`lower_x86_switches()` runs before generic expansion, ABI planning and scalar
+legalization. It supplies target costs to `isel/lower_switch.py:lower_switches()`.
+The pass gives the planner an explicit data layout, so it needs no ABI plan.
+Each chosen strategy immediately becomes operations and blocks in the generic
+MIR function. Plans borrow the current graph only until materialization finishes.
 
-Plans are precomputed from the existing LLVM CFG before selecting terminator roots.
-An existing shared return block remains an ordinary selection root; no
-switch-specific return root is needed. Selection currently walks LLVM predecessors backwards,
-so it must still account for forwarding blocks bypassed by a value plan. A
-planned CFG view supplies predecessor enumeration and reachability: a new edge into
-the common continuation supplies computed phi values and the correct state,
-without demanding old inputs for bypassed paths. A forwarding block is kept if
-another reachable predecessor still uses it. Ordinary transfers retain their
-original edge provenance. Functions with switches seed all reachable terminators,
-which also covers loops with no exit. This is required for integrated
-constant-result lowering, not cleanup deferred to emission.
-Keep outcome recognition separate from materialization internally, but include
-its alternatives in the same switch strategy search.
+Internal decision edges carry state; final edges carry original or computed
+block arguments. The original switch's outgoing state feeds the first decision,
+and each new decision block has a leading state argument. The selector value
+is extended once and dominates the decision blocks. Result arithmetic, casts
+and FP constants are ordinary operations processed by later legalization.
+
+After all switches are lowered, unreachable blocks and their edge uses are
+removed. A bypassed case block survives if another reachable edge needs it.
+Closed loops remain reachable even when the ABI exit block has no incoming
+edges. Selection uses the actual `Block.ins` lists; no alternate CFG or plan
+map survives in `ISelContext`.
+
+Two operations preserve useful selection information. `I_BitTest` returns i1
+from a word and an index modulo the word width; x86 consumes its flags directly
+where possible. `I_JumpTable` dispatches a bounds-checked i64 index through its
+block's table and explicit successors. It carries the `JUMP_TABLE_DISPATCH`
+trait, allowing generic MIR verification to check table ownership and edge
+slots before machine opcodes exist. The x86 selector emits the table access and
+indirect branch without introducing CFG blocks.
 
 Jump-table MIR uses `ControlFlowShape.INDIRECT`: a finite, nonempty set of
 ordinary CFG edges, with no fallthrough. Every possible target participates in
@@ -428,7 +436,7 @@ rather than a claim of globally optimal partitioning.
 2. **Masks and scalar results: implemented.** Destination masks, common-phi
    constants, affine maps, packed values and mask-selected constants. Several
    phi results can share one guarded index. Exceptional-case peeling and the
-   planned CFG preserve observable work and shared forwarding blocks.
+   materialized CFG preserve observable work and shared forwarding blocks.
 3. **Immutable result tables.** Add function-local data ownership, load selection,
    guarded placement, MIR roundtrips and assembly emission. Test default holes
    both with a known constant and with an observable default path.
@@ -466,12 +474,11 @@ Initial x86 execution support should match its current scalar integer range
 (1 through 64 bits); a generic plan can describe wider integers, but the target
 must reject unsupported widths explicitly until multiword comparisons exist.
 
-## Recommended starting design
+## Current design
 
-The recommended starting point is a pure `isel/switch.py` planner consumed by
-target selection, function-owned tables,
-typed constant-result folding through the common-successor/phi pattern,
-and conservative costs with bounded search. Constant-result alternatives belong
-in the same recursive planning process as comparisons, bit tests and jump
-tables. Use the selector's planned CFG view to materialize the chosen hybrid
-strategy, while keeping case analysis independent of the MIR builder.
+The pure `isel/switch.py` planner feeds an early generic MIR rewrite with
+block-owned tables, typed constant-result folding through the common-successor
+pattern, and conservative costs with bounded search. Constant-result
+alternatives belong in the same recursive planning process as comparisons,
+bit tests and jump tables. Materialize the chosen strategy directly in the
+generic CFG, while keeping case analysis independent of the MIR builder.

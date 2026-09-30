@@ -1,7 +1,7 @@
 # x86-64 instruction selection
 
 The x86 patterns of `x86/isel.py`, with address matching in
-`x86/_isel_address.py`, switch materialization in `x86/_isel_switch.py`, and
+`x86/_isel_address.py`, switch dispatch selection in `x86/_isel_switch.py`, and
 the calling convention in `x86/cconv.py`. The
 target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
@@ -102,8 +102,9 @@ legalization/ABI work.
 
 ## Switches
 
-`_isel_switch.py` consumes the target-independent plans described in
-`doc/switch_lowering.md`. Its policy enables equality/range decisions, signed
+`lower_x86_switches` supplies the policy for `isel/lower_switch.py`, which
+materializes the plans described in `doc/switch_lowering.md` before scalar
+legalization. The policy enables equality/range decisions, signed
 splits, destination masks, constant phi results, affine maps, packed constants
 and masks selecting between two integer constants. Multiple phi results share
 one index and its guards. Floating-point constants are supported when every
@@ -128,7 +129,7 @@ thresholds; until benchmarks say otherwise we follow them rather than tune.
 Profile-aware indirect-branch costing and tuning remain future work. See
 `doc/x86_emit.md` for table encoding and relocation assumptions.
 
-Selection accepts integer selectors of 1 through 64 bits. It sign-extends the
+Lowering accepts integer selectors of 1 through 64 bits. It sign-extends the
 selector once, to 32 bits or, when wider, to 64, and tests at that width:
 case bounds are signed, so they fit an immediate there, and a signed split is
 `cmp` and `jl` without a bias. A cluster's index `selector - base` lies in
@@ -149,23 +150,27 @@ three comparisons for one destination, five for two, six for three), and
 richards' state dispatch, three destinations over 0 to 7, gets masks either
 way.
 
-`prepare_switches()` computes the reachable CFG after planning. Bypassed empty
-blocks do not contribute old phi inputs; shared blocks remain when another
-reachable edge needs them. This predecessor map replaces LLVM predecessor
-enumeration for the selection worklists. Every reachable terminator is seeded
-for functions containing switches, including loops with no exit. Generated
-decision edges carry state, and final edges carry original or computed phi
-values through `_isel_jumptarget()`. Original LLVM blocks and phis are retained;
-only the MIR CFG reflects the switch plans.
+`lower_x86_switches()` creates real generic MIR blocks and edges as each plan
+is chosen. Internal edges carry state; final edges carry the original or
+computed block arguments. Reachability cleanup removes bypassed blocks unless
+another reachable edge needs them. LLVM remains unchanged. There is no planned
+predecessor map or switch-plan storage in the selector: it walks `block.ins`.
+The lowered graph is printable with `--stop-after=lower_x86_switches`.
+
+`I_BitTest` exposes a word bit test returning i1, which selection uses as `bt`
+flags directly for branches and conditional moves. `I_JumpTable` takes a bounded
+i64 index and owns ordinary successor edges via its block. `_isel_switch.py`
+only selects these two operations; it does not construct decision blocks.
+Generated arithmetic and FP constants pass through ordinary scalar legalization.
 
 ## Addresses
 
 `match_address()` takes a native MIR pointer or integer `Value` and produces
 `base + index << scale + displacement`, possibly with a symbol. `AddressMatch`
 holds `Value | None` for `base` and `index`; callers matching an operation
-pass its result. The matcher does not mutate MIR. Opaque pointer constant
-expressions remain values until selection expands them into scratch generic
-operations, whose operands can then participate in address matching.
+pass its result. The matcher does not mutate MIR. Pointer constant expressions
+are expanded by `lower_x86_mir` before legalization, so their native operands
+participate in address matching.
 
 - It opens `PtrAdd` (the byte offsets GEP preparation produces), `add`, `sub`
   by a constant, `shl` and `mul` by suitable constants, and pointer/integer
@@ -234,16 +239,30 @@ it forms such instructions only for a value the store alone uses, and takes
 their flags only for a `Cmp` of the same operands as a `Sub`
 (`find_parallel_sub()`).
 
+## Generic expansion boundary
+
+`x86/lower_generic.py:lower_x86_mir()` runs after vector and switch lowering and before
+`rewrite_generic_mir`, ABI planning and scalar legalization. It expands integer
+min/max, unsigned saturating subtract, population count, absolute differences,
+and unfused fmuladd. It also lowers memory/libm calls and unwind resume, expands
+constant expressions and struct/pointer-vector constants, and rounds dynamic
+alloca sizes. All new operations belong to the original MIR CFG.
+
+`x86/generic_ops.py` supplies three preparation operations: scalar FloatNeg and
+FloatAbs with explicit mask operands, and FPToUI64 with an explicit 2**63
+threshold. This lets constant legalization choose their materialization while
+selection still uses the floating-point register bank. No generic operations
+or scalar legalization run from the selection worklists.
+
 ## Constants and global addresses
 
 - `I_Constant`, `I_IntConstant`, `I_Global`, `ARBITRARY`, `I_UndefValue`, and
   `I_PoisonValue` have entries in `VALUE_RULES`, like arithmetic operations.
   `_isel_constant()` interprets opaque LLVM payloads;
   `_isel_native_int_constant()` reads a MIR
-  integer. Constant-expression and aggregate children encountered as raw LLVM
-  constants get scratch MIR definitions and scalar legalization before entering
-  opcode dispatch. Null pointers and supported integer constants therefore use
-  `I_IntConstant` even when first exposed during selection.
+  integer. Constant-expression and aggregate children become native MIR during
+  `lower_x86_mir`, then pass through scalar legalization. Null pointers and
+  supported integer constants therefore enter selection as `I_IntConstant`.
   Scalar legalization turns supported undef/poison into `ARBITRARY` and null
   pointers into `I_IntConstant(0)`. Selection assigns arbitrary values their
   register class; remaining vector and fp80 undef/poison materialize zero.
@@ -268,13 +287,13 @@ their flags only for a `Cmp` of the same operands as a `Sub`
   matcher; there is no separate floating-point constant-pool operand path.
   Add/multiply can commute a load into the right operand, comparisons respect
   predicate operand order, and FMA uses its `213` addend or `132` factor form.
-  Constants exposed during selection, including sign masks and conversion
-  thresholds, go through the same legalization rule. Selection copies all
+  Float sign masks and conversion thresholds become explicit operands during
+  `lower_x86_mir` and go through the same legalization rule. Selection copies
   pool entries into the output MIR for emission beside the function.
 - Scalar constant-expression casts (`inttoptr`, `ptrtoint`/`ptrtoaddr`,
-  `bitcast`, `trunc`) and add/sub/xor use temporary ordinary instructions through
-  `isel/expand.py`. Their widths and wrapping flags follow ordinary selection;
-  global initializers remain intact. GEP expressions keep their existing path.
+  `bitcast`, `trunc`) and add/sub/xor become ordinary generic instructions through
+  `isel/expand.py`. Their widths follow scalar legalization; global initializers
+  remain intact. Constant GEPs become byte pointer additions in the same pass.
 - A `dso_local` global is a RIP-relative LEA; any other global is loaded from
   the GOT (`_isel_got_address()`), on `AnyState` since the GOT never changes.
 - Everything made in the entry block is sunk to its uses by code placement;
@@ -338,24 +357,25 @@ of narrow values take one of their own width.
   forms take the count modulo their width themselves, and a count the `and`
   would have cut down leaves the LLVM result poison anyway.
 - **`llvm.smin`/`smax`/`umin`/`umax`** select scalar integers from `i1`
-  through `i64` by calling the shared `expand_minmax()` helper on demand.
-  It builds a temporary `icmp` and `select`, freezing nonconstant inputs so
+  through `i64` using the shared `expand_minmax()` helper before legalization.
+  It builds an `icmp` and `select`, freezing nonconstant inputs so
   both uses see the same value. Ordinary comparison and select matching then
   choose `cmp`/`test` and a signed or unsigned `cmov`, including immediate
   comparisons for constant operands. Loads stay separate, shared by the
   comparison and move, and the intrinsic forwards its incoming state. Vector
   overloads and integers wider than 64 bits are not supported.
-- **`llvm.abs`** sign-extends narrow operands to their containing 32- or
-  64-bit register, then uses NEG and CMOV at that register width. Widths
-  between 32 and 64 therefore require the 64-bit forms as well.
-  For `abs(sub nsw a, b)` at 32 or 64 bits, x86 opts into the shared
-  `expand_abs_difference()` helper. It builds temporary forward and reverse
+- **`llvm.abs`** expands at its logical width to freeze, signed comparison,
+  subtraction and select before legalization. Legalization extends the signed
+  comparison and chooses a 32- or 64-bit subtraction. The selector respects that
+  operation width, including widths such as i33 carried in 64 bits.
+  For `abs(sub nsw a, b)`, x86 first opts into the shared
+  `expand_abs_difference()` helper. It builds generic forward and reverse
   differences and selects between them using the reverse difference's sign.
   Ordinary selection reuses SUB's flags for CMOV; normal MIR CSE can share the
   forward difference with other users. Both operands are frozen before being
   duplicated; x86 forwards these freezes to the already fixed MIR values.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
-  is false. Other forms keep the existing NEG/CMOV lowering.
+  is false. Other forms use the generic abs expansion.
 - **Bit counts and byte swaps** (`x86/_isel_intrinsics.py`) use the baseline
   ISA, as isel does not see the subtarget features yet. `llvm.ctlz` is `bsr`
   and an `xor` with width-1 that turns the index of the highest set bit into
@@ -400,7 +420,7 @@ of narrow values take one of their own width.
   include FMA, using the shared subtarget model (including CPU defaults and
   feature implications). A negated factor makes it `vfnmadd213`
   (`fmuladd_factors()`, `FMA_FORMS`); with FMA, preparation moves negations
-  out to such factors. Otherwise, `expand_fmuladd()` supplies temporary `fmul` and
+  out to such factors. Otherwise, `expand_fmuladd()` supplies generic `fmul` and
   `fadd` expressions for ordinary selection. Conversions to and from unsigned
   64-bit integers use the
   usual branch-free sequences.
@@ -627,16 +647,17 @@ choice between LEA and `add` for other uses does.
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`. The LLVM `tail`
   marker is not consulted.
-- **Small memory intrinsics**: LLVM preparation expands constant-size,
+- **Small memory intrinsics**: generic MIR expansion handles constant-size,
   nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
-  state planning. `X86Policy.memory_inline_max_bytes` defaults to 64;
+  vector and scalar legalization. `X86Policy.memory_inline_max_bytes` defaults to 64;
   set it to zero to keep the libcall path for every size. Chunks use ordinary
   16-byte vectors where SSE2 and tuning permit, plus 8/4/2/1-byte integers.
   Store budgets and overlapping tails are described below.
-  All source chunks are loaded before stores, preserving overlapping memmove
-  and exposing parallel reads. See [generic preparation](isel.md#small-memory-intrinsics).
+  Memcpy uses parallel load/store pairs, joined at the end. Memmove joins all
+  parallel reads before a serial store sequence; memset joins parallel stores.
+  See [memory expansion](isel.md#small-memory-intrinsics).
 - **Library calls**: `expand_memory_intrinsic()` builds ordinary calls for
-  memory intrinsics left after preparation, including large and variable
+  memory intrinsics left after MIR expansion, including large and variable
   lengths. Lengths narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to
   the 32-bit C `int`. The ordinary call selector handles ABI constraints,
   clobbers and frame setup, using the intrinsic's original state position.
@@ -680,11 +701,13 @@ choice between LEA and `add` for other uses does.
 
 ## Memory intrinsic policy
 
-`x86/memops.py` translates `X86Policy` into the generic preparation policy.
+`x86/memops.py` translates `X86Policy` into the generic MIR expansion policy.
 The byte limit defaults to 64 and remains independently configurable.
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;
 `memset_inline_max_stores` defaults to 16. Function `optsize`/`minsize` attributes
-reduce these budgets to 4 and 8. These match LLVM's
+reduce these budgets to 4 and 8. The copy budget also bounds the number of
+simultaneously live source chunks in memmove; the byte cap applies independently.
+These match LLVM's
 [x86 store budgets](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLowering.cpp#L2858).
 
 With SSE/SSE2 the first type is `<4 x i32>` (16 bytes), followed by i64/i32/i16/i8.

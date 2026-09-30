@@ -41,7 +41,7 @@ from target.registers import (
 )
 
 from .arbitrary import ARBITRARY, is_arbitrary
-from .jump_table import jump_table_users, jump_tables
+from .jump_table import JUMP_TABLE_DISPATCH, jump_table_users, jump_tables
 from .mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -710,10 +710,12 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                     ctx.error("Referenced jump table is not owned by this function")
     for index, (dispatch, table) in enumerate(tables):
         with context_block(ctx, dispatch):
-            if (
-                not dispatch.operations
-                or not isinstance(name := dispatch.terminator().name, MIOperationName)
-                or name.control_flow is not ControlFlowShape.INDIRECT
+            if not dispatch.operations or not (
+                (name := dispatch.terminator().name).has_trait(JUMP_TABLE_DISPATCH)
+                or (
+                    isinstance(name, MIOperationName)
+                    and name.control_flow is ControlFlowShape.INDIRECT
+                )
             ):
                 ctx.error(f"Jump table {index} requires an INDIRECT terminator")
             if not table.entries or any(

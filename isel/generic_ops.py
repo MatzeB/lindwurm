@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import TERMINATOR, OperationName
+from mir.jump_table import JUMP_TABLE_DISPATCH
 
 
 def _name(operation: str, *, terminator: bool = False) -> OperationName:
@@ -23,6 +24,11 @@ I_Return = _name("Return", terminator=True)
 I_Unreachable = _name("Unreachable", terminator=True)
 I_Br = _name("Br", terminator=True)
 I_Switch = _name("Switch", terminator=True)
+# The index is in range; entries in the block's MIJumpTable name successor slots.
+I_JumpTable = _name("JumpTable", terminator=True)
+I_JumpTable.traits.add(JUMP_TABLE_DISPATCH)
+# Integer bit test, returning i1. The index is taken modulo the word width.
+I_BitTest = _name("BitTest")
 I_Load = _name("Load")
 I_Store = _name("Store")
 I_AtomicCmpXchg = _name("AtomicCmpXchg")

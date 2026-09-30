@@ -3,7 +3,7 @@
 The source is the existing generic MIR function.
 The context builds a separate output function; target rules select demanded
 values and map explicit state results. No LLVM instruction graph is rebuilt or
-traversed. Scratch expansions create ordinary generic MIR operations.
+traversed. Generic expansions finish before this context is created.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from ir.ir import (
 from isel import generic as g
 from isel.extension import KnownExtensions
 from isel.mir_state import StatePlan
-from isel.switch import SwitchPlan
 from llvm_ir.data_layout import DataLayout
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -107,19 +106,13 @@ class ISelContext:
     arguments: list[BlockArgument]
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
-    # Replacement expressions/calls, outside the input function's block list.
-    temporary_blocks: list[Block] = field(default_factory=list, repr=False)
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
-    switch_plans: dict[Operation, SwitchPlan] = field(default_factory=dict, repr=False)
     # The members of struct values, which select to one value each: a
     # landing pad's exception pointer and selector, and phis of them.
     aggregate_parts: dict[g.SourceValue, tuple[Value, ...]] = field(
         default_factory=dict, repr=False
-    )
-    predecessor_map: dict[Block, tuple[Block, ...]] | None = field(
-        default=None, repr=False
     )
     # The one ARBITRARY value of each register class (mir/arbitrary.py), and
     # under None the one of the state type.
@@ -249,34 +242,6 @@ def isel_parent(ctx: ISelContext, instruction: g.SourceValue) -> Block:
     source_block = g.value_block(instruction)
     assert source_block is not None
     return isel_block(ctx, source_block)
-
-
-def isel_temporary_block(ctx: ISelContext, anchor: g.SourceValue) -> Block:
-    """Own temporary instructions selected into the same MIR block as anchor.
-
-    Append instructions in dependency order. These blocks have no terminator
-    or CFG membership, so do not put phis in them. Pure expressions can use the
-    ordinary value worklist. Replacement calls must be selected explicitly with
-    their original instruction as state anchor, never through the state walk.
-    Operand uses are real during selection and removed by cleanup afterwards.
-    """
-    block = Block(parent=ctx.source)
-    ctx.temporary_blocks.append(block)
-    ctx.value_map[block] = isel_parent(ctx, anchor)
-    return block
-
-
-def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
-    """Erase the scratch instructions of `isel_temporary_block()`, also after
-    a failed selection. Dropping the context is not enough: their operands
-    are values of the source MIR function, whose use lists would
-    keep them: later passes over the function would see uses in none of its
-    blocks."""
-    for block in reversed(ctx.temporary_blocks):
-        for instruction in reversed(block.operations.copy()):
-            g.erase_instruction(instruction)
-        ctx.value_map.pop(block, None)
-    ctx.temporary_blocks.clear()
 
 
 def isel_enqueue_state_value(

@@ -10,10 +10,8 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel import generic as g
 from isel import generic_ops
-from isel.expand import expand_abs_difference, expand_minmax
-from isel.isel import ISelContext
+from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
@@ -22,6 +20,7 @@ from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
 from x86.isel_context import X86ISel
+from x86.lower_generic import lower_x86_mir
 from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
@@ -49,11 +48,8 @@ def _print(module: Module) -> str:
     return stream.getvalue()
 
 
-@pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.parametrize("kind", ["abs", "smin", "smax", "umin", "umax"])
-def test_temporary_expressions_are_released(
-    monkeypatch: pytest.MonkeyPatch, fail: bool, kind: str
-) -> None:
+def test_expansions_are_real_mir_and_preserve_llvm(kind: str) -> None:
     source = (
         _source(32)
         if kind == "abs"
@@ -65,7 +61,6 @@ def test_temporary_expressions_are_released(
         }}
     """
     )
-    helper = expand_abs_difference if kind == "abs" else expand_minmax
     module = _parse(source)
     function = module.functions[-1]
     original = _print(module)
@@ -76,49 +71,34 @@ def test_temporary_expressions_are_released(
             values.add(instruction)
             values.update(instruction.operands)
     uses = {value: list(value.uses) for value in values}
-    contexts: list[ISelContext] = []
-
-    def expand(ctx: ISelContext, value: g.SourceValue) -> g.SourceValue | None:
-        result = helper(ctx, value)
-        assert g.matches(result, generic_ops.I_Select)
-        contexts.append(ctx)
-        block = g.value_block(result)
-        assert block not in function.basic_blocks
-        assert block in ctx.temporary_blocks
-        assert block is not None
-        assert sum(g.matches(i, generic_ops.I_Freeze) for i in block) == 2
-        assert all(
-            g.attr(i, "flags") == 0 for i in block if g.matches(i, generic_ops.I_Sub)
-        )
-        if fail:
-            raise RuntimeError("failure after expansion")
-        return result
-
-    monkeypatch.setattr(isel, helper.__name__, expand)
     for _ in range(2):
-        if fail:
-            with pytest.raises(RuntimeError, match="failure after expansion"):
-                lower_to_x86(function, x86_policy(function))
-        else:
-            selected = lower_to_x86(function, x86_policy(function))
-            check_function(MIVerifyContext(), selected)
+        mir = llvm2mir(function)
+        assert lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+        assert not any(op.name is generic_ops.I_Call for block in mir for op in block)
+        assert (
+            sum(op.name is generic_ops.I_Freeze for block in mir for op in block) == 2
+        )
+        assert any(op.name is generic_ops.I_Select for block in mir for op in block)
+        ctx = MIVerifyContext()
+        check_function(ctx, mir)
+        assert not ctx.errors
+        assert not lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
         assert _print(module) == original
-        for value in values:
-            assert value.uses == uses[value]
-        assert contexts and all(not ctx.temporary_blocks for ctx in contexts)
+        assert all(value.uses == uses[value] for value in values)
 
 
 @pytest.mark.parametrize("nsw,bits", [(False, 32), (False, 64)])
-def test_fallback_does_not_allocate_temporaries(
+def test_selection_does_not_build_generic_operations(
     monkeypatch: pytest.MonkeyPatch, nsw: bool, bits: int
 ) -> None:
-    contexts: list[ISelContext] = []
+    contexts: list[X86ISel] = []
     original = isel._select_function
 
     def select(ctx: X86ISel) -> MIFunction:
         contexts.append(ctx)
+        operations = tuple(op for block in ctx.source for op in block)
         result = original(ctx)
-        assert not ctx.temporary_blocks
+        assert tuple(op for block in ctx.source for op in block) == operations
         return result
 
     monkeypatch.setattr(isel, "_select_function", select)

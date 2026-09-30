@@ -14,11 +14,14 @@ from cg_test import CGContext, cg_function
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
+from isel.memops import lower_memory_intrinsics
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.lower_generic import lower_x86_mir
+from x86.lower_switch import lower_x86_switches
 from x86.vector_legalize import legalize_x86_vectors
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
@@ -103,7 +106,10 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         cg_function(ctx, function, index)
     phases = [
         llvm2mir,
+        lower_memory_intrinsics,
         legalize_x86_vectors,
+        lower_x86_switches,
+        lower_x86_mir,
         rewrite_generic_mir,
         plan_x86_abi,
         legalize_scalar_types,

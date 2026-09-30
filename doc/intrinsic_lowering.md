@@ -1,24 +1,26 @@
-# Intrinsic expansion during instruction selection
+# Intrinsic expansion before instruction selection
 
-Helpers construct temporary LLVM instructions on demand. Targets opt into an
-expansion before selecting the resulting expression with their usual matchers;
-this is not a separate pass over the input function. See `isel.md` for ownership,
-cleanup and state handling.
+Helpers construct ordinary generic MIR before legalization and ABI planning.
+`x86/lower_generic.py` chooses the target expansions and iterates to a fixed
+point. Replacements belong to the input function's real blocks, with explicit
+state dependencies. See `isel.md` for the phase contract.
 
 ## Implemented
 
 | Helper | x86 use |
 |---|---|
-| `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; ordinary comparison and select selection handles widths and operands. |
-| `expand_abs_difference()` | 32/64-bit `abs(sub nsw a, b)`; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
+| `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; scalar legalization handles widths before comparison/select selection. |
+| `expand_abs_difference()` | `abs(sub nsw a, b)` before width legalization; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
 | `expand_fmuladd()` | Separate multiply/add when FMA is disabled. The existing FMA feature gate keeps native fused selection. |
-| `expand_memory_intrinsic()` | Nonvolatile memcpy/memmove/memset calls with explicit C ABI integer types. Ordinary call selection supplies the ABI and original state position. |
+| `expand_memory_intrinsic()` | Nonvolatile memcpy/memmove/memset calls with explicit C ABI integer types. ABI planning sees the replacement call; its explicit state retains the original position. |
 
 The pure helpers live in `isel/expand.py`, library-call construction in
 `isel/libcalls.py`. Expanding min/max freezes reused nonconstant inputs; otherwise
 an undefined input could differ between the comparison and selected value.
-Unmatched patterns allocate no temporary graph. Cleanup runs after successful
-or failed selection and removes temporary uses from the input values.
+Unmatched patterns allocate no replacement. Replaced operations are erased with
+normal SSA helpers; selection needs no scratch blocks or cleanup protocol.
+Constant-expression children are also exposed before legalization. Libm and
+unwind resume become ordinary calls in `x86/lower_generic.py`.
 
 ## Candidate scan
 
@@ -40,7 +42,7 @@ better machine instructions.
 | `fabs`, `copysign` | Keep sign manipulation in the floating-point register bank; naive integer bitcasts would add register-bank transfers here. |
 | Floating min/max | Requires a separate design for NaNs and signed zero; do not reuse integer min/max expansion. |
 | `fma`, constrained FP | Never substitute ordinary multiply/add for required fused rounding or constrained exception behavior. |
-| Transcendental math | Future library-call policy should address runtime availability and errno/FP behavior. |
+| Transcendental math | Implemented scalar libm lowering; broader runtime/FP policies remain target choices. |
 
 The semantic screening follows LLVM's language reference:
 [min/max](https://llvm.org/docs/LangRef.html#llvm-smin-intrinsic),

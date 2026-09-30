@@ -28,6 +28,8 @@ from x86.gen.instructions import I_LEA64r, I_MOV32mi, I_MOV32rm, I_XOR32ri
 from x86.isel import VALUE_RULES, x86_select_instructions
 from x86.isel_context import X86ISel
 from x86.legalize import X86_SCALAR_LEGALIZATION
+from x86.lower_generic import lower_x86_mir
+from x86.lower_switch import lower_x86_switches
 from x86.policy import x86_policy
 from x86.vector_legalize import legalize_x86_vectors
 
@@ -43,6 +45,8 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
         x86_policy(source),
         parallel_loads=parallel_loads,
     )
+    lower_x86_switches(function, module.get_data_layout(), x86_policy(source))
+    lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
     rewrite_generic_mir(function, module.get_data_layout())
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
@@ -230,6 +234,10 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
     )
     reference.name = ops.I_Constant
     reference.properties = LLVMSource(constant)
+    layout = source.parent.get_data_layout()
+    assert lower_x86_mir(function, layout, x86_policy(source))
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     selected = _select(source, function)
     (lea,) = _operations(selected, I_LEA64r)
     address = lea.properties.src.address
@@ -255,8 +263,8 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         ("ptr", "undef", ARBITRARY),
         ("ptr", "poison", ARBITRARY),
         ("ptr", "@global", ops.I_Global),
-        ("i64", "ptrtoint (ptr @global to i64)", ops.I_Constant),
-        ("<2 x ptr>", "<ptr @global, ptr null>", ops.I_Constant),
+        ("i64", "ptrtoint (ptr @global to i64)", ops.I_PtrToInt),
+        ("<2 x ptr>", "<ptr @global, ptr null>", ops.I_InsertElement),
         ("<4 x i32>", "<i32 1, i32 undef, i32 poison, i32 4>", ops.I_Constant),
     ],
 )
@@ -275,7 +283,7 @@ def test_constant_rules_receive_native_operations(
     else:
         body = f"define {typ} @f() {{ ret {typ} {literal} }}"
     source, function = _prepare(f"@global = global i32 0\n{body}")
-    (constant,) = _operations(function, name)
+    constant = _operations(function, name)[-1]
     original = VALUE_RULES[name]
     seen: list[Operation] = []
 
@@ -395,3 +403,19 @@ def test_native_mir_rule_families(text: str) -> None:
                 for use in result.uses:
                     if isinstance(use, OpOperand):
                         assert use.owner.block in function.blocks
+
+
+@pytest.mark.parametrize("opcode", ["add", "sub", "mul"])
+def test_widened_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> None:
+    source, function = _prepare(f"""
+        @byte = internal constant i8 7
+        define i8 @f(i8 %x) {{
+            %y = load i8, ptr @byte
+            %r = {opcode} i8 %x, %y
+            ret i8 %r
+        }}
+    """)
+    selected = _select(source, function)
+    names = [op.name.name for block in selected for op in block]
+    assert "MOVZX32rm8" in names
+    assert not any(name in names for name in ("ADD32rm", "SUB32rm", "IMUL32rm"))

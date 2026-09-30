@@ -61,7 +61,7 @@ class X86Policy:
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
     loop_alignment: int = 16
-    # Inline ordinary constant-size memory intrinsics during LLVM preparation.
+    # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size.
     memory_inline_max_bytes: int = 64
     # LLVM's x86 budgets count stores (a copy also needs one load per store).

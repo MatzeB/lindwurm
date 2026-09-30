@@ -109,20 +109,7 @@ def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
     if not isinstance(value, ConstantVector):
         return None
     if isinstance(typ.element_type, PointerType):
-        # Select each address normally so symbols retain their relocations.
-        lanes: list[Value] = []
-        for element in value.operands:
-            assert isinstance(element, Constant)
-            selected = isel._isel_value_now(ctx, element)
-            assert selected is not None
-            lanes.append(
-                isel._register_move(ctx, ctx.entry, ins.I_MOV64toPQIrr, selected)
-            )
-        return (
-            lanes[0]
-            if len(lanes) == 1
-            else _binary(ctx, ctx.entry, ins.I_PUNPCKLQDQrr, lanes[0], lanes[1])
-        )
+        raise ValueError("Pointer vector constants must be expanded before selection")
     width = element_bits(typ)
     bits = 0
     for lane, element in enumerate(value.operands):

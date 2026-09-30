@@ -10,15 +10,16 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from isel import generic as g
-from isel.isel import ISelContext
-from isel.libcalls import expand_memory_intrinsic
+from isel import generic_ops as ops
+from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
-from x86 import isel
+from x86.abi_phases import ABIPlan, plan_x86_abi
+from x86.lower_generic import lower_x86_mir
 from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
@@ -112,8 +113,7 @@ def test_memory_calls_and_state_order(
         assert list(buffer) == [0, 17, 85, 2, 3, 4, 5, 7]
 
 
-@pytest.mark.parametrize("fail", [False, True])
-def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -> None:
+def test_replacement_call_is_planned_in_generic_mir() -> None:
     module = _parse(_source("memset", 32))
     function = module.functions[-1]
     before = _print(module)
@@ -123,41 +123,24 @@ def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -
             values.add(instruction)
             values.update(instruction.operands)
     uses = {value: list(value.uses) for value in values}
-    contexts: list[ISelContext] = []
-
-    def expand(
-        ctx: ISelContext,
-        value: g.SourceValue,
-        *,
-        size_type: IntegerType,
-        int_type: IntegerType,
-    ) -> g.SourceValue | None:
-        result = expand_memory_intrinsic(
-            ctx, value, size_type=size_type, int_type=int_type
-        )
-        assert result is not None
-        assert g.value_type(result) == PointerType(0)
-        assert [g.value_type(v) for v in g.call_arguments(result)] == [
-            PointerType(0),
-            IntegerType(32),
-            IntegerType(64),
-        ]
-        contexts.append(ctx)
-        if fail:
-            raise RuntimeError("failure after libcall expansion")
-        return result
-
-    monkeypatch.setattr(isel, "expand_memory_intrinsic", expand)
-    for _ in range(2):
-        if fail:
-            with pytest.raises(RuntimeError, match="failure after libcall expansion"):
-                lower_to_x86(function, x86_policy(function))
-        else:
-            selected = lower_to_x86(function, x86_policy(function))
-            check_function(MIVerifyContext(), selected)
-        assert _print(module) == before
-        assert all(value.uses == uses[value] for value in values)
-        assert contexts and all(not ctx.temporary_blocks for ctx in contexts)
+    mir = llvm2mir(function)
+    assert lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+    call = next(op for block in mir for op in block if op.name is ops.I_Call)
+    assert g.attr(g.input_value(call, 0), "name") == "memset"
+    assert g.value_type(call) == PointerType(0)
+    assert [g.value_type(v) for v in g.call_arguments(call)] == [
+        PointerType(0),
+        IntegerType(32),
+        IntegerType(64),
+    ]
+    ctx = MIVerifyContext()
+    check_function(ctx, mir)
+    assert not ctx.errors
+    plan_x86_abi(mir, function)
+    assert isinstance(mir.abi_plan, ABIPlan) and call in mir.abi_plan.calls
+    assert not lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+    assert _print(module) == before
+    assert all(value.uses == uses[value] for value in values)
 
 
 @pytest.mark.parametrize(

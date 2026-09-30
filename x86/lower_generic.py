@@ -1,0 +1,314 @@
+"""Expand generic MIR before ABI planning and scalar legalization.
+
+Target choices (FMA availability and runtime calls) live here. Replacements
+belong to real blocks with explicit state. Constant-expression and aggregate
+children are exposed before legalization; selection never builds scratch MIR.
+Run after vector legalization and before rewrite_generic_mir.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Operation
+from ir.mutate import remove_operands
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.expand import (
+    expand_abs_difference,
+    expand_constant_expression,
+    expand_fmuladd,
+    expand_integer_intrinsic,
+    expand_minmax,
+)
+from isel.libcalls import expand_memory_intrinsic
+from isel.rewrite import emit_before, input_state, replace_call, replace_pure
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantStruct,
+    ConstantVector,
+    GetElementPtrConstantExpr,
+    PtrAddConstantExpr,
+    UndefValue,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
+from llvm_ir.gep import decompose_gep
+from llvm_ir.instructions import TailCallKind
+from llvm_ir.linkage import Linkage
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    StructType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_void,
+    typ_x86_fp80,
+)
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from x86._isel_dynamic_stack import lower_dynamic_allocas
+from x86.gen.features import X86Feature
+from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
+from x86.policy import X86Policy
+
+_LIBM = frozenset(
+    (
+        "ceil",
+        "cos",
+        "exp",
+        "exp2",
+        "floor",
+        "log",
+        "log10",
+        "log2",
+        "nearbyint",
+        "pow",
+        "rint",
+        "round",
+        "sin",
+        "tan",
+        "trunc",
+    )
+)
+
+
+def _runtime_call(
+    anchor: Operation, name: str, typ: Type, arguments: tuple[g.SourceValue, ...]
+) -> Operation:
+    function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
+    target = Function(
+        type=PointerType(0),
+        name=name,
+        linkage=Linkage.EXTERNAL,
+        value_type=function_type,
+    )
+    return emit_before(
+        anchor,
+        ops.I_Call,
+        typ,
+        (target, *arguments),
+        function_type=function_type,
+        num_arguments=len(arguments),
+        tail_kind=TailCallKind.NONE,
+        argument_attributes=(),
+        return_attributes=(),
+        attributes=(),
+        attribute_groups=(),
+        calling_convention=0,
+        bundles=[],
+        forwards_variadic_arguments=False,
+    )
+
+
+def _lower_call(operation: Operation, policy: X86Policy) -> bool:
+    if operation.name is not ops.I_Call:
+        return False
+    target = g.payload(g.data_inputs(operation)[0])
+    if not isinstance(target, Function):
+        return False
+    name = target.name or ""
+    if not name.startswith("llvm."):
+        return False
+    if g.attr(operation, "bundles"):
+        return False
+    if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
+        call = expand_memory_intrinsic(
+            operation, size_type=IntegerType(64), int_type=IntegerType(32)
+        )
+        if call is None:
+            raise ValueError(f"Unsupported memory intrinsic {name}")
+        replace_call(operation, call)
+        return True
+    parts = name.split(".")
+    if len(parts) == 3 and parts[1] in _LIBM and parts[2] in ("f32", "f64"):
+        typ = typ_float if parts[2] == "f32" else typ_double
+        arguments = g.call_arguments(operation)
+        if (
+            g.value_type(operation) is not typ
+            or len(arguments) != (2 if parts[1] == "pow" else 1)
+            or any(g.value_type(arg) is not typ for arg in arguments)
+        ):
+            raise ValueError(f"Invalid floating-point intrinsic {name}")
+        call = _runtime_call(
+            operation,
+            parts[1] + ("f" if typ is typ_float else ""),
+            typ,
+            tuple(arguments),
+        )
+        replace_call(operation, call)
+        return True
+    if name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80") and (
+        g.value_type(operation) is typ_x86_fp80
+        or X86Feature.FeatureFMA not in policy.features
+    ):
+        replacement = expand_fmuladd(operation)
+        assert replacement is not None
+        replace_pure(operation, replacement)
+        return True
+    if name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
+        typ = g.value_type(operation)
+        if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
+            raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
+    for expand in (expand_integer_intrinsic, expand_minmax, expand_abs_difference):
+        replacement = expand(operation)
+        if replacement is not None:
+            replace_pure(operation, replacement)
+            return True
+    return False
+
+
+def _zero(typ: Type) -> Constant:
+    if isinstance(typ, IntegerType):
+        return ConstantInt(typ, 0)
+    if isinstance(typ, PointerType):
+        return ConstantPointerNull(typ)
+    if typ in (typ_float, typ_double, typ_x86_fp80):
+        return ConstantFP(typ, 0)
+    return ConstantAggregateZero(typ)
+
+
+def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
+    if operation.name is not ops.I_Constant:
+        return False
+    constant = g.payload(operation)
+    assert isinstance(constant, Constant)
+    typ = constant.type
+    replacement = expand_constant_expression(operation)
+    if replacement is not None:
+        replace_pure(operation, replacement)
+        return True
+    if isinstance(constant, (PtrAddConstantExpr, GetElementPtrConstantExpr)):
+        if isinstance(constant, GetElementPtrConstantExpr):
+            plan = decompose_gep(constant, layout)
+            if plan.terms:
+                raise ValueError("Nonconstant index in a constant GEP")
+            operands = (
+                g.constant_operand(constant.operands[0]),
+                ConstantInt(plan.index_type, plan.constant),
+            )
+        else:
+            operands = tuple(g.data_inputs(constant))
+        replace_pure(operation, emit_before(operation, ops.I_PtrAdd, typ, operands))
+        return True
+    if isinstance(typ, StructType) and isinstance(
+        constant, (ConstantStruct, ConstantAggregateZero)
+    ):
+        elements = (
+            tuple(g.constant_operand(v) for v in constant.operands)
+            if isinstance(constant, ConstantStruct)
+            else tuple(_zero(t) for t in typ.contained_types)
+        )
+        result: g.SourceValue = UndefValue(typ)
+        for index, element in enumerate(elements):
+            result = emit_before(
+                operation, ops.I_InsertValue, typ, (result, element), indices=(index,)
+            )
+        replace_pure(operation, g.as_value(operation.block, result))
+        return True
+    if (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, PointerType)
+        and isinstance(constant, ConstantVector)
+    ):
+        result = UndefValue(typ)
+        for index, element in enumerate(constant.operands):
+            result = emit_before(
+                operation,
+                ops.I_InsertElement,
+                typ,
+                (
+                    result,
+                    g.constant_operand(element),
+                    ConstantInt(IntegerType(32), index),
+                ),
+            )
+        replace_pure(operation, result)
+        return True
+    return False
+
+
+def _lower_float_helpers(operation: Operation) -> bool:
+    if operation.name is ops.I_Call and (
+        not isinstance(g.payload(g.input_value(operation, 0)), Function)
+        or g.attr(operation, "bundles")
+    ):
+        return False
+    typ = g.value_type(operation)
+    if operation.name is ops.I_FNeg and typ in (typ_float, typ_double):
+        operand = g.input_value(operation, 0)
+        bits = 1 << (31 if typ is typ_float else 63)
+        result = emit_before(
+            operation, I_FloatNeg, typ, (operand, ConstantFP(typ, bits))
+        )
+    elif operation.name is ops.I_Call and g.attr(
+        g.input_value(operation, 0), "name"
+    ) in ("llvm.fabs.f32", "llvm.fabs.f64"):
+        arguments = g.call_arguments(operation)
+        if (
+            typ not in (typ_float, typ_double)
+            or len(arguments) != 1
+            or g.value_type(arguments[0]) is not typ
+        ):
+            raise ValueError("Invalid floating-point absolute value")
+        bits = (1 << (31 if typ is typ_float else 63)) - 1
+        result = emit_before(
+            operation, I_FloatAbs, typ, (arguments[0], ConstantFP(typ, bits))
+        )
+    elif (
+        operation.name is ops.I_FPToUI
+        and typ == IntegerType(64)
+        and g.value_type(g.input_value(operation, 0)) in (typ_float, typ_double)
+    ):
+        operand = g.input_value(operation, 0)
+        source_type = g.value_type(operand)
+        bits = 1593835520 if source_type is typ_float else 4890909195324358656
+        result = emit_before(
+            operation, I_FPToUI64, typ, (operand, ConstantFP(source_type, bits))
+        )
+    else:
+        return False
+    replace_pure(operation, result)
+    return True
+
+
+def _lower_resume(operation: Operation) -> bool:
+    if operation.name is not ops.I_Resume:
+        return False
+    exception = emit_before(
+        operation,
+        ops.I_ExtractValue,
+        PointerType(0),
+        (g.input_value(operation, 0),),
+        indices=(0,),
+    )
+    call = _runtime_call(operation, "_Unwind_Resume", typ_void, (exception,))
+    call.add_operand(input_state(operation))
+    state = call.add_result(type_state)
+    remove_operands(operation, 0, len(operation.operands))
+    operation.add_operand(state)
+    operation.name = ops.I_Unreachable
+    return True
+
+
+def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
+    """Expose all expansion-created operations before ABI/type legalization."""
+    changed = lower_dynamic_allocas(function, layout)
+    again = True
+    while again:
+        again = False
+        for block in function:
+            for operation in tuple(block.operations):
+                if (
+                    _lower_constant(operation, layout)
+                    or _lower_call(operation, policy)
+                    or _lower_float_helpers(operation)
+                    or _lower_resume(operation)
+                ):
+                    changed = again = True
+    return changed

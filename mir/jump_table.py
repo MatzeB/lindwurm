@@ -17,13 +17,17 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ir.ir import Block, Operation
+from ir.ir import Block, Operation, Trait
 
 from .mifunction import MIBlockProperties
 from .mioperation import MIOperationName
 
 if TYPE_CHECKING:
     from .mifunction import MIFunction
+
+
+# A generic terminator whose index dispatches through the block-owned table.
+JUMP_TABLE_DISPATCH = Trait("jump_table_dispatch")
 
 
 @dataclass(slots=True, eq=False)

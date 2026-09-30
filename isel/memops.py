@@ -1,21 +1,26 @@
 """Recognize ordinary memory intrinsics and expand bounded constant sizes.
 
-`lower_memory_intrinsics()` mutates LLVM IR before state planning/selection.
-The policy supplies legal scalar/vector types and their required alignments.
-Copies read every chunk before writing, including for memmove.
+`lower_memory_intrinsics()` rewrites unscheduled generic MIR before vector
+and scalar legalization. The policy supplies scalar/vector access types and
+required alignments. Memcpy uses parallel load-to-store chains, joined at the
+end; memset uses parallel stores. Memmove joins all reads before a serial
+store chain because the ranges may overlap. Disabling parallel loads also
+serializes reads and memcpy/memset chunks.
 See doc/isel.md for eligibility, alignment and metadata rules.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import gcd
 
-from ir.ir import Operation
+from ir.ir import Operation, OperationName, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic as g
-from isel import generic_ops
-from llvm_ir.basic_block import Instruction
+from isel import generic_ops as ops
+from isel.llvm2mir import LLVMValueType
 from llvm_ir.constants import (
+    Constant,
     ConstantAggregateZero,
     ConstantInt,
     ConstantVector,
@@ -23,21 +28,11 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.instructions import (
-    Call,
-    InsertElement,
-    Load,
-    Mul,
-    PtrAdd,
-    ShuffleVector,
-    Store,
-    TailCallKind,
-    Trunc,
-    ZExt,
-)
-from llvm_ir.transform import erase_instruction, insert_before
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_void
-from llvm_ir.values import Value
+from llvm_ir.instructions import TailCallKind
+from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from mir.state_join import join_states
 
 
 @dataclass(slots=True, frozen=True)
@@ -112,6 +107,10 @@ class MemoryLoweringPolicy:
             raise ValueError("Invalid memory lowering policy")
 
 
+def _aligned(access: MemOpAccess, at: int, source: int, destination: int) -> bool:
+    return min(gcd(source, at), gcd(destination, at)) >= access.minimum_alignment
+
+
 def _chunks(
     size: int,
     source_alignment: int,
@@ -124,18 +123,14 @@ def _chunks(
     offset = 0
     first = 0
 
-    def aligned(access: MemOpAccess, at: int) -> bool:
-        return (
-            min(gcd(source_alignment, at), gcd(destination_alignment, at))
-            >= access.minimum_alignment
-        )
-
     while offset < size:
         remaining = size - offset
         for index in range(first, len(policy.accesses)):
             access = policy.accesses[index]
             width = access.size
-            if width <= remaining and aligned(access, offset):
+            if width <= remaining and _aligned(
+                access, offset, source_alignment, destination_alignment
+            ):
                 chunks.append((offset, access))
                 offset += width
                 first = index
@@ -146,7 +141,9 @@ def _chunks(
                 and width > remaining
                 and index + 1 < len(policy.accesses)
                 and policy.accesses[index + 1].size < remaining
-                and aligned(access, size - width)
+                and _aligned(
+                    access, size - width, source_alignment, destination_alignment
+                )
             ):
                 chunks.append((size - width, access))
                 offset = size
@@ -158,41 +155,24 @@ def _chunks(
     return chunks
 
 
-def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | None:
+def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     """Match nonvolatile address-space-zero calls with lengths <= size_bits.
 
-    Shared by preparation and the libcall fallback. Unsupported overloads,
+    Shared by MIR expansion and the libcall fallback. Unsupported overloads,
     bundles and calling conventions need their own lowering; malformed types
-    on a recognized overload are errors.
+    on a recognized overload are errors. Operands come from the current MIR.
     """
-    if not isinstance(value, (Call, Operation)):
+    if value.name is not ops.I_Call:
         return None
-    if isinstance(value, Operation):
-        if value.name is not generic_ops.I_Call:
-            return None
-        target = g.payload(value.operands[0].value)
-        arguments = g.call_arguments(value)
-        types = [g.value_type(argument) for argument in arguments]
-        volatile = g.int_constant(arguments[-1])
-        typ = g.value_type(value)
-        function_type = g.attr(value, "function_type")
-        bundles = g.attr(value, "bundles")
-        convention = g.attr(value, "calling_convention")
-        tail_kind = g.attr(value, "tail_kind")
-    else:
-        target = value.operands[Call.OP_target]
-        arguments = value.arguments
-        types = [argument.type for argument in arguments]
-        volatile = (
-            arguments[-1].value
-            if arguments and isinstance(arguments[-1], ConstantInt)
-            else None
-        )
-        typ = value.type
-        function_type = value.function_type
-        bundles = value.bundles
-        convention = value.calling_convention
-        tail_kind = value.tail_kind
+    target = g.payload(g.data_inputs(value)[0])
+    arguments = g.call_arguments(value)
+    types = [g.value_type(argument) for argument in arguments]
+    volatile = g.int_constant(arguments[-1]) if arguments else None
+    typ = g.value_type(value)
+    function_type = g.attr(value, "function_type")
+    bundles = g.attr(value, "bundles")
+    convention = g.attr(value, "calling_convention")
+    tail_kind = g.attr(value, "tail_kind")
     if not isinstance(target, Function):
         return None
     name = target.name or ""
@@ -231,23 +211,201 @@ def memory_intrinsic_routine(value: Value | Operation, size_bits: int) -> str | 
     return routine
 
 
-def _alignment(call: Call, index: int) -> int:
-    if index < len(call.argument_attributes):
-        for attribute in call.argument_attributes[index]:
+def _alignment(call: Operation, index: int) -> int:
+    attributes = g.attr(call, "argument_attributes", ())
+    if index < len(attributes):
+        for attribute in attributes[index]:
             if attribute.name == "align":
                 assert isinstance(attribute.argument, int)
                 return attribute.argument
     return 1
 
 
-def lower_memory_intrinsics(
-    function: Function, data_layout: DataLayout, policy: MemoryLoweringPolicy
-) -> bool:
-    """Expand eligible constant sizes at their original program position.
+@dataclass(slots=True)
+class Context:
+    anchor: Operation = field(repr=False)
+    index_type: IntegerType
+    fills: dict[IntegerType | VectorType, Value] = field(
+        default_factory=dict, repr=False
+    )
 
-    No access extends past the requested length. Zero bytes remove the call
-    without touching either pointer. Modules with non-integral pointers keep
-    their copies: integer accesses cannot preserve external pointer state.
+
+def _emit(
+    ctx: Context,
+    name: OperationName,
+    typ: Type,
+    operands: tuple[Value, ...],
+    *,
+    state: Value | None = None,
+    align: int | None = None,
+) -> Operation:
+    anchor = ctx.anchor
+    # Whole-copy metadata (notably tbaa.struct) does not describe a slice.
+    attributes: dict[str, object] = {
+        "metadata": [
+            (kind, md) for kind, md in g.attr(anchor, "metadata") if kind == "dbg"
+        ],
+        "flags": 0,
+    }
+    if align is not None:
+        attributes.update(align=align, volatile=False, ordering=None, elementwise=False)
+    result = Operation(
+        name, anchor.block, g.GenericAttributes(attributes, anchor.properties)
+    )
+    for value in operands:
+        result.add_operand(value)
+    if typ is not typ_void:
+        result.add_result(LLVMValueType(typ))
+    if state is not None:
+        result.add_operand(state)
+        result.add_result(type_state)
+    anchor.block.operations.insert(anchor.block.operations.index(anchor), result)
+    return result
+
+
+def _constant(ctx: Context, constant: Constant) -> Value:
+    value = g.as_value(ctx.anchor.block, constant)
+    g.insert_before(ctx.anchor, value)
+    return value
+
+
+def _address(ctx: Context, base: Value, offset: int) -> Value:
+    if offset == 0:
+        return base
+    index = _constant(ctx, ConstantInt(ctx.index_type, offset))
+    return _emit(ctx, ops.I_PtrAdd, g.value_type(base), (base, index)).results[0]
+
+
+def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
+    if typ in ctx.fills:
+        return ctx.fills[typ]
+    value: Value
+    if isinstance(typ, VectorType):
+        element = typ.element_type
+        assert isinstance(element, IntegerType)
+        scalar = _fill(ctx, source, element)
+        constant = g.int_constant(scalar)
+        if constant is not None:
+            lane = ConstantInt(element, constant)
+            value = _constant(ctx, ConstantVector(typ, [lane] * typ.num_elements))
+        else:
+            undefined = _constant(ctx, UndefValue(typ))
+            zero = _constant(ctx, ConstantInt(IntegerType(32), 0))
+            inserted = _emit(
+                ctx, ops.I_InsertElement, typ, (undefined, scalar, zero)
+            ).results[0]
+            mask = _constant(
+                ctx,
+                ConstantAggregateZero(VectorType(IntegerType(32), typ.num_elements)),
+            )
+            value = _emit(
+                ctx, ops.I_ShuffleVector, typ, (inserted, undefined, mask)
+            ).results[0]
+    elif (constant := g.int_constant(source)) is not None:
+        bits = (constant & 255) * ((1 << typ.bits) - 1) // 255
+        if bits >= 1 << (typ.bits - 1):
+            bits -= 1 << typ.bits
+        value = _constant(ctx, ConstantInt(type=typ, value=bits))
+    else:
+        larger = next(
+            (t for t in ctx.fills if isinstance(t, IntegerType) and t.bits > typ.bits),
+            None,
+        )
+        if larger is not None:
+            value = _emit(ctx, ops.I_Trunc, typ, (ctx.fills[larger],)).results[0]
+        else:
+            byte = _emit(ctx, ops.I_ZExt, typ, (source,)).results[0]
+            multiplier = _constant(ctx, ConstantInt(typ, ((1 << typ.bits) - 1) // 255))
+            value = _emit(ctx, ops.I_Mul, typ, (byte, multiplier)).results[0]
+    ctx.fills[typ] = value
+    return value
+
+
+def _expand(
+    call: Operation,
+    routine: str,
+    chunks: list[tuple[int, MemOpAccess]],
+    index_type: IntegerType,
+    *,
+    parallel_loads: bool,
+) -> None:
+    destination, source, _length = g.call_arguments(call)[:3]
+    inputs = [
+        operand.value for operand in call.operands if operand.value.type is type_state
+    ]
+    assert len(inputs) == 1
+    assert len(call.results) == 1 and call.results[0].type is type_state
+    incoming = inputs[0]
+    state = incoming
+    ctx = Context(call, index_type, {IntegerType(8): source})
+    source_alignment, destination_alignment = _alignment(call, 1), _alignment(call, 0)
+    values: list[Value] = []
+    reads: list[Value] = []
+    if routine == "memmove":
+        # Unknown overlap requires a snapshot of the complete source range.
+        for offset, access in chunks:
+            load = _emit(
+                ctx,
+                ops.I_Load,
+                access.type,
+                (_address(ctx, source, offset),),
+                state=incoming if parallel_loads else state,
+                align=gcd(source_alignment, offset),
+            )
+            value, state = load.results
+            values.append(value)
+            reads.append(state)
+        if parallel_loads:
+            state = join_states(call.block, reads, fallback=incoming)
+    writes: list[Value] = []
+    parallel_stores = parallel_loads and routine != "memmove"
+    for index, (offset, access) in enumerate(chunks):
+        if parallel_stores:
+            state = incoming
+        if routine == "memcpy":
+            load = _emit(
+                ctx,
+                ops.I_Load,
+                access.type,
+                (_address(ctx, source, offset),),
+                state=state,
+                align=gcd(source_alignment, offset),
+            )
+            value, state = load.results
+        elif routine == "memset":
+            value = _fill(ctx, source, access.type)
+        else:
+            value = values[index]
+        store = _emit(
+            ctx,
+            ops.I_Store,
+            typ_void,
+            (value, _address(ctx, destination, offset)),
+            state=state,
+            align=gcd(destination_alignment, offset),
+        )
+        state = store.results[0]
+        writes.append(state)
+    if parallel_stores:
+        state = join_states(call.block, writes, fallback=incoming)
+    replace_uses_with(call.results[0], state)
+    invalidate_operation(call)
+
+
+def lower_memory_intrinsics(
+    function: MIFunction,
+    data_layout: DataLayout,
+    policy: MemoryLoweringPolicy,
+    *,
+    parallel_loads: bool = True,
+) -> bool:
+    """Expand bounded memory calls using current MIR data and state operands.
+
+    Run before vector and scalar legalization. No access extends past the
+    requested length. Zero bytes forward incoming state without touching either
+    pointer. Non-integral-pointer modules keep copies: integer accesses cannot
+    preserve external pointer state. All eligibility/budget checks precede
+    mutation of a call; unsupported calls remain available to libcall lowering.
     """
     if policy.max_bytes == 0:
         return False
@@ -255,132 +413,39 @@ def lower_memory_intrinsics(
     if isinstance(specification, bytes):
         specification = specification.decode("ascii")
     non_integral = any(part.startswith("ni:") for part in specification.split("-"))
-    instructions = [instruction for block in function for instruction in block]
-    names = {
-        value.name
-        for value in [*function.arguments, *function.basic_blocks, *instructions]
-    }
-    serial = 0
-
-    def emit(anchor: Call, new: Instruction) -> Instruction:
-        nonlocal serial
-        if new.type is not typ_void:
-            while (name := f"mem.prep.{serial}") in names:
-                serial += 1
-            serial += 1
-            names.add(name)
-            new.name = name
-        # Whole-copy metadata (notably tbaa.struct) does not describe a slice.
-        new.metadata = [(kind, md) for kind, md in anchor.metadata if kind == "dbg"]
-        insert_before(anchor, new)
-        return new
-
     index_type = IntegerType(data_layout.index_size_bits())
-
-    def address(anchor: Call, base: Value, offset: int) -> Value:
-        if offset == 0:
-            return base
-        return emit(
-            anchor, PtrAdd(None, base, ConstantInt(type=index_type, value=offset))
-        )
-
-    def fill(
-        anchor: Call,
-        source: Value,
-        type: IntegerType | VectorType,
-        fills: dict[IntegerType | VectorType, Value],
-    ) -> Value:
-        if type in fills:
-            return fills[type]
-        value: Value
-        if isinstance(type, VectorType):
-            element = type.element_type
-            assert isinstance(element, IntegerType)
-            scalar = fill(anchor, source, element, fills)
-            if isinstance(scalar, ConstantInt):
-                value = ConstantVector(type, [scalar] * type.num_elements)
-            else:
-                undefined = UndefValue(type)
-                inserted = emit(
-                    anchor,
-                    InsertElement(
-                        None,
-                        undefined,
-                        scalar,
-                        ConstantInt(IntegerType(32), 0),
-                    ),
-                )
-                mask = ConstantAggregateZero(
-                    VectorType(IntegerType(32), type.num_elements)
-                )
-                value = emit(anchor, ShuffleVector(None, inserted, undefined, mask))
-        elif isinstance(source, ConstantInt):
-            bits = (source.value & 255) * ((1 << type.bits) - 1) // 255
-            if bits >= 1 << (type.bits - 1):
-                bits -= 1 << type.bits
-            value = ConstantInt(type=type, value=bits)
-        else:
-            larger = next(
-                (t for t in fills if isinstance(t, IntegerType) and t.bits > type.bits),
-                None,
-            )
-            if larger is not None:
-                value = emit(anchor, Trunc(type, None, fills[larger]))
-            else:
-                byte = emit(anchor, ZExt(type, None, source))
-                multiplier = ConstantInt(type=type, value=((1 << type.bits) - 1) // 255)
-                value = emit(anchor, Mul(None, type, byte, multiplier))
-        fills[type] = value
-        return value
-
     changed = False
-    for call in instructions:
-        routine = memory_intrinsic_routine(call, data_layout.pointer_size_bits())
-        if routine is None:
-            continue
-        assert isinstance(call, Call)
-        destination, source, length = call.arguments[:3]
-        if not isinstance(length, ConstantInt):
-            continue
-        assert isinstance(length.type, IntegerType)
-        size = length.value & ((1 << length.type.bits) - 1)
-        if size > policy.max_bytes or size >= 1 << (index_type.bits - 1):
-            continue
-        if non_integral and routine != "memset":
-            continue
-
-        destination_alignment = _alignment(call, 0)
-        source_alignment = (
-            destination_alignment if routine == "memset" else _alignment(call, 1)
-        )
-        chunks = _chunks(
-            size,
-            source_alignment,
-            destination_alignment,
-            policy,
-            policy.max_set_stores if routine == "memset" else policy.max_copy_stores,
-        )
-        if chunks is None:
-            continue
-
-        fills: dict[IntegerType | VectorType, Value] = {IntegerType(8): source}
-
-        values: list[Value] = []
-        for offset, access in chunks:
-            if routine != "memset":
-                pointer = address(call, source, offset)
-                value = emit(
-                    call,
-                    Load(None, access.type, pointer, gcd(source_alignment, offset)),
-                )
-            else:
-                value = fill(call, source, access.type, fills)
-            values.append(value)
-
-        # All reads precede every write, even when the ranges overlap by one byte.
-        for (offset, _), value in zip(chunks, values, strict=True):
-            pointer = address(call, destination, offset)
-            emit(call, Store(None, value, pointer, gcd(destination_alignment, offset)))
-        erase_instruction(call)
-        changed = True
+    for block in function:
+        for call in tuple(block.operations):
+            routine = memory_intrinsic_routine(call, data_layout.pointer_size_bits())
+            if routine is None:
+                continue
+            length = g.call_arguments(call)[2]
+            length_type = g.value_type(length)
+            assert isinstance(length_type, IntegerType)
+            constant = g.int_constant(length)
+            if constant is None:
+                continue
+            size = constant & ((1 << length_type.bits) - 1)
+            if size > policy.max_bytes or size >= 1 << (index_type.bits - 1):
+                continue
+            if non_integral and routine != "memset":
+                continue
+            destination_alignment = _alignment(call, 0)
+            source_alignment = (
+                destination_alignment if routine == "memset" else _alignment(call, 1)
+            )
+            chunks = _chunks(
+                size,
+                source_alignment,
+                destination_alignment,
+                policy,
+                policy.max_set_stores
+                if routine == "memset"
+                else policy.max_copy_stores,
+            )
+            if chunks is None:
+                continue
+            _expand(call, routine, chunks, index_type, parallel_loads=parallel_loads)
+            changed = True
     return changed

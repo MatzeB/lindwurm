@@ -39,7 +39,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
 # Use Value for SSA operands and Operation for instruction rules. SourceValue
-# is for helpers shared with payload selection and scratch-expression builders.
+# is for helpers shared with payload selection and generic rewrite builders.
 # LLVM values here are exclusively opaque constant/global payloads, including
 # the children of constant expressions. They never represent instruction SSA.
 type SourceValue = Value | Operation | Constant | GlobalValue
@@ -147,6 +147,8 @@ def value_type(value: SourceValue) -> Type:
         assert isinstance(function, MIFunction)
         return source_function(function).arguments[value.index - 1].type
     assert isinstance(value, OpResult)
+    if value.owner.name in (ops.I_Call, ops.I_Invoke):
+        return attr(value.owner, "function_type").return_type
     source = value.owner.properties
     assert isinstance(source, LLVMSource)
     return source.value.type
