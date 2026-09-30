@@ -6,11 +6,12 @@ import random
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, Type, Value
+from ir.ir import Block, Operation, OperationName, OpResult, Type, Value
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand
 from regalloc.liveness import compute_liveness
+from regalloc.liveness_query import SSALivenessQuery
 from target.registers import Register
 
 OP = OperationName("op")
@@ -75,6 +76,48 @@ def _compare(function: MIFunction, exclude: set[Register] | None = None) -> None
     sparse = compute_liveness(exclude, function)
     dense = _dense(function, exclude)
     assert {b: (set(i.live_in), set(i.live_out)) for b, i in sparse.items()} == dense
+    query = SSALivenessQuery(function, frozenset(exclude))
+    values = {
+        value
+        for block in function.blocks
+        for value in (
+            *block.arguments,
+            *(v for op in block.operations for v in op.results),
+            *(o.value for op in block.operations for o in op.operands),
+            *(o.value for edge in block.outs for o in edge.operands),
+        )
+    }
+    for block, (live_in, live_out) in dense.items():
+        for value in values:
+            assert query.live_in(value, block) is (value in live_in)
+            assert query.live_out(value, block) is (value in live_out)
+
+
+def _conflicts(function: MIFunction) -> set[frozenset[Value]]:
+    """Dense point liveness plus definition writes, independent of queries."""
+    dense = _dense(function, set())
+    conflicts: set[frozenset[Value]] = set()
+    for block in function.blocks:
+        live = dense[block][1].copy()
+        for operation in reversed(block.operations):
+            definitions = {v for v in operation.results if not is_arbitrary(v)}
+            for defined in definitions:
+                conflicts.update(
+                    frozenset((defined, other))
+                    for other in live | definitions
+                    if other is not defined
+                )
+            live.difference_update(operation.results)
+            live.update(
+                o.value for o in operation.operands if not is_arbitrary(o.value)
+            )
+        for argument in block.arguments:
+            conflicts.update(
+                frozenset((argument, other))
+                for other in live | set(block.arguments)
+                if other is not argument
+            )
+    return conflicts
 
 
 def test_local_uses_and_unused_results_do_not_cross_boundaries() -> None:
@@ -165,6 +208,10 @@ def test_long_predecessor_chain_is_iterative() -> None:
     assert all(value in flow[b].live_out for b in blocks[:-1])
     assert not flow[blocks[0]].live_in
     assert not flow[blocks[-1]].live_out
+    query = SSALivenessQuery(fn)
+    assert query.live_in(value, blocks[-1])
+    assert query.live_out(value, blocks[0])
+    assert not query.live_in(value, blocks[0])
 
 
 @pytest.mark.parametrize("seed", range(50))
@@ -199,3 +246,145 @@ def test_generated_ssa_graphs_match_dense_analysis(seed: int) -> None:
         and list(first[b].live_out) == list(second[b].live_out)
         for b in blocks
     )
+
+
+def test_interference_queries_include_unused_writes_and_simultaneous_definitions() -> (
+    None
+):
+    fn, (block,) = _graph([()])
+    argument = block.add_argument(TYPE)
+    unused_argument = block.add_argument(TYPE)
+    first = _op(block, argument)
+    assert isinstance(first, OpResult)
+    unused_result = first.owner.add_result(TYPE)
+    last_use = _op(block, first)
+    assert isinstance(last_use, OpResult)
+    query = SSALivenessQuery(fn)
+    assert query.live_before(first, last_use.owner)
+    assert not query.live_after(first, last_use.owner)
+    assert not query.interferes(first, last_use)
+    assert query.interferes(first, unused_result)
+    assert query.interferes(argument, unused_argument)
+    assert not query.interferes(first, first)
+    assert not query.live_before(first, first.owner)
+    assert query.live_after(first, first.owner)
+    # A later use keeps first live across an otherwise dead result's write.
+    _op(block, first)
+    assert query.interferes(first, last_use)
+    assert not query.interferes(argument, last_use)
+
+
+def test_query_survives_instruction_and_edge_operand_changes() -> None:
+    fn, (entry, end) = _graph([(1,), ()])
+    first, second = _op(entry), _op(entry)
+    use = _op(end, first)
+    assert isinstance(use, OpResult)
+    end.add_argument(TYPE)
+    edge_operand = entry.outs[0].add_operand(first)
+    query = SSALivenessQuery(fn)
+    assert query.live_in(first, end)
+    assert not query.live_in(second, end)
+    use.owner.operands[0].set(second)
+    assert not query.live_in(first, end)
+    assert query.live_in(second, end)
+    assert query.live_out(first, entry)
+    edge_operand.set(second)
+    assert not query.live_out(first, entry)
+    # Queries read the current schedule, rather than caching stale positions.
+    assert isinstance(first, OpResult) and isinstance(second, OpResult)
+    reader = _op(entry, first)
+    assert isinstance(reader, OpResult)
+    assert query.interferes(first, second)
+    entry.operations.remove(reader.owner)
+    entry.operations.insert(1, reader.owner)
+    assert not query.interferes(first, second)
+    reader.owner.operands[0].clear()
+    entry.operations.remove(reader.owner)
+    assert not query.live_after(first, first.owner)
+
+
+def test_reentering_definition_does_not_keep_the_old_instance_alive() -> None:
+    fn, (_entry, header, consume, latch) = _graph([(1,), (2, 3), (3,), (1,)])
+    value = _op(header)
+    _op(consume, value)
+    query = SSALivenessQuery(fn)
+    assert query.live_out(value, header)
+    assert not query.live_in(value, header)
+    assert not query.live_out(value, consume)
+    assert not query.live_in(value, latch)
+    _compare(fn)
+
+
+def test_query_handles_irreducible_and_disconnected_cycles() -> None:
+    fn, blocks = _graph([(1, 2), (3,), (3,), (1, 2), (5,), (4,)])
+    entry, left, right, body, dead, dead_body = blocks
+    live = entry.add_argument(TYPE)
+    _op(left, live)
+    a, b = left.add_argument(TYPE), right.add_argument(TYPE)
+    body.outs[0].add_operand(live)
+    body.outs[1].add_operand(live)
+    entry.outs[0].add_operand(live)
+    entry.outs[1].add_operand(live)
+    _op(left, a)
+    _op(right, b)
+    outside = dead.add_argument(TYPE)
+    inner = _op(dead_body, outside)
+    _op(dead_body, outside, inner)
+    query = SSALivenessQuery(fn)
+    assert query.live_out(live, right)
+    assert query.interferes(outside, inner)
+    assert not query.interferes(a, b)
+    _compare(fn)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_interference_matches_dense_definition_conflicts(seed: int) -> None:
+    rng = random.Random(seed)  # noqa: S311 -- reproducible CFGs
+    count = 10
+    fn, blocks = _graph(
+        [(i + 1, rng.randrange(1, count)) for i in range(count - 1)] + [(1,)]
+    )
+    roots = [blocks[0].add_argument(TYPE) for _ in range(3)]
+    arguments = [block.add_argument(TYPE) for block in blocks]
+    for block, argument in zip(blocks, arguments, strict=True):
+        available: list[Value] = [*roots, argument]
+        for _ in range(3):
+            value = _op(block, rng.choice(available), rng.choice(available))
+            available.append(value)
+            assert isinstance(value, OpResult)
+            value.owner.add_result(TYPE)  # unused simultaneous definition
+        for edge in block.outs:
+            edge.add_operand(rng.choice(available))
+    values = [
+        value
+        for block in blocks
+        for value in (
+            *block.arguments,
+            *(v for op in block.operations for v in op.results),
+        )
+    ]
+    conflicts = _conflicts(fn)
+    query = SSALivenessQuery(fn)
+    boundaries = _dense(fn, set())
+    for block in blocks:
+        live = boundaries[block][1].copy()
+        for operation in reversed(block.operations):
+            for value in values:
+                assert query.live_after(value, operation) is (value in live)
+            live.difference_update(operation.results)
+            live.update(operand.value for operand in operation.operands)
+            for value in values:
+                assert query.live_before(value, operation) is (value in live)
+    for index, first in enumerate(values):
+        for second in values[index + 1 :]:
+            expected = frozenset((first, second)) in conflicts
+            assert query.interferes(first, second) is expected
+            assert query.interferes(second, first) is expected
+
+
+def test_query_rejects_interference_without_ssa_definitions() -> None:
+    fn, (block,) = _graph([()])
+    query = SSALivenessQuery(fn)
+    with pytest.raises(TypeError, match="SSA definitions"):
+        query.interferes(Value(TYPE), block.add_argument(TYPE))
+    assert len(repr(query)) < 200

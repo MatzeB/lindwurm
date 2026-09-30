@@ -77,8 +77,52 @@ tie-breaking. Tests compare against an independent dense solver.
 
 This analysis requires SSA definition/use relationships. It does not infer
 the lifetime of mutable spill-slot contents from their frame-ready state.
-The CFG-precomputed, on-demand liveness queries in libfirm's `irlivechk.c`
-are a separate possible extension; this implementation stores boundary sets.
+`regalloc/liveness_query.py` complements these enumerable sets with direct
+queries inspired by libfirm's `irlivechk.c`:
+
+```python
+from regalloc.liveness_query import SSALivenessQuery
+
+queries = SSALivenessQuery(function)
+queries.live_in(value, block)
+queries.live_out(value, block)
+queries.live_before(value, operation)
+queries.live_after(value, operation)
+queries.interferes(first, second)
+```
+
+Construction computes dominance and a DFS forest. Removing DFS backedges
+leaves a DAG; reverse topological propagation computes two integer bitsets
+per block: reduced reachability and the backedge targets reachable through
+that reduced graph. A query reads the value's current uses and searches these
+summaries inside the definition's strict dominance subtree. It follows
+backedge targets as needed, including in irreducible loops, rather than
+precomputing libfirm's additional backedge-chain closure. It never crosses
+the definition again: a use of the next loop iteration's SSA instance does
+not keep the old instance alive. For entry-unreachable components, where
+the dominator tree has no answer, it falls back to graph search stopping at
+the definition. External values have no such stop.
+
+This caches CFG information only, not value liveness or operation positions.
+Instruction insertion, removal and movement, and edge-operand rewrites, need
+no rebuild provided the IR remains valid SSA with correct use lists. Rebuild
+after any block or CFG-edge change. Block queries work independently of
+instruction order; instruction-point and interference queries require a
+valid schedule. Local positions are read from the current block list.
+
+Interference includes writes at definitions, even when their result is dead.
+An input dying at an instruction can share storage with its result; distinct
+results of the same instruction and arguments of the same block conflict.
+ARBITRARY values and a value paired with itself never conflict. The pairwise
+API requires actual SSA definitions, not bare external Values. Register-bank
+compatibility, ties, early clobbers and physical-register clobbers remain the
+client's responsibility. It does not interpret a state token as spill contents.
+
+The reachability summaries can use quadratic space in the block count.
+Queries inspect current uses and may visit multiple backedge summaries; they
+are not constant-time. Clients needing many complete live sets should keep
+using `compute_liveness()`. The query object is useful when clients need
+individual answers, especially while changing instructions with a fixed CFG.
 
 ## Choosing locations
 

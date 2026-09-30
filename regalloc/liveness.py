@@ -66,6 +66,40 @@ def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
         print(f"  - liveout: {' '.join(get_value_name(v) for v in live_out)}")
 
 
+def _propagate(
+    value: Value,
+    block: Block,
+    at_end: bool,
+    liveness: LivenessInfo,
+    predecessors: dict[Block, list[Block]],
+) -> None:
+    if is_arbitrary(value):
+        return
+    if isinstance(value, BlockArgument):
+        definition = value.owner
+    elif isinstance(value, OpResult):
+        definition = value.owner.block
+    else:
+        definition = None
+    if at_end:
+        pending = [block]
+    else:
+        if block is definition or value in liveness[block].live_in:
+            return
+        liveness[block].live_in[value] = None
+        pending = list(predecessors[block])
+    while pending:
+        current = pending.pop()
+        info = liveness[current]
+        if value in info.live_out:
+            continue
+        info.live_out[value] = None
+        if current is definition or value in info.live_in:
+            continue
+        info.live_in[value] = None
+        pending.extend(predecessors[current])
+
+
 def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessInfo:
     """Compute live-in/out sets without repeatedly simulating instructions.
 
@@ -79,40 +113,13 @@ def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessIn
         block: [edge.source for edge in block.ins] for block in function.blocks
     }
 
-    def propagate(value: Value, block: Block, at_end: bool) -> None:
-        if is_arbitrary(value):
-            return
-        if isinstance(value, BlockArgument):
-            definition = value.owner
-        elif isinstance(value, OpResult):
-            definition = value.owner.block
-        else:
-            definition = None
-        if at_end:
-            pending = [block]
-        else:
-            if block is definition or value in liveness[block].live_in:
-                return
-            liveness[block].live_in[value] = None
-            pending = list(predecessors[block])
-        while pending:
-            current = pending.pop()
-            info = liveness[current]
-            if value in info.live_out:
-                continue
-            info.live_out[value] = None
-            if current is definition or value in info.live_in:
-                continue
-            info.live_in[value] = None
-            pending.extend(predecessors[current])
-
     # Edges read terminator results, so an edge use in the definition block
     # still needs live_out. Its destination argument is a separate definition.
     # Visit all blocks: traps, closed cycles and disconnected components too.
     for block in reversed(function.blocks):
         for edge in block.outs:
             for operand in edge.operands:
-                propagate(operand.value, block, True)
+                _propagate(operand.value, block, True, liveness, predecessors)
         for operation in reversed(block.operations):
             for operand in operation.operands:
                 value = operand.value
@@ -122,5 +129,5 @@ def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessIn
                     and value_type.expected_register in exclude
                 ):
                     continue
-                propagate(value, block, False)
+                _propagate(value, block, False, liveness, predecessors)
     return liveness

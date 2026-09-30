@@ -169,6 +169,11 @@ does not come to an end. A new field that links back or sideways needs
 
 ## Code style
 
+- Avoid inner functions unless a closure is essential. Prefer module-level
+  helpers with explicit state arguments or methods on a context object,
+  especially in hot paths: nested definitions create a function on each outer
+  call, and captured state adds closure access overhead in CPython. Measure
+  performance-sensitive changes rather than assuming a speedup.
 - Add `from __future__ import annotations` at the top of every source file
 - Use `@dataclass(slots=True)` for all dataclasses
 - Type hints required for all function signatures (`ty check` enforces this)
