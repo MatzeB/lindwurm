@@ -45,7 +45,8 @@ shaped the way they are, and what is left:
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
-| `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and remaining coloring work |
+| `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
+| `doc/x86_stack_coloring.md` | Spill access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
 | `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
@@ -118,6 +119,8 @@ The surrounding passes and callee-save value model make allocation tractable:
 - **Frame layout** assigns rsp-relative offsets to the stack objects that
   spilling created, decides which callee-saved registers the prologue pushes
   (their slots go at the top of the frame), and the `sub rsp` for the rest.
+  Private spill slots with noninterfering contents share offsets by default;
+  `--no-stack-coloring` disables sharing in `cg_test.py` and `llpc`.
 - **Prologue/epilogue lowering** replaces `FrameSetup` with the pushes and a
   `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
   removing the spills and reloads they replace. Their RSP, EFLAGS, and state

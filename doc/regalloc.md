@@ -342,16 +342,17 @@ regardless of whether it contains a pointer. It defaults to false, including
 for allocas and older MIR text. The x86 spill-slot factory and private fp80
 scratch storage set it to true. MIR frame declarations preserve this as
 `does_not_escape=true`.
-This is an input to future stack coloring, not permission to reuse the slot:
-access completeness, content liveness and special frame requirements still
-need to be checked. No escape analysis or lifetime shortening runs yet.
+Nonescape alone is not permission to reuse the slot: access completeness,
+contents liveness and special frame requirements also need to be checked.
+No alloca escape analysis or lifetime-marker handling runs yet.
 
 `StackObject.model` separately records opaque, complete direct-access, or
 contents-SSA coverage. Spill slots start with complete direct accesses; the
 x86 post-allocation reconstruction pass adds contents definitions, reload
 uses, and merge arguments immediately after allocation. These do not replace
-ordering state. See [stack_coloring.md](stack_coloring.md) for the contracts
-and remaining coloring work.
+ordering state. Frame layout uses contents interference to share ordinary
+spill-slot offsets. See [stack_coloring.md](stack_coloring.md) for the contracts
+and coloring algorithm.
 
 Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
 `FrameSetup` if selection did not already need a frame. Entry spills are

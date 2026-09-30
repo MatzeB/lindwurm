@@ -1,10 +1,10 @@
-# Stack contents and future frame coloring
+# Stack contents and frame coloring
 
 A `StackObject` identifies storage. SSA values of `StackContentsType(object)`
 identify successive contents of that storage. Contents are separate from
 frame readiness and side-effect ordering: a store's ordinary state edges keep
 ordering intact, while its contents result describes the bytes it wrote.
-No stack offsets are shared yet.
+Objects with noninterfering contents can share frame offsets.
 
 ## Coverage guarantees
 
@@ -20,8 +20,8 @@ These are contracts for transformations, not optimization preferences.
 `does_not_escape` remains independent: it proves a property of the address,
 not that every indirect access has been described. The first implementation
 accepts only nonescaping ordinary objects with complete direct accesses.
-Spill-slot creation establishes both guarantees; allocas and special fp80
-scratch objects retain `OPAQUE`, even when the latter's address cannot escape.
+Targets establish these guarantees for ordinary spill slots. Allocas and
+special scratch objects remain opaque until their access coverage is proven.
 Fixed ABI areas and pushed objects are not reconstruction candidates.
 
 MIR frame declarations print nondefault guarantees as `model=direct` or
@@ -64,38 +64,42 @@ alone omit write-after-read dependencies and some dead-write ordering. The
 existing ordering state remains authoritative, and reconstruction runs after
 scheduling and allocation.
 
-## x86 integration
+## Coloring
 
-`x86_reconstruct_stack_contents` runs immediately after allocation, before
-edge-move hoisting, late combining, and frame layout. `x86/stack_ssa.py` collects all
-symbolic references to marked objects, including folded reloads and allocator
-edge transfers. It requires a single memory address of known width, constant
-in-bounds offset, and no variable base/index. Address materialization and
-unsupported access shapes reject the completeness promise rather than silently
-omitting an access. Only recognized unconditional full-width stores kill the
-old contents; other writes conservatively consume it.
+`regalloc/stack_coloring.py` groups every contents definition and block argument
+by its `StackObject`. Only nonescaping `CONTENTS_SSA` objects with ordinary
+storage participate; fixed ABI objects, pushed slots, and explicit target
+exclusions do not. An object without any contents definitions is left separate.
 
-Calling reconstruction again on symbolic MIR first removes old contents
-annotations and reconstructs from the current accesses. `remove_stack_contents`
-removes appended operands/results and synthetic block arguments, restoring the
-`DIRECT_ACCESSES` model. This is an explicit invalidation operation for passes
-that cannot preserve contents SSA; it leaves ordinary ordering state alone.
+Objects are visited by descending size, then alignment, with original layout
+order breaking ties. Greedy first-fit coloring uses one `SSALivenessQuery` for
+the function. A candidate must not interfere with any contents version of any
+member of the proposed color. Checking just its representative would be wrong:
+A can be compatible with B and C while B conflicts with C. Queries stop on the
+first conflict and reuse the query's CFG analysis; no complete interference
+graph or function-wide live sets are built. The worst case requires
+quadratically many version-pair queries.
 
-Frame lowering normally preserves contents edges: replacing a symbolic address
-with an RSP/RBP displacement changes neither its storage nor its reaching
-contents. When callee-save stores become a push, the push defines their contents
-and replaces their definitions and redundant contents arguments. Pops consume
-that pushed contents value. RSP dependencies and the existing ordering-state
-edges still sequence pushes and pops. Ordinary contents SSA survives lowering
-and MIR serialization; reconstruction from numeric addresses is unsupported.
+Dead stores are included because their writes can destroy another object's
+live bytes. Partial writes and folded loads already have their required
+contents uses, and edge operands extend lifetimes to predecessor exits.
+Incoming contents arguments remain live through their reads even without a
+supplying store. Phi operands are ordinary uses: this may conservatively retain
+interference around merges whose contents are never read.
+
+A color reserves the maximum size and alignment of its members; differently
+sized objects can share its starting offset. The target lays these colors out
+alongside uncolored objects. Object identities, sizes, addresses, and contents
+SSA are preserved; only their assigned frame offsets may coincide. We do not
+pack simultaneously live smaller objects into different subranges of a color.
+
+After coloring, transformations must preserve the memory-access schedule or
+account for physical overlap between objects sharing offsets. Distinct logical
+object identities no longer imply disjoint storage. The current pipeline only
+lowers frame accesses and preserves memory order thereafter. See
+[x86_stack_coloring.md](x86_stack_coloring.md) for target integration and switches.
 
 ## Next steps
-
-Coloring will compare contents definitions with sparse SSA liveness, grouping
-all versions belonging to each storage object. Account for dead writes as well
-as live reads, and retain address-lifetime restrictions separately. Decide
-callee-save pushes before coloring, exclude ABI/special storage, preserve object
-identity, and assign the same aligned offset to compatible objects.
 
 Alloca coverage and escape analysis remain separate follow-ups. For potentially
 escaped addresses, begin the conservative lifetime at the first access or

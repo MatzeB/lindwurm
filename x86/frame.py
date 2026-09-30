@@ -41,6 +41,7 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType
 from mir.registers import assigned_register
 from regalloc.liveness import compute_liveness
+from regalloc.stack_coloring import StackColor, color_stack_objects
 
 from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
 from .gen.instructions import I_MOV64mr, I_MOV64rm
@@ -288,13 +289,19 @@ def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> None:
+def x86_layout_frame(
+    function: MIFunction,
+    policy: X86Policy | None = None,
+    *,
+    stack_coloring: bool = True,
+) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
     Record each object's body-rsp-relative offset and the frame size, then set
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
     in push order, just below the return address. Prologue/epilogue lowering
-    resolves the symbolic addresses.
+    resolves the symbolic addresses. By default, private contents-SSA objects
+    with disjoint lifetimes share offsets; stack_coloring=False disables this.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
@@ -323,6 +330,12 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> N
         # outgoing arguments would go (x86/_isel_dynamic_stack.py).
         raise ValueError("Stack arguments in a function with dynamic allocas")
     offsets: dict[int, int] = {}
+    colors = (
+        color_stack_objects(function, stack_objects, excluded=pushed)
+        if stack_coloring
+        else {}
+    )
+    color_offsets: dict[StackColor, int] = {}
     # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
     # must never overlap it, even when their first reference precedes a call.
     size = max(
@@ -354,9 +367,16 @@ def x86_layout_frame(function: MIFunction, policy: X86Policy | None = None) -> N
             continue
         if stack_object in pushed:
             continue
-        size = _align_up(size, stack_object.alignment)
+        color = colors.get(stack_object)
+        if color is not None and color in color_offsets:
+            offsets[id(stack_object)] = color_offsets[color]
+            continue
+        alignment = color.alignment if color is not None else stack_object.alignment
+        size = _align_up(size, alignment)
         offsets[id(stack_object)] = size
-        size += stack_object.size_bytes
+        if color is not None:
+            color_offsets[color] = size
+        size += color.size_bytes if color is not None else stack_object.size_bytes
 
     # Pushed registers sit directly below the return address, and so does the
     # frame record, regardless of padding: [rbp] holds the caller's rbp and

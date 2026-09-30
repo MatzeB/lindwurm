@@ -66,6 +66,24 @@ def test_allocator_option_only_reaches_backend(
         assert not any(arg.startswith("--regalloc") for arg in command)
 
 
+@pytest.mark.parametrize(
+    ("options", "enabled"),
+    [
+        ([], True),
+        (["--no-stack-coloring"], False),
+        (["--no-stack-coloring", "--stack-coloring"], True),
+    ],
+)
+def test_stack_coloring_option_only_reaches_backend(
+    driver: tuple[Main, list[list[str]]], options: list[str], enabled: bool
+) -> None:
+    main, commands = driver
+    assert main([*options, "main.c"]) == 0
+    assert ("--no-stack-coloring" in commands[1]) is not enabled
+    for command in (commands[0], *commands[2:]):
+        assert not any("stack-coloring" in arg for arg in command)
+
+
 @pytest.mark.parametrize("option", ["-S", "-c"])
 def test_multiple_sources_and_explicit_output(
     driver: tuple[Main, list[list[str]]], option: str

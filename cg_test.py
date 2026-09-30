@@ -95,6 +95,7 @@ class CGContext:
     count_clobbers: bool = False
     parallel_loads: bool = True
     select_diamonds: bool = True
+    stack_coloring: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
@@ -276,12 +277,15 @@ def cg_function(
         )
         run_pass(run_ctx, x86_reconstruct_stack_contents, function)
         run_pass(run_ctx, hoist_edge_moves, function)
-        for pass_function in (
-            x86_late_combine,
+        run_pass(run_ctx, x86_late_combine, function, policy)
+        run_pass(
+            run_ctx,
             x86_layout_frame,
-            x86_prologue_epilogue,
-        ):
-            run_pass(run_ctx, pass_function, function, policy)
+            function,
+            policy,
+            stack_coloring=ctx.stack_coloring,
+        )
+        run_pass(run_ctx, x86_prologue_epilogue, function, policy)
         run_pass(run_ctx, layout_blocks, function, policy.loop_alignment)
         run_pass(run_ctx, x86_break_false_dependencies, function)
     except PassPipelineStopped as stopped:
@@ -393,6 +397,12 @@ def _main() -> None:
         "own through it (regalloc/loop_invariants.py; default: on)",
     )
     parser.add_argument(
+        "--stack-coloring",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="share frame space between noninterfering spill slots (default: on)",
+    )
+    parser.add_argument(
         "--register-pressure",
         action="store_true",
         help="report block/function GPR and XMM pressure before allocation to stderr",
@@ -477,6 +487,7 @@ def _main() -> None:
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,
             select_diamonds=args.select_diamonds,
+            stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after
