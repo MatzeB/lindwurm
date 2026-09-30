@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
 
@@ -21,7 +22,9 @@ from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.lower_generic import lower_x86_mir
+from x86.lower_selects import lower_x86_selects
 from x86.lower_switch import lower_x86_switches
+from x86.strength_reduction import x86_strength_reduce
 from x86.vector_legalize import legalize_x86_vectors
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
@@ -96,7 +99,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     run_ctx = PassRunContext()
 
     def record_pass(hook_ctx: PassRunContext, name: str, value: object) -> None:
-        assert isinstance(value, MIFunction)
+        assert isinstance(value, (Function, MIFunction))
         assert hook_ctx is run_ctx
         events.append((hook_ctx.pass_index, name, value.name))
 
@@ -105,12 +108,14 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     for index, function in enumerate(module.functions):
         cg_function(ctx, function, index)
     phases = [
+        x86_strength_reduce,
         llvm2mir,
         lower_memory_intrinsics,
         legalize_x86_vectors,
         lower_x86_switches,
         lower_x86_mir,
         rewrite_generic_mir,
+        lower_x86_selects,
         plan_x86_abi,
         legalize_scalar_types,
         materialize_x86_abi,
@@ -140,3 +145,37 @@ def test_cli_emits_assembly_for_each_function(tmp_path: Path) -> None:
     assert ".globl\tg" in result.stdout
     assert "mi_function" not in result.stdout
     assert "retq" in result.stdout
+
+
+@pytest.mark.parametrize("stop", [x86_strength_reduce, llvm2mir])
+def test_strength_reduction_precedes_mir_transfer(
+    stop: Callable[..., object],
+) -> None:
+    module = parse(
+        StringIO("""
+        declare void @g(i64)
+        define void @f(i64 %n) {
+        entry:
+          br label %loop
+        loop:
+          %i = phi i64 [0, %entry], [%next, %loop]
+          %distance = sub i64 %n, %i
+          call void @g(i64 %distance)
+          %next = add i64 %i, 1
+          %done = icmp eq i64 %next, %n
+          br i1 %done, label %exit, label %loop
+        exit:
+          ret void
+        }
+    """)
+    )
+    assert module is not None
+    source = next(f for f in module.functions if f.basic_blocks)
+    output = StringIO()
+    cg_function(
+        CGContext(output, {}, pass_context=PassRunContext(stop_after=pass_name(stop))),
+        source,
+        0,
+    )
+    assert "lsr.iv" in output.getvalue()
+    assert not any(inst.name == "distance" for block in source for inst in block)

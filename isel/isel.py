@@ -23,7 +23,7 @@ from isel import generic as g
 from isel.extension import KnownExtensions
 from isel.mir_state import StatePlan
 from llvm_ir.data_layout import DataLayout
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, has_no_edge_hoist, set_no_edge_hoist
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -244,6 +244,8 @@ def isel_block(ctx: ISelContext, source_block: Block) -> Block:
     if block is None:
         block = Block(parent=ctx.function)
         block.name = isel_unique_name(ctx, prefix=source_block.name or "")
+        if has_no_edge_hoist(source_block):
+            set_no_edge_hoist(block)
         ctx.function.blocks.insert(-1, block)
         value_map[source_block] = block
     else:

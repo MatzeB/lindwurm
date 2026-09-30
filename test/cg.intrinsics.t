@@ -169,10 +169,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tcall_floor,@function (esc)
   call_floor:
-  \tsubq\t$8, %rsp (esc)
-  \tcallq\tfloor@PLT (esc)
-  \taddq\t$8, %rsp (esc)
-  \tretq (esc)
+  \tjmp\tfloor@PLT (esc)
   .Lfunc_end15:
   .size\tcall_floor, .Lfunc_end15-call_floor (esc)
   .text
@@ -188,10 +185,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tcall_floorf,@function (esc)
   call_floorf:
-  \tsubq\t$8, %rsp (esc)
-  \tcallq\tfloorf@PLT (esc)
-  \taddq\t$8, %rsp (esc)
-  \tretq (esc)
+  \tjmp\tfloorf@PLT (esc)
   .Lfunc_end17:
   .size\tcall_floorf, .Lfunc_end17-call_floorf (esc)
   .text
@@ -199,10 +193,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tcall_pow,@function (esc)
   call_pow:
-  \tsubq\t$8, %rsp (esc)
-  \tcallq\tpow@PLT (esc)
-  \taddq\t$8, %rsp (esc)
-  \tretq (esc)
+  \tjmp\tpow@PLT (esc)
   .Lfunc_end18:
   .size\tcall_pow, .Lfunc_end18-call_pow (esc)
   .text

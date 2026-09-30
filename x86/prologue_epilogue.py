@@ -450,8 +450,19 @@ def _shrink_wrapped_frame(
     old_uses = list(entry_rsp.uses)
 
     before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
+    # A split edge may forward memory state from its predecessor directly,
+    # leaving only register arguments. Frame setup is anchored at this block's
+    # top and can retain the original readiness input in that case.
+    incoming_state = next(
+        (
+            argument
+            for argument in save.arguments
+            if isinstance(argument.type, StateType)
+        ),
+        setup.operands[0].value,
+    )
     body_rsp, frame_state = _set_up(
-        before, entry_rsp, save.arguments[0], saved, size, pushes
+        before, entry_rsp, incoming_state, saved, size, pushes
     )
     replace_uses_with(setup.results[0], frame_state)
     known = {id(use) for use in old_uses}

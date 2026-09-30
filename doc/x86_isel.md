@@ -42,7 +42,7 @@ callers wanting per-phase hooks use `cg_test.py`.
 Coverage is transitional: the rule families below describe the intended
 behavior and the ported machine patterns, but LLVM-only preparation passes
 are no longer invoked. Generic MIR replacements for vector scalarization,
-wide memory splitting, select diamonds, strength reduction, and several
+wide memory splitting, strength reduction, and several
 intrinsic expansions remain to be added. Some backend tests therefore still
 fail; they are kept as migration coverage rather than disabled.
 
@@ -464,13 +464,14 @@ SQLite's formatting and numeric parsing use the supported internal subset.
 
 ## Scalar floating-point selects
 
-Before selection, `x86/selects.py` supplies the select-diamond preparation
+Before selection, `x86/lower_selects.py` supplies the generic MIR select-diamond
 policy described in `doc/isel.md`. It considers `float` and `double` results
 with integer or boolean conditions, keeping FCmp conditions (including a
 frozen FCmp) available for the XMM patterns below. A movable arm qualifies
 when it contains an ordinary FP division, at least three FP arithmetic
 instructions, or a loop-carried arithmetic update. For the latter, the other
-arm must be a phi in the same block, fed by the select, and read by an FP
+arm must be a block argument in the same block, fed by the select on a backedge,
+and read by an FP
 arithmetic instruction in the movable slice. This lets the unchanged path
 bypass both the arithmetic and the FP-to-GPR CMOV round trip.
 
@@ -937,9 +938,14 @@ stack.
 The frame stays at the entry with a frame pointer, whose record has to be
 set up first, and when a flags value is read outside the block defining it,
 since the moved SUB or ADD could clobber it on the way.
+Split edge blocks can forward state without having a state argument. In that
+case setup retains its original readiness input, while its block anchors its
+execution. Teardown edges must carry state so the restored state can be threaded.
+
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
-right before an `unreachable`, which provides its `ud2`. `llvm.invariant.start`
+when its state result directly feeds `unreachable`, which provides its `ud2`.
+Pure operations may intervene in the unscheduled operation list. `llvm.invariant.start`
 gives an ARBITRARY pointer, and `llvm.invariant.end` is discarded.
 
 ## Not supported

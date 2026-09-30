@@ -38,6 +38,7 @@ from mir.mistate import StateType
 
 from . import generic_ops as ops
 from .llvm2mir import GeneratedSource, LLVMSource, LLVMValueType
+from .relative_loads import rewrite_relative_load
 
 
 @dataclass(slots=True)
@@ -262,7 +263,11 @@ def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-REWRITE_RULES = (_rewrite_gep, _rewrite_abs, _rewrite_freeze)
+def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
+    return rewrite_relative_load(operation, ctx.layout)
+
+
+REWRITE_RULES = (_rewrite_gep, _rewrite_abs, _rewrite_freeze, _rewrite_relative_load)
 
 
 def rewrite_generic_mir(function: MIFunction, layout: DataLayout) -> bool:

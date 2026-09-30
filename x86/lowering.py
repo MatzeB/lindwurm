@@ -17,20 +17,23 @@ from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel import x86_select_instructions
 from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.lower_generic import lower_x86_mir
+from x86.lower_selects import lower_x86_selects
 from x86.lower_switch import lower_x86_switches
 from x86.memops import memory_lowering_policy
 from x86.policy import X86Policy
+from x86.strength_reduction import x86_strength_reduce
 from x86.vector_legalize import legalize_x86_vectors
 
 
 def lower_to_x86(
     source: Function, policy: X86Policy, *, parallel_loads: bool = True
 ) -> MIFunction:
-    function = llvm2mir(source, parallel_loads=parallel_loads)
     layout = DataLayout(
         source.parent.data_layout
         or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
     )
+    x86_strength_reduce(source, layout, policy)
+    function = llvm2mir(source, parallel_loads=parallel_loads)
     lower_memory_intrinsics(
         function, layout, memory_lowering_policy(policy), parallel_loads=parallel_loads
     )
@@ -38,6 +41,7 @@ def lower_to_x86(
     lower_x86_switches(function, layout, policy)
     lower_x86_mir(function, layout, policy)
     rewrite_generic_mir(function, layout)
+    lower_x86_selects(function, policy)
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
     materialize_x86_abi(function)

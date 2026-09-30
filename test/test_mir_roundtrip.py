@@ -15,6 +15,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
 from mir.print import print_function
 from passes.run import PassRunContext
 from x86.emit import x86_symbol_names
@@ -48,8 +49,13 @@ UNSUPPORTED = frozenset(
 )
 
 
+def _dump_mir(ctx: PassRunContext, _name: str, value: object) -> None:
+    if isinstance(value, MIFunction):
+        print_function(print_context(ctx.print_out), value)
+
+
 def _dump(path: Path) -> str:
-    """The MIR after every pass, as `cg_test.py -v` writes it."""
+    """Every MIR phase, excluding the LLVM preparation dump."""
     with path.open(encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None, f"{path} did not parse"
@@ -57,7 +63,7 @@ def _dump(path: Path) -> str:
     debug_out = StringIO()
     context = CGContext(
         asm_out=StringIO(),
-        pass_context=PassRunContext(print_out=debug_out, print_after=["*"]),
+        pass_context=PassRunContext(print_out=debug_out, hooks_after=[_dump_mir]),
         symbol_names=x86_symbol_names(module.globals),
     )
     function_number = 0

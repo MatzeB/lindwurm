@@ -4,11 +4,10 @@ from io import StringIO
 
 import pytest
 
-from isel.preparation import isel_preparation
-from isel.relative_loads import lower_relative_loads
+from isel.preparation import isel_preparation, lower_geps
 from llvm_ir.constants import ConstantInt, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.instructions import Load, Mul, PtrAdd, SExt, Trunc
+from llvm_ir.instructions import GetElementPtr, Mul, PtrAdd, SExt, Trunc
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.module import Module
 from llvm_ir.transform import set_operand
@@ -292,27 +291,23 @@ def test_shared_address_matcher(consumer: str) -> None:
     assert not verify.errors
 
 
-def test_relative_load_preparation_tracks_uses_and_metadata() -> None:
-    module = _module("""
-        declare ptr @llvm.load.relative.i32(ptr, i32)
-        define ptr @f(ptr %base, i32 %index) {
-            %v = call ptr @llvm.load.relative.i32(ptr %base, i32 %index)
-            ret ptr %v
+def test_scalar_gep_preparation_leaves_vector_geps() -> None:
+    module = parse(
+        StringIO("""
+        define <2 x ptr> @f(ptr %p, <2 x i64> %indices, i64 %index) {
+          %base = getelementptr i32, ptr %p, i64 %index
+          %result = getelementptr i32, ptr %base, <2 x i64> %indices
+          ret <2 x ptr> %result
         }
     """)
-    function = module.functions[1]
-    call = function.basic_blocks[0].instructions[0]
-    reference = ValueAsMetadata(call)
-    function.basic_blocks[0].terminator().metadata.append(
-        ("test", MDTuple(operands=[reference]))
     )
-    assert lower_relative_loads(function, DataLayout())
-    instructions = function.basic_blocks[0].instructions
-    assert [type(i) for i in instructions[:-1]] == [SExt, PtrAdd, Load, SExt, PtrAdd]
-    assert isinstance(instructions[2], Load)
-    assert instructions[2].align == 4
-    assert instructions[-2].operands[0] is function.arguments[0]
-    assert reference.value is instructions[-2]
-    assert not call.uses and not call.operands and call._parent is None
-    _check_uses(module)
-    assert not lower_relative_loads(function, DataLayout())
+    assert module is not None
+    function = module.functions[0]
+    assert lower_geps(function, DataLayout(), scalar_only=True)
+    assert not lower_geps(function, DataLayout(), scalar_only=True)
+    geps = [
+        inst for block in function for inst in block if isinstance(inst, GetElementPtr)
+    ]
+    assert len(geps) == 1
+    assert geps[0].name == "result"
+    assert isinstance(geps[0].operands[0], PtrAdd)

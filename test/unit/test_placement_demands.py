@@ -52,12 +52,24 @@ def _place(
 
 
 def _computations(function: MIFunction) -> list[Operation]:
-    return [
-        operation
-        for block in function.blocks
-        for operation in block.operations
-        if operation.name.name == "LEA64_32r"
-    ]
+    # Track the duplicated a*3 expression, not unrelated LEAs such as a loop's
+    # induction update. Generic MIR no longer rewrites that update beforehand.
+    result = []
+    for block in function:
+        for operation in block:
+            if operation.name.name != "LEA64_32r":
+                continue
+            address = operation.properties.src
+            assert isinstance(address, AddressProperties)
+            if (
+                address.scale == 1
+                and address.base >= 0
+                and address.index >= 0
+                and operation.operands[address.base].value
+                is operation.operands[address.index].value
+            ):
+                result.append(operation)
+    return result
 
 
 def _edges(function: MIFunction) -> dict[Block, tuple[object, ...]]:

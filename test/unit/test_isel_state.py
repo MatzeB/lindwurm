@@ -367,9 +367,12 @@ def test_block_ends_and_closed_cycles_keep_loads(end: str) -> None:
     )
 
 
-def test_dynamic_alloca_block_keeps_serial_state() -> None:
-    operations = _operations(
-        _select("""
+@pytest.mark.parametrize("parallel", [False, True])
+def test_dynamic_alloca_preserves_load_policy_and_store_dependencies(
+    parallel: bool,
+) -> None:
+    function = _select(
+        """
         define i64 @f(ptr %p, ptr %q, i64 %n) {
           %stack = alloca i8, i64 %n
           %a = load i64, ptr %p
@@ -377,9 +380,26 @@ def test_dynamic_alloca_block_keeps_serial_state() -> None:
           store i64 %a, ptr %stack
           ret i64 %b
         }
-    """)
+    """,
+        parallel=parallel,
     )
-    assert not any(op.name is STATE_JOIN for op in operations)
+    operations = _operations(function)
+    loads = [op for op in operations if op.name is I_MOV64rm]
+    (store,) = [op for op in operations if op.name is I_MOV64mr]
+    assert len(loads) == 2
+    entry_state = function.entry().arguments[0]
+    if parallel:
+        assert all(_states(load) == [entry_state] for load in loads)
+        (join,) = [op for op in operations if op.name is STATE_JOIN]
+        assert set(_states(join)) == {load.results[0] for load in loads}
+        assert _states(store) == [join.results[0]]
+    else:
+        assert not any(op.name is STATE_JOIN for op in operations)
+        first = next(load for load in loads if _states(load) == [entry_state])
+        second = next(load for load in loads if load is not first)
+        assert _states(second) == [first.results[0]]
+        assert _states(store) == [second.results[0]]
+    assert function.entry().outs[0].operands[0].value is store.results[0]
 
 
 def test_unsupported_unused_effect_cannot_disappear() -> None:

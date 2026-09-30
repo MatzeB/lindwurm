@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from io import StringIO
 
+import pytest
+
+from ir.ir import OpResult
+from isel import generic as g
 from isel import generic_ops as ops
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import GeneratedSource, llvm2mir
 from llvm_ir.instructions import FLAG_NSW, Predicate
+from llvm_ir.metadata import MDTuple
+from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 
@@ -145,6 +151,78 @@ def test_freeze_definedness_follows_current_mir_operand() -> None:
     freeze.operands[0].set(function.entry().arguments[1])
     rewrite_generic_mir(function, module.get_data_layout())
     assert freeze not in function.entry().operations
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+
+
+@pytest.mark.parametrize(
+    "index_bits,pointer_index_bits", [(32, 64), (64, 64), (64, 32)]
+)
+def test_relative_load_uses_current_operands_and_preserves_state(
+    index_bits: int,
+    pointer_index_bits: int,
+) -> None:
+    module = parse(
+        StringIO(f"""
+        target datalayout = "e-p:64:64:64:{pointer_index_bits}"
+        declare ptr @llvm.load.relative.i{index_bits}(ptr, i{index_bits})
+        define ptr @f(ptr %base, i{index_bits} %index, ptr %other, ptr %out) {{
+          store i32 7, ptr %out
+          %v = call ptr @llvm.load.relative.i{index_bits}(
+            ptr %base, i{index_bits} %index)
+          store ptr %v, ptr %out
+          ret ptr %v
+        }}
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    original = tuple(source.basic_blocks[0].instructions)
+    llvm_call = original[1]
+    marker = MDTuple(operands=[])
+    llvm_call.metadata.extend((("dbg", marker), ("custom", marker)))
+    function = llvm2mir(source)
+    block = function.entry()
+    call = next(op for op in block if op.name is ops.I_Call)
+    # MIR is authoritative: expansion must not reuse LLVM's original base.
+    base = block.arguments[3]
+    call.operands[1].set(base)
+    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert not rewrite_generic_mir(function, module.get_data_layout())
+    assert not any(op.name is ops.I_Call for op in block)
+    adds = [op for op in block if op.name is ops.I_PtrAdd]
+    load = next(op for op in block if op.name is ops.I_Load)
+    first_store, last_store = [op for op in block if op.name is ops.I_Store]
+    assert len(adds) == 2
+    assert all(add.operands[0].value is base for add in adds)
+    offset = adds[0].operands[1].value
+    if index_bits == pointer_index_bits:
+        assert offset is block.arguments[2]
+    else:
+        assert isinstance(offset, OpResult)
+        assert offset.owner.name is (
+            ops.I_SExt if index_bits < pointer_index_bits else ops.I_Trunc
+        )
+        assert offset.owner.operands[0].value is block.arguments[2]
+    assert g.value_type(offset) == IntegerType(pointer_index_bits)
+    assert load.operands[0].value is adds[0].results[0]
+    assert g.value_type(load) == IntegerType(32)
+    assert g.attr(load, "align") == 4
+    assert g.attr(load, "metadata") == [("dbg", marker)]
+    assert load.operands[-1].value is first_store.results[-1]
+    assert last_store.operands[-1].value is load.results[-1]
+    assert last_store.operands[0].value is adds[1].results[0]
+    displacement = adds[1].operands[1].value
+    if pointer_index_bits == 32:
+        assert displacement is load.results[0]
+    else:
+        assert isinstance(displacement, OpResult)
+        assert displacement.owner.name is ops.I_SExt
+        assert displacement.owner.operands[0].value is load.results[0]
+    assert block.outs[0].operands[1].value is adds[1].results[0]
+    assert tuple(source.basic_blocks[0].instructions) == original
+    assert llvm_call.operands[1] is source.arguments[0]
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors

@@ -360,6 +360,13 @@ and each new decision block has a leading state argument. The selector value
 is extended once and dominates the decision blocks. Result arithmetic, casts
 and FP constants are ordinary operations processed by later legalization.
 
+A switch plan reads block-argument inputs from each specific outgoing edge.
+Several edges may target the same block while carrying different SSA values;
+case transfers retain those differences, including cases targeting the default
+block. Only a transfer identical to the default can be omitted. Equal LLVM
+constants need not share objects, and lowering never relies on that identity.
+Bounds analysis likewise considers every incoming edge separately.
+
 After all switches are lowered, unreachable blocks and their edge uses are
 removed. A bypassed case block survives if another reachable edge needs it.
 Closed loops remain reachable even when the ABI exit block has no incoming

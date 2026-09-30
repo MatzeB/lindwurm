@@ -137,11 +137,11 @@ def test_alignment_survives_printing_and_parsing() -> None:
     text = """mi_function aligned scheduled registers_assigned blocks_layouted {
   entry(s:state) {
     JMP_1
-  loop: s
+    > loop: s
   }
   loop(s1:state) align=16 {
     JMP_1
-  loop: s1
+    > loop: s1
   }
   exit(end:state) {
   }

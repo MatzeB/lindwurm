@@ -16,7 +16,7 @@ yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/_isel_eh.py`).
-- `trap` right before `unreachable` is left to the `ud2` of `unreachable`.
+- `trap` feeding `unreachable` through state is left to its `ud2`.
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
 
@@ -251,13 +251,6 @@ def _with_overflow(
     return value, isel._setcc(ctx, block, flags, condition)
 
 
-def _next_instruction(llvm_call: Operation) -> Operation:
-    source_block = g.value_block(llvm_call)
-    assert isinstance(source_block, Block)
-    instructions = source_block.operations
-    return instructions[instructions.index(g.operation(llvm_call)) + 1]
-
-
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -280,8 +273,12 @@ def select_intrinsic(
             )
         return isel._isel_builtin_state(ctx, llvm_call), None
     elif base == "trap":
-        if not g.matches(_next_instruction(llvm_call), generic_ops.I_Unreachable):
-            raise ValueError("llvm.trap is only supported before unreachable")
+        terminator = llvm_call.block.terminator()
+        if (
+            terminator.name is not generic_ops.I_Unreachable
+            or isel._state_input(ctx, terminator) is not llvm_call.results[-1]
+        ):
+            raise ValueError("llvm.trap requires unreachable consuming its state")
         return isel._isel_builtin_state(ctx, llvm_call), None
     elif base == "invariant" and parts[2:3] == ["start"]:
         result = isel.isel_undef_value(ctx, CLS_GR64)

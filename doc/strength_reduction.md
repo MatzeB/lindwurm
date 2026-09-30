@@ -15,9 +15,17 @@ takes, how many registers there are. The IR we receive is what `llc` receives,
 so LSR is the one loop pass that a replacement for `llc` has to reproduce;
 `IndVarSimplify`, loop rotation and LFTR already ran in `opt`.
 
-Our place for it is the preparation before selection (`isel_preparation()`),
-after GEP lowering: addresses are then plain `PtrAdd` chains, which is what
-LSR sees too after SCEV has looked through GEPs.
+The active compiler runs `x86_strength_reduce()` on LLVM IR before `llvm2mir`,
+in both `cg_test.py` and `x86/lowering.py`. It expands scalar GEPs in functions
+with loops, then invokes `strength_reduce()` with `X86StrengthReductionPolicy`.
+Addresses are then plain `PtrAdd` chains. Vector-result GEPs stay for MIR
+vector legalization. The LLVM pass participates in printing and stop points.
+
+Keeping this on LLVM IR preserves the existing recurrence analysis, LoopSimplify
+and LCSSA transformations, and expression expansion. A MIR port would need to
+replace phi handling with block arguments and explicit edge operands throughout
+those components. The target cost policy and formula search can be reused; this
+is a separate migration from the local generic MIR rewrite framework.
 
 ## What LLVM's LSR consists of
 

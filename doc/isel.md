@@ -7,14 +7,17 @@ target-independent machinery in `isel/` and the design decisions behind it.
 Target-specific details — register model, addressing modes, patterns and
 strategies — are described in `doc/<target>_isel.md`.
 
-## Generic MIR transfer (current first phase)
+## Generic MIR transfer
 
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
-unscheduled MIR function. `cg_test.py` runs vector legalization, the generic
-rewrite, x86 ABI planning, scalar type legalization, x86 ABI materialization, and scalar
+unscheduled MIR function. Before transfer, `x86_strength_reduce` keeps loop
+strength reduction on LLVM IR, expanding scalar GEPs in functions with loops.
+Vector GEPs remain for MIR legalization. `cg_test.py` then runs vector
+legalization, the generic rewrite, select-diamond lowering, x86 ABI planning, scalar type legalization,
+x86 ABI materialization, and scalar
 operation legalization, then x86 selection and the remaining machine passes
-through assembly emission. Verification runs after every phase; stop options
-can print either generic or selected MIR.
+through assembly emission. Verification runs after every MIR phase; stop options
+can print LLVM IR, generic MIR, or selected MIR.
 The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct
@@ -325,18 +328,25 @@ the value on the ABI exit edge. Unsupported demanded operations raise an
 opcode-specific diagnostic. Output verification still checks constraints,
 state flow, CFG structure, and dominance before the next machine pass.
 
+Generic rewriting expands `llvm.load.relative.iN` in `isel/relative_loads.py`:
+sign-extend or truncate the byte index to the pointer index width, load a signed
+i32 displacement with alignment four, and add it to the original base pointer.
+The suffix gives the index width, not the displacement width. The new load
+takes the original call's state input and replaces its state result, preserving
+ordering without editing LLVM IR. This runs before scalar legalization, so the
+result uses ordinary pointer-add and load selection.
+
 This is an ongoing migration. Native scalar, floating-point, vector, call,
 switch, and exception rule families have been ported, but their full coverage
 has not been restored. Vector scalarization and wide vector memory splitting
-now run as a MIR phase, as does bounded memory intrinsic expansion. LLVM-only
-preparation such as select diamonds, strength reduction, relative-load expansion,
-and store merging is no longer
-implicitly run by selection. Those transformations need generic MIR phases.
+now run as a MIR phase, as does bounded memory intrinsic expansion. Loop strength reduction remains an explicit LLVM preparation pass before
+transfer; store merging still needs a generic MIR phase.
 Opaque GEP constant expressions and some intrinsic/ABI cases also remain
 gaps. Existing failing backend tests are retained to track that work.
 
 The sections below retain the earlier algorithms as migration background.
-Their LLVM preparation steps are not part of the current selection pipeline.
+The active LLVM preparation runs only scalar GEP expansion for loops and
+strength reduction; the other preparation steps described below are legacy.
 
 ## Before and after
 
@@ -355,13 +365,6 @@ would become two. Targets may run fixed-vector scalarization before this
 preparation so vector GEPs become ordinary scalar GEPs. Selection itself never
 changes the LLVM function.
 
-Preparation also expands `llvm.load.relative.iN` in `isel/relative_loads.py`:
-sign-extend or truncate the byte index to the pointer index width, load a signed
-i32 displacement with alignment four, and add that displacement to the original
-base pointer. The intrinsic suffix gives the index width, not the displacement
-width. Expanding before state planning preserves memory ordering and permits
-ordinary address/load selection. This follows LLVM's
-[PreISelIntrinsicLowering](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/PreISelIntrinsicLowering.cpp).
 
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
@@ -370,54 +373,44 @@ includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR
 
 ## Select diamonds
 
-`isel/selects.py:lower_selects()` runs last in preparation, before state
-planning and core instruction selection. `SelectLoweringPolicy` supplies a
-profitability callback and budgets: at most 32 diamonds per function and
-32 instructions moved per arm by default. Existing generated joins count
-against the budget when preparation runs again. Target decisions live in
-`x86/selects.py`; without a select policy the generic preparation leaves
-selects alone.
+`isel/select_diamonds.py:lower_selects()` works on unscheduled generic MIR,
+after generic expansion and before ABI materialization and scalar legalization.
+`x86/lower_selects.py` supplies the profitability policy and exposes the
+`lower_x86_selects` pass. The default budgets allow 32 diamonds per function
+and 32 operations per arm. Existing protected arms count against the budget
+when the pass runs again. `--no-select-diamonds` disables it.
 
-For each scalar select, the pass finds the exclusive backward slice of each
-arm in the same block. It walks backwards in program order, accepting an
-instruction only when every ordinary use is the corresponding select arm
-or an already accepted instruction. A dependency shared within an arm can
-move; one shared between arms or used elsewhere stays. The whitelist admits
-ordinary arithmetic, bitwise operations and simple casts. Loads (including
-ordinary loads), stores, calls, constrained FP, freezes and other operations
-stay in place. A metadata reference also prevents sinking, since metadata
-uses are not in the ordinary use lists.
+The pass follows operands to find each arm's exclusive arithmetic slice.
+An operation moves only when all its uses belong to that arm. Dependencies
+shared between arms, loads, calls, integer division and other stateful or
+unsupported operations remain unconditional. Ordinary unconstrained floating
+point arithmetic may move under LLVM's default floating-point environment.
+The target prefers scalar FP recurrence updates, division, and larger arms;
+small expressions and FP comparisons keep their branchless patterns.
 
-The original block branches to the computation arms, which join in a block
-containing a phi and the original instructions after the select. An empty
-arm goes directly to the join, producing a triangle. The pass repairs
-successor-phi predecessor labels, including backedges and duplicate edges,
-replaces uses and metadata references to the select with the phi, and gives
-new blocks and values unique names. The old terminator keeps its metadata.
-The select's branch weights move to the branch; debug metadata also follows
-the branch and phi. Other select metadata and fast-math flags are not copied
-to unrelated instructions.
+Splitting follows SSA users, not operation-list order. Every operation in the
+block that depends on the select result moves to a merge block, together with
+the original terminator and outgoing edges. A merge argument replaces the
+select result. This preserves repeated successor edges and loop backedges
+without reconstructing predecessor maps. Jump tables move with their dispatch
+terminator and ordered successor edges. State dependencies crossing the split
+join before the branch and pass through the arm and merge state arguments.
+Suffix effects remain unconditional after the merge; dependencies between
+parallel prefix loads remain intact.
 
-The branch condition is frozen unless it is already a freeze. A poison
-select result can be unobserved, whereas a branch on poison has immediate
-undefined behavior; freezing avoids introducing that undefined behavior.
-Constant conditions, vector selects, identical arms, unused selects and
-`!unpredictable` selects do not form diamonds.
+The branch condition is frozen unless it is already a freeze. A poison select
+result may be unobserved; branching directly on poison would introduce immediate
+undefined behavior. Constant conditions, vector selects, identical arms, unused
+selects and `!unpredictable` selects do not form diamonds. Branch weights and
+debug metadata are retained as provenance without editing the LLVM graph.
 
-Each nonempty arm's jump carries private `!llparse.select.arm` metadata.
-ISel translates it to `MIBlockProperties.no_edge_hoist`, printed and parsed
-as `no_edge_hoist`. Normal placement can sink the exclusive work into the
-arms, but edge-move hoisting after allocation must not speculate it again.
-Keeping the marker in LLVM metadata also preserves this decision across
-explicit preparation followed by printing, parsing and selection.
+Every nonempty arm gets `MIBlockProperties.no_edge_hoist`. Selection copies
+this property to x86 MIR, and the MIR reader/printer retain it. Placement can
+sink exclusive work into the arm, but edge-move hoisting must not speculate
+that work again. An empty arm branches directly to the merge, making a triangle.
 
-The structure follows LLVM's
-[SelectOptimize](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/SelectOptimize.cpp):
-exclusive arm slices, select-to-phi conversion and a frozen condition. We do
-not yet group adjacent selects, sink loads with alias analysis, or reproduce
-LLVM's profile and loop dependency cost models. LLVM branch weights are
-preserved, but MIR block frequency/layout still use their existing static
-heuristics; this pass does not invent a rare-arm probability.
+The older LLVM-only `isel/selects.py` and `x86/selects.py` remain for standalone
+preparation clients; the codegen pipeline uses the MIR pass above.
 
 ## GEP preparation
 

@@ -1,70 +1,80 @@
-"""Expand llvm.load.relative before memory-state planning.
+"""Expand llvm.load.relative in generic MIR before scalar legalization.
 
-The table entry is a signed i32 displacement relative to the base pointer,
-not to the entry address. The intrinsic's integer suffix describes the byte
-index into the table, not the width of the loaded displacement.
+The signed i32 displacement is relative to the base pointer, not the entry
+address. The intrinsic's integer suffix describes the byte index into the
+table. The replacement load inherits the call's state dependencies; LLVM IR
+and its metadata references remain unchanged.
 """
 
 from __future__ import annotations
 
-from isel.metadata import metadata_values
+from ir.ir import Operation, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.instructions import Call, Load, PtrAdd, SExt, Trunc
-from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with
 from llvm_ir.types import IntegerType, PointerType
-from llvm_ir.values import Value
+from mir.mistate import type_state
+
+from . import generic as g
+from . import generic_ops as ops
+from .rewrite import emit_before, input_state
 
 
-def lower_relative_loads(function: Function, layout: DataLayout) -> bool:
-    calls = [
-        inst
-        for block in function
-        for inst in block
-        if isinstance(inst, Call)
-        and (inst.operands[Call.OP_target].name or "").startswith("llvm.load.relative.")
-    ]
-    if not calls:
-        return False
-    refs = metadata_values(function)
-    for call in calls:
-        name = call.operands[Call.OP_target].name
-        arguments = call.arguments
-        if (
-            len(arguments) != 2
-            or arguments[0].type != PointerType(0)
-            or call.type != arguments[0].type
-            or not isinstance(arguments[1].type, IntegerType)
-            or name != f"llvm.load.relative.i{arguments[1].type.bits}"
-            or call.function_type.variable_arguments
-        ):
-            raise ValueError(f"Invalid relative-load intrinsic {name}")
-        base, offset = arguments
-        index_type = IntegerType(layout.index_size_bits())
-
-        address = PtrAdd(call.parent, base, _index(call, offset, index_type))
-        insert_before(call, address)
-        displacement = Load(call.parent, IntegerType(32), address, align=4)
-        displacement.metadata = [
-            (key, node) for key, node in call.metadata if key == "dbg"
-        ]
-        insert_before(call, displacement)
-        result = PtrAdd(call.parent, base, _index(call, displacement, index_type))
-        result.name = call.name
-        insert_before(call, result)
-        replace_all_uses_with(call, result)
-        for ref in refs:
-            if ref.value is call:
-                ref.value = result
-        erase_instruction(call)
-    return True
-
-
-def _index(call: Call, value: Value, index_type: IntegerType) -> Value:
-    assert isinstance(value.type, IntegerType)
-    if value.type == index_type:
+def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    if typ == index_type:
         return value
-    cast = SExt if value.type.bits < index_type.bits else Trunc
-    result = cast(index_type, call.parent, value)
-    insert_before(call, result)
-    return result
+    name = ops.I_SExt if typ.bits < index_type.bits else ops.I_Trunc
+    return emit_before(anchor, name, index_type, (value,)).results[0]
+
+
+def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
+    """Replace a relative-load call with pointer adds and a stateful i32 load."""
+    if call.name is not ops.I_Call:
+        return False
+    target = g.payload(g.input_value(call, 0))
+    if not isinstance(target, Function) or not (target.name or "").startswith(
+        "llvm.load.relative."
+    ):
+        return False
+    arguments = g.call_arguments(call)
+    offset_type = g.value_type(arguments[1]) if len(arguments) == 2 else None
+    if (
+        len(arguments) != 2
+        or g.value_type(arguments[0]) != PointerType(0)
+        or g.value_type(call) != g.value_type(arguments[0])
+        or not isinstance(offset_type, IntegerType)
+        or target.name != f"llvm.load.relative.i{offset_type.bits}"
+        or g.attr(call, "function_type").variable_arguments
+        or g.attr(call, "bundles")
+    ):
+        raise ValueError(f"Invalid relative-load intrinsic {target.name}")
+    base, offset = arguments
+    index_type = IntegerType(layout.index_size_bits())
+    pointer_type = g.value_type(base)
+    address = emit_before(
+        call, ops.I_PtrAdd, pointer_type, (base, _index(call, offset, index_type))
+    )
+    load = emit_before(
+        call,
+        ops.I_Load,
+        IntegerType(32),
+        (address.results[0],),
+        align=4,
+        metadata=[
+            (key, node) for key, node in g.attr(call, "metadata") if key == "dbg"
+        ],
+    )
+    load.add_operand(input_state(call))
+    state = load.add_result(type_state)
+    result = emit_before(
+        call,
+        ops.I_PtrAdd,
+        pointer_type,
+        (base, _index(call, load.results[0], index_type)),
+    ).results[0]
+    for old in call.results:
+        replace_uses_with(old, state if old.type is type_state else result)
+    invalidate_operation(call)
+    return True

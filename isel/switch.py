@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from ir.ir import Block, BlockArgument, Operation
+from ir.ir import Block, BlockArgument, BlockEdge, Operation
 from ir.ir import Value as IRValue
 from isel import generic as g
 from isel import generic_ops
@@ -390,13 +390,17 @@ def _signed(value: int, bits: int) -> int:
     return value - (1 << bits) if value >= 1 << (bits - 1) else value
 
 
-def _transfer(destination: BasicBlock, predecessor: BasicBlock) -> Action:
+def _transfer(
+    destination: BasicBlock, predecessor: BasicBlock, edge: BlockEdge | None = None
+) -> Action:
     incoming = []
     if isinstance(destination, Block):
         assert isinstance(predecessor, Block)
+        if edge is None:
+            (edge,) = (out for out in predecessor.outs if out.dest is destination)
+        assert edge.source is predecessor and edge.dest is destination
         incoming = [
-            (arg, g.incoming_value(arg, predecessor))
-            for arg in destination.arguments[1:]
+            (arg, edge.operands[arg.index].value) for arg in destination.arguments[1:]
         ]
         if destination.terminator().name is generic_ops.I_Unreachable:
             return Unreachable()
@@ -1002,20 +1006,18 @@ def plan_switch(
     if not math.isfinite(facts.default_weight) or facts.default_weight < 0:
         raise ValueError("Invalid default weight")
     scale = max(1.0, facts.default_weight, *weights.values())
-    actions: dict[BasicBlock, Action] = {}
     outcomes: dict[Action, _Outcome | None] = {}
 
-    def action(block: BasicBlock) -> Action:
-        if block not in actions:
-            actions[block] = _transfer(block, predecessor)
-        return actions[block]
+    def action(block: BasicBlock, edge_index: int) -> Action:
+        edge = predecessor.outs[edge_index] if isinstance(predecessor, Block) else None
+        return _transfer(block, predecessor, edge)
 
     def outcome(target: Action) -> _Outcome | None:
         if target not in outcomes:
             outcomes[target] = _outcome(target, policy)
         return outcomes[target]
 
-    default = action(default_dest)
+    default = action(default_dest, 0)
     cases = []
     seen = set()
     undefined = set()
@@ -1034,11 +1036,10 @@ def plan_switch(
         if number in seen:
             raise ValueError("Duplicate switch case")
         seen.add(number)
-        target = action(dest)
-        # A case branching to the default block is the default, which LLVM's
-        # CodeGenPrepare removes (ConstantFoldTerminator()) before counting
-        # cases for jump tables.
-        if dest is default_dest:
+        target = action(dest, i // 2)
+        # Only identical transfers are redundant with the default. MIR edges
+        # to the same block can pass different block-argument values.
+        if target == default:
             continue
         if domain.contains(number):
             if isinstance(target, Unreachable):

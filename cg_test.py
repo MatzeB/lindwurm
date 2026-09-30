@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compile through generic MIR, legalization, x86 selection and machine passes.
 
-Every phase is independently printable and verified. Stop options can inspect
-both the generic and selected MIR boundaries.
+Every phase is independently printable, and every MIR result is verified.
+Stop options can inspect LLVM preparation, generic MIR, and selected MIR.
 """
 
 from __future__ import annotations
@@ -69,6 +69,7 @@ from x86.isel import x86_select_instructions
 from x86.late_combine import x86_late_combine
 from x86.legalize import X86_SCALAR_LEGALIZATION
 from x86.lower_generic import lower_x86_mir
+from x86.lower_selects import lower_x86_selects
 from x86.lower_switch import lower_x86_switches
 from x86.memops import memory_lowering_policy
 from x86.passes import (
@@ -82,6 +83,7 @@ from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
 from x86.stack_ssa import x86_reconstruct_stack_contents
+from x86.strength_reduction import x86_strength_reduce
 from x86.vector_legalize import legalize_x86_vectors
 
 
@@ -263,6 +265,8 @@ def cg_function(
     if not ctx.select_diamonds:
         policy = replace(policy, select_diamonds=False)
     try:
+        layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
+        run_pass(run_ctx, x86_strength_reduce, llvm_function, layout, policy)
         function = run_pass_transform(
             ctx.pass_context,
             llvm2mir,
@@ -275,7 +279,6 @@ def cg_function(
             no_code_intrinsic_state=ctx.no_code_intrinsic_state,
             parallel_read_calls=ctx.parallel_read_calls,
         )
-        layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
         run_pass(
             ctx.pass_context,
             lower_memory_intrinsics,
@@ -295,6 +298,7 @@ def cg_function(
         run_pass(ctx.pass_context, lower_x86_switches, function, layout, policy)
         run_pass(ctx.pass_context, lower_x86_mir, function, layout, policy)
         run_pass(ctx.pass_context, rewrite_generic_mir, function, layout)
+        run_pass(ctx.pass_context, lower_x86_selects, function, policy)
         run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
         run_pass(
             ctx.pass_context,

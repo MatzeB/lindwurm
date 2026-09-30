@@ -48,10 +48,7 @@ def _bound(value: g.SourceValue, bits: int, depth: int, visiting: set[int]) -> i
     depth -= 1
 
     if isinstance(value, BlockArgument):
-        incoming = [
-            g.incoming_value(value, pred)
-            for pred in [edge.source for edge in g.value_block(value).ins]
-        ]
+        incoming = [edge.operands[value.index].value for edge in value.owner.ins]
         return max((_bound(v, bits, depth, visiting) for v in incoming), default=full)
     if g.defining_op(value) is None:
         return full

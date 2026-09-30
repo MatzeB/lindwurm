@@ -1,0 +1,57 @@
+"""Choose profitable conditional scalar FP computations in generic MIR."""
+
+from __future__ import annotations
+
+from ir.ir import BlockArgument, Operation
+from isel import generic as g
+from isel import generic_ops as ops
+from isel.select_diamonds import SelectLoweringPolicy, lower_selects
+from llvm_ir.types import typ_double, typ_float
+from mir.mifunction import MIFunction
+
+from .policy import X86Policy
+
+
+def _profitable(
+    select: Operation,
+    true_slice: tuple[Operation, ...],
+    false_slice: tuple[Operation, ...],
+) -> bool:
+    if g.value_type(select) not in (typ_float, typ_double):
+        return False
+    condition = g.input_value(select, 0)
+    while g.matches(condition, ops.I_Freeze):
+        condition = g.input_value(condition, 0)
+    if g.matches(condition, ops.I_FCmp):
+        return False
+    for arm, instructions in ((1, true_slice), (2, false_slice)):
+        arithmetic = [
+            op
+            for op in instructions
+            if op.name in (ops.I_FAdd, ops.I_FSub, ops.I_FMul, ops.I_FDiv)
+        ]
+        if not arithmetic:
+            continue
+        if len(arithmetic) >= 3 or any(op.name is ops.I_FDiv for op in arithmetic):
+            return True
+        other = g.input_value(select, 3 - arm)
+        if (
+            isinstance(other, BlockArgument)
+            and other.owner is select.block
+            and any(
+                edge.operands[other.index].value is select.results[0]
+                for edge in other.owner.ins
+            )
+            and any(
+                operand.value is other for op in arithmetic for operand in op.operands
+            )
+        ):
+            return True
+    return False
+
+
+def lower_x86_selects(function: MIFunction, policy: X86Policy) -> bool:
+    """Keep small expressions and FP-conditioned patterns branchless."""
+    return policy.select_diamonds and lower_selects(
+        function, SelectLoweringPolicy(_profitable)
+    )

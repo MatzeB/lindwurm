@@ -503,3 +503,42 @@ def test_tail_call_requires_matching_result_and_exit_constraints() -> None:
     )
     selected = _select(source, function)
     assert len(_operations(selected, I_CALL64pcrel32)) == 1
+
+
+def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
+    source, function = _prepare("""
+        declare void @llvm.trap()
+        define void @f() {
+          call void @llvm.trap()
+          unreachable
+        }
+    """)
+    (call,) = _operations(function, ops.I_Call)
+    # Pure operations may intervene in storage order; read_states also creates
+    # an ARBITRARY state before the terminator for otherwise stateless nodes.
+    constant = Operation(ops.I_IntConstant, function.entry(), ops.IntConstant(1))
+    constant.add_result(LegalizedScalarType(IntegerType(32), 32))
+    function.entry().operations.insert(
+        function.entry().operations.index(call) + 1, constant
+    )
+    selected = _select(source, function)
+    assert (
+        len([op for block in selected for op in block if op.name.name == "TRAP"]) == 1
+    )
+    assert not selected.entry().outs
+    assert (
+        selected.entry().terminator().operands[0].value is selected.entry().arguments[0]
+    )
+
+
+def test_trap_requires_direct_state_dependency() -> None:
+    source, function = _prepare("""
+        declare void @llvm.trap()
+        define void @f(ptr %out) {
+          call void @llvm.trap()
+          store i32 1, ptr %out
+          unreachable
+        }
+    """)
+    with pytest.raises(ValueError, match="unreachable consuming its state"):
+        _select(source, function)

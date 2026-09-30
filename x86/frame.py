@@ -218,10 +218,15 @@ def save_point(
                 continue
             name = block.terminator().name
             assert isinstance(name, MIOperationName)
-            if len(block.outs) != 1 or name.control_flow is not ControlFlowShape.JUMP:
+            if (
+                len(block.outs) != 1
+                or name.control_flow is not ControlFlowShape.JUMP
+                or not any(
+                    isinstance(operand.value.type, StateType)
+                    for operand in edge.operands
+                )
+            ):
                 return None
-    if not save.arguments or not isinstance(save.arguments[0].type, StateType):
-        return None
     if pushes and not _pushes_fit(function, save, region, pushes):
         return None
     return save

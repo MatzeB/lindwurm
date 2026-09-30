@@ -16,7 +16,6 @@ from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
 from isel.metadata import metadata_values
 from isel.negation import push_negations
-from isel.relative_loads import lower_relative_loads
 from isel.selects import SelectLoweringPolicy, lower_selects
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
@@ -45,7 +44,7 @@ from llvm_ir.transform import (
     replace_all_uses_with,
     set_operand,
 )
-from llvm_ir.types import IntegerType
+from llvm_ir.types import IntegerType, VectorType
 from llvm_ir.values import Value
 
 
@@ -69,7 +68,6 @@ def isel_preparation(
     (`isel/negation.py`).
     """
     lowered = lower_geps(function, data_layout)
-    lowered = lower_relative_loads(function, data_layout) or lowered
     if strength_reduction is not None:
         reduced = strength_reduce(function, strength_reduction)
     else:
@@ -84,11 +82,14 @@ def isel_preparation(
     return lowered or reduced or diamonds or negated
 
 
-def lower_geps(function: Function, data_layout: DataLayout) -> bool:
+def lower_geps(
+    function: Function, data_layout: DataLayout, *, scalar_only: bool = False
+) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable
-    GEPs are rejected; scalar pointer/index widths follow DataLayout. Index
+    GEPs are rejected; with `scalar_only`, vector-result GEPs are left for
+    vector legalization instead. Scalar pointer/index widths follow DataLayout. Index
     scalings keep the guarantees of `inbounds`/`nusw` and `nuw` as `nsw` and
     `nuw`, which strength reduction relies on; the PtrAdds are unflagged.
     Validate decomposition before mutating so a bad GEP doesn't half-lower a
@@ -103,7 +104,9 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
         if value in visited:
             return
         visited.add(value)
-        if isinstance(value, (GetElementPtr, GetElementPtrConstantExpr)):
+        if isinstance(value, (GetElementPtr, GetElementPtrConstantExpr)) and not (
+            scalar_only and isinstance(value.type, VectorType)
+        ):
             plan = decompose_gep(value, data_layout)
             if isinstance(value, GetElementPtrConstantExpr) and plan.terms:
                 raise LayoutError(
@@ -146,7 +149,7 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
         if not isinstance(value, Constant) or isinstance(value, GlobalValue):
             return value
         operands = [constant(operand) for operand in value.operands]
-        if isinstance(value, GetElementPtrConstantExpr):
+        if isinstance(value, GetElementPtrConstantExpr) and value in plans:
             plan = plans[value]
             result = operands[0]
             if plan.constant:
@@ -166,7 +169,7 @@ def lower_geps(function: Function, data_layout: DataLayout) -> bool:
     for instruction in instructions:
         for index, operand in enumerate(instruction.operands):
             set_operand(instruction, index, constant(operand))
-        if not isinstance(instruction, GetElementPtr):
+        if not isinstance(instruction, GetElementPtr) or instruction not in plans:
             continue
         plan = plans[instruction]
         base = instruction.operands[0]

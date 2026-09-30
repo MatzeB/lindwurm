@@ -7,12 +7,18 @@ scaled index costs once a second register is in the address), 32-bit signed
 immediates for `add` and `cmp`, free truncation to narrower integers, 16
 general purpose registers (32 with APX), macro fusion of compare and branch
 from the tuning flags, and `isLSRCostLess()`, which ranks instruction count
-first.
+first. `x86_strength_reduce()` runs the existing LLVM transformation before
+transfer to generic MIR, including its scalar GEP preparation.
 """
 
 from __future__ import annotations
 
 from isel.lsr_formula import Cost
+from isel.preparation import lower_geps
+from isel.strength_reduction import strength_reduce
+from llvm_analysis.loops import function_loops
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import Type
 from x86.gen.features import X86Feature
@@ -99,3 +105,18 @@ class X86StrengthReductionPolicy:
             )
 
         return key(a) < key(b)
+
+
+def x86_strength_reduce(
+    function: Function, layout: DataLayout, policy: X86Policy
+) -> bool:
+    """Reduce LLVM loop recurrences before transfer to generic MIR.
+
+    Scalar GEP expansion exposes byte-offset recurrences. Vector GEPs remain
+    for MIR vector legalization; non-loop functions need no LLVM preparation.
+    """
+    if not function.basic_blocks or not function_loops(function):
+        return False
+    lowered = lower_geps(function, layout, scalar_only=True)
+    reduced = strength_reduce(function, X86StrengthReductionPolicy(policy))
+    return lowered or reduced

@@ -12,6 +12,8 @@ from isel import generic as g
 from isel import generic_ops as ops
 from isel.llvm2mir import llvm2mir
 from isel.lower_switch import lower_switches
+from isel.mir_bounds import unsigned_upper_bound
+from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.jump_table import block_jump_table
@@ -159,3 +161,38 @@ def test_multiple_switches_keep_closed_loops_and_drop_dead_cycles() -> None:
     assert _reachable(function) == set(function.blocks) - {function.exit()}
     assert any(op.name is ops.I_Load for block in function for op in block)
     assert any(op.name is ops.I_Store for block in function for op in block)
+
+
+@pytest.mark.parametrize("selector,expected", [(0, 20), (1, 30), (99, 10)])
+def test_repeated_destinations_preserve_each_edges_arguments(
+    selector: int, expected: int
+) -> None:
+    module = parse(
+        StringIO("""
+        define i32 @f(i32 %selector) {
+        entry:
+          switch i32 %selector, label %join [i32 0, label %join i32 1, label %join]
+        join:
+          %v = phi i32 [10, %entry], [10, %entry], [10, %entry]
+          ret i32 %v
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    entry = function.entry()
+    join = entry.outs[0].dest
+    # Rewrites may give repeated edges different arguments even though LLVM
+    # requires equal phi inputs for a repeated predecessor.
+    for edge, value in zip(entry.outs, (10, 20, 30), strict=True):
+        edge.operands[1].set(g.as_value(entry, ConstantInt(IntegerType(32), value)))
+    assert unsigned_upper_bound(join.arguments[1]) == 30
+    entry.terminator().operands[0].set(
+        g.as_value(entry, ConstantInt(IntegerType(32), selector))
+    )
+    policy = replace(POLICY, allow_constant_results=False)
+    assert lower_switches(function, module.get_data_layout(), policy)
+    _verify(function)
+    (edge,) = entry.outs
+    assert edge.dest is join
+    assert g.int_constant(edge.operands[1].value) == expected
