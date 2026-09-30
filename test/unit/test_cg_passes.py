@@ -1,4 +1,4 @@
-"""The transitional codegen command runs and verifies LLVM-to-MIR transfer."""
+"""The transitional codegen command runs and verifies each generic MIR phase."""
 
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ import pytest
 
 import cg_test
 from cg_test import CGContext, cg_function
+from isel.generic_rewrite import rewrite_generic_mir
+from isel.legalize import legalize_integer_operations, legalize_integer_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
+from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
 
@@ -35,6 +38,27 @@ def test_transfer_stop_after_prints_verified_mir() -> None:
     assert output.getvalue().startswith("mi_function f {")
     assert "I_Add" in output.getvalue()
     assert "scheduled" not in output.getvalue()
+
+
+def test_rewrite_stop_after_prints_expanded_gep() -> None:
+    module = parse(
+        StringIO("""
+        define ptr @address(ptr %p, i32 %index) {
+          %result = getelementptr i32, ptr %p, i32 %index
+          ret ptr %result
+        }
+    """)
+    )
+    assert module is not None
+    output = StringIO()
+    ctx = CGContext(
+        output,
+        {},
+        pass_context=PassRunContext(stop_after=pass_name(rewrite_generic_mir)),
+    )
+    cg_function(ctx, module.functions[0], 0)
+    assert "I_PtrAdd" in output.getvalue()
+    assert "I_GetElementPtr" not in output.getvalue()
 
 
 def test_stop_after_does_not_bypass_verification(
@@ -78,7 +102,17 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         cg_function(ctx, function, index)
     assert events == [
         (0, pass_name(llvm2mir), "f"),
-        (1, pass_name(llvm2mir), "g"),
+        (1, pass_name(rewrite_generic_mir), "f"),
+        (2, pass_name(plan_x86_abi), "f"),
+        (3, pass_name(legalize_integer_types), "f"),
+        (4, pass_name(materialize_x86_abi), "f"),
+        (5, pass_name(legalize_integer_operations), "f"),
+        (6, pass_name(llvm2mir), "g"),
+        (7, pass_name(rewrite_generic_mir), "g"),
+        (8, pass_name(plan_x86_abi), "g"),
+        (9, pass_name(legalize_integer_types), "g"),
+        (10, pass_name(materialize_x86_abi), "g"),
+        (11, pass_name(legalize_integer_operations), "g"),
     ]
 
 

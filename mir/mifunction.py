@@ -139,6 +139,8 @@ class MIFunction(Region):
     # The target's policy for this function, with what depends on the selected
     # code decided; instruction selection sets it (x86: function_policy()).
     policy: object = field(init=False, default=None, repr=False)
+    # The source-signature ABI classification, before body types are legalized.
+    abi_plan: object = field(init=False, default=None, repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

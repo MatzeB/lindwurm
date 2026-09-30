@@ -10,16 +10,18 @@ strategies — are described in `doc/<target>_isel.md`.
 ## Generic MIR transfer (current first phase)
 
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
-unscheduled MIR function. `cg_test.py` runs this one pass, verifies its result,
-prints it, and stops while the later selector phases are rebuilt. The generic
+unscheduled MIR function. `cg_test.py` runs the generic rewrite, x86 ABI
+planning, integer type legalization, x86 ABI materialization, and integer
+operation legalization before printing MIR. Verification runs after every phase.
+The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. All non-global constants use
 `I_Constant`, and LLVM global values use `I_Global`; either operation holds
 its source object without copying the constant-expression operands. Every
 operation retains its original LLVM value as properties so flags, predicates,
 attributes, metadata and other details remain available to subsequent lowering.
-LLVM types remain attached to SSA values until a target assigns register
-constraints.
+LLVM types initially remain attached to SSA values. Later phases can replace
+them with legalized carrier types or fixed register constraints.
 `LLVM_TO_GENERIC` in `isel/llvm2mir.py` maps LLVM classes to these generic
 operation names explicitly; the generic operations do not import LLVM classes.
 
@@ -29,6 +31,97 @@ values move onto the corresponding CFG edges, including duplicate edges from
 one predecessor. Constants and global references become opaque definitions
 in the entry block. No machine instruction has been chosen and the function
 does not have MIR's `SCHEDULED` property.
+
+The generic rewrite pass walks the transferred MIR operations to a fixed point
+and applies local rules. A rule inserts new operations before its anchor, replaces all
+uses of the old result, and removes the old operation. Generated operations
+keep the originating LLVM value and the flags or predicate they need for
+later selection. The pass does not mutate LLVM IR. Re-running it leaves
+already rewritten operations alone.
+
+The first rule decomposes scalar `I_GetElementPtr` with the module data layout
+and emits sign extensions or truncations, scaled index multiplications, and
+`I_PtrAdd` byte offsets. It transfers `inbounds`/`nusw` and `nuw` promises to
+the scale multiplication as `nsw` and `nuw`, following the earlier LLVM-IR
+preparation. GEP forms that need a more capable selector remain generic.
+Opaque constant-expression GEPs remain `I_Constant` for a later phase.
+
+The second rule expands scalar `llvm.abs.iN(x, is_int_min_poison)` calls to a
+frozen input, signed comparison with zero, wrapped negation, and select. When
+`is_int_min_poison` is true, the negation carries `nsw`, so `INT_MIN` produces
+poison; when false, it wraps back to `INT_MIN`. The removed call's state result
+is replaced by its incoming state, preserving neighboring effects.
+
+A third rule removes `I_Freeze` when its operand is already defined: a simple
+non-poison constant or global address, an earlier Freeze result, a `noundef`
+function parameter, or a call result marked `noundef`. It retains Freezes of
+possible `undef` or `poison` values. The fixed-point walk also checks Freezes
+created by the `llvm.abs` expansion in the same pass.
+
+## First legalization and ABI phases
+
+`x86/abi_phases.py:plan_x86_abi()` classifies the source function signature
+and ordinary calls using LLVM types before legalization changes value types.
+It reuses `x86/cconv.py:decide_calling_conv()`. The plan records register and
+stack locations, return registers, and call clobbers on the `MIFunction`.
+Unsupported signatures remain without a function plan, and special calls
+remain without a call plan. This is partial conversion: no later pass may
+infer that every call has been lowered merely because ABI planning ran.
+
+`isel/legalize.py:legalize_integer_types()` asks the target for each integer
+carrier width. The initial x86 policy in `x86/legalize.py` uses 32 bits for
+source widths up to 32, and 64 bits for widths up to 64.
+`LegalizedIntegerType` keeps both widths; the MIR printer spells an i5 in a
+32-bit carrier as `:i32<i5>`. This changes SSA values, including block
+arguments and edge destinations, together. It does not change an operation's
+source-width meaning. Values wider than 64 bits remain unchanged for later
+rules. The target selector must materialize a legalized `ConstantInt` from its
+parser-normalized signed value in the carrier; the local extension proof for
+constants relies on that representation.
+
+`IntegerLegalizationPolicy` owns a dictionary from `OperationName` to
+legalizer functions. It installs the generic binary, comparison, load, and
+store handlers by default. The x86 policy supplies width choices and can
+replace an individual entry through `set_legalizer()`. The
+driver dispatches once by operation name; each handler asserts its required
+operand and result shape.
+
+`legalize_integer_operations()` currently handles flag-free narrow add,
+subtract, multiply, AND, OR, and XOR. It performs the operation in the carrier
+and masks the result back to the source width. A native-width integer compare
+can use 8, 16, 32, or 64 bits even when its values live in wider carriers.
+Odd-width comparisons use the carrier width, inserting sign or zero extension
+as required by the predicate. A local proof avoids constructing an extension
+for constants, mask results, and matching ABI import guarantees. This is not
+yet a general instruction simplifier.
+
+Integer loads and stores use the target's native memory widths independently
+of their value carrier. Thus an i5 load or store accesses one byte; an i5
+store masks its value before writing. An i24 access needs three bytes and is
+currently rejected with a legalization error. Atomic odd-width accesses are
+also rejected. The load/store state edges stay on the original operation.
+Other operations and flags remain generic until rules can preserve their
+meaning.
+
+`materialize_x86_abi()` handles the first register-only scalar subset. Entry
+parameters become fixed-register block arguments followed by `I_ABIImport`;
+calls receive `I_ABIExport` values for register arguments and expose a
+fixed-register result followed by `I_ABIImport`; returns export their value
+to the exit block's fixed return register. These copies are SSA dependencies,
+and the original call state operands and results stay in place. Stack
+arguments, variadics, invokes, tail calls, aggregates, and special calling
+conventions stay generic. The call operation is not yet a selected x86
+instruction; its ABI plan retains clobbers for the later selection phase.
+ABI planning also records parameter, call, and return `signext`/`zeroext`
+requirements. Materialization inserts the required extensions before outgoing
+call arguments and returns; imports record guarantees made by callers and
+callees. The x86 policy currently extends narrow values to 32 bits for this
+contract. ABI materialization runs before operation legalization so those
+guarantees can avoid redundant extensions in comparisons.
+
+The passes are separate stop points for inspecting MIR. Their current
+legality is deliberately partial; target selection must check for remaining
+generic operations and unsupported types before scheduling or emission.
 
 Every block starts with a `StateType` argument. The transfer uses
 `isel/state.py:compute_state_plan()` to wire effects. Ordinary non-atomic,

@@ -18,6 +18,7 @@ from isel.generic_ops import (
     I_UDiv,
     I_URem,
 )
+from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC, LLVMSource, llvm2mir
 from llvm_ir.constants import Constant, ConstantExpr, ConstantInt
 from llvm_ir.globals import GlobalValue
@@ -151,6 +152,10 @@ def test_transfer_existing_llvm_corpus() -> None:
                     parallel_read_calls=False,
                 ),
             ):
+                ctx = MIVerifyContext()
+                check_function(ctx, function)
+                assert not ctx.errors, (path, source.name, ctx.errors)
+                rewrite_generic_mir(function, module.get_data_layout())
                 ctx = MIVerifyContext()
                 check_function(ctx, function)
                 assert not ctx.errors, (path, source.name, ctx.errors)

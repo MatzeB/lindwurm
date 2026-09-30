@@ -41,6 +41,7 @@ from llvm_ir.instructions import (
     Load,
     MetadataAsValue,
     Phi,
+    Predicate,
     Return,
 )
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
@@ -147,11 +148,31 @@ class LLVMValueType(Type):
     llvm_type: LLVMType
 
 
+@dataclass(slots=True, frozen=True)
+class LegalizedIntegerType(Type):
+    """A source-width integer represented in a wider target carrier."""
+
+    source_bits: int
+    carrier_bits: int
+
+
 @dataclass(slots=True)
 class LLVMSource:
     """Information not represented by MIR's SSA operands and CFG edges."""
 
     value: LLVMValue = field(repr=False)
+
+
+@dataclass(slots=True)
+class GeneratedSource:
+    """A generic rewrite result with the original LLVM location and flags."""
+
+    origin: LLVMValue = field(repr=False)
+    flags: int = 0
+    predicate: Predicate | None = None
+    input_source: LLVMValue | None = field(default=None, repr=False)
+    operation_bits: int | None = None
+    memory_bits: int | None = None
 
 
 def _operation_name(value: LLVMValue) -> OperationName:
@@ -587,12 +608,28 @@ def print_type(out: PrintContext, value_type: Type) -> None:
         formatted = StringIO()
         llvm_print_type(llvm_print_context(formatted), value_type.llvm_type)
         out.write(f":{formatted.getvalue()}")
+    elif isinstance(value_type, LegalizedIntegerType):
+        out.write(f":i{value_type.carrier_bits}<i{value_type.source_bits}>")
     else:
         mir_print_type(out, value_type)
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
+    if isinstance(source, GeneratedSource):
+        details = []
+        if source.operation_bits is not None:
+            details.append(f"op{source.operation_bits}")
+        if source.memory_bits is not None:
+            details.append(f"mem{source.memory_bits}")
+        if source.predicate is not None:
+            details.append(source.predicate.name.lower())
+        details.extend(
+            keyword for flag, keyword in FLAG_KEYWORDS.items() if source.flags & flag
+        )
+        if details:
+            out.write(f" [{' '.join(details)}]")
+        return
     if not isinstance(source, LLVMSource):
         return
     value = source.value

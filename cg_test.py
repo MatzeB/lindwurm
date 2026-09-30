@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the first LLVM-to-MIR transfer phase while selection is rebuilt.
+"""Print generic MIR through the first legalization and ABI phases.
 
 The pass runner still provides printing, verification, and stop points.  The
 remaining command-line options are retained for existing callers but do not
@@ -31,6 +31,8 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
+from isel.generic_rewrite import rewrite_generic_mir
+from isel.legalize import legalize_integer_operations, legalize_integer_types
 from isel.llvm2mir import llvm2mir
 from isel.llvm2mir import print_context as llvm_mir_print_context
 from llvm_ir.function import Function as LLVMFunction
@@ -44,6 +46,7 @@ from passes.run import (
     PassPipelineStopped,
     PassRunContext,
     pass_name,
+    run_pass,
     run_pass_transform,
 )
 from regalloc.check import (
@@ -53,8 +56,10 @@ from regalloc.check import (
 )
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
+from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import name_unnamed_globals, x86_symbol_names
+from x86.legalize import X86_INTEGER_LEGALIZATION
 from x86.passes import (
     x86_schedule,
 )
@@ -232,7 +237,7 @@ def after_block_layout(
 def cg_function(
     ctx: CGContext, llvm_function: LLVMFunction, _function_number: int
 ) -> None:
-    """Print the first, generic MIR phase while selection is rebuilt."""
+    """Print verified MIR at the current boundary of phased selection."""
     llvm_setup_dunder_str()
     mir_setup_dunder_str(llvm_mir_print_context)
     try:
@@ -247,6 +252,26 @@ def cg_function(
             fixed_alloca_state=ctx.fixed_alloca_state,
             no_code_intrinsic_state=ctx.no_code_intrinsic_state,
             parallel_read_calls=ctx.parallel_read_calls,
+        )
+        run_pass(
+            ctx.pass_context,
+            rewrite_generic_mir,
+            function,
+            llvm_function.parent.get_data_layout(),
+        )
+        run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
+        run_pass(
+            ctx.pass_context,
+            legalize_integer_types,
+            function,
+            X86_INTEGER_LEGALIZATION,
+        )
+        run_pass(ctx.pass_context, materialize_x86_abi, function)
+        run_pass(
+            ctx.pass_context,
+            legalize_integer_operations,
+            function,
+            X86_INTEGER_LEGALIZATION,
         )
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))

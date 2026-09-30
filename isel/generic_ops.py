@@ -89,3 +89,7 @@ I_Constant = _name("Constant")
 I_Global = _name("Global")
 I_InlineAsm = _name("InlineAsm")
 I_MetadataAsValue = _name("MetadataAsValue")
+
+# ABI boundary copies stay generic until target instruction selection.
+I_ABIImport = _name("ABIImport")
+I_ABIExport = _name("ABIExport")
