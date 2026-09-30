@@ -16,6 +16,7 @@ from .mioperation import (
     mioperation_name,
 )
 from .mistate import type_state
+from .stack_model import StackModel
 from .traits import UNSCHEDULED
 
 
@@ -46,6 +47,8 @@ class StackObject:
     # This describes the object's address, not pointer values stored inside it.
     # Nonescaping objects still need access/liveness analysis before slot reuse.
     does_not_escape: bool = False
+    # A guarantee about access coverage, independent of address escape.
+    model: StackModel = StackModel.OPAQUE
 
 
 @runtime_checkable

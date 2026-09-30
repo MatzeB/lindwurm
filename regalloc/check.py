@@ -44,6 +44,7 @@ from ir.verify import describe_block, describe_operation
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
+from mir.stack_model import StackContentsType
 
 type Contents = frozenset[Value]
 type Location = Value | object
@@ -511,7 +512,12 @@ class _Checker:
     ) -> None:
         operands = operation.operands
         where = f"{describe_block(operation.block)}: {describe_operation(operation)}"
-        if len(operands) != len(expected):
+        # Reconstruction may append non-register stack-contents dependencies
+        # after allocation. Original machine operand indices remain unchanged.
+        if len(operands) < len(expected) or any(
+            not isinstance(operand.value.type, StackContentsType)
+            for operand in operands[len(expected) :]
+        ):
             self.errors.append(
                 f"{where} has {len(operands)} operands, {len(expected)} before "
                 "allocation"
@@ -525,7 +531,7 @@ class _Checker:
                 for value, index in zip(expected, order, strict=True)
             )
 
-        straight = range(len(operands))
+        straight = range(len(expected))
         if holds(straight):
             return
         for first, second in self.snapshot.commutable.get(operation, ()):

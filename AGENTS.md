@@ -45,6 +45,7 @@ shaped the way they are, and what is left:
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
+| `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and remaining coloring work |
 | `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
@@ -75,8 +76,8 @@ commit they measure. Other notes: `analysis/README.md`,
 
 `parse` → `x86_select_instructions` → `x86_combine` →
 `split_critical_edges` → `place_operations` → `schedule_function` →
-`x86_allocate_registers` → `hoist_edge_moves` →
-`x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
+`x86_allocate_registers` → `x86_reconstruct_stack_contents` →
+`hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the canonical usage. Every pass is followed

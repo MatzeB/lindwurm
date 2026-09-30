@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, TextIO
 
 from ir.ir import TERMINATOR, Block, IROperand, Operation, OperationName, Type, Value
@@ -41,6 +42,7 @@ from .scan import (
     Scanner,
     Token,
 )
+from .stack_model import StackContentsType, StackModel
 
 
 class ParseError(Exception):
@@ -302,8 +304,8 @@ class Parser:
                 while self.token is COMMA:
                     self.advance()
                     kind = self.expect_name(
-                        "'incoming', 'outgoing', 'offset', 'pushed' "
-                        "or 'does_not_escape'"
+                        "'incoming', 'outgoing', 'offset', 'pushed', "
+                        "'model' or 'does_not_escape'"
                     )
                     self.expect(EQUAL)
                     if kind == "does_not_escape":
@@ -313,6 +315,13 @@ class Parser:
                                 "expected 'true' or 'false' for does_not_escape"
                             )
                         stack_object.does_not_escape = escape == "true"
+                        continue
+                    if kind == "model":
+                        model = self.expect_name("a stack model")
+                        try:
+                            stack_object.model = StackModel(model)
+                        except ValueError as error:
+                            raise self.fail(f"unknown stack model '{model}'") from error
                         continue
                     if kind == "pushed":
                         register_name = self.expect_name("a register")
@@ -388,10 +397,23 @@ class Parser:
     def _parse_annotation(self, for_result: bool) -> Type:
         """The `:GR64@sub_32bit` that follows a value name."""
         self.expect(COLON)
+        if self.maybe_name("contents"):
+            self.expect(LPAREN)
+            name = self.expect_name("a stack object")
+            self.expect(RPAREN)
+            constraint = StackContentsType(StackObject(0, 1))
+            self.defer(partial(self._resolve_contents_type, constraint, name))
+            return constraint
         constraint = self.context.parse_constraint(self, for_result)
         if constraint is None:
             raise self.fail("unrecognised constraint")
         return constraint
+
+    def _resolve_contents_type(self, type: StackContentsType, name: str) -> None:
+        slot = self.stack_objects.get(name)
+        if slot is None:
+            raise self.fail(f"unknown stack object '{name}' in contents type")
+        type.stack_object = slot
 
     # ------------------------------------------------------------- operation
 
@@ -446,7 +468,13 @@ class Parser:
         if self.token is COLON:
             constraint = self._parse_annotation(for_result=False)
             assert isinstance(
-                constraint, (FixedRegisterOperand, RegisterClassOperand, StateType)
+                constraint,
+                (
+                    FixedRegisterOperand,
+                    RegisterClassOperand,
+                    StateType,
+                    StackContentsType,
+                ),
             )
             operand = add_mi_operand(operation, constraint)
             self.defer(lambda: self._resolve_value(operand, name, line))

@@ -58,6 +58,7 @@ class CalleeSave:
     register: Register
     slot: StackObject
     values: set[Value] = field(repr=False)
+    contents: Value | None = field(default=None, repr=False)
 
 
 def stored_value(store: Operation) -> Value:

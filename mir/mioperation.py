@@ -19,6 +19,7 @@ from ir.mutate import remove_operands
 from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
+from .stack_model import StackContentsType
 
 type MIOperation = Operation
 
@@ -56,8 +57,12 @@ class RegisterClassResult(Type):
         return register
 
 
-type OperandConstraintType = FixedRegisterOperand | RegisterClassOperand | StateType
-type ResultConstraintType = FixedRegisterResult | RegisterClassResult | StateType
+type OperandConstraintType = (
+    FixedRegisterOperand | RegisterClassOperand | StateType | StackContentsType
+)
+type ResultConstraintType = (
+    FixedRegisterResult | RegisterClassResult | StateType | StackContentsType
+)
 
 MI_OPERATION = Trait("MI_OPERATION")
 MI_CLOBBERS = Trait("MI_CLOBBERS")

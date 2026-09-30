@@ -1,0 +1,122 @@
+"""Reconstruct SSA for completely modeled, private stack-object contents.
+
+The target supplies every direct access in schedule order. Reads consume the
+current contents; full stores define fresh contents; partial stores additionally
+consume the old contents. Memory-ordering operands/results are left intact.
+Block arguments merge contents without emitted transfers: all versions name
+the same storage. See doc/stack_coloring.md for coverage and invalidation.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from ir.ir import Operation
+from ir.mutate import remove_block_argument
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_seal_predecessors,
+    ssa_values,
+    ssa_write,
+)
+from mir.mifunction import FRAME_LOWERED, REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mioperation import add_mi_operand, operand_constraints, remove_mi_operands
+from mir.mistack import StackObject
+from mir.stack_model import StackContentsType, StackModel
+
+
+@dataclass(slots=True, frozen=True)
+class StackAccess:
+    operation: Operation = field(repr=False)
+    stack_object: StackObject = field(repr=False)
+    reads: bool
+    writes: bool
+    full_write: bool = False
+
+
+def reconstruct_stack_contents(
+    function: MIFunction, accesses: Sequence[StackAccess]
+) -> None:
+    """Append contents uses/definitions to modeled accesses, then seal SSA.
+
+    Accesses must cover every use of each selected object and follow schedule
+    order. Only nonescaping DIRECT_ACCESSES objects are accepted. Repeated
+    stores to a slot need not correspond to the same original register value.
+    """
+    if (
+        not function.has_property(SCHEDULED)
+        or not function.has_property(REGISTERS_ASSIGNED)
+        or function.has_property(FRAME_LOWERED)
+    ):
+        raise ValueError("Stack SSA requires scheduled, allocated, symbolic MIR")
+    indices: dict[StackObject, int] = {}
+    types: dict[StackObject, StackContentsType] = {}
+    for access in accesses:
+        slot = access.stack_object
+        if slot.model is not StackModel.DIRECT_ACCESSES or not slot.does_not_escape:
+            raise ValueError(
+                "Stack SSA requires completely modeled nonescaping objects"
+            )
+        if (
+            slot.incoming_offset is not None
+            or slot.outgoing_offset is not None
+            or slot.pushed is not None
+        ):
+            raise ValueError("Stack SSA does not model fixed ABI storage")
+        if slot not in indices:
+            indices[slot] = len(indices)
+            types[slot] = StackContentsType(slot)
+    construct = SSAConstruct()
+    for access in accesses:
+        slot = access.stack_object
+        operation = access.operation
+        values = ssa_values(construct, operation.block)
+        index, type = indices[slot], types[slot]
+        if access.reads or (access.writes and not access.full_write):
+            add_mi_operand(operation, type, ssa_read(values, index, type))
+        if access.writes:
+            ssa_write(values, index, operation.add_result(type))
+    for block in function.blocks:
+        ssa_seal_predecessors(ssa_values(construct, block))
+    for slot in indices:
+        slot.model = StackModel.CONTENTS_SSA
+    # A read can precede all stores on some paths, e.g. after allocation of
+    # a loop phi initialized with undef. Retain predecessorless arguments
+    # for those incoming bytes. They participate in liveness like any other
+    # contents, conservatively preventing writes from overlapping their reads.
+    # Reconstruction describes memory flow; it does not prove initialization.
+
+
+def remove_stack_contents(function: MIFunction) -> None:
+    """Drop contents operands/results and phis before reconstructing them.
+
+    Retain DIRECT_ACCESSES so reconstruction remains possible while symbolic
+    addresses exist. Existing machine operand/result indices are preserved.
+    """
+    slots: set[StackObject] = set()
+    for block in function.blocks:
+        for operation in block.operations:
+            constraints = operand_constraints(operation)
+            for index in range(len(constraints) - 1, -1, -1):
+                constraint = constraints[index]
+                if isinstance(constraint, StackContentsType):
+                    slots.add(constraint.stack_object)
+                    remove_mi_operands(operation, index, 1)
+    for block in function.blocks:
+        for argument in reversed(block.arguments.copy()):
+            if isinstance(argument.type, StackContentsType):
+                slots.add(argument.type.stack_object)
+                remove_block_argument(argument)
+    for block in function.blocks:
+        for operation in block.operations:
+            while operation.results and isinstance(
+                operation.results[-1].type, StackContentsType
+            ):
+                result = operation.results.pop()
+                assert not result.uses
+                assert isinstance(result.type, StackContentsType)
+                slots.add(result.type.stack_object)
+    for slot in slots:
+        slot.model = StackModel.DIRECT_ACCESSES

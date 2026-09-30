@@ -50,7 +50,11 @@ Next improvements, with priorities to be checked against real inputs:
    call; stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit
-   nothing and every alloca keeps its own slot until then.
+   nothing and every alloca keeps its own slot until then. Spill contents now
+   have SSA reconstruction; interference-based offset sharing and alloca access
+   coverage remain (doc/stack_coloring.md).
+   Consider moving late combining after frame lowering separately, so combines
+   can inspect resolved addresses and prologue/epilogue instructions.
 6. Floating point: `frem` and other libcalls, the external fp80 ABI and
    explicit fp80 memory accesses, other FP formats, constrained FP with an
    explicit rounding/exception-state design, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.

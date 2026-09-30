@@ -30,6 +30,7 @@ from ir.ir import (
     BlockEdgeOperand,
     Operation,
     OpOperand,
+    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -54,6 +55,7 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import StateType, type_state
+from mir.stack_model import StackContentsType, StackModel
 from mir.traits import UNSCHEDULED
 from mir.verify_registers import assigned_register
 from regalloc.liveness import compute_liveness
@@ -175,17 +177,46 @@ def _set_up(
     state: Value,
     pushes: Sequence[Value],
     frame_size: int,
+    saves: Sequence[CalleeSave] = (),
 ) -> tuple[Value, Value]:
     """Push `pushes`, then subtract the rest of the frame. Returns the body's
     stack pointer and the frame-ready state."""
-    for value in pushes:
+    for index, value in enumerate(pushes):
         stack_pointer, state = _push(before, value, stack_pointer, state)
+        if saves and saves[index].slot.model is StackModel.CONTENTS_SSA:
+            assert isinstance(state, OpResult)
+            save = saves[index]
+            save.contents = state.owner.add_result(StackContentsType(save.slot))
+            function = before.block.parent
+            assert isinstance(function, MIFunction)
+            _replace_saved_contents(function, save)
     rest = frame_size - PUSH_SIZE * len(pushes)
     if rest:
         stack_pointer, _, state = _adjust_stack(
             before, I_SUB64ri32, stack_pointer, state, rest
         ).results
     return stack_pointer, state
+
+
+def _replace_saved_contents(function: MIFunction, save: CalleeSave) -> None:
+    """The push replaces every store of this one immutable caller value."""
+    assert save.contents is not None
+    for block in function.blocks:
+        for operation in block.operations:
+            for result in operation.results:
+                if (
+                    result is not save.contents
+                    and isinstance(result.type, StackContentsType)
+                    and result.type.stack_object is save.slot
+                ):
+                    replace_uses_with(result, save.contents)
+        for argument in reversed(block.arguments.copy()):
+            if (
+                isinstance(argument.type, StackContentsType)
+                and argument.type.stack_object is save.slot
+            ):
+                replace_uses_with(argument, save.contents)
+                remove_block_argument(argument)
 
 
 def _tear_down(
@@ -206,6 +237,10 @@ def _tear_down(
     restored: dict[Register, Value] = {}
     for push in reversed(pushes):
         value, stack_pointer, state = _pop(before, push.register, stack_pointer, state)
+        if push.contents is not None:
+            assert isinstance(value, OpResult)
+            assert isinstance(push.contents.type, StackContentsType)
+            add_mi_operand(value.owner, push.contents.type, push.contents)
         restored[push.register] = value
     return stack_pointer, state, restored
 
@@ -415,7 +450,9 @@ def _shrink_wrapped_frame(
     old_uses = list(entry_rsp.uses)
 
     before = next(op for op in save.operations if not op.has_trait(UNSCHEDULED))
-    body_rsp, frame_state = _set_up(before, entry_rsp, save.arguments[0], saved, size)
+    body_rsp, frame_state = _set_up(
+        before, entry_rsp, save.arguments[0], saved, size, pushes
+    )
     replace_uses_with(setup.results[0], frame_state)
     known = {id(use) for use in old_uses}
     setup_uses = [use for use in entry_rsp.uses if id(use) not in known]
@@ -607,8 +644,6 @@ def x86_prologue_epilogue(
         # The pushes fill the slots now; `save_point()` counted these stores
         # among the blocks needing the frame.
         slots = spill_slots(function)
-        for push in pushes:
-            remove_spills(slots[push.slot])
         if save is not None:
             assert body_rsp is not None
             _shrink_wrapped_frame(function, setup, save, body_rsp, pushes, saved)
@@ -621,7 +656,7 @@ def x86_prologue_epilogue(
             )
             old_uses = list(body_rsp.uses)
             body_rsp, state = _set_up(
-                before, body_rsp, state, saved, function.frame_size
+                before, body_rsp, state, saved, function.frame_size, pushes
             )
             for use in old_uses:
                 use.set(body_rsp)
@@ -637,6 +672,7 @@ def x86_prologue_epilogue(
             replace_uses_with(setup.results[0], state)
         invalidate_operation(setup)
         for push in pushes:
+            remove_spills(slots[push.slot])
             remove_unused(function, push.values)
     if not function.frame_size and body_rsp is not None:
         _resolve_frame_addresses(function, body_rsp)

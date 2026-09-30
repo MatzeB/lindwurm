@@ -346,6 +346,13 @@ This is an input to future stack coloring, not permission to reuse the slot:
 access completeness, content liveness and special frame requirements still
 need to be checked. No escape analysis or lifetime shortening runs yet.
 
+`StackObject.model` separately records opaque, complete direct-access, or
+contents-SSA coverage. Spill slots start with complete direct accesses; the
+x86 post-allocation reconstruction pass adds contents definitions, reload
+uses, and merge arguments immediately after allocation. These do not replace
+ordering state. See [stack_coloring.md](stack_coloring.md) for the contracts
+and remaining coloring work.
+
 Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
 `FrameSetup` if selection did not already need a frame. Entry spills are
 inserted after setup. The token guarantees that the frame exists; it does not

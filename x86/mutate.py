@@ -24,6 +24,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from mir.stack_model import StackModel
 from regalloc.check import (
     Move,
     OperandSource,
@@ -341,7 +342,12 @@ def make_spill_slot(value: Value) -> StackObject:
     """
     # Preserve the complete modeled register, including XMM upper lanes.
     size = 16 if _is_xmm(value) else 8
-    return StackObject(size_bytes=size, alignment=size, does_not_escape=True)
+    return StackObject(
+        size_bytes=size,
+        alignment=size,
+        does_not_escape=True,
+        model=StackModel.DIRECT_ACCESSES,
+    )
 
 
 def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:

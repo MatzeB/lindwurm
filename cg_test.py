@@ -72,6 +72,7 @@ from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
+from x86.stack_ssa import x86_reconstruct_stack_contents
 
 
 @dataclass(slots=True)
@@ -273,6 +274,7 @@ def cg_function(
             ctx.regalloc,
             ctx.carry_loop_invariants,
         )
+        run_pass(run_ctx, x86_reconstruct_stack_contents, function)
         run_pass(run_ctx, hoist_edge_moves, function)
         for pass_function in (
             x86_late_combine,

@@ -65,6 +65,7 @@ from .mioperation import (
 )
 from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import StateType
+from .stack_model import StackContentsType, StackModel
 from .state_join import STATE_JOIN
 from .verify_registers import assigned_register, check_register_lifetimes
 
@@ -116,6 +117,10 @@ def _check_register_class(
 
 
 def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> None:
+    if isinstance(constraint, StackContentsType):
+        if constraint.stack_object.model is not StackModel.CONTENTS_SSA:
+            ctx.error("Stack contents value requires contents-SSA object model")
+        return
     register: Register | None
     if isinstance(constraint, FixedRegisterResult):
         register = constraint.register
@@ -154,6 +159,13 @@ def _check_operand_constraint(
     ctx: MIVerifyContext, constraint: Type | None, value: Value
 ) -> None:
     register: Register | None
+    if isinstance(constraint, StackContentsType):
+        if (
+            not isinstance(value.type, StackContentsType)
+            or value.type.stack_object is not constraint.stack_object
+        ):
+            ctx.error("Stack contents operand must refer to the same stack object")
+        return
     if isinstance(constraint, StateType):
         if not isinstance(value.type, StateType):
             ctx.error("Expected state value for state operand")
@@ -310,6 +322,9 @@ def _check_block_edge_operand(
     with context_block_edge_operand(ctx, operand):
         operand_value = operand._value
         if not isinstance(operand_value, Value):
+            return
+        if isinstance(argument_constraint, StackContentsType):
+            _check_operand_constraint(ctx, argument_constraint, operand_value)
             return
         if is_arbitrary(operand_value):
             # Nothing is transferred: the argument takes what its register
@@ -542,7 +557,10 @@ def _check_register_definitions(
     def is_undefined(value: Value | None) -> bool:
         return (
             isinstance(value, Value)
-            and isinstance(value.type, (FixedRegisterResult, RegisterClassResult))
+            and isinstance(
+                value.type,
+                (FixedRegisterResult, RegisterClassResult, StackContentsType),
+            )
             and value not in definitions
         )
 

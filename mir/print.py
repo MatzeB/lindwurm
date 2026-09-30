@@ -9,12 +9,12 @@ Value names live on the function, so separate contexts agree on their names.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 from io import StringIO
 from typing import TextIO
 
-from ir.ir import Block, Operation, Type, Value
+from ir.ir import Block, BlockArgument, Operation, OpResult, Type, Value
 from ir.print import PrintContext, print_block, print_operation
 
 from .jump_table import jump_tables
@@ -35,14 +35,38 @@ from .mioperation import (
     operand_constraints,
 )
 from .mistate import StateType
+from .stack_model import StackContentsType, StackModel
 
 
 @dataclass(slots=True)
 class MIValueNames:
     """Names come from the function's own registry rather than print order."""
 
+    function: MIFunction | None = field(default=None, repr=False)
+
     def get(self, value: Value | Block) -> str:
+        block = (
+            value
+            if isinstance(value, Block)
+            else value.owner._block
+            if isinstance(value, OpResult)
+            else value._owner
+            if isinstance(value, BlockArgument)
+            else None
+        )
+        self.function = (
+            block.parent
+            if block is not None and isinstance(block.parent, MIFunction)
+            else None
+        )
         return get_value_name(value)
+
+
+def _print_contents_type(out: PrintContext, type: StackContentsType) -> None:
+    names = out.value_names
+    assert isinstance(names, MIValueNames)
+    name = get_stack_object_name(names.function, type.stack_object)
+    out.write(f":contents({name})")
 
 
 def print_subregister_index(
@@ -62,6 +86,8 @@ def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
+    elif isinstance(type, StackContentsType):
+        _print_contents_type(out, type)
 
 
 def print_operand_type(out: PrintContext, operation: Operation, index: int) -> None:
@@ -89,6 +115,8 @@ def print_type(out: PrintContext, type: Type) -> None:
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
+    elif isinstance(type, StackContentsType):
+        _print_contents_type(out, type)
 
 
 def print_block_attributes(out: PrintContext, block: Block) -> None:
@@ -137,6 +165,8 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         )
         if stack_object.does_not_escape:
             out.write(", does_not_escape=true")
+        if stack_object.model is not StackModel.OPAQUE:
+            out.write(f", model={stack_object.model.value}")
         if stack_object.incoming_offset is not None:
             out.write(f", incoming={stack_object.incoming_offset}")
         if stack_object.outgoing_offset is not None:
