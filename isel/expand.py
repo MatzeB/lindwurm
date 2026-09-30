@@ -9,10 +9,7 @@ handles the original instruction's state separately.
 from __future__ import annotations
 
 from isel.isel import ISelContext, isel_temporary_block
-from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
-from llvm_ir.instructions import (
-    FLAG_NSW,
-    FLAG_NUW,
+from isel.mir_patterns import (
     Add,
     And,
     BitCast,
@@ -23,15 +20,16 @@ from llvm_ir.instructions import (
     ICmp,
     IntToPtr,
     LShr,
-    Predicate,
     PtrToInt,
     Select,
     Sub,
     Trunc,
+    Value,
     Xor,
 )
+from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
+from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
-from llvm_ir.values import Value
 
 
 def expand_integer_intrinsic(ctx: ISelContext, value: Value) -> Value | None:
@@ -106,7 +104,7 @@ def expand_constant_expression(ctx: ISelContext, value: Value) -> Value | None:
     }
     if value.opcode not in casts and value.opcode not in binary:
         return None
-    block = isel_temporary_block(ctx, ctx.llvm_function.basic_blocks[0].terminator())
+    block = isel_temporary_block(ctx, ctx.source.basic_blocks[0].terminator())
     if value.opcode in casts:
         result = casts[value.opcode](value.type, block, value.operands[0])
     else:

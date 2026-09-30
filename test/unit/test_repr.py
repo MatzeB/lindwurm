@@ -11,7 +11,7 @@ from __future__ import annotations
 from ir.ir import IROperand
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 LIMIT = 1000
@@ -38,7 +38,7 @@ def test_llvm_ir_reprs_do_not_walk_the_function() -> None:
 
 def test_mir_reprs_are_short() -> None:
     llvm_function = _function()
-    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
+    function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     assert (
         repr(function)
         == f"<MIFunction {function.name} of {len(function.blocks)} blocks>"

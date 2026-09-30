@@ -185,6 +185,8 @@ def _evaluate(plan: SwitchPlan, value: int) -> Outcome:
     node = plan.root
     while True:
         if isinstance(node, Transfer):
+            assert isinstance(node.destination, BasicBlock)
+            assert isinstance(node.predecessor, BasicBlock)
             return _destination(node.destination, node.predecessor)
         if isinstance(node, Unreachable):
             return None
@@ -241,6 +243,7 @@ def _evaluate(plan: SwitchPlan, value: int) -> Outcome:
             else:
                 result %= 1 << expr.bits
             values.append(result)
+        assert isinstance(node.destination, BasicBlock)
         return node.destination, tuple(values)
 
 
@@ -530,6 +533,7 @@ def test_floating_point_table_preserves_encodings_and_other_phis() -> None:
     assert not any(isinstance(n, ComputeValues) for n in _nodes(unsupported.root))
     # Distinct constant objects with the same encoding compare structurally.
     phi = plan.root.phis[0]
+    assert isinstance(phi, Phi)
     for i in range(0, len(phi.operands), 2):
         set_operand(phi, i, ConstantFP(type=typ_double, bits=encodings[4]))
     constant_plan = _check(switch, policy)

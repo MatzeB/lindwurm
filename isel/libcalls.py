@@ -10,11 +10,10 @@ from __future__ import annotations
 
 from isel.isel import ISelContext, isel_temporary_block
 from isel.memops import memory_intrinsic_routine
+from isel.mir_patterns import Call, Value, ZExt
 from llvm_ir.function import Function
-from llvm_ir.instructions import Call, ZExt
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
-from llvm_ir.values import Value
 
 
 def expand_memory_intrinsic(
@@ -30,6 +29,8 @@ def expand_memory_intrinsic(
     spaces, or lengths wider than size_t; those require different lowering.
     The target must provide a C library implementing the named routine.
     """
+    if not isinstance(value, Call):
+        return None
     routine = memory_intrinsic_routine(value, size_type.bits)
     if routine is None:
         return None

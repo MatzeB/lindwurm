@@ -30,7 +30,7 @@ from x86.gen.instructions import (
     I_MOV64mr,
     I_MOV64rm,
 )
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -42,9 +42,7 @@ def _llvm(source: str) -> Function:
 
 def _select(source: str, *, parallel: bool = True) -> MIFunction:
     function = _llvm(source)
-    result = x86_select_instructions(
-        function, x86_policy(function), parallel_loads=parallel
-    )
+    result = lower_to_x86(function, x86_policy(function), parallel_loads=parallel)
     context = MIVerifyContext()
     check_function(context, result)
     assert not context.errors, "\n".join(context.errors)

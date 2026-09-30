@@ -41,6 +41,7 @@ from .legalize import X86_INTEGER_LEGALIZATION
 @dataclass(slots=True)
 class ABIPlan:
     function: CallingConvention | None
+    source: Function = field(repr=False)
     entry_extensions: tuple[ABIExtension | None, ...] = ()
     return_extension: ABIExtension | None = None
     calls: dict[Operation, ABICallPlan] = field(default_factory=dict)
@@ -100,6 +101,7 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
         convention = decide_calling_conv(function_type, for_call=False)
     plan = ABIPlan(
         convention,
+        source,
         tuple(_extension(arg.type, arg.attributes) for arg in source.arguments),
         _extension(function_type.return_type, source.return_attributes),
     )

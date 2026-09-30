@@ -31,7 +31,7 @@ from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.features import X86Feature
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.memops import memory_lowering_policy
 from x86.policy import x86_policy
 
@@ -144,7 +144,7 @@ def test_fallback_and_disabled_policy(kind: str, length: str, limit: int) -> Non
     module = _module(_source(kind, length))
     function = _function(module)
     before = _print(module)
-    selected = x86_select_instructions(
+    selected = lower_to_x86(
         function, replace(x86_policy(function), memory_inline_max_bytes=limit)
     )
     check_function(MIVerifyContext(), selected)
@@ -376,7 +376,7 @@ def test_slow_unaligned_vectors_and_tail_alignment(
 def test_disabled_sse2_uses_scalar_accesses() -> None:
     function = _function(_module(_source("memcpy", "64")))
     target = x86_policy(function)
-    selected = x86_select_instructions(
+    selected = lower_to_x86(
         function, replace(target, features=target.features & ~X86Feature.FeatureSSE2)
     )
     check_function(MIVerifyContext(), selected)

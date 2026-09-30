@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from isel.isel import ISelContext
-from llvm_ir.instructions import Alloca
+from isel.mir_patterns import Alloca
 from mir.mistack import StackObject
 
 from .policy import DEFAULT_POLICY, X86Policy

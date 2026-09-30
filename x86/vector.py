@@ -8,6 +8,7 @@ use scalar legalization when needed; volatile/atomic splitting is unsupported.
 
 from __future__ import annotations
 
+from isel.mir_patterns import Graph
 from isel.scalarize import scalarize_vectors
 from llvm_ir import instructions as llvm
 from llvm_ir.basic_block import Instruction
@@ -115,7 +116,7 @@ def lane_index(index: ConstantInt) -> int:
     return index.value & ((1 << typ.bits) - 1)
 
 
-def require_vector_features(function: Function, policy: X86Policy) -> None:
+def require_vector_features(function: Function | Graph, policy: X86Policy) -> None:
     """The complete initial vector lowering requires SSE2, even for float lanes.
 
     Constants, general shuffles and integer lanes can use SSE2 instructions.

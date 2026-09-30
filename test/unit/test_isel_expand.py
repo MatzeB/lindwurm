@@ -12,15 +12,15 @@ import pytest
 from cg_test import CGContext, cg_function
 from isel.expand import expand_abs_difference, expand_minmax
 from isel.isel import ISelContext
-from llvm_ir.instructions import Freeze, Select, Sub
+from isel.mir_patterns import Freeze, Select, Sub, Value
 from llvm_ir.module import Module
-from llvm_ir.values import Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
 from x86.isel_context import X86ISel
+from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -94,9 +94,9 @@ def test_temporary_expressions_are_released(
     for _ in range(2):
         if fail:
             with pytest.raises(RuntimeError, match="failure after expansion"):
-                isel.x86_select_instructions(function, x86_policy(function))
+                lower_to_x86(function, x86_policy(function))
         else:
-            selected = isel.x86_select_instructions(function, x86_policy(function))
+            selected = lower_to_x86(function, x86_policy(function))
             check_function(MIVerifyContext(), selected)
         assert _print(module) == original
         for value in values:
@@ -119,7 +119,7 @@ def test_fallback_does_not_allocate_temporaries(
 
     monkeypatch.setattr(isel, "_select_function", select)
     function = _parse(_source(bits, nsw)).functions[-1]
-    isel.x86_select_instructions(function, x86_policy(function))
+    lower_to_x86(function, x86_policy(function))
     assert len(contexts) == 1
 
 

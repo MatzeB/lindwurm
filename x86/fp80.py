@@ -12,13 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ir.ir import Value
+from isel import mir_patterns as llvm
 from isel.isel import Forward, isel_parent
-from llvm_ir import instructions as llvm
-from llvm_ir.basic_block import Instruction
+from isel.mir_patterns import Graph as Function
+from isel.mir_patterns import Instruction
+from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantFP, UndefValue
-from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
-from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import (
     ControlFlowShape,
     MIOperandSpec,
@@ -202,7 +202,7 @@ def _select(
     ctx: X86ISel,
     anchor: Instruction,
     opcode: MIOperationName,
-    operands: list[LLVMValue],
+    operands: list[GenericValue],
 ) -> Value:
     operation = new_mi_operation(opcode, isel_parent(ctx, anchor))
     add_state_op(operation, opcode.OP_state, frame_setup(ctx.function))
@@ -243,7 +243,7 @@ def compare(ctx: X86ISel, instruction: llvm.FCmp) -> Value:
     return _select(ctx, instruction, _COMPARE[instruction.pred], [lhs, rhs])
 
 
-def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
+def select_value(ctx: X86ISel, value: GenericValue) -> Value | Forward | None:
     if isinstance(value, llvm.FCmp) and value.operands[0].type is typ_x86_fp80:
         if value.pred in (llvm.Predicate.FCMP_FALSE, llvm.Predicate.FCMP_TRUE):
             return isel._isel_constant(
@@ -288,7 +288,7 @@ def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
             yes = vectors._binary(ctx, block, ins.I_ANDPSrr, mask, lhs)
             no = vectors._binary(ctx, block, ins.I_ANDNPSrr, mask, rhs)
             return vectors._binary(ctx, block, ins.I_ORPSrr, yes, no)
-        if isinstance(value, llvm.Phi) or (
+        if isinstance(value, llvm.Parameter) or (
             isinstance(value, llvm.Call)
             and value.operands[0].name == "llvm.fmuladd.f80"
         ):

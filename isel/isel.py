@@ -1,3 +1,11 @@
+"""Worklists and value mappings for generic MIR to constrained machine MIR.
+
+A source Graph borrows existing generic operands, block parameters, and edges.
+The context builds a separate output function; target rules select demanded
+values and map explicit state results. No LLVM instruction graph is rebuilt or
+traversed. Scratch generic expansions use the same pattern accessors.
+"""
+
 from __future__ import annotations
 
 from collections import deque
@@ -11,15 +19,15 @@ from ir.ir import (
     Value,
 )
 from isel.extension import KnownExtensions
-from isel.state import StateJoinRef, StatePlan
+from isel.mir_patterns import BasicBlock as GenericBasicBlock
+from isel.mir_patterns import Graph as SourceGraph
+from isel.mir_patterns import Instruction as GenericInstruction
+from isel.mir_patterns import Switch as GenericSwitch
+from isel.mir_patterns import Value as GenericValue
+from isel.mir_patterns import erase_instruction
+from isel.mir_state import StatePlan
 from isel.switch import SwitchPlan
-from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
-from llvm_ir.basic_block import Instruction as LLVMInstruction
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import Switch as LLVMSwitch
-from llvm_ir.transform import erase_instruction
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -53,24 +61,7 @@ def make_result_constraint(
 
 @dataclass(slots=True, frozen=True)
 class Forward:
-    llvm_value: LLVMValue
-
-
-@dataclass(slots=True, frozen=True)
-class StateValue:
-    """Represent state for a given IR value / at a given position
-    in the LLVM block."""
-
-    llvm_value: LLVMValue
-    block_index: int
-
-
-@dataclass(slots=True, frozen=True)
-class WorklistKind:
-    name: str
-
-    def __repr__(self) -> str:
-        return self.name
+    source_value: GenericValue
 
 
 @dataclass(slots=True, frozen=True)
@@ -81,13 +72,13 @@ class WorklistItem:
 @dataclass(slots=True, frozen=True)
 class WorklistSSAValue(WorklistItem):
     operand: IROperand
-    llvm_value: LLVMValue
+    source_value: GenericValue
 
 
 @dataclass(slots=True, frozen=True)
 class WorklistStateValue(WorklistItem):
     operand: IROperand | None
-    llvm_instruction: LLVMInstruction
+    instruction: GenericInstruction
 
 
 @dataclass(slots=True, frozen=True)
@@ -103,12 +94,13 @@ class ISelContext:
     `isel_begin_function()` can make the subclass without knowing them."""
 
     function: MIFunction
-    llvm_function: LLVMFunction
+    source: SourceGraph
     data_layout: DataLayout
+    calling_convention: CallingConvention
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
-    value_map: dict[LLVMValue, Value | Block]
-    state_map: dict[LLVMInstruction, Value | Forward]
+    value_map: dict[GenericValue | GenericBasicBlock, Value | Block]
+    state_map: dict[GenericInstruction, Value | Forward]
     names: set[str]
 
     entry: Block
@@ -120,18 +112,20 @@ class ISelContext:
     return_values: list[BlockArgument]
     callee_saves: list[CalleeSaved]
     # Replacement expressions/calls, outside the input function's block list.
-    temporary_blocks: list[LLVMBasicBlock] = field(default_factory=list, repr=False)
+    temporary_blocks: list[GenericBasicBlock] = field(default_factory=list, repr=False)
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
-    switch_plans: dict[LLVMSwitch, SwitchPlan] = field(default_factory=dict, repr=False)
-    # The members of struct values, which select to one value each: a
-    # landing pad's exception pointer and selector, and phis of them.
-    aggregate_parts: dict[LLVMValue, tuple[Value, ...]] = field(
+    switch_plans: dict[GenericSwitch, SwitchPlan] = field(
         default_factory=dict, repr=False
     )
-    predecessor_map: dict[LLVMBasicBlock, tuple[LLVMBasicBlock, ...]] | None = field(
-        default=None, repr=False
+    # The members of struct values, which select to one value each: a
+    # landing pad's exception pointer and selector, and phis of them.
+    aggregate_parts: dict[GenericValue, tuple[Value, ...]] = field(
+        default_factory=dict, repr=False
+    )
+    predecessor_map: dict[GenericBasicBlock, tuple[GenericBasicBlock, ...]] | None = (
+        field(default=None, repr=False)
     )
     # The one ARBITRARY value of each register class (mir/arbitrary.py), and
     # under None the one of the state type.
@@ -140,18 +134,18 @@ class ISelContext:
     )
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
-    memory_flags: dict[LLVMValue, Value] = field(default_factory=dict, repr=False)
+    memory_flags: dict[GenericValue, Value] = field(default_factory=dict, repr=False)
     state_plan: StatePlan = field(default_factory=StatePlan, repr=False)
-    state_joins: dict[StateJoinRef, Value] = field(default_factory=dict, repr=False)
+    state_joins: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
 def isel_begin_function[Context: ISelContext](
     context_type: type[Context],
     calling_convention: CallingConvention,
-    llvm_function: LLVMFunction,
+    source: SourceGraph,
     data_layout: DataLayout,
 ) -> Context:
-    """A `context_type` for selecting `llvm_function`, with the function's
+    """A `context_type` for selecting `source`, with the function's
     entry and exit blocks and their arguments made. The fields a subclass
     adds keep their defaults; the target sets them afterwards."""
     function = MIFunction(container=None)
@@ -166,8 +160,8 @@ def isel_begin_function[Context: ISelContext](
     exit.name = "exit"
     function.blocks.append(exit)
 
-    value_map: dict[LLVMValue, Value | Block] = {
-        llvm_function.basic_blocks[0]: entry,
+    value_map: dict[GenericValue | GenericBasicBlock, Value | Block] = {
+        source.basic_blocks[0]: entry,
     }
 
     entry_state = entry.add_argument(type_state)
@@ -203,8 +197,9 @@ def isel_begin_function[Context: ISelContext](
 
     return context_type(
         function=function,
-        llvm_function=llvm_function,
+        source=source,
         data_layout=data_layout,
+        calling_convention=calling_convention,
         worklist=deque(),
         low_priority_worklist=deque(),
         value_map=value_map,
@@ -221,25 +216,15 @@ def isel_begin_function[Context: ISelContext](
 
 
 def isel_map_value(
-    ctx: ISelContext, llvm_value: LLVMValue, value: Value | Block
+    ctx: ISelContext, source_value: GenericValue, value: Value | Block
 ) -> None:
-    ctx.value_map[llvm_value] = value
+    ctx.value_map[source_value] = value
 
 
 def isel_map_state(
-    ctx: ISelContext, llvm_instruction: LLVMInstruction, value: Value | Forward
+    ctx: ISelContext, instruction: GenericInstruction, value: Value | Forward
 ) -> None:
-    ctx.state_map[llvm_instruction] = value
-
-
-def isel_function_arguments(ctx: ISelContext, llvm_function: LLVMFunction) -> None:
-    llvm_arguments = llvm_function.arguments
-    arguments = ctx.arguments
-    assert len(llvm_arguments) == len(arguments)
-    for llvm_argument in llvm_arguments:
-        index = llvm_argument.number
-        argument = arguments[index]
-        isel_map_value(ctx, llvm_argument, argument)
+    ctx.state_map[instruction] = value
 
 
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
@@ -253,26 +238,28 @@ def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
     return name
 
 
-def isel_block(ctx: ISelContext, llvm_block: LLVMBasicBlock) -> Block:
+def isel_block(ctx: ISelContext, source_block: GenericBasicBlock) -> Block:
     value_map = ctx.value_map
-    block = value_map.get(llvm_block)
+    block = value_map.get(source_block)
     if block is None:
         block = Block(parent=ctx.function)
-        block.name = isel_unique_name(ctx, prefix=llvm_block.name or "")
+        block.name = isel_unique_name(ctx, prefix=source_block.name or "")
         ctx.function.blocks.insert(-1, block)
-        value_map[llvm_block] = block
+        value_map[source_block] = block
     else:
         assert isinstance(block, Block)
     return block
 
 
-def isel_parent(ctx: ISelContext, llvm_instruction: LLVMInstruction) -> Block:
-    llvm_block = llvm_instruction.parent
-    assert llvm_block is not None
-    return isel_block(ctx, llvm_block)
+def isel_parent(ctx: ISelContext, instruction: GenericInstruction) -> Block:
+    source_block = instruction.parent
+    assert source_block is not None
+    return isel_block(ctx, source_block)
 
 
-def isel_temporary_block(ctx: ISelContext, anchor: LLVMInstruction) -> LLVMBasicBlock:
+def isel_temporary_block(
+    ctx: ISelContext, anchor: GenericInstruction
+) -> GenericBasicBlock:
     """Own temporary instructions selected into the same MIR block as anchor.
 
     Append instructions in dependency order. These blocks have no terminator
@@ -281,8 +268,7 @@ def isel_temporary_block(ctx: ISelContext, anchor: LLVMInstruction) -> LLVMBasic
     their original instruction as state anchor, never through the state walk.
     Operand uses are real during selection and removed by cleanup afterwards.
     """
-    block = LLVMBasicBlock()
-    block._parent = ctx.llvm_function
+    block = ctx.source.block(Block(parent=ctx.source.function))
     ctx.temporary_blocks.append(block)
     ctx.value_map[block] = isel_parent(ctx, anchor)
     return block
@@ -291,7 +277,7 @@ def isel_temporary_block(ctx: ISelContext, anchor: LLVMInstruction) -> LLVMBasic
 def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
     """Erase the scratch instructions of `isel_temporary_block()`, also after
     a failed selection. Dropping the context is not enough: their operands
-    are values of the LLVM function being selected, whose use lists would
+    are values of the source MIR function, whose use lists would
     keep them: later passes over the function would see uses in none of its
     blocks."""
     for block in reversed(ctx.temporary_blocks):
@@ -302,40 +288,38 @@ def isel_clear_temporary_blocks(ctx: ISelContext) -> None:
 
 
 def isel_enqueue_state_value(
-    ctx: ISelContext, operand: IROperand, llvm_instruction: LLVMInstruction
+    ctx: ISelContext, operand: IROperand, instruction: GenericInstruction
 ) -> None:
     worklist = ctx.low_priority_worklist
-    worklist.append(WorklistStateValue(operand, llvm_instruction))
+    worklist.append(WorklistStateValue(operand, instruction))
 
 
-def isel_enqueue_terminator(
-    ctx: ISelContext, llvm_instruction: LLVMInstruction
-) -> None:
+def isel_enqueue_terminator(ctx: ISelContext, instruction: GenericInstruction) -> None:
     worklist = ctx.worklist
-    worklist.append(WorklistStateValue(None, llvm_instruction))
+    worklist.append(WorklistStateValue(None, instruction))
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: IROperand, llvm_value: LLVMValue
+    ctx: ISelContext, operand: IROperand, source_value: GenericValue
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
-    value = value_map.get(llvm_value)
+    value = value_map.get(source_value)
     if value is not None:
         assert isinstance(value, Value)
         operand.set(value)
         return
     worklist = ctx.worklist
-    worklist.append(WorklistSSAValue(operand, llvm_value))
+    worklist.append(WorklistSSAValue(operand, source_value))
 
 
 def isel_set(
-    ctx: ISelContext, operand: IROperand, llvm_value: LLVMValue, value: Value
+    ctx: ISelContext, operand: IROperand, source_value: GenericValue, value: Value
 ) -> None:
     assert operand._value is None
     value_map = ctx.value_map
-    assert llvm_value not in value_map or value_map[llvm_value] is value
-    value_map[llvm_value] = value
+    assert source_value not in value_map or value_map[source_value] is value
+    value_map[source_value] = value
     operand.set(value)
 
 

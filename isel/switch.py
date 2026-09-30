@@ -25,10 +25,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from llvm_ir.basic_block import BasicBlock
+from isel import mir_patterns as mir
+from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
 from llvm_ir.constants import ConstantFP, ConstantInt
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import Br, Phi, Switch
+from llvm_ir.instructions import Br as LLVMBr
+from llvm_ir.instructions import Phi as LLVMPhi
+from llvm_ir.instructions import Switch as LLVMSwitch
 from llvm_ir.instructions import Unreachable as LLVMUnreachable
 from llvm_ir.types import (
     IntegerType,
@@ -37,7 +40,13 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from llvm_ir.values import Value
+from llvm_ir.values import Value as LLVMValue
+
+BasicBlock = LLVMBasicBlock | mir.BasicBlock
+Br = LLVMBr | mir.Br
+Phi = LLVMPhi | mir.Parameter
+Switch = LLVMSwitch | mir.Switch
+Value = LLVMValue | mir.Node
 
 
 @dataclass(slots=True, frozen=True)
@@ -378,8 +387,17 @@ def _signed(value: int, bits: int) -> int:
 
 def _transfer(destination: BasicBlock, predecessor: BasicBlock) -> Action:
     incoming = []
+    if isinstance(destination, mir.BasicBlock):
+        assert isinstance(predecessor, mir.BasicBlock)
+        incoming = [
+            (arg, arg.get_operand_for(predecessor)) for arg in destination.arguments
+        ]
+        if isinstance(destination.terminator(), mir.Unreachable):
+            return Unreachable()
+        return Transfer(destination, predecessor, tuple(incoming))
+    assert isinstance(predecessor, LLVMBasicBlock)
     for inst in destination.instructions:
-        if not isinstance(inst, Phi):
+        if not isinstance(inst, LLVMPhi):
             if isinstance(inst, LLVMUnreachable):
                 return Unreachable()
             break

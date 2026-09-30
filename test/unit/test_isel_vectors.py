@@ -15,7 +15,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.policy import NO_FEATURES, X86Policy, x86_policy
 
 SHAPES = [
@@ -554,12 +554,12 @@ def test_vector_features(attributes: str, groups: str, allowed: bool) -> None:
     assert module is not None
     if allowed:
         llvm_function = module.functions[0]
-        x86_select_instructions(llvm_function, x86_policy(llvm_function))
+        lower_to_x86(llvm_function, x86_policy(llvm_function))
         assert "addpd" in _compile(source)
     else:
         with pytest.raises(ValueError, match="requires SSE2"):
             llvm_function = module.functions[0]
-            x86_select_instructions(llvm_function, x86_policy(llvm_function))
+            lower_to_x86(llvm_function, x86_policy(llvm_function))
         with pytest.raises(ValueError, match="requires SSE2"):
             _compile(source)
 
@@ -575,7 +575,7 @@ def test_explicit_policy_without_sse2() -> None:
     )
     assert module is not None
     with pytest.raises(ValueError, match="requires SSE2"):
-        x86_select_instructions(module.functions[0], X86Policy(features=NO_FEATURES))
+        lower_to_x86(module.functions[0], X86Policy(features=NO_FEATURES))
 
 
 def test_sse2_not_required_for_integer_function() -> None:

@@ -22,6 +22,7 @@ from analysis.register_pressure import RegisterPressure
 from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from isel.state import StateJoinRef, compute_state_plan
+from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.instructions import Alloca
 from llvm_parse.parser import parse
@@ -30,7 +31,6 @@ from mir.mistack import StackObject
 from mir.state_join import STATE_JOIN
 from passes.run import PassRunContext, pass_name
 from regalloc.order import allocation_frequencies
-from x86._isel_dynamic_stack import is_dynamic_alloca
 from x86.cost import X86CostModel
 from x86.frame import stack_addresses
 from x86.isel import x86_select_instructions
@@ -105,7 +105,11 @@ def measure(
                     inst.parent
                     for block in function
                     for inst in block
-                    if isinstance(inst, Alloca) and is_dynamic_alloca(inst, function)
+                    if isinstance(inst, Alloca)
+                    and (
+                        inst.parent is not function.basic_blocks[0]
+                        or not isinstance(inst.operands[0], ConstantInt)
+                    )
                 ),
             )
             groups = {

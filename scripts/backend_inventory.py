@@ -37,7 +37,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import ir.verify as verify_module
 import llvm_parse.parser as parser_module
 import llvm_parse.scanner as scanner_module
-import x86.isel as isel_module
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from x86.emit import x86_symbol_names
@@ -102,8 +101,7 @@ def function_failure(
 ) -> str | None:
     context = CGContext(asm_out=io.StringIO(), symbol_names=symbol_names)
     errors = io.StringIO()
-    # Both write their diagnostics to the stderr they imported.
-    isel_module.stderr = errors
+    # The verifier writes diagnostics to its imported stderr.
     verify_module.stderr = errors
     signal.alarm(FUNCTION_TIMEOUT_SECONDS)
     try:

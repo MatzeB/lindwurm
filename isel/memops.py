@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import gcd
 
+from isel.mir_patterns import Call as MIRCall
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -155,14 +156,14 @@ def _chunks(
     return chunks
 
 
-def memory_intrinsic_routine(value: Value, size_bits: int) -> str | None:
+def memory_intrinsic_routine(value: Value | MIRCall, size_bits: int) -> str | None:
     """Match nonvolatile address-space-zero calls with lengths <= size_bits.
 
     Shared by preparation and the libcall fallback. Unsupported overloads,
     bundles and calling conventions need their own lowering; malformed types
     on a recognized overload are errors.
     """
-    if not isinstance(value, Call):
+    if not isinstance(value, (Call, MIRCall)):
         return None
     target = value.operands[Call.OP_target]
     if not isinstance(target, Function):

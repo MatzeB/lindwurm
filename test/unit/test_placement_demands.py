@@ -12,7 +12,7 @@ from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.operands import AddressProperties
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.placement import clone_properties
@@ -25,7 +25,7 @@ def _function(name: str) -> MIFunction:
         module = parse(source)
     assert module is not None
     llvm = next(function for function in module.functions if function.name == name)
-    function = x86_select_instructions(llvm, x86_policy(llvm))
+    function = lower_to_x86(llvm, x86_policy(llvm))
     x86_combine(function)
     x86_split_critical_edges(function)
     return function

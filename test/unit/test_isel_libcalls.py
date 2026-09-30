@@ -11,14 +11,14 @@ import pytest
 from cg_test import CGContext, cg_function
 from isel.isel import ISelContext
 from isel.libcalls import expand_memory_intrinsic
-from llvm_ir.instructions import Call
+from isel.mir_patterns import Call, Value
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
-from llvm_ir.values import Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
+from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -146,9 +146,9 @@ def test_replacement_call_cleanup(monkeypatch: pytest.MonkeyPatch, fail: bool) -
     for _ in range(2):
         if fail:
             with pytest.raises(RuntimeError, match="failure after libcall expansion"):
-                isel.x86_select_instructions(function, x86_policy(function))
+                lower_to_x86(function, x86_policy(function))
         else:
-            selected = isel.x86_select_instructions(function, x86_policy(function))
+            selected = lower_to_x86(function, x86_policy(function))
             check_function(MIVerifyContext(), selected)
         assert _print(module) == before
         assert all(value.uses == uses[value] for value in values)
@@ -193,4 +193,4 @@ def test_ineligible_intrinsics_are_rejected(
     """)
     with pytest.raises(ValueError, match="Unsupported memory intrinsic"):
         llvm_function = module.functions[-1]
-        isel.x86_select_instructions(llvm_function, x86_policy(llvm_function))
+        lower_to_x86(llvm_function, x86_policy(llvm_function))

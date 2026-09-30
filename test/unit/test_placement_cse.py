@@ -16,7 +16,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86.cse import X86CSE
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.passes import x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
@@ -53,7 +53,7 @@ def _function(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
     llvm_function = module.functions[0]
-    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
+    function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     x86_split_critical_edges(function)
     return function
 

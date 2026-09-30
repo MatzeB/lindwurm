@@ -11,7 +11,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import ANY_STATE_OP
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_RET64, I_MOV64mr, I_MOV64rm
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -19,7 +19,7 @@ def _select(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
     llvm_function = next(f for f in module.functions if f)
-    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
+    function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     verify = MIVerifyContext()
     check_function(verify, function)
     assert not verify.errors, "\n".join(verify.errors)

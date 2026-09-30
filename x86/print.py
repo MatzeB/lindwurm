@@ -5,8 +5,11 @@ from typing import Any, TextIO
 
 from ir.ir import Operation
 from ir.print import PrintContext
+from isel.llvm2mir import print_attributes as print_generic_attributes
+from isel.llvm2mir import print_type as print_generic_type
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
+from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
 from mir.print import print_context as mir_print_context
 from mir.scan import quote_name
@@ -128,6 +131,9 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     operation's properties type, so the values print bare rather than as
     `name=value`.
     """
+    if not is_mi_operation(operation):
+        print_generic_attributes(out, operation)
+        return
     properties = operation.properties
     if not is_dataclass(properties) or isinstance(properties, type):
         return
@@ -151,5 +157,6 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
 
 def print_context(out: TextIO) -> PrintContext:
     context = mir_print_context(out)
+    context.print_type = print_generic_type
     context.print_attributes = print_attributes
     return context

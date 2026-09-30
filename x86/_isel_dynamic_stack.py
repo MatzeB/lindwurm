@@ -32,19 +32,19 @@ from ir.ssa_construction import (
     ssa_write,
 )
 from isel.isel import isel_map_value, isel_parent
-from llvm_ir.basic_block import Instruction as LLVMInstruction
+from isel.mir_patterns import Add as GenericAdd
+from isel.mir_patterns import Alloca as GenericAlloca
+from isel.mir_patterns import And as GenericAnd
+from isel.mir_patterns import Graph as SourceGraph
+from isel.mir_patterns import Instruction as GenericInstruction
+from isel.mir_patterns import Mul as GenericMul
+from isel.mir_patterns import Trunc as GenericTrunc
+from isel.mir_patterns import Value as GenericValue
+from isel.mir_patterns import ZExt as GenericZExt
+from isel.mir_patterns import insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import Add as LLVMAdd
-from llvm_ir.instructions import Alloca as LLVMAlloca
-from llvm_ir.instructions import And as LLVMAnd
-from llvm_ir.instructions import Mul as LLVMMul
-from llvm_ir.instructions import Trunc as LLVMTrunc
-from llvm_ir.instructions import ZExt as LLVMZExt
-from llvm_ir.transform import insert_before, set_operand
 from llvm_ir.types import IntegerType
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import DYNAMIC_STACK
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -63,20 +63,20 @@ STACK_ALIGNMENT = 16
 _I64 = IntegerType(64)
 
 
-def is_dynamic_alloca(alloca: LLVMAlloca, function: LLVMFunction) -> bool:
+def is_dynamic_alloca(alloca: GenericAlloca, function: SourceGraph) -> bool:
     return alloca.parent is not function.basic_blocks[0] or not isinstance(
-        alloca.operands[LLVMAlloca.OP_num_elements], LLVMConstantInt
+        alloca.operands[GenericAlloca.OP_num_elements], LLVMConstantInt
     )
 
 
-def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
+def lower_dynamic_allocas(function: SourceGraph, layout: DataLayout) -> bool:
     """Rewrite each dynamic alloca into an `alloca i8` of its size in bytes,
     a multiple of 16; whether there was one."""
     allocas = [
         instruction
         for block in function
         for instruction in block
-        if isinstance(instruction, LLVMAlloca)
+        if isinstance(instruction, GenericAlloca)
         and is_dynamic_alloca(instruction, function)
     ]
     if not allocas:
@@ -93,7 +93,7 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
     }
     serial = 0
 
-    def emit(anchor: LLVMInstruction, new: LLVMInstruction) -> LLVMInstruction:
+    def emit(anchor: GenericInstruction, new: GenericInstruction) -> GenericInstruction:
         nonlocal serial
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
@@ -109,8 +109,8 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
         if alignment > STACK_ALIGNMENT:
             raise ValueError("Alloca alignment above 16 bytes requires realignment")
         element_size = layout.alloc_size(alloca.allocated_type)
-        count = alloca.operands[LLVMAlloca.OP_num_elements]
-        size: LLVMValue
+        count = alloca.operands[GenericAlloca.OP_num_elements]
+        size: GenericValue
         if isinstance(count, LLVMConstantInt):
             count_type = count.type
             assert isinstance(count_type, IntegerType)
@@ -125,13 +125,13 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
             count_type = count.type
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = emit(alloca, LLVMZExt(_I64, None, count))
+                count = emit(alloca, GenericZExt(_I64, None, count))
             elif count_type.bits > 64:
-                count = emit(alloca, LLVMTrunc(_I64, None, count))
+                count = emit(alloca, GenericTrunc(_I64, None, count))
             if element_size != 1:
                 count = emit(
                     alloca,
-                    LLVMMul(
+                    GenericMul(
                         None,
                         _I64,
                         count,
@@ -140,7 +140,7 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
                 )
             rounded = emit(
                 alloca,
-                LLVMAdd(
+                GenericAdd(
                     None,
                     _I64,
                     count,
@@ -149,26 +149,26 @@ def lower_dynamic_allocas(function: LLVMFunction, layout: DataLayout) -> bool:
             )
             size = emit(
                 alloca,
-                LLVMAnd(
+                GenericAnd(
                     None,
                     _I64,
                     rounded,
                     LLVMConstantInt(type=_I64, value=-STACK_ALIGNMENT),
                 ),
             )
-        set_operand(alloca, LLVMAlloca.OP_num_elements, size)
-        alloca.allocated_type = IntegerType(8)
-        alloca.align = STACK_ALIGNMENT
+        set_operand(alloca, GenericAlloca.OP_num_elements, size)
+        set_attribute(alloca, "allocated_type", IntegerType(8))
+        set_attribute(alloca, "align", STACK_ALIGNMENT)
     return True
 
 
-def select_dynamic_alloca(ctx: X86ISel, alloca: LLVMAlloca) -> Value:
+def select_dynamic_alloca(ctx: X86ISel, alloca: GenericAlloca) -> Value:
     """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
     subtraction reads the entry's RSP until `thread_stack_pointer()`."""
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
     entry_rsp = _entry_stack_pointer(ctx)
-    size = alloca.operands[LLVMAlloca.OP_num_elements]
+    size = alloca.operands[GenericAlloca.OP_num_elements]
     if isinstance(size, LLVMConstantInt):
         op = insn.I_SUB64ri32
         operation = new_mi_operation(op, block, op.properties_type(src2=size.value))
@@ -187,11 +187,11 @@ def select_dynamic_alloca(ctx: X86ISel, alloca: LLVMAlloca) -> Value:
 
 def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
     """Select every dynamic alloca in program order; their subtractions."""
-    function = ctx.llvm_function
+    function = ctx.source
     adjustments: list[Operation] = []
     for block in function:
         for instruction in block:
-            if isinstance(instruction, LLVMAlloca) and is_dynamic_alloca(
+            if isinstance(instruction, GenericAlloca) and is_dynamic_alloca(
                 instruction, function
             ):
                 pointer = select_dynamic_alloca(ctx, instruction)

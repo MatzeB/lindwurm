@@ -1,8 +1,8 @@
 # AGENTS.md — llparse
 
 LLVM IR parser and experimental x86-64 backend. The backend is being rebuilt
-in phases; `cg_test.py` currently parses `.ll` and prints unscheduled,
-generic MIR after `isel/llvm2mir.py`.
+in phases: LLVM transfers to generic MIR, which is legalized and rewritten
+to x86 MIR before scheduling, register allocation, and assembly emission.
 
 ## Quick start
 
@@ -75,18 +75,19 @@ commit they measure. Other notes: `analysis/README.md`,
 
 ## Compilation pipeline
 
-The currently active `cg_test.py` path is `parse` → `llvm2mir` → MIR
-verification → MIR printing. Later code-generation passes remain in the tree
-while the phased selector is rebuilt. The former assembly path was:
+The active `cg_test.py` path starts with `parse` → `llvm2mir` →
+`rewrite_generic_mir` → `plan_x86_abi` → `legalize_integer_types` →
+`materialize_x86_abi` → `legalize_integer_operations`, then:
 
-`parse` → `x86_select_instructions` → `x86_combine` →
+`x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
 `split_critical_edges` → `place_operations` → `schedule_function` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
-See `cg_test.py:cg_function()` for the active usage. Its transfer result is
-checked by `check_function()` from `mir/verify.py` before printing.
+See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
+checked by `check_function()` from `mir/verify.py`. Coverage is transitional;
+some backend tests remain failing while generic MIR legalization is completed.
 
 The surrounding passes and callee-save value model make allocation tractable:
 
@@ -145,7 +146,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Current LLVM-to-MIR transfer and verified MIR printing; `--stop-before=isel.llvm2mir.llvm2mir` prints the LLVM input |
+| `cg_test.py` | Phased LLVM-to-generic-to-x86 pipeline and assembly emission; `--stop-after=PASS` prints verified MIR at any phase |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `scanner_test.py` | Dump the token stream |
 | `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |

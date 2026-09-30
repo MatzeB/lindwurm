@@ -20,7 +20,7 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from x86.emit import x86_emit_function
 from x86.gen.features import X86Feature
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.parse import parse_mir
 from x86.policy import BASELINE_FEATURES, X86Policy
 from x86.print import print_context
@@ -386,6 +386,4 @@ def test_extended_precision_requires_features(disabled: X86Feature) -> None:
     assert module is not None
     function = next(f for f in module.functions if f.name == "precision")
     with pytest.raises(ValueError, match="internal fp80 requires x87 and SSE2"):
-        x86_select_instructions(
-            function, X86Policy(features=BASELINE_FEATURES & ~disabled)
-        )
+        lower_to_x86(function, X86Policy(features=BASELINE_FEATURES & ~disabled))

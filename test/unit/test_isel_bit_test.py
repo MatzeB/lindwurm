@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from io import StringIO
 
-from llvm_ir.instructions import And, ICmp, Instruction
+from isel.llvm2mir import llvm2mir
+from isel.mir_patterns import And, Graph, ICmp, Instruction
 from llvm_parse.parser import parse
 from x86.isel import _match_bit_test, _strip_count_mask
 
@@ -13,9 +14,10 @@ def _instructions(body: str, arguments: str) -> dict[str, Instruction]:
     module = parse(StringIO(f"define void @f({arguments}) {{\n{body}\nret void\n}}"))
     assert module is not None
     function = next(iter(module.functions))
+    graph = Graph(llvm2mir(function), function)
     return {
         instruction.name: instruction
-        for block in function.basic_blocks
+        for block in graph.basic_blocks
         for instruction in block.instructions
         if instruction.name
     }

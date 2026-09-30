@@ -7,6 +7,27 @@ target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
 function names, which outlive line numbers.
 
+## MIR rewrite boundary
+
+`x86_select_instructions()` accepts legalized generic `MIFunction` input and
+returns unscheduled x86 MIR. `VALUE_RULES` and `STATE_RULES` dispatch by generic
+operation name. Pattern helpers use typed views of the current MIR graph;
+LLVM constants, types, and retained instruction attributes remain frontend
+payloads. They do not provide the operand or state graph for selection.
+
+The selector honors generic ABI imports/exports and explicit state edges.
+Its output still includes the register constraints, call clobbers, stack
+objects, and callee-save values required by the existing machine passes.
+`x86/lowering.py` owns the convenience LLVM-to-generic-to-x86 pipeline;
+callers wanting per-phase hooks use `cg_test.py`.
+
+Coverage is transitional: the rule families below describe the intended
+behavior and the ported machine patterns, but LLVM-only preparation passes
+are no longer invoked. Generic MIR replacements for vector scalarization,
+wide memory splitting, select diamonds, strength reduction, and several
+intrinsic expansions remain to be added. Some backend tests therefore still
+fail; they are kept as migration coverage rather than disabled.
+
 ## Non-negative integer-to-float conversions
 
 Scalar `uitofp nneg` uses the signed conversion at the input width: negative

@@ -32,7 +32,15 @@ from __future__ import annotations
 
 from ir.ir import Block, Value
 from isel.isel import isel_block, isel_map_value, isel_temporary_block, isel_unique_name
-from llvm_ir.basic_block import BasicBlock as LLVMBlock
+from isel.mir_patterns import BasicBlock as GenericBlock
+from isel.mir_patterns import Call as GenericCall
+from isel.mir_patterns import ExtractValue as GenericExtractValue
+from isel.mir_patterns import InsertValue as GenericInsertValue
+from isel.mir_patterns import Invoke as GenericInvoke
+from isel.mir_patterns import LandingPad as GenericLandingPad
+from isel.mir_patterns import Parameter as GenericParameter
+from isel.mir_patterns import Resume as GenericResume
+from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantAggregateZero as LLVMConstantAggregateZero
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
@@ -40,17 +48,9 @@ from llvm_ir.constants import ConstantPointerNull as LLVMConstantPointerNull
 from llvm_ir.constants import ConstantStruct as LLVMConstantStruct
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.instructions import Call as LLVMCall
-from llvm_ir.instructions import ExtractValue as LLVMExtractValue
-from llvm_ir.instructions import InsertValue as LLVMInsertValue
-from llvm_ir.instructions import Invoke as LLVMInvoke
-from llvm_ir.instructions import LandingPad as LLVMLandingPad
-from llvm_ir.instructions import Phi as LLVMPhi
-from llvm_ir.instructions import Resume as LLVMResume
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import set_landing_pad
 from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
 from mir.mistate import type_state
@@ -62,24 +62,24 @@ from .isel_context import X86ISel
 from .operands import add_state_op, add_state_res
 
 
-def struct_members(llvm_type: LLVMType) -> tuple[LLVMType, ...] | None:
+def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
     """The member types of a struct that selects to one value per member."""
-    if not isinstance(llvm_type, StructType):
+    if not isinstance(source_type, StructType):
         return None
-    return llvm_type.contained_types
+    return source_type.contained_types
 
 
-def _undef_value(ctx: X86ISel, llvm_type: LLVMType) -> Value:
-    return isel.isel_undef_value(ctx, isel._register_class_for_type(llvm_type))
+def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
+    return isel.isel_undef_value(ctx, isel._register_class_for_type(source_type))
 
 
 def _constant_members(
-    constant: LLVMValue, members: tuple[LLVMType, ...]
-) -> list[LLVMValue]:
+    constant: GenericValue, members: tuple[LLVMType, ...]
+) -> list[GenericValue]:
     """The members of a constant struct, those of `zeroinitializer` zeros."""
     if isinstance(constant, LLVMConstantStruct):
         return list(constant.operands)
-    zeros: list[LLVMValue] = []
+    zeros: list[GenericValue] = []
     for member in members:
         if isinstance(member, IntegerType):
             zeros.append(LLVMConstantInt(type=member, value=0))
@@ -90,65 +90,70 @@ def _constant_members(
     return zeros
 
 
-def _constant_part(ctx: X86ISel, constant: LLVMValue) -> Value:
+def _constant_part(ctx: X86ISel, constant: GenericValue) -> Value:
     value = isel._isel_value_now(ctx, constant)
     if value is None:
         raise Exception(f"Cannot select the struct member {constant}")
     return value
 
 
-def aggregate_parts(ctx: X86ISel, llvm_value: LLVMValue) -> tuple[Value, ...]:
+def aggregate_parts(ctx: X86ISel, source_value: GenericValue) -> tuple[Value, ...]:
     """The values the members of the struct `llvm_value` select to."""
-    known = ctx.aggregate_parts.get(llvm_value)
+    known = ctx.aggregate_parts.get(source_value)
     if known is not None:
         return known
-    members = struct_members(llvm_value.type)
+    members = struct_members(source_value.type)
     if members is None:
-        raise Exception(f"Not a struct of scalars: {llvm_value.type}")
-    if isinstance(llvm_value, LLVMLandingPad):
-        parent = llvm_value.parent
+        raise Exception(f"Not a struct of scalars: {source_value.type}")
+    if isinstance(source_value, GenericLandingPad):
+        parent = source_value.parent
         assert parent is not None
         parts = landing_block_arguments(ctx, parent)
-    elif isinstance(llvm_value, LLVMPhi):
-        parent = llvm_value.parent
+    elif isinstance(source_value, GenericParameter):
+        parent = source_value.parent
         assert parent is not None
         isel._add_block_arguments(ctx, parent)
-        parts = ctx.aggregate_parts[llvm_value]
-    elif isinstance(llvm_value, LLVMUndefValue):
+        parts = ctx.aggregate_parts[source_value]
+    elif isinstance(source_value, LLVMUndefValue):
         parts = tuple(_undef_value(ctx, member) for member in members)
-    elif isinstance(llvm_value, LLVMCall):
+    elif isinstance(source_value, GenericCall):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
-        isel._isel_call(ctx, llvm_value)
-        parts = ctx.aggregate_parts[llvm_value]
-    elif isinstance(llvm_value, LLVMInvoke):
-        select_invoke(ctx, llvm_value)
-        parts = ctx.aggregate_parts[llvm_value]
-    elif isinstance(llvm_value, (LLVMConstantStruct, LLVMConstantAggregateZero)):
+        isel._isel_call(ctx, source_value)
+        parts = ctx.aggregate_parts[source_value]
+    elif isinstance(source_value, GenericInvoke):
+        select_invoke(ctx, source_value)
+        parts = ctx.aggregate_parts[source_value]
+    elif isinstance(source_value, (LLVMConstantStruct, LLVMConstantAggregateZero)):
         parts = tuple(
-            _constant_part(ctx, part) for part in _constant_members(llvm_value, members)
+            _constant_part(ctx, part)
+            for part in _constant_members(source_value, members)
         )
-    elif isinstance(llvm_value, LLVMInsertValue):
-        aggregate, member = llvm_value.operands
-        (index,) = llvm_value.indices
+    elif isinstance(source_value, GenericInsertValue):
+        aggregate, member = source_value.operands
+        (index,) = source_value.indices
         replaced = list(aggregate_parts(ctx, aggregate))
         value = isel._isel_value_now(ctx, member)
         assert value is not None
         replaced[index] = value
         parts = tuple(replaced)
     else:
-        raise Exception(f"No ISEL pattern for struct value {type(llvm_value).__name__}")
-    ctx.aggregate_parts[llvm_value] = parts
+        raise Exception(
+            f"No ISEL pattern for struct value {type(source_value).__name__}"
+        )
+    ctx.aggregate_parts[source_value] = parts
     return parts
 
 
-def extract_value(ctx: X86ISel, llvm_value: LLVMExtractValue) -> Value:
-    (aggregate,) = llvm_value.operands
-    if len(llvm_value.indices) != 1:
+def extract_value(ctx: X86ISel, source_value: GenericExtractValue) -> Value:
+    (aggregate,) = source_value.operands
+    if len(source_value.indices) != 1:
         raise Exception("extractvalue of a nested struct")
-    return aggregate_parts(ctx, aggregate)[llvm_value.indices[0]]
+    return aggregate_parts(ctx, aggregate)[source_value.indices[0]]
 
 
-def phi_block_arguments(ctx: X86ISel, block: Block, llvm_phi: LLVMPhi) -> list[Value]:
+def parameter_block_arguments(
+    ctx: X86ISel, block: Block, llvm_phi: GenericParameter
+) -> list[Value]:
     """The block arguments a phi selects to: one per member of a struct."""
     members = struct_members(llvm_phi.type)
     if members is None:
@@ -165,15 +170,13 @@ def phi_block_arguments(ctx: X86ISel, block: Block, llvm_phi: LLVMPhi) -> list[V
 
 
 def edge_values(
-    ctx: X86ISel, llvm_block: LLVMBlock, llvm_dest: LLVMBlock
-) -> list[LLVMValue | Value]:
+    ctx: X86ISel, source_block: GenericBlock, source_dest: GenericBlock
+) -> list[GenericValue | Value]:
     """What the edge from `llvm_block` passes to the phis of `llvm_dest`, a
     struct member by member."""
-    values: list[LLVMValue | Value] = []
-    for phi in llvm_dest.instructions:
-        if not isinstance(phi, LLVMPhi):
-            break
-        value = phi.get_operand_for(llvm_block)
+    values: list[GenericValue | Value] = []
+    for phi in source_dest.arguments:
+        value = phi.get_operand_for(source_block)
         if struct_members(phi.type) is None:
             values.append(value)
         else:
@@ -181,22 +184,24 @@ def edge_values(
     return values
 
 
-def landing_block_arguments(ctx: X86ISel, llvm_block: LLVMBlock) -> tuple[Value, ...]:
+def landing_block_arguments(
+    ctx: X86ISel, source_block: GenericBlock
+) -> tuple[Value, ...]:
     """The arguments of the IR's landing block that stand for its landingpad
     value, behind those of its phis: the exception pointer and the selector,
     passed on by the landing pads of the invokes that unwind to it."""
     landing_pad = next(
         instruction
-        for instruction in llvm_block.instructions
-        if not isinstance(instruction, LLVMPhi)
+        for instruction in source_block.instructions
+        if not isinstance(instruction, GenericParameter)
     )
-    if not isinstance(landing_pad, LLVMLandingPad):
+    if not isinstance(landing_pad, GenericLandingPad):
         raise Exception("An unwind destination starts with a landingpad")
     known = ctx.aggregate_parts.get(landing_pad)
     if known is not None:
         return known
-    isel._add_block_arguments(ctx, llvm_block)
-    block = isel_block(ctx, llvm_block)
+    isel._add_block_arguments(ctx, source_block)
+    block = isel_block(ctx, source_block)
     parts = (
         block.add_argument(RegisterClassResult(CLS_GR64)),
         block.add_argument(RegisterClassResult(CLS_GR64)),
@@ -205,18 +210,18 @@ def landing_block_arguments(ctx: X86ISel, llvm_block: LLVMBlock) -> tuple[Value,
     return parts
 
 
-def select_invoke(ctx: X86ISel, llvm_invoke: LLVMInvoke) -> Value:
+def select_invoke(ctx: X86ISel, llvm_invoke: GenericInvoke) -> Value:
     """The call as terminator, its normal edge and its landing pad."""
     known = ctx.state_map.get(llvm_invoke)
     if known is not None:
         assert isinstance(known, Value)
         return known
-    llvm_block = llvm_invoke.parent
-    assert llvm_block is not None
-    block = isel_block(ctx, llvm_block)
+    source_block = llvm_invoke.parent
+    assert source_block is not None
+    block = isel_block(ctx, source_block)
     normal = llvm_invoke.normal_destination
     unwind = llvm_invoke.unwind_destination
-    assert isinstance(normal, LLVMBlock) and isinstance(unwind, LLVMBlock)
+    assert isinstance(normal, GenericBlock) and isinstance(unwind, GenericBlock)
 
     state, result = isel._isel_call(ctx, llvm_invoke, invoke=True)
     assert isinstance(state, Value)
@@ -232,8 +237,8 @@ def select_invoke(ctx: X86ISel, llvm_invoke: LLVMInvoke) -> Value:
     )
 
     # The normal edge, with the result where the destination can have it.
-    values: list[LLVMValue | Value] = []
-    for value in edge_values(ctx, llvm_block, normal):
+    values: list[GenericValue | Value] = []
+    for value in edge_values(ctx, source_block, normal):
         if value is llvm_invoke:
             assert result is not None
             value = result
@@ -262,7 +267,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: LLVMInvoke) -> Value:
                 isel_map_value(ctx, llvm_invoke, arguments[0])
         elif result is not None:
             isel_map_value(ctx, llvm_invoke, result)
-    isel._isel_jumptarget(ctx, llvm_block, normal, state=state, values=tuple(values))
+    isel._isel_jumptarget(ctx, source_block, normal, state=state, values=tuple(values))
 
     # The landing pad: the unwinder sets RAX and RDX, then on to the IR's block.
     pad = Block(parent=ctx.function)
@@ -277,19 +282,19 @@ def select_invoke(ctx: X86ISel, llvm_invoke: LLVMInvoke) -> Value:
     for _register in (R_RAX, R_RDX):
         edge.add_operand(_undef_value(ctx, PointerType(0)))
     landing_block_arguments(ctx, unwind)
-    values = [*edge_values(ctx, llvm_block, unwind), exception, selector]
+    values = [*edge_values(ctx, source_block, unwind), exception, selector]
     isel._isel_jumptarget(
-        ctx, llvm_block, unwind, source=pad, state=pad_state, values=tuple(values)
+        ctx, source_block, unwind, source=pad, state=pad_state, values=tuple(values)
     )
     new_mi_operation(insn.I_JMP_1, pad)
     return state
 
 
-def select_resume(ctx: X86ISel, llvm_resume: LLVMResume) -> Value:
+def select_resume(ctx: X86ISel, llvm_resume: GenericResume) -> Value:
     """`_Unwind_Resume(exception)`, which does not return."""
     (aggregate,) = llvm_resume.operands
     block = isel_temporary_block(ctx, llvm_resume)
-    exception = LLVMExtractValue(PointerType(0), block, aggregate, (0,))
+    exception = GenericExtractValue(PointerType(0), block, aggregate, (0,))
     block.append(exception)
     function_type = FunctionType(typ_void, (PointerType(0),), False)
     function = LLVMFunction(
@@ -298,12 +303,12 @@ def select_resume(ctx: X86ISel, llvm_resume: LLVMResume) -> Value:
         linkage=Linkage.EXTERNAL,
         value_type=function_type,
     )
-    call = LLVMCall(block, function_type, function, (exception,), False)
+    call = GenericCall(block, function_type, function, (exception,), False)
     block.append(call)
     state, _result = isel._isel_call(ctx, call, state_anchor=llvm_resume)
     assert isinstance(state, Value)
-    llvm_block = llvm_resume.parent
-    assert llvm_block is not None
-    operation = new_mi_operation(insn.I_TRAP, isel_block(ctx, llvm_block))
+    source_block = llvm_resume.parent
+    assert source_block is not None
+    operation = new_mi_operation(insn.I_TRAP, isel_block(ctx, source_block))
     add_state_op(operation, insn.I_TRAP.OP_state, state)
     return add_state_res(operation, insn.I_TRAP.RES_state)

@@ -9,8 +9,9 @@ shift/mask fallback, with single-instruction paths for common 32/64-bit cases.
 from __future__ import annotations
 
 from ir.ir import Block, Value
+from isel import mir_patterns as llvm
 from isel.isel import Forward, isel_map_state, isel_parent
-from llvm_ir import instructions as llvm
+from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantFP,
@@ -26,7 +27,6 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import MIOperationName, new_mi_operation
 from x86 import isel
 from x86.gen import instructions as ins
@@ -43,7 +43,7 @@ def _unary(
     ctx: X86ISel,
     block: Block,
     op: MIOperationName,
-    value: Value | LLVMValue,
+    value: Value | GenericValue,
     immediate: int | None = None,
 ) -> Value:
     properties = None if immediate is None else op.properties_type(src2=immediate)
@@ -53,7 +53,7 @@ def _unary(
         if op in (ins.I_SQRTPSr, ins.I_SQRTPDr, ins.I_MOVDDUPrr)
         else op.OP_src1
     )
-    if isinstance(value, LLVMValue):
+    if isinstance(value, GenericValue):
         isel._isel_reg_op(ctx, operation, spec, value)
     else:
         add_reg_op(operation, spec, value)
@@ -64,14 +64,14 @@ def _binary(
     ctx: X86ISel,
     block: Block,
     op: MIOperationName,
-    a: Value | LLVMValue,
-    b: Value | LLVMValue,
+    a: Value | GenericValue,
+    b: Value | GenericValue,
     immediate: int | None = None,
 ) -> Value:
     properties = None if immediate is None else op.properties_type(src3=immediate)
     operation = new_mi_operation(op, block, properties)
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
-        if isinstance(value, LLVMValue):
+        if isinstance(value, GenericValue):
             isel._isel_reg_op(ctx, operation, spec, value)
         else:
             add_reg_op(operation, spec, value)
@@ -96,7 +96,7 @@ def _bits(ctx: X86ISel, bits: int) -> Value:
     return _binary(ctx, ctx.entry, ins.I_PUNPCKLQDQrr, low, high)
 
 
-def _constant(ctx: X86ISel, value: LLVMValue) -> Value:
+def _constant(ctx: X86ISel, value: GenericValue) -> Value:
     typ = value.type
     assert isinstance(typ, VectorType)
     if isinstance(value, (ConstantAggregateZero, UndefValue)):
@@ -141,11 +141,11 @@ def _index(instruction: llvm.ExtractElement | llvm.InsertElement) -> int | None:
 def _shift(
     ctx: X86ISel,
     block: Block,
-    value: LLVMValue | Value,
+    value: GenericValue | Value,
     count: int,
     *,
     left: bool = False,
-) -> LLVMValue | Value:
+) -> GenericValue | Value:
     if not count:
         return value
     return _unary(ctx, block, ins.I_PSLLDQri if left else ins.I_PSRLDQri, value, count)
@@ -164,7 +164,7 @@ def _extract(ctx: X86ISel, instruction: llvm.ExtractElement) -> Value | Forward:
         else _shift(ctx, block, source, index * element_bits(typ) // 8)
     )
     if typ.element_type in (typ_float, typ_double):
-        return Forward(value) if isinstance(value, LLVMValue) else value
+        return Forward(value) if isinstance(value, GenericValue) else value
     op = ins.I_MOVPQIto64rr if element_bits(typ) == 64 else ins.I_MOVPDI2DIrr
     return isel._register_move(ctx, block, op, value)
 
@@ -178,7 +178,7 @@ def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value | Forward:
         return _bits(ctx, 0)
     width = element_bits(typ)
     block = isel_parent(ctx, instruction)
-    value: Value | LLVMValue = scalar
+    value: Value | GenericValue = scalar
     if isinstance(typ.element_type, (IntegerType, PointerType)):
         op = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
         value = isel._register_move(ctx, block, op, scalar)
@@ -186,7 +186,7 @@ def _insert(ctx: X86ISel, instruction: llvm.InsertElement) -> Value | Forward:
         # Every other lane is undefined, so the scalar's register serves as it
         # is, moved up to its lane: no zeros or mask to blend in.
         if index == 0:
-            return Forward(value) if isinstance(value, LLVMValue) else value
+            return Forward(value) if isinstance(value, GenericValue) else value
         if width == 64:
             return _binary(ctx, block, ins.I_SHUFPDrri, value, value, 0)
         moved = _shift(ctx, block, value, index * width // 8, left=True)
@@ -264,7 +264,7 @@ def _shuffle(ctx: X86ISel, instruction: llvm.ShuffleVector) -> Value | Forward:
     return result
 
 
-def _sign(ctx: X86ISel, block: Block, value: LLVMValue, *, absolute: bool) -> Value:
+def _sign(ctx: X86ISel, block: Block, value: GenericValue, *, absolute: bool) -> Value:
     typ = value.type
     assert isinstance(typ, VectorType)
     width = element_bits(typ)
@@ -294,7 +294,7 @@ def _integer_cast(
     vector_bits(source_type)
     width, target_width = element_bits(source_type), element_bits(typ)
     block = isel_parent(ctx, instruction)
-    result: Value | LLVMValue = source
+    result: Value | GenericValue = source
     while width > target_width:
         if width == 64:
             # Gather low dwords from the two qwords into the low half.
@@ -320,7 +320,7 @@ def _integer_cast(
         unpack = {8: ins.I_PUNPCKLBWrr, 16: ins.I_PUNPCKLWDrr, 32: ins.I_PUNPCKLDQrr}
         result = _binary(ctx, block, unpack[width], result, high)
         width *= 2
-    return Forward(result) if isinstance(result, LLVMValue) else result
+    return Forward(result) if isinstance(result, GenericValue) else result
 
 
 def _multiply(ctx: X86ISel, instruction: llvm.Mul) -> Value:
@@ -415,7 +415,7 @@ def _integer_reduce(ctx: X86ISel, call: llvm.Call, name: str) -> Value:
         "or": ins.I_ORPSrr,
     }[base]
     block = isel_parent(ctx, call)
-    result: LLVMValue | Value = source
+    result: GenericValue | Value = source
     lanes = typ.num_elements
     while lanes > 1:
         lanes //= 2
@@ -592,7 +592,7 @@ def _fp_conversion(ctx: X86ISel, instruction: llvm.CastInst) -> Value:
         if dst is typ_double:
             # Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
             high = _unary(ctx, block, ins.I_PSRLDri, source, 31)
-            low: Value | LLVMValue = source
+            low: Value | GenericValue = source
             scale_bits = 0x41F0000000000000  # double 2^32
         else:
             # Both halves convert exactly, as does high*2^16. Only the final
@@ -653,7 +653,7 @@ def _fp_conversion(ctx: X86ISel, instruction: llvm.CastInst) -> Value:
 
 
 def _foldable_load(
-    ctx: X86ISel, operand: LLVMValue
+    ctx: X86ISel, operand: GenericValue
 ) -> tuple[llvm.Load, AddressMatch] | None:
     """A load of a whole vector that the one instruction reading it can do.
 
@@ -704,7 +704,7 @@ def _fold_load(ctx: X86ISel, value: llvm.BinOp, op: MIOperationName) -> Value | 
     return add_reg_res(operation, memory_form.RES_dst)
 
 
-def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
+def select_value(ctx: X86ISel, value: GenericValue) -> Value | Forward | None:
     if isinstance(value, llvm.BitCast) and (
         isinstance(value.type, VectorType)
         or isinstance(value.operands[0].type, VectorType)
@@ -775,6 +775,6 @@ def select_value(ctx: X86ISel, value: LLVMValue) -> Value | Forward | None:
         return _binary(
             ctx, isel_parent(ctx, value), op, value.operands[0], value.operands[1]
         )
-    if isinstance(value, (llvm.Phi, llvm.Load, llvm.Call)):
+    if isinstance(value, (llvm.Parameter, llvm.Load, llvm.Call)):
         return None  # Shared state/CFG handling in the main selector.
     raise ValueError(f"Unsupported X86 vector operation: {type(value).__name__}")

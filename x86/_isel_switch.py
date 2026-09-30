@@ -19,6 +19,8 @@ from dataclasses import dataclass, field, replace
 
 from ir.ir import Block, IROperand, Value
 from isel.isel import isel_block, isel_unique_name
+from isel.mir_patterns import BasicBlock as GenericBlock
+from isel.mir_patterns import Switch
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -39,8 +41,6 @@ from isel.switch import (
     Unreachable,
     plan_switch,
 )
-from llvm_ir.basic_block import BasicBlock as LLVMBlock
-from llvm_ir.instructions import Switch
 from llvm_ir.types import IntegerType
 from mir.jump_table import MIJumpTable, set_block_jump_table
 from mir.mioperation import (
@@ -73,17 +73,19 @@ POLICY = SwitchLoweringPolicy(
 )
 
 
-def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
+def _destinations(root: Strategy) -> tuple[GenericBlock, ...]:
     """The LLVM destinations actually retained by a scalar plan."""
-    destinations: dict[LLVMBlock, None] = {}
+    destinations: dict[GenericBlock, None] = {}
     pending = [root]
     while pending:
         node = pending.pop()
         if isinstance(node, Transfer):
+            assert isinstance(node.destination, GenericBlock)
             destinations[node.destination] = None
         elif isinstance(node, If):
             pending.extend((node.no, node.yes))
         elif isinstance(node, ComputeValues):
+            assert isinstance(node.destination, GenericBlock)
             destinations[node.destination] = None
             if node.requires_range_check or node.valid_mask is not None:
                 pending.append(node.miss)
@@ -100,9 +102,9 @@ def _destinations(root: Strategy) -> tuple[LLVMBlock, ...]:
     return tuple(destinations)
 
 
-def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
+def prepare_switches(ctx: X86ISel) -> tuple[GenericBlock, ...] | None:
     """Build the planned CFG, retaining shared blocks and no-exit regions."""
-    for block in ctx.llvm_function:
+    for block in ctx.source:
         terminator = block.terminator()
         if not isinstance(terminator, Switch):
             continue
@@ -120,8 +122,8 @@ def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
     if not ctx.switch_plans:
         return None
 
-    predecessors: dict[LLVMBlock, list[LLVMBlock]] = {}
-    pending = [ctx.llvm_function.basic_blocks[0]]
+    predecessors: dict[GenericBlock, list[GenericBlock]] = {}
+    pending = [ctx.source.basic_blocks[0]]
     reachable = set()
     while pending:
         block = pending.pop()
@@ -139,7 +141,7 @@ def prepare_switches(ctx: X86ISel) -> tuple[LLVMBlock, ...] | None:
             predecessors.setdefault(dest, []).append(block)
             pending.append(dest)
     ctx.predecessor_map = {block: tuple(preds) for block, preds in predecessors.items()}
-    return tuple(block for block in ctx.llvm_function if block in reachable)
+    return tuple(block for block in ctx.source if block in reachable)
 
 
 def _signed64(value: int) -> int:
@@ -367,6 +369,8 @@ def _jump_table(
     jump = new_mi_operation(op, block)
     add_reg_op(jump, op.OP_dst, target)
     for action in actions:
+        assert isinstance(action.predecessor, GenericBlock)
+        assert isinstance(action.destination, GenericBlock)
         isel._isel_jumptarget(
             ctx.isel,
             action.predecessor,
@@ -384,6 +388,8 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         add_state_res(operation, insn.I_TRAP.RES_state)
         return
     if isinstance(node, Transfer):
+        assert isinstance(node.predecessor, GenericBlock)
+        assert isinstance(node.destination, GenericBlock)
         isel._isel_jumptarget(
             ctx.isel,
             node.predecessor,
@@ -441,6 +447,7 @@ def _emit(ctx: _SwitchContext, block: Block, node: Strategy) -> None:
         _expression(ctx, block, expr, index, node.index.size)
         for expr in node.expressions
     )
+    assert isinstance(node.destination, GenericBlock)
     isel._isel_jumptarget(
         ctx.isel,
         ctx.switch.parent,

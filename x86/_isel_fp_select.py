@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from ir.ir import Block, Value
 from isel.isel import isel_parent
+from isel.mir_patterns import FCmp, Select
+from isel.mir_patterns import Value as GenericValue
 from llvm_ir.constants import ConstantFP
-from llvm_ir.instructions import FCmp, Predicate, Select
+from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
-from llvm_ir.values import Value as LLVMValue
 from mir.mioperation import MIOperationName, new_mi_operation
 from x86 import isel
 from x86.gen import instructions as ins
@@ -49,7 +50,7 @@ _SWAPPED_MINMAX = {
 }
 
 
-def _value(ctx: X86ISel, value: LLVMValue) -> Value:
+def _value(ctx: X86ISel, value: GenericValue) -> Value:
     result = isel._isel_value_now(ctx, value)
     assert result is not None
     return result

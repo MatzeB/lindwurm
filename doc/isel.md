@@ -1,7 +1,7 @@
 # Instruction selection
 
-Instruction selection turns an LLVM function into machine IR (MIR): SSA
-values, block arguments instead of phis, and target instructions whose
+The frontend transfers LLVM into generic machine IR (MIR). Instruction
+selection then rewrites legalized generic MIR into target instructions whose
 operands carry register constraints. This document describes the
 target-independent machinery in `isel/` and the design decisions behind it.
 Target-specific details — register model, addressing modes, patterns and
@@ -12,7 +12,9 @@ strategies — are described in `doc/<target>_isel.md`.
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
 unscheduled MIR function. `cg_test.py` runs the generic rewrite, x86 ABI
 planning, integer type legalization, x86 ABI materialization, and integer
-operation legalization before printing MIR. Verification runs after every phase.
+operation legalization, then x86 selection and the remaining machine passes
+through assembly emission. Verification runs after every phase; stop options
+can print either generic or selected MIR.
 The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. All non-global constants use
@@ -169,8 +171,48 @@ module data layout; otherwise it stays on the ordinary load state group.
 join before the next ordered effect. `--serial-state` disables this grouping
 along with parallel loads.
 
-The sections below describe the previous selector and the later passes that
-will be reconnected as this phased design grows.
+## Generic MIR to target MIR
+
+`x86_select_instructions(MIFunction, policy)` consumes the generic MIR after
+legalization and ABI materialization. It returns a separate, unscheduled MIR
+function containing selected instructions and register constraints. It no
+longer accepts an LLVM function. `x86/lowering.py:lower_to_x86()` is a
+convenience pipeline for clients starting with LLVM; `cg_test.py` runs the
+same phases separately for verification, printing, and stop points.
+
+`isel/mir_patterns.py` supplies typed, identity-preserving views for the
+ported patterns. An instruction view borrows a MIR operation; its operands
+and uses come from MIR, and a parameter view borrows a block argument. Block
+views read MIR edges. Constants and globals expose their opaque frontend
+payloads. The originating LLVM instruction supplies attributes and provenance,
+never the current operands or CFG. Builders used by local expansions create
+generic MIR operations in scratch blocks. This lets existing compound patterns
+be migrated without recreating LLVM SSA or introducing a second state planner.
+
+`isel/mir_state.py` reads explicit state operands, block state arguments, and
+edge state values. Selection materializes existing `StateJoin` nodes and
+maps effect outputs onto selected state results. It does not infer an order
+from the old LLVM instruction list. Load contraction walks the actual MIR
+data/state dependencies and refuses a contraction that would introduce a cycle.
+
+The x86 value and state rules dispatch through dictionaries keyed by generic
+`OperationName`. Register import/export operations forward the current MIR
+value, including extensions inserted by ABI materialization; returns consume
+the value on the ABI exit edge. Unsupported demanded operations raise an
+opcode-specific diagnostic. Output verification still checks constraints,
+state flow, CFG structure, and dominance before the next machine pass.
+
+This is an ongoing migration. Native scalar, floating-point, vector, call,
+switch, and exception rule families have been ported, but their full coverage
+has not been restored. LLVM-only preparation such as vector scalarization,
+wide vector memory splitting, select diamonds, strength reduction, small
+memory expansion, relative-load expansion, and store merging is no longer
+implicitly run by selection. Those transformations need generic MIR phases.
+Opaque GEP constant expressions and some intrinsic/ABI cases also remain
+gaps. Existing failing backend tests are retained to track that work.
+
+The sections below retain the earlier algorithms as migration background.
+Their LLVM preparation steps are not part of the current selection pipeline.
 
 ## Before and after
 

@@ -11,13 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from llvm_ir.basic_block import Instruction
-from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
-from llvm_ir.data_layout import DataLayout
-from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import (
+from isel.mir_patterns import (
     Add,
     ICmp,
+    Instruction,
     IntToPtr,
     Load,
     Mul,
@@ -26,9 +23,12 @@ from llvm_ir.instructions import (
     Shl,
     Store,
     Sub,
+    Value,
 )
+from llvm_ir.constants import ConstantInt, ConstantPointerNull, PtrAddConstantExpr
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType
-from llvm_ir.values import Value
 
 from .operands import ConstantAddress, RelocationType
 

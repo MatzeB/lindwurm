@@ -19,7 +19,7 @@ from regalloc.liveness_query import SSALivenessQuery
 from regalloc.stack_ssa import remove_stack_contents
 from x86.frame import x86_layout_frame
 from x86.gen.instructions import I_POP64r, I_PUSH64r
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
@@ -247,7 +247,7 @@ def test_push_pop_preserves_modeled_contents(name: str) -> None:
     module = parse(StringIO(Path("test/push_pop.ll").read_text(encoding="utf-8")))
     assert module is not None
     source = next(fn for fn in module.functions if fn.name == name)
-    function = x86_select_instructions(source, x86_policy(source))
+    function = lower_to_x86(source, x86_policy(source))
     x86_split_critical_edges(function)
     x86_place_operations(function)
     x86_schedule(function)

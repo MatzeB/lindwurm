@@ -100,23 +100,24 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     ctx = CGContext(StringIO(), {}, pass_context=run_ctx)
     for index, function in enumerate(module.functions):
         cg_function(ctx, function, index)
-    assert events == [
-        (0, pass_name(llvm2mir), "f"),
-        (1, pass_name(rewrite_generic_mir), "f"),
-        (2, pass_name(plan_x86_abi), "f"),
-        (3, pass_name(legalize_integer_types), "f"),
-        (4, pass_name(materialize_x86_abi), "f"),
-        (5, pass_name(legalize_integer_operations), "f"),
-        (6, pass_name(llvm2mir), "g"),
-        (7, pass_name(rewrite_generic_mir), "g"),
-        (8, pass_name(plan_x86_abi), "g"),
-        (9, pass_name(legalize_integer_types), "g"),
-        (10, pass_name(materialize_x86_abi), "g"),
-        (11, pass_name(legalize_integer_operations), "g"),
+    phases = [
+        llvm2mir,
+        rewrite_generic_mir,
+        plan_x86_abi,
+        legalize_integer_types,
+        materialize_x86_abi,
+        legalize_integer_operations,
+        cg_test.x86_select_instructions,
     ]
+    first = [event for event in events if event[2] == "f"]
+    second = [event for event in events if event[2] == "g"]
+    assert [name for _, name, _ in first[:7]] == [pass_name(phase) for phase in phases]
+    assert [name for _, name, _ in second] == [name for _, name, _ in first]
+    assert [index for index, _, _ in events] == list(range(len(events)))
+    assert second[0][0] == len(first)
 
 
-def test_cli_prints_mir_for_each_function(tmp_path: Path) -> None:
+def test_cli_emits_assembly_for_each_function(tmp_path: Path) -> None:
     source = tmp_path / "input.ll"
     source.write_text(SOURCE + "\ndefine void @g() { ret void }\n")
     result = subprocess.run(
@@ -125,7 +126,7 @@ def test_cli_prints_mir_for_each_function(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    assert "mi_function f" in result.stdout
-    assert "mi_function g" in result.stdout
-    assert "I_Add" in result.stdout
-    assert ".globl" not in result.stdout
+    assert ".globl\tf" in result.stdout
+    assert ".globl\tg" in result.stdout
+    assert "mi_function" not in result.stdout
+    assert "retq" in result.stdout

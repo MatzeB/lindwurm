@@ -36,7 +36,7 @@ from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
 from x86.gen.registers import R_RDI
-from x86.isel import x86_select_instructions
+from x86.lowering import lower_to_x86
 from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.policy import x86_policy
@@ -67,7 +67,7 @@ def _allocate(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
     llvm_function = next(f for f in module.functions if f)
-    function = x86_select_instructions(llvm_function, x86_policy(llvm_function))
+    function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     x86_combine(function)
     place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
     schedule_function(function, UNSPILLABLE_REGISTERS)
