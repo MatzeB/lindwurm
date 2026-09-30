@@ -35,6 +35,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-29: SSA liveness construction and direct queries
+
+Implementation: `7f64c98`, following sparse set construction in `2db74ea`.
+The dense baseline is `regalloc/liveness.py` from `c027da8`; the nested sparse
+helper is from `2db74ea`. The current version moves that helper to module scope
+and adds `SSALivenessQuery` without replacing the block-set API.
+
+These are liveness-only wall times on CPython 3.14.2, on a shared machine
+without CPU pinning. MIR parsing is outside the measurements. Nine trials
+rotate the order of dense, nested sparse and module-scope sparse versions;
+each Richards sample averages 30 runs over all 15 functions, while each
+SQLite sample analyzes `sqlite3VdbeExec` once. Medians, in milliseconds:
+
+| Scheduled MIR | Blocks / operations | Dense | Sparse, nested | Sparse, module scope |
+|---|---:|---:|---:|---:|
+| Richards, 15 functions | 159 / 649 | 0.997 | 0.603 | 0.588 |
+| SQLite `sqlite3VdbeExec` | 1396 / 4754 | 30.081 | 29.477 | 29.866 |
+
+Every live-in/out set agrees with the dense baseline. Sparse construction
+helps Richards here; SQLite is effectively tied. Moving the helper out of its
+closure has no consistent advantage in these samples. Earlier measurements
+immediately after compiling SQLite, with other work running, showed slower
+sparse construction; these reparsed-MIR measurements do not establish a
+whole-compiler speedup or a universal sparse-analysis advantage.
+
+For direct queries, nine trials construct a fresh query object and then ask
+the same 1,000 distinct-value pairs chosen by `random.Random(0)`. Query time
+excludes construction. Every answer agrees with a dense reverse instruction
+walk that includes definition writes and simultaneous definitions:
+
+| Function | CFG preprocessing (ms) | 1,000 interference queries (ms) |
+|---|---:|---:|
+| Richards `main` | 0.021 | 4.104 |
+| SQLite `sqlite3VdbeExec` | 3.806 | 5.901 |
+
+The query API remains valid across instruction/use changes with a fixed CFG;
+these timings use an unchanged graph and are not an allocator workload.
+
+Artifacts are in `build/sparse-liveness/query-benchmark.log` and
+`build/sparse-liveness/benchmark_queries.py`, run with:
+
+```sh
+PYTHONPATH=$PWD:$PWD/build/sparse-liveness \
+  .venv/bin/python build/sparse-liveness/benchmark_queries.py
+```
+
+Input SHA-256 values:
+
+- `build/richards-regalloc/scheduled.mir`:
+  `5d7ba100e3c153e91bed1c72798c0356b820d2552e2c05bb58359371c5359d95`.
+- `build/sparse-liveness/sqlite-scheduled.mir`:
+  `eed242909727b56a290e79e812bd2aa4fe744f23102a0fd8ab04d549641020cc`.
+
 ## 2026-09-29: spill stores below early exits (SQLite)
 
 Implementation: the commit adding this entry, on `ac775db`. A deferred spill
