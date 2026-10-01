@@ -42,6 +42,7 @@ from ir.ir import (
 )
 from ir.verify import describe_block, describe_operation
 from mir.arbitrary import is_arbitrary
+from mir.dead_code import has_effect
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
@@ -221,7 +222,10 @@ def snapshot_value_flow(
                     snapshot.definitions[result] = operation
             if swaps := hooks.commutable(operation):
                 snapshot.commutable[operation] = swaps
-            if _is_invariant(operation):
+            # Without an effect an operation may go once nothing reads it,
+            # as mir/dead_code.py removes it; a read that needed it would
+            # find the wrong value.
+            if _is_invariant(operation) or not has_effect(operation):
                 snapshot.removable[operation] = describe_operation(operation)
             if _is_invariant(operation) and any(
                 _is_register_value(result) for result in operation.results

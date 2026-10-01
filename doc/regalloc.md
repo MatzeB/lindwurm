@@ -529,6 +529,23 @@ for that, but the save and restore it costs the function are not weighed
 against the reloads it saves.
 `cg_test.py --no-carry-loop-invariants` turns the split off.
 
+## Removing what allocation left unread
+
+Allocation leaves values nobody reads: a preservation chain that a later
+spill made unnecessary, a definition every use of which got a
+rematerialization of its own, and block arguments that SSA reconstruction
+created for restored or recreated values which the block then evicted before
+reading them. Every edge into such an argument still feeds it, so a loop
+header whose first instructions take its argument's register made the back
+edge recreate a constant on every iteration for nothing (SQLite's
+`patternCompare`). At the end, the allocator therefore runs the generic
+mark-and-sweep of `mir/dead_code.py`, which removes the arguments, the
+operations nothing with an effect reads, and whatever only fed them, cycles
+of arguments around a loop included. A reload or a stack slot's address
+goes when unread, a spill store or an ordinary load does not.
+`regalloc/check.py` accepts the removal of an operation without an effect:
+had something needed it, a read would find the wrong value.
+
 ## Measurements
 
 Slot sharing, not the lookahead alone, is what reduces the spill cost of

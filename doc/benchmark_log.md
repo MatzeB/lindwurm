@@ -35,6 +35,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-30: dead code after register allocation (SQLite)
+
+Implementation: the commit adding this entry, on `22581f6`. The allocator
+ends with the generic mark-and-sweep of `mir/dead_code.py`, which removes
+the block arguments its SSA repair left unread and what only fed them.
+`MultiSource/Applications/sqlite3`, output checked against the reference,
+instructions counted exactly with `scripts/bench.py --callgrind`:
+
+| | instructions | static instructions | static `(%rsp)` accesses |
+|---|---|---|---|
+| `22581f6` | 17.32G | 163,237 | 30,410 |
+| dead block arguments only | 17.00G | 161,997 | 30,381 |
+| this change | 16.92G | 160,182 | 29,175 |
+| llc | 15.18G | 124,682 | 11,787 |
+
+`patternCompare`'s LIKE loop no longer recreates `0xfffd` and
+`&sqlite3UtfTrans1` on its back edge for header arguments it never reads.
+
 ## 2026-09-30: branches and selects on an and/or (SQLite)
 
 Implementation: the commit adding this entry, on `43f29d7` (generic MIR

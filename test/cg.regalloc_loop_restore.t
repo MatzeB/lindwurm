@@ -45,8 +45,6 @@
   .LBB0_6:
   \tmovaps\t%xmm1, %xmm0 (esc)
   \tcallq\treport@PLT (esc)
-  \tmovq\t32(%rsp), %rsi (esc)
-  \tmovups\t48(%rsp), %xmm1 (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tsum, .Lfunc_end0-sum (esc)
@@ -111,7 +109,6 @@
   .LBB0_6:
   \tmovaps\t%xmm1, %xmm0 (esc)
   \tcallq\treport@PLT (esc)
-  \tmovups\t(%rsp), %xmm1 (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tsum, .Lfunc_end0-sum (esc)

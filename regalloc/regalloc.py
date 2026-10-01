@@ -33,8 +33,9 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir.mutate import invalidate_operation, remove_block_argument
+from ir.mutate import remove_block_argument
 from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.dead_code import remove_dead_code
 from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -220,7 +221,6 @@ class RegAllocContext:
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
         default=lambda _: None
     )
-    preservation_copies: list[Operation] = field(default_factory=list, repr=False)
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
         default_factory=dict, repr=False
     )
@@ -927,7 +927,6 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
         )
     saved = _copy_value(state, current, before)
     assert isinstance(saved, OpResult)
-    ctx.preservation_copies.append(saved.owner)
     ctx.origin[saved] = original
     _free_register(state, current, state.register[original], " (preserved)")
     _assign_register(state, saved, register, " (preserved)")
@@ -2835,26 +2834,6 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
                 edge.add_operand(incoming)
 
 
-def _remove_unused_rematerializable_definitions(function: MIFunction) -> None:
-    """Drop definitions whose every use was given a rematerialization.
-
-    A rematerializable value that loses its register is recreated in front of
-    each later use, which can leave the original without any use at all. It was
-    still given a register, so removing it only takes an instruction away.
-    """
-    for block in function.blocks:
-        for operation in list(block.operations):
-            results = operation.results
-            if (
-                len(results) == 1
-                and _is_rematerializable(results[0])
-                and not results[0].uses
-            ):
-                if DEBUG:
-                    print(f"Removed unused {get_value_name(results[0])}")
-                invalidate_operation(operation)
-
-
 def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
     """Drop register obligations for spilled values not read inside a loop.
 
@@ -3004,9 +2983,11 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     _emit_deferred_spills(ctx, function)
     _check_demoted_arguments(ctx)
     _materialize_edge_restores(ctx, function)
-    # A later spill may have made an entire preservation chain unnecessary.
-    # Reverse order removes such chains, but retains copies read in between.
-    for operation in reversed(ctx.preservation_copies):
-        if not any(result.uses for result in operation.results):
-            invalidate_operation(operation)
-    _remove_unused_rematerializable_definitions(function)
+    # Allocation leaves values nobody reads: a preservation chain a later
+    # spill made unnecessary, a definition every use of which got its own
+    # rematerialization, and block arguments that SSA reconstruction for
+    # restored values created and the block then evicted before reading -- a
+    # loop header's back edge recreating a constant for an argument it
+    # overwrites at once (patternCompare) -- together with whatever only fed
+    # them.
+    remove_dead_code(function)
