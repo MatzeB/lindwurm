@@ -26,11 +26,14 @@ from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import (
     I_CALL64m,
     I_CALL64m_INVOKE,
+    I_CALL64pcrel32_INVOKE,
     I_CALL64r,
+    I_CALL64r_INVOKE,
     I_MOV64mr,
     I_MOV64rm,
 )
 from x86.lowering import lower_to_x86
+from x86.passes import x86_split_critical_edges
 from x86.policy import x86_policy
 
 
@@ -332,6 +335,58 @@ def test_folded_invoke_retains_siblings_and_its_outgoing_state(
     assert all(edge.operands[0].value is call.results[0] for edge in call.block.outs)
     # The current allocator supports invokes; two-phase support is separate.
     cg_function(CGContext(StringIO(), {}, scheduler=scheduler), _llvm(source), 0)
+
+
+@pytest.mark.parametrize("indirect", [False, True])
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("scheduler", ["current", "pressure"])
+def test_void_invoke_preserves_normal_phi_input(
+    indirect: bool, shared: bool, scheduler: Literal["current", "pressure"]
+) -> None:
+    branch = (
+        "br i1 %condition, label %call, label %normal" if shared else "br label %call"
+    )
+    incoming = "[%value, %call], [7, %entry]" if shared else "[%value, %call]"
+    target = "%target" if indirect else "@maythrow"
+    source = f"""
+        declare void @maythrow()
+        declare i32 @personality(...)
+        define i64 @f(i1 %condition, i64 %value, ptr %target)
+                personality ptr @personality {{
+        entry:
+          {branch}
+        call:
+          invoke void {target}() to label %normal unwind label %lpad
+        normal:
+          %merged = phi i64 {incoming}
+          ret i64 %merged
+        lpad:
+          %exception = landingpad {{ptr, i32}} cleanup
+          resume {{ptr, i32}} %exception
+        }}
+    """
+    function = _select(source)
+    call = next(
+        op
+        for op in _operations(function)
+        if op.name in (I_CALL64r_INVOKE, I_CALL64pcrel32_INVOKE)
+    )
+    assert len(call.results) == 1 and call.results[0].type is type_state
+    normal, unwind = call.block.outs
+    assert normal.operands[0].value is unwind.operands[0].value is call.results[0]
+    assert len(normal.operands) == 2
+    assert normal.operands[1].value is function.entry().arguments[2]
+    x86_split_critical_edges(function)
+    assert not call.block.outs[0].operands
+    blocks = tuple(function.blocks)
+    x86_split_critical_edges(function)
+    assert all(a is b for a, b in zip(function.blocks, blocks, strict=True))
+    # Follow the live value through call clobbers, edge moves and allocation.
+    cg_function(
+        CGContext(StringIO(), {}, scheduler=scheduler, check_regalloc=True),
+        _llvm(source),
+        0,
+    )
 
 
 def test_arithmetic_fold_preserves_load_output_in_join() -> None:

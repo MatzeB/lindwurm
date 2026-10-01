@@ -14,10 +14,10 @@ table its own label, and keeps the unwind edge from being critical.
 
 The invoke's result exists only on the normal edge. Where the normal
 destination has no other predecessor, the result goes through an argument of
-it with the same fixed register. Otherwise critical edge splitting gives the
-edge a block of its own, and the result serves every use the normal edge
-dominates, not only phis; the allocator puts its spill, which has no room
-behind the call, at the top of that block.
+it with the same fixed register. The x86 edge-splitting pass gives every normal
+invoke edge its own block before allocation, including single-predecessor
+successors. Phi copies and result spills then have a place after the call's
+clobbers. The result serves every use the normal edge dominates, not only phis.
 
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
 the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
@@ -196,11 +196,11 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         else (result,)
     )
 
-    # The normal edge, with the result where the destination can have it.
+    # Substitute scalar results on the normal edge. Void invokes have only
+    # state, and edge_values has already expanded aggregate results.
     values: list[Value] = []
     for value in edge_values(ctx, source_block, normal):
-        if value is g.result_value(llvm_invoke):
-            assert result is not None
+        if result is not None and value is g.result_value(llvm_invoke):
             value = result
         values.append(value)
     if results:

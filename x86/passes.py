@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Literal
 
 from ir_opt.placement import place_operations
-from mir.critical_edges import split_critical_edges
+from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import MIFunction
+from mir.mioperation import ControlFlowShape, MIOperationName
 from scheduler.pressure import schedule_pressure
 from scheduler.schedule import schedule_function
 from x86.cse import X86CSE
@@ -20,7 +21,23 @@ from x86.register_pressure import x86_pressure_banks
 
 
 def x86_split_critical_edges(function: MIFunction) -> None:
-    for block in split_critical_edges(function):
+    """Give edge transfers room, including after invoke clobbers."""
+    blocks = split_critical_edges(function)
+    for block in tuple(function):
+        if not block.operations:
+            continue
+        name = block.terminator().name
+        if (
+            isinstance(name, MIOperationName)
+            and name.control_flow is ControlFlowShape.INVOKE
+            and block.outs[0].operands
+        ):
+            # Edge copies run before their source terminator. A normal invoke
+            # edge needs its own block even with a single predecessor, so a
+            # copy into a caller-saved register runs after the call clobbers it.
+            # An already split edge has no operands left on the invoke itself.
+            blocks.append(split_edge(function, block.outs[0]))
+    for block in blocks:
         make_jump(block)
 
 

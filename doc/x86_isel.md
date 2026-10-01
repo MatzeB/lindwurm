@@ -976,3 +976,15 @@ selector field when a landing pad only resumes unwinding. Entry/exit arguments
 and state arguments stay intact. Constant-pool cleanup examines selected
 address operands, retaining folded memory references while dropping unused
 sign masks absorbed by FMA.
+
+
+Void invokes produce state without a data result. Normal-edge phi operands
+therefore pass through unchanged; only scalar-returning invokes substitute
+the selected return value. Aggregate results are expanded member by member.
+
+Before allocation, the x86 edge-splitting pass also splits normal invoke edges
+whose operands have not already moved to an edge block. This is required even
+when the normal successor has just one predecessor: edge copies run before
+their source terminator, so placing a phi copy directly before the invoke can
+put it into a register that the call clobbers. The edge block places copies
+and reloads after the invoke. Unwind edges retain their landing-pad model.
