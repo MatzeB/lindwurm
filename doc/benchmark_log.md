@@ -35,6 +35,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-30: rarely used loop values enter in memory (SQLite)
+
+Implementation: the commit adding this entry, on `511ca6c`. Inside a loop, a
+value whose next use runs less than a quarter as often as its block, and
+whose register a clobber would take first or which arrives in memory anyway,
+starts the block in memory. `MultiSource/Applications/sqlite3`, output
+checked against the reference, instructions counted exactly with
+`scripts/bench.py --callgrind`:
+
+| | instructions | static instructions | static `(%rsp)` accesses |
+|---|---|---|---|
+| `511ca6c` | 16.92G | 160,182 | 29,175 |
+| this change | 16.26G | 159,272 | 28,542 |
+| llc | 15.18G | 124,682 | 11,787 |
+
+`sqlite3VdbeExec` alone: 1420 -> 864 static stack accesses, 6222 -> 5482
+instructions. Its dispatch loop no longer stores four loop-carried values at
+the top of every round and permutes them back on the back edge.
+
 ## 2026-09-30: dead code after register allocation (SQLite)
 
 Implementation: the commit adding this entry, on `22581f6`. The allocator

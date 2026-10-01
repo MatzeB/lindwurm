@@ -195,6 +195,25 @@ such as a constant zero before a call: it is rebuilt at that use anyway, and
 carrying it in would only make the other predecessors set a register that is
 lost unread.
 
+Inside a loop, a value whose next use runs less than a quarter as often as
+its block enters in memory instead (`_lost_before_use()`), an argument by
+demotion, a live-in by yielding its register, when keeping the register
+would not last:
+
+- something on some path clobbers the register before that use, so the
+  value would be stored where the clobber evicts it, inside the loop, and
+  its register or slot refilled on every back edge; or
+- most of it arrives in memory anyway, weighed by how often each allocated
+  predecessor runs (`_arrives_in_memory()`): a join where the paths through
+  a loop meet with the unchanged value of a demoted loop argument would
+  reload it only to store it again on the back edge.
+
+In memory, the value is stored only where it changes and reloaded only where
+it is used. SQLite's bytecode interpreter carries a handful of such values
+through its dispatch loop, each used by a few opcodes only: they used to be
+stored at the top of every round and permuted back into place on the back
+edge, and now stay in their slots.
+
 Victims that face an inevitable clobber are preferred. Within a loop, values
 defined outside it and never read in it yield before values the loop uses.
 Other choices are ranked by estimated additional store and restore work until
