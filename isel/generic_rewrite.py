@@ -37,6 +37,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
 from . import generic_ops as ops
+from . import matchers as g
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .store_merging import merge_constant_stores
@@ -268,7 +269,167 @@ def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
 
-REWRITE_RULES = (_rewrite_gep, _rewrite_abs, _rewrite_freeze, _rewrite_relative_load)
+@dataclass(slots=True, frozen=True)
+class _ByteTerm:
+    byte: Value  # the i8 load's result
+    signed: bool  # whether its own extend is I_SExt (vs. I_ZExt)
+    shift: int  # bits shifted left, a multiple of 8
+    anchor: Operation  # the old leaf extend; insertion point for the new one,
+    # so it stays adjacent to its load for memory-operand folding
+
+
+def _match_byte_term(value: Value, internal: list[Operation]) -> _ByteTerm | None:
+    """A single term of a big-endian byte composition: a byte, sign or zero
+    extended, optionally shifted left. `internal` collects the extend (and
+    shift, if any) operations to invalidate once the tree is rebuilt."""
+    shift = 0
+    if g.matches(value, ops.I_Shl) and len(value.uses) == 1:
+        owner = g.operation(value)
+        base, amount = g.data_inputs(owner)
+        shift = g.int_constant(amount)
+        if shift is None or not (0 < shift <= 16) or shift % 8:
+            return None
+        internal.append(owner)
+        value = base
+    if not (
+        (g.matches(value, ops.I_SExt) or g.matches(value, ops.I_ZExt))
+        and len(value.uses) == 1
+    ):
+        return None
+    owner = g.operation(value)
+    (byte,) = g.data_inputs(owner)
+    source_type = g.value_type(byte)
+    dest_type = g.value_type(value)
+    if (
+        not isinstance(source_type, IntegerType)
+        or source_type.bits != 8
+        or not isinstance(dest_type, IntegerType)
+        or dest_type.bits != 32
+        or not g.matches(byte, ops.I_Load)
+        or len(byte.uses) != 1
+    ):
+        return None
+    internal.append(owner)
+    return _ByteTerm(byte, g.matches(value, ops.I_SExt), shift, owner)
+
+
+def _match_byte_compose(
+    value: Value, internal: list[Operation]
+) -> list[_ByteTerm] | None:
+    """The terms of a tree of `I_Or`s of `_match_byte_term()`s, most deeply
+    nested operand first; None where `value` is not such a tree."""
+    if g.matches(value, ops.I_Or) and len(value.uses) == 1:
+        # Parent before children: invalidate_operation() requires zero uses,
+        # so the tree is torn down root first, each step clearing the
+        # operand links that make its children safe to invalidate next.
+        owner = g.operation(value)
+        left, right = g.data_inputs(owner)
+        internal.append(owner)
+        left_terms = _match_byte_compose(left, internal)
+        if left_terms is None:
+            return None
+        right_terms = _match_byte_compose(right, internal)
+        if right_terms is None:
+            return None
+        return left_terms + right_terms
+    term = _match_byte_term(value, internal)
+    return None if term is None else [term]
+
+
+def _rewrite_widen_signed_byte_compose(
+    ctx: RewriteContext, operation: Operation
+) -> bool:
+    """`sext i32 (composed big-endian value) to i64` -> compose directly at
+    i64, dropping the i32 intermediate and its final extend.
+
+    SQLite decodes N-byte (N<4) big-endian signed integers by sign-extending
+    the most significant byte to i32 and zero-extending the rest, shifting
+    each into place and or-ing them together, then sign-extends the i32
+    result to i64 for storage (`sqlite3VdbeSerialGet`). Selection computes
+    this literally: the i32 tree, then a separate i32->i64 `movslq`. llc
+    instead starts from a sign-extending byte load and builds the value
+    directly in 64-bit registers, needing no later extend.
+
+    This holds exactly when the most significant byte -- the term with the
+    largest shift -- is the one sign-extended and leaves genuine headroom in
+    the i32 (`shift + 8 < 32`, so at most 3 bytes): its sign bit, replicated
+    by i32 sign-extension up through bit 31, is then replicated again by the
+    outer i32->i64 sign-extension up through bit 63 -- exactly what directly
+    sign-extending that byte to i64 and shifting it there does. The other
+    (zero-extended, lower-positioned) terms only ever touch bits below the
+    top term's, so composing them directly at i64 changes nothing. A byte
+    composition that fills the whole i32 (N=4, no headroom: the top byte's
+    own bit 7 *is* bit 31, a data bit, not something to replicate again) is
+    not eligible and is correctly left alone.
+    """
+    if operation.name not in (ops.I_SExt, ops.I_ZExt):
+        return False
+    (source,) = g.data_inputs(operation)
+    dest_type = g.value_type(operation.results[0])
+    source_type = g.value_type(source)
+    if (
+        not isinstance(dest_type, IntegerType)
+        or dest_type.bits != 64
+        or not isinstance(source_type, IntegerType)
+        or source_type.bits != 32
+        or len(source.uses) != 1
+    ):
+        return False
+    internal: list[Operation] = []
+    terms = _match_byte_compose(source, internal)
+    if terms is None or len(terms) < 2:
+        return False
+    top = max(terms, key=lambda term: term.shift)
+    if (
+        not top.signed
+        or any(term.signed for term in terms if term is not top)
+        or top.shift + 8 >= 32
+    ):
+        return False
+    bits64 = IntegerType(64)
+    built: Value | None = None
+    for term in terms:
+        # Anchored at the old leaf extend's own position, right after its
+        # load, not bunched up at the outer extend far away: x86 selection
+        # only folds a load into a sign/zero-extending move when nothing
+        # stateful comes between them.
+        wide = ctx.emit(
+            term.anchor,
+            ops.I_SExt if term.signed else ops.I_ZExt,
+            (term.byte,),
+            LLVMValueType(bits64),
+        )
+        if term.shift:
+            shifted = ctx.emit(
+                operation,
+                ops.I_Shl,
+                (wide, ctx.constant(operation, bits64, term.shift)),
+                LLVMValueType(bits64),
+                flags=FLAG_NUW | FLAG_NSW,
+            )
+        else:
+            shifted = wide
+        built = (
+            shifted
+            if built is None
+            else ctx.emit(operation, ops.I_Or, (built, shifted), LLVMValueType(bits64))
+        )
+    assert built is not None
+    ctx.replace(operation, built)
+    # Top down: by the time invalidate_operation() reaches a child, its
+    # parent (visited first here) has already cleared its own operand links.
+    for dead in internal:
+        invalidate_operation(dead)
+    return True
+
+
+REWRITE_RULES = (
+    _rewrite_gep,
+    _rewrite_abs,
+    _rewrite_freeze,
+    _rewrite_relative_load,
+    _rewrite_widen_signed_byte_compose,
+)
 
 
 def rewrite_generic_mir(

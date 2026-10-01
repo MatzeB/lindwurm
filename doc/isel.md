@@ -107,6 +107,33 @@ created by the `llvm.abs` expansion in the same pass. Parameter definedness
 is recorded on the transferred SSA value; replacing a Freeze operand never
 reuses the old LLVM operand as evidence.
 
+A fourth rule widens a narrower-than-destination big-endian byte composition
+straight to its final width, dropping the intermediate extend: `sext i32
+(Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same
+tree built directly at i64, each byte extended once. SQLite decodes N-byte
+(N<4) signed big-endian integers this way (`sqlite3VdbeSerialGet`):
+sign-extend the most significant byte to i32, zero-extend the rest, shift
+into place, or together, then sign-extend the i32 result to i64 for storage.
+Selection otherwise computes this literally, needing a separate `movslq`
+after the whole i32 tree; building directly in 64-bit registers from a
+sign-extending byte load, as the tree's own shape already justifies, needs
+none. This holds exactly because the most significant byte (the term with
+the largest shift) is the one sign-extended, and leaves genuine headroom in
+the i32 (`shift + 8 < 32`, so at most 3 bytes): its sign bit, replicated by
+i32 sign-extension up through bit 31, is then replicated again by the outer
+i32->i64 sign-extension up through bit 63 -- exactly what sign-extending
+that byte straight to i64 and shifting it there does. The other
+(zero-extended, lower-positioned) terms only ever touch bits below the top
+term's, so composing them directly at i64 changes nothing there either. A
+composition that fills the whole i32 (N=4, no headroom: the top byte's own
+bit 7 *is* bit 31, a data bit, not something to replicate again) is not
+eligible and is correctly left to compute at i32 and extend at the end, as
+is any tree mixing more than one signed leaf. New leaf extends are anchored
+at the old leaf extend's position, not bunched at the outer extend far
+away, so x86 selection still finds the sign-extending load adjacent to its
+load and folds it, as it already does for a bare `sext i8` (see
+`doc/x86_isel.md`, "Folding loads").
+
 ## Vector legalization
 
 `isel/vector_legalize.py:legalize_vectors()` operates on unscheduled generic

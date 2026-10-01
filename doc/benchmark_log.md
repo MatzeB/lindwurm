@@ -35,6 +35,26 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-01: widen signed byte composition before the final extend (SQLite)
+
+Implementation: the commit adding this entry, on `7c0c1dc`. A generic MIR
+rewrite recognizes `sqlite3VdbeSerialGet`'s N<4-byte signed big-endian
+decode (sign-extend the top byte, zero-extend the rest, shift and or,
+sign-extend the i32 result to i64) and builds it directly at i64, dropping
+the intermediate extend. `MultiSource/Applications/sqlite3`, output checked
+against the reference, instructions counted exactly with `scripts/bench.py
+--callgrind`:
+
+| | instructions |
+|---|---|
+| `7c0c1dc` | 16,224,288,665 |
+| this change | 16,207,262,416 |
+| llc | 15,177,352,177 |
+
+`sqlite3VdbeSerialGet`'s 2-byte case drops from 6 to 5 instructions per
+decode, the 3-byte case from 8 to 7; both now start from a folded
+sign-extending byte load (`movsbq`), matching llc.
+
 ## 2026-09-30: hottest next use, stores at each eviction point (SQLite)
 
 Implementation: the commit adding this entry, on `2548bfb`. The lookahead
