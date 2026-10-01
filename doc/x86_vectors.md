@@ -44,11 +44,11 @@ requires the numeric aggregate global emission described in `x86_emit.md`.
 
 ## Scalar fallback in generic MIR
 
-`x86/vector_legalize.py:X86VectorLegalization` supplies the policy for
+`x86/isel/vector_legalize.py:X86VectorLegalization` supplies the policy for
 `isel/vector_legalize.py`. The separate MIR pass runs after LLVM-to-MIR transfer
 and before generic rewrites, scalar legalization and ABI materialization.
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
-`x86/vector.py`.
+`x86/isel/vector.py`.
 
 The scalar fallback covers wide arithmetic/phis, short byte vectors, i1 masks,
 comparisons/selects, vector GEPs, per-lane shifts, integer division/remainder,
@@ -107,7 +107,7 @@ with AVX enabled and AVX2 disabled.
 
 ## Representation and selected operations
 
-`x86/_isel_vectors.py` selects fixed vectors with 8/16/32/64-bit integer lanes,
+`x86/isel/_isel_vectors.py` selects fixed vectors with 8/16/32/64-bit integer lanes,
 float/double lanes, or default-address-space pointers, and a total width of
 32, 64, or 128 bits. Pointer lanes have the target's 64-bit representation;
 other address spaces remain unsupported. Lane zero is in

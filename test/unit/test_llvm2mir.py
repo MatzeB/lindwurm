@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from ir.ir import OpResult
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.generic_ops import (
     I_Add,
     I_Alloca,
@@ -23,9 +23,11 @@ from isel.generic_ops import (
     I_Store,
     I_UDiv,
     I_URem,
+    LLVMSource,
 )
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import LLVM_TO_GENERIC, LLVMSource, llvm2mir
+from isel.llvm2mir import LLVM_TO_GENERIC, llvm2mir
+from isel.rewrite import as_value
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,
@@ -171,7 +173,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert g.value_type(operand) == IntegerType(32)
         assert g.payload(operand) is operand
         # Scratch builders use the same representation as frontend transfer.
-        scratch = g.as_value(function.entry(), constant_class(IntegerType(32)))
+        scratch = as_value(function.entry(), constant_class(IntegerType(32)))
         assert isinstance(scratch, OpResult)
         assert scratch.owner.name is name
         assert scratch.owner.properties is None

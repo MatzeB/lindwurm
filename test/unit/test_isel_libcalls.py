@@ -9,8 +9,8 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
@@ -18,9 +18,9 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
-from x86.abi_phases import ABIPlan, plan_x86_abi
-from x86.lower_generic import lower_x86_mir
-from x86.lowering import lower_to_x86
+from x86.isel.abi_phases import ABIPlan, plan_x86_abi
+from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -126,8 +126,8 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
     mir = llvm2mir(function)
     assert lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
     call = next(op for block in mir for op in block if op.name is ops.I_Call)
-    assert g.attr(g.input_value(call, 0), "name") == "memset"
-    assert g.value_type(call) == PointerType(0)
+    assert g.attr(call.operands[0].value, "name") == "memset"
+    assert g.attr(call, "function_type").return_type == PointerType(0)
     assert [g.value_type(v) for v in g.call_arguments(call)] == [
         PointerType(0),
         IntegerType(32),

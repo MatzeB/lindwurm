@@ -266,7 +266,7 @@ does not come to an end. A new field that links back or sideways needs
 - **MIR uses block arguments**: contrary to LLVM IR there are no phi
   operations. Isel maps each LLVM `Phi` to a `Block.arguments` entry, fed by
   operands on incoming block edges (see `_add_block_arguments` in
-  `x86/isel.py`).
+  `x86/isel/__init__.py`).
 - **Invokes and landing pads**: an `invoke` is its call as terminator with
   the `INVOKE` shape (`outs[0]` normal, `outs[1]` landing pad). A landing-pad
   block (`MIBlockProperties.landing_pad`) has that edge as its only in-edge,

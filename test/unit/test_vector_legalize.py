@@ -7,8 +7,8 @@ from io import StringIO
 import pytest
 
 from ir.ir import Operation, OperationName, Value
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
@@ -18,9 +18,9 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
-from x86.legalize import X86_SCALAR_LEGALIZATION
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION
+from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.policy import x86_policy
-from x86.vector_legalize import legalize_x86_vectors
 
 
 def _transfer(source: str) -> tuple[Function, MIFunction]:
@@ -65,7 +65,7 @@ def test_wide_memory_state_and_exact_tail(parallel: bool) -> None:
     assert _legalize(source, function, parallel=parallel)
     loads = _ops(function, ops.I_Load)
     stores = _ops(function, ops.I_Store)
-    assert [g.value_type(op) for op in loads] == [
+    assert [g.value_type(op.results[0]) for op in loads] == [
         VectorType(typ_double, 2),
         VectorType(typ_double, 1),
     ]
@@ -98,11 +98,11 @@ def test_only_demanded_wide_load_piece_is_read() -> None:
     """)
     assert _legalize(source, function)
     (load,) = _ops(function, ops.I_Load)
-    assert g.value_type(load) == VectorType(typ_double, 2)
+    assert g.value_type(load.results[0]) == VectorType(typ_double, 2)
     (address,) = _ops(function, ops.I_PtrAdd)
-    assert g.int_constant(g.data_inputs(address)[1]) == 96
+    assert g.int_constant(address.operands[1].value) == 96
     (extract,) = _ops(function, ops.I_ExtractElement)
-    assert g.int_constant(g.data_inputs(extract)[1]) == 1
+    assert g.int_constant(extract.operands[1].value) == 1
 
 
 def test_supported_packed_graph_is_untouched() -> None:
@@ -187,7 +187,7 @@ def test_division_lanes_remain_in_the_state_chain() -> None:
     """)
     assert _legalize(source, function)
     first, second = _ops(function, ops.I_SDiv)
-    assert g.value_type(first) == IntegerType(32)
+    assert g.value_type(first.results[0]) == IntegerType(32)
     assert _state(second) is first.results[-1]
     assert _state(_ops(function, ops.I_Store)[0]) is second.results[-1]
 

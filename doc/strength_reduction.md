@@ -16,7 +16,7 @@ so LSR is the one loop pass that a replacement for `llc` has to reproduce;
 `IndVarSimplify`, loop rotation and LFTR already ran in `opt`.
 
 The active compiler runs `x86_strength_reduce()` on LLVM IR before `llvm2mir`,
-in both `cg_test.py` and `x86/lowering.py`. It expands scalar GEPs in functions
+in both `cg_test.py` and `x86/isel/lowering.py`. It expands scalar GEPs in functions
 with loops, then invokes `strength_reduce()` with `X86StrengthReductionPolicy`.
 Addresses are then plain `PtrAdd` chains. Vector-result GEPs stay for MIR
 vector legalization. The LLVM pass participates in printing and stop points.

@@ -1,7 +1,7 @@
 # Intrinsic expansion before instruction selection
 
 Helpers construct ordinary generic MIR before legalization and ABI planning.
-`x86/lower_generic.py` chooses the target expansions and iterates to a fixed
+`x86/isel/lower_generic.py` chooses the target expansions and iterates to a fixed
 point. Replacements belong to the input function's real blocks, with explicit
 state dependencies. See `isel.md` for the phase contract.
 
@@ -20,7 +20,7 @@ an undefined input could differ between the comparison and selected value.
 Unmatched patterns allocate no replacement. Replaced operations are erased with
 normal SSA helpers; selection needs no scratch blocks or cleanup protocol.
 Constant-expression children are also exposed before legalization. Libm and
-unwind resume become ordinary calls in `x86/lower_generic.py`.
+unwind resume become ordinary calls in `x86/isel/lower_generic.py`.
 
 ## Candidate scan
 

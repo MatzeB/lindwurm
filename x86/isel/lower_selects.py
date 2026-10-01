@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from ir.ir import BlockArgument, Operation
-from isel import generic as g
 from isel import generic_ops as ops
-from isel.select_diamonds import SelectLoweringPolicy, lower_selects
+from isel import matchers as g
+from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_ir.types import typ_double, typ_float
 from mir.mifunction import MIFunction
 
-from .policy import X86Policy
+from ..policy import X86Policy
 
 
 def _profitable(
@@ -17,9 +17,9 @@ def _profitable(
     true_slice: tuple[Operation, ...],
     false_slice: tuple[Operation, ...],
 ) -> bool:
-    if g.value_type(select) not in (typ_float, typ_double):
+    if g.value_type(select.results[0]) not in (typ_float, typ_double):
         return False
-    condition = g.input_value(select, 0)
+    condition = select.operands[0].value
     while g.matches(condition, ops.I_Freeze):
         condition = g.input_value(condition, 0)
     if g.matches(condition, ops.I_FCmp):
@@ -34,7 +34,7 @@ def _profitable(
             continue
         if len(arithmetic) >= 3 or any(op.name is ops.I_FDiv for op in arithmetic):
             return True
-        other = g.input_value(select, 3 - arm)
+        other = select.operands[3 - arm].value
         if (
             isinstance(other, BlockArgument)
             and other.owner is select.block

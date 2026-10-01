@@ -1,4 +1,4 @@
-"""Select allocas that move the stack pointer, for x86/isel.py.
+"""Select allocas that move the stack pointer, for x86/isel/__init__.py.
 
 An alloca outside the entry block, or of a size only known at run time, is
 dynamic: every execution takes new memory below the stack pointer, as a C
@@ -31,9 +31,11 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes
 from isel.isel import isel_map_value, isel_parent
+from isel.rewrite import as_value, emit, insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
@@ -45,11 +47,11 @@ from mir.mioperation import (
     new_mi_operation,
 )
 
-from . import isel
-from .gen import instructions as insn
-from .gen.registers import R_RSP
+from .. import isel
+from ..gen import instructions as insn
+from ..gen.registers import R_RSP
+from ..operands import add_reg_res, add_reg_res_direct
 from .isel_context import X86ISel
-from .operands import add_reg_res, add_reg_res_direct
 
 STACK_ALIGNMENT = 16
 _I64 = IntegerType(64)
@@ -58,7 +60,7 @@ _I64 = IntegerType(64)
 def is_dynamic_alloca(alloca: Operation, function: MIFunction) -> bool:
     return (
         alloca.block is not function.entry()
-        or g.int_constant(g.input_value(alloca, 0)) is None
+        or g.int_constant(alloca.operands[0].value) is None
     )
 
 
@@ -69,7 +71,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         instruction
         for block in function
         for instruction in block
-        if g.matches(instruction, generic_ops.I_Alloca)
+        if instruction.name is generic_ops.I_Alloca
         and is_dynamic_alloca(instruction, function)
         and not g.attr(instruction, "dynamic_size_lowered", False)
     ]
@@ -77,7 +79,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         return False
     names = {
         value.name
-        for value in (*function.entry().arguments[1:], *g.source_blocks(function))
+        for value in (*function.entry().arguments[1:], *function.blocks[:-1])
         if value.name
     } | {
         g.attr(instruction, "name")
@@ -87,15 +89,15 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     }
     serial = 0
 
-    def emit(anchor: Operation, new: Operation) -> Value:
+    def name_result(anchor: Operation, new: Operation) -> Value:
         nonlocal serial
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
         names.add(name)
-        assert isinstance(new.properties, g.GenericAttributes)
+        assert isinstance(new.properties, GenericAttributes)
         new.properties.source = anchor.properties
-        g.set_attribute(new, "name", name)
-        g.insert_before(anchor, new)
+        set_attribute(new, "name", name)
+        insert_before(anchor, new)
         return new.results[0]
 
     for alloca in allocas:
@@ -107,7 +109,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         if alignment > STACK_ALIGNMENT:
             raise ValueError("Alloca alignment above 16 bytes requires realignment")
         element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
-        count = g.input_value(alloca, 0)
+        count = alloca.operands[0].value
         size: Value
         if g.int_constant(count) is not None:
             count_type = g.value_type(count)
@@ -118,24 +120,24 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
                 raise ValueError("Alloca size exceeds a signed 32-bit immediate")
-            size = g.as_value(alloca.block, LLVMConstantInt(type=_I64, value=total))
+            size = as_value(alloca.block, LLVMConstantInt(type=_I64, value=total))
         else:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = emit(
+                count = name_result(
                     alloca,
-                    g.emit(alloca.block, generic_ops.I_ZExt, _I64, (count,)),
+                    emit(alloca.block, generic_ops.I_ZExt, _I64, (count,)),
                 )
             elif count_type.bits > 64:
-                count = emit(
+                count = name_result(
                     alloca,
-                    g.emit(alloca.block, generic_ops.I_Trunc, _I64, (count,)),
+                    emit(alloca.block, generic_ops.I_Trunc, _I64, (count,)),
                 )
             if element_size != 1:
-                count = emit(
+                count = name_result(
                     alloca,
-                    g.emit(
+                    emit(
                         alloca.block,
                         generic_ops.I_Mul,
                         _I64,
@@ -145,9 +147,9 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
                         ),
                     ),
                 )
-            rounded = emit(
+            rounded = name_result(
                 alloca,
-                g.emit(
+                emit(
                     alloca.block,
                     generic_ops.I_Add,
                     _I64,
@@ -157,9 +159,9 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
                     ),
                 ),
             )
-            size = emit(
+            size = name_result(
                 alloca,
-                g.emit(
+                emit(
                     alloca.block,
                     generic_ops.I_And,
                     _I64,
@@ -169,10 +171,10 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
                     ),
                 ),
             )
-        g.set_operand(alloca, 0, size)
-        g.set_attribute(alloca, "allocated_type", IntegerType(8))
-        g.set_attribute(alloca, "align", STACK_ALIGNMENT)
-        g.set_attribute(alloca, "dynamic_size_lowered", True)
+        set_operand(alloca, 0, size)
+        set_attribute(alloca, "allocated_type", IntegerType(8))
+        set_attribute(alloca, "align", STACK_ALIGNMENT)
+        set_attribute(alloca, "dynamic_size_lowered", True)
     return True
 
 
@@ -182,7 +184,7 @@ def select_dynamic_alloca(ctx: X86ISel, alloca: Operation) -> Value:
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
     entry_rsp = _entry_stack_pointer(ctx)
-    size = g.input_value(alloca, 0)
+    size = alloca.operands[0].value
     if g.int_constant(size) is not None:
         op = insn.I_SUB64ri32
         operation = new_mi_operation(
@@ -207,7 +209,7 @@ def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
     adjustments: list[Operation] = []
     for block in function:
         for instruction in block:
-            if g.matches(instruction, generic_ops.I_Alloca) and is_dynamic_alloca(
+            if instruction.name is generic_ops.I_Alloca and is_dynamic_alloca(
                 instruction, function
             ):
                 pointer = select_dynamic_alloca(ctx, instruction)

@@ -16,9 +16,10 @@ from math import gcd
 
 from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic as g
 from isel import generic_ops as ops
-from isel.llvm2mir import LLVMValueType
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.rewrite import as_value, insert_before
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -164,11 +165,11 @@ def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     """
     if value.name is not ops.I_Call:
         return None
-    target = g.payload(g.data_inputs(value)[0])
+    target = g.payload(value.operands[0].value)
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None
-    typ = g.value_type(value)
+    typ = g.attr(value, "function_type").return_type
     function_type = g.attr(value, "function_type")
     bundles = g.attr(value, "bundles")
     convention = g.attr(value, "calling_convention")
@@ -250,7 +251,7 @@ def _emit(
     if align is not None:
         attributes.update(align=align, volatile=False, ordering=None, elementwise=False)
     result = Operation(
-        name, anchor.block, g.GenericAttributes(attributes, anchor.properties)
+        name, anchor.block, GenericAttributes(attributes, anchor.properties)
     )
     for value in operands:
         result.add_operand(value)
@@ -264,8 +265,8 @@ def _emit(
 
 
 def _constant(ctx: Context, constant: Constant) -> Value:
-    value = g.as_value(ctx.anchor.block, constant)
-    g.insert_before(ctx.anchor, value)
+    value = as_value(ctx.anchor.block, constant)
+    insert_before(ctx.anchor, value)
     return value
 
 

@@ -8,6 +8,7 @@ from typing import ClassVar
 from .attributes import Attribute, AttributeGroup
 from .basic_block import BasicBlock, Instruction
 from .constants import ConstantAggregateZero, ConstantInt, ConstantVector, UndefValue
+from .function import Function
 from .metadata import Metadata
 from .types import (
     ArrayType,
@@ -549,6 +550,11 @@ class CallBase(Instruction):
         self.forwards_variadic_arguments = False
 
     OP_target: ClassVar[int] = 0
+
+    def isIntrinsic(self) -> bool:  # noqa: N802 -- Match LLVM's API.
+        """Whether this directly calls a function in the intrinsic namespace."""
+        target = self.operands[self.OP_target]
+        return isinstance(target, Function) and target.isIntrinsic()
 
     @property
     def tail(self) -> bool:

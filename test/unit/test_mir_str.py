@@ -13,7 +13,7 @@ from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import type_state
 from mir.print import print_function, setup_dunder_str
 from x86.gen.instructions import I_MOV32ri
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.parse import parse_mir
 from x86.policy import x86_policy
 from x86.print import print_context

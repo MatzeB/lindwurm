@@ -6,24 +6,24 @@ The caller replaces data/state uses and erases the original operation.
 
 from __future__ import annotations
 
-from ir.ir import Operation
-from isel import generic as g
+from ir.ir import Operation, Value
 from isel import generic_ops
-from isel.rewrite import emit_before
-from llvm_ir.constants import ConstantExpr, ConstantExprOpcode, ConstantInt
+from isel import matchers as g
+from isel.rewrite import emit_before, set_attribute
+from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
 
 
 def expand_integer_intrinsic(value: Operation) -> Operation | None:
     """Baseline expansions for unsigned saturating subtract and population count."""
-    if not g.matches(value, generic_ops.I_Call) or not isinstance(
-        g.value_type(value), IntegerType
+    if value.name is not generic_ops.I_Call or not isinstance(
+        g.attr(value, "function_type").return_type, IntegerType
     ):
         return None
-    typ = g.value_type(value)
+    typ = g.attr(value, "function_type").return_type
     assert isinstance(typ, IntegerType)
-    name = g.attr(g.input_value(value, 0), "name")
+    name = g.attr(value.operands[0].value, "name")
     if name not in (f"llvm.usub.sat.i{typ.bits}", f"llvm.ctpop.i{typ.bits}"):
         return None
     count = 2 if name.startswith("llvm.usub") else 1
@@ -65,7 +65,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
         result = emit_before(
             value,
             generic_ops.I_Select,
-            g.value_type(ConstantInt(typ, 0)),
+            typ,
             (
                 underflow,
                 ConstantInt(typ, 0),
@@ -130,9 +130,9 @@ def expand_constant_expression(value: Operation) -> Operation | None:
     Keep global initializers intact; only expand an I_Constant in this function.
     Child constants become ordinary MIR definitions and are expanded in turn.
     """
-    constant = g.payload(value)
+    constant = g.payload(value.results[0])
     if not isinstance(constant, ConstantExpr) or isinstance(
-        g.value_type(value), VectorType
+        g.value_type(value.results[0]), VectorType
     ):
         return None
     casts = {
@@ -149,21 +149,25 @@ def expand_constant_expression(value: Operation) -> Operation | None:
     }
     if g.attr(value, "opcode") not in casts and g.attr(value, "opcode") not in binary:
         return None
+    operands: list[Constant] = []
+    for operand in constant.operands:
+        assert isinstance(operand, Constant)
+        operands.append(operand)
     if g.attr(value, "opcode") in casts:
         result = emit_before(
             value,
             casts[g.attr(value, "opcode")],
-            g.value_type(value),
-            (g.input_value(constant, 0),),
+            g.value_type(value.results[0]),
+            (operands[0],),
         )
     else:
         result = emit_before(
             value,
             binary[g.attr(value, "opcode")],
-            g.value_type(value),
-            g.data_inputs(constant),
+            g.value_type(value.results[0]),
+            operands,
         )
-    g.set_attribute(
+    set_attribute(
         result,
         "flags",
         (FLAG_NSW if g.attr(value, "nsw") else 0)
@@ -178,9 +182,9 @@ def expand_fmuladd(value: Operation) -> Operation | None:
 
     This is not valid for llvm.fma, which requires a single rounding.
     """
-    if not g.matches(value, generic_ops.I_Call):
+    if value.name is not generic_ops.I_Call:
         return None
-    name = g.attr(g.input_value(value, 0), "name")
+    name = g.attr(value.operands[0].value, "name")
     if name not in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
         return None
     typ = {
@@ -189,7 +193,7 @@ def expand_fmuladd(value: Operation) -> Operation | None:
         "llvm.fmuladd.f80": typ_x86_fp80,
     }[name]
     if (
-        g.value_type(value) is not typ
+        g.attr(value, "function_type").return_type is not typ
         or len(g.call_arguments(value)) != 3
         or any(
             g.value_type(argument) is not typ for argument in g.call_arguments(value)
@@ -227,9 +231,9 @@ def expand_minmax(value: Operation) -> Operation | None:
     Width legalization follows this expansion.
     Malformed recognized intrinsics are rejected before allocating expressions.
     """
-    if not g.matches(value, generic_ops.I_Call):
+    if value.name is not generic_ops.I_Call:
         return None
-    name = g.attr(g.input_value(value, 0), "name")
+    name = g.attr(value.operands[0].value, "name")
     if name is None:
         return None
     stem = name.rsplit(".", 1)[0]
@@ -241,7 +245,7 @@ def expand_minmax(value: Operation) -> Operation | None:
     }
     if stem not in predicates:
         return None
-    typ = g.value_type(value)
+    typ = g.attr(value, "function_type").return_type
     arguments = g.call_arguments(value)
     if (
         not isinstance(typ, IntegerType)
@@ -251,7 +255,7 @@ def expand_minmax(value: Operation) -> Operation | None:
         or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Invalid integer min/max intrinsic {name}")
-    operands: list[g.SourceValue] = []
+    operands: list[Value | Operation] = []
     for argument in arguments:
         # The comparison and select must see the same choice for undef.
         # Keep integer constants visible to immediate-operand matching.
@@ -274,7 +278,7 @@ def expand_minmax(value: Operation) -> Operation | None:
     result = emit_before(
         value,
         generic_ops.I_Select,
-        g.value_type(lhs),
+        typ,
         (
             condition,
             lhs,
@@ -287,12 +291,12 @@ def expand_minmax(value: Operation) -> Operation | None:
 
 def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
-    if not g.matches(value, generic_ops.I_Call):
+    if value.name is not generic_ops.I_Call:
         return None
-    typ = g.value_type(value)
+    typ = g.attr(value, "function_type").return_type
     if not isinstance(typ, IntegerType):
         return None
-    if g.attr(g.input_value(value, 0), "name") != f"llvm.abs.i{typ.bits}":
+    if g.attr(value.operands[0].value, "name") != f"llvm.abs.i{typ.bits}":
         return None
     arguments = g.call_arguments(value)
     if len(arguments) != 2:
@@ -303,7 +307,7 @@ def expand_abs_difference(value: Operation) -> Operation | None:
         or not g.attr(difference, "flags") & FLAG_NSW
     ):
         return None
-    lhs, rhs = g.data_inputs(difference)
+    lhs, rhs = g.data_inputs(g.operation(difference))
     # Duplicated operands must have consistent values even if they are undef.
     lhs = emit_before(value, generic_ops.I_Freeze, typ, (lhs,))
 
@@ -347,7 +351,7 @@ def expand_abs_difference(value: Operation) -> Operation | None:
     result = emit_before(
         value,
         generic_ops.I_Select,
-        g.value_type(forward),
+        g.value_type(forward.results[0]),
         (
             condition,
             forward,

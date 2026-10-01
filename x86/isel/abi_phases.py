@@ -13,12 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ir.ir import Operation, Value
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.cconv import CallingConvention
+from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
-from isel.llvm2mir import LegalizedScalarType, LLVMValueType
 from isel.rewrite import source_origin
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
@@ -37,7 +37,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
 from target.registers import Register
 
-from .cconv import decide_calling_conv
+from ..cconv import decide_calling_conv
 from .legalize import X86_SCALAR_LEGALIZATION
 
 
@@ -99,14 +99,14 @@ def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
 def _call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
     all_attributes = g.attr(call, "argument_attributes", ())
     attributes = all_attributes[index] if index < len(all_attributes) else ()
-    target = g.payload(g.input_value(call, 0))
+    target = g.payload(call.operands[0].value)
     if isinstance(target, Function) and index < len(target.arguments):
         attributes += target.arguments[index].attributes
     return attributes
 
 
 def _call_return_attributes(call: Operation) -> tuple[Attribute, ...]:
-    target = g.payload(g.input_value(call, 0))
+    target = g.payload(call.operands[0].value)
     return g.attr(call, "return_attributes", ()) + (
         target.return_attributes if isinstance(target, Function) else ()
     )
@@ -156,7 +156,7 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
             if operation.name is not ops.I_Call:
                 continue
             call = operation
-            target = g.payload(g.input_value(call, 0))
+            target = g.payload(call.operands[0].value)
             if (
                 g.attr(call, "bundles")
                 or g.attr(call, "forwards_variadic_arguments")
@@ -168,7 +168,7 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
                 )
                 or g.attr(call, "tail_kind") is not TailCallKind.NONE
                 or g.attr(call, "calling_convention") != 0
-                or not _scalar_type(g.value_type(call))
+                or not _scalar_type(g.attr(call, "function_type").return_type)
                 or not all(
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
                 )
@@ -190,7 +190,10 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
                     )
                     for index, arg in enumerate(g.call_arguments(call))
                 ),
-                _extension(g.value_type(call), _call_return_attributes(call)),
+                _extension(
+                    g.attr(call, "function_type").return_type,
+                    _call_return_attributes(call),
+                ),
             )
     function.abi_plan = plan
 
@@ -275,8 +278,8 @@ def _calls(plan: ABIPlan) -> None:
         ):
             continue
         properties = call.properties
-        if not isinstance(properties, g.GenericAttributes):
-            properties = g.GenericAttributes(source=properties)
+        if not isinstance(properties, GenericAttributes):
+            properties = GenericAttributes(source=properties)
             call.properties = properties
         constraints = properties.operand_constraints
         assert not constraints

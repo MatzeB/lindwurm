@@ -72,7 +72,7 @@ UNFOLD_COMPARISON: dict[
 
 # The same for an instruction updating memory: memory opcode -> (load,
 # register operation, store). Only the 32- and 64-bit forms have flag users
-# (`_match_read_modify_write()` in x86/isel.py).
+# (`_match_read_modify_write()` in x86/isel/__init__.py).
 UNFOLD_READ_MODIFY_WRITE: dict[
     MIOperationName, tuple[MIOperationName, MIOperationName, MIOperationName]
 ] = {
@@ -102,7 +102,7 @@ UNFOLD_READ_MODIFY_WRITE: dict[
 # Instructions whose flags describe their result the way `test r, r` would:
 # opcode -> (whether all of them, width). After `and`, `or` and `xor` they are
 # the same flags, OF and CF cleared; after the arithmetic ones only ZF and SF
-# are, OF and CF being overflow and carry (x86/isel.py, x86/flags.py).
+# are, OF and CF being overflow and carry (x86/isel/__init__.py, x86/flags.py).
 FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
     ins.I_ADD32rr: (False, 32),
     ins.I_ADD32rm: (False, 32),
@@ -383,7 +383,7 @@ CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
 )
 
 # Packed arithmetic and bitwise operations and the form reading the second
-# operand from memory, 16 bytes of it (x86/_isel_vectors.py).
+# operand from memory, 16 bytes of it (x86/isel/_isel_vectors.py).
 PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_ADDPSrr: ins.I_ADDPSrm,
     ins.I_ADDPDrr: ins.I_ADDPDrm,
@@ -409,7 +409,7 @@ PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
 
 # Multiply-add forms by precision and whether the product is negated
 # (`vfnmadd`): the `213` register form, and the memory forms whose memory
-# operand is the addend (`213`) or a multiplicand (`132`) (x86/isel.py).
+# operand is the addend (`213`) or a multiplicand (`132`) (x86/isel/__init__.py).
 FMA_FORMS: dict[
     tuple[str, bool], tuple[MIOperationName, MIOperationName, MIOperationName]
 ] = {

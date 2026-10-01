@@ -14,7 +14,7 @@ from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.parse import parse_file
 from mir.print import print_function
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.parse import parse_context
 from x86.policy import x86_policy
 from x86.print import print_context

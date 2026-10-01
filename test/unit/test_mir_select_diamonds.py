@@ -11,7 +11,7 @@ from ir.ir import Operation, OpResult, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel.llvm2mir import llvm2mir
-from isel.select_diamonds import SelectLoweringPolicy, lower_selects
+from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_parse.parser import parse
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, has_no_edge_hoist

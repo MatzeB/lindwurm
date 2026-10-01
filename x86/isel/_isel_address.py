@@ -12,13 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import Operation, OpOperand, Value
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType
 
-from .operands import ConstantAddress, RelocationType
+from ..operands import ConstantAddress, RelocationType
 
 
 @dataclass(slots=True)
@@ -47,7 +47,7 @@ def sub_has_comparison(sub: Operation) -> bool:
             continue
         comparison = use.owner
         if (
-            not g.matches(comparison, generic_ops.I_ICmp)
+            comparison.name is not generic_ops.I_ICmp
             or g.value_block(comparison) is not g.value_block(sub)
             or (not g.data_uses(comparison))
         ):
@@ -82,9 +82,9 @@ def _only_addressed(value: Value) -> bool:
         if not isinstance(use, OpOperand):
             return False
         user = use.owner
-        if g.matches(user, generic_ops.I_Load) and use.number == 0:
+        if user.name is generic_ops.I_Load and use.number == 0:
             continue
-        if g.matches(user, generic_ops.I_Store) and use.number == 1:
+        if user.name is generic_ops.I_Store and use.number == 1:
             continue
         return False
     return True
@@ -116,9 +116,11 @@ def _expand(
     ):
         return None
 
-    if g.matches(value, generic_ops.I_IntToPtr) or g.matches(
-        value, generic_ops.I_PtrToInt
-    ):
+    operation = g.defining_op(value)
+    if operation is None:
+        return None
+
+    if operation.name in (generic_ops.I_IntToPtr, generic_ops.I_PtrToInt):
         source = g.input_value(value, 0)
         source_type = g.value_type(source)
         # Only transparent, equal-width casts can disappear. In particular,
@@ -130,7 +132,7 @@ def _expand(
             return [(source, scale)], 0
         return None
 
-    if g.matches(value, generic_ops.I_PtrAdd):
+    if operation.name is generic_ops.I_PtrAdd:
         if (
             not (force or _single_local_use(value))
             and (g.int_constant(g.input_value(value, 1)) is None)
@@ -138,7 +140,7 @@ def _expand(
         ):
             return None
         assert isinstance(value_type, PointerType)
-        base, offset = g.data_inputs(value)
+        base, offset = g.data_inputs(operation)
         if (
             value_type.address_space_id != 0
             or data_layout.index_size_bits(value_type.address_space_id) != 64
@@ -150,25 +152,23 @@ def _expand(
             )
         return [(base, scale), (offset, scale)], 0
 
-    if g.defining_op(value) is None or not (force or _single_local_use(value)):
+    if not (force or _single_local_use(value)):
         return None
-    if g.matches(value, generic_ops.I_Add) or g.matches(value, generic_ops.I_Sub):
-        lhs, rhs = g.data_inputs(value)
+    if operation.name in (generic_ops.I_Add, generic_ops.I_Sub):
+        lhs, rhs = g.data_inputs(operation)
         # Keep an arithmetic operation which can consume a load directly.
         if g.matches(rhs, generic_ops.I_Load) and len(g.data_uses(rhs)) == 1:
             return None
-        if g.matches(value, generic_ops.I_Add):
+        if operation.name is generic_ops.I_Add:
             return [(lhs, scale), (rhs, scale)], 0
-        if g.int_constant(rhs) is not None and (
-            not sub_has_comparison(g.operation(value))
-        ):
+        if g.int_constant(rhs) is not None and (not sub_has_comparison(operation)):
             return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))
-    elif g.matches(value, generic_ops.I_Shl):
-        lhs, rhs = g.data_inputs(value)
+    elif operation.name is generic_ops.I_Shl:
+        lhs, rhs = g.data_inputs(operation)
         if g.int_constant(rhs) is not None and 0 <= g.attr(rhs, "value") < bits:
             return ([(lhs, scale + g.attr(rhs, "value"))], 0)
-    elif g.matches(value, generic_ops.I_Mul):
-        lhs, rhs = g.data_inputs(value)
+    elif operation.name is generic_ops.I_Mul:
+        lhs, rhs = g.data_inputs(operation)
         if g.int_constant(lhs) is not None:
             lhs, rhs = rhs, lhs
         if g.int_constant(rhs) is not None and (g.int_constant(lhs) is None):

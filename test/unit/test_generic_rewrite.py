@@ -7,10 +7,11 @@ from io import StringIO
 import pytest
 
 from ir.ir import OpResult
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import GeneratedSource
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import GeneratedSource, llvm2mir
+from isel.llvm2mir import llvm2mir
 from llvm_ir.instructions import FLAG_NSW, Predicate
 from llvm_ir.metadata import MDTuple
 from llvm_ir.types import IntegerType
@@ -207,7 +208,7 @@ def test_relative_load_uses_current_operands_and_preserves_state(
         assert offset.owner.operands[0].value is block.arguments[2]
     assert g.value_type(offset) == IntegerType(pointer_index_bits)
     assert load.operands[0].value is adds[0].results[0]
-    assert g.value_type(load) == IntegerType(32)
+    assert g.value_type(load.results[0]) == IntegerType(32)
     assert g.attr(load, "align") == 4
     assert g.attr(load, "metadata") == [("dbg", marker)]
     assert load.operands[-1].value is first_store.results[-1]

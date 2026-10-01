@@ -3,7 +3,9 @@
 The source is the existing generic MIR function.
 The context builds a separate output function; target rules select demanded
 values and map explicit state results. No LLVM instruction graph is rebuilt or
-traversed. Generic expansions finish before this context is created.
+traversed. Data worklist entries hold MIR Values; state entries hold Operations.
+LLVM constants remain operation payloads and never enter these queues. Generic
+expansions finish before this context is created.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from ir.ir import (
     Operation,
     Value,
 )
-from isel import generic as g
+from isel import matchers as g
 from isel.extension import KnownExtensions
 from isel.mir_state import StatePlan
 from llvm_ir.data_layout import DataLayout
@@ -57,7 +59,9 @@ def make_result_constraint(
 
 @dataclass(slots=True, frozen=True)
 class Forward:
-    source_value: g.SourceValue
+    """Select this source MIR value instead, for either data or state."""
+
+    source_value: Value
 
 
 @dataclass(slots=True, frozen=True)
@@ -68,7 +72,7 @@ class WorklistItem:
 @dataclass(slots=True, frozen=True)
 class WorklistSSAValue(WorklistItem):
     operand: IROperand
-    source_value: g.SourceValue
+    source_value: Value
 
 
 @dataclass(slots=True, frozen=True)
@@ -95,7 +99,7 @@ class ISelContext:
     calling_convention: CallingConvention
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
-    value_map: dict[g.SourceValue | Block, Value | Block]
+    value_map: dict[Value | Block, Value | Block]
     state_map: dict[Operation, Value | Forward]
     names: set[str]
 
@@ -112,7 +116,7 @@ class ISelContext:
     extensions: KnownExtensions | None = None
     # The members of struct values, which select to one value each: a
     # landing pad's exception pointer and selector, and phis of them.
-    aggregate_parts: dict[g.SourceValue, tuple[Value, ...]] = field(
+    aggregate_parts: dict[Value, tuple[Value, ...]] = field(
         default_factory=dict, repr=False
     )
     # The one ARBITRARY value of each register class (mir/arbitrary.py), and
@@ -148,9 +152,7 @@ def isel_begin_function[Context: ISelContext](
     exit.name = "exit"
     function.blocks.append(exit)
 
-    value_map: dict[g.SourceValue | Block, Value | Block] = {
-        g.source_blocks(source)[0]: entry
-    }
+    value_map: dict[Value | Block, Value | Block] = {source.entry(): entry}
 
     entry_state = entry.add_argument(type_state)
     entry_state.name = "state"
@@ -216,15 +218,15 @@ def isel_begin_function[Context: ISelContext](
 
 
 def isel_map_value(
-    ctx: ISelContext, source_value: g.SourceValue, value: Value | Block
+    ctx: ISelContext, source_value: Value | Operation, value: Value | Block
 ) -> None:
     ctx.value_map[g.result_value(source_value)] = value
 
 
 def isel_map_state(
-    ctx: ISelContext, instruction: g.SourceValue, value: Value | Forward
+    ctx: ISelContext, instruction: Operation, value: Value | Forward
 ) -> None:
-    ctx.state_map[g.operation(instruction)] = value
+    ctx.state_map[instruction] = value
 
 
 def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
@@ -253,28 +255,26 @@ def isel_block(ctx: ISelContext, source_block: Block) -> Block:
     return block
 
 
-def isel_parent(ctx: ISelContext, instruction: g.SourceValue) -> Block:
-    source_block = g.value_block(instruction)
-    assert source_block is not None
+def isel_parent(ctx: ISelContext, instruction: Operation) -> Block:
+    source_block = instruction.block
     return isel_block(ctx, source_block)
 
 
 def isel_enqueue_state_value(
-    ctx: ISelContext, operand: IROperand, instruction: g.SourceValue
+    ctx: ISelContext, operand: IROperand, instruction: Operation
 ) -> None:
     worklist = ctx.low_priority_worklist
-    worklist.append(WorklistStateValue(operand, g.operation(instruction)))
+    worklist.append(WorklistStateValue(operand, instruction))
 
 
-def isel_enqueue_terminator(ctx: ISelContext, instruction: g.SourceValue) -> None:
+def isel_enqueue_terminator(ctx: ISelContext, instruction: Operation) -> None:
     worklist = ctx.worklist
-    worklist.append(WorklistStateValue(None, g.operation(instruction)))
+    worklist.append(WorklistStateValue(None, instruction))
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: IROperand, source_value: g.SourceValue
+    ctx: ISelContext, operand: IROperand, source_value: Value
 ) -> None:
-    source_value = g.result_value(source_value)
     assert operand._value is None
     value_map = ctx.value_map
     value = value_map.get(source_value)
@@ -287,9 +287,8 @@ def isel_set_or_enqueue(
 
 
 def isel_set(
-    ctx: ISelContext, operand: IROperand, source_value: g.SourceValue, value: Value
+    ctx: ISelContext, operand: IROperand, source_value: Value, value: Value
 ) -> None:
-    source_value = g.result_value(source_value)
     assert operand._value is None
     value_map = ctx.value_map
     assert source_value not in value_map or value_map[source_value] is value

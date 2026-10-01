@@ -1,0 +1,196 @@
+"""Print generic MIR types, constant payloads, and operation attributes.
+
+SSA operands and edges use MIR's normal syntax. LLVM constants print as quoted,
+self-contained typed literals. Function ABI plans and LLVM module/debug context
+are not serialized here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import fields
+from enum import Enum
+from io import StringIO
+from typing import Any, TextIO
+
+from ir.ir import Operation, Type
+from ir.print import PrintContext
+from isel import generic_ops as ops
+from isel.generic_ops import (
+    DEFAULT_ATTRIBUTES,
+    DEFAULT_GLOBAL_ATTRIBUTES,
+    GeneratedSource,
+    GenericAttributes,
+    LegalizedScalarType,
+    LLVMSource,
+    LLVMValueType,
+)
+from llvm_ir import types as lt
+from llvm_ir.attributes import Attribute
+from llvm_ir.basic_block import Instruction
+from llvm_ir.constants import Constant
+from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import (
+    FLAG_KEYWORDS,
+    InlineAsm,
+    OperandBundle,
+)
+from llvm_print.print import print_context as llvm_context
+from llvm_print.print import print_type as llvm_print_type
+from llvm_print.print import print_type_and_value
+from mir.print import print_context as mir_print_context
+from mir.print import print_type as mir_print_type
+from mir.scan import (
+    quote_string,
+)
+
+_OMIT_FIELDS = frozenset(
+    (
+        "type",
+        "name",
+        "uses",
+        "operands",
+        "parent",
+        "_parent",
+        "metadata",
+        "attribute_groups",
+    )
+)
+
+
+def type_text(typ: lt.Type) -> str:
+    out = StringIO()
+    llvm_print_type(llvm_context(out), typ)
+    return out.getvalue()
+
+
+def _format_value(value: Any) -> str:
+    if value is None:
+        return "none"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, Enum):
+        return f"{type(value).__name__}({value.name})"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return quote_string(value)
+    if isinstance(value, bytes):
+        return f"bytes({quote_string(value.hex())})"
+    if isinstance(value, lt.Type):
+        return f"type({quote_string(type_text(value))})"
+    if isinstance(value, (tuple, list)):
+        return "(" + ", ".join(_format_value(item) for item in value) + ")"
+    if isinstance(value, (Attribute, OperandBundle)):
+        body = ", ".join(
+            f"{f.name}={_format_value(getattr(value, f.name))}" for f in fields(value)
+        )
+        return f"{type(value).__name__}({body})"
+    raise ValueError(f"unsupported generic MIR attribute: {type(value).__name__}")
+
+
+def _attributes(operation: Operation) -> dict[str, Any]:
+    source = operation.properties
+    overrides: dict[str, Any] = {}
+    while isinstance(source, GenericAttributes):
+        for key, value in source.attributes.items():
+            overrides.setdefault(key, value)
+        source = source.source
+    generated = source if isinstance(source, GeneratedSource) else None
+    if isinstance(source, LLVMSource):
+        source = source.value
+    elif generated is not None:
+        source = generated.origin
+    result = {}
+    if isinstance(source, Instruction):
+        result = {
+            f.name: getattr(source, f.name)
+            for f in fields(source)
+            if f.name not in _OMIT_FIELDS
+        }
+        if hasattr(source, "attribute_groups"):
+            result["attributes"] = tuple(result.get("attributes", ())) + tuple(
+                attr for group in source.attribute_groups for attr in group.attributes
+            )
+    if generated is not None:
+        result["flags"] = generated.flags
+        result["pred"] = generated.predicate
+        result["operation_bits"] = generated.operation_bits
+        result["memory_bits"] = generated.memory_bits
+    result.update(overrides)
+    # Metadata still refers to the LLVM module rather than MIR value names.
+    result.pop("metadata", None)
+    return {
+        key: value
+        for key, value in sorted(result.items())
+        if key not in DEFAULT_ATTRIBUTES or value != DEFAULT_ATTRIBUTES[key]
+    }
+
+
+def print_attributes(out: PrintContext, operation: Operation) -> None:
+    source = operation.properties
+    if isinstance(source, ops.IntConstant):
+        details = {"value": source.value}
+    elif isinstance(source, ops.FloatConstant):
+        out.write(f" [bits=0x{source.bits:x}]")
+        return
+    elif isinstance(source, LLVMSource) and isinstance(
+        source.value, (Constant, InlineAsm)
+    ):
+        text = StringIO()
+        print_type_and_value(llvm_context(text), source.value)
+        key = "global" if isinstance(source.value, GlobalValue) else "constant"
+        details = {key: text.getvalue()}
+        if isinstance(source.value, GlobalValue):
+            details.update(
+                (name, getattr(source.value, name))
+                for name, default in DEFAULT_GLOBAL_ATTRIBUTES.items()
+                if getattr(source.value, name) != default
+            )
+    else:
+        details = _attributes(operation)
+        if (flags := details.get("flags")) is not None:
+            details["flags"] = tuple(
+                name for flag, name in FLAG_KEYWORDS.items() if flags & flag
+            )
+    if details:
+        out.write(
+            " ["
+            + ", ".join(
+                f"{key}={_format_value(value)}" for key, value in details.items()
+            )
+            + "]"
+        )
+
+
+def print_type(out: PrintContext, value_type: Type) -> None:
+    if isinstance(value_type, LLVMValueType):
+        text = type_text(value_type.llvm_type)
+        if text.startswith(("%", "target(")) or isinstance(
+            value_type.llvm_type, lt.FunctionType
+        ):
+            text = f"llvm({quote_string(text)})"
+        out.write(f":{text}")
+    elif isinstance(value_type, LegalizedScalarType):
+        out.write(f":i{value_type.carrier_bits}")
+        source_type = value_type.source_type
+        out.write(f"<{type_text(source_type)}>")
+    else:
+        mir_print_type(out, value_type)
+    if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
+        details = []
+        if (constraint := value_type.register_constraint) is not None:
+            register = f"%{constraint.register.name}"
+            if constraint.subregister_index is not None:
+                register += f"@{constraint.subregister_index.name}"
+            details.append(register)
+        if (extension := value_type.abi_extension) is not None:
+            details.append(f"{extension.kind.value}ext={extension.extent_bits}")
+        if details:
+            out.write(f"[{','.join(details)}]")
+
+
+def print_context(out: TextIO) -> PrintContext:
+    context = mir_print_context(out)
+    context.print_type = print_type
+    context.print_attributes = print_attributes
+    return context

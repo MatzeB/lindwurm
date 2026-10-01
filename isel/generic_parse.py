@@ -1,4 +1,4 @@
-"""Text support for generic MIR types, constant payloads and operation attributes.
+"""Parse generic MIR types, constant payloads, and operation attributes.
 
 SSA operands and edges use MIR's normal syntax. LLVM constants are quoted,
 self-contained typed literals; parsing them never evaluates Python code.
@@ -7,18 +7,14 @@ Function ABI plans and LLVM module/debug context are not serialized here.
 
 from __future__ import annotations
 
-from dataclasses import fields, replace
-from enum import Enum
-from io import StringIO
+from dataclasses import replace
 from typing import Any
 
-from ir.ir import Operation, OperationName, Type
-from ir.print import PrintContext
+from ir.ir import OperationName, Type
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.model import (
-    DEFAULT_ATTRIBUTES,
-    GeneratedSource,
+from isel.generic_ops import (
+    DEFAULT_GLOBAL_ATTRIBUTES,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSource,
@@ -26,7 +22,6 @@ from isel.model import (
 )
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
-from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import Constant
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
@@ -43,9 +38,6 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from llvm_parse.fragments import Fragments
-from llvm_print.print import print_context as llvm_context
-from llvm_print.print import print_type as llvm_print_type
-from llvm_print.print import print_type_and_value
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
@@ -72,11 +64,15 @@ OPERATIONS = {
     for value in vars(ops).values()
     if isinstance(value, OperationName)
 }
+
+
 _BASIC_TYPES = {
     name.removeprefix("typ_"): value
     for name, value in vars(lt).items()
     if name.startswith("typ_") and isinstance(value, lt.Type)
 }
+
+
 _ENUMS = {
     cls.__name__: cls
     for cls in (
@@ -90,34 +86,12 @@ _ENUMS = {
         LandingPadClause,
     )
 }
+
+
 _RECORDS = {cls.__name__: cls for cls in (Attribute, OperandBundle)}
-_GLOBAL_DEFAULTS = {
-    "linkage": Linkage.EXTERNAL,
-    "visibility": Visibility.DEFAULT,
-    "dll_storage_class": DLLStorageClass.DEFAULT,
-    "dso_local": False,
-    "unnamed_addr": UnnamedAddr.NONE,
-}
+
+
 _FLAGS = {name: flag for flag, name in FLAG_KEYWORDS.items()}
-# Graph links and LLVM-only bookkeeping are never attributes of a MIR operation.
-_OMIT_FIELDS = frozenset(
-    (
-        "type",
-        "name",
-        "uses",
-        "operands",
-        "parent",
-        "_parent",
-        "metadata",
-        "attribute_groups",
-    )
-)
-
-
-def type_text(typ: lt.Type) -> str:
-    out = StringIO()
-    llvm_print_type(llvm_context(out), typ)
-    return out.getvalue()
 
 
 def _fragments(parse: Parser) -> Fragments:
@@ -255,31 +229,6 @@ def parse_value_type(parse: Parser) -> Type | None:
     return result
 
 
-def _format_value(value: Any) -> str:
-    if value is None:
-        return "none"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, Enum):
-        return f"{type(value).__name__}({value.name})"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, str):
-        return quote_string(value)
-    if isinstance(value, bytes):
-        return f"bytes({quote_string(value.hex())})"
-    if isinstance(value, lt.Type):
-        return f"type({quote_string(type_text(value))})"
-    if isinstance(value, (tuple, list)):
-        return "(" + ", ".join(_format_value(item) for item in value) + ")"
-    if type(value).__name__ in _RECORDS:
-        body = ", ".join(
-            f"{f.name}={_format_value(getattr(value, f.name))}" for f in fields(value)
-        )
-        return f"{type(value).__name__}({body})"
-    raise ValueError(f"unsupported generic MIR attribute: {type(value).__name__}")
-
-
 def _parse_value(parse: Parser) -> Any:
     if isinstance(parse.token, QuotedName):
         return parse.expect_name("a string")
@@ -335,80 +284,6 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
             return result
 
 
-def _attributes(operation: Operation) -> dict[str, Any]:
-    source = operation.properties
-    overrides: dict[str, Any] = {}
-    while isinstance(source, GenericAttributes):
-        for key, value in source.attributes.items():
-            overrides.setdefault(key, value)
-        source = source.source
-    generated = source if isinstance(source, GeneratedSource) else None
-    if isinstance(source, LLVMSource):
-        source = source.value
-    elif generated is not None:
-        source = generated.origin
-    result = {}
-    if isinstance(source, Instruction):
-        result = {
-            f.name: getattr(source, f.name)
-            for f in fields(source)
-            if f.name not in _OMIT_FIELDS
-        }
-        if hasattr(source, "attribute_groups"):
-            result["attributes"] = tuple(result.get("attributes", ())) + tuple(
-                attr for group in source.attribute_groups for attr in group.attributes
-            )
-    if generated is not None:
-        result["flags"] = generated.flags
-        result["pred"] = generated.predicate
-        result["operation_bits"] = generated.operation_bits
-        result["memory_bits"] = generated.memory_bits
-    result.update(overrides)
-    # Metadata still refers to the LLVM module rather than MIR value names.
-    result.pop("metadata", None)
-    return {
-        key: value
-        for key, value in sorted(result.items())
-        if key not in DEFAULT_ATTRIBUTES or value != DEFAULT_ATTRIBUTES[key]
-    }
-
-
-def print_attributes(out: PrintContext, operation: Operation) -> None:
-    source = operation.properties
-    if isinstance(source, ops.IntConstant):
-        details = {"value": source.value}
-    elif isinstance(source, ops.FloatConstant):
-        out.write(f" [bits=0x{source.bits:x}]")
-        return
-    elif isinstance(source, LLVMSource) and isinstance(
-        source.value, (Constant, InlineAsm)
-    ):
-        text = StringIO()
-        print_type_and_value(llvm_context(text), source.value)
-        key = "global" if isinstance(source.value, GlobalValue) else "constant"
-        details = {key: text.getvalue()}
-        if isinstance(source.value, GlobalValue):
-            details.update(
-                (name, getattr(source.value, name))
-                for name, default in _GLOBAL_DEFAULTS.items()
-                if getattr(source.value, name) != default
-            )
-    else:
-        details = _attributes(operation)
-        if (flags := details.get("flags")) is not None:
-            details["flags"] = tuple(
-                name for name, flag in _FLAGS.items() if flags & flag
-            )
-    if details:
-        out.write(
-            " ["
-            + ", ".join(
-                f"{key}={_format_value(value)}" for key, value in details.items()
-            )
-            + "]"
-        )
-
-
 def parse_properties(parse: Parser, name: OperationName) -> object:
     values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
     if name in (ops.I_IntConstant, ops.I_FloatConstant):
@@ -431,10 +306,10 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
             if name is ops.I_Global:
                 if (
                     not isinstance(payload, GlobalValue)
-                    or not values.keys() <= _GLOBAL_DEFAULTS.keys()
+                    or not values.keys() <= DEFAULT_GLOBAL_ATTRIBUTES.keys()
                 ):
                     raise parse.fail("invalid global payload or symbol attributes")
-                for field_name, default in _GLOBAL_DEFAULTS.items():
+                for field_name, default in DEFAULT_GLOBAL_ATTRIBUTES.items():
                     value = values.get(field_name, default)
                     if type(value) is not type(default):
                         raise parse.fail(f"invalid global attribute '{field_name}'")

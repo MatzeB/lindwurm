@@ -7,9 +7,9 @@ argument extensions are ordinary operations in the input function.
 from __future__ import annotations
 
 from ir.ir import Operation
-from isel import generic as g
 from isel import generic_ops
-from isel.memops import memory_intrinsic_routine
+from isel import matchers as g
+from isel.lower_memops import memory_intrinsic_routine
 from isel.rewrite import emit_before
 from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
@@ -29,12 +29,11 @@ def expand_memory_intrinsic(
     spaces, or lengths wider than size_t; those require different lowering.
     The target must provide a C library implementing the named routine.
     """
-    if not g.matches(value, generic_ops.I_Call):
+    if value.name is not generic_ops.I_Call:
         return None
-    routine = memory_intrinsic_routine(g.operation(value), size_type.bits)
+    routine = memory_intrinsic_routine(value, size_type.bits)
     if routine is None:
         return None
-    assert g.matches(value, generic_ops.I_Call)
     arguments = g.call_arguments(value)
     length_type = g.value_type(arguments[2])
     assert isinstance(length_type, IntegerType)
@@ -49,7 +48,7 @@ def expand_memory_intrinsic(
     if length_type.bits < size_type.bits:
         length = emit_before(value, generic_ops.I_ZExt, size_type, (length,))
 
-    parameters = (pointer_type, g.value_type(source), size_type)
+    parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
     function = Function(
         type=pointer_type,

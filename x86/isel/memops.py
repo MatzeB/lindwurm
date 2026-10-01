@@ -7,7 +7,7 @@ types yet. See doc/x86_isel.md for the comparison with LLVM.
 
 from __future__ import annotations
 
-from isel.memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
+from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from llvm_ir.types import IntegerType, VectorType
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy

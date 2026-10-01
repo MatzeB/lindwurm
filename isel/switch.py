@@ -1,19 +1,19 @@
-"""Plan switch lowering from LLVM IR or generic MIR without mutating either.
+"""Plan switch lowering from generic MIR without mutating it.
 
 `plan_switch` returns an immutable decision tree. Targets supply capabilities
 and heuristic costs, then materialize the chosen tree. Integer and floating
 constants in result expressions are exact unsigned bit patterns; case bounds
-use signed order. Typed tables carry their module's ABI stride and alignment.
+use signed order. Typed tables carry the target's ABI stride and alignment.
 Index subtraction wraps at the selector width, *before* extension to a machine
 index. Indexed nodes perform their range check before indexing or shifting and
 take `miss` on failure. ComputeValues additionally tests `valid_mask`, if any,
 before evaluating its expressions. An omitted check applies only on that node's
 path, not to arbitrary inputs to the original switch.
 
-Transfers retain phi/block-argument bindings and predecessor provenance. Constant-result
+Transfers retain block-argument bindings and predecessor provenance. Constant-result
 recognition bypasses only a single empty branch block, or uses an existing
-direct edge to a common phi block. Plans borrow IR objects and must be discarded
-if the inspected IR or module data layout changes.
+direct edge to a common join block. Plans borrow IR objects and must be discarded
+if the inspected IR or target data layout changes.
 
 See doc/switch_lowering.md for the design and future backend integration.
 """
@@ -25,17 +25,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from ir.ir import Block, BlockArgument, BlockEdge, Operation
-from ir.ir import Value as IRValue
-from isel import generic as g
+from ir.ir import Block, BlockArgument, BlockEdge, Operation, Value
 from isel import generic_ops
-from llvm_ir.basic_block import BasicBlock as LLVMBasicBlock
-from llvm_ir.constants import ConstantFP, ConstantInt
+from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import Br as LLVMBr
-from llvm_ir.instructions import Phi as LLVMPhi
-from llvm_ir.instructions import Switch as LLVMSwitch
-from llvm_ir.instructions import Unreachable as LLVMUnreachable
 from llvm_ir.types import (
     IntegerType,
     Type,
@@ -43,15 +36,8 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
-
-BasicBlock = LLVMBasicBlock | Block
-Br = LLVMBr
-Phi = LLVMPhi | BlockArgument
-Switch = LLVMSwitch | Operation
-Value = LLVMValue | IRValue
 
 
 @dataclass(slots=True, frozen=True)
@@ -197,9 +183,9 @@ class InRange:
 
 @dataclass(slots=True, frozen=True)
 class Transfer:
-    destination: BasicBlock = field(repr=False)
-    predecessor: BasicBlock = field(repr=False)
-    incoming: tuple[tuple[Phi, Value], ...] = field(repr=False)
+    destination: Block = field(repr=False)
+    predecessor: Block = field(repr=False)
+    incoming: tuple[tuple[BlockArgument, Value], ...] = field(repr=False)
 
     def __repr__(self) -> str:
         return f"Transfer({self.destination.name!r}, phis={len(self.incoming)})"
@@ -313,8 +299,8 @@ type ResultExpression = (
 @dataclass(slots=True, frozen=True)
 class ComputeValues:
     index: Index
-    destination: BasicBlock = field(repr=False)
-    phis: tuple[Phi, ...] = field(repr=False)
+    destination: Block = field(repr=False)
+    phis: tuple[BlockArgument, ...] = field(repr=False)
     expressions: tuple[ResultExpression, ...]
     miss: Strategy = field(repr=False)
     range_check: RangeCheck
@@ -338,8 +324,8 @@ class SwitchPlan:
 
 @dataclass(slots=True, frozen=True)
 class _Outcome:
-    destination: BasicBlock = field(repr=False)
-    phis: tuple[Phi, ...] = field(repr=False)
+    destination: Block = field(repr=False)
+    phis: tuple[BlockArgument, ...] = field(repr=False)
     values: tuple[int, ...]
 
 
@@ -390,85 +376,56 @@ def _signed(value: int, bits: int) -> int:
     return value - (1 << bits) if value >= 1 << (bits - 1) else value
 
 
-def _transfer(
-    destination: BasicBlock, predecessor: BasicBlock, edge: BlockEdge | None = None
-) -> Action:
-    incoming = []
-    if isinstance(destination, Block):
-        assert isinstance(predecessor, Block)
-        if edge is None:
-            (edge,) = (out for out in predecessor.outs if out.dest is destination)
-        assert edge.source is predecessor and edge.dest is destination
-        incoming = [
-            (arg, edge.operands[arg.index].value) for arg in destination.arguments[1:]
-        ]
-        if destination.terminator().name is generic_ops.I_Unreachable:
-            return Unreachable()
-        return Transfer(destination, predecessor, tuple(incoming))
-    assert isinstance(predecessor, LLVMBasicBlock)
-    for inst in destination.instructions:
-        if not isinstance(inst, LLVMPhi):
-            if isinstance(inst, LLVMUnreachable):
-                return Unreachable()
-            break
-        incoming.append((inst, inst.get_operand_for(predecessor)))
-    return Transfer(destination, predecessor, tuple(incoming))
+def _nonconstant_operations(block: Block) -> list[Operation]:
+    return [
+        operation
+        for operation in block
+        if operation.name
+        not in (
+            generic_ops.I_Constant,
+            generic_ops.I_FloatConstant,
+            generic_ops.I_IntConstant,
+            generic_ops.I_Global,
+            generic_ops.I_UndefValue,
+            generic_ops.I_PoisonValue,
+            ARBITRARY,
+        )
+    ]
 
 
-def _integer_constant(value: object) -> int | None:
-    if isinstance(value, IRValue):
-        return g.int_constant(value)
-    return value.value if isinstance(value, ConstantInt) else None
+def _transfer(edge: BlockEdge) -> Action:
+    destination = edge.dest
+    instructions = _nonconstant_operations(destination)
+    if len(instructions) == 1 and instructions[0].name is generic_ops.I_Unreachable:
+        return Unreachable()
+    incoming = tuple(
+        (argument, edge.operands[argument.index].value)
+        for argument in destination.arguments[1:]
+    )
+    return Transfer(destination, edge.source, incoming)
 
 
 def _outcome(action: Action, policy: SwitchLoweringPolicy) -> _Outcome | None:
     if not policy.allow_constant_results or not isinstance(action, Transfer):
         return None
     block = action.destination
-    if isinstance(block, Block):
-        instructions = [
-            op
-            for op in block
-            if op.name
-            not in (
-                generic_ops.I_Constant,
-                generic_ops.I_FloatConstant,
-                generic_ops.I_IntConstant,
-                generic_ops.I_Global,
-                generic_ops.I_UndefValue,
-                generic_ops.I_PoisonValue,
-                ARBITRARY,
-            )
-        ]
-        if (
-            len(instructions) == 1
-            and instructions[0].name is generic_ops.I_Br
-            and len(block.outs) == 1
-        ):
-            action = _transfer(block.outs[0].dest, block)
-    elif len(block.instructions) == 1:
-        branch = block.instructions[0]
-        if isinstance(branch, Br) and len(branch.operands) == 1:
-            target = branch.operands[0]
-            if not isinstance(target, BasicBlock):
-                return None
-            action = _transfer(target, block)
+    instructions = _nonconstant_operations(block)
+    if (
+        len(instructions) == 1
+        and instructions[0].name is generic_ops.I_Br
+        and len(block.outs) == 1
+    ):
+        action = _transfer(block.outs[0])
     if not isinstance(action, Transfer) or not action.incoming:
         return None
     values = []
     for phi, value in action.incoming:
-        phi_type = g.value_type(phi) if isinstance(phi, BlockArgument) else phi.type
-        value_type = g.value_type(value) if isinstance(value, IRValue) else value.type
+        phi_type = g.value_type(phi)
+        value_type = g.value_type(value)
         if value_type != phi_type:
             return None
-        integer = _integer_constant(value)
-        floating = (
-            g.float_constant_bits(value)
-            if isinstance(value, IRValue)
-            else value.bits
-            if isinstance(value, ConstantFP)
-            else None
-        )
+        integer = g.int_constant(value)
+        floating = g.float_constant_bits(value)
         if (
             integer is not None
             and isinstance(phi_type, IntegerType)
@@ -851,7 +808,7 @@ class _Planner:
         table_bytes = 0
         for column, phi in enumerate(first.phis):
             choice = self.expression(
-                g.value_type(phi) if isinstance(phi, BlockArgument) else phi.type,
+                g.value_type(phi),
                 tuple(row[column] for row in contents),
                 tuple(required),
             )
@@ -883,7 +840,7 @@ class _Planner:
         )
 
     def peeled(self, cases: tuple[_Case, ...], domain: _Domain) -> list[_Choice]:
-        groups: dict[tuple[BasicBlock, tuple[Phi, ...]], list[_Case]] = {}
+        groups: dict[tuple[Block, tuple[BlockArgument, ...]], list[_Case]] = {}
         for case in cases:
             if case.outcome is not None:
                 key = case.outcome.destination, case.outcome.phis
@@ -943,47 +900,31 @@ class _Planner:
 
 
 def plan_switch(
-    switch: Switch,
+    switch: Operation,
     policy: SwitchLoweringPolicy,
     *,
     facts: SwitchFacts | None = None,
-    layout: DataLayout | None = None,
+    layout: DataLayout,
 ) -> SwitchPlan:
     """Plan all defined switch executions; malformed cases/facts raise ValueError.
 
-    The switch must belong to a function in a module. Known bounds are
+    The I_Switch terminator must belong to a MIR function. The caller supplies
+    the target data layout. Known bounds are
     caller-provided proofs. Inputs outside those bounds are
     outside the plan's contract. Unsupported result patterns retain ordinary
     dispatch; selector widths are arbitrary positive integers in the planner.
     """
-    if isinstance(switch, Operation):
-        selector = switch.operands[0].value
-        operands = [selector, switch.block.outs[0].dest]
-        for operand, edge in zip(
-            switch.operands[1:], switch.block.outs[1:], strict=True
-        ):
-            operands.extend((g.payload(operand.value), edge.dest))
-        predecessor = switch.block
-        function = predecessor.parent
-        assert isinstance(function, MIFunction)
-        if layout is None:
-            layout = g.source_function(function).parent.get_data_layout()
-    else:
-        operands = switch.operands
-        predecessor = switch.parent
-        if layout is None:
-            layout = switch.parent.parent.parent.get_data_layout()
-    if len(operands) < 2 or len(operands) % 2:
-        raise ValueError("Malformed switch operands")
-    selector, default_dest = operands[:2]
-    assert not isinstance(selector, Block)
-    selector_type = (
-        g.value_type(selector) if isinstance(selector, IRValue) else selector.type
-    )
+    assert switch.name is generic_ops.I_Switch
+    predecessor = switch.block
+    assert switch is predecessor.terminator()
+    if not switch.operands or len(switch.operands) != len(predecessor.outs):
+        raise ValueError("Malformed switch operands or edges")
+    selector = switch.operands[0].value
+    selector_type = g.value_type(selector)
     if not isinstance(selector_type, IntegerType) or selector_type.bits <= 0:
         raise ValueError("Switch selector must have a positive integer width")
-    if not isinstance(default_dest, BasicBlock):
-        raise ValueError("Switch default must be a basic block")
+    function = predecessor.parent
+    assert isinstance(function, MIFunction)
     bits = selector_type.bits
     facts = facts or SwitchFacts()
     low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
@@ -1008,35 +949,25 @@ def plan_switch(
     scale = max(1.0, facts.default_weight, *weights.values())
     outcomes: dict[Action, _Outcome | None] = {}
 
-    def action(block: BasicBlock, edge_index: int) -> Action:
-        edge = predecessor.outs[edge_index] if isinstance(predecessor, Block) else None
-        return _transfer(block, predecessor, edge)
-
     def outcome(target: Action) -> _Outcome | None:
         if target not in outcomes:
             outcomes[target] = _outcome(target, policy)
         return outcomes[target]
 
-    default = action(default_dest, 0)
+    default = _transfer(predecessor.outs[0])
     cases = []
     seen = set()
     undefined = set()
-    for i in range(2, len(operands), 2):
-        value, dest = operands[i : i + 2]
-        integer = _integer_constant(value)
-        if integer is None:
+    for operand, edge in zip(switch.operands[1:], predecessor.outs[1:], strict=True):
+        value = operand.value
+        integer = g.int_constant(value)
+        if integer is None or g.value_type(value) != selector_type:
             raise ValueError("Switch cases must be constants of the selector type")
-        assert not isinstance(value, Block)
-        value_type = g.value_type(value) if isinstance(value, IRValue) else value.type
-        if value_type != selector_type:
-            raise ValueError("Switch cases must be constants of the selector type")
-        if not isinstance(dest, BasicBlock):
-            raise ValueError("Switch case destination must be a basic block")
         number = _signed(integer, bits)
         if number in seen:
             raise ValueError("Duplicate switch case")
         seen.add(number)
-        target = action(dest, i // 2)
+        target = _transfer(edge)
         # Only identical transfers are redundant with the default. MIR edges
         # to the same block can pass different block-argument values.
         if target == default:
@@ -1052,7 +983,7 @@ def plan_switch(
         raise ValueError("Weight supplied for a nonexistent switch case")
     domain = _Domain(domain.low, domain.high, frozenset(undefined))
     ordered = tuple(sorted(cases, key=lambda c: c.value))
-    if (integer := _integer_constant(selector)) is not None:
+    if (integer := g.int_constant(selector)) is not None:
         value = _signed(integer, bits)
         if not domain.low <= value <= domain.high:
             raise ValueError("Constant selector contradicts switch facts")
@@ -1073,7 +1004,6 @@ def plan_switch(
             policy.max_search_states,
         )
         root = planner.solve(ordered, domain, peel=True).node
-    assert isinstance(selector, (LLVMValue, IRValue))
     return SwitchPlan(selector, bits, root)
 
 

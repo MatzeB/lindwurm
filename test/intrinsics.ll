@@ -1,5 +1,5 @@
 ; Intrinsics that are one or two instructions on baseline x86-64, or a libm
-; call: x86/_isel_intrinsics.py. The functions ending in p have zero as poison.
+; call: x86/isel/_isel_intrinsics.py. The functions ending in p have zero as poison.
 
 define i64 @clz64(i64 %x) {
   %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)

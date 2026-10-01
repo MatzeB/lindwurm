@@ -9,22 +9,22 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import BlockArgument, Operation, Value
-from isel import generic as g
+from ir.ir import Operation, Value
 from isel import generic_ops
+from isel import matchers as g
 from isel.isel import Forward, isel_parent
-from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_x86_fp80
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, new_mi_operation
 from mir.mistack import StackObject, frame_setup
-from x86 import _isel_vectors as vectors
+from mir.mistate import type_state
 from x86 import fp80 as opcodes
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.isel_context import X86ISel
+from x86.isel import _isel_vectors as vectors
+from x86.isel.isel_context import X86ISel
 from x86.operands import add_address_op, add_reg_op, add_reg_res, add_state_op
 from x86.policy import X86Policy
 
@@ -38,14 +38,15 @@ def require_features(function: MIFunction, policy: X86Policy) -> None:
         g.value_type(value) is typ_x86_fp80
         for block in function
         for instruction in block
-        for value in (instruction, *g.data_inputs(instruction))
+        for value in (*instruction.results, *(o.value for o in instruction.operands))
+        if value.type is not type_state
     ):
         raise ValueError(f"@{function.name}: internal fp80 requires x87 and SSE2")
 
 
 def _select(
     ctx: X86ISel,
-    anchor: g.SourceValue,
+    anchor: Operation,
     opcode: MIOperationName,
     operands: Sequence[Value],
 ) -> Value:
@@ -81,7 +82,7 @@ def _select(
     return result
 
 
-def compare(ctx: X86ISel, instruction: Value | Operation) -> Value:
+def compare(ctx: X86ISel, instruction: Operation) -> Value:
     lhs, rhs = g.data_inputs(instruction)
     if g.attr(instruction, "pred") in isel._FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
@@ -90,10 +91,10 @@ def compare(ctx: X86ISel, instruction: Value | Operation) -> Value:
     )
 
 
-def select_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
+def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
     if (
-        g.matches(value, generic_ops.I_FCmp)
-        and g.value_type(g.input_value(value, 0)) is typ_x86_fp80
+        value.name is generic_ops.I_FCmp
+        and g.value_type(value.operands[0].value) is typ_x86_fp80
     ):
         if g.attr(value, "pred") in (
             Predicate.FCMP_FALSE,
@@ -103,43 +104,46 @@ def select_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
                 ctx, int(g.attr(value, "pred") is Predicate.FCMP_TRUE), 32
             )
         return compare(ctx, value)
-    if g.value_type(value) is typ_x86_fp80:
-        if isinstance(g.payload(value), ConstantFP):
-            return vectors._bits(ctx, g.attr(value, "bits"))
-        if g.is_undef_or_poison(value):
+    if g.value_type(value.results[0]) is typ_x86_fp80:
+        if g.is_undef_or_poison(value.results[0]):
             return vectors._bits(ctx, 0)
-        if g.matches(value, generic_ops.I_Freeze):
-            return Forward(g.input_value(value, 0))
-        if g.opcode(value) in opcodes.BINARY:
-            operation = g.operation(value)
+        if value.name is generic_ops.I_Freeze:
+            return Forward(value.operands[0].value)
+        if value.name in opcodes.BINARY:
             return _select(
-                ctx, operation, opcodes.BINARY[operation.name], g.data_inputs(operation)
+                ctx,
+                value,
+                opcodes.BINARY[value.name],
+                g.data_inputs(value),
             )
         if (
-            g.matches(value, generic_ops.I_FPExt)
-            and g.value_type(g.input_value(value, 0)) in opcodes.EXTEND
+            value.name is generic_ops.I_FPExt
+            and g.value_type(value.operands[0].value) in opcodes.EXTEND
         ):
             return _select(
                 ctx,
                 value,
-                opcodes.EXTEND[g.value_type(g.input_value(value, 0))],
+                opcodes.EXTEND[g.value_type(value.operands[0].value)],
                 g.data_inputs(value),
             )
-        if g.matches(value, generic_ops.I_SIToFP):
-            source = g.value_type(g.input_value(value, 0))
+        if value.name is generic_ops.I_SIToFP:
+            source = g.value_type(value.operands[0].value)
             if isinstance(source, IntegerType) and source.bits in opcodes.FROM_INT:
                 return _select(
-                    ctx, value, opcodes.FROM_INT[source.bits], g.data_inputs(value)
+                    ctx,
+                    value,
+                    opcodes.FROM_INT[source.bits],
+                    g.data_inputs(value),
                 )
-        if g.matches(value, generic_ops.I_FNeg):
+        if value.name is generic_ops.I_FNeg:
             return vectors._binary(
                 ctx,
                 isel_parent(ctx, value),
                 ins.I_XORPSrr,
-                g.input_value(value, 0),
+                value.operands[0].value,
                 vectors._bits(ctx, 1 << 79),
             )
-        if g.matches(value, generic_ops.I_Select):
+        if value.name is generic_ops.I_Select:
             block = isel_parent(ctx, value)
             cond, lhs, rhs = g.data_inputs(value)
             code, flags = isel._isel_condition(ctx, cond, block)
@@ -153,29 +157,35 @@ def select_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
             yes = vectors._binary(ctx, block, ins.I_ANDPSrr, mask, lhs)
             no = vectors._binary(ctx, block, ins.I_ANDNPSrr, mask, rhs)
             return vectors._binary(ctx, block, ins.I_ORPSrr, yes, no)
-        if isinstance(value, BlockArgument) or (
-            g.matches(value, generic_ops.I_Call)
-            and g.attr(g.input_value(value, 0), "name") == "Nativefmuladd.f80"
+        if (
+            value.name is generic_ops.I_Call
+            and g.attr(value.operands[0].value, "name") == "Nativefmuladd.f80"
         ):
             return None
         raise ValueError(f"Unsupported internal fp80 operation: {type(value).__name__}")
     if (
-        g.matches(value, generic_ops.I_FPTrunc)
-        or g.matches(value, generic_ops.I_FPToSI)
-    ) and g.value_type(g.input_value(value, 0)) is typ_x86_fp80:
+        value.name in (generic_ops.I_FPTrunc, generic_ops.I_FPToSI)
+        and g.value_type(value.operands[0].value) is typ_x86_fp80
+    ):
         if (
-            g.matches(value, generic_ops.I_FPTrunc)
-            and g.value_type(value) in opcodes.TRUNCATE
+            value.name is generic_ops.I_FPTrunc
+            and g.value_type(value.results[0]) in opcodes.TRUNCATE
         ):
             return _select(
-                ctx, value, opcodes.TRUNCATE[g.value_type(value)], g.data_inputs(value)
+                ctx,
+                value,
+                opcodes.TRUNCATE[g.value_type(value.results[0])],
+                g.data_inputs(value),
             )
         if (
-            isinstance(g.value_type(value), IntegerType)
-            and g.integer_bits(value) in opcodes.TO_INT
+            isinstance(g.value_type(value.results[0]), IntegerType)
+            and g.integer_bits(value.results[0]) in opcodes.TO_INT
         ):
             return _select(
-                ctx, value, opcodes.TO_INT[g.integer_bits(value)], g.data_inputs(value)
+                ctx,
+                value,
+                opcodes.TO_INT[g.integer_bits(value.results[0])],
+                g.data_inputs(value),
             )
         raise ValueError("Unsupported fp80 conversion")
     return None

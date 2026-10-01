@@ -6,8 +6,8 @@ from io import StringIO
 
 import pytest
 
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import llvm2mir
 from isel.negation import push_negations
@@ -58,7 +58,7 @@ def test_merge_store_state_order_independent_of_operation_order(reverse: bool) -
     stores = [op for op in block if op.name is ops.I_Store]
     assert len(stores) == 1
     store = stores[0]
-    assert g.int_constant(g.input_value(store, 0)) == -257
+    assert g.int_constant(store.operands[0].value) == -257
     assert g.attr(store, "align") == 8
     assert input_state(store) is original_state
     assert block.outs[0].operands[0].value is store.results[0]
@@ -161,11 +161,11 @@ def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:
     assert flags
     assert push_negations(function)
     assert g.attr(product, "flags") == flags
-    assert g.input_value(product, 0) is block.arguments[1]
+    assert product.operands[0].value is block.arguments[1]
     store = next(op for op in block if op.name is ops.I_Store)
-    assert g.matches(g.input_value(store, 0), ops.I_FNeg)
+    assert g.matches(store.operands[0].value, ops.I_FNeg)
     call = next(op for op in block if op.name is ops.I_Call)
-    factor = g.input_value(call, 1)
+    factor = call.operands[1].value
     assert g.matches(factor, ops.I_FNeg)
     assert g.input_value(factor, 0) is product.results[0]
     assert g.attr(factor, "flags") == 0

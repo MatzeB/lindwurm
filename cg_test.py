@@ -33,7 +33,7 @@ from ir.verify import context_str, print_verify_errors
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.memops import lower_memory_intrinsics
+from isel.lower_memops import lower_memory_intrinsics
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
@@ -57,7 +57,6 @@ from regalloc.check import (
 )
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
-from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
@@ -66,12 +65,14 @@ from x86.false_dependencies import x86_break_false_dependencies
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
+from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION
+from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lower_selects import lower_x86_selects
+from x86.isel.lower_switch import lower_x86_switches
+from x86.isel.memops import memory_lowering_policy
+from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
-from x86.legalize import X86_SCALAR_LEGALIZATION
-from x86.lower_generic import lower_x86_mir
-from x86.lower_selects import lower_x86_selects
-from x86.lower_switch import lower_x86_switches
-from x86.memops import memory_lowering_policy
 from x86.passes import (
     x86_place_operations,
     x86_schedule,
@@ -84,7 +85,6 @@ from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
-from x86.vector_legalize import legalize_x86_vectors
 
 
 @dataclass(slots=True)

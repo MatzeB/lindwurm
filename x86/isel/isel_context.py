@@ -1,4 +1,4 @@
-"""The x86 state of selecting one function: `X86ISel`, which x86/isel.py and
+"""The x86 state of selecting one function: `X86ISel`, which x86/isel/__init__.py and
 its helper modules pass around. It lives apart from them so that each can
 import it without importing the others.
 """
@@ -11,7 +11,7 @@ from ir.ir import Operation
 from isel.isel import ISelContext
 from mir.mistack import StackObject
 
-from .policy import DEFAULT_POLICY, X86Policy
+from ..policy import DEFAULT_POLICY, X86Policy
 
 
 @dataclass(slots=True)

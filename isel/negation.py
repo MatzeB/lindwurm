@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.rewrite import emit_before
 from llvm_ir.globals import GlobalValue
 from mir.mifunction import MIFunction
@@ -19,7 +19,7 @@ from mir.mifunction import MIFunction
 def _is_fmuladd_factor(user: Operation, index: int) -> bool:
     if user.name is not ops.I_Call or index not in (1, 2):
         return False
-    target = g.payload(g.input_value(user, 0))
+    target = g.payload(user.operands[0].value)
     return isinstance(target, GlobalValue) and (target.name or "").startswith(
         "llvm.fmuladd."
     )
@@ -29,8 +29,8 @@ def _splat_of(insert: Operation, index: int) -> Operation | None:
     if (
         insert.name is not ops.I_InsertElement
         or index != 1
-        or not g.is_undef_or_poison(g.input_value(insert, 0))
-        or g.int_constant(g.input_value(insert, 2)) != 0
+        or not g.is_undef_or_poison(insert.operands[0].value)
+        or g.int_constant(insert.operands[2].value) != 0
         or len(insert.results[0].uses) != 1
     ):
         return None
@@ -41,8 +41,8 @@ def _splat_of(insert: Operation, index: int) -> Operation | None:
     if (
         shuffle.name is not ops.I_ShuffleVector
         or use.number != 0
-        or not g.is_undef_or_poison(g.input_value(shuffle, 1))
-        or (mask := g.vector_mask(shuffle)) is None
+        or not g.is_undef_or_poison(shuffle.operands[1].value)
+        or (mask := g.vector_mask(shuffle.results[0])) is None
         or any(lane != 0 for lane in mask)
     ):
         return None
@@ -80,7 +80,7 @@ def _negate_result(operation: Operation) -> Operation:
     replacement = emit_before(
         operation,
         ops.I_FNeg,
-        g.value_type(operation),
+        g.value_type(operation.results[0]),
         (),
         flags=0,
     )
@@ -95,7 +95,7 @@ def push_negations(function: MIFunction) -> bool:
     worklist = [op for block in function for op in block if op.name is ops.I_FNeg]
     while worklist:
         negation = worklist.pop()
-        source = g.input_value(negation, 0)
+        source = negation.operands[0].value
         for use in list(negation.results[0].uses):
             if not isinstance(use, OpOperand):
                 continue

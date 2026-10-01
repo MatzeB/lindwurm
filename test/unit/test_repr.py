@@ -11,7 +11,7 @@ from __future__ import annotations
 from ir.ir import IROperand
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 LIMIT = 1000

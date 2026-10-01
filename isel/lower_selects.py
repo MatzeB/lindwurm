@@ -14,14 +14,16 @@ from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from isel.generic_ops import GenericAttributes
+from isel.rewrite import emit, set_attribute
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, has_no_edge_hoist, set_no_edge_hoist
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
-from . import generic as g
 from . import generic_ops as ops
+from . import matchers as g
 
 _SINKABLE = frozenset(
     (
@@ -83,8 +85,8 @@ def _emit(
 ) -> Operation:
     # The opcode determines which of the two shapes this pass emits.
     assert name is ops.I_Br or name is ops.I_Freeze
-    operation = g.emit(block, name, typ_void if name is ops.I_Br else typ_i1, values)
-    assert isinstance(operation.properties, g.GenericAttributes)
+    operation = emit(block, name, typ_void if name is ops.I_Br else typ_i1, values)
+    assert isinstance(operation.properties, GenericAttributes)
     operation.properties.source = anchor.properties
     return operation
 
@@ -193,7 +195,7 @@ def _lower(
     if not g.matches(condition, ops.I_Freeze):
         condition = _emit(block, ops.I_Freeze, select, (condition,)).results[0]
     branch = _emit(block, ops.I_Br, select, (condition,))
-    g.set_attribute(
+    set_attribute(
         branch,
         "metadata",
         [
@@ -251,7 +253,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
                 ops.I_UndefValue,
                 ops.I_PoisonValue,
             )
-            or isinstance(g.value_type(select), VectorType)
+            or isinstance(g.value_type(select.results[0]), VectorType)
             or true_value is false_value
             or any(key == "unpredictable" for key, _ in g.attr(select, "metadata"))
         ):

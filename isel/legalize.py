@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from ir.ir import Operation, OperationName, OpResult, Value
+from isel.generic_ops import GenericAttributes
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate, Store
@@ -23,10 +24,10 @@ from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 
-from . import generic as g
 from . import generic_ops as ops
+from . import matchers as g
 from .abi_extensions import ExtensionKind
-from .llvm2mir import GeneratedSource, LegalizedScalarType, LLVMSource, LLVMValueType
+from .generic_ops import GeneratedSource, LegalizedScalarType, LLVMSource, LLVMValueType
 
 
 def legalize_scalar_types(
@@ -77,14 +78,14 @@ def legalize_type(
 
 def _properties(operation: Operation) -> object:
     source = operation.properties
-    while isinstance(source, g.GenericAttributes):
+    while isinstance(source, GenericAttributes):
         source = source.source
     return source
 
 
 def _set_source(operation: Operation, source: GeneratedSource) -> None:
     properties = operation.properties
-    if isinstance(properties, g.GenericAttributes):
+    if isinstance(properties, GenericAttributes):
         properties.source = source
     else:
         operation.properties = source

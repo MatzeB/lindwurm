@@ -37,7 +37,7 @@ from x86.gen.instructions import (
     I_SUB64ri32,
 )
 from x86.gen.registers import R_EFLAGS, R_R15, R_RSP
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy

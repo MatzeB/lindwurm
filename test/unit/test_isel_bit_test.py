@@ -5,8 +5,8 @@ from __future__ import annotations
 from io import StringIO
 
 from ir.ir import Operation
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from llvm_parse.parser import parse
 from x86.isel import _match_bit_test, _strip_count_mask
@@ -19,7 +19,7 @@ def _instructions(body: str, arguments: str) -> dict[str, Operation]:
     graph = llvm2mir(function)
     return {
         g.attr(instruction, "name"): instruction
-        for block in g.source_blocks(graph)
+        for block in graph.blocks[:-1]
         for instruction in block.operations
         if g.attr(instruction, "name")
     }
@@ -27,7 +27,7 @@ def _instructions(body: str, arguments: str) -> dict[str, Operation]:
 
 def _and(values: dict[str, Operation], name: str) -> Operation:
     value = values[name]
-    assert g.matches(value, generic_ops.I_And)
+    assert value.name is generic_ops.I_And
     return value
 
 
@@ -42,15 +42,18 @@ def test_count_mask_goes_only_at_register_width() -> None:
         """,
         "i32 %n, i64 %l, i8 %b",
     )
-    assert _strip_count_mask(values["m32"].results[0], 32, 32) is g.input_value(
-        values["m32"], 0
+    assert (
+        _strip_count_mask(values["m32"].results[0], 32, 32)
+        is values["m32"].operands[0].value
     )
-    assert _strip_count_mask(values["m63"].results[0], 64, 64) is g.input_value(
-        values["m63"], 0
+    assert (
+        _strip_count_mask(values["m63"].results[0], 64, 64)
+        is values["m63"].operands[0].value
     )
     # Every low bit kept: `& 255` modulo 32 is `& 31`.
-    assert _strip_count_mask(values["m255"].results[0], 32, 32) is g.input_value(
-        values["m255"], 0
+    assert (
+        _strip_count_mask(values["m255"].results[0], 32, 32)
+        is values["m255"].operands[0].value
     )
     # A narrower mask changes the count.
     assert (
@@ -75,16 +78,16 @@ def test_bit_test_shapes() -> None:
         """,
         "i32 %x, i32 %n, i64 %y, i64 %l",
     )
-    n = g.input_value(values["bit"], 1)
+    n = values["bit"].operands[1].value
     a, b, c, d = (_and(values, name) for name in "abcd")
-    assert g.matches(values["g"], generic_ops.I_ICmp)
-    assert _match_bit_test(a, 32) == (g.input_value(a, 0), n)
-    assert _match_bit_test(b, 32) == (g.input_value(b, 1), n)
+    assert values["g"].name is generic_ops.I_ICmp
+    assert _match_bit_test(a, 32) == (a.operands[0].value, n)
+    assert _match_bit_test(b, 32) == (b.operands[1].value, n)
     assert _match_bit_test(c, 64) == (
-        g.input_value(values["s"], 0),
-        g.input_value(values["s"], 1),
+        values["s"].operands[0].value,
+        values["s"].operands[1].value,
     )
     # A high constant bit that `test` cannot encode; low ones stay `test`.
-    assert _match_bit_test(d, 64) == (g.input_value(d, 0), 40)
+    assert _match_bit_test(d, 64) == (d.operands[0].value, 40)
     assert _match_bit_test(_and(values, "e"), 64) is None
     assert _match_bit_test(_and(values, "f"), 32) is None

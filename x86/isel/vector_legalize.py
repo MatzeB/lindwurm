@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from ir.ir import Operation
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.vector_legalize import VectorLegalizationPolicy, legalize_vectors
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, Type, VectorType
 from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
-from x86.vector import element_bits, require_vector_features
 
 
 class X86VectorLegalization(VectorLegalizationPolicy):
@@ -23,7 +24,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         inputs = g.data_inputs(operation)
         if operation.name is ops.I_ShuffleVector:
             inputs = inputs[:2]  # The mask is an opaque constant, not vector data.
-        for value in (operation, *inputs):
+        for value in (*operation.results, *inputs):
+            if value.type is type_state:
+                continue
             shape = g.value_type(value)
             if not isinstance(shape, VectorType):
                 continue
@@ -37,10 +40,19 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             if (bits % 128 or 128) not in (32, 64, 128):
                 return True
         if operation.name is ops.I_Call:
-            name = g.attr(g.data_inputs(operation)[0], "name", "") or ""
+            name = (
+                g.attr(
+                    operation.operands[0].value,
+                    "name",
+                    "",
+                )
+                or ""
+            )
             if name.startswith(("llvm.vector.reduce.", "llvm.masked.gather.")):
                 return True
-        typ = g.value_type(operation)
+        if not operation.results or operation.results[0].type is type_state:
+            return False
+        typ = g.value_type(operation.results[0])
         if not isinstance(typ, VectorType):
             return False
         if operation.name in (
@@ -60,12 +72,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ):
             return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
-            source = g.value_type(g.data_inputs(operation)[0])
+            source = g.value_type(operation.operands[0].value)
             assert isinstance(source, VectorType)
             if source.element_type != IntegerType(32):
                 return True
         if operation.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
-            counts = g.payload(g.data_inputs(operation)[1])
+            counts = g.payload(operation.operands[1].value)
             if not isinstance(counts, ConstantVector) or not all(
                 isinstance(v, ConstantInt) for v in counts.operands
             ):

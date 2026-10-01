@@ -8,24 +8,23 @@ import pytest
 
 from ir.ir import Operation, OpResult, Value
 from ir.mutate import remove_operands
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.abi_extensions import ExtensionKind
+from isel.generic_ops import (
+    GeneratedSource,
+    LegalizedScalarType,
+    LLVMSource,
+    LLVMValueType,
+)
+from isel.generic_print import print_context, print_type
 from isel.legalize import (
     ScalarLegalizationPolicy,
     known_extended,
     legalize_scalar_operations,
     legalize_scalar_types,
 )
-from isel.llvm2mir import (
-    GeneratedSource,
-    LegalizedScalarType,
-    LLVMSource,
-    LLVMValueType,
-    llvm2mir,
-    print_context,
-    print_type,
-)
+from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
@@ -35,9 +34,9 @@ from mir.mioperation import FixedRegisterOperand, RegisterValueType, operand_con
 from mir.mistate import StateType
 from mir.verify import MIVerifyContext, check_function
 from target.registers import Register
-from x86.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
 from x86.gen.registers import R_RAX, R_RDI, R_RSI
-from x86.legalize import X86_SCALAR_LEGALIZATION, X86ScalarLegalization
+from x86.isel.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86ScalarLegalization
 
 
 def _check(function: MIFunction) -> None:

@@ -13,11 +13,8 @@ their calls unobservable to later passes.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from io import StringIO
-from typing import TextIO
 
-from ir.ir import Block, Operation, OperationName, Type, Value
-from ir.print import PrintContext
+from ir.ir import Block, Operation, OperationName, Value
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -46,27 +43,13 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
-from llvm_print.print import print_context as llvm_print_context
-from llvm_print.print import print_type as llvm_print_type
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import type_state
-from mir.print import print_context as mir_print_context
-from mir.print import print_type as mir_print_type
-from mir.scan import quote_string
 from mir.state_join import join_states
 
 from . import generic_ops as ops
-from .model import (
-    GeneratedSource as GeneratedSource,
-)
-from .model import (
-    LegalizedScalarType as LegalizedScalarType,
-)
-from .model import (
-    LLVMSource,
-    LLVMValueType,
-)
+from .generic_ops import LLVMSource, LLVMValueType
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -75,7 +58,6 @@ from .state import (
     is_parallel_load,
     llvm_instruction_needs_state,
 )
-from .text import print_attributes as print_attributes
 
 LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.Alloca: ops.I_Alloca,
@@ -154,17 +136,9 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
 }
 
 
-def constant_operation_name(value: Constant) -> OperationName:
-    if isinstance(value, PoisonValue):
-        return ops.I_PoisonValue
-    if isinstance(value, UndefValue):
-        return ops.I_UndefValue
-    return ops.I_Global if isinstance(value, GlobalValue) else ops.I_Constant
-
-
 def _operation_name(value: LLVMValue) -> OperationName:
     if isinstance(value, Constant):
-        return constant_operation_name(value)
+        return ops.constant_operation_name(value)
     name = LLVM_TO_GENERIC.get(type(value))
     if name is None:
         raise NotImplementedError(f"LLVM-to-MIR transfer of {type(value).__name__}")
@@ -639,41 +613,3 @@ def llvm2mir(
                     )
             block.add_successor(blocks[destination], edge_values)
     return function
-
-
-def print_type(out: PrintContext, value_type: Type) -> None:
-    if isinstance(value_type, LLVMValueType):
-        formatted = StringIO()
-        llvm_print_type(llvm_print_context(formatted), value_type.llvm_type)
-        text = formatted.getvalue()
-        if text.startswith(("%", "target(")) or isinstance(
-            value_type.llvm_type, FunctionType
-        ):
-            text = f"llvm({quote_string(text)})"
-        out.write(f":{text}")
-    elif isinstance(value_type, LegalizedScalarType):
-        out.write(f":i{value_type.carrier_bits}")
-        source_type = value_type.source_type
-        formatted = StringIO()
-        llvm_print_type(llvm_print_context(formatted), source_type)
-        out.write(f"<{formatted.getvalue()}>")
-    else:
-        mir_print_type(out, value_type)
-    if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
-        details = []
-        if (constraint := value_type.register_constraint) is not None:
-            register = f"%{constraint.register.name}"
-            if constraint.subregister_index is not None:
-                register += f"@{constraint.subregister_index.name}"
-            details.append(register)
-        if (extension := value_type.abi_extension) is not None:
-            details.append(f"{extension.kind.value}ext={extension.extent_bits}")
-        if details:
-            out.write(f"[{','.join(details)}]")
-
-
-def print_context(out: TextIO) -> PrintContext:
-    context = mir_print_context(out)
-    context.print_type = print_type
-    context.print_attributes = print_attributes
-    return context

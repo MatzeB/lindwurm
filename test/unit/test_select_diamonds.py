@@ -1,4 +1,4 @@
-"""Select preparation keeps SSA, poison and conditional execution intact."""
+"""Select lowering keeps MIR SSA, poison and conditional execution intact."""
 
 from __future__ import annotations
 
@@ -13,21 +13,21 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel.selects import SelectLoweringPolicy, lower_selects
-from llvm_ir.basic_block import Instruction
-from llvm_ir.instructions import Br, FAdd, FDiv, Freeze, Load, Phi, Select
-from llvm_ir.metadata import MDTuple, ValueAsMetadata
+from ir.ir import Operation, OpResult
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.llvm2mir import llvm2mir
+from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_ir.module import Module
-from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
-from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction, has_no_edge_hoist
 from mir.print import print_function
+from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
+from x86.isel.lower_selects import lower_x86_selects
 from x86.parse import parse_mir
 from x86.policy import X86Policy, x86_policy
 from x86.print import print_context as mir_print_context
-from x86.selects import select_lowering_policy
 
 RECURRENCE = """
 define float @update(ptr %p, i64 %n, float %initial, float %step) {
@@ -56,43 +56,19 @@ def _module(source: str) -> Module:
     return module
 
 
-def _print(module: Module) -> str:
+def _function(source: str) -> MIFunction:
+    module = _module(source)
+    return llvm2mir(next(function for function in module.functions if function))
+
+
+def _print(function: MIFunction) -> str:
     output = StringIO()
-    print_module(print_context(output, module), module)
+    print_function(mir_print_context(output), function)
     return output.getvalue()
 
 
-def _check_uses(module: Module) -> None:
-    visited: set[Value] = set()
-
-    def visit(value: Value) -> None:
-        if value in visited:
-            return
-        visited.add(value)
-        for use in value.uses:
-            assert use.user.operands[use.index] is value
-        if isinstance(value, User):
-            for index, operand in enumerate(value.operands):
-                assert (
-                    sum(u.user is value and u.index == index for u in operand.uses) == 1
-                )
-                visit(operand)
-
-    for function in module.functions:
-        for block in function:
-            assert block.parent is function
-            assert block.terminator().is_terminator
-            for instruction in block:
-                assert instruction.parent is block
-                visit(instruction)
-                if isinstance(instruction, Phi):
-                    assert sorted(map(id, instruction.operands[1::2])) == sorted(
-                        map(id, block.predecessors())
-                    )
-
-
 def _yes(
-    _select: Select, _true: tuple[Instruction, ...], _false: tuple[Instruction, ...]
+    _select: Operation, _true: tuple[Operation, ...], _false: tuple[Operation, ...]
 ) -> bool:
     return True
 
@@ -100,10 +76,18 @@ def _yes(
 ALWAYS = SelectLoweringPolicy(_yes)
 
 
-def _lower(module: Module, policy: SelectLoweringPolicy = ALWAYS) -> bool:
-    result = lower_selects(next(f for f in module.functions if f), policy)
-    _check_uses(module)
-    return result
+def _lower(function: MIFunction, policy: SelectLoweringPolicy = ALWAYS) -> bool:
+    changed = lower_selects(function, policy)
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert not context.errors, context.errors
+    return changed
+
+
+def _ops(function: MIFunction, name: object) -> list[Operation]:
+    return [
+        operation for block in function for operation in block if operation.name is name
+    ]
 
 
 def _compile(source: str, *, enabled: bool = True, scheduler: str = "current") -> str:
@@ -118,30 +102,28 @@ def _compile(source: str, *, enabled: bool = True, scheduler: str = "current") -
     return output.getvalue()
 
 
-def test_loop_phi_repair_freeze_and_roundtrip() -> None:
-    module = _module(RECURRENCE)
-    policy = select_lowering_policy(X86Policy())
-    assert policy is not None and _lower(module, policy)
-    function = module.functions[0]
-    loop = function.basic_blocks[1]
-    arm, merge = function.basic_blocks[2:4]
-    assert isinstance(loop.instructions[-2], Freeze)
-    assert loop.terminator().operands[1:] == [arm, merge]
-    assert isinstance(arm.instructions[0], FAdd)
-    assert all(merge is phi.operands[-1] for phi in loop.instructions[:2])
-    assert isinstance(merge.instructions[0], Phi)
-    text = _print(module)
-    assert not _lower(module, policy)
-    reparsed = _module(text)
-    _check_uses(reparsed)
-    assert not _lower(reparsed, policy)
+def test_loop_repair_freeze_and_roundtrip() -> None:
+    function = _function(RECURRENCE)
+    assert lower_x86_selects(function, X86Policy())
+    loop = function.blocks[1]
+    arm, merge = function.blocks[2:4]
+    condition = loop.terminator().operands[0].value
+    assert isinstance(condition, OpResult) and condition.owner.name is ops.I_Freeze
+    assert [edge.dest for edge in loop.outs] == [arm, merge]
+    assert any(operation.name is ops.I_FAdd for operation in arm)
+    assert all(
+        edge.source is merge for edge in loop.ins if edge.source is not function.entry()
+    )
+    assert has_no_edge_hoist(arm)
+    text = _print(function)
+    assert not _lower(function)
+    reparsed = parse_mir(StringIO(text))[0]
+    assert not _lower(reparsed)
     assert _print(reparsed) == text
-    # Full codegen after explicit preparation must still honor arm markers.
-    assert "cmov" not in _compile(text)
 
 
-def test_both_arms_shared_dependencies_memory_and_multiple_selects() -> None:
-    module = _module("""
+def test_both_arms_shared_dependencies_memory_calls_and_multiple_selects() -> None:
+    function = _function("""
 declare void @effect()
 define float @test(i1 %c, ptr %p, float %b) {
 entry:
@@ -157,57 +139,17 @@ entry:
   ret float %s
 }
 """)
-    assert _lower(module)
-    entry = next(f for f in module.functions if f).basic_blocks[0]
-    assert isinstance(entry.instructions[0], Load)
-    assert entry.instructions[1].name == "shared"
-    assert entry.instructions[2].__class__.__name__ == "Call"
-    assert all(
-        not isinstance(i, Select) for f in module.functions for b in f for i in b
-    )
-    assert not _lower(module)
-    _compile(_print(module))
-
-
-def test_parallel_successor_edges_and_metadata_uses() -> None:
-    module = _module("""
-define float @test(i1 %c, i32 %key, float %a, float %b) {
-entry:
-  %sum = fadd float %a, %b
-  %div = fdiv float %sum, %b
-  %s = select i1 %c, float %div, float %a
-  switch i32 %key, label %exit [i32 0, label %exit]
-exit:
-  %r = phi float [%s, %entry], [%s, %entry]
-  ret float %r
-}
-""")
-    entry = module.functions[0].basic_blocks[0]
-    sum_ref = ValueAsMetadata(entry.instructions[0])
-    select_ref = ValueAsMetadata(entry.instructions[2])
-    entry.terminator().metadata.append(
-        ("custom", MDTuple(operands=[sum_ref, select_ref]))
-    )
-    assert _lower(module)
-    assert entry.instructions[0] is sum_ref.value  # metadata prevents sinking
-    assert isinstance(select_ref.value, Phi)
-    assert select_ref.value.name == "s"
-
-
-@pytest.mark.parametrize("condition", ["undef", "poison"])
-def test_constant_indeterminate_condition_stays_a_select(condition: str) -> None:
-    module = _module(f"""
-define float @test(float %a, float %b) {{
-  %d = fdiv float %a, %b
-  %s = select i1 {condition}, float %d, float %a
-  ret float %s
-}}
-""")
-    assert not _lower(module)
+    load, call = _ops(function, ops.I_Load)[0], _ops(function, ops.I_Call)[0]
+    shared = _ops(function, ops.I_FAdd)[0]
+    assert _lower(function)
+    assert load.block is call.block is shared.block is function.entry()
+    assert call.operands[-1].value is load.results[-1]
+    assert not _ops(function, ops.I_Select)
+    assert not _lower(function)
 
 
 def test_unobserved_poison_is_frozen_before_branching() -> None:
-    module = _module("""
+    function = _function("""
 define float @test(i32 %x, float %a, float %b) {
   %poisonable = add nsw i32 %x, 1
   %c = icmp sgt i32 %poisonable, 0
@@ -217,11 +159,13 @@ define float @test(i32 %x, float %a, float %b) {
   ret float %r
 }
 """)
-    assert _lower(module)
-    branch = module.functions[0].basic_blocks[0].terminator()
-    assert isinstance(branch, Br)
-    assert isinstance(branch.operands[0], Freeze)
-    assert branch.operands[0].operands[0].name == "c"
+    compare = _ops(function, ops.I_ICmp)[0]
+    assert _lower(function)
+    branch = function.entry().terminator()
+    assert branch.name is ops.I_Br
+    condition = branch.operands[0].value
+    assert isinstance(condition, OpResult) and condition.owner.name is ops.I_Freeze
+    assert condition.owner.operands[0].value is compare.results[0]
 
 
 def test_existing_shared_freeze_retains_one_value() -> None:
@@ -235,15 +179,15 @@ define float @test(i32 %x, ptr %p, float %a, float %b) {
   ret float %s
 }
 """
-    module = _module(source)
-    assert _lower(module)
-    freezes = [i for b in module.functions[0] for i in b if isinstance(i, Freeze)]
-    assert len(freezes) == 1 and len(freezes[0].uses) == 2
+    function = _function(source)
+    assert _lower(function)
+    freezes = _ops(function, ops.I_Freeze)
+    assert len(freezes) == 1 and len(freezes[0].results[0].uses) == 2
     assert "sete" in _compile(source)
 
 
 def test_profile_weights_follow_the_condition_and_larger_arm_is_profitable() -> None:
-    module = _module("""
+    function = _function("""
 define float @test(i1 %c, float %a, float %b) {
   %x = fadd float %a, %b
   %y = fmul float %x, %x
@@ -253,13 +197,15 @@ define float @test(i1 %c, float %a, float %b) {
 }
 !0 = !{!"branch_weights", i32 1000, i32 1}
 """)
-    policy = select_lowering_policy(X86Policy())
-    assert policy is not None and _lower(module, policy)
-    entry, arm, merge = module.functions[0].basic_blocks
-    assert entry.terminator().operands[1:] == [merge, arm]
-    assert [i.name for i in arm.instructions[:-1]] == ["x", "y", "z"]
-    assert entry.terminator().metadata[0][0] == "prof"
-    assert not merge.instructions[0].metadata
+    assert lower_x86_selects(function, X86Policy())
+    entry, arm, merge = function.blocks[:-1]
+    assert [edge.dest for edge in entry.outs] == [merge, arm]
+    assert [operation.name for operation in arm.operations[:-1]] == [
+        ops.I_FAdd,
+        ops.I_FMul,
+        ops.I_FSub,
+    ]
+    assert g.attr(entry.terminator(), "metadata")[0][0] == "prof"
 
 
 @pytest.mark.parametrize(
@@ -291,8 +237,9 @@ define float @test(i1 %c, float %a, float %b, ptr %p) {
     else:
         source = source.replace(") {", f") {change} {{")
     module = _module(source)
-    policy = select_lowering_policy(x86_policy(module.functions[0]))
-    assert policy is None or not _lower(module, policy)
+    assert not lower_x86_selects(
+        llvm2mir(module.functions[0]), x86_policy(module.functions[0])
+    )
 
 
 def test_budgets_and_unique_names() -> None:
@@ -307,22 +254,17 @@ select.true:
   ret float %s2
 }
 """
-    assert not _lower(_module(source), replace(ALWAYS, max_diamonds=0))
-    assert not _lower(_module(source), replace(ALWAYS, max_slice_size=0))
-    module = _module(source)
-    assert _lower(module, replace(ALWAYS, max_diamonds=1, max_slice_size=1))
-    function = module.functions[0]
-    assert isinstance(function.basic_blocks[0].instructions[0], FAdd)
-    assert isinstance(function.basic_blocks[1].instructions[0], FDiv)
-    assert sum(isinstance(i, Select) for b in function for i in b) == 1
-    values = [
-        *function.arguments,
-        *function.basic_blocks,
-        *(i for b in function for i in b),
-    ]
-    names = [v.name for v in values if v.name is not None]
+    assert not _lower(_function(source), replace(ALWAYS, max_diamonds=0))
+    assert not _lower(_function(source), replace(ALWAYS, max_slice_size=0))
+    function = _function(source)
+    policy = replace(ALWAYS, max_diamonds=1, max_slice_size=1)
+    assert _lower(function, policy)
+    assert any(operation.name is ops.I_FAdd for operation in function.entry())
+    assert any(operation.name is ops.I_FDiv for operation in function.blocks[1])
+    assert len(_ops(function, ops.I_Select)) == 1
+    names = [block.name for block in function if block.name is not None]
     assert len(names) == len(set(names))
-    assert not _lower(module, replace(ALWAYS, max_diamonds=1, max_slice_size=1))
+    assert not _lower(function, policy)
 
 
 @pytest.mark.parametrize("scheduler", ["current", "pressure"])

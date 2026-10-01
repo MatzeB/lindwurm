@@ -1,5 +1,5 @@
 ; Floating-point constants come from a constant pool of the function
-; (fp_constant_address() in x86/isel.py). Where an instruction takes a
+; (fp_constant_address() in x86/isel/__init__.py). Where an instruction takes a
 ; memory operand the constant is folded into it; the bound of the `olt`,
 ; which has to be the first operand of `ucomisd`, is a load that needs no
 ; state, which the allocator recreates after the call instead of spilling

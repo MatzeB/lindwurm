@@ -1,7 +1,7 @@
 """Extended-precision pseudo-instruction definitions for selection and MIR parsing.
 
 The balanced x87 sequences use private frame scratch memory and hold their SSA
-values in XMM registers. Selection lives in x86/_isel_fp80.py; importing opcode
+values in XMM registers. Selection lives in x86/isel/_isel_fp80.py; importing opcode
 definitions does not import the selector.
 """
 

@@ -9,6 +9,11 @@ from random import Random
 
 import pytest
 
+from ir.ir import Block, BlockArgument, Operation, Value
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.llvm2mir import llvm2mir
+from isel.rewrite import as_value
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -33,14 +38,12 @@ from isel.switch import (
     format_switch_plan,
     plan_switch,
 )
-from llvm_ir.basic_block import BasicBlock
-from llvm_ir.constants import ConstantFP, ConstantInt, PoisonValue
-from llvm_ir.instructions import Br, Phi, Switch
-from llvm_ir.instructions import Unreachable as LLVMUnreachable
-from llvm_ir.transform import set_operand
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, typ_double
-from llvm_ir.values import Value
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
+from mir.mifunction import MIFunction
 
 POLICY = SwitchLoweringPolicy()
 COMPARISONS = replace(
@@ -51,21 +54,32 @@ COMPARISONS = replace(
 )
 
 
-def _parse(source: str) -> Switch:
+def _parse(source: str) -> Operation:
     module = parse(StringIO(source))
     assert module is not None
-    return next(
-        inst
-        for fn in module.functions
-        for bb in fn
-        for inst in bb
-        if isinstance(inst, Switch)
-    )
+    for function in module.functions:
+        if function:
+            mir = llvm2mir(function)
+            for block in mir:
+                for operation in block:
+                    if operation.name is ops.I_Switch:
+                        return operation
+    raise AssertionError("No switch")
+
+
+def _function(switch: Operation) -> MIFunction:
+    function = switch.block.parent
+    assert isinstance(function, MIFunction)
+    return function
+
+
+def _set_operand(operation: Operation, index: int, constant: Constant) -> None:
+    operation.operands[index].set(as_value(operation.block, constant))
 
 
 def _dispatch(
     cases: list[tuple[int, str]], *, bits: int = 8, unreachable: bool = False
-) -> Switch:
+) -> Operation:
     arms = " ".join(f"i{bits} {value}, label %{name}" for value, name in cases)
     blocks = "\n".join(
         f"{name}:\n ret i32 0" for name in dict.fromkeys(name for _, name in cases)
@@ -90,7 +104,7 @@ def _results(
     direct: int | None = None,
     unreachable: bool = False,
     undefined: frozenset[int] = frozenset(),
-) -> Switch:
+) -> Operation:
     columns = len(next(row for row in values.values() if row is not None))
     arms, blocks = [], []
     incoming: list[list[str]] = [[] for _ in range(columns)]
@@ -137,46 +151,79 @@ def _results(
     """)
 
 
-type Outcome = tuple[BasicBlock, tuple[int | Value, ...]] | None
+type Outcome = tuple[Block, tuple[int | Value, ...]] | None
 
 
-def _destination(block: BasicBlock, predecessor: BasicBlock) -> Outcome:
-    if len(block.instructions) == 1 and isinstance(block.instructions[0], Br):
-        branch = block.instructions[0]
-        if len(branch.operands) == 1:
-            target = branch.operands[0]
-            assert isinstance(target, BasicBlock)
-            predecessor, block = block, target
+def _destination(block: Block, incoming: tuple[Value, ...]) -> Outcome:
+    instructions = [
+        operation
+        for operation in block
+        if operation.name
+        not in (
+            ops.I_Constant,
+            ops.I_IntConstant,
+            ops.I_FloatConstant,
+            ops.I_Global,
+            ops.I_UndefValue,
+            ops.I_PoisonValue,
+            ARBITRARY,
+        )
+    ]
+    if (
+        len(instructions) == 1
+        and instructions[0].name is ops.I_Br
+        and len(block.outs) == 1
+    ):
+        edge = block.outs[0]
+        incoming = tuple(operand.value for operand in edge.operands[1:])
+        block = edge.dest
+        instructions = [
+            operation
+            for operation in block
+            if operation.name
+            not in (
+                ops.I_Constant,
+                ops.I_IntConstant,
+                ops.I_FloatConstant,
+                ops.I_Global,
+                ops.I_UndefValue,
+                ops.I_PoisonValue,
+                ARBITRARY,
+            )
+        ]
+    if instructions and instructions[0].name is ops.I_Unreachable:
+        return None
     values: list[int | Value] = []
-    for inst in block:
-        if isinstance(inst, LLVMUnreachable):
-            return None
-        if not isinstance(inst, Phi):
-            break
-        value = inst.get_operand_for(predecessor)
-        if isinstance(value, ConstantInt):
-            assert isinstance(value.type, IntegerType)
-            values.append(value.value % (1 << value.type.bits))
-        elif isinstance(value, ConstantFP):
-            values.append(value.bits)
+    for value in incoming:
+        typ = g.value_type(value)
+        integer = g.int_constant(value)
+        floating = g.float_constant_bits(value)
+        if integer is not None:
+            assert isinstance(typ, IntegerType)
+            values.append(integer % (1 << typ.bits))
+        elif floating is not None:
+            values.append(floating)
         else:
             values.append(value)
     return block, tuple(values)
 
 
-def _reference(switch: Switch, value: int) -> Outcome:
-    typ = switch.operands[0].type
+def _reference(switch: Operation, value: int) -> Outcome:
+    typ = g.value_type(switch.operands[0].value)
     assert isinstance(typ, IntegerType)
     value %= 1 << typ.bits
-    destination = switch.operands[1]
-    for i in range(2, len(switch.operands), 2):
-        constant = switch.operands[i]
-        assert isinstance(constant, ConstantInt)
-        if constant.value % (1 << typ.bits) == value:
-            destination = switch.operands[i + 1]
+    edge = switch.block.outs[0]
+    for operand, case_edge in zip(
+        switch.operands[1:], switch.block.outs[1:], strict=True
+    ):
+        constant = g.int_constant(operand.value)
+        assert constant is not None
+        if constant % (1 << typ.bits) == value:
+            edge = case_edge
             break
-    assert isinstance(destination, BasicBlock)
-    return _destination(destination, switch.parent)
+    return _destination(
+        edge.dest, tuple(operand.value for operand in edge.operands[1:])
+    )
 
 
 def _evaluate(plan: SwitchPlan, value: int) -> Outcome:
@@ -185,9 +232,11 @@ def _evaluate(plan: SwitchPlan, value: int) -> Outcome:
     node = plan.root
     while True:
         if isinstance(node, Transfer):
-            assert isinstance(node.destination, BasicBlock)
-            assert isinstance(node.predecessor, BasicBlock)
-            return _destination(node.destination, node.predecessor)
+            assert isinstance(node.destination, Block)
+            assert isinstance(node.predecessor, Block)
+            return _destination(
+                node.destination, tuple(value for _, value in node.incoming)
+            )
         if isinstance(node, Unreachable):
             return None
         if isinstance(node, If):
@@ -243,7 +292,7 @@ def _evaluate(plan: SwitchPlan, value: int) -> Outcome:
             else:
                 result %= 1 << expr.bits
             values.append(result)
-        assert isinstance(node.destination, BasicBlock)
+        assert isinstance(node.destination, Block)
         return node.destination, tuple(values)
 
 
@@ -260,11 +309,13 @@ def _nodes(node: Strategy) -> list[Strategy]:
 
 
 def _check(
-    switch: Switch,
+    switch: Operation,
     policy: SwitchLoweringPolicy = POLICY,
     facts: SwitchFacts | None = None,
+    *,
+    layout: DataLayout | None = None,
 ) -> SwitchPlan:
-    plan = plan_switch(switch, policy, facts=facts)
+    plan = plan_switch(switch, policy, facts=facts, layout=layout or DataLayout())
     for value in range(-(1 << (plan.bits - 1)), 1 << (plan.bits - 1)):
         if facts and (
             (facts.lower_bound is not None and value < facts.lower_bound)
@@ -292,7 +343,7 @@ def test_coalesce_range_and_keep_phi_provenance() -> None:
     plan = _check(switch, COMPARISONS)
     assert isinstance(plan.root, If) and isinstance(plan.root.test, InRange)
     assert isinstance(plan.root.yes, Transfer)
-    assert plan.root.yes.predecessor is switch.parent
+    assert plan.root.yes.predecessor is switch.block
 
 
 def test_jump_tables_and_local_unreachable_proofs() -> None:
@@ -440,8 +491,10 @@ def test_unreachable_cases_become_undefined_lookup_holes() -> None:
     assert isinstance(plan.root, ComputeValues)
     assert plan.root.valid_mask is None
     assert plan.root.requires_range_check  # Reachable default outside the table.
-    set_operand(switch, 0, ConstantInt(type=IntegerType(8), value=3))
-    assert isinstance(plan_switch(switch, POLICY).root, Unreachable)
+    _set_operand(switch, 0, ConstantInt(type=IntegerType(8), value=3))
+    assert isinstance(
+        plan_switch(switch, POLICY, layout=DataLayout()).root, Unreachable
+    )
 
 
 @pytest.mark.parametrize("hole", [False, True])
@@ -462,7 +515,7 @@ def test_integer_table_storage_type_and_abi_stride() -> None:
     switch = _results(
         {i: (value,) for i, value in enumerate([3, 0, 19, 1, 0, 7, 32, 2])}
     )
-    switch.parent.parent.parent.data_layout = b"e-i16:32"
+    layout = DataLayout("e-i16:32")
     policy = replace(
         POLICY,
         storage_types=(IntegerType(16),),
@@ -471,7 +524,7 @@ def test_integer_table_storage_type_and_abi_stride() -> None:
         lookup_cost=0.0,
         size_weight=0.0,
     )
-    plan = _check(switch, policy)
+    plan = _check(switch, policy, layout=layout)
     assert isinstance(plan.root, ComputeValues)
     table = plan.root.expressions[0]
     assert isinstance(table, TableLookup)
@@ -479,7 +532,7 @@ def test_integer_table_storage_type_and_abi_stride() -> None:
     assert table.storage_type == IntegerType(16)
     assert table.stride == table.alignment == 4
     # The limit counts array stride, including ABI padding.
-    limited = _check(switch, replace(policy, max_table_bytes=8))
+    limited = _check(switch, replace(policy, max_table_bytes=8), layout=layout)
     for node in _nodes(limited.root):
         if isinstance(node, ComputeValues):
             assert all(
@@ -533,9 +586,11 @@ def test_floating_point_table_preserves_encodings_and_other_phis() -> None:
     assert not any(isinstance(n, ComputeValues) for n in _nodes(unsupported.root))
     # Distinct constant objects with the same encoding compare structurally.
     phi = plan.root.phis[0]
-    assert isinstance(phi, Phi)
-    for i in range(0, len(phi.operands), 2):
-        set_operand(phi, i, ConstantFP(type=typ_double, bits=encodings[4]))
+    assert isinstance(phi, BlockArgument)
+    for edge in phi.owner.ins:
+        edge.operands[phi.index].set(
+            as_value(edge.source, ConstantFP(type=typ_double, bits=encodings[4]))
+        )
     constant_plan = _check(switch, policy)
     assert isinstance(constant_plan.root, ComputeValues)
     expr = constant_plan.root.expressions[0]
@@ -593,14 +648,14 @@ def test_unreachable_after_call_is_not_an_unreachable_default() -> None:
         }
     """)
     plan = _check(switch)
-    assert _evaluate(plan, 7) == (switch.operands[1], ())
+    assert _evaluate(plan, 7) == (switch.block.outs[0].dest, ())
 
 
 def test_empty_switch_and_constant_selector() -> None:
     assert isinstance(_check(_dispatch([])).root, Transfer)
     switch = _dispatch([(0, "a"), (3, "b")])
-    set_operand(switch, 0, ConstantInt(type=IntegerType(8), value=3))
-    plan = plan_switch(switch, POLICY)
+    _set_operand(switch, 0, ConstantInt(type=IntegerType(8), value=3))
+    plan = plan_switch(switch, POLICY, layout=DataLayout())
     assert isinstance(plan.root, Transfer) and plan.root.destination.name == "b"
 
 
@@ -608,7 +663,9 @@ def test_wide_sparse_switch_has_bounded_tables_and_search() -> None:
     values = [-(1 << 127), -1, 0, 1, 1 << 100, (1 << 127) - 1]
     switch = _dispatch([(n, f"dest{i}") for i, n in enumerate(values)], bits=128)
     plan = plan_switch(
-        switch, replace(POLICY, max_table_entries=8, max_search_states=3)
+        switch,
+        replace(POLICY, max_table_entries=8, max_search_states=3),
+        layout=DataLayout(),
     )
     for value in [*values, 42, -(1 << 100)]:
         assert _evaluate(plan, value) == _reference(switch, value)
@@ -619,17 +676,30 @@ def test_wide_sparse_switch_has_bounded_tables_and_search() -> None:
 
 def test_pure_deterministic_planning_and_short_reprs() -> None:
     switch = _results({i: (i * i,) for i in range(16)})
-    blocks = switch.parent.parent.basic_blocks
+    blocks = _function(switch).blocks
     instructions = [inst for bb in blocks for inst in bb]
     snapshot = [
-        (inst, inst.parent, tuple(inst.operands), tuple(inst.uses))
+        (
+            inst,
+            inst.block,
+            tuple(operand.value for operand in inst.operands),
+            tuple(tuple(result.uses) for result in inst.results),
+        )
         for inst in instructions
     ]
-    one, two = plan_switch(switch, POLICY), plan_switch(switch, POLICY)
+    one, two = (
+        plan_switch(switch, POLICY, layout=DataLayout()),
+        plan_switch(switch, POLICY, layout=DataLayout()),
+    )
     assert one == two
     assert format_switch_plan(one) == format_switch_plan(two)
     assert snapshot == [
-        (inst, inst.parent, tuple(inst.operands), tuple(inst.uses))
+        (
+            inst,
+            inst.block,
+            tuple(operand.value for operand in inst.operands),
+            tuple(tuple(result.uses) for result in inst.results),
+        )
         for inst in instructions
     ]
     assert all(len(repr(node)) < 1000 for node in _nodes(one.root))
@@ -674,27 +744,36 @@ def test_random_result_patterns_and_guarded_holes() -> None:
 def test_unhandled_phi_input_retains_its_original_edge() -> None:
     switch = _results({i: (i * i, i * 7) for i in range(8)})
     phi = next(
-        inst
-        for block in switch.parent.parent
-        for inst in block
-        if isinstance(inst, Phi) and inst.name == "p1"
+        argument
+        for block in _function(switch)
+        for argument in block.arguments
+        if _function(switch).value_names.get(id(argument)) == "p1"
     )
-    set_operand(phi, 0, PoisonValue(type=phi.type))
+    edge = phi.owner.ins[0]
+    edge.operands[phi.index].set(
+        as_value(edge.source, PoisonValue(type=g.value_type(phi)))
+    )
     _check(switch)
 
 
 def test_malformed_cases_facts_and_policy() -> None:
     switch = _dispatch([(0, "a"), (1, "b")])
-    set_operand(switch, 4, ConstantInt(type=IntegerType(8), value=256))
+    _set_operand(switch, 2, ConstantInt(type=IntegerType(8), value=256))
     with pytest.raises(ValueError, match="Duplicate"):
-        plan_switch(switch, POLICY)
+        plan_switch(switch, POLICY, layout=DataLayout())
     with pytest.raises(ValueError, match="range"):
         plan_switch(
-            _dispatch([]), POLICY, facts=SwitchFacts(lower_bound=3, upper_bound=2)
+            _dispatch([]),
+            POLICY,
+            facts=SwitchFacts(lower_bound=3, upper_bound=2),
+            layout=DataLayout(),
         )
     with pytest.raises(ValueError, match="weight"):
         plan_switch(
-            _dispatch([]), POLICY, facts=SwitchFacts(default_weight=float("nan"))
+            _dispatch([]),
+            POLICY,
+            facts=SwitchFacts(default_weight=float("nan")),
+            layout=DataLayout(),
         )
     with pytest.raises(ValueError, match="positive"):
         replace(POLICY, max_table_entries=0)
@@ -707,11 +786,19 @@ def test_reject_out_of_range_weight_keys(key: int) -> None:
             _dispatch([(key % 256, "case")]),
             POLICY,
             facts=SwitchFacts(case_weights={key: 1.0}),
+            layout=DataLayout(),
         )
 
 
 def test_signed_and_unsigned_weight_spellings_agree() -> None:
     switch = _dispatch([(-1, "case")])
-    assert plan_switch(switch, POLICY, facts=SwitchFacts(case_weights={-1: 2.0})) == (
-        plan_switch(switch, POLICY, facts=SwitchFacts(case_weights={255: 2.0}))
+    assert plan_switch(
+        switch, POLICY, facts=SwitchFacts(case_weights={-1: 2.0}), layout=DataLayout()
+    ) == (
+        plan_switch(
+            switch,
+            POLICY,
+            facts=SwitchFacts(case_weights={255: 2.0}),
+            layout=DataLayout(),
+        )
     )

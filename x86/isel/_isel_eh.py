@@ -1,4 +1,4 @@
-"""Select `invoke` and `landingpad` for x86/isel.py, and the struct
+"""Select `invoke` and `landingpad` for x86/isel/__init__.py, and the struct
 values they pass around.
 
 An invoke becomes the call as terminator with the INVOKE shape
@@ -31,8 +31,8 @@ Nothing here emits unwind information yet; see TODO.md.
 from __future__ import annotations
 
 from ir.ir import Block, BlockArgument, Operation, Value
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.isel import isel_block, isel_map_value, isel_unique_name
 from isel.legalize import legalize_type
 from llvm_ir.types import PointerType, StructType
@@ -41,9 +41,9 @@ from mir.mifunction import set_landing_pad
 from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
 from mir.mistate import type_state
 
-from . import isel
-from .gen import instructions as insn
-from .gen.registers import CLS_GR64, R_RAX, R_RDX
+from .. import isel
+from ..gen import instructions as insn
+from ..gen.registers import CLS_GR64, R_RAX, R_RDX
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
 
@@ -87,7 +87,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_InsertValue):
-        aggregate, member = g.data_inputs(source_value)
+        aggregate, member = g.data_inputs(g.operation(source_value))
         (index,) = g.attr(source_value, "indices")
         replaced = list(aggregate_parts(ctx, aggregate))
         value = isel._isel_value_now(ctx, member)
@@ -155,7 +155,7 @@ def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, .
         for instruction in source_block.operations
         if not isinstance(instruction, BlockArgument)
     )
-    if not g.matches(landing_pad, generic_ops.I_LandingPad):
+    if landing_pad.name is not generic_ops.I_LandingPad:
         raise Exception("An unwind destination starts with a landingpad")
     known = ctx.aggregate_parts.get(g.result_value(landing_pad))
     if known is not None:
@@ -172,7 +172,7 @@ def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, .
 
 def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     """The call as terminator, its normal edge and its landing pad."""
-    known = ctx.state_map.get(g.operation(llvm_invoke))
+    known = ctx.state_map.get(llvm_invoke)
     if known is not None:
         assert isinstance(known, Value)
         return known
@@ -187,7 +187,9 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     assert isinstance(state, Value)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
-    struct = struct_members(g.value_type(llvm_invoke)) is not None
+    struct = (
+        struct_members(g.attr(llvm_invoke, "function_type").return_type) is not None
+    )
     results = (
         ctx.aggregate_parts[g.result_value(llvm_invoke)]
         if struct

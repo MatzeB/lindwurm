@@ -16,7 +16,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86.cse import X86CSE
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.passes import x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers

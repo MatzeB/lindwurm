@@ -8,14 +8,15 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from ir.ir import Operation
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import LegalizedScalarType
 from isel.legalize import (
     ScalarLegalizationPolicy,
     legalize_scalar_operations,
     legalize_scalar_types,
 )
-from isel.llvm2mir import LegalizedScalarType, llvm2mir
+from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import ConstantFP
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.transform import set_operand
@@ -25,9 +26,9 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
-from x86.abi_phases import plan_x86_abi
-from x86.legalize import X86ScalarLegalization
-from x86.lowering import lower_to_x86
+from x86.isel.abi_phases import plan_x86_abi
+from x86.isel.legalize import X86ScalarLegalization
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 

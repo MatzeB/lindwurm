@@ -8,10 +8,10 @@ Run after vector legalization and before rewrite_generic_mir.
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from ir.mutate import remove_operands
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.expand import (
     expand_abs_difference,
     expand_constant_expression,
@@ -21,7 +21,7 @@ from isel.expand import (
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import emit_before, input_state, replace_call, replace_pure
+from isel.rewrite import as_value, emit_before, input_state, replace_call, replace_pure
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -53,9 +53,9 @@ from llvm_ir.types import (
 )
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
-from x86._isel_dynamic_stack import lower_dynamic_allocas
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
+from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.policy import X86Policy
 
 _LIBM = frozenset(
@@ -79,10 +79,12 @@ _LIBM = frozenset(
 )
 
 
-def _runtime_call(
-    anchor: Operation, name: str, typ: Type, arguments: tuple[g.SourceValue, ...]
+def _emit_runtime_call(
+    anchor: Operation, name: str, typ: Type, arguments: tuple[Value | Operation, ...]
 ) -> Operation:
-    function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
+    function_type = FunctionType(
+        typ, tuple(g.value_type(g.result_value(v)) for v in arguments), False
+    )
     target = Function(
         type=PointerType(0),
         name=name,
@@ -110,12 +112,11 @@ def _runtime_call(
 def _lower_call(operation: Operation, policy: X86Policy) -> bool:
     if operation.name is not ops.I_Call:
         return False
-    target = g.payload(g.data_inputs(operation)[0])
-    if not isinstance(target, Function):
+    target = g.payload(operation.operands[0].value)
+    if not isinstance(target, Function) or not target.isIntrinsic():
         return False
-    name = target.name or ""
-    if not name.startswith("llvm."):
-        return False
+    name = target.name
+    assert name is not None
     if g.attr(operation, "bundles"):
         return False
     if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
@@ -131,12 +132,12 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         typ = typ_float if parts[2] == "f32" else typ_double
         arguments = g.call_arguments(operation)
         if (
-            g.value_type(operation) is not typ
+            g.attr(operation, "function_type").return_type is not typ
             or len(arguments) != (2 if parts[1] == "pow" else 1)
             or any(g.value_type(arg) is not typ for arg in arguments)
         ):
             raise ValueError(f"Invalid floating-point intrinsic {name}")
-        call = _runtime_call(
+        call = _emit_runtime_call(
             operation,
             parts[1] + ("f" if typ is typ_float else ""),
             typ,
@@ -145,7 +146,7 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         replace_call(operation, call)
         return True
     if name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80") and (
-        g.value_type(operation) is typ_x86_fp80
+        g.attr(operation, "function_type").return_type is typ_x86_fp80
         or X86Feature.FeatureFMA not in policy.features
     ):
         replacement = expand_fmuladd(operation)
@@ -153,7 +154,7 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         replace_pure(operation, replacement)
         return True
     if name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
-        typ = g.value_type(operation)
+        typ = g.attr(operation, "function_type").return_type
         if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
     for expand in (expand_integer_intrinsic, expand_minmax, expand_abs_difference):
@@ -177,7 +178,7 @@ def _zero(typ: Type) -> Constant:
 def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
     if operation.name is not ops.I_Constant:
         return False
-    constant = g.payload(operation)
+    constant = g.payload(operation.results[0])
     assert isinstance(constant, Constant)
     typ = constant.type
     replacement = expand_constant_expression(operation)
@@ -190,27 +191,27 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
             if plan.terms:
                 raise ValueError("Nonconstant index in a constant GEP")
             operands = (
-                g.constant_operand(constant.operands[0]),
+                _constant_operand(constant.operands[0]),
                 ConstantInt(plan.index_type, plan.constant),
             )
         else:
-            operands = tuple(g.data_inputs(constant))
+            operands = tuple(_constant_operand(v) for v in constant.operands)
         replace_pure(operation, emit_before(operation, ops.I_PtrAdd, typ, operands))
         return True
     if isinstance(typ, StructType) and isinstance(
         constant, (ConstantStruct, ConstantAggregateZero)
     ):
         elements = (
-            tuple(g.constant_operand(v) for v in constant.operands)
+            tuple(_constant_operand(v) for v in constant.operands)
             if isinstance(constant, ConstantStruct)
             else tuple(_zero(t) for t in typ.contained_types)
         )
-        result: g.SourceValue = UndefValue(typ)
+        result: Value | Operation | Constant = UndefValue(typ)
         for index, element in enumerate(elements):
             result = emit_before(
                 operation, ops.I_InsertValue, typ, (result, element), indices=(index,)
             )
-        replace_pure(operation, g.as_value(operation.block, result))
+        replace_pure(operation, as_value(operation.block, result))
         return True
     if (
         isinstance(typ, VectorType)
@@ -225,30 +226,36 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
                 typ,
                 (
                     result,
-                    g.constant_operand(element),
+                    _constant_operand(element),
                     ConstantInt(IntegerType(32), index),
                 ),
             )
-        replace_pure(operation, result)
+        replace_pure(operation, as_value(operation.block, result))
         return True
     return False
 
 
 def _lower_float_helpers(operation: Operation) -> bool:
+    if operation.name not in (ops.I_Call, ops.I_FNeg, ops.I_FPToUI):
+        return False
     if operation.name is ops.I_Call and (
-        not isinstance(g.payload(g.input_value(operation, 0)), Function)
+        not isinstance(g.payload(operation.operands[0].value), Function)
         or g.attr(operation, "bundles")
     ):
         return False
-    typ = g.value_type(operation)
+    typ = (
+        g.attr(operation, "function_type").return_type
+        if operation.name is ops.I_Call
+        else g.value_type(operation.results[0])
+    )
     if operation.name is ops.I_FNeg and typ in (typ_float, typ_double):
-        operand = g.input_value(operation, 0)
+        operand = operation.operands[0].value
         bits = 1 << (31 if typ is typ_float else 63)
         result = emit_before(
             operation, I_FloatNeg, typ, (operand, ConstantFP(typ, bits))
         )
     elif operation.name is ops.I_Call and g.attr(
-        g.input_value(operation, 0), "name"
+        operation.operands[0].value, "name"
     ) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
         if (
@@ -264,9 +271,9 @@ def _lower_float_helpers(operation: Operation) -> bool:
     elif (
         operation.name is ops.I_FPToUI
         and typ == IntegerType(64)
-        and g.value_type(g.input_value(operation, 0)) in (typ_float, typ_double)
+        and g.value_type(operation.operands[0].value) in (typ_float, typ_double)
     ):
-        operand = g.input_value(operation, 0)
+        operand = operation.operands[0].value
         source_type = g.value_type(operand)
         bits = 1593835520 if source_type is typ_float else 4890909195324358656
         result = emit_before(
@@ -285,10 +292,10 @@ def _lower_resume(operation: Operation) -> bool:
         operation,
         ops.I_ExtractValue,
         PointerType(0),
-        (g.input_value(operation, 0),),
+        (operation.operands[0].value,),
         indices=(0,),
     )
-    call = _runtime_call(operation, "_Unwind_Resume", typ_void, (exception,))
+    call = _emit_runtime_call(operation, "_Unwind_Resume", typ_void, (exception,))
     call.add_operand(input_state(operation))
     state = call.add_result(type_state)
     remove_operands(operation, 0, len(operation.operands))
@@ -315,3 +322,8 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                 ):
                     changed = again = True
     return changed
+
+
+def _constant_operand(value: object) -> Constant:
+    assert isinstance(value, Constant)
+    return value

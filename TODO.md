@@ -81,7 +81,7 @@ Next improvements, with priorities to be checked against real inputs:
 
 ## Switch lowering: remaining steps
 
-Scalar switch lowering is implemented in `x86/_isel_switch.py`: comparisons,
+Scalar switch lowering is implemented in `x86/isel/_isel_switch.py`: comparisons,
 destination masks, jump tables, and constant/affine/packed results for integer
 selectors of 1 through 64 bits. Block-owned jump tables use outgoing edge slots,
 with guarded loads, MIR roundtrips and PIC emission for ELF and Mach-O. They are
@@ -224,7 +224,7 @@ programs than ours, so revisit these once the benchmarks grow.
   folding costs no register when the operands live on anyway, while one LEA
   is cheaper when both die. We decide by use instead: a `PtrAdd` whose uses
   are all load/store addresses is folded into every access in any block
-  (`_only_addressed` in `x86/_isel_address.py`), with no liveness test, so a
+  (`_only_addressed` in `x86/isel/_isel_address.py`), with no liveness test, so a
   pointer computed before a loop and used only inside it keeps base and index
   live through the loop where one register would do; a shared value with
   other users stays one LEA even where its operands live on anyway.
@@ -239,7 +239,7 @@ programs than ours, so revisit these once the benchmarks grow.
 - **Folding a load into its user across stateful operations.** libfirm folds
   a single-use load in the user's block unless the user's other operands
   depend on the load's memory (`prevents_AM()`, a reachability check on the
-  graph). `_match_load_address_operand()` in `x86/isel.py` requires the
+  graph). `_match_load_address_operand()` in `x86/isel/__init__.py` requires the
   load to be the user's direct state predecessor: nothing stateful may lie
   between them. This is the largest gap; it needs the dependency-cycle check
   or alias analysis.
@@ -266,7 +266,7 @@ policy (`x86/cse.py`), which placement runs over the whole function.
 Still to do from the list of comparison patterns:
 
 - Research whether flag reuse pays in time, not just in size. It is on by
-  default (`REUSE_FLAGS` in `x86/isel.py`, `cg_test.py --no-flag-reuse` turns
+  default (`REUSE_FLAGS` in `x86/isel/__init__.py`, `cg_test.py --no-flag-reuse` turns
   it off) because it saves the `test`. Open: how `lea` + `test` + `jcc` and
   `mov` + `add` + `jcc` or `dec` + `jcc` count in micro-ops on current cores
   (macro fusion, move elimination, the flag merge `inc`/`dec` need), and

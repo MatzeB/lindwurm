@@ -28,7 +28,7 @@ from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_JCC_1, I_JMP_1, I_RET64, I_TAILJMPd64
 from x86.gen.registers import R_RAX
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.operands import BranchTargetOperand
 from x86.policy import x86_policy
 

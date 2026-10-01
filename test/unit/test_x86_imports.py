@@ -17,7 +17,7 @@ from io import StringIO
 from x86.parse import parse_mir
 assert 'x86.isel' not in sys.modules
 from x86 import isel
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function

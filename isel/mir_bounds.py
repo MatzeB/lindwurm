@@ -15,15 +15,15 @@ dividend's known leading zeros.
 
 from __future__ import annotations
 
-from ir.ir import BlockArgument
-from isel import generic as g
+from ir.ir import BlockArgument, Value
 from isel import generic_ops
+from isel import matchers as g
 from llvm_ir.types import IntegerType
 
 _DEPTH = 12
 
 
-def _unsigned_constant(value: g.SourceValue) -> int | None:
+def _unsigned_constant(value: Value) -> int | None:
     if g.int_constant(value) is None:
         return None
     typ = g.value_type(value)
@@ -31,13 +31,13 @@ def _unsigned_constant(value: g.SourceValue) -> int | None:
     return g.attr(value, "value") & (1 << typ.bits) - 1
 
 
-def unsigned_upper_bound(value: g.SourceValue) -> int:
+def unsigned_upper_bound(value: Value) -> int:
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
     return _bound(value, typ.bits, _DEPTH, set())
 
 
-def _bound(value: g.SourceValue, bits: int, depth: int, visiting: set[int]) -> int:
+def _bound(value: Value, bits: int, depth: int, visiting: set[int]) -> int:
     full = (1 << bits) - 1
     constant = _unsigned_constant(value)
     if constant is not None:
@@ -50,47 +50,47 @@ def _bound(value: g.SourceValue, bits: int, depth: int, visiting: set[int]) -> i
     if isinstance(value, BlockArgument):
         incoming = [edge.operands[value.index].value for edge in value.owner.ins]
         return max((_bound(v, bits, depth, visiting) for v in incoming), default=full)
-    if g.defining_op(value) is None:
+    operation = g.defining_op(value)
+    if operation is None:
         return full
 
     def operand(index: int) -> int:
-        assert g.defining_op(value) is not None
-        inner = g.input_value(value, index)
+        inner = operation.operands[index].value
         inner_type = g.value_type(inner)
         if not isinstance(inner_type, IntegerType):
             return full
         return _bound(inner, inner_type.bits, depth, visiting)
 
-    if g.matches(value, generic_ops.I_URem):
-        divisor = _unsigned_constant(g.input_value(value, 1))
+    if operation.name is generic_ops.I_URem:
+        divisor = _unsigned_constant(operation.operands[1].value)
         if divisor:
             return min(operand(0), divisor - 1)
-    elif g.matches(value, generic_ops.I_UDiv):
-        divisor = _unsigned_constant(g.input_value(value, 1))
+    elif operation.name is generic_ops.I_UDiv:
+        divisor = _unsigned_constant(operation.operands[1].value)
         if divisor:
             return operand(0) // divisor
-    elif g.matches(value, generic_ops.I_And):
+    elif operation.name is generic_ops.I_And:
         return min(operand(0), operand(1))
-    elif g.matches(value, generic_ops.I_LShr):
-        amount = _unsigned_constant(g.input_value(value, 1))
+    elif operation.name is generic_ops.I_LShr:
+        amount = _unsigned_constant(operation.operands[1].value)
         if amount is not None and amount < bits:
             return operand(0) >> amount
-    elif g.matches(value, generic_ops.I_ZExt):
+    elif operation.name is generic_ops.I_ZExt:
         return operand(0)
-    elif g.matches(value, generic_ops.I_Add):
+    elif operation.name is generic_ops.I_Add:
         total = operand(0) + operand(1)
         if total <= full:
             return total
-    elif g.matches(value, generic_ops.I_Mul):
+    elif operation.name is generic_ops.I_Mul:
         product = operand(0) * operand(1)
         if product <= full:
             return product
-    elif g.matches(value, generic_ops.I_Shl):
-        amount = _unsigned_constant(g.input_value(value, 1))
+    elif operation.name is generic_ops.I_Shl:
+        amount = _unsigned_constant(operation.operands[1].value)
         if amount is not None and amount < bits:
             shifted = operand(0) << amount
             if shifted <= full:
                 return shifted
-    elif g.matches(value, generic_ops.I_Select):
+    elif operation.name is generic_ops.I_Select:
         return max(operand(1), operand(2))
     return full

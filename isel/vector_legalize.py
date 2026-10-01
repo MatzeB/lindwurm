@@ -20,9 +20,10 @@ from ir.mutate import (
     remove_operands,
     replace_uses_with,
 )
-from isel import generic as g
 from isel import generic_ops as ops
-from isel.llvm2mir import LLVMValueType
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.rewrite import as_value, insert_before
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -134,7 +135,14 @@ def _index(value: Value) -> int:
 
 
 def _call_name(operation: Operation) -> str:
-    return g.attr(g.data_inputs(operation)[0], "name", "") or ""
+    return (
+        g.attr(
+            operation.operands[0].value,
+            "name",
+            "",
+        )
+        or ""
+    )
 
 
 @dataclass(slots=True)
@@ -183,9 +191,9 @@ def _validate(ctx: Context, operation: Operation) -> None:
         ):
             raise ValueError("Cannot split volatile or atomic vector memory")
         typ = (
-            g.value_type(operation)
+            g.value_type(operation.results[0])
             if name is ops.I_Load
-            else g.value_type(g.data_inputs(operation)[0])
+            else g.value_type(operation.operands[0].value)
         )
         assert isinstance(typ, VectorType)
         if sum(
@@ -195,7 +203,7 @@ def _validate(ctx: Context, operation: Operation) -> None:
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         _index(g.data_inputs(operation)[-1])
     elif name is ops.I_ShuffleVector:
-        assert g.vector_mask(operation) is not None
+        assert g.vector_mask(operation.results[0]) is not None
     elif ctx.scalar and name in _LANEWISE | {ops.I_GetElementPtr}:
         pass
     elif ctx.scalar and name is ops.I_Call:
@@ -220,8 +228,8 @@ def _validate(ctx: Context, operation: Operation) -> None:
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
-    value = g.as_value(anchor.block, constant)
-    g.insert_before(anchor, value)
+    value = as_value(anchor.block, constant)
+    insert_before(anchor, value)
     return value
 
 
@@ -244,7 +252,7 @@ def _emit(
     if align is not None:
         attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
     operation = Operation(
-        name, anchor.block, g.GenericAttributes(attrs, anchor.properties)
+        name, anchor.block, GenericAttributes(attrs, anchor.properties)
     )
     for value in inputs:
         operation.add_operand(value)
@@ -271,9 +279,9 @@ def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
     align = g.attr(operation, "align")
     if not align:
         typ = (
-            g.value_type(operation)
+            g.value_type(operation.results[0])
             if operation.name is ops.I_Load
-            else g.value_type(g.data_inputs(operation)[0])
+            else g.value_type(operation.operands[0].value)
         )
         align = ctx.layout.abi_alignment(typ)
     assert isinstance(align, int) and align > 0
@@ -361,7 +369,7 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             else _piece(ctx, inputs[0], number)
         )
     elif ctx.scalar and name is ops.I_ShuffleVector:
-        mask = g.vector_mask(anchor)
+        mask = g.vector_mask(anchor.results[0])
         assert mask is not None
         index = mask[number]
         source_type = g.value_type(inputs[0])
@@ -506,7 +514,7 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
 
 
 def _shuffle(ctx: Context, anchor: Operation) -> Value:
-    mask = g.vector_mask(anchor)
+    mask = g.vector_mask(anchor.results[0])
     assert mask is not None
     inputs = g.data_inputs(anchor)
     source_type = g.value_type(inputs[0])
@@ -523,7 +531,7 @@ def _shuffle(ctx: Context, anchor: Operation) -> Value:
         for i in mask
     ]
     sources = list(dict.fromkeys(item[0] for item in selected if item is not None))
-    typ = g.value_type(anchor)
+    typ = g.value_type(anchor.results[0])
     if 1 <= len(sources) <= 2 and all(
         g.value_type(v) == g.value_type(sources[0]) for v in sources
     ):
@@ -562,7 +570,6 @@ def _shuffle(ctx: Context, anchor: Operation) -> Value:
 def _rewrite(ctx: Context, operation: Operation) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
-    typ = g.value_type(operation)
     result: Value
     if name is ops.I_Store:
         vector, ptr = inputs
@@ -584,6 +591,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
             state = new.results[0]
             offset += ctx.layout.store_size(part_type)
         return
+    typ = g.value_type(operation.results[0])
     if name is ops.I_ExtractElement:
         result = _extract(ctx, operation, inputs[0], _index(inputs[1]))
     elif not ctx.scalar and name is ops.I_ShuffleVector:

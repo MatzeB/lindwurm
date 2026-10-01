@@ -2,9 +2,7 @@
 
 `isel_preparation()` lowers GEPs to byte `PtrAdd` chains, then reduces the
 strength of loop counters (`isel/strength_reduction.py`) or, without a target
-policy, rotates
-their updates (`isel/induction.py`). An optional select policy then exposes
-conditional computation as diamonds (`isel/selects.py`). The transformations
+policy, rotates their updates (`isel/induction.py`). The transformations
 are target independent; policies decide which expansions are worthwhile.
 """
 
@@ -15,7 +13,6 @@ from copy import copy
 from isel.induction import count_down_to_exits, rotate_induction_updates
 from isel.lsr_formula import StrengthReductionPolicy
 from isel.metadata import metadata_values
-from isel.selects import SelectLoweringPolicy, lower_selects
 from isel.strength_reduction import strength_reduce
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
@@ -51,8 +48,6 @@ def isel_preparation(
     function: Function,
     data_layout: DataLayout,
     strength_reduction: StrengthReductionPolicy | None = None,
-    *,
-    selects: SelectLoweringPolicy | None = None,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
 
@@ -60,8 +55,7 @@ def isel_preparation(
     integer code that uses the loop counter like any other user. With a target's
     `strength_reduction` policy, loop strength reduction follows
     (`isel/strength_reduction.py`); without, the two fixed rewrites of
-    `isel/induction.py`. Then `selects` can turn profitable selects into
-    diamonds, before state planning sees the resulting CFG.
+    `isel/induction.py`. Select lowering runs separately on generic MIR.
     """
     lowered = lower_geps(function, data_layout)
     if strength_reduction is not None:
@@ -72,8 +66,7 @@ def isel_preparation(
         counted = count_down_to_exits(function)
         rotated = rotate_induction_updates(function)
         reduced = counted or rotated
-    diamonds = selects is not None and lower_selects(function, selects)
-    return lowered or reduced or diamonds
+    return lowered or reduced
 
 
 def lower_geps(

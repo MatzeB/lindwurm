@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from io import StringIO
 
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from isel.rewrite import input_state
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
-from x86.abi_phases import ABIPlan, plan_x86_abi
-from x86.lower_generic import lower_x86_mir
-from x86.lowering import lower_to_x86
+from x86.isel.abi_phases import ABIPlan, plan_x86_abi
+from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 
@@ -32,7 +32,7 @@ def test_resume_lowers_to_an_ordinary_call_and_unreachable() -> None:
     incoming = input_state(original)
     assert lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
     call = next(op for op in function.entry() if op.name is ops.I_Call)
-    assert g.attr(g.input_value(call, 0), "name") == "_Unwind_Resume"
+    assert g.attr(call.operands[0].value, "name") == "_Unwind_Resume"
     assert input_state(call) is incoming
     assert function.entry().terminator().name is ops.I_Unreachable
     assert input_state(function.entry().terminator()) is call.results[-1]

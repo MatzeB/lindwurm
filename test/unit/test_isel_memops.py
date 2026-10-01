@@ -12,15 +12,16 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.llvm2mir import llvm2mir
-from isel.memops import (
+from isel.lower_memops import (
     SCALAR_ACCESSES,
     MemOpAccess,
     MemoryLoweringPolicy,
     lower_memory_intrinsics,
 )
+from isel.rewrite import as_value
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -34,8 +35,8 @@ from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.features import X86Feature
-from x86.lowering import lower_to_x86
-from x86.memops import memory_lowering_policy
+from x86.isel.lowering import lower_to_x86
+from x86.isel.memops import memory_lowering_policy
 from x86.policy import x86_policy
 
 
@@ -123,7 +124,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
         if offset:
             pointer_op = g.defining_op(pointer)
             assert pointer_op is not None and pointer_op.name is ops.I_PtrAdd
-            assert g.int_constant(g.data_inputs(pointer_op)[1]) == offset
+            assert g.int_constant(pointer_op.operands[1].value) == offset
         else:
             assert pointer is destination
         if loads:
@@ -195,7 +196,7 @@ def test_constant_fill_and_unsigned_length(bits: int, fill: int) -> None:
     for block in function:
         for instruction in block:
             if instruction.name is ops.I_Store:
-                value = g.data_inputs(instruction)[0]
+                value = instruction.operands[0].value
                 typ = g.value_type(value)
                 constant = g.int_constant(value)
                 assert isinstance(typ, IntegerType) and constant is not None
@@ -264,9 +265,11 @@ def test_policy_access_width_and_non_integral_pointers() -> None:
         MemoryLoweringPolicy(accesses=SCALAR_ACCESSES[-2:]),
     )
     loads = [i for block in function for i in block if i.name is ops.I_Load]
-    assert [g.value_type(i) for i in loads] == [IntegerType(16)] * 3 + [IntegerType(8)]
+    assert [g.value_type(i.results[0]) for i in loads] == [IntegerType(16)] * 3 + [
+        IntegerType(8)
+    ]
     assert all(
-        g.value_type(g.data_inputs(i)[1]) == IntegerType(32)
+        g.value_type(i.operands[1].value) == IntegerType(32)
         for block in function
         for i in block
         if i.name is ops.I_PtrAdd
@@ -326,7 +329,7 @@ def test_expansion_uses_current_mir_operands() -> None:
     function = llvm2mir(_function(module))
     call = next(op for op in function.entry() if op.name is ops.I_Call)
     destination, source, length, _volatile = g.call_arguments(call)
-    replacement = g.as_value(call.block, ConstantInt(IntegerType(64), 3))
+    replacement = as_value(call.block, ConstantInt(IntegerType(64), 3))
     for operand in call.operands:
         if operand.value is length:
             operand.set(replacement)
@@ -337,9 +340,12 @@ def test_expansion_uses_current_mir_operands() -> None:
     assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
     loads = [op for op in function.entry() if op.name is ops.I_Load]
     stores = [op for op in function.entry() if op.name is ops.I_Store]
-    assert [g.value_type(load) for load in loads] == [IntegerType(16), IntegerType(8)]
-    assert g.data_inputs(loads[0])[0] is destination
-    assert g.data_inputs(stores[0])[1] is source
+    assert [g.value_type(load.results[0]) for load in loads] == [
+        IntegerType(16),
+        IntegerType(8),
+    ]
+    assert loads[0].operands[0].value is destination
+    assert stores[0].operands[1].value is source
     _check_uses(function)
     assert _print(module) == before
 
@@ -370,13 +376,13 @@ def test_policy_provides_wide_types(vector_bytes: int, kind: str) -> None:
     )
     assert lower_memory_intrinsics(function, DataLayout(), policy)
     stores = [i for block in function for i in block if i.name is ops.I_Store]
-    assert [g.value_type(g.data_inputs(i)[0]) for i in stores] == [
+    assert [g.value_type(i.operands[0].value) for i in stores] == [
         vector,
         vector,
         IntegerType(8),
     ]
     assert (
-        g.data_inputs(stores[0])[0] is g.data_inputs(stores[1])[0]
+        stores[0].operands[0].value is stores[1].operands[0].value
         if kind == "memset"
         else True
     )
@@ -416,7 +422,7 @@ def test_x86_tail_chunks(kind: str, size: int, expected: list[tuple[int, int]]) 
             offset = 0
             pointer_op = g.defining_op(pointer)
             if pointer_op is not None and pointer_op.name is ops.I_PtrAdd:
-                delta = g.int_constant(g.data_inputs(pointer_op)[1])
+                delta = g.int_constant(pointer_op.operands[1].value)
                 assert delta is not None
                 offset = delta
             width = MemOpAccess(typ).size
@@ -445,7 +451,7 @@ def test_slow_unaligned_vectors_and_tail_alignment(
         function, DataLayout(), memory_lowering_policy(target)
     )
     loads = [i for block in function for i in block if i.name is ops.I_Load]
-    vectors = [i for i in loads if isinstance(g.value_type(i), VectorType)]
+    vectors = [i for i in loads if isinstance(g.value_type(i.results[0]), VectorType)]
     assert len(vectors) == vector_count
     assert all(g.attr(i, "align") >= 16 for i in vectors)
 

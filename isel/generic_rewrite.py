@@ -37,7 +37,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
 from . import generic_ops as ops
-from .llvm2mir import GeneratedSource, LLVMSource, LLVMValueType
+from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .store_merging import merge_constant_stores
 

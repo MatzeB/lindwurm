@@ -11,6 +11,8 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
+from isel import generic_ops as ops
+from isel.llvm2mir import llvm2mir
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -22,10 +24,9 @@ from isel.switch import (
     Strategy,
     plan_switch,
 )
-from llvm_ir.instructions import Switch
 from llvm_parse.parser import parse
 from passes.run import PassRunContext
-from x86.lower_switch import POLICY
+from x86.isel.lower_switch import POLICY
 
 
 def _compile(source: str, stop_after: str | None = None) -> str:
@@ -344,11 +345,12 @@ def _plans(source: str) -> list[Strategy]:
     module = parse(StringIO(source))
     assert module is not None
     roots = [
-        plan_switch(inst, POLICY).root
+        plan_switch(inst, POLICY, layout=module.get_data_layout()).root
         for fn in module.functions
-        for block in fn
+        if fn
+        for block in llvm2mir(fn)
         for inst in block
-        if isinstance(inst, Switch)
+        if inst.name is ops.I_Switch
     ]
     nodes = []
     while roots:

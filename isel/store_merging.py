@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from ir.ir import Operation, OpResult, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.rewrite import emit_before, input_state
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
@@ -32,7 +32,7 @@ def _base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
     ):
         return pointer, 0
     while g.matches(pointer, ops.I_PtrAdd):
-        base, amount = g.data_inputs(pointer)
+        base, amount = g.data_inputs(g.operation(pointer))
         value = g.int_constant(amount)
         if value is None:
             break
@@ -91,7 +91,7 @@ def _merge(second: Operation, layout: DataLayout, max_bytes: int) -> bool:
         second,
         ops.I_Store,
         typ_void,
-        (ConstantInt(typ, bits), g.input_value(pointer, 1)),
+        (ConstantInt(typ, bits), pointer.operands[1].value),
         align=g.attr(pointer, "align"),
     )
     merged.add_operand(input_state(first))

@@ -1,7 +1,7 @@
 # x86-64 instruction selection
 
-The x86 patterns of `x86/isel.py`, with address matching in
-`x86/_isel_address.py`, switch dispatch selection in `x86/_isel_switch.py`, and
+The x86 patterns of `x86/isel/__init__.py`, with address matching in
+`x86/isel/_isel_address.py`, switch dispatch selection in `x86/isel/_isel_switch.py`, and
 the calling convention in `x86/cconv.py`. The
 target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
@@ -17,8 +17,10 @@ directly. LLVM constants, types, and retained instruction attributes remain
 frontend payloads. They do not provide the operand or state graph for selection.
 Register-operand builders accept only MIR `Value`s. Constants from opaque
 aggregate payloads are selected at the expansion boundary before reaching them.
-In `x86/isel.py`, `SourceValue` is confined to `_isel_value()` and
-`_isel_value_now()`, the worklist and immediate selection entry points.
+In `x86/isel/__init__.py`, `_isel_value()` and `_isel_value_now()` accept MIR `Value`s.
+Data worklist entries hold those values; state entries hold MIR operations.
+LLVM constants are inspected directly inside the `I_Constant` and `I_Global`
+rules and never queued.
 Instruction handlers take `Operation`; operand and width helpers take `Value`.
 The `_isel_*` helper modules use these same native types; their opaque constant
 helpers accept LLVM `Constant`s explicitly. Vector operation selection and
@@ -36,7 +38,7 @@ The selector copies generic ABI constraints from entry/exit arguments and
 call operands/results, and preserves explicit state edges. Its output includes
 the register constraints, call clobbers, stack
 objects, and callee-save values required by the existing machine passes.
-`x86/lowering.py` owns the convenience LLVM-to-generic-to-x86 pipeline;
+`x86/isel/lowering.py` owns the convenience LLVM-to-generic-to-x86 pipeline;
 callers wanting per-phase hooks use `cg_test.py`.
 
 Coverage is transitional. Vector and memory legalization run on generic MIR;
@@ -156,7 +158,7 @@ is chosen. Internal edges carry state; final edges carry the original or
 computed block arguments. Reachability cleanup removes bypassed blocks unless
 another reachable edge needs them. LLVM remains unchanged. There is no planned
 predecessor map or switch-plan storage in the selector: it walks `block.ins`.
-The lowered graph is printable with `--stop-after=x86.lower_switch.lower_x86_switches`.
+The lowered graph is printable with `--stop-after=x86.isel.lower_switch.lower_x86_switches`.
 
 `I_BitTest` exposes a word bit test returning i1, which selection uses as `bt`
 flags directly for branches and conditional moves. `I_JumpTable` takes a bounded
@@ -242,7 +244,7 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 
 ## Generic expansion boundary
 
-`x86/lower_generic.py:lower_x86_mir()` runs after vector and switch lowering and before
+`x86/isel/lower_generic.py:lower_x86_mir()` runs after vector and switch lowering and before
 `rewrite_generic_mir`, ABI planning and scalar legalization. It expands integer
 min/max, unsigned saturating subtract, population count, absolute differences,
 and unfused fmuladd. It also lowers memory/libm calls and unwind resume, expands
@@ -272,7 +274,7 @@ or scalar legalization run from the selection worklists.
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
   for sign-extendable ones, `movabs` otherwise.
 - Float constants are legalized by the `I_FloatConstant` rule registered in
-  `x86/legalize.py`. Positive zero stays an exact-bits constant selected as
+  `x86/isel/legalize.py`. Positive zero stays an exact-bits constant selected as
   `V_SET0`/`xorps`. Other scalar float/double constants become ordinary `I_Load`
   operations, preserving negative zero and NaN payloads. Their addresses are
   `I_Global` references to private read-only entries owned by
@@ -377,7 +379,7 @@ of narrow values take one of their own width.
   duplicated; x86 forwards these freezes to the already fixed MIR values.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
   is false. Other forms use the generic abs expansion.
-- **Bit counts and byte swaps** (`x86/_isel_intrinsics.py`) use the baseline
+- **Bit counts and byte swaps** (`x86/isel/_isel_intrinsics.py`) use the baseline
   ISA, as isel does not see the subtarget features yet. `llvm.ctlz` is `bsr`
   and an `xor` with width-1 that turns the index of the highest set bit into
   the count. `bsr` leaves its destination alone for a zero source, which the
@@ -432,7 +434,7 @@ of narrow values take one of their own width.
 
 ## Internal extended precision
 
-`x86/_isel_fp80.py` selects internal `x86_fp80` values without rounding them to
+`x86/isel/_isel_fp80.py` selects internal `x86_fp80` values without rounding them to
 binary64. Opcode and scratch-property definitions live in `x86/fp80.py`, so the
 MIR parser can load them without importing instruction selection. Their 80 meaningful bits occupy the low bits of ordinary VR128 SSA
 values, so existing copies, phis and spills preserve the full representation.
@@ -464,7 +466,7 @@ SQLite's formatting and numeric parsing use the supported internal subset.
 
 ## Scalar floating-point selects
 
-Before selection, `x86/lower_selects.py` supplies the generic MIR select-diamond
+Before selection, `x86/isel/lower_selects.py` supplies the generic MIR select-diamond
 policy described in `doc/isel.md`. It considers `float` and `double` results
 with integer or boolean conditions, keeping FCmp conditions (including a
 frozen FCmp) available for the XMM patterns below. A movable arm qualifies
@@ -670,7 +672,7 @@ choice between LEA and `add` for other uses does.
   elementary functions such as `llvm.pow` call the libm function of the same
   name (with `f` for `float`) the same way: without SSE4.1 there is no
   `roundsd`, and LLVM calls libm for these too.
-- **Invokes** (`x86/_isel_eh.py`): the call becomes the terminator of its
+- **Invokes** (`x86/isel/_isel_eh.py`): the call becomes the terminator of its
   block (`CALL64pcrel32_INVOKE` and friends, which `adjust()` in
   `x86/llvmtables/make_instruction_defs.py` copies from the calls), with the
   `INVOKE` control-flow shape: `outs[0]` to the normal destination, `outs[1]`
@@ -704,7 +706,7 @@ choice between LEA and `add` for other uses does.
 
 ## Memory intrinsic policy
 
-`x86/memops.py` translates `X86Policy` into the generic MIR expansion policy.
+`x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy.
 The byte limit defaults to 64 and remains independently configurable.
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;
 `memset_inline_max_stores` defaults to 16. Function `optsize`/`minsize` attributes
@@ -782,7 +784,7 @@ on setup because even a call without stack arguments needs an aligned stack.
 Register allocation reuses the same setup for spills, creating it if needed.
 
 An alloca outside the entry block or of a size known only at run time, a C
-variable-length array, is dynamic (`x86/_isel_dynamic_stack.py`): every
+variable-length array, is dynamic (`x86/isel/_isel_dynamic_stack.py`): every
 execution takes new memory below the stack pointer. Before selection each
 becomes an `alloca i8` of its size in bytes, rounded up to 16 so that RSP
 stays aligned for calls. It selects to a `sub` from RSP, whose new value is

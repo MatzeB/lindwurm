@@ -1,5 +1,5 @@
 """Select the intrinsics that are one or two instructions on x86-64, or a
-libm call, for x86/isel.py.
+libm call, for x86/isel/__init__.py.
 
 Only the baseline ISA is used, as nothing here sees the subtarget features
 yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
@@ -15,7 +15,7 @@ yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
   masks, shifts and OR, as LLVM expands it without GFNI.
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
-  `ISelContext.aggregate_parts` like any struct (`x86/_isel_eh.py`).
+  `ISelContext.aggregate_parts` like any struct (`x86/isel/_isel_eh.py`).
 - `trap` feeding `unreachable` through state is left to its `ud2`.
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
@@ -26,8 +26,8 @@ Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 from __future__ import annotations
 
 from ir.ir import Block, Operation, Value
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.isel import (
     Forward,
     isel_map_value,
@@ -37,11 +37,11 @@ from llvm_ir.types import IntegerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.mioperation import MIOperationName, new_mi_operation
 
-from . import isel
-from .gen import instructions as insn
-from .gen.registers import CLS_GR64
+from .. import isel
+from ..gen import instructions as insn
+from ..gen.registers import CLS_GR64
+from ..operands import CCODE, add_reg_op, add_reg_res
 from .isel_context import X86ISel
-from .operands import CCODE, add_reg_op, add_reg_res
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
 # calls `floor`, `llvm.floor.f32` calls `floorf`.
@@ -129,7 +129,7 @@ def _bit_scan(
 
 
 def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.value_type(llvm_call), name)
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     block = isel_parent(ctx, llvm_call)
     source: Value = g.call_arguments(llvm_call)[0]
@@ -141,7 +141,7 @@ def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 
 
 def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.value_type(llvm_call), name)
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
     block = isel_parent(ctx, llvm_call)
     source_value = g.call_arguments(llvm_call)[0]
@@ -159,7 +159,7 @@ def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 
 
 def _bswap(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.value_type(llvm_call), name)
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
     if bits == 16:
@@ -187,7 +187,7 @@ def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> 
 
 
 def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.value_type(llvm_call), name)
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
     if bits == 8:
@@ -222,7 +222,7 @@ def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 def _with_overflow(
     ctx: X86ISel, llvm_call: Operation, name: str, kind: str
 ) -> tuple[Value, Value]:
-    source_type = g.value_type(llvm_call)
+    source_type = g.attr(llvm_call, "function_type").return_type
     if not isinstance(source_type, StructType) or len(source_type.contained_types) != 2:
         raise ValueError(f"Invalid {name}")
     bits = _integer_bits(source_type.contained_types[0], name)

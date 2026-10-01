@@ -8,11 +8,12 @@ from io import StringIO
 import pytest
 
 from ir.ir import Block
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from isel.lower_switch import lower_switches
 from isel.mir_bounds import unsigned_upper_bound
+from isel.rewrite import as_value
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
@@ -20,7 +21,7 @@ from mir.jump_table import block_jump_table
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
-from x86.lower_switch import POLICY, lower_x86_switches
+from x86.isel.lower_switch import POLICY, lower_x86_switches
 from x86.policy import x86_policy
 
 
@@ -128,7 +129,7 @@ def test_dispatch_operations_have_real_successors(tables: bool) -> None:
         assert len(table.entries) == 8
         assert len(dispatch.outs) == 4
         assert set(table.entries) == set(range(4))
-        assert g.value_type(g.input_value(dispatches[0], 0)) == IntegerType(64)
+        assert g.value_type(dispatches[0].operands[0].value) == IntegerType(64)
     else:
         assert any(op.name is ops.I_BitTest for op in operations)
         assert not any(op.name is ops.I_JumpTable for op in operations)
@@ -185,10 +186,10 @@ def test_repeated_destinations_preserve_each_edges_arguments(
     # Rewrites may give repeated edges different arguments even though LLVM
     # requires equal phi inputs for a repeated predecessor.
     for edge, value in zip(entry.outs, (10, 20, 30), strict=True):
-        edge.operands[1].set(g.as_value(entry, ConstantInt(IntegerType(32), value)))
+        edge.operands[1].set(as_value(entry, ConstantInt(IntegerType(32), value)))
     assert unsigned_upper_bound(join.arguments[1]) == 30
     entry.terminator().operands[0].set(
-        g.as_value(entry, ConstantInt(IntegerType(32), selector))
+        as_value(entry, ConstantInt(IntegerType(32), selector))
     )
     policy = replace(POLICY, allow_constant_results=False)
     assert lower_switches(function, module.get_data_layout(), policy)

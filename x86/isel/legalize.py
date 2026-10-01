@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import fields, is_dataclass
 
 from ir.ir import Operation, OperationName
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMSource
 from isel.legalize import ScalarLegalizationPolicy
-from isel.llvm2mir import LegalizedScalarType, LLVMSource
 from llvm_ir.constants import ConstantFP
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalVariable
@@ -81,7 +81,7 @@ def _legalize_float_constant(
     block.operations[position:position] = (address, arbitrary)
     # Keep the data result identity, including its current type and uses.
     operation.name = ops.I_Load
-    operation.properties = g.GenericAttributes({"align": entry.alignment})
+    operation.properties = GenericAttributes({"align": entry.alignment})
     operation.add_operand(pointer)
     operation.add_operand(state)
     operation.add_result(type_state)  # Unused: nothing can modify the pool.

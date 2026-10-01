@@ -70,7 +70,7 @@ libfirm's own table reuses the integer codes for four of the relations;
 here those four are `FLOAT` codes as well, so that inversion never has to
 know what set the flags.
 
-Instruction selection (`_FCMP_CONDITIONS` in `x86/isel.py`) swaps the
+Instruction selection (`_FCMP_CONDITIONS` in `x86/isel/__init__.py`) swaps the
 operands of `olt`, `ole`, `ugt` and `uge`, as LLVM does: `a < b` is
 `ucomis` of `b, a` tested for ordered greater. Every predicate but `oeq` and
 `une` is then a single test.

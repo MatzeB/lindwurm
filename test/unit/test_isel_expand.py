@@ -19,9 +19,9 @@ from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from x86 import isel
-from x86.isel_context import X86ISel
-from x86.lower_generic import lower_x86_mir
-from x86.lowering import lower_to_x86
+from x86.isel.isel_context import X86ISel
+from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 

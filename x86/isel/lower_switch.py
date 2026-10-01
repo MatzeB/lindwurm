@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.lower_switch import lower_switches
 from isel.switch import SwitchLoweringPolicy
 from llvm_ir.data_layout import DataLayout
@@ -28,7 +28,7 @@ def lower_x86_switches(
         for operation in block:
             if operation.name is not generic_ops.I_Switch:
                 continue
-            typ = g.value_type(g.input_value(operation, 0))
+            typ = g.value_type(operation.operands[0].value)
             if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
                 raise ValueError(
                     "X86 switch selectors require integer widths 1 through 64"

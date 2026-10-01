@@ -15,8 +15,8 @@ from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, PointerType
 from mir.mistate import type_state
 
-from . import generic as g
 from . import generic_ops as ops
+from . import matchers as g
 from .rewrite import emit_before, input_state
 
 
@@ -33,7 +33,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     """Replace a relative-load call with pointer adds and a stateful i32 load."""
     if call.name is not ops.I_Call:
         return False
-    target = g.payload(g.input_value(call, 0))
+    target = g.payload(call.operands[0].value)
     if not isinstance(target, Function) or not (target.name or "").startswith(
         "llvm.load.relative."
     ):
@@ -43,7 +43,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     if (
         len(arguments) != 2
         or g.value_type(arguments[0]) != PointerType(0)
-        or g.value_type(call) != g.value_type(arguments[0])
+        or g.attr(call, "function_type").return_type != g.value_type(arguments[0])
         or not isinstance(offset_type, IntegerType)
         or target.name != f"llvm.load.relative.i{offset_type.bits}"
         or g.attr(call, "function_type").variable_arguments

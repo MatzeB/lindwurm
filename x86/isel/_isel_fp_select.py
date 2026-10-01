@@ -9,8 +9,8 @@ See doc/x86_isel.md for predicate, min/max and subtarget choices.
 from __future__ import annotations
 
 from ir.ir import Block, Operation, Value
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.isel import isel_parent
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
@@ -18,7 +18,7 @@ from mir.mioperation import MIOperationName, new_mi_operation
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.isel_context import X86ISel
+from x86.isel.isel_context import X86ISel
 from x86.operands import add_reg_op, add_reg_res
 
 # CMPSS/CMPSD predicate immediate and whether to exchange the operands.
@@ -87,7 +87,7 @@ def _minmax(
     minimum = pred in (Predicate.OLT, Predicate.ULE)
     if pred in (Predicate.ULE, Predicate.UGE):
         true, false = false, true
-    if g.value_type(select) is typ_float:
+    if g.value_type(select.results[0]) is typ_float:
         op = ins.I_MINSSrr if minimum else ins.I_MAXSSrr
     else:
         op = ins.I_MINSDrr if minimum else ins.I_MAXSDrr
@@ -96,13 +96,14 @@ def _minmax(
 
 def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     """Return an XMM select, or None for the existing GPR/CMOV lowering."""
-    if g.value_type(select) not in (typ_float, typ_double):
+    if g.value_type(select.results[0]) not in (typ_float, typ_double):
         return None
     compare, true, false = g.data_inputs(select)
     if (
         not g.matches(compare, generic_ops.I_FCmp)
         or len(g.data_uses(compare)) != 1
-        or g.value_type(g.input_value(compare, 0)) is not g.value_type(select)
+        or g.value_type(g.input_value(compare, 0))
+        is not g.value_type(select.results[0])
     ):
         return None
     if g.attr(compare, "pred") in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE):
@@ -116,10 +117,10 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     cc, swap = _MASK_PREDICATES[g.attr(compare, "pred")]
     if cc >= 8 and not avx:
         return None
-    lhs, rhs = g.data_inputs(compare)
+    lhs, rhs = g.data_inputs(g.operation(compare))
     if swap:
         lhs, rhs = rhs, lhs
-    single = g.value_type(select) is typ_float
+    single = g.value_type(select.results[0]) is typ_float
     # Emit legacy forms here; select_vex removes ties and chooses VEX forms.
     # Extended predicates only reach that rewrite in AVX-enabled functions.
     op = ins.I_CMPSSrri if single else ins.I_CMPSDrri

@@ -15,7 +15,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.policy import NO_FEATURES, X86Policy, x86_policy
 
 SHAPES = [

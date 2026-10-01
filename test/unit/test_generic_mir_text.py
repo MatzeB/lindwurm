@@ -7,12 +7,14 @@ from io import StringIO
 import pytest
 
 from ir.ir import Operation
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.model import LegalizedScalarType, LLVMValueType
+from isel.rewrite import set_attribute
 from llvm_ir.constants import ConstantFP, ConstantInt
+from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
@@ -20,9 +22,9 @@ from mir.mifunction import MIFunction
 from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
-from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.gen.registers import R_RDI, X86SubReg
-from x86.legalize import X86_SCALAR_LEGALIZATION
+from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.parse import parse_mir
 from x86.print import print_context
 
@@ -73,7 +75,7 @@ def test_memory_flags_gep_and_constant_payloads() -> None:
     gep = _ops(function, ops.I_GetElementPtr)[0]
     assert g.attr(gep, "inbounds") is True
     assert g.attr(gep, "source_element_type") == IntegerType(32)
-    constants = [g.payload(op) for op in _ops(function, ops.I_Constant)]
+    constants = [g.payload(op.results[0]) for op in _ops(function, ops.I_Constant)]
     assert sorted(c.value for c in constants if isinstance(c, ConstantInt)) == [-7, 42]
 
 
@@ -137,11 +139,11 @@ def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     select = _ops(function, ops.I_Select)[0]
-    g.set_attribute(select, "note", 'true\n"quoted"\\text\t')
+    set_attribute(select, "note", 'true\n"quoted"\\text\t')
     parsed = _roundtrip(function)
     assert parsed.name == "scheduled" and parsed.entry().name == "frame"
     assert g.attr(_ops(parsed, ops.I_Select)[0], "note") == 'true\n"quoted"\\text\t'
-    constants = [g.payload(op) for op in _ops(parsed, ops.I_Constant)]
+    constants = [g.payload(op.results[0]) for op in _ops(parsed, ops.I_Constant)]
     assert {c.bits for c in constants if isinstance(c, ConstantFP)} == {
         0x8000000000000000,
         0x7FF8000000000042,
@@ -157,7 +159,8 @@ def test_symbol_properties_and_type_identity() -> None:
     )
     assert module is not None
     parsed = _roundtrip(llvm2mir(module.functions[0]))
-    symbol = g.payload(_ops(parsed, ops.I_Global)[0])
+    symbol = g.payload(_ops(parsed, ops.I_Global)[0].results[0])
+    assert isinstance(symbol, GlobalValue)
     assert symbol.name == "odd global" and symbol.dso_local
     assert symbol.has_local_linkage()
     text = (

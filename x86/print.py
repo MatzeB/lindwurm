@@ -5,8 +5,8 @@ from typing import Any, TextIO
 
 from ir.ir import Operation
 from ir.print import PrintContext
-from isel.llvm2mir import print_attributes as print_generic_attributes
-from isel.llvm2mir import print_type as print_generic_type
+from isel.generic_print import print_attributes as print_generic_attributes
+from isel.generic_print import print_type as print_generic_type
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mioperation import is_mi_operation

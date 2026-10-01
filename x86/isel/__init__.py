@@ -17,9 +17,10 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic as g
 from isel import generic_ops
+from isel import matchers as g
 from isel.extension import ExtensionKind, KnownExtensions
+from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.isel import (
     Forward,
     WorklistSSAValue,
@@ -36,7 +37,6 @@ from isel.isel import (
     isel_set_or_enqueue,
     make_operand_constraint,
 )
-from isel.llvm2mir import LegalizedScalarType, LLVMValueType
 from isel.magic_division import (
     bounded_unsigned_division,
     is_power_of_two,
@@ -51,6 +51,7 @@ from isel.mir_state import (
     read_states,
 )
 from llvm_ir.constants import Constant as LLVMConstant
+from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -87,27 +88,17 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
-from x86.abi_phases import ABIPlan
-from x86.legalize import prune_constant_pool
+from x86.isel.abi_phases import ABIPlan
+from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
-from . import (
-    _isel_dynamic_stack,
-    _isel_eh,
-    _isel_fp80,
-    _isel_fp_select,
-    _isel_intrinsics,
-    _isel_switch,
-    _isel_vectors,
-    vex,
-)
-from ._isel_address import AddressMatch, match_address
-from .cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
-from .extension import x86_extension_rule
-from .frame import STACK_ALIGNMENT
-from .gen import instructions as x86_instructions
-from .gen.features import X86Feature
-from .gen.instructions import (
+from .. import vex
+from ..cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
+from ..extension import x86_extension_rule
+from ..frame import STACK_ALIGNMENT
+from ..gen import instructions as x86_instructions
+from ..gen.features import X86Feature
+from ..gen.instructions import (
     I_CDQ,
     I_CQO,
     I_JCC_1,
@@ -314,7 +305,7 @@ from .gen.instructions import (
     I_XOR64rr,
     I_XORPSrr,
 )
-from .gen.registers import (
+from ..gen.registers import (
     CLS_GR64,
     CLS_VR128,
     R_CL,
@@ -322,10 +313,9 @@ from .gen.registers import (
     R_RCX,
     X86SubReg,
 )
-from .generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
-from .instruction_lists import FLAG_PRODUCERS, FMA_FORMS
-from .isel_context import VarArgs, X86ISel
-from .operands import (
+from ..generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
+from ..instruction_lists import FLAG_PRODUCERS, FMA_FORMS
+from ..operands import (
     CCODE,
     CCODE_INVERTED,
     AddressOperand,
@@ -341,6 +331,17 @@ from .operands import (
     adjust_register_operand,
     ccode_needs_parity,
 )
+from . import (
+    _isel_dynamic_stack,
+    _isel_eh,
+    _isel_fp80,
+    _isel_fp_select,
+    _isel_intrinsics,
+    _isel_switch,
+    _isel_vectors,
+)
+from ._isel_address import AddressMatch, match_address
+from .isel_context import VarArgs, X86ISel
 from .vector import (
     require_vector_features,
     vector_bits,
@@ -398,7 +399,7 @@ def _isel_address_op(
     if _is_static_alloca(ctx, llvm_base):
         # A static alloca is a fixed offset from the stack pointer, which
         # frame lowering makes the base: N(%rsp), as LLVM's frame indices.
-        assert g.matches(llvm_base, generic_ops.I_Alloca)
+        assert llvm_base is not None
         assert address.address is None or address.address.symbol_or_stackaddress is None
         slot = _alloca_slot(ctx, g.operation(llvm_base))
         offset = address.address.offset if address.address is not None else 0
@@ -429,7 +430,7 @@ def _state_ref_value(ctx: X86ISel, reference: StateRef) -> Value | Forward:
     if operation.name is ARBITRARY:
         return isel_arbitrary_state(ctx)
     if operation.name is not STATE_JOIN:
-        return Forward(operation)
+        return Forward(reference)
     known = ctx.state_joins.get(reference)
     if known is not None:
         return known
@@ -446,8 +447,9 @@ def _set_or_enqueue_state(
 ) -> None:
     state = _state_ref_value(ctx, reference)
     if isinstance(state, Forward):
-        assert g.defining_op(state.source_value) is not None
-        isel_enqueue_state_value(ctx, operand, state.source_value)
+        assert isinstance(state.source_value, OpResult)
+        assert state.source_value.type is type_state
+        isel_enqueue_state_value(ctx, operand, state.source_value.owner)
     else:
         operand.set(state)
 
@@ -740,7 +742,7 @@ def _isel_funnel_shift(
 def _match_masked_count(source_value: Value, mask: int) -> Value | None:
     if not g.matches(source_value, generic_ops.I_And):
         return None
-    lhs, rhs = g.data_inputs(source_value)
+    lhs, rhs = g.data_inputs(g.operation(source_value))
     if _match_immediate_simple(lhs) == mask:
         return rhs
     if _match_immediate_simple(rhs) == mask:
@@ -751,7 +753,7 @@ def _match_masked_count(source_value: Value, mask: int) -> Value | None:
 def _match_negation(source_value: Value) -> Value | None:
     if not g.matches(source_value, generic_ops.I_Sub):
         return None
-    lhs, rhs = g.data_inputs(source_value)
+    lhs, rhs = g.data_inputs(g.operation(source_value))
     return rhs if _match_immediate_simple(lhs) == 0 else None
 
 
@@ -809,8 +811,8 @@ def _match_or_funnel_shift(
     if len(g.data_uses(lhs)) != 1 or len(g.data_uses(rhs)) != 1:
         return None
 
-    first, left_count = g.data_inputs(lhs)
-    second, right_count = g.data_inputs(rhs)
+    first, left_count = g.data_inputs(g.operation(lhs))
+    second, right_count = g.data_inputs(g.operation(rhs))
     bits = _gpr_bits(llvm_or.results[0])
     if bits not in (32, 64):
         return None
@@ -934,10 +936,10 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         inst
         for block in ctx.source
         for inst in block
-        if g.matches(inst, generic_ops.I_Call)
-        and isinstance(g.payload(g.input_value(inst, 0)), LLVMGlobalValue)
+        if inst.name is generic_ops.I_Call
+        and isinstance(g.payload(inst.operands[0].value), LLVMGlobalValue)
         and (
-            (g.attr(g.input_value(inst, 0), "name") or "").split(".")[:2]
+            (g.attr(inst.operands[0].value, "name") or "").split(".")[:2]
             == ["llvm", "va_start"]
         )
     ]
@@ -1060,7 +1062,7 @@ def _isel_va_builtin(ctx: X86ISel, call: Operation, name: str) -> tuple[Value, N
     arguments = g.call_arguments(call)
     if (
         name not in (stem, stem + ".p0")
-        or g.value_type(call) is not llvm_typ_void
+        or g.attr(call, "function_type").return_type is not llvm_typ_void
         or g.attr(call, "function_type").variable_arguments
         or (len(arguments) != (2 if copy else 1))
     ):
@@ -1091,9 +1093,9 @@ def _isel_va_builtin(ctx: X86ISel, call: Operation, name: str) -> tuple[Value, N
 
 
 def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
-    pointer = g.input_value(instruction, 0)
+    pointer = instruction.operands[0].value
     _va_pointer(pointer)
-    result_type = g.value_type(instruction)
+    result_type = g.value_type(instruction.results[0])
     floating = result_type in (typ_float, typ_double)
     if floating:
         bits = 32 if result_type is typ_float else 64
@@ -1161,9 +1163,9 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
 
 
 def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
-    assert g.value_type(call) is not typ_x86_fp80
+    assert g.attr(call, "function_type").return_type is not typ_x86_fp80
     assert X86Feature.FeatureFMA in ctx.policy.features
-    width = _float_bits(g.value_type(call))
+    width = _float_bits(g.attr(call, "function_type").return_type)
     block = isel_parent(ctx, call)
     a, b, negated = fmuladd_factors(call)
     c = g.call_arguments(call)[2]
@@ -1254,7 +1256,7 @@ def _isel_builtin(
             "llvm.fmuladd.f80": typ_x86_fp80,
         }[target_name]
         if (
-            g.value_type(llvm_call) is not expected
+            g.attr(llvm_call, "function_type").return_type is not expected
             or len(g.call_arguments(llvm_call)) != 3
             or any(
                 g.value_type(arg) is not expected for arg in g.call_arguments(llvm_call)
@@ -1271,7 +1273,7 @@ def _isel_builtin(
     ):
         expected = typ_float if target_name.endswith("f32") else typ_double
         if (
-            g.value_type(llvm_call) is not expected
+            g.attr(llvm_call, "function_type").return_type is not expected
             or len(g.call_arguments(llvm_call)) != 1
             or g.value_type(g.call_arguments(llvm_call)[0]) is not expected
             or g.attr(llvm_call, "function_type").variable_arguments
@@ -1295,7 +1297,7 @@ def _isel_builtin(
     if target_name == "llvm.va_end" or target_name.startswith("llvm.va_end."):
         arguments = g.call_arguments(llvm_call)
         if (
-            g.value_type(llvm_call) is not llvm_typ_void
+            g.attr(llvm_call, "function_type").return_type is not llvm_typ_void
             or g.attr(llvm_call, "function_type").variable_arguments
             or len(arguments) != 1
             or g.pointer_address_space(arguments[0]) is None
@@ -1320,7 +1322,7 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if _is_discarded_intrinsic(target_name):
-        if g.value_type(llvm_call) is not llvm_typ_void:
+        if g.attr(llvm_call, "function_type").return_type is not llvm_typ_void:
             raise ValueError(f"Invalid intrinsic {target_name}")
         # Facts for the optimizer and markers without code, as LLVM's
         # SelectionDAGBuilder discards them: pass the state on, and do not
@@ -1331,9 +1333,10 @@ def _isel_builtin(
         if len(source_operands) != 4:
             raise Exception(f"Invalid funnel shift intrinsic {target_name}")
         first, second, count = source_operands[1:]
-        if g.value_type(first) != g.value_type(llvm_call) or g.value_type(
-            second
-        ) != g.value_type(llvm_call):
+        if (
+            g.value_type(first) != g.attr(llvm_call, "function_type").return_type
+            or g.value_type(second) != g.attr(llvm_call, "function_type").return_type
+        ):
             raise Exception(f"Invalid funnel shift intrinsic {target_name}")
         left = target_name.startswith("llvm.fshl.")
         result = _isel_funnel_shift(ctx, llvm_call, first, second, count, left=left)
@@ -1368,7 +1371,7 @@ def _isel_call(
     invoke: bool = False,
 ) -> tuple[Value | Forward, Value | None]:
     """A call, a tail call, or with `invoke` the call as terminator of its
-    block (`x86/_isel_eh.py` adds the edges and maps the result)."""
+    block (`x86/isel/_isel_eh.py` adds the edges and maps the result)."""
     anchor = llvm_call
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
@@ -1386,7 +1389,7 @@ def _isel_call(
     if isinstance(g.payload(llvm_target), LLVMGlobalValue):
         target_name = g.attr(llvm_target, "name")
         if target_name.startswith("llvm."):
-            if not g.matches(llvm_call, generic_ops.I_Call):
+            if llvm_call.name is not generic_ops.I_Call:
                 raise Exception(f"TODO: invoke of the intrinsic {target_name}")
             return _isel_builtin(ctx, llvm_call)
 
@@ -1395,7 +1398,7 @@ def _isel_call(
     # actual operand types decide which registers they go in.
     abi_plan = ctx.source.abi_plan
     assert isinstance(abi_plan, ABIPlan)
-    call_plan = abi_plan.calls.get(g.operation(llvm_call))
+    call_plan = abi_plan.calls.get(llvm_call)
     calling_convention = (
         call_plan.convention
         if call_plan is not None
@@ -1441,8 +1444,8 @@ def _isel_call(
         )
         stack_access.store(op, slot, 0, argument)
 
-    if isinstance(g.payload(llvm_target), LLVMGlobalValue):
-        address = _constant_call_address(g.payload(llvm_target))
+    if isinstance(target := g.payload(llvm_target), LLVMGlobalValue):
+        address = _constant_call_address(target)
         if tail:
             op = I_TAILJMPd64
             properties = op.properties_type(dst=address)
@@ -1525,9 +1528,12 @@ def _isel_call(
     results = tuple(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
-    if _isel_eh.struct_members(g.value_type(llvm_call)) is not None:
+    if (
+        _isel_eh.struct_members(g.attr(llvm_call, "function_type").return_type)
+        is not None
+    ):
         # One value per member; an invoke passes them on along its normal
-        # edge (`x86/_isel_eh.py`).
+        # edge (`x86/isel/_isel_eh.py`).
         ctx.aggregate_parts[g.result_value(llvm_call)] = results
         return result_state, None
     result_value = None
@@ -1707,17 +1713,17 @@ ZERO_SIGN_CONDITIONS = frozenset(
 REUSE_FLAGS: bool = True
 
 
-def _isel_value_now(ctx: X86ISel, source_value: g.SourceValue) -> Value | None:
+def _isel_value_now(ctx: X86ISel, source_value: Value) -> Value | None:
     """Select immediately using the worklist's forwarding protocol.
 
     All source values already belong to legalized generic MIR.
     """
     while True:
-        value = ctx.value_map.get(g.result_value(source_value))
+        value = ctx.value_map.get(source_value)
         if value is None:
             value = _isel_value(ctx, source_value)
         if isinstance(value, Forward):
-            source_value = g.result_value(value.source_value)
+            source_value = value.source_value
             continue
         if value is None:
             return None
@@ -1777,7 +1783,7 @@ def _reuse_flags(
     cost a copy, which is no worse than the `test` it saves, since that fuses
     with the branch as the `add` does.
     """
-    value = ctx.value_map.get(g.result_value(source_value))
+    value = ctx.value_map.get(source_value)
     if value is None and (
         g.matches(source_value, generic_ops.I_Add)
         or g.matches(source_value, generic_ops.I_Sub)
@@ -1833,7 +1839,7 @@ def _strip_count_mask(count: Value, bits: int, register_bits: int) -> Value:
     value's instruction would still see the bits the mask removes."""
     if bits != register_bits or not g.matches(count, generic_ops.I_And):
         return count
-    first, second = g.data_inputs(count)
+    first, second = g.data_inputs(g.operation(count))
     for value, mask in ((first, second), (second, first)):
         constant = _match_immediate_simple(mask)
         if constant is not None and constant & (bits - 1) == bits - 1:
@@ -1949,7 +1955,7 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
     users = g.data_uses(llvm_icmp)
     fold_loads = (
         len(users) == 1
-        and g.defining_op(users[0].owner) is not None
+        and isinstance(users[0], OpOperand)
         and (g.value_block(users[0].owner) is g.value_block(llvm_icmp))
     )
 
@@ -1981,7 +1987,7 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
                 value, bit = bit_test
                 ccode = CCODE.ABOVE_EQUAL if ccode is CCODE.EQUAL else CCODE.BELOW
                 return ccode, _isel_bit_test(ctx, block, value, bit, bits)
-            first, second = g.data_inputs(lhs)
+            first, second = g.data_inputs(g.operation(lhs))
             if _match_immediate_simple(first) is not None:
                 first, second = second, first
             operands = _match_flag_operands(
@@ -2069,7 +2075,7 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> Value:
         new_mi_operation(I_JMP_1, block)
     else:
         assert len(edges) == 2 and len(g.data_inputs(llvm_br)) == 1
-        llvm_cond = g.input_value(llvm_br, 0)
+        llvm_cond = llvm_br.operands[0].value
         llvm_true_block, llvm_false_block = edges[0].dest, edges[1].dest
         ccode, eflags = _isel_condition(ctx, llvm_cond, block)
 
@@ -2097,7 +2103,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     """
     function = ctx.source
     call = _state_pred(ctx, llvm_return)
-    if not g.matches(call, generic_ops.I_Call):
+    if call is None or call.name is not generic_ops.I_Call:
         return None
     if (
         len(g.call_arguments(call)) > len(GR_PARAMETER_REGS)
@@ -2108,11 +2114,11 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     if [operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]]:
         if (
-            g.value_type(call) is llvm_typ_void
+            g.attr(call, "function_type").return_type is llvm_typ_void
             or g.value_block(llvm_return).outs[0].operands[1].value
             is not g.result_value(call)
             or len(g.data_uses(call)) != 1
-            or g.value_type(call)
+            or g.attr(call, "function_type").return_type
             != cast(
                 LLVMFunctionType, g.source_function(function).value_type
             ).return_type
@@ -2137,16 +2143,14 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         ):
             # A tail jump cannot move the callee's result after it returns.
             return None
-    elif g.value_type(call) is not llvm_typ_void:
+    elif g.attr(call, "function_type").return_type is not llvm_typ_void:
         return None
-    target = g.input_value(call, 0)
+    target = call.operands[0].value
     if not isinstance(g.payload(target), LLVMGlobalValue) or g.attr(
         target, "name"
     ).startswith("llvm."):
         return None
-    if any(
-        g.matches(inst, generic_ops.I_Alloca) for block in function for inst in block
-    ):
+    if any(inst.name is generic_ops.I_Alloca for block in function for inst in block):
         return None
     unsupported_attributes = {"byval", "sret", "inalloca", "preallocated"}
     attributes = [
@@ -2177,7 +2181,10 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
         # The callee produces the results after the jump. Forwarding an
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
-        if _isel_eh.struct_members(g.value_type(call)) is not None:
+        if (
+            _isel_eh.struct_members(g.attr(call, "function_type").return_type)
+            is not None
+        ):
             returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)]
         else:
             returned = () if value is None else (value,)
@@ -2267,7 +2274,7 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         assert isinstance(result, Value)
         return result
-    width = _float_bits(g.value_type(instruction))
+    width = _float_bits(g.value_type(instruction.results[0]))
     choices: dict[OperationName, tuple[MIOperationName, ...]] = {
         generic_ops.I_FAdd: (I_ADDSSrr, I_ADDSDrr, I_ADDSSrm, I_ADDSDrm),
         generic_ops.I_FSub: (I_SUBSSrr, I_SUBSDrr, I_SUBSSrm, I_SUBSDrm),
@@ -2309,8 +2316,11 @@ def _isel_fp_sign(ctx: X86ISel, instruction: Operation) -> Value:
 def _isel_bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         return result
-    source = g.input_value(instruction, 0)
-    source_type, dest_type = (g.value_type(source), g.value_type(instruction))
+    source = instruction.operands[0].value
+    source_type, dest_type = (
+        g.value_type(source),
+        g.value_type(instruction.results[0]),
+    )
     if source_type == dest_type:
         return Forward(source)
     if source_type in (typ_float, typ_double):
@@ -2346,8 +2356,8 @@ def _cmov_value(
 
 def _isel_u64_to_fp(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
-    source = g.input_value(instruction, 0)
-    width = _float_bits(g.value_type(instruction))
+    source = instruction.operands[0].value
+    width = _float_bits(g.value_type(instruction.results[0]))
     # For the upper half of u64, convert ((x >> 1) | (x & 1)) and double.
     # The sticky low bit preserves round-to-nearest-even, including values
     # just above a halfway point. Merely shifting loses that information.
@@ -2386,12 +2396,12 @@ def _isel_u64_to_fp(ctx: X86ISel, instruction: Operation) -> Value:
 
 def _isel_fp_to_u64(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
-    source = g.input_value(instruction, 0)
+    source = instruction.operands[0].value
     width = _float_bits(g.value_type(source))
     # Above 2^63, subtract that exactly representable offset, truncate using
     # the signed instruction, then restore the high bit. Out-of-range inputs
     # are LLVM poison; these ordinary conversions assume masked FP exceptions.
-    threshold = g.input_value(instruction, 1)
+    threshold = instruction.operands[1].value
     op = I_SUBSSrr if width == 32 else I_SUBSDrr
     subtract = new_mi_operation(op, block)
     _isel_reg_op(ctx, subtract, op.OP_src1, source)
@@ -2417,25 +2427,26 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         assert isinstance(result, Value)
         return result
-    source = g.input_value(instruction, 0)
-    source_type, dest_type = (g.value_type(source), g.value_type(instruction))
+    source = instruction.operands[0].value
+    source_type, dest_type = (
+        g.value_type(source),
+        g.value_type(instruction.results[0]),
+    )
     block = isel_parent(ctx, instruction)
     operand: Value = source
     if (
-        g.matches(instruction, generic_ops.I_FPExt)
+        instruction.name is generic_ops.I_FPExt
         and source_type is typ_float
         and (dest_type is typ_double)
     ):
         op = I_CVTSS2SDrr
     elif (
-        g.matches(instruction, generic_ops.I_FPTrunc)
+        instruction.name is generic_ops.I_FPTrunc
         and source_type is typ_double
         and (dest_type is typ_float)
     ):
         op = I_CVTSD2SSrr
-    elif g.matches(instruction, generic_ops.I_SIToFP) or g.matches(
-        instruction, generic_ops.I_UIToFP
-    ):
+    elif instruction.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP):
         width = _float_bits(dest_type)
         if not isinstance(source_type, LLVMIntegerType) or source_type.bits > 64:
             raise ValueError("Integer/FP conversion requires at most i64")
@@ -2448,14 +2459,14 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
                 source,
                 source_type.bits,
                 32,
-                signed=g.matches(instruction, generic_ops.I_SIToFP),
+                signed=instruction.name is generic_ops.I_SIToFP,
             )
             op = I_CVTSI2SDrr if width == 64 else I_CVTSI2SSrr
             return _register_move(ctx, block, op, operand)
         if source_type.bits != 32 and source_type.bits != 64:
             raise ValueError("Integer/FP conversion requires i32 or i64")
         wide = source_type == LLVMIntegerType(64)
-        if g.matches(instruction, generic_ops.I_UIToFP) and (
+        if instruction.name is generic_ops.I_UIToFP and (
             not (
                 g.attr(instruction, "flags") & FLAG_NNEG
                 or _already_extended(
@@ -2477,9 +2488,7 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         op = ((I_CVTSI2SSrr, I_CVTSI2SDrr), (I_CVTSI642SSrr, I_CVTSI642SDrr))[wide][
             width == 64
         ]
-    elif g.matches(instruction, generic_ops.I_FPToSI) or g.matches(
-        instruction, generic_ops.I_FPToUI
-    ):
+    elif instruction.name in (generic_ops.I_FPToSI, generic_ops.I_FPToUI):
         width = _float_bits(source_type)
         if not isinstance(dest_type, LLVMIntegerType) or dest_type.bits > 64:
             raise ValueError("FP/integer conversion requires at most i64")
@@ -2491,7 +2500,7 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         if dest_type.bits != 32 and dest_type.bits != 64:
             raise ValueError("FP/integer conversion requires i32 or i64")
         wide = dest_type == LLVMIntegerType(64)
-        if g.matches(instruction, generic_ops.I_FPToUI):
+        if instruction.name is generic_ops.I_FPToUI:
             if wide:
                 raise ValueError("FPToUI i64 must be lowered before selection")
             # Valid u32 results fit signed i64; only the low 32 bits are used.
@@ -2560,7 +2569,7 @@ _FCMP_SWAPPED = frozenset(
 def _isel_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
     """The flags of `ucomiss`/`ucomisd` for `instruction`; _FCMP_CONDITIONS
     has the condition to test."""
-    width = _float_bits(g.value_type(g.input_value(instruction, 0)))
+    width = _float_bits(g.value_type(instruction.operands[0].value))
     block = isel_parent(ctx, instruction)
     lhs, rhs = g.data_inputs(instruction)
     if g.attr(instruction, "pred") in _FCMP_SWAPPED:
@@ -2972,7 +2981,7 @@ def _isel_shift(
         return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
-    type = g.value_type(llvm_binop)
+    type = g.value_type(llvm_binop.results[0])
 
     assert isinstance(type, LLVMIntegerType)
     size = type.bits
@@ -3092,7 +3101,7 @@ def _isel_ext_impl(
     op_r: MIOperationName,
     op_m: MIOperationName,
 ) -> Value:
-    source_value = g.input_value(llvm_cast, 0)
+    source_value = llvm_cast.operands[0].value
     block = isel_parent(ctx, llvm_cast)
 
     if (match := _match_load_address_operand(ctx, source_value)) is not None:
@@ -3134,9 +3143,9 @@ def _already_extended(
 def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_sext)) is not None:
         return result
-    source_value = g.input_value(llvm_sext, 0)
+    source_value = llvm_sext.operands[0].value
     from_type = g.value_type(source_value)
-    to_type = g.value_type(llvm_sext)
+    to_type = g.value_type(llvm_sext.results[0])
     assert isinstance(from_type, LLVMIntegerType)
     assert isinstance(to_type, LLVMIntegerType)
     from_bits = from_type.bits
@@ -3193,9 +3202,9 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
 def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_zext)) is not None:
         return result
-    source_value = g.input_value(llvm_zext, 0)
+    source_value = llvm_zext.operands[0].value
     from_type = g.value_type(source_value)
-    to_type = g.value_type(llvm_zext)
+    to_type = g.value_type(llvm_zext.results[0])
     assert isinstance(from_type, LLVMIntegerType)
     assert isinstance(to_type, LLVMIntegerType)
     from_bits = from_type.bits
@@ -3256,11 +3265,11 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
         return slot
     if g.attr(llvm_alloca, "inalloca") or g.attr(llvm_alloca, "swifterror"):
         raise ValueError("inalloca and swifterror allocations are not supported")
-    address_space = g.pointer_address_space(llvm_alloca)
+    address_space = g.pointer_address_space(llvm_alloca.results[0])
     assert address_space is not None
     if address_space != 0:
         raise ValueError("Alloca in a nonzero address space is not supported")
-    count = g.input_value(llvm_alloca, 0)
+    count = llvm_alloca.operands[0].value
     assert g.int_constant(count) is not None
     count_type = g.value_type(count)
     assert isinstance(count_type, LLVMIntegerType)
@@ -3283,8 +3292,10 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
 
 
 def _is_static_alloca(ctx: X86ISel, value: Value | None) -> bool:
-    return g.matches(value, generic_ops.I_Alloca) and (
-        not _isel_dynamic_stack.is_dynamic_alloca(g.operation(value), ctx.source)
+    return (
+        value is not None
+        and g.matches(value, generic_ops.I_Alloca)
+        and not _isel_dynamic_stack.is_dynamic_alloca(g.operation(value), ctx.source)
     )
 
 
@@ -3344,7 +3355,7 @@ def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Valu
 
 
 def _isel_inttoptr(ctx: X86ISel, llvm_inttoptr: Operation) -> Value | Forward:
-    llvm_op = g.input_value(llvm_inttoptr, 0)
+    llvm_op = llvm_inttoptr.operands[0].value
     bits = _gpr_bits(llvm_op)
     if bits == 64:
         return Forward(llvm_op)
@@ -3362,14 +3373,14 @@ def _isel_inttoptr(ctx: X86ISel, llvm_inttoptr: Operation) -> Value | Forward:
 
 
 def _isel_ptrtoint(_ctx: X86ISel, llvm_ptrtoint: Operation) -> Forward:
-    llvm_op = g.input_value(llvm_ptrtoint, 0)
+    llvm_op = llvm_ptrtoint.operands[0].value
     return Forward(llvm_op)
 
 
 def _isel_trunc(ctx: X86ISel, llvm_trunc: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_trunc)) is not None:
         return result
-    llvm_op = g.input_value(llvm_trunc, 0)
+    llvm_op = llvm_trunc.operands[0].value
     return Forward(llvm_op)
 
 
@@ -3565,7 +3576,7 @@ def _isel_divrem(
     ctx: X86ISel,
     instruction: Operation,
 ) -> tuple[Value | Forward, Value]:
-    typ = g.value_type(instruction)
+    typ = g.value_type(instruction.results[0])
     if isinstance(typ, LLVMVectorType):
         value = _isel_vectors.select_constant_divrem(ctx, instruction)
         state = _isel_builtin_state(ctx, instruction)
@@ -3574,9 +3585,7 @@ def _isel_divrem(
     if not isinstance(typ, LLVMIntegerType) or not 1 <= typ.bits <= 64:
         raise ValueError("Integer division/remainder supports scalar widths 1 to 64")
     bits = typ.bits
-    signed = g.matches(instruction, generic_ops.I_SDiv) or g.matches(
-        instruction, generic_ops.I_SRem
-    )
+    signed = instruction.name in (generic_ops.I_SDiv, generic_ops.I_SRem)
     block = isel_parent(ctx, instruction)
 
     def extend_operand(value: Value) -> Value:
@@ -3620,13 +3629,13 @@ def _isel_divrem(
         add_reg_res(operation, op.RES_EFLAGS)
         return result
 
-    constant = _match_immediate_simple(g.input_value(instruction, 1))
+    constant = _match_immediate_simple(instruction.operands[1].value)
     if constant is not None and constant & ((1 << bits) - 1):
         mask = (1 << bits) - 1
         divisor = constant & mask
         if signed and divisor >> (bits - 1):
             divisor -= 1 << bits
-        dividend = extend_operand(g.input_value(instruction, 0))
+        dividend = extend_operand(instruction.operands[0].value)
         if not g.is_selected(dividend, ctx.function):
             selected = _isel_value_now(ctx, dividend)
             if selected is None:
@@ -3640,11 +3649,10 @@ def _isel_divrem(
             bits,
             divisor,
             signed=signed,
-            remainder=g.matches(instruction, generic_ops.I_SRem)
-            or g.matches(instruction, generic_ops.I_URem),
+            remainder=instruction.name in (generic_ops.I_SRem, generic_ops.I_URem),
             largest=None
             if signed
-            else min(unsigned_upper_bound(g.input_value(instruction, 0)), mask),
+            else min(unsigned_upper_bound(instruction.operands[0].value), mask),
         )
         # Nothing traps any more: the division leaves the state as it was.
         constant_state = _isel_builtin_state(ctx, instruction)
@@ -3689,8 +3697,7 @@ def _isel_divrem(
     remainder_value = add_reg_res(operation, remainder)
     result = (
         remainder_value
-        if g.matches(instruction, generic_ops.I_SRem)
-        or g.matches(instruction, generic_ops.I_URem)
+        if instruction.name in (generic_ops.I_SRem, generic_ops.I_URem)
         else quotient_value
     )
     # DIV/IDIV leave flags undefined: model the clobber so a live comparison is
@@ -3713,7 +3720,7 @@ def _isel_parameter(ctx: X86ISel, llvm_phi: BlockArgument) -> Value:
 def lane_zero_splat(insert: Operation, index: int) -> Operation | None:
     """The shuffle repeating lane 0 of `insert`, if that is an insert of the
     element at operand `index` into an undefined vector."""
-    if not g.matches(insert, generic_ops.I_InsertElement) or index != 1:
+    if insert.name is not generic_ops.I_InsertElement or index != 1:
         return None
     vector, _, position = g.data_inputs(insert)
     if (
@@ -3723,11 +3730,13 @@ def lane_zero_splat(insert: Operation, index: int) -> Operation | None:
     ):
         return None
     for use in g.data_uses(insert):
+        if not isinstance(use, OpOperand):
+            continue
         shuffle = use.owner
         if (
-            g.matches(shuffle, generic_ops.I_ShuffleVector)
+            shuffle.name is generic_ops.I_ShuffleVector
             and use.number == 0
-            and ((mask := g.vector_mask(shuffle)) is not None)
+            and ((mask := g.vector_mask(shuffle.results[0])) is not None)
             and all(lane in (0, None) for lane in mask)
         ):
             return shuffle
@@ -3739,18 +3748,19 @@ def splatted_load(ctx: X86ISel, llvm_load: Operation) -> bool:
     which `movddup` does with the load (SSE3)."""
     return (
         X86Feature.FeatureSSE3 in ctx.policy.features
-        and g.value_type(llvm_load) is typ_double
+        and g.value_type(llvm_load.results[0]) is typ_double
         and (g.attr(llvm_load, "ordering") is None)
         and (not g.attr(llvm_load, "volatile"))
         and any(
-            lane_zero_splat(use.owner, use.number) for use in g.data_uses(llvm_load)
+            isinstance(use, OpOperand) and lane_zero_splat(use.owner, use.number)
+            for use in g.data_uses(llvm_load)
         )
     )
 
 
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
-    llvm_ptr = g.input_value(llvm_load, 0)
-    source_type = g.value_type(llvm_load)
+    llvm_ptr = llvm_load.operands[0].value
+    source_type = g.value_type(llvm_load.results[0])
     address = match_address(llvm_ptr, ctx.data_layout)
 
     if isinstance(source_type, LLVMVectorType):
@@ -3879,7 +3889,9 @@ def _same_address(ctx: X86ISel, first: Value, second: Value) -> bool:
 
 def _same_address_term(first: Value | None, second: Value | None) -> bool:
     return first is second or (
-        isinstance(g.payload(first), LLVMGlobalValue)
+        first is not None
+        and second is not None
+        and isinstance(g.payload(first), LLVMGlobalValue)
         and g.payload(first) is g.payload(second)
     )
 
@@ -3895,13 +3907,15 @@ def _match_read_modify_write(
     with zero in the store's block, which take the instruction's flags
     (`memory_flags`) where those say what they test, as `_reuse_flags()`
     would for a register."""
-    value = g.input_value(llvm_store, 0)
-    llvm_ptr = g.input_value(llvm_store, 1)
-    kind = _READ_MODIFY_WRITE.get(g.opcode(value))
+    value = llvm_store.operands[0].value
+    llvm_ptr = llvm_store.operands[1].value
+    operation = g.defining_op(value)
+    if operation is None:
+        return None
+    kind = _READ_MODIFY_WRITE.get(operation.name)
     source_type = g.value_type(value)
     if (
         kind is None
-        or g.defining_op(value) is None
         or (not isinstance(source_type, LLVMIntegerType))
         or (source_type.bits not in (8, 16, 32, 64))
         or (g.attr(llvm_store, "ordering") is not None)
@@ -3920,7 +3934,7 @@ def _match_read_modify_write(
         if (
             not REUSE_FLAGS
             or bits not in (32, 64)
-            or (not g.matches(user, generic_ops.I_ICmp))
+            or user.name is not generic_ops.I_ICmp
             or (g.value_block(user) is not g.value_block(llvm_store))
         ):
             return None
@@ -3929,8 +3943,9 @@ def _match_read_modify_write(
             return None
     load = _state_pred(ctx, llvm_store)
     if (
-        not g.matches(load, generic_ops.I_Load)
-        or not _same_address(ctx, g.input_value(load, 0), llvm_ptr)
+        load is None
+        or load.name is not generic_ops.I_Load
+        or not _same_address(ctx, load.operands[0].value, llvm_ptr)
         or g.attr(load, "ordering") is not None
         or g.attr(load, "volatile")
         or (len(g.data_uses(load)) != 1)
@@ -3938,7 +3953,7 @@ def _match_read_modify_write(
         or (load in ctx.state_map and llvm_store not in ctx.state_map)
     ):
         return None
-    lhs, rhs = g.data_inputs(value)
+    lhs, rhs = g.data_inputs(operation)
     load_result = g.result_value(load)
     if rhs is load_result and name != "SUB":
         lhs, rhs = rhs, lhs
@@ -3959,7 +3974,7 @@ def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
         assert isinstance(known, Value)
         return known
     load, llvm_store = match.load, match.store
-    llvm_ptr = g.input_value(llvm_store, 1)
+    llvm_ptr = llvm_store.operands[1].value
     source_type = g.value_type(match.value)
     assert isinstance(source_type, LLVMIntegerType)
     bits = source_type.bits
@@ -4005,7 +4020,7 @@ def _read_modify_write_flags(ctx: X86ISel, value: Value) -> Value | None:
         if not isinstance(use, OpOperand):
             continue
         user = use.owner
-        if g.matches(user, generic_ops.I_Store) and use.number == 0:
+        if user.name is generic_ops.I_Store and use.number == 0:
             match = _match_read_modify_write(ctx, user)
             if match is not None:
                 _isel_read_modify_write(ctx, match)
@@ -4017,8 +4032,8 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
         return _isel_read_modify_write(ctx, read_modify_write)
-    llvm_store_value = g.input_value(llvm_store, 0)
-    llvm_ptr = g.input_value(llvm_store, 1)
+    llvm_store_value = llvm_store.operands[0].value
+    llvm_ptr = llvm_store.operands[1].value
     source_type = g.value_type(llvm_store_value)
     address = match_address(llvm_ptr, ctx.data_layout)
 
@@ -4148,9 +4163,9 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
 
     block = isel_parent(ctx, llvm_select)
     ccode, eflags = _isel_condition(ctx, llvm_cond, block)
-    floating = g.value_type(llvm_select) in (typ_float, typ_double)
+    floating = g.value_type(llvm_select.results[0]) in (typ_float, typ_double)
     bits = (
-        _float_bits(g.value_type(llvm_select))
+        _float_bits(g.value_type(llvm_select.results[0]))
         if floating
         else _gpr_bits(llvm_select.results[0])
     )
@@ -4191,11 +4206,11 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
 
 
 def _state_divrem(ctx: X86ISel, value: Operation) -> Value | Forward:
-    assert (
-        g.matches(value, generic_ops.I_SDiv)
-        or g.matches(value, generic_ops.I_UDiv)
-        or g.matches(value, generic_ops.I_SRem)
-        or g.matches(value, generic_ops.I_URem)
+    assert value.name in (
+        generic_ops.I_SDiv,
+        generic_ops.I_UDiv,
+        generic_ops.I_SRem,
+        generic_ops.I_URem,
     )
     state, _ = _isel_divrem(ctx, value)
     return state
@@ -4216,9 +4231,9 @@ def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, value)) is not None:
         return result
     assert len(g.data_inputs(value)) == 1
-    operand = g.input_value(value, 0)
+    operand = value.operands[0].value
     if g.is_undef_or_poison(operand):
-        if g.value_type(value) in (typ_float, typ_double):
+        if g.value_type(value.results[0]) in (typ_float, typ_double):
             return add_reg_res(
                 new_mi_operation(x86_instructions.I_V_SET0, ctx.entry),
                 x86_instructions.I_V_SET0.RES_dst,
@@ -4228,11 +4243,11 @@ def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
 
 
 def _value_divrem(ctx: X86ISel, value: Operation) -> Value:
-    assert (
-        g.matches(value, generic_ops.I_SDiv)
-        or g.matches(value, generic_ops.I_UDiv)
-        or g.matches(value, generic_ops.I_SRem)
-        or g.matches(value, generic_ops.I_URem)
+    assert value.name in (
+        generic_ops.I_SDiv,
+        generic_ops.I_UDiv,
+        generic_ops.I_SRem,
+        generic_ops.I_URem,
     )
     _state, result = _isel_divrem(ctx, value)
     return result
@@ -4275,13 +4290,14 @@ def _isel_specialized_value(
     return _isel_vectors.select_value(ctx, operation)
 
 
-def _isel_constant(ctx: X86ISel, operation: Operation) -> Value | Forward:
+def _isel_constant(ctx: X86ISel, operation: Operation) -> Value:
     """Select an opaque I_Constant payload, including constant expressions."""
-    constant = g.payload(operation)
+    constant = g.payload(operation.results[0])
     assert isinstance(constant, LLVMConstant)
     assert not isinstance(constant, (LLVMGlobalValue, LLVMUndefValue))
-    if (result := _isel_fp80.select_value(ctx, constant)) is not None:
-        return result
+    if constant.type is typ_x86_fp80:
+        assert isinstance(constant, LLVMConstantFP)
+        return _isel_vectors._bits(ctx, constant.bits)
     if (result := _isel_vectors.select_constant(ctx, constant)) is not None:
         return result
     raise NotImplementedError(f"No x86 constant rewrite for {type(constant).__name__}")
@@ -4297,7 +4313,7 @@ def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
 
 def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.FloatConstant)
-    assert g.value_type(operation) in (typ_float, typ_double)
+    assert g.value_type(operation.results[0]) in (typ_float, typ_double)
     assert operation.properties.bits == 0, "Nonzero FP constant requires legalization"
     zero = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
     return add_reg_res(zero, x86_instructions.I_V_SET0.RES_dst)
@@ -4305,7 +4321,7 @@ def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
 
 def _isel_undef_value(ctx: X86ISel, operation: Operation) -> Value:
     """Choose bits for undef/poison; vectors and fp80 use stable zero bits."""
-    typ = g.value_type(operation)
+    typ = g.value_type(operation.results[0])
     if isinstance(typ, LLVMVectorType):
         vector_bits(typ)
         return _isel_vectors._bits(ctx, 0)
@@ -4315,7 +4331,7 @@ def _isel_undef_value(ctx: X86ISel, operation: Operation) -> Value:
 
 
 def _isel_global(ctx: X86ISel, operation: Operation) -> Value:
-    value = g.payload(operation)
+    value = g.payload(operation.results[0])
     assert isinstance(value, LLVMGlobalValue)
     return _isel_global_value(ctx, value)
 
@@ -4409,7 +4425,7 @@ def _isel_state(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     return rule(ctx, instruction)
 
 
-def _isel_value(ctx: X86ISel, value: g.SourceValue) -> Value | Forward | None:
+def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
     if isinstance(value, BlockArgument):
         return _isel_parameter(ctx, value)
     operation = g.operation(value)
@@ -4476,28 +4492,28 @@ def _select_function(ctx: X86ISel) -> MIFunction:
     ctx.extensions = KnownExtensions(x86_extension_rule, infer_block_arguments=False)
     _setup_function_arguments(ctx)
 
-    for block in g.source_blocks(ctx.source):
+    for block in ctx.source.blocks[:-1]:
         for instruction in block:
-            if g.matches(instruction, generic_ops.I_Call):
-                target = g.input_value(instruction, 0)
+            if instruction.name is generic_ops.I_Call:
+                target = instruction.operands[0].value
                 if isinstance(
                     g.payload(target), LLVMGlobalValue
                 ) and _is_discarded_intrinsic(g.attr(target, "name")):
                     _isel_builtin(ctx, instruction)
-            if (
-                g.matches(instruction, generic_ops.I_SDiv)
-                or g.matches(instruction, generic_ops.I_UDiv)
-                or g.matches(instruction, generic_ops.I_SRem)
-                or g.matches(instruction, generic_ops.I_URem)
+            if instruction.name in (
+                generic_ops.I_SDiv,
+                generic_ops.I_UDiv,
+                generic_ops.I_SRem,
+                generic_ops.I_URem,
             ):
-                typ = g.value_type(instruction)
+                typ = g.value_type(instruction.results[0])
                 if isinstance(typ, LLVMIntegerType) and not 1 <= typ.bits <= 64:
                     raise ValueError(
                         "Integer division/remainder supports scalar widths 1 to 64"
                     )
 
     adjustments = _isel_dynamic_stack.select_dynamic_allocas(ctx)
-    blocks = tuple(g.source_blocks(ctx.source))
+    blocks = tuple(ctx.source.blocks[:-1])
     covered: set[Block] = set()
 
     def enqueue_root(block: Block) -> None:
@@ -4532,13 +4548,13 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
         if isinstance(item, WorklistSSAValue):
-            source_value = g.result_value(item.source_value)
+            source_value = item.source_value
             while True:
                 value: Value | Block | Forward | None = value_map.get(source_value)
                 if value is None:
                     value = _isel_value(ctx, source_value)
                 if isinstance(value, Forward):
-                    source_value = g.result_value(value.source_value)
+                    source_value = value.source_value
                     continue
                 if value is not None:
                     isel_map_value(ctx, source_value, value)
@@ -4555,7 +4571,9 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             if state_value is None:
                 state_value = _isel_state(ctx, instruction)
             if isinstance(state_value, Forward):
-                instruction = g.operation(state_value.source_value)
+                assert isinstance(state_value.source_value, OpResult)
+                assert state_value.source_value.type is type_state
+                instruction = state_value.source_value.owner
                 continue
             if state_value is not None:
                 isel_map_state(ctx, instruction, state_value)

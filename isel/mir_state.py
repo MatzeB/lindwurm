@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OpResult, Value
-from isel import generic as g
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import new_mi_operation
@@ -56,7 +55,7 @@ def load_fold_would_cycle(load: Operation, consumer: Operation) -> bool:
 def read_states(graph: MIFunction) -> StatePlan:
     plan = StatePlan()
     arbitrary: Value | None = None
-    for block in g.source_blocks(graph):
+    for block in graph.blocks[:-1]:
         previous = None
         for instruction in tuple(block.operations):
             if instruction.name in (ARBITRARY, STATE_JOIN):

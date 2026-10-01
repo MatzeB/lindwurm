@@ -30,7 +30,8 @@ and other details remain available to subsequent lowering.
 LLVM types initially remain attached to SSA values. Later phases can replace
 them with legalized carrier types or fixed register constraints.
 `LLVM_TO_GENERIC` in `isel/llvm2mir.py` maps LLVM classes to these generic
-operation names explicitly; the generic operations do not import LLVM classes.
+operation names explicitly. `isel/generic_ops.py` also owns the generic value
+types and properties, including retained LLVM types and source records.
 
 The transfer creates a MIR block per LLVM block, an ABI exit block, entry
 arguments for LLVM parameters, and block arguments for phis. Incoming phi
@@ -41,8 +42,9 @@ does not have MIR's `SCHEDULED` property.
 
 ## Generic MIR text
 
-`isel/model.py` holds semantic types and retained attributes; `isel/text.py`
-prints and parses the generic dialect through the MIR hooks. The target reader
+`isel/generic_ops.py` holds semantic types and retained attributes.
+`isel/generic_print.py` and `isel/generic_parse.py` print and parse the generic
+dialect through the MIR hooks. The target reader
 registers both generic and machine opcodes. Generic operands may be bare SSA
 names; machine operands still require their constraints. Both use the same
 explicit `    > destination: values` block exits.
@@ -111,7 +113,7 @@ reuses the old LLVM operand as evidence.
 MIR before scalar type legalization and ABI materialization. A target's
 `VectorLegalizationPolicy` chooses which operations require scalar fallback
 and the legal packed pieces for wide memory. The x86 entry point is
-`x86/vector_legalize.py:legalize_x86_vectors()`; it also checks features before
+`x86/isel/vector_legalize.py:legalize_x86_vectors()`; it also checks features before
 rewrites can remove vector operations. Both codegen drivers run this phase,
 and `--stop-after=legalize_x86_vectors` exposes its result.
 
@@ -149,7 +151,7 @@ would make intermediate verification and debugging harder.
 
 ## First legalization and ABI phases
 
-`x86/abi_phases.py:plan_x86_abi()` classifies the source function signature
+`x86/isel/abi_phases.py:plan_x86_abi()` classifies the source function signature
 and ordinary calls using LLVM types before legalization changes value types.
 It reuses `x86/cconv.py:decide_calling_conv()`. The plan records register and
 stack locations, return registers, and call clobbers on the `MIFunction`.
@@ -177,7 +179,7 @@ bits are unspecified. Consumers extend when they need those bits. This
 changes SSA values, including block arguments and edge destinations,
 together. It does not change an operation's source-type meaning.
 
-The initial x86 policy in `x86/legalize.py` uses 32 bits for integer source
+The initial x86 policy in `x86/isel/legalize.py` uses 32 bits for integer source
 widths up to 32, and 64 bits for widths up to 64. It gives address-space-zero
 pointers a 64-bit carrier when the data layout specifies 64-bit pointers.
 Pointer carrier widths are independent of GEP index widths. Unsupported
@@ -331,7 +333,7 @@ along with parallel loads.
 `x86_select_instructions(MIFunction, policy)` consumes the generic MIR after
 legalization and ABI materialization. It returns a separate, unscheduled MIR
 function containing selected instructions and register constraints. It no
-longer accepts an LLVM function. `x86/lowering.py:lower_to_x86()` is a
+longer accepts an LLVM function. `x86/isel/lowering.py:lower_to_x86()` is a
 convenience pipeline for clients starting with LLVM; `cg_test.py` runs the
 same phases separately for verification, printing, and stop points.
 
@@ -341,14 +343,23 @@ and `BlockEdgeOperand` objects. Block parameters and CFG edges are consumed
 directly. Selection maps source SSA results to output values, and source
 operations to output states. No graph, instruction, parameter, or use views
 are created. Rule arguments and matched loads/stores use `Operation`; SSA
-operands and computed values use `Value`. The broader `SourceValue` union is
-reserved for helpers that also accept opaque constant/global payloads. Operand queries preserve native `Value` types
-when their input is MIR.
+operands and computed values use `Value`. Data worklist entries contain only
+MIR values, and state/terminator entries contain MIR operations. Forwarding
+refers to a MIR value, including the exact state result when forwarding state;
+LLVM payloads never enter the queues.
 
-`isel/generic.py` shares small opcode, logical-type, and constant-payload
-queries. Opaque LLVM constants/globals and retained non-SSA attributes remain
-frontend payloads; their instruction operands and use lists are never the
-selection graph. Expansions build native generic operations in the input CFG
+`isel/matchers.py` shares small opcode, logical-type, and constant-payload
+queries on MIR values and operations. Rules with an `Operation` compare its
+`name` directly; `matches()` is only for SSA values, whose definition may be
+an operation result or a block argument. Payload, type, constant-bit, mask, and
+single-input queries take SSA values only. `data_inputs()` takes an operation
+and returns its non-state operands. Operation callers pass explicit data results
+to value queries; void calls use their function type for the return type.
+`isel/rewrite.py` owns construction and
+mutation helpers. Its builders accept LLVM constants for convenience, wrapping
+them in MIR definitions before adding operands. Opaque LLVM constants/globals
+and retained non-SSA attributes remain frontend payloads; their instruction
+operands and use lists are never the selection graph. Expansions build native generic operations in the input CFG
 before selection, so ordinary legalization and ABI planning see their results.
 Because input and output both contain MIR values, paths accepting either check
 which function owns a value before deciding whether it needs selection.
@@ -396,8 +407,8 @@ chain of `PtrAdd` byte offsets, so that address matching has one shape to deal
 with, and loop counters whose exit test reads the old value get their update
 rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
-policies for general loop strength reduction and exposing conditional computations by turning
-selects into diamonds. A target with negated multiply-adds can also have
+a policy for general loop strength reduction. Conditional computations are
+exposed by the generic MIR select-lowering pass. A target with negated multiply-adds can also have
 negations moved out of products and splats into the factors of
 `llvm.fmuladd` (`isel/negation.py`), as LLVM's instcombine does; only where
 every use ends in such a factor, since elsewhere a negation with two users
@@ -413,9 +424,9 @@ includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR
 
 ## Select diamonds
 
-`isel/select_diamonds.py:lower_selects()` works on unscheduled generic MIR,
+`isel/lower_selects.py:lower_selects()` works on unscheduled generic MIR,
 after generic expansion and before ABI materialization and scalar legalization.
-`x86/lower_selects.py` supplies the profitability policy and exposes the
+`x86/isel/lower_selects.py` supplies the profitability policy and exposes the
 `lower_x86_selects` pass. The default budgets allow 32 diamonds per function
 and 32 operations per arm. Existing protected arms count against the budget
 when the pass runs again. `--no-select-diamonds` disables it.
@@ -448,9 +459,6 @@ Every nonempty arm gets `MIBlockProperties.no_edge_hoist`. Selection copies
 this property to x86 MIR, and the MIR reader/printer retain it. Placement can
 sink exclusive work into the arm, but edge-move hoisting must not speculate
 that work again. An empty arm branches directly to the merge, making a triangle.
-
-The older LLVM-only `isel/selects.py` and `x86/selects.py` remain for standalone
-preparation clients; the codegen pipeline uses the MIR pass above.
 
 ## GEP preparation
 
@@ -511,7 +519,7 @@ take general GEPs; the explicit normal form is this project's choice.
 
 ## Small memory intrinsics
 
-`isel/memops.py:lower_memory_intrinsics()` expands ordinary nonvolatile
+`isel/lower_memops.py:lower_memory_intrinsics()` expands ordinary nonvolatile
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
 It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector
 and scalar legalization. `--stop-after=lower_memory_intrinsics` exposes the
@@ -627,7 +635,7 @@ ordinary block predecessors for these functions too, including closed loops.
 A target keeps its own state in a subclass with a default for every field it
 adds, and passes the class to `isel_begin_function()`, which makes the
 context without knowing those fields; the target sets them afterwards. x86
-selects with `X86ISel` (`x86/isel_context.py`), which adds the function's
+selects with `X86ISel` (`x86/isel/isel_context.py`), which adds the function's
 `X86Policy` and its variadic-argument areas, and its selection functions
 take that class.
 

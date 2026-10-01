@@ -1,11 +1,11 @@
 """Fixed vector shape and feature queries for x86 selection.
 
-MIR vector legalization and its target policy live in x86/vector_legalize.py.
+MIR vector legalization and its target policy live in x86/isel/vector_legalize.py.
 """
 
 from __future__ import annotations
 
-from isel import generic as g
+from isel import matchers as g
 from llvm_ir.constants import (
     ConstantInt,
 )
@@ -19,6 +19,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from mir.mifunction import MIFunction
+from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
@@ -69,7 +70,11 @@ def require_vector_features(function: Function | MIFunction, policy: X86Policy) 
             isinstance(g.value_type(value), VectorType)
             for block in function
             for instruction in block
-            for value in (instruction, *g.data_inputs(instruction))
+            for value in (
+                *instruction.results,
+                *(o.value for o in instruction.operands),
+            )
+            if value.type is not type_state
         )
     else:
         has_vectors = any(

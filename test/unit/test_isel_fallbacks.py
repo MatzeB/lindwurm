@@ -20,7 +20,7 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from x86.emit import x86_emit_function
 from x86.gen.features import X86Feature
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.parse import parse_mir
 from x86.policy import BASELINE_FEATURES, X86Policy
 from x86.print import print_context

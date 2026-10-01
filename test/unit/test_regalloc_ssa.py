@@ -36,7 +36,7 @@ from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
 from x86.gen.registers import R_RDI
-from x86.lowering import lower_to_x86
+from x86.isel.lowering import lower_to_x86
 from x86.mutate import make_jump
 from x86.parse import parse_mir
 from x86.policy import x86_policy

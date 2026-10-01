@@ -9,10 +9,11 @@ import pytest
 
 from ir.ir import Operation, OperationName, OpOperand, OpResult, Value
 from isel import generic_ops as ops
+from isel.generic_ops import LegalizedScalarType, LLVMSource
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import LegalizedScalarType, LLVMSource, llvm2mir
+from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
@@ -29,8 +30,6 @@ from mir.mioperation import (
 )
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.verify import MIVerifyContext, check_function
-from x86._isel_address import match_address
-from x86.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.gen.instructions import (
     I_CALL64pcrel32,
     I_LEA64r,
@@ -40,12 +39,14 @@ from x86.gen.instructions import (
 )
 from x86.gen.registers import R_RAX, R_RCX, R_RDI, R_RDX, R_RSI
 from x86.isel import VALUE_RULES, x86_select_instructions
-from x86.isel_context import X86ISel
-from x86.legalize import X86_SCALAR_LEGALIZATION
-from x86.lower_generic import lower_x86_mir
-from x86.lower_switch import lower_x86_switches
+from x86.isel._isel_address import match_address
+from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.isel_context import X86ISel
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION
+from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lower_switch import lower_x86_switches
+from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.policy import x86_policy
-from x86.vector_legalize import legalize_x86_vectors
 
 
 def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFunction]:

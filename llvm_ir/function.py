@@ -47,6 +47,10 @@ class Function(GlobalObject):
     _prefix_index: int | None = field(init=False, default=None)
     _prologue_index: int | None = field(init=False, default=None)
 
+    def isIntrinsic(self) -> bool:  # noqa: N802 -- Match LLVM's API.
+        """Whether the function's name is in LLVM's reserved intrinsic namespace."""
+        return self.name is not None and self.name.startswith("llvm.")
+
     @property
     def parent(self) -> Module:
         parent = self._parent

@@ -1,28 +1,27 @@
 # Switch lowering: planner and backend design
 
-`isel/switch.py` implements a pure helper that takes an LLVM `Switch` or generic MIR `I_Switch` and
+`isel/switch.py` implements a pure helper that takes a generic MIR `I_Switch` terminator and
 returns a strategy: nested decisions,
 jump tables, bit tests, and computations replacing cases with constant results.
 Targets choose costs and legal operations and materialize the resulting plan.
 Constant-result recognition is part of this planner at every subtree, not a
 whole-switch optimization that must succeed before control-flow lowering starts.
-It consumes shared continuations already present in optimized LLVM IR. The
+It consumes shared continuations represented by MIR block arguments. The
 planner and its semantic tests are implemented. `isel/lower_switch.py`
 materializes comparison, mask, scalar-result and jump-table plans as generic MIR.
-X86 supplies its policy in `x86/lower_switch.py`; see `doc/x86_isel.md`.
+X86 supplies its policy in `x86/isel/lower_switch.py`; see `doc/x86_isel.md`.
 Memory result tables remain future work.
 
 ```python
 from isel.switch import SwitchLoweringPolicy, format_switch_plan, plan_switch
 
-plan = plan_switch(switch, SwitchLoweringPolicy())
+plan = plan_switch(switch, SwitchLoweringPolicy(), layout=data_layout)
 print(format_switch_plan(plan), end="")
 ```
 
 The policy defaults enable the planner's strategies for experimentation; a
 target must disable strategies it cannot materialize. The switch must belong
-to a function in a module. Table stride and alignment use that module's
-`DataLayout`; consumers must respect its byte order when serializing entries.
+to a MIR function. Table stride and alignment use the caller-supplied `DataLayout`; consumers must respect its byte order when serializing entries.
 Plans borrow IR objects and must be discarded when the inspected IR or layout
 changes. The helper describes strategies; target materializers enable only the
 ones their backend supports.
@@ -71,22 +70,21 @@ as universally good defaults.
 ## Public boundary
 
 The public API lives in `isel/switch.py`, independently of x86 instructions and
-MIR construction. X86 policy lives in `x86/lower_switch.py`; generic MIR
+MIR construction. X86 policy lives in `x86/isel/lower_switch.py`; generic MIR
 materialization lives in `isel/lower_switch.py`.
 
 ```python
 def plan_switch(
-    switch: Switch,
+    switch: Operation,
     policy: SwitchLoweringPolicy,
     *,
     facts: SwitchFacts | None = None,
-    layout: DataLayout | None = None,
+    layout: DataLayout,
 ) -> SwitchPlan:
     ...
 ```
 
-The planner reads the switch and relevant case blocks but does not mutate LLVM
-IR, create MIR blocks, allocate symbols, or emit tables. The result describes
+The planner reads the switch and relevant case blocks but does not mutate MIR, create blocks, allocate symbols, or emit tables. The result describes
 the chosen operations and their semantic requirements, not assembly. All
 decisions are deterministic; targets consume the plan without repeating its
 heuristics. Plans are valid only while their inspected IR remains unchanged.

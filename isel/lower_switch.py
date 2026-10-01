@@ -16,8 +16,10 @@ from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
-from isel import generic as g
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes
+from isel.rewrite import as_value, emit
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -66,8 +68,8 @@ def _emit(
     operands: tuple[Value, ...],
     **attributes: Any,
 ) -> Operation:
-    operation = g.emit(block, name, typ, operands, **attributes)
-    assert isinstance(operation.properties, g.GenericAttributes)
+    operation = emit(block, name, typ, operands, **attributes)
+    assert isinstance(operation.properties, GenericAttributes)
     operation.properties.source = ctx.source
     return operation
 
@@ -76,7 +78,7 @@ def _constant(block: Block, bits: int, value: int) -> Value:
     value &= (1 << bits) - 1
     if bits > 1 and value >= 1 << (bits - 1):
         value -= 1 << bits
-    return g.as_value(block, ConstantInt(IntegerType(bits), value))
+    return as_value(block, ConstantInt(IntegerType(bits), value))
 
 
 def _cast(ctx: SwitchContext, block: Block, value: Value, bits: int) -> Value:
@@ -176,7 +178,7 @@ def _expression(
     if isinstance(expr, ConstantResult):
         if isinstance(expr.result_type, IntegerType):
             return _constant(block, expr.result_type.bits, expr.value)
-        return g.as_value(block, ConstantFP(expr.result_type, expr.value))
+        return as_value(block, ConstantFP(expr.result_type, expr.value))
     index = _cast(ctx, block, index, 64)
     if isinstance(expr, AffineResult):
         value = _binary(ctx, block, ops.I_Mul, index, expr.multiplier)
@@ -211,8 +213,7 @@ def _expression(
 
 
 def _transfer(ctx: SwitchContext, block: Block, action: Transfer) -> None:
-    assert isinstance(action.destination, Block)
-    values = [g.checked_value(value) for _, value in action.incoming]
+    values = [value for _, value in action.incoming]
     assert len(values) + 1 == len(action.destination.arguments)
     block.add_successor(action.destination, [_state(ctx, block), *values])
 
@@ -297,7 +298,6 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
         _expression(ctx, block, expr, index, node.index.size)
         for expr in node.expressions
     ]
-    assert isinstance(node.destination, Block)
     assert len(values) + 1 == len(node.destination.arguments)
     block.add_successor(node.destination, [_state(ctx, block), *values])
     _emit(ctx, block, ops.I_Br, typ_void, ())
@@ -343,7 +343,7 @@ def lower_switches(
     switches = [op for block in function for op in block if op.name is ops.I_Switch]
     names = {block.name for block in function if block.name is not None}
     for switch in switches:
-        typ = g.value_type(g.input_value(switch, 0))
+        typ = g.value_type(switch.operands[0].value)
         if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
             raise ValueError(
                 "Switch materialization requires integer widths 1 through 64"
