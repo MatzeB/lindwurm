@@ -109,6 +109,13 @@ It also works for self edges and values carried through nested loops. The
 extra slot and load/store pair are deliberate costs of this initial version;
 coalescing them needs interference and parallel-transfer reasoning.
 
+An incoming value defined in the edge's source block is stored right behind
+its definition rather than in front of the branch. That value is often a
+reload an earlier round placed at the edge. Stored at the branch, every such
+reload would stay live across those of later rounds, and a wide loop (four
+8-lane vectors legalized into 32 loop arguments) would exceed the registers
+with nothing left to spill.
+
 Stores/reloads consume the frame token and remain in scheduled order, as in
 the current allocator. This token does not order accesses to individual spill
 slots. Running scheduling again would require memory dependencies. No SSA

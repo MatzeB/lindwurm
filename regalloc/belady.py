@@ -93,6 +93,24 @@ def rematerializable(value: Value) -> bool:
     )
 
 
+def _after_definition(value: Value, at: Operation) -> Operation:
+    """Move a store at `at` up behind `value`'s definition in the same block.
+
+    A demoted argument's incoming operand is often a reload that an earlier
+    round placed in front of the edge's terminator. Storing it there instead
+    would keep every such reload live across the reloads and stores of the
+    rounds in between.
+    """
+    if (
+        isinstance(value, OpResult)
+        and value.owner.block is at.block
+        and value.owner is not at
+    ):
+        operations = at.block.operations
+        return operations[operations.index(value.owner) + 1]
+    return at
+
+
 def split_value(
     ctx: RegAllocContext,
     value: Value,
@@ -123,9 +141,10 @@ def split_value(
                 for edge in edges:
                     operand = edge.operands[value.index]
                     if not is_arbitrary(operand.value):
-                        ctx.spill(
-                            edge_insertion_point(operand), operand.value, incoming
+                        at = _after_definition(
+                            operand.value, edge_insertion_point(operand)
                         )
+                        ctx.spill(at, operand.value, incoming)
                 # Include self/backedge stores that read this argument, and
                 # omit incoming operands: removing the argument removes those.
                 old_uses = [

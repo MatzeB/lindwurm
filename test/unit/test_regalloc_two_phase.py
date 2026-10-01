@@ -149,6 +149,70 @@ exit:
 """
 
 
+def _lanes(first: int) -> str:
+    return ", ".join(f"i32 {first + lane}" for lane in range(8))
+
+
+# Four 8-lane accumulators legalize into 32 integer loop arguments. Their
+# back-edge operands are reloaded at the edge before the arguments themselves
+# are demoted; each such reload must be stored right away, not behind the
+# reloads and stores of later rounds.
+_VECTOR_SUMS = f"""
+define i32 @four_vector_sums(i64 %n) {{
+    entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %a = phi <8 x i32> [ zeroinitializer, %entry ], [ %a.next, %loop ]
+  %b = phi <8 x i32> [ zeroinitializer, %entry ], [ %b.next, %loop ]
+  %c = phi <8 x i32> [ zeroinitializer, %entry ], [ %c.next, %loop ]
+  %d = phi <8 x i32> [ zeroinitializer, %entry ], [ %d.next, %loop ]
+  %a.next = sub <8 x i32> %a, <{_lanes(1)}>
+  %b.next = sub <8 x i32> %b, <{_lanes(9)}>
+  %c.next = sub <8 x i32> %c, <{_lanes(17)}>
+  %d.next = sub <8 x i32> %d, <{_lanes(25)}>
+  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, %n
+  br i1 %again, label %loop, label %exit
+
+exit:
+  %ab = add <8 x i32> %a.next, %b.next
+  %abc = add <8 x i32> %ab, %c.next
+  %abcd = add <8 x i32> %abc, %d.next
+  %sum = call i32 @llvm.vector.reduce.add.v8i32(<8 x i32> %abcd)
+  ret i32 %sum
+}}
+
+declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+"""
+
+
+def test_demoted_back_edge_reloads_are_stored_immediately(tmp_path: Path) -> None:
+    module = parse(StringIO(_VECTOR_SUMS))
+    assert module is not None
+    function = next(function for function in module.functions if function)
+    output = StringIO()
+    cg_function(
+        CGContext(output, {}, regalloc="two-phase", check_regalloc=True), function, 0
+    )
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C toolchain")
+    assembly, library = tmp_path / "sums.s", tmp_path / "sums.so"
+    assembly.write_text(output.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    sums = ctypes.CDLL(str(library)).four_vector_sums
+    sums.argtypes = [ctypes.c_uint64]
+    sums.restype = ctypes.c_int32
+    for count in (1, 2, 17):
+        assert sums(count) == -528 * count
+
+
 def test_closed_cycle_without_an_exit() -> None:
     function = next(
         iter(
