@@ -115,7 +115,12 @@ def _merge(first: Summary, second: Summary) -> Summary:
     return Summary(
         next_use=nearest.next_use,
         transfer=min(first.transfer, second.transfer),
-        use_weight=nearest.use_weight,
+        # Losing the register costs a restore before the first use on every
+        # path, so the weight is that of the hottest of them, not that of the
+        # nearest: a loop invariant read on the next round as well as by a
+        # rare opcode right away is hot (SQLite's sqlite3VdbeExec). A sum
+        # would count a use twice where the paths join before it.
+        use_weight=max(first.use_weight, second.use_weight),
         may_clobber=first.may_clobber | second.may_clobber,
         # A union across successors is not an unavoidable clobber.
         hints=_hints(first.hints, second.hints),

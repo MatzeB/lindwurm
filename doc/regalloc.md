@@ -195,6 +195,13 @@ such as a constant zero before a call: it is rebuilt at that use anyway, and
 carrying it in would only make the other predecessors set a register that is
 lost unread.
 
+The lookahead weighs a value's next use by the hottest of the first uses on
+the paths ahead, not by the nearest: losing the register costs a restore
+before each of them. A loop invariant read right away by a rare case and on
+every round by the loop's header is hot; weighed by the nearest use,
+SQLite's interpreter gave up `db`'s callee-saved register to a value the
+dispatch needs for one call and reloaded `db` on every back edge.
+
 Inside a loop, a value whose next use runs less than a quarter as often as
 its block enters in memory instead (`_lost_before_use()`), an argument by
 demotion, a live-in by yielding its register, when keeping the register
@@ -255,6 +262,11 @@ full. The allocator takes the least frequent of these placements, preferring
 the later one on ties:
 
 - the one eviction point, if that is the only need;
+- each eviction point, if there are several and no recorded edges: the
+  cases of a dispatch that evict a value only some of them need would
+  otherwise share one store in the dispatch, every round. Only eviction
+  points qualify, where the value is in its own register; a recorded edge
+  can be followed by moves that take that register over;
 - the recorded edges, for a value only boundaries displaced;
 - the top of a block below the definition that dominates all needs and has
   the value in its register on entry (`_dominating_top()`). It walks the

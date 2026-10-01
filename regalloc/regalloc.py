@@ -2679,6 +2679,8 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     - The one eviction point, when that is all there is. Nothing else reaches
       the slot, so the store belongs where the need arose -- often a path that
       is taken rarely, such as the call a value happens to cross.
+    - A store at each eviction point and recorded edge, when there are
+      several: the cases of a dispatch that each evict the value.
     - For a value only boundaries displaced, the edges into those boundaries
       that still had it in its register, which reconcile_edge() recorded.
       Every path to where it is expected in memory crosses one of them: back
@@ -2725,6 +2727,17 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
                     sum(_weight(ctx, edge.block) for edge in edges),
                     1,
                     [edge.insertion_point() for edge in edges],
+                )
+            )
+        elif len(points) > 1 and not edges:
+            # A store where each need arises: the cases of a dispatch that
+            # evict a value only some of them need otherwise pay for a store
+            # in the dispatch, every round.
+            choices.append(
+                (
+                    sum(_weight(ctx, point.block) for point in points),
+                    1,
+                    [point.insertion_point() for point in points],
                 )
             )
         # Complete: a slot is first expected full after an eviction, or at a

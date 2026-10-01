@@ -35,6 +35,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-30: hottest next use, stores at each eviction point (SQLite)
+
+Implementation: the commit adding this entry, on `2548bfb`. The lookahead
+weighs a next use by the hottest path, and a value evicted at several points
+may be stored at each. `MultiSource/Applications/sqlite3`, output checked
+against the reference, instructions counted exactly with `scripts/bench.py
+--callgrind`:
+
+| | instructions |
+|---|---|
+| `2548bfb` | 16.258G |
+| hottest next use only | 16.263G |
+| this change | 16.224G |
+| llc | 15.177G |
+
+`sqlite3VdbeExec` keeps `db` in `%rbx` through its dispatch loop and no
+longer stores `pOp` on every dispatch.
+
 ## 2026-09-30: rarely used loop values enter in memory (SQLite)
 
 Implementation: the commit adding this entry, on `511ca6c`. Inside a loop, a
