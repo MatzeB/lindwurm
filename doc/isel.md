@@ -460,6 +460,58 @@ this property to x86 MIR, and the MIR reader/printer retain it. Placement can
 sink exclusive work into the arm, but edge-move hoisting must not speculate
 that work again. An empty arm branches directly to the merge, making a triangle.
 
+## Branches and selects on an and/or
+
+A condition that combines two comparisons need not be computed as a value:
+`isel/branch_conditions.py` uses its parts one at a time, as LLVM does
+during instruction selection. Both rewrites run on unscheduled generic MIR
+right after the select diamonds, the way LLVM's SelectionDAG work follows
+CodeGenPrepare (`x86/isel/branch_conditions.py:split_x86_conditions()`),
+and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
+`select a, b, false` and `select a, true, b`.
+
+- **Selects:** `select (and c1, c2), x, y` becomes
+  `select c1, (select c2, x, y), y`, and `select (or c1, c2), x, y` becomes
+  `select c1, x, (select c2, x, y)`, when the condition has no other use
+  and the result is a scalar integer, pointer, `float` or `double`. That is
+  DAGCombiner's normalization to select sequences, which x86 wants without
+  CCMP: two compares and two conditional moves instead of two `setcc`, their
+  combination and a test.
+- **Branches:** a conditional branch on an and/or with no other use gets
+  one branch per part (SelectionDAGBuilder::FindMergedConditions()). The
+  parts branch in order, each after the first in a new block: an `and`
+  leaves for its false destination at the first false part, an `or` for its
+  true destination at the first true one. A tree of one kind flattens into
+  all its parts; a part is a value of the block itself, an argument or an
+  operation of it, or a constant. A part that is a comparison nothing else
+  uses moves into the block that tests it; code placement sinks what only
+  it needs after it. Each new block has a state argument of its own. The
+  edge only the last part takes moves to the last new block; each new block
+  gets a copy of the edge the parts leave by, with its own state.
+- **When to keep the parts together**, as a target's policy
+  (`BranchSplitPolicy`) decides like LLVM's
+  getJumpConditionMergingParams() and shouldKeepJumpConditionsTogether():
+  - Whatever only the right-hand part needs, and nothing else uses, costs
+    its latency. Like LLVM, which walks phi operands, the walk continues
+    from a block argument to its incoming values. Up to a budget, computing it is cheaper than a branch
+    around it, and the combined condition stays.
+  - Where the branch probably needs only the first part, it always
+    splits: an `and` whose true edge is hot, an `or` whose false edge is.
+    Hot edges come from LLVM's static heuristics: staying in a loop rather
+    than leaving it, and not going where only `unreachable` follows.
+  - `!unpredictable` branches and `extractelement`s of one vector stay
+    combined, as do two comparisons of the same values, `x == null & y ==
+    null` and `x != null | y != null`, which fold into one comparison
+    (ShouldEmitAsBranches()).
+- A kept `select i1 a, b, false` is selected as `and` of the two booleans,
+  `select i1 a, true, b` as `or`: they differ only in poison, which machine
+  code does not have.
+
+Left: `!prof` branch weights and LLVM's other probability heuristics (cold
+calls, pointer and zero comparisons) for hot edges; inverting a part behind
+a `not`, which FindMergedConditions() looks through; probabilities for the
+new edges.
+
 ## GEP preparation
 
 `isel_preparation()` lowers every scalar, fixed-layout `getelementptr` to a

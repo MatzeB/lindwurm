@@ -15,6 +15,7 @@ from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
@@ -42,6 +43,7 @@ def lower_to_x86(
     lower_x86_mir(function, layout, policy)
     rewrite_generic_mir(function, layout, merge_store_bytes=8)
     lower_x86_selects(function, policy)
+    split_x86_conditions(function)
     plan_x86_abi(function, source)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
     materialize_x86_abi(function)

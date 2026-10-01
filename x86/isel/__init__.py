@@ -19,6 +19,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops
 from isel import matchers as g
+from isel.branch_conditions import logical_parts
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.isel import (
@@ -4155,6 +4156,17 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
         assert isinstance(result, Value)
         return result
     if (result := _isel_fp_select.select_fp(ctx, llvm_select)) is not None:
+        return result
+    if (parts := logical_parts(llvm_select.results[0])) is not None:
+        # `select a, b, false` and `select a, true, b` differ from `and`/`or`
+        # only where b is poison, which machine code does not have.
+        is_and, first, second = parts
+        op = I_AND32rr if is_and else I_OR32rr
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_select))
+        _isel_reg_op(ctx, operation, op.OP_src1, first)
+        _isel_reg_op(ctx, operation, op.OP_src2, second)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
         return result
     source_operands = g.data_inputs(llvm_select)
     llvm_cond = source_operands[0]

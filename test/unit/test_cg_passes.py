@@ -21,6 +21,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
@@ -116,6 +117,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         lower_x86_mir,
         rewrite_generic_mir,
         lower_x86_selects,
+        split_x86_conditions,
         plan_x86_abi,
         legalize_scalar_types,
         materialize_x86_abi,

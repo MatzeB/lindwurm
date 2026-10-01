@@ -14,8 +14,13 @@
   \txorl\t%ecx, %ecx (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \tmovsd\t.Lconst.series.f64.412e848000000000(%rip), %xmm1 (esc)
+  \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
+  \tincq\t%rcx (esc)
+  \tucomisd\t%xmm0, %xmm1 (esc)
+  \tjbe\t.LBB0_3 (esc)
+  .LBB0_2:
   \tmulsd\t.Lconst.series.f64.3fe0000000000000(%rip), %xmm0 (esc)
   \taddsd\t.Lconst.series.f64.3ff4000000000000(%rip), %xmm0 (esc)
   \txorps\t%xmm2, %xmm2 (esc)
@@ -23,15 +28,8 @@
   \tdivsd\t.Lconst.series.f64.4008000000000000(%rip), %xmm2 (esc)
   \taddsd\t%xmm2, %xmm0 (esc)
   \tcmpq\t%rcx, %rax (esc)
-  \tsetne\t%dl (esc)
-  \tmovzbl\t%dl, %edx (esc)
-  \tucomisd\t%xmm0, %xmm1 (esc)
-  \tseta\t%sil (esc)
-  \tmovzbl\t%sil, %esi (esc)
-  \tandl\t%esi, %edx (esc)
-  \tincq\t%rcx (esc)
-  \ttestb\t%dl, %dl (esc)
   \tjne\t.LBB0_1 (esc)
+  .LBB0_3:
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:

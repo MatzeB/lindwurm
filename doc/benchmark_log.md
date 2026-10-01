@@ -35,6 +35,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-09-30: branches and selects on an and/or (SQLite)
+
+Implementation: the commit adding this entry, on `43f29d7` (generic MIR
+instruction selection) and `8a05bfd`. Selects on an and/or become chains of
+selects, and branches on one split into a branch per part where LLVM's x86
+lowering would. `MultiSource/Applications/sqlite3`, output checked against
+the reference, instructions counted exactly with `scripts/bench.py
+--callgrind`:
+
+| | instructions |
+|---|---|
+| `43f29d7` | 17.67G |
+| this change | 17.32G |
+| llc | 15.18G |
+
+The same change on LLVM IR, before the generic MIR rewrite, measured 17.75G
+-> 17.40G.
+
 ## 2026-09-29: Spill-slot coloring
 
 Implementation: `ea5bb9d`. Compare the default with `--no-stack-coloring` on

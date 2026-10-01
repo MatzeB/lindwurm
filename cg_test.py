@@ -66,6 +66,7 @@ from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
@@ -301,6 +302,7 @@ def cg_function(
             ctx.pass_context, rewrite_generic_mir, function, layout, merge_store_bytes=8
         )
         run_pass(ctx.pass_context, lower_x86_selects, function, policy)
+        run_pass(ctx.pass_context, split_x86_conditions, function)
         run_pass(ctx.pass_context, plan_x86_abi, function, llvm_function)
         run_pass(
             ctx.pass_context,

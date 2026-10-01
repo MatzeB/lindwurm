@@ -628,6 +628,17 @@ like libfirm's `peephole_ia32_Test`. Selecting the final instruction directly
 works because neither decision depends on register allocation, while the
 choice between LEA and `add` for other uses does.
 
+### Branches on an and/or
+
+x86 keeps the parts of an and/or together (`x86/isel/branch_conditions.py`)
+with LLVM's `x86-br-merging-*` defaults without CCMP: a budget of 2 latency
+units for what only the right-hand part needs, 3 for an `and` of two
+equality tests, never for an `or` of two equality tests, and a split
+wherever the branch probably needs only the first part. `latency()`
+approximates LLVM's TCK_Latency costs: 4 for a load, 3 for floating-point
+arithmetic and selects and integer multiplication, 0 for casts that need no
+instruction and for address arithmetic, 1 otherwise. See `doc/isel.md`.
+
 ## Calls
 
 - **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,
