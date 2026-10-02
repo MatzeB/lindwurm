@@ -226,9 +226,9 @@ has no other use; `sub` only with the loaded value on the left. The
 instruction takes the load's input state and stands for the states of both.
 An address only the load and the store use is opened as if it had one use.
 
-The computed value may also be compared with zero in the store's block, at 32
-or 64 bits: `addq $-1, (%rdi); je`. The comparison takes the flags of the
-instruction on memory (`ISelContext.memory_flags`) where they say what it
+The computed value may also be compared with zero in the store's block, at
+8, 16, 32 or 64 bits: `addw $65535, (%rdi); je`. The comparison takes the
+flags of the instruction on memory (`ISelContext.memory_flags`) where they say what it
 asks, as flag reuse decides for a register: equal, not equal and the sign
 after `add` and `sub`, every comparison with zero after `and`, `or` and
 `xor`. Whichever of the store and a comparison is selected first makes the
@@ -237,7 +237,14 @@ in a register and load it again. Where something between the instruction
 and the flag user clobbers the flags, the scheduler's preparation hook
 (`x86_prepare_flag_rematerialization()`) turns the instruction back into
 load, register operation and store, and the register operation's flags can
-be moved or repeated. libfirm does the same in `ia32_turn_back_dest_am()`;
+be moved or repeated. Byte and word updates unfold to a zero-extending
+load followed by a native-width register operation and store, preserving the
+original memory state and exact flag semantics. In particular, word wraparound
+must set ZF at 16 bits. This does not relax the separate restriction on reusing
+flags from widened register arithmetic: a 32-bit register ADD's flags do not
+necessarily describe its logical byte/word result. Narrow immediate bit patterns
+(including 255/65535 for -1) are preserved by unfolding.
+libfirm does the same in `ia32_turn_back_dest_am()`;
 it forms such instructions only for a value the store alone uses, and takes
 their flags only for a `Cmp` of the same operands as a `Sub`
 (`find_parallel_sub()`).

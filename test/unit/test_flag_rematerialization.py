@@ -476,3 +476,72 @@ def test_call_repair_executes_with_original_memory_value(
         }[form]
         assert lib.repaired(ctypes.byref(value), 1) == (17 if expected else 0)
         assert value.value == (1 if initial == 0 else 0)
+
+
+@pytest.mark.parametrize("bits", [8, 16])
+@pytest.mark.parametrize("stem", ["ADD", "SUB", "AND", "OR", "XOR"])
+@pytest.mark.parametrize("kind", ["mi", "mr"])
+def test_narrow_rmw_unfold_preserves_width_state_and_address(
+    bits: int, stem: str, kind: str
+) -> None:
+    function, block, state, pointer, other = _base()
+    original = _memory_compare(block, state, pointer, other, bits, f"{stem}_{kind}")
+    # The unsigned spelling of -1 is what selection puts in narrow immediates.
+    if kind == "mi":
+        original.properties.src2 = (1 << bits) - 1
+    use = _setcc(block, original.results[1])
+    later = _memory_compare(block, original.results[0], pointer, other, 32, "CMP_mi")
+    flags = x86_prepare_flag_rematerialization(original.results[1])
+    assert flags is not None
+    load, compute, store = block.operations[:3]
+    assert load.name.name == f"MOVZX32rm{bits}"
+    assert compute.name.name == f"{stem}{bits}{'ri' if kind == 'mi' else 'rr'}"
+    assert store.name.name == f"MOV{bits}mr"
+    assert compute.operands[0].value is load.results[1]
+    if kind == "mi":
+        assert compute.properties.src2 == (1 << bits) - 1
+    else:
+        assert compute.operands[1].value is other
+    assert store.operands[0].value is load.results[0]
+    assert store.operands[1].value is compute.results[0]
+    assert later.operands[0].value is store.results[0]
+    assert use.operands[0].value is flags
+    for op, address in ((load, load.properties.src), (store, store.properties.dst)):
+        assert address.address == ConstantAddress(13)
+        assert address.scale == 2
+        assert op.operands[address.base].value is pointer
+        assert op.operands[address.index].value is other
+    _new(block, ins.I_TRAP)
+    _verify(function)
+
+
+@pytest.mark.parametrize("bits", [8, 16])
+@pytest.mark.parametrize("stem", ["ADD", "SUB", "AND", "OR", "XOR"])
+def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
+    bits: int, stem: str
+) -> None:
+    function = parse_mir(
+        StringIO(f"""
+    mi_function remote {{
+      entry(s:state, p:%RDI) {{
+        sm:state, f:%EFLAGS = {stem}{bits}mi (#1), 255 | s:state, p:GR64
+        JMP_1
+      next: sm
+      }}
+      next(sn:state) {{
+        a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        RET64
+      exit: sn, a
+      }}
+      exit(se:state, result:%RAX) {{}}
+    }}
+    """)
+    )[0]
+    _schedule(function)
+    names = [op.name.name for op in function.entry().operations]
+    assert names == [f"MOVZX32rm{bits}", f"{stem}{bits}ri", f"MOV{bits}mr", "JMP_1"]
+    assert function.blocks[1].operations[0].name.name == f"{stem}{bits}ri"
+    assert (
+        function.blocks[1].operations[1].operands[0].value
+        is function.blocks[1].operations[0].results[1]
+    )

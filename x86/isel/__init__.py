@@ -3907,8 +3907,9 @@ def _match_read_modify_write(
     State contraction retains any sibling loads in the store's input join. The
     loaded value has no other use; the computed one none but comparisons
     with zero in the store's block, which take the instruction's flags
-    (`memory_flags`) where those say what they test, as `_reuse_flags()`
-    would for a register."""
+    (`memory_flags`) where those say what they test. Memory operations use
+    the logical width, so their ZF/SF are exact even for bytes and words;
+    widened register arithmetic needs the separate `_reuse_flags()` checks."""
     value = llvm_store.operands[0].value
     llvm_ptr = llvm_store.operands[1].value
     operation = g.defining_op(value)
@@ -3926,7 +3927,6 @@ def _match_read_modify_write(
     ):
         return None
     name, logic = kind
-    bits = source_type.bits
     for use in value.uses:
         if not isinstance(use, OpOperand):
             return None
@@ -3935,7 +3935,6 @@ def _match_read_modify_write(
             continue
         if (
             not REUSE_FLAGS
-            or bits not in (32, 64)
             or user.name is not generic_ops.I_ICmp
             or (g.value_block(user) is not g.value_block(llvm_store))
         ):

@@ -35,6 +35,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-01: byte/word memory updates with comparison flags (SQLite)
+
+Implementation: the commit adding this entry, on `875e886`.
+Selection now permits comparisons to consume flags from native 8/16-bit
+memory ADD/SUB/AND/OR/XOR operations. The scheduler can unfold those updates
+into an exact-width load, register operation and store when flags must be
+restored across a clobber or block boundary.
+
+`MultiSource/Applications/sqlite3`, `clang -O3 -march=native`, measured with
+`scripts/bench.py --callgrind -e '' -c llpc`. The JSON reports `status: ok`:
+output matches the suite reference. Input IR SHA-256:
+`e6d2e6dec621121e2b3576aafff706ff5c7e826302ac8a42a69053240a50d104`.
+The baseline is the recorded `875e886` run from the preceding swap entry;
+its retained Callgrind profile also supplies the function-level baseline.
+
+| | `875e886` | Narrow memory flags | Change |
+|---|---:|---:|---:|
+| Whole-program instructions | 16,152,488,368 | 16,133,487,719 | -19,000,649 (-0.12%) |
+| `sqlite3PagerUnref` | 110,459,413 | 91,460,221 | -18,999,192 (-17.2%) |
+
+The reference-count update in `sqlite3PagerUnref` is now
+`addw $65535, 62(%rdi)` followed immediately by its conditional branch,
+removing the separate load, register decrement, store and word test.
+The new executable has 158,424 instructions, 8,443 unconditional jumps and
+28,765 rsp-relative accesses. These are instruction counts, not a timing
+comparison. No memory INC/DEC peephole was added in this measurement.
+
+Local artifacts: `build/bench/narrow-rmw.json` and
+`build/bench/narrow-rmw/` (assembly, executable, Callgrind profile,
+baseline/new disassembly and `function-counts.json`).
+
 ## 2026-10-01: swap before a scratch register to break a cycle (SQLite)
 
 Implementation: the commit adding this entry, on `d900aa4`. `reconcile_edge()`

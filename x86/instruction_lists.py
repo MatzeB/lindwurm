@@ -71,11 +71,31 @@ UNFOLD_COMPARISON: dict[
 }
 
 # The same for an instruction updating memory: memory opcode -> (load,
-# register operation, store). Only the 32- and 64-bit forms have flag users
-# (`_match_read_modify_write()` in x86/isel/__init__.py).
+# register operation, store). Narrow loads zero-extend their register, but
+# the computation and store retain the memory width so flags remain exact.
 UNFOLD_READ_MODIFY_WRITE: dict[
     MIOperationName, tuple[MIOperationName, MIOperationName, MIOperationName]
 ] = {
+    ins.I_ADD8mi: (ins.I_MOVZX32rm8, ins.I_ADD8ri, ins.I_MOV8mr),
+    ins.I_ADD8mr: (ins.I_MOVZX32rm8, ins.I_ADD8rr, ins.I_MOV8mr),
+    ins.I_ADD16mi: (ins.I_MOVZX32rm16, ins.I_ADD16ri, ins.I_MOV16mr),
+    ins.I_ADD16mr: (ins.I_MOVZX32rm16, ins.I_ADD16rr, ins.I_MOV16mr),
+    ins.I_SUB8mi: (ins.I_MOVZX32rm8, ins.I_SUB8ri, ins.I_MOV8mr),
+    ins.I_SUB8mr: (ins.I_MOVZX32rm8, ins.I_SUB8rr, ins.I_MOV8mr),
+    ins.I_SUB16mi: (ins.I_MOVZX32rm16, ins.I_SUB16ri, ins.I_MOV16mr),
+    ins.I_SUB16mr: (ins.I_MOVZX32rm16, ins.I_SUB16rr, ins.I_MOV16mr),
+    ins.I_AND8mi: (ins.I_MOVZX32rm8, ins.I_AND8ri, ins.I_MOV8mr),
+    ins.I_AND8mr: (ins.I_MOVZX32rm8, ins.I_AND8rr, ins.I_MOV8mr),
+    ins.I_AND16mi: (ins.I_MOVZX32rm16, ins.I_AND16ri, ins.I_MOV16mr),
+    ins.I_AND16mr: (ins.I_MOVZX32rm16, ins.I_AND16rr, ins.I_MOV16mr),
+    ins.I_OR8mi: (ins.I_MOVZX32rm8, ins.I_OR8ri, ins.I_MOV8mr),
+    ins.I_OR8mr: (ins.I_MOVZX32rm8, ins.I_OR8rr, ins.I_MOV8mr),
+    ins.I_OR16mi: (ins.I_MOVZX32rm16, ins.I_OR16ri, ins.I_MOV16mr),
+    ins.I_OR16mr: (ins.I_MOVZX32rm16, ins.I_OR16rr, ins.I_MOV16mr),
+    ins.I_XOR8mi: (ins.I_MOVZX32rm8, ins.I_XOR8ri, ins.I_MOV8mr),
+    ins.I_XOR8mr: (ins.I_MOVZX32rm8, ins.I_XOR8rr, ins.I_MOV8mr),
+    ins.I_XOR16mi: (ins.I_MOVZX32rm16, ins.I_XOR16ri, ins.I_MOV16mr),
+    ins.I_XOR16mr: (ins.I_MOVZX32rm16, ins.I_XOR16rr, ins.I_MOV16mr),
     ins.I_ADD32mi: (ins.I_MOV32rm, ins.I_ADD32ri, ins.I_MOV32mr),
     ins.I_ADD32mr: (ins.I_MOV32rm, ins.I_ADD32rr, ins.I_MOV32mr),
     ins.I_ADD64mi32: (ins.I_MOV64rm, ins.I_ADD64ri32, ins.I_MOV64mr),
