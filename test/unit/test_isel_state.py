@@ -258,12 +258,13 @@ def test_dependent_load_addresses_retain_the_data_edge() -> None:
     )
 
 
-@pytest.mark.parametrize("sibling", [False, True])
-def test_indirect_call_folding_retains_siblings(sibling: bool) -> None:
+@pytest.mark.parametrize("sibling", [None, "before", "after"])
+def test_indirect_call_folding_retains_siblings(sibling: str | None) -> None:
     source = f"""
         define i64 @f(ptr %p, ptr %slot) {{
-          {"%a = load i64, ptr %p" if sibling else ""}
+          {"%a = load i64, ptr %p" if sibling == "before" else ""}
           %target = load ptr, ptr %slot
+          {"%a = load i64, ptr %p" if sibling == "after" else ""}
           %r = call i64 %target(ptr %p)
           ret i64 %r
         }}
@@ -555,6 +556,17 @@ def test_read_modify_write_folding_retains_siblings(sibling: bool) -> None:
 
 EXECUTION = """
     declare void @llvm.assume(i1)
+    define i64 @fold_siblings(ptr %p, ptr %q, ptr %r, i64 %seed) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      %c = load i64, ptr %r
+      call void @llvm.assume(i1 true)
+      %x = xor i64 %seed, %a
+      %y = xor i64 %x, %b
+      %z = xor i64 %y, %c
+      store i64 99, ptr %p
+      ret i64 %z
+    }
     define i64 @before_store(ptr %p, ptr %q) {
       %a = load i64, ptr %p
       %b = load i64, ptr %q
@@ -588,8 +600,8 @@ EXECUTION = """
       ret i64 %r
     }
     define i64 @indirect_target(ptr %p, ptr %slot) {
-      %a = load i64, ptr %p
       %target = load ptr, ptr %slot
+      %a = load i64, ptr %p
       %r = call i64 %target(ptr %p, i64 %a, i64 2, i64 3, i64 4, i64 5, i64 6)
       %result = add i64 %r, %a
       ret i64 %result
@@ -610,7 +622,12 @@ def test_selected_groups_execute_with_aliasing_and_calls(
     assert module is not None
     out = StringIO()
     context = CGContext(
-        out, {}, scheduler=scheduler, regalloc=allocator, parallel_loads=parallel
+        out,
+        {},
+        scheduler=scheduler,
+        regalloc=allocator,
+        parallel_loads=parallel,
+        check_regalloc=True,
     )
     for i, function in enumerate(module.functions):
         if function:
@@ -627,6 +644,27 @@ def test_selected_groups_execute_with_aliasing_and_calls(
     )
     compiled = ctypes.CDLL(str(library))
     pointer = ctypes.POINTER(ctypes.c_int64)
+    fold_siblings = compiled.fold_siblings
+    fold_siblings.argtypes = [pointer, pointer, pointer, ctypes.c_int64]
+    fold_siblings.restype = ctypes.c_int64
+    for a, b, c, seed in ((23, 7, 41, 13), (-11, 19, -9, -4), (0, 0, 0, 0)):
+        left, middle, right = (ctypes.c_int64(v) for v in (a, b, c))
+        assert (
+            fold_siblings(
+                ctypes.byref(left), ctypes.byref(middle), ctypes.byref(right), seed
+            )
+            == seed ^ a ^ b ^ c
+        )
+        assert (left.value, middle.value, right.value) == (99, b, c)
+        left = ctypes.c_int64(a)
+        assert (
+            fold_siblings(
+                ctypes.byref(left), ctypes.byref(left), ctypes.byref(left), seed
+            )
+            == seed ^ a
+        )
+        assert left.value == 99
+
     for name in ("before_store", "rmw", "forward"):
         run = getattr(compiled, name)
         run.argtypes = [pointer, pointer]

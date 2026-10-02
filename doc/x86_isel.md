@@ -207,12 +207,23 @@ takes a LEA.
 `_match_load_address_operand()` lets an instruction read an operand straight
 from memory. The load must
 
-- have a single use, by an instruction in the same block, with no stateful
-  instruction between them (`_state_pred(user) is load`): moving the read to
-  its user must not move it across a store or call, and must not create a
-  dependency cycle (`load; call; fadd(call result, load result)`);
-- be non-atomic;
+- have a single use, by an instruction in the same block. Pure operations
+  and ordinary sibling loads with the same input state may intervene; stores,
+  calls, serial loads, atomic/volatile accesses and unknown effects block the
+  fold. The consumer's other operands must not depend on the load's data or
+  state output, which would create a cycle in unscheduled MIR;
+- be non-atomic and non-volatile;
 - not be selected yet.
+
+Selection reads state inputs directly from operation operands and block ends
+from outgoing edges; it does not plan or parallelize state again. The
+`previous_effect` index records only operation-list barriers for conservative
+matching (also used by tail calls and memory updates). It never supplies a
+state dependency. Folding preserves the load's incoming state and maps its
+outgoing state to the memory instruction's state result, so joins still wait
+for every read. The graph dependency check remains necessary even when list
+order permits a fold. Loads from immutable memory with ARBITRARY input state
+and unused output state may also be folded repeatedly, across blocks.
 
 Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
 and the SSE arithmetic; either factor of `imul`; the source of `movsx`/`movzx`;

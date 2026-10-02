@@ -299,6 +299,8 @@ does not come to an end. A new field that links back or sideways needs
 
 ## Git history
 
+- Commit substantial completed chunks of work without waiting for a separate
+  request to commit.
 - Keep `main` history linear. Always rebase branches onto `main` before
   integrating them, and fast-forward `main`; never create merge commits.
 - Use `git pull --rebase` when updating from a remote; do not use merge-based

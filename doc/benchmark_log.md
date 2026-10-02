@@ -35,6 +35,43 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-01: fold loads across sibling reads (DES)
+
+Implementation: the commit adding this entry, based on `bc86236`. The x86 matcher
+can cross ordinary reads with the same input state. Core selection reads
+explicit MIR states directly; a preceding-effect index is used only to bound
+patterns. Stores, calls, serial reads and unknown effects remain barriers.
+
+`MultiSource/Benchmarks/VersaBench/ecbdes`, using `scripts/bench.py -c llpc
+--callgrind -e ''`, one layout and no perf timing, before and after on the
+same IR (SHA-256
+`cb3f4871247cc285fa159af7925fffddc1053920a2b2745bf2dc8072e56016dd`):
+
+| Measurement | `bc86236` | With sibling-load folding |
+|---|---:|---:|
+| Callgrind `Ir` | 13,976,284,424 | 12,440,282,826 |
+| Static instructions | 1,814 | 1,716 |
+| Static jumps | 14 | 14 |
+| Static RSP accesses | 112 | 112 |
+
+Both output checks report `ok`. Dynamic instructions fall by 1,536,001,598
+(10.99%). The S-box reads already share an input state in generic MIR; the
+former preceding-effect requirement prevented folding the earlier loads in
+each XOR reduction. In `des_encrypt`, static XORs with memory operands rise
+from 20 to 68. It also passes `--check-regalloc`; the state-plan cleanup leaves
+its assembly byte-identical to the load-folding change alone.
+
+Raw results: `/tmp/load-fold-baseline.json`, `/tmp/load-fold-after.json`;
+builds and Callgrind profiles are in `/tmp/load-fold-baseline` and
+`/tmp/load-fold-after`.
+
+The full sweep (`scripts/bench.py --code-size all -c llpc --callgrind -e ''
+--build /tmp/load-fold-full --json /tmp/load-fold-full.json`) reports `ok`
+for all 120 programs selected by this checkout. Its 65 timed programs have
+Callgrind profiles, totaling 498,912,611,767 instructions; the remaining 55
+are output checks only. DES reproduces the count above exactly. This sweep
+checks the changed compiler; the direct before/after measurement is DES.
+
 ## 2026-10-01: byte/word memory updates with comparison flags (SQLite)
 
 Implementation: the commit adding this entry, on `875e886`.

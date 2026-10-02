@@ -23,7 +23,6 @@ from ir.ir import (
 )
 from isel import matchers as g
 from isel.extension import KnownExtensions
-from isel.mir_state import StatePlan
 from llvm_ir.data_layout import DataLayout
 from mir.mifunction import MIFunction, has_no_edge_hoist, set_no_edge_hoist
 from mir.mioperation import (
@@ -127,7 +126,6 @@ class ISelContext:
     # The flags of an instruction that computed a value in memory only,
     # updating it in place, for the comparisons of that value.
     memory_flags: dict[Value, Value] = field(default_factory=dict, repr=False)
-    state_plan: StatePlan = field(default_factory=StatePlan, repr=False)
     state_joins: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 

@@ -3,60 +3,60 @@
 Status: selection uses parallel ordinary-load groups by default. MIR parsing,
 verification, scheduling, allocation, costing and emission support joins.
 Compound folds with joined inputs preserve external dependencies through
-`isel.state.contract_load_state()`. See
+`isel.mir_state.contract_load_state()`. See
 [state_dag.md](state_dag.md) for the generic model and source research.
 
 ## Selection entry point and lazy resolution
 
-`x86_select_instructions()` runs generic preparation, wide-vector memory
-lowering, dynamic-alloca normalization and constant-store merging before
-building the state plan. Switch planning supplies a separate planned CFG;
-selection uses its predecessor information for backward traversal. Components
-not reached from exit roots are seeded separately, covering closed loops.
+`x86_select_instructions()` consumes generic MIR after legalization and
+lowering. State parallelization happens during LLVM-to-MIR transfer and
+memory/vector lowering. Selection follows the existing operation operands and
+block edges directly, with no additional state plan. Components not reached
+from exit roots are seeded separately, covering closed loops.
 
-`_state_ref_value()` resolves a block-entry, instruction-output or join
-reference. Instruction outputs return the existing `Forward(instruction)`;
-`_set_or_enqueue_state()` puts those on the existing low-priority instruction
-worklist. A join is created and cached on first demand, and its operands queue
-their contributing states. This leaves the high-priority value worklist free
-to fold loads into consumers before selecting them separately.
+`_state_ref_value()` resolves block arguments, operation results and joins.
+Operation results return `Forward(value)`; `_set_or_enqueue_state()` puts
+those on the low-priority state worklist. A join is created and cached on
+first demand, and its operands queue their contributing states. This leaves
+the high-priority value worklist free to fold loads into consumers before
+selecting them separately. Incoming block arguments use `_add_block_arguments()`
+and the effective entry state, including ABI setup, and enqueue predecessors.
 
-Incoming-block references use `_add_block_arguments()` and the effective entry
-state, including ABI setup, and still enqueue predecessors. Temporary blocks
-for replacement calls/expressions use the original instruction's state anchor;
-they are not scanned as real control-flow blocks.
+The APIs keep dependency and operation-list-order questions separate:
 
-The APIs keep dependency and source-order questions separate:
-
-- `_state_input()` returns the plan's input for an instruction anchor.
-- `_state_pred()` returns its cached textual ordered predecessor for patterns.
-- `_set_or_enqueue_block_end()` supplies the completed state to an edge.
+- `_state_input()` reads an operation's explicit state operand, or returns
+  ARBITRARY for stateless intrinsics.
+- `ctx.previous_effect` indexes preceding effects in the unscheduled operation
+  list for conservative pattern matching. It never supplies state dependencies.
+- `_set_or_enqueue_block_end()` reads the completed state from outgoing edges;
+  an edge-less terminator consumes that state directly.
 - Stateful terminators supply their own post-effect state to their edges.
 
-`_isel_builtin_state()` forwards through the same resolver, returning either
-an existing `Forward` or an immediately materialized join value. Pure intrinsics
-therefore preserve all incoming dependencies without extending `Forward` to
-hold non-LLVM references. `_MemoryAccess` uses planned inputs for its external
-anchor and keeps internal byval/varargs/libcall operations serial.
-
-`parallel_loads=False`, exposed as `cg_test.py --serial-state`, retains serial
-construction. Blocks with dynamic allocas are kept serial in either mode until
-stack adjustments participate directly in the state plan.
+`_isel_builtin_state()` forwards through the same resolver. `_MemoryAccess`
+uses the MIR anchor's input state and keeps internal varargs and outgoing
+argument accesses serial. `parallel_loads=False`, exposed as
+`cg_test.py --serial-state`, retains serial construction before selection.
 
 ## Folding: preserve the external dependencies
 
-`_match_load_address_operand()` currently allows only a single-use load which
-is its consumer's immediately preceding ordered instruction, in the same block
-and not already selected. This conservative source-order gate remains. Volatile
-and atomic loads are explicitly excluded. Wider folding needs dependency-cycle
-checks.
+`_match_load_address_operand()` permits a single-use load in its consumer's
+block which has not already been selected. Pure operations and ordinary sibling
+loads with identical input states may intervene. Serial loads, stores, calls,
+atomic/volatile reads and unknown effects remain barriers. The matched load
+must itself be non-atomic and non-volatile. An independent immutable-memory
+read with ARBITRARY input and unused output state can also be duplicated at
+its users across blocks.
+
+`load_fold_would_cycle()` follows the consumer's other data operands through
+both data and state edges. It rejects dependencies on the folded load, including
+ones whose definitions appear later in the unscheduled operation list.
 
 For an ordinary arithmetic or comparison consumer, a fold represents the load
 effect: it consumes `input_state[load]` and supplies `output_state[load]`.
 The group's eventual join refers to that folded operation's state output.
 
 A consumer which itself has an effect contracts its input dependencies using
-`contract_load_state(plan, load, consumer)`. This recovers memory-form calls,
+`contract_load_state(load, consumer)`. This recovers memory-form calls,
 invokes and read-modify-write operations with sibling loads in their incoming
 join, including virtual calls. Consider:
 
@@ -77,32 +77,23 @@ The compound operation must consume:
 StateJoin(sA, input_state[B]) -> compound B/store -> sStore
 ```
 
-The helper flattens same-block joins, removes the consumed load output and
-adds its input state. An iterative walk follows both retained state references
-and LLVM data operands; if either folded effect is reachable, it declines the
-fold. Phi results and other-block definitions are boundary values. The load's
-input is also a boundary: it already precedes the load in the original DAG, so
-walking earlier state history cannot reveal a newly introduced cycle. This
-avoids repeatedly scanning earlier effect chains. The original plan remains
-unchanged; selection materializes only the contracted input for this consumer
-and maps both folded effects to the compound output.
+The helper flattens joins, replaces the consumed load output with its input
+state, and follows both retained state references and MIR data operands. If a
+retained dependency reaches the load, it declines the fold. Selection uses the
+contracted input for this consumer and maps both folded effects to the compound
+output. The original operands are unchanged.
 
 The helper assumes a valid original DAG; it is not a replacement for general
-MIR cycle verification. Unscheduled dependency-cycle detection is recorded in
-`TODO.md`. Target patterns remain responsible for supported opcodes, single
-data uses, addresses, volatile/atomic restrictions and prior selection.
-
-With the existing textual-adjacency restriction, the foldable load is the
-last ordered operation before its consumer. Earlier group members cannot
-depend on this later LLVM definition, which makes this initial case tractable.
-The helper checks that precondition explicitly. This step does not relax
-source adjacency or permit crossing another ordered effect.
+MIR cycle verification. Target patterns remain responsible for supported
+opcodes, single data uses, addresses, volatile/atomic restrictions and prior
+selection. Memory updates still require the load to be the preceding effect;
+indirect calls use the shared sibling-load matcher and then contract the state.
 
 The same issue occurs for indirect calls. Their outbound argument stores
 must start after the unconsumed sibling loads and before the call, without
 depending on the folded callee-load output that the call itself will produce.
 `_MemoryAccess.input_state` receives the contracted incoming reference for
-outbound stores. Its LLVM anchor remains the original call; internal memory
+outbound stores. Its MIR anchor remains the original call; internal memory
 operations remain serial. Calls with no stack arguments consume the same
 contracted reference directly.
 
@@ -120,15 +111,11 @@ Sync cases unsupported; supporting a Sync node alone does not solve folding.
 - Volatile and atomic loads close pending groups and remain serialized. The
   general folding matcher explicitly rejects both; tests check separate loads
   and their state dependencies.
-- Dynamic allocas are selected early as fixed-RSP operations and later threaded
-  with `thread_stack_pointer()`. They are absent from the current memory-state
-  predicate. They need an explicit policy, not accidental treatment as pure.
-  Initially keep blocks with dynamic stack adjustments on serial state
-  construction, preserving the existing RSP model; enabling parallel groups
-  there requires integrating stack effects with the plan and testing both
-  RSP lifetimes and memory ordering.
+- Dynamic allocas carry memory-state dependencies through lowering. Selection
+  implements the RSP changes and later threads them with `thread_stack_pointer()`;
+  parallel loads must preserve both the stack and memory ordering.
 - Constant-pool reads use unconstrained state and can be moved/rematerialized.
-  Keep that separate from ordinary loads in the state plan; immutable-memory
+  Keep that separate from ordinary loads in the state graph; immutable-memory
   loads introduced by selection should not acquire unnecessary join edges.
 - Wide-vector memory is already lowered before selection. The resulting
   ordinary load pieces can join a group; stores still close it. Preserve

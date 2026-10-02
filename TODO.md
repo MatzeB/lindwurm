@@ -246,10 +246,10 @@ programs than ours, so revisit these once the benchmarks grow.
 - **Folding a load into its user across stateful operations.** libfirm folds
   a single-use load in the user's block unless the user's other operands
   depend on the load's memory (`prevents_AM()`, a reachability check on the
-  graph). `_match_load_address_operand()` in `x86/isel/__init__.py` requires the
-  load to be the user's direct state predecessor: nothing stateful may lie
-  between them. This is the largest gap; it needs the dependency-cycle check
-  or alias analysis.
+  graph). `_match_load_address_operand()` in `x86/isel/__init__.py` now crosses
+  ordinary sibling loads with identical input states, with a data/state
+  dependency-cycle check. Crossing stores or calls still needs an alias/effect
+  proof; serial reads and other effects remain conservative barriers.
 - **Floating-point constants as memory operands**, as libfirm folds a float
   constant with one use: done for scalar arithmetic, `ucomiss` and FMA
   (`_pool_constant()`). We fold every use, also of a constant used again

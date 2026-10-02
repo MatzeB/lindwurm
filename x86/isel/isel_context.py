@@ -27,6 +27,10 @@ class VarArgs:
 
 @dataclass(slots=True)
 class X86ISel(ISelContext):
+    # List-order barriers for local patterns; state wiring follows MIR operands.
+    previous_effect: dict[Operation, Operation | None] = field(
+        default_factory=dict, repr=False
+    )
     policy: X86Policy = DEFAULT_POLICY
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None

@@ -46,10 +46,11 @@ from isel.magic_division import (
 )
 from isel.mir_bounds import unsigned_upper_bound
 from isel.mir_state import (
-    StateRef,
     contract_load_state,
+    input_state,
+    load_fold_crosses_barrier,
     load_fold_would_cycle,
-    read_states,
+    previous_effects,
 )
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
@@ -422,7 +423,7 @@ def _isel_address_op(
         add_mi_operand(operation, type_state, frame_setup(ctx.function))
 
 
-def _state_ref_value(ctx: X86ISel, reference: StateRef) -> Value | Forward:
+def _state_ref_value(ctx: X86ISel, reference: Value) -> Value | Forward:
     if isinstance(reference, BlockArgument):
         source = reference.owner
         _enqueue_predecessors(ctx, source)
@@ -444,9 +445,7 @@ def _state_ref_value(ctx: X86ISel, reference: StateRef) -> Value | Forward:
     return result
 
 
-def _set_or_enqueue_state(
-    ctx: X86ISel, operand: IROperand, reference: StateRef
-) -> None:
+def _set_or_enqueue_state(ctx: X86ISel, operand: IROperand, reference: Value) -> None:
     state = _state_ref_value(ctx, reference)
     if isinstance(state, Forward):
         assert isinstance(state.source_value, OpResult)
@@ -456,20 +455,16 @@ def _set_or_enqueue_state(
         operand.set(state)
 
 
-def _state_input(ctx: X86ISel, instruction: Operation) -> StateRef:
-    # Late constant legalization can introduce a load after read_states().
-    inputs = [op.value for op in instruction.operands if op.value.type is type_state]
-    if inputs:
-        assert len(inputs) == 1
-        return inputs[0]
-    return ctx.state_plan.inputs[instruction]
+def _state_input(ctx: X86ISel, instruction: Operation) -> Value:
+    state = input_state(instruction)
+    return state if state is not None else isel_arbitrary_state(ctx)
 
 
 def _isel_state_op(
     ctx: X86ISel,
     operation: MIOperation,
     operand_spec: MIOperandSpec,
-    state: StateRef,
+    state: Value,
 ) -> None:
     assert isinstance(operand_spec, ReadState)
     assert operand_spec.operand_index == len(operation.operands)
@@ -550,12 +545,13 @@ def _set_or_enqueue_block_end(
     operand: IROperand,
     source_block: Block,
 ) -> None:
-    _set_or_enqueue_state(ctx, operand, ctx.state_plan.ends[source_block])
-
-
-def _state_pred(ctx: X86ISel, instruction: Operation) -> Operation | None:
-    """Textual predecessor for pattern matching, never a state dependency."""
-    return ctx.state_plan.previous.get(instruction)
+    if source_block.outs:
+        state = source_block.outs[0].operands[0].value
+        # Invoke successors both leave with the call's output state.
+        assert all(edge.operands[0].value is state for edge in source_block.outs)
+    else:
+        state = _state_input(ctx, source_block.terminator())
+    _set_or_enqueue_state(ctx, operand, state)
 
 
 LLVM_PREDICATE_TO_CCODE: dict[LLVMPredicate, CCODE] = {
@@ -645,15 +641,13 @@ def _match_load_address_operand(
     if not isinstance(use, OpOperand):
         return None
     user = use.owner
-    # Folding moves the read to its consumer. Crossing a stateful operation
-    # could both change the value read and create a state/data dependency cycle
-    # (for example load; call; fadd(call_result, load_result)). Be conservative
-    # until we have alias analysis and a proper dependency-cycle check.
+    # Sibling loads with the same input state can be crossed. Other effects
+    # still block folding, and the consumer's data dependencies must not close
+    # a cycle through the load's output state in this unscheduled graph.
     if (
-        user.block is not load.block
-        or _state_pred(ctx, user) is not load
-        or source_value in ctx.value_map
+        source_value in ctx.value_map
         or load in ctx.state_map
+        or load_fold_crosses_barrier(ctx.previous_effect, load, user)
         or load_fold_would_cycle(load, user)
     ):
         return None
@@ -987,7 +981,7 @@ class _MemoryAccess:
     ctx: X86ISel
     anchor: Operation
     state: Value | None = None
-    input_state: StateRef | None = field(default=None, repr=False)
+    input_state: Value | None = field(default=None, repr=False)
 
     def address(
         self,
@@ -1421,7 +1415,7 @@ def _isel_call(
     )
     if memory_target is not None:
         llvm_load, _address = memory_target
-        contracted = contract_load_state(ctx.state_plan, llvm_load, anchor)
+        contracted = contract_load_state(llvm_load, anchor)
         if contracted is None:
             memory_target = None
         else:
@@ -2104,7 +2098,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     because its storage must remain alive until the callee has returned.
     """
     function = ctx.source
-    call = _state_pred(ctx, llvm_return)
+    call = ctx.previous_effect.get(llvm_return)
     if call is None or call.name is not generic_ops.I_Call:
         return None
     if (
@@ -3847,7 +3841,7 @@ class _ReadModifyWrite:
     value: Value
     name: str
     other: Value
-    input_state: StateRef = field(repr=False)
+    input_state: Value = field(repr=False)
 
 
 def _zero_comparison(llvm_icmp: Operation, value: Value) -> CCODE | None:
@@ -3942,7 +3936,7 @@ def _match_read_modify_write(
         ccode = _zero_comparison(user, value)
         if ccode is None or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
             return None
-    load = _state_pred(ctx, llvm_store)
+    load = ctx.previous_effect.get(llvm_store)
     if (
         load is None
         or load.name is not generic_ops.I_Load
@@ -3960,7 +3954,7 @@ def _match_read_modify_write(
         lhs, rhs = rhs, lhs
     if lhs is not load_result or rhs is load_result:
         return None
-    incoming = contract_load_state(ctx.state_plan, load, llvm_store)
+    incoming = contract_load_state(load, llvm_store)
     if incoming is None:
         return None
     return _ReadModifyWrite(llvm_store, load, value, name, rhs, incoming)
@@ -4491,7 +4485,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     )
     ctx.policy = policy
     ctx.function.name = ir_function.name
-    ctx.state_plan = read_states(graph)
+    ctx.previous_effect = previous_effects(graph)
     function = _select_function(ctx)
     remove_unused_block_arguments(function)
     function.constant_pool = list(graph.constant_pool)

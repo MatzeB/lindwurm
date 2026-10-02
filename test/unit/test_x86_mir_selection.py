@@ -29,6 +29,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import ANY_STATE_OP, type_state
+from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import (
     I_CALL64pcrel32,
@@ -36,6 +37,7 @@ from x86.gen.instructions import (
     I_MOV32mi,
     I_MOV32rm,
     I_XOR32ri,
+    I_XOR32rm,
 )
 from x86.gen.registers import R_RAX, R_RCX, R_RDI, R_RDX, R_RSI
 from x86.isel import VALUE_RULES, x86_select_instructions
@@ -181,6 +183,88 @@ def test_load_fold_checks_unscheduled_dependencies() -> None:
     # The call consumes the load's state and defines the other ADD input.
     # Folding the load into ADD would create a cycle despite list adjacency.
     assert len(_operations(selected, I_MOV32rm)) == 1
+
+
+@pytest.mark.parametrize("parallel_loads", [False, True])
+def test_load_fold_across_sibling_reads(parallel_loads: bool) -> None:
+    source, function = _prepare(
+        """
+        define i32 @f(ptr %p, ptr %q, ptr %r, i32 %seed) {
+          %a = load i32, ptr %p
+          %b = load i32, ptr %q
+          %c = load i32, ptr %r
+          %x = xor i32 %seed, %a
+          %y = xor i32 %x, %b
+          %z = xor i32 %y, %c
+          ret i32 %z
+        }
+        """,
+        parallel_loads=parallel_loads,
+    )
+    selected = _select(source, function)
+    folded = _operations(selected, I_XOR32rm)
+    assert len(folded) == (3 if parallel_loads else 1)
+    assert len(_operations(selected, I_MOV32rm)) == (0 if parallel_loads else 2)
+    if parallel_loads:
+        state = selected.entry().arguments[0]
+        assert all(op.operands[0].value is state for op in folded)
+        (join,) = _operations(selected, STATE_JOIN)
+        assert {operand.value for operand in join.operands} == {
+            op.results[0] for op in folded
+        }
+
+
+@pytest.mark.parametrize(
+    "barrier",
+    [
+        "store i32 42, ptr %p",
+        "call void @effect()",
+        "%v = load volatile i32, ptr %q",
+        "%v = load atomic i32, ptr %q monotonic, align 4",
+    ],
+)
+def test_load_fold_does_not_cross_effects(barrier: str) -> None:
+    source, function = _prepare(f"""
+        declare void @effect()
+        define i32 @f(ptr %p, ptr %q, i32 %seed) {{
+          %a = load i32, ptr %p
+          {barrier}
+          %b = load i32, ptr %q
+          %x = xor i32 %seed, %a
+          %y = xor i32 %x, %b
+          ret i32 %y
+        }}
+    """)
+    selected = _select(source, function)
+    assert len(_operations(selected, I_XOR32rm)) == 1
+    # The first read remains before the barrier, including an aliasing store.
+    assert _operations(selected, I_MOV32rm)
+
+
+def test_sibling_load_fold_checks_unscheduled_dependencies() -> None:
+    source, function = _prepare("""
+        declare i32 @side()
+        define i32 @f(ptr %p, ptr %q) {
+          %a = load i32, ptr %p
+          %b = load i32, ptr %q
+          %called = call i32 @side()
+          %x = xor i32 %called, %a
+          %y = xor i32 %x, %b
+          ret i32 %y
+        }
+    """)
+    a, b = _operations(function, ops.I_Load)
+    x, y = _operations(function, ops.I_Xor)
+    block = a.block
+    # Both consumers appear before the call in the unscheduled operation list,
+    # but depend on it. The call consumes both loads' output states.
+    block.operations.remove(x)
+    block.operations.remove(y)
+    index = block.operations.index(b) + 1
+    block.operations[index:index] = [x, y]
+    selected = _select(source, function)
+    assert not _operations(selected, I_XOR32rm)
+    assert len(_operations(selected, I_MOV32rm)) == 2
 
 
 @pytest.mark.parametrize(
@@ -515,8 +599,7 @@ def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
         }
     """)
     (call,) = _operations(function, ops.I_Call)
-    # Pure operations may intervene in storage order; read_states also creates
-    # an ARBITRARY state before the terminator for otherwise stateless nodes.
+    # Pure operations may intervene in storage order.
     constant = Operation(ops.I_IntConstant, function.entry(), ops.IntConstant(1))
     constant.add_result(LegalizedScalarType(IntegerType(32), 32))
     function.entry().operations.insert(
