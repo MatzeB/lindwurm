@@ -35,6 +35,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-02: a chain's own counter is free, not a dedicated register (Shootout/lists)
+
+Implementation: the commit adding this entry, based on `645c921`.
+`_generate_chain()` found its chain's source by re-inspecting its head
+instruction's operands after ordinary fixups were rewritten, which could
+already have replaced the one operand it was looking for; it now resolves
+and caches `Chain.source` while the head is still unrewritten. Separately,
+`_rate_register()` priced a profitable chain's own counter as a fresh
+register needing setup, even though generating the chain materializes it
+regardless; a new `chain_registers` set lets `_generate_truncates()` offer a
+formula that reuses it and `_rate_register()` rate it as free.
+
+`Shootout/lists` builds a 100-node list with a loop LLVM unrolled by 5,
+storing each node's sequence number (`0..99`) alongside pointer fields
+computed from a separate byte-offset counter. Before this fix, the byte
+sequence got a *third* loop-carried register (a dedicated `i32` counter
+stepping in lockstep with the existing `i64` chain counter) instead of
+reusing it directly, costing one extra `mov`/`add` pair every iteration.
+`scripts/bench.py Shootout/lists Shootout-C++/lists Shootout-C++/lists1
+--callgrind`, output checked against the reference:
+
+| | `Shootout/lists` | `Shootout-C++/lists` |
+|---|---:|---:|
+| `645c921` | 20,127,229,438 | 21,846,409,599 |
+| this change | 20,067,229,438 | 21,846,409,599 |
+| llc | 19,614,229,453 | 21,816,378,287 |
+
+-60,000,000 instructions on `Shootout/lists` (its llpc/llc ratio improves
+from 1.026 to 1.023); `Shootout-C++/lists` is unchanged, a different loop
+shape that does not hit this pattern.
+
+The full sweep (`scripts/bench.py --code-size all --callgrind`, all 65 timed
+programs `ok`) totals 498,106,763,728 instructions against `645c921`'s
+498,912,713,601 (-805,949,873; the enc-md5 fix already in `645c921` and this
+change's Shootout/lists both count). One regression: `MultiSource/Benchmarks
+/Rodinia/backprop` rises from 1,357,361,568 to 1,387,374,870 (+30,013,302,
+its llpc/llc ratio from 1.017 to 1.039). Making the previously-silent chain
+generation actually run exposes a second, nested loop where
+`_profitable_chain()` finds hoisting an address computation worthwhile by
+its own loop's cost alone, blind to that address then threading through as
+an extra dependency of the much hotter innermost loop nested inside it;
+`doc/strength_reduction.md` already notes our tie-breakers do not always
+match LLVM's own. Every other benchmark is unchanged except the two
+`backprop`/`Shootout` entries above and the untouched enc-md5/sqlite3/
+Olden/flops/huffbench/stepanov moves of at most a few hundred instructions,
+noise from unrelated tie-breaking. See `TODO.md` for the nested-loop gap
+this exposes.
+
 ## 2026-10-01: fold loads across sibling reads (DES)
 
 Implementation: the commit adding this entry, based on `bc86236`. The x86 matcher

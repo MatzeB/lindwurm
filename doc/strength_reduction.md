@@ -244,6 +244,12 @@ What remains different:
   tie-breaker of the cost.
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
+- **Chains across a loop nest.** `_profitable_chain()` rates a chain by its
+  own loop's cost alone (`isProfitableChain`'s register count), with no
+  notion that a loop nests inside another: hoisting an address into a
+  register can look free there while that register then threads as an
+  extra dependency into a much hotter loop nested inside it. See
+  `doc/benchmark_log.md`'s 2026-10-02 entry for a measured case.
 
 ### Stage 4: expansion and cleanup (done)
 

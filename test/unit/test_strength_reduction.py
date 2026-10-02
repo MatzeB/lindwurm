@@ -596,3 +596,77 @@ exit:
         "  %scevgep2 = getelementptr i8, ptr %r, i64 %lsr.iv1",
         "  br label %inner",
     ]
+
+
+def test_chain_head_also_rewritten_as_an_ordinary_fixup() -> None:
+    source = """
+%struct.DLL = type { i32, ptr, ptr }
+
+define ptr @f() {
+  %1 = tail call noalias ptr @malloc(i64 noundef 2424)
+  br label %3
+
+3:
+  %4 = phi i64 [ 0, %0 ], [ %39, %3 ]
+  %6 = trunc i64 %4 to i32
+  %7 = add nuw nsw i64 %4, 1
+  %8 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %7
+  %9 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %4
+  %10 = getelementptr inbounds nuw i8, ptr %9, i64 8
+  store ptr %8, ptr %10, align 8
+  store i32 %6, ptr %9, align 8
+  %14 = trunc i64 %7 to i32
+  %15 = add nuw nsw i64 %4, 2
+  %16 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %15
+  %17 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %7
+  %18 = getelementptr inbounds nuw i8, ptr %17, i64 8
+  store ptr %16, ptr %18, align 8
+  store i32 %14, ptr %17, align 8
+  %22 = trunc i64 %15 to i32
+  %23 = add nuw nsw i64 %4, 3
+  %24 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %23
+  %25 = getelementptr inbounds nuw %struct.DLL, ptr %1, i64 %15
+  %26 = getelementptr inbounds nuw i8, ptr %25, i64 8
+  store ptr %24, ptr %26, align 8
+  store i32 %22, ptr %25, align 8
+  %39 = add nuw nsw i64 %4, 5
+  %46 = icmp eq i64 %39, 100
+  br i1 %46, label %47, label %3
+
+47:
+  ret ptr %1
+}
+
+declare noalias ptr @malloc(i64 noundef)
+"""
+    # %6 = trunc(%4) is both the chain's head (its later links, %14 and %22,
+    # trunc a constant offset of the same %4-derived value) and the sole
+    # ordinary fixup of a ``basic`` use that wants its own register for the
+    # same recurrence. Two things used to go wrong here:
+    #
+    # - rewriting that fixup first used to replace %6 in %6's own store
+    #   before the chain looked at it to find its source, so
+    #   _generate_chain() found none and left %14/%22's whole %4-based
+    #   computation -- a second, redundant counter -- untouched;
+    # - once the chain generated correctly, the fixup's own register was
+    #   still rated as if it needed its own setup, when generating the
+    #   chain gets it for free: it ended up as a *third* counter (a fresh
+    #   i32 phi) stepping in lockstep with the chain's own i64 one.
+    #
+    # Fixed, there are only two phis (the pointer and the chain's own i64
+    # counter), and the head's store truncates the counter directly rather
+    # than a dedicated register.
+    text = _reduced(source)
+    blocks = text.split("\n\n")
+    (body,) = [block for block in blocks if "%lsr.iv = phi" in block]
+    lines = body.split("\n")[1:]
+    assert not any("lsr.iv1" in line for line in lines)
+    casts = [line.strip() for line in lines if "trunc" in line]
+    assert casts == [
+        "%lsr.cast = trunc i64 %3 to i32",
+        "%lsr.cast1 = trunc i64 %lsr.add to i32",
+        "%lsr.cast2 = trunc i64 %lsr.add1 to i32",
+    ]
+    adds = [line.strip() for line in lines if line.strip().startswith("%lsr.add")]
+    assert adds[0] == "%lsr.add = add i64 %3, 1"
+    assert adds[1] == "%lsr.add1 = add i64 %lsr.add, 1"

@@ -244,6 +244,11 @@ class Chain:
     base: object
     far_users: set[Instruction] = field(default_factory=set)
     near_users: set[Instruction] = field(default_factory=set)
+    # The head's operand holding its whole expression, resolved while it is
+    # still that expression -- generation runs after ordinary fixups are
+    # rewritten, which may replace the head's own operand (it is itself an
+    # ordinary fixup whenever it is not also the chain's sole member).
+    source: Value | None = None
 
 
 def _wide_operand(operand: Value) -> Value:
@@ -494,6 +499,11 @@ class _Instance:
         self.increment_position: Instruction = latch.terminator()
         self.chains: list[Chain] = []
         self.chained: set[tuple[Instruction, Instruction]] = set()
+        # A chain's head expression, at its source's own width: generating a
+        # chain gets this register for free, so a use that would otherwise
+        # need its own narrower register may as well truncate it instead,
+        # even though no other ordinary use happens to need it widened too.
+        self.chain_registers: set[Register] = set()
         self.lcssa_phis: list[Phi] = []
         self._nsw: set[Expression] | None = None
 
@@ -1234,6 +1244,11 @@ class _Instance:
             if not self._existing_phi(register, outer):
                 cost.num_regs += 1
             return
+        if register in self.chain_registers:
+            # A profitable chain's own counter: free, since generating the
+            # chain materializes it regardless of whether this formula uses
+            # it too.
+            return
         if registers.is_addrec(register):
             cost.addrec_cost += 1
             step = register.step
@@ -1834,6 +1849,7 @@ class _Instance:
                 formula.base_regs = new_regs
                 if not any(
                     self.reg_uses.used_by_others(reg, index)
+                    or reg in self.chain_registers
                     for reg in formula.registers()
                 ):
                     continue
@@ -2511,6 +2527,10 @@ class _Instance:
                 self._chain_instruction(chains, phi, incoming, processed)
         self.chains = [chain for chain in chains if self._profitable_chain(chain)]
         for chain in self.chains:
+            chain.source = self._chain_source(chain)
+            if chain.source is not None:
+                self.chain_registers.add(chain.increments[0].increment)
+        for chain in self.chains:
             for link in chain.increments[1:]:
                 self.chained.add((link.user, link.operand))
 
@@ -2934,11 +2954,11 @@ class _Instance:
             self.policy, UseKind.ADDRESS, access, None, i64(constant), False
         )
 
-    def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
-        expander = self.expander
-        header = self.loop.header
+    def _chain_source(self, chain: Chain) -> Value | None:
+        """The head's operand holding its whole expression: `getWideOperand`
+        of whichever operand `describe()`s as `head.increment`, before
+        rewriting can replace it with the formula chosen for its own fixup."""
         head = chain.increments[0]
-        source: Value | None = None
         for operand in head.user.operands:
             if not isinstance(operand, Instruction):
                 continue
@@ -2950,8 +2970,13 @@ class _Instance:
                 described == head.increment
                 or self.recurrences.describe(wide) == head.increment
             ):
-                source = wide
-                break
+                return wide
+        return None
+
+    def _generate_chain(self, chain: Chain, dead: list[Value]) -> None:
+        expander = self.expander
+        header = self.loop.header
+        source = chain.source
         if source is None:
             return
         source_type = source.type
