@@ -1917,9 +1917,13 @@ def reconcile_edge(
         blocked = blocked_registers()
         ready = [register for register in moves if not _clobbered(blocked, register)]
         if not ready:
-            # Only cycles left: break one open, through a free register if
-            # there is one.
+            # Only cycles left: a swap costs one instruction and no register,
+            # strictly no worse than a free register and sometimes much
+            # cheaper, so try it first; fall back to a free register, or
+            # finally through memory.
             target_register = next(iter(moves))
+            if swap_into(target_register):
+                continue
             transfer = moves[target_register]
             scratch = cycle_register(transfer)
             if scratch is not None:
@@ -1929,8 +1933,7 @@ def reconcile_edge(
                     copy, transfer.target, transfer.operand
                 )
                 continue
-            if not swap_into(target_register):
-                via_memory(target_register)
+            via_memory(target_register)
             continue
         for target_register in ready:
             transfer = moves.pop(target_register)

@@ -35,6 +35,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-01: swap before a scratch register to break a cycle (SQLite)
+
+Implementation: the commit adding this entry, on `d900aa4`. `reconcile_edge()`
+broke a cycle of register-to-register edge moves by copying one value through
+a free register first, falling back to the target's `xchg` hook only when no
+register was free. A swap costs one instruction and ties up no register, so
+it is never worse and often cheaper (a two-value cycle: one `xchg` against a
+copy plus the move it then unblocks); the order now tries it first.
+`sqlite3GetVarint` decodes a 1-9 byte varint with one shared return block, and
+every multi-byte exit needed its (value, length) pair in the opposite
+registers from how the decode computed them -- a cycle resolved with 3 moves
+through `%rdx` at every exit, collapsing to one `xchgq %rax,%rcx`.
+`MultiSource/Applications/sqlite3`, output checked against the reference,
+instructions counted exactly with `scripts/bench.py --callgrind`:
+
+| | instructions |
+|---|---|
+| `d900aa4` | 16,167,235,134 |
+| this change | 16,152,488,368 |
+
+-14,746,766 instructions (-0.09%); static instruction count drops by 202.
+
 ## 2026-10-01: widen signed byte composition before the final extend (SQLite)
 
 Implementation: the commit adding this entry, on `7c0c1dc`. A generic MIR

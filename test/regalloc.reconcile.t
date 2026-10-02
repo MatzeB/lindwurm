@@ -40,11 +40,9 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     target: arg.a:r1 arg.b:r0
     transfer: a -> arg.a (operand)
     transfer: b -> arg.b (operand)
-    emits: mov c1, a:r0
-    emits: mov c2, b:r1
-    emits: mov c3, c1:r2
-    operand now: arg.a <- c3:r1
-    operand now: arg.b <- c2:r0
+    emits: swap x1 x2, a:r0 b:r1
+    operand now: arg.a <- x1:r1
+    operand now: arg.b <- x2:r0
   == a swap with no free register
     source: a:r0 b:r1 c:r2 d:r3
     target: arg.a:r1 arg.b:r0 c:r2 d:r3
@@ -74,12 +72,10 @@ spill/reload/copy hooks stubbed out -- see regalloc_test.py.
     transfer: b -> arg.b (operand)
     transfer: c -> arg.c (operand)
     emits: mov c1, a:r0
-    emits: mov c2, b:r1
-    emits: mov c3, c:r2
-    emits: mov c4, c2:r0
+    emits: swap x2 x3, b:r1 c:r2
     operand now: arg.a <- c1:r3
-    operand now: arg.b <- c4:r2
-    operand now: arg.c <- c3:r1
+    operand now: arg.b <- x2:r2
+    operand now: arg.c <- x3:r1
   == memory to memory
     source: a:r0 out:mem
     target: a:r0 arg:mem
