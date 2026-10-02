@@ -134,6 +134,13 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   relocated values need explicit representation through edge reconciliation.
   Any extension that opens an occupied callee-saved register must account for
   saving its incoming value rather than treating the destination as free.
+  Tried on branch `cross-block-preservation`: boundary snapshots and SSA
+  arguments now carry explicit preservation copies, and call preservation
+  may evict a cheaper occupant, charging its save/restore and later reachable
+  calls. Result is mixed: `sqlite3ValueText` itself improves 2.39%, but
+  whole-program SQLite instructions increase 0.055% over baseline. The cost
+  model needs to account for edge moves and preservation copies that later
+  get spilled anyway before this is a clear win; kept separate from `main`.
 
 ## Division by constants: what is left
 
