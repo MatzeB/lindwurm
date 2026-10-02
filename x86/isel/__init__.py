@@ -333,6 +333,7 @@ from ..operands import (
     ccode_needs_parity,
 )
 from . import (
+    _isel_bswap,
     _isel_dynamic_stack,
     _isel_eh,
     _isel_fp80,
@@ -4030,6 +4031,9 @@ def _read_modify_write_flags(ctx: X86ISel, value: Value) -> Value | None:
 
 
 def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
+    swapped = _isel_bswap.select_store(ctx, llvm_store)
+    if swapped is not None:
+        return swapped
     read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
         return _isel_read_modify_write(ctx, read_modify_write)
@@ -4365,6 +4369,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_UndefValue: _isel_undef_value,
     generic_ops.I_PoisonValue: _isel_undef_value,
     generic_ops.I_Freeze: _value_freeze,
+    generic_ops.I_BSwap: _isel_bswap.select_bswap,
     generic_ops.I_SDiv: _value_divrem,
     generic_ops.I_UDiv: _value_divrem,
     generic_ops.I_SRem: _value_divrem,

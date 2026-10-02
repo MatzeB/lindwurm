@@ -299,7 +299,12 @@ def cg_function(
         run_pass(ctx.pass_context, lower_x86_switches, function, layout, policy)
         run_pass(ctx.pass_context, lower_x86_mir, function, layout, policy)
         run_pass(
-            ctx.pass_context, rewrite_generic_mir, function, layout, merge_store_bytes=8
+            ctx.pass_context,
+            rewrite_generic_mir,
+            function,
+            layout,
+            merge_store_bytes=8,
+            combine_access_bytes=8,
         )
         run_pass(ctx.pass_context, lower_x86_selects, function, policy)
         run_pass(ctx.pass_context, split_x86_conditions, function)

@@ -45,6 +45,8 @@ I_JumpTable = _name("JumpTable", terminator=True)
 I_JumpTable.traits.add(JUMP_TABLE_DISPATCH)
 # Integer bit test, returning i1. The index is taken modulo the word width.
 I_BitTest = _name("BitTest")
+# Reverse bytes within the logical integer width, independently of its carrier.
+I_BSwap = _name("BSwap")
 I_Load = _name("Load")
 I_Store = _name("Store")
 I_AtomicCmpXchg = _name("AtomicCmpXchg")

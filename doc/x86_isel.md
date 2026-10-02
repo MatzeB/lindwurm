@@ -380,7 +380,7 @@ of narrow values take one of their own width.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
   is false. Other forms use the generic abs expansion.
 - **Bit counts and byte swaps** (`x86/isel/_isel_intrinsics.py`) use the baseline
-  ISA, as isel does not see the subtarget features yet. `llvm.ctlz` is `bsr`
+  ISA for bit counting. `llvm.ctlz` is `bsr`
   and an `xor` with width-1 that turns the index of the highest set bit into
   the count. `bsr` leaves its destination alone for a zero source, which the
   tables model as a tied `fallback` operand: a fallback of 2*width-1 comes out
@@ -389,7 +389,22 @@ of narrow values take one of their own width.
   whatever lies above its bits would be found first. `llvm.cttz` is `bsf`
   with the width as fallback; for `i8` and `i16`, an `or` of the bit just
   above the width stops the search there, and bits above it do not matter.
-  `llvm.bswap` is `bswap`, for `i16` `rol $8`. `llvm.bitreverse` is
+  Generic `I_BSwap` (including normalized `llvm.bswap`) is `bswap`, or for
+  `i16`, `rol $8`. `x86/isel/_isel_bswap.py` folds a compatible load or store
+  into `MOVBE16/32/64rm/mr` when `FeatureMOVBE` is enabled. Load folding uses
+  the normal single-use/state/dependency checks; store folding requires a
+  single-use swap and an exact memory-width match. Atomic and volatile
+  accesses are not folded. Without MOVBE the wide access remains, with a
+  separate swap. MOVBE is guaranteed by x86-64-v3, not x86-64-v2; explicit
+  feature overrides are respected. LLVM uses the same load/bswap and
+  bswap/store patterns in
+  [X86InstrMisc.td](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/X86/X86InstrMisc.td).
+  The instruction-table generator marks these memory forms as loads/stores,
+  giving them state operands, results and the corresponding memory traits.
+  Byte-tree recognition happens earlier in generic MIR (see
+  [Combining byte accesses](isel.md#combining-byte-accesses)), enabled for
+  unaligned accesses up to eight bytes in both x86 pipeline drivers.
+  `llvm.bitreverse` is
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
   shifts and `or`, as LLVM expands it without GFNI. Scalar `llvm.ctpop` at
   8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without

@@ -1,8 +1,8 @@
 """Select the intrinsics that are one or two instructions on x86-64, or a
 libm call, for x86/isel/__init__.py.
 
-Only the baseline ISA is used, as nothing here sees the subtarget features
-yet: no LZCNT, TZCNT, POPCNT or ROUNDSD. The forms follow LLVM's:
+Bit counting uses the baseline ISA: no LZCNT, TZCNT, POPCNT or ROUNDSD.
+Byte swaps delegate to the feature-aware selector. The forms follow LLVM's:
 
 - `ctlz` is BSR, which leaves its destination alone for a zero source (the
   tied `fallback` operand), then XOR with width-1 turns the bit index into the
@@ -41,6 +41,7 @@ from .. import isel
 from ..gen import instructions as insn
 from ..gen.registers import CLS_GR64
 from ..operands import CCODE, add_reg_op, add_reg_res
+from ._isel_bswap import byte_swap
 from .isel_context import X86ISel
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
@@ -160,21 +161,10 @@ def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 
 def _bswap(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
-    block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
-    if bits == 16:
-        op = insn.I_ROL16ri
-        operation = new_mi_operation(op, block, op.properties_type(src2=8))
-        isel._isel_reg_op(ctx, operation, op.OP_src1, source_value)
-        result = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-        return result
     if bits == 8:
         raise ValueError(f"Invalid {name}")
-    op = insn.I_BSWAP64r if bits == 64 else insn.I_BSWAP32r
-    operation = new_mi_operation(op, block)
-    isel._isel_reg_op(ctx, operation, op.OP_src, source_value)
-    return add_reg_res(operation, op.RES_dst)
+    return byte_swap(ctx, llvm_call, source_value, bits)
 
 
 def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> Value:

@@ -38,6 +38,7 @@ from mir.mistate import StateType
 
 from . import generic_ops as ops
 from . import matchers as g
+from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .store_merging import merge_constant_stores
@@ -423,21 +424,31 @@ def _rewrite_widen_signed_byte_compose(
     return True
 
 
+def _rewrite_bswap(_ctx: RewriteContext, operation: Operation) -> bool:
+    return rewrite_bswap(operation)
+
+
 REWRITE_RULES = (
     _rewrite_gep,
     _rewrite_abs,
     _rewrite_freeze,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
+    _rewrite_bswap,
 )
 
 
 def rewrite_generic_mir(
-    function: MIFunction, layout: DataLayout, *, merge_store_bytes: int = 0
+    function: MIFunction,
+    layout: DataLayout,
+    *,
+    merge_store_bytes: int = 0,
+    combine_access_bytes: int = 0,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
-    A nonzero target limit enables constant store merging after GEP expansion.
+    Nonzero target limits enable constant-store and byte-access combining
+    after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
     ctx = RewriteContext(function, layout)
     changed = False
@@ -451,5 +462,6 @@ def rewrite_generic_mir(
                         changed = True
                         again = True
                         break
+    changed |= combine_byte_accesses(function, layout, combine_access_bytes)
     changed |= merge_constant_stores(function, layout, merge_store_bytes)
     return changed

@@ -55,6 +55,46 @@ against the reference, instructions counted exactly with `scripts/bench.py
 decode, the 3-byte case from 8 to 7; both now start from a folded
 sign-extending byte load (`movsbq`), matching llc.
 
+## 2026-10-01: generic byte-access combining and MOVBE (SQLite)
+
+Implementation: the commit adding this entry, based on `7c0c1dc`; baseline
+is a clean archive of `7c0c1dc`, separate from ongoing work in the main
+checkout.
+Generic MIR combines exact native/reversed byte compositions before
+legalization; x86 selects MOVBE when enabled, with BSWAP/ROL fallbacks.
+
+`MultiSource/Applications/sqlite3`, `clang -O3 -march=native`, identical input
+IR for baseline, modified backend and llc (SHA-256
+`e6d2e6dec621121e2b3576aafff706ff5c7e826302ac8a42a69053240a50d104`).
+All three builds match the reference output. `scripts/bench.py --callgrind
+-e ''` counts instructions; no timing comparison was made. The build path
+must be absolute when comparing checkouts. After the initial run exposed
+that path requirement, the modified/llc measurement reused the already
+built assembly through the same harness, rather than recompiling it.
+
+| | Baseline | Byte combine | Change |
+|---|---:|---:|---:|
+| Whole-program instructions | 16,224,287,194 | 16,184,259,876 | -40,027,318 (-0.25%) |
+| `reparentChildPages` | 47,912,657 | 34,965,518 | -12,947,139 (-27.0%) |
+| `sqlite3BtreeInitPage` | 288,738,781 | 273,729,232 | -15,009,549 |
+| `moveToLeftmost` | 14,782,433 | 11,189,795 | -3,592,638 |
+| `dropCell` | 100,051,299 | 97,767,124 | -2,284,175 |
+| `insertCell` | 73,979,834 | 72,252,862 | -1,726,972 |
+| `allocateSpace` | 29,263,937 | 27,974,368 | -1,289,569 |
+| `balance_nonroot` | 329,322,223 | 328,272,189 | -1,050,034 |
+
+The linked executable has 118 MOVBE instructions (baseline zero, llc 126),
+counting the exact opcode rather than also matching CMOVBE. The hot four-byte
+read in `reparentChildPages` is now one `movbel`. The totals for
+`sqlite3VdbeSerialGet` and `fillInCell` are unchanged; this does not address
+the former's sign-extension issue or the dispatch-loop allocation gap.
+The original aggregate gap across functions containing MOVBE was not a
+prediction that this optimization would remove all of that gap.
+
+Local artifacts: `build/bench/movbe-baseline.json`, `build/bench/movbe.json`,
+and `build/bench/movbe/` (assembly, executables, Callgrind profiles,
+disassembly and `function-counts.json`).
+
 ## 2026-09-30: hottest next use, stores at each eviction point (SQLite)
 
 Implementation: the commit adding this entry, on `2548bfb`. The lookahead

@@ -691,6 +691,55 @@ pass runs after GEP expansion and before scalar legalization, and currently
 supports only little-endian layouts. LLVM also merges stores of loaded values and stores that are not adjacent in
 program order where alias analysis allows; this does neither.
 
+## Combining byte accesses
+
+`isel/byte_combine.py` runs within `rewrite_generic_mir`, after GEP expansion
+and before scalar legalization. Targets opt in with `combine_access_bytes`,
+the maximum profitable unaligned access size (8 for x86). This is a MIR-to-MIR
+transformation: selection sees ordinary wide loads/stores and `I_BSwap`,
+without needing to recognize the original byte tree again.
+
+For loads, the matcher collects an OR tree of zero-extended i8 loads, with
+optional shifts by multiples of eight. It requires exactly 2, 4, or 8
+consecutive distinct bytes from one base, occupying the low bytes of the
+result in ascending or descending order. Intermediate expressions and byte
+load results must have one use. Native byte order becomes a wide load;
+reversed order adds `I_BSwap`. A wider original result adds `I_ZExt`.
+`DataLayout.little_endian` determines native order: both little- and
+big-endian modules are supported.
+
+The loads must be in one block and share an input state, or form an exclusive
+serial chain. Every old state output is replaced by the wide load's output,
+preserving consumers including state joins. A serial chain with an external
+observer is rejected. Pointer/state dependency checks prevent cycles when
+operations appear in an arbitrary unscheduled order.
+
+For stores, the matcher follows an exclusive state chain in one block. Each
+byte must be a truncation of the same integer, optionally shifted right
+(logically or arithmetically). Complete low-byte groups become one wide
+store, truncating the source first if necessary and swapping it for reversed
+byte order. An intermediate load, call, trap, state fork or join prevents
+merging. This does not parallelize stores or use alias analysis.
+
+Both directions reject volatile and atomic accesses, duplicate byte
+positions, holes and unsupported byte permutations. They access exactly the
+original bytes. The lowest-address access supplies alignment (one when
+unspecified); narrow-access metadata is dropped rather than attached to the
+wide access. Pointer decomposition conservatively rejects combining across
+narrow pointer-index wrapping.
+
+`I_BSwap` reverses bytes within the logical integer width; legalization's
+carrier width does not change that meaning. Scalar `llvm.bswap.i16/i32/i64`
+calls normalize to the same operation. Register operands therefore need no
+special extension before a swap; extensions for consumers remain the usual
+legalizer/selector responsibility.
+
+This follows LLVM's separation: `DAGCombiner::MatchLoadCombine` builds wide
+loads and optional `ISD::BSWAP`, while `mergeTruncStores` recognizes stores of
+integer slices before operation legalization. LLVM also handles broader byte
+providers, richer address equivalence, and target memory-access profitability
+checks. See [DAGCombiner.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp).
+
 ## Selection on demand
 
 Selection starts from the end, not the beginning. The roots are the

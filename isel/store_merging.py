@@ -22,7 +22,8 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
 
-def _base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
+def base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
+    """Split constant PtrAdd offsets where index arithmetic cannot wrap narrowly."""
     offset = 0
     typ = g.value_type(pointer)
     assert isinstance(typ, PointerType)
@@ -55,7 +56,7 @@ def _mergeable(
         or typ.bits not in (8, 16, 32)
     ):
         return None
-    base, offset = _base_offset(pointer, layout)
+    base, offset = base_offset(pointer, layout)
     return base, offset, typ.bits // 8, constant & ((1 << typ.bits) - 1)
 
 

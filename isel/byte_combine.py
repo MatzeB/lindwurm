@@ -1,0 +1,320 @@
+"""Combine exact byte-access idioms before scalar legalization.
+
+A target opts in with the largest profitable unaligned access. OR trees of
+zero-extended byte loads become a wide load, optionally BSwap and ZExt.
+Consecutive exclusive state chains storing slices of one integer become a
+wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted.
+Loads must share an input state, or form an exclusive linear chain. No alias
+analysis or list-order assumption is used to move accesses across effects.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Operation, OpOperand, OpResult, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.rewrite import emit_before, input_state, replace_pure
+from isel.store_merging import base_offset
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
+from llvm_ir.globals import GlobalValue
+from llvm_ir.types import IntegerType, typ_void
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+
+
+def rewrite_bswap(call: Operation) -> bool:
+    """Normalize scalar bswap intrinsics to the generic width-preserving op."""
+    if call.name is not ops.I_Call:
+        return False
+    target = g.payload(call.operands[0].value)
+    if not isinstance(target, Function) or not (target.name or "").startswith(
+        "llvm.bswap."
+    ):
+        return False
+    typ = g.attr(call, "function_type").return_type
+    if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
+        return False
+    arguments = g.call_arguments(call)
+    if (
+        target.name != f"llvm.bswap.i{typ.bits}"
+        or len(arguments) != 1
+        or g.value_type(arguments[0]) != typ
+        or g.attr(call, "function_type").variable_arguments
+        or g.attr(call, "bundles")
+    ):
+        raise ValueError(f"Invalid byte-swap intrinsic {target.name}")
+    replace_pure(call, emit_before(call, ops.I_BSwap, typ, arguments))
+    return True
+
+
+def _simple(access: Operation) -> bool:
+    return not g.attr(access, "volatile") and g.attr(access, "ordering") is None
+
+
+def _same_base(a: Value, b: Value) -> bool:
+    return a is b or (
+        isinstance(g.payload(a), GlobalValue) and g.payload(a) is g.payload(b)
+    )
+
+
+def _depends_on(values: list[Value], operations: set[Operation]) -> bool:
+    seen: set[Value] = set()
+    while values:
+        value = values.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        if isinstance(value, OpResult):
+            if value.owner in operations:
+                return True
+            values.extend(operand.value for operand in value.owner.operands)
+    return False
+
+
+def _byte_order(offsets: list[int], layout: DataLayout) -> bool | None:
+    """Offsets in least-to-most-significant byte order; return needs-swap."""
+    start = min(offsets)
+    expected = list(range(start, start + len(offsets)))
+    if offsets == expected:
+        return not layout.little_endian
+    if offsets == expected[::-1]:
+        return layout.little_endian
+    return None
+
+
+def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | None:
+    """Return byte loads in significance order and pure nodes in deletion order."""
+    typ = g.value_type(root.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
+        return None
+    pending: list[Value] = [root.results[0]]
+    nodes: list[Operation] = []
+    leaves: dict[int, Operation] = {}
+    while pending:
+        value = pending.pop()
+        if not isinstance(value, OpResult) or value.owner.block is not root.block:
+            return None
+        if value is not root.results[0] and len(value.uses) != 1:
+            return None
+        op = value.owner
+        if op.name is ops.I_Or:
+            assert len(op.operands) == 2
+            nodes.append(op)
+            pending.extend(g.data_inputs(op))
+            if len(nodes) > 24:
+                return None
+            continue
+        shift = 0
+        if op.name is ops.I_Shl:
+            amount = g.int_constant(op.operands[1].value)
+            if amount is None or amount < 0 or amount >= typ.bits or amount % 8:
+                return None
+            shift = amount // 8
+            nodes.append(op)
+            value = op.operands[0].value
+            if not isinstance(value, OpResult) or len(value.uses) != 1:
+                return None
+            op = value.owner
+        if op.name is not ops.I_ZExt or op.block is not root.block:
+            return None
+        nodes.append(op)
+        byte = op.operands[0].value
+        if (
+            not g.matches(byte, ops.I_Load)
+            or len(byte.uses) != 1
+            or g.value_type(byte) != IntegerType(8)
+            or shift in leaves
+        ):
+            return None
+        load = g.operation(byte)
+        if load.block is not root.block or not _simple(load):
+            return None
+        leaves[shift] = load
+    count = len(leaves)
+    if count not in (2, 4, 8) or sorted(leaves) != list(range(count)):
+        return None
+    return [leaves[i] for i in range(count)], nodes
+
+
+def _load_state(loads: list[Operation]) -> Value | None:
+    states = {input_state(load) for load in loads}
+    if len(states) == 1:
+        return next(iter(states))
+    # With parallel reads disabled, accept only a closed, linear read chain.
+    outputs = {load.results[-1] for load in loads}
+    external = states - outputs
+    if len(external) != 1:
+        return None
+    for state in states & outputs:
+        if len(state.uses) != 1:
+            return None
+        use = state.uses[0]
+        if not isinstance(use, OpOperand) or use.owner not in loads:
+            return None
+    return next(iter(external))
+
+
+def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
+    match = _load_tree(root)
+    if match is None:
+        return False
+    loads, nodes = match
+    count = len(loads)
+    if count > max_bytes:
+        return False
+    addresses = [base_offset(load.operands[0].value, layout) for load in loads]
+    if not all(_same_base(addresses[0][0], base) for base, _ in addresses):
+        return False
+    offsets = [offset for _, offset in addresses]
+    swapped = _byte_order(offsets, layout)
+    state = _load_state(loads)
+    if swapped is None or state is None:
+        return False
+    first = loads[offsets.index(min(offsets))]
+    pointer = first.operands[0].value
+    if _depends_on([pointer, state], set(loads)):
+        return False
+    typ = IntegerType(8 * count)
+    # Explicit attributes avoid inheriting narrow range/TBAA/invariant metadata.
+    load = emit_before(
+        root,
+        ops.I_Load,
+        typ,
+        (pointer,),
+        align=g.attr(first, "align") or 1,
+        volatile=False,
+        ordering=None,
+        metadata=[],
+    )
+    load.add_operand(state)
+    output = load.add_result(type_state)
+    value = load.results[0]
+    if swapped:
+        value = emit_before(root, ops.I_BSwap, typ, (value,)).results[0]
+    result_type = g.value_type(root.results[0])
+    if result_type != typ:
+        value = emit_before(root, ops.I_ZExt, result_type, (value,)).results[0]
+    replace_uses_with(root.results[0], value)
+    for node in nodes:
+        invalidate_operation(node)
+    # Disconnect all internal edges before erasing the serial case's loads.
+    for old in loads:
+        replace_uses_with(old.results[-1], output)
+    for old in loads:
+        for operand in old.operands:
+            operand.clear()
+    for old in loads:
+        invalidate_operation(old)
+    return True
+
+
+def _store_slice(store: Operation) -> tuple[Value, int] | None:
+    if not _simple(store):
+        return None
+    value = store.operands[0].value
+    if g.value_type(value) != IntegerType(8) or not g.matches(value, ops.I_Trunc):
+        return None
+    value = g.input_value(value, 0)
+    shift = 0
+    if g.matches(value, ops.I_LShr, ops.I_AShr):
+        amount = g.int_constant(g.input_value(value, 1))
+        typ = g.value_type(value)
+        assert isinstance(typ, IntegerType)
+        if amount is None or amount < 0 or amount % 8 or amount > typ.bits - 8:
+            return None
+        shift = amount // 8
+        value = g.input_value(value, 0)
+    return value, shift
+
+
+def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
+    count = len(stores)
+    slices = [_store_slice(store) for store in stores]
+    if any(part is None for part in slices):
+        return False
+    parts = [part for part in slices if part is not None]
+    source = parts[0][0]
+    if any(value is not source for value, _ in parts):
+        return False
+    if sorted(shift for _, shift in parts) != list(range(count)):
+        return False
+    addresses = [base_offset(store.operands[1].value, layout) for store in stores]
+    if not all(_same_base(addresses[0][0], base) for base, _ in addresses):
+        return False
+    offsets = [
+        offset
+        for (_, offset), _ in sorted(
+            zip(addresses, parts, strict=True), key=_slice_order
+        )
+    ]
+    swapped = _byte_order(offsets, layout)
+    if swapped is None:
+        return False
+    first = min(zip(stores, addresses, strict=True), key=_address_order)[0]
+    pointer = first.operands[1].value
+    state = input_state(stores[-1])
+    if _depends_on([pointer, source, state], set(stores)):
+        return False
+    anchor = stores[0]
+    typ = IntegerType(8 * count)
+    if g.value_type(source) != typ:
+        source = emit_before(anchor, ops.I_Trunc, typ, (source,)).results[0]
+    if swapped:
+        source = emit_before(anchor, ops.I_BSwap, typ, (source,)).results[0]
+    merged = emit_before(
+        anchor,
+        ops.I_Store,
+        typ_void,
+        (source, pointer),
+        align=g.attr(first, "align") or 1,
+        volatile=False,
+        ordering=None,
+        metadata=[],
+    )
+    merged.add_operand(state)
+    output = merged.add_result(type_state)
+    replace_uses_with(anchor.results[0], output)
+    for store in stores:
+        invalidate_operation(store)
+    return True
+
+
+def _slice_order(item: tuple[tuple[Value, int], tuple[Value, int]]) -> int:
+    return item[1][1]
+
+
+def _address_order(item: tuple[Operation, tuple[Value, int]]) -> int:
+    return item[1][1]
+
+
+def combine_byte_accesses(
+    function: MIFunction, layout: DataLayout, max_bytes: int
+) -> bool:
+    """Combine exact byte groups; target limit also authorizes unaligned accesses."""
+    if max_bytes < 2:
+        return False
+    changed = False
+    for block in function:
+        # Visit outer roots first so a 64-bit composition is not split in half.
+        for op in reversed(tuple(block.operations)):
+            if op.name is ops.I_Or:
+                changed |= _combine_load(op, layout, max_bytes)
+            elif op.name is ops.I_Store:
+                stores = [op]
+                state = input_state(op)
+                while (
+                    len(stores) < min(8, max_bytes)
+                    and isinstance(state, OpResult)
+                    and state.owner.name is ops.I_Store
+                    and state.owner.block is block
+                    and len(state.uses) == 1
+                ):
+                    stores.append(state.owner)
+                    state = input_state(state.owner)
+                for count in (8, 4, 2):
+                    if count <= len(stores) and _merge_stores(stores[:count], layout):
+                        changed = True
+                        break
+    return changed
