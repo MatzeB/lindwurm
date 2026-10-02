@@ -56,4 +56,13 @@
   \tretq (esc)
   .Lfunc_end5:
   .size\tread_be64_fallback, .Lfunc_end5-read_be64_fallback (esc)
+  .text
+  .globl\tread_le32_mixed (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tread_le32_mixed,@function (esc)
+  read_le32_mixed:
+  \tmovl\t(%rdi), %eax (esc)
+  \tretq (esc)
+  .Lfunc_end6:
+  .size\tread_le32_mixed, .Lfunc_end6-read_le32_mixed (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

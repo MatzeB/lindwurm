@@ -1,7 +1,9 @@
 """Combine exact byte-access idioms before scalar legalization.
 
 A target opts in with the largest profitable unaligned access. OR trees of
-zero-extended byte loads become a wide load, optionally BSwap and ZExt.
+zero-extended loads tiling the bytes of a value become a wide load, optionally
+BSwap and ZExt. A leaf may already be 2 or 4 bytes wide, as when the middle
+end merged two bytes of a composition into an i16 load.
 Consecutive exclusive state chains storing slices of one integer become a
 wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted.
 Loads must share an input state, or form an exclusive linear chain. No alias
@@ -84,13 +86,23 @@ def _byte_order(offsets: list[int], layout: DataLayout) -> bool | None:
     return None
 
 
+def _width(load: Operation) -> int:
+    typ = g.value_type(load.results[0])
+    assert isinstance(typ, IntegerType)
+    return typ.bits // 8
+
+
 def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | None:
-    """Return byte loads in significance order and pure nodes in deletion order."""
+    """Return loads in significance order and pure nodes in deletion order.
+
+    The loads exactly tile the low 2, 4 or 8 bytes of the result.
+    """
     typ = g.value_type(root.results[0])
     if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
         return None
     pending: list[Value] = [root.results[0]]
     nodes: list[Operation] = []
+    # Leaves by their least significant byte.
     leaves: dict[int, Operation] = {}
     while pending:
         value = pending.pop()
@@ -120,22 +132,31 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
         if op.name is not ops.I_ZExt or op.block is not root.block:
             return None
         nodes.append(op)
-        byte = op.operands[0].value
+        part = op.operands[0].value
+        part_type = g.value_type(part)
         if (
-            not g.matches(byte, ops.I_Load)
-            or len(byte.uses) != 1
-            or g.value_type(byte) != IntegerType(8)
+            not g.matches(part, ops.I_Load)
+            or len(part.uses) != 1
+            or not isinstance(part_type, IntegerType)
+            or part_type.bits not in (8, 16, 32)
+            or shift * 8 + part_type.bits > typ.bits
             or shift in leaves
         ):
             return None
-        load = g.operation(byte)
+        load = g.operation(part)
         if load.block is not root.block or not _simple(load):
             return None
         leaves[shift] = load
-    count = len(leaves)
-    if count not in (2, 4, 8) or sorted(leaves) != list(range(count)):
+    count = 0
+    loads = []
+    for shift in sorted(leaves):
+        if shift != count:
+            return None
+        loads.append(leaves[shift])
+        count += _width(leaves[shift])
+    if count not in (2, 4, 8):
         return None
-    return [leaves[i] for i in range(count)], nodes
+    return loads, nodes
 
 
 def _load_state(loads: list[Operation]) -> Value | None:
@@ -161,18 +182,24 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     if match is None:
         return False
     loads, nodes = match
-    count = len(loads)
+    count = sum(_width(load) for load in loads)
     if count > max_bytes:
         return False
     addresses = [base_offset(load.operands[0].value, layout) for load in loads]
     if not all(_same_base(addresses[0][0], base) for base, _ in addresses):
         return False
-    offsets = [offset for _, offset in addresses]
+    # The address of every byte of the result, least significant first. A
+    # wide leaf holds its own bytes in the target's order.
+    offsets = []
+    for load, (_, offset) in zip(loads, addresses, strict=True):
+        width = _width(load)
+        order = range(width) if layout.little_endian else reversed(range(width))
+        offsets.extend(offset + byte for byte in order)
     swapped = _byte_order(offsets, layout)
     state = _load_state(loads)
     if swapped is None or state is None:
         return False
-    first = loads[offsets.index(min(offsets))]
+    first = loads[[offset for _, offset in addresses].index(min(offsets))]
     pointer = first.operands[0].value
     if _depends_on([pointer, state], set(loads)):
         return False

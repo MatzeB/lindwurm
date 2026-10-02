@@ -149,6 +149,105 @@ def test_wider_integer(big: bool, store: bool) -> None:
     _check(function)
 
 
+def _mixed_source(
+    leaves: list[tuple[int, int, int]], bits: int, attributes: str = ""
+) -> str:
+    """OR together loads given as (width, address, least significant byte)."""
+    lines = []
+    for i, (width, offset, shift) in enumerate(leaves):
+        lines += [
+            f"%p{i} = getelementptr i8, ptr %p, i64 {offset}",
+            f"%b{i} = load i{8 * width}, ptr %p{i}, align 1",
+            f"%z{i} = zext i{8 * width} %b{i} to i{bits}",
+            f"%s{i} = shl i{bits} %z{i}, {8 * shift}",
+        ]
+    previous = "%s0"
+    for i in range(1, len(leaves)):
+        lines.append(f"%r{i} = or i{bits} {previous}, %s{i}")
+        previous = f"%r{i}"
+    return (
+        f"define i{bits} @compute(ptr %p) {attributes} {{\n"
+        + "\n".join([*lines, f"ret i{bits} {previous}"])
+        + "\n}"
+    )
+
+
+def _native(widths: list[int], big: bool) -> list[tuple[int, int, int]]:
+    """Leaves of `widths` from the least significant up, in memory order."""
+    total = sum(widths)
+    leaves = []
+    shift = 0
+    for width in widths:
+        leaves.append((width, total - shift - width if big else shift, shift))
+        shift += width
+    return leaves
+
+
+_WIDTHS = [[2, 1, 1], [1, 1, 2], [1, 2, 1], [2, 2], [4, 2, 1, 1], [4, 4]]
+
+
+@pytest.mark.parametrize("widths", _WIDTHS)
+@pytest.mark.parametrize("big", [False, True])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_mixed_width(widths: list[int], big: bool, parallel: bool) -> None:
+    function = _mir(_mixed_source(_native(widths, big), 64), parallel)
+    assert combine_byte_accesses(function, DataLayout(b"E" if big else b"e"), 8)
+    loads = [op for block in function for op in block if op.name is ops.I_Load]
+    assert len(loads) == 1
+    assert g.value_type(loads[0].results[0]) == IntegerType(8 * sum(widths))
+    assert not any(op.name is ops.I_BSwap for block in function for op in block)
+    _check(function)
+
+
+@pytest.mark.parametrize(
+    "leaves",
+    [
+        # The other byte order: a wide leaf would need its own bytes swapped.
+        _native([2, 1, 1], True),
+        _native([2, 2], True),
+        # Bytes 2 and 3 at each other's address.
+        [(2, 0, 0), (1, 3, 2), (1, 2, 3)],
+        # Overlapping leaves, and a gap.
+        [(2, 0, 0), (1, 1, 1), (1, 2, 2)],
+        [(2, 0, 0), (1, 3, 3)],
+        # A leaf whose top byte would be shifted out of the i32.
+        [(1, 0, 0), (1, 1, 1), (2, 2, 3)],
+    ],
+)
+def test_mixed_width_rejected(leaves: list[tuple[int, int, int]]) -> None:
+    function = _mir(_mixed_source(leaves, 32))
+    # An inner OR may still combine, as bytes 0 and 1 of the last case do.
+    combine_byte_accesses(function, DataLayout(), 8)
+    loads = [op for block in function for op in block if op.name is ops.I_Load]
+    assert all(g.value_type(load.results[0]) != IntegerType(32) for load in loads)
+    _check(function)
+
+
+@pytest.mark.parametrize("widths", _WIDTHS)
+def test_mixed_width_execution(tmp_path: Path, widths: list[int]) -> None:
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64")
+    cc = shutil.which("cc")
+    if cc is None:
+        pytest.skip("requires an assembler/linker")
+    assembly = _compile(_mixed_source(_native(widths, False), 64))
+    assert "shl" not in assembly
+    asm = tmp_path / "mixed.s"
+    asm.write_text(assembly)
+    library = tmp_path / "mixed.so"
+    subprocess.run(
+        [cc, "-shared", "-o", str(library), str(asm)], check=True, capture_output=True
+    )
+    compute = ctypes.CDLL(str(library)).compute
+    compute.argtypes = [ctypes.c_void_p]
+    compute.restype = ctypes.c_uint64
+    count = sum(widths)
+    contents = bytes(range(0xF1, 0xF1 + count + 2))
+    buffer = (ctypes.c_ubyte * len(contents))(*contents)
+    expected = int.from_bytes(contents[1 : 1 + count], "little")
+    assert compute(ctypes.byref(buffer, 1)) == expected
+
+
 @pytest.mark.parametrize("store", [False, True])
 @pytest.mark.parametrize("modifier", ["volatile", "atomic"])
 def test_observable_accesses(store: bool, modifier: str) -> None:

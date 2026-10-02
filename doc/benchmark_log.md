@@ -72,6 +72,31 @@ Callgrind profiles, totaling 498,912,611,767 instructions; the remaining 55
 are output checks only. DES reproduces the count above exactly. This sweep
 checks the changed compiler; the direct before/after measurement is DES.
 
+## 2026-10-01: byte compositions with wider leaves (enc-md5)
+
+Implementation: the commit adding this entry, on `bc86236`. The byte
+combine accepted only i8 leaves; it now takes zero-extended i16 and i32
+loads as leaves that cover several bytes. `md5_process` reads each of its
+16 input words as clang left them: an i16 load of the low two bytes and
+two single bytes, shifted and or-ed into an i64. Each is now one `movl`.
+
+`MultiSource/Benchmarks/Trimaran/enc-md5`, `clang -O3 -march=native`, measured
+with `scripts/bench.py --callgrind -e ''` against a clean checkout of
+`bc86236`. All builds match the reference output. Input IR SHA-256:
+`5d821cfdb3d5452aa6f90f87b7286a0a9d355d2161edca8ffeb394c2678027d7`.
+
+| | instructions | static instructions |
+|---|---:|---:|
+| `bc86236` | 8,224,726,862 | 1,533 |
+| this change | 7,448,768,558 | 1,436 |
+| llc | 7,072,687,573 | 1,328 |
+
+-775,958,304 instructions (-9.4%), closing two thirds of the gap to llc.
+Of the rest, immediate moves stand out: 74 `mov $imm` in the assembly
+against llc's 11, unchanged by this. The other 64 programs counted with
+`--code-size all` compile to the same number of static instructions; their
+counts move by at most 837 instructions (`Misc/flops`), most by under 40.
+
 ## 2026-10-01: byte/word memory updates with comparison flags (SQLite)
 
 Implementation: the commit adding this entry, on `875e886`.

@@ -699,14 +699,20 @@ the maximum profitable unaligned access size (8 for x86). This is a MIR-to-MIR
 transformation: selection sees ordinary wide loads/stores and `I_BSwap`,
 without needing to recognize the original byte tree again.
 
-For loads, the matcher collects an OR tree of zero-extended i8 loads, with
-optional shifts by multiples of eight. It requires exactly 2, 4, or 8
-consecutive distinct bytes from one base, occupying the low bytes of the
-result in ascending or descending order. Intermediate expressions and byte
-load results must have one use. Native byte order becomes a wide load;
-reversed order adds `I_BSwap`. A wider original result adds `I_ZExt`.
-`DataLayout.little_endian` determines native order: both little- and
-big-endian modules are supported.
+For loads, the matcher collects an OR tree of zero-extended i8, i16 or i32
+loads, with optional shifts by multiples of eight. Clang's own combining
+often leaves such a mixed tree behind: an i16 load of the low two bytes, with
+the other two bytes of a word loaded singly. The leaves must exactly tile
+2, 4, or 8 low bytes of the result, without overlap, and no leaf may be
+shifted partly out of it. Each leaf contributes the address of every byte it
+covers, in the target's order within the leaf. Those addresses must be
+consecutive from one base, ascending or descending with significance.
+Intermediate expressions and load results must have one use. Native byte
+order becomes a wide load; reversed order adds `I_BSwap`. A wider original
+result adds `I_ZExt`. `DataLayout.little_endian` determines native order:
+both little- and big-endian modules are supported. A reversed composition
+with a wider leaf would need that leaf's bytes swapped on their own, and its
+addresses are not monotonic, so it is rejected.
 
 The loads must be in one block and share an input state, or form an exclusive
 serial chain. Every old state output is replaced by the wide load's output,

@@ -132,3 +132,20 @@ define i64 @read_be64_fallback(ptr %p, i64 %v) "target-features"="-movbe" {
 %r7 = or i64 %r6, %z7
 ret i64 %r7
 }
+
+; MD5's input words: the middle end already merged the low two bytes.
+define i64 @read_le32_mixed(ptr %p) {
+%w = load i16, ptr %p, align 1
+%w64 = zext i16 %w to i64
+%p2 = getelementptr inbounds nuw i8, ptr %p, i64 2
+%b2 = load i8, ptr %p2, align 1
+%z2 = zext i8 %b2 to i64
+%s2 = shl nuw nsw i64 %z2, 16
+%r1 = or disjoint i64 %s2, %w64
+%p3 = getelementptr inbounds nuw i8, ptr %p, i64 3
+%b3 = load i8, ptr %p3, align 1
+%z3 = zext i8 %b3 to i64
+%s3 = shl nuw nsw i64 %z3, 24
+%r2 = or disjoint i64 %r1, %s3
+ret i64 %r2
+}
