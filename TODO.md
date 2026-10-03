@@ -330,6 +330,17 @@ Still to do from the list of comparison patterns:
   jump where `ccode_needs_parity()` holds; layout would then see the real
   price of the block, if not a different best order.
 
+## Scheduling against a loop-carried register
+
+Misc/pi's loop carries a float in XMM0. Once its comparisons feed `sbb`
+directly, the pressure scheduler computes the next value of that float
+before an earlier temporary in XMM0 dies, so the value gets another
+register and the back edge a `vmovaps`: 20M instructions of the 80M by
+which pi trailed llc. Neither the scheduler nor the allocator weighs that a
+block argument wants a register a temporary still holds; a preference for
+placing the carried value's definition after the temporary's last use, or
+for giving the temporary another register, would remove it.
+
 ## Code placement makes timings unreliable
 
 Shootout/sieve takes 2.25s or 2.76s depending on three bytes in front of its

@@ -35,6 +35,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-03: adc/sbb for float comparisons; ties copy only for hot uses (Misc/pi)
+
+Implementation: `778d1b0` on `5eaa737`; `f4f57e6` loosened its tie rule
+and `5a8b7aa` reverts that, so the code measured is `778d1b0`'s. A
+comparison of floats or doubles whose outcome the carry of `ucomis` alone
+says (`oge`, `ole`, `ult`, `ugt`) feeds `adc`/`sbb` like an unsigned
+integer comparison (doc/x86_isel.md, "Carry arithmetic"), and a tied result
+no longer copies itself into a register a rarer use wants
+(doc/regalloc.md, "Tied operands and commutation").
+
+`scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
+programs and variants of `scripts/benchmarks.toml`, against a clean
+checkout of `5eaa737`. All match their reference output but sqlite3, whose
+setup needs `tclsh`, which this machine lacks, for both builds.
+`Misc/pi`'s IR SHA-256:
+`d6fe28e58569f6cbdd71376949ba2ce7fee0cef76e4c3f082e039cfcb5048d2a`; llc
+from a separate run of `-c llpc -c llc` on the same IR.
+
+| | `5eaa737` | this change | llc |
+|---|---:|---:|---:|
+| `Misc/pi` | 840,236,422 | 780,236,435 | 760,236,438 |
+| `Misc/salsa20` | 48,850,044,866 | 48,480,225,280 | |
+| `VersaBench/ecbdes` | 12,440,286,076 | 12,376,286,062 | |
+| all 119 | 475,278,765,960 | 474,784,948,082 | |
+
+- pi: -59,999,987 (-7.1%), three quarters of the gap to llc. Its loop
+  counts `x <= 1.0` twice per round: `vucomiss` and `sbb $-1, %r15` where
+  it had `setae`, `movzbl` and `add`. With the tie rule alone, the count
+  went into RSI, where `printf` reads it once after the loop, and back on
+  every round. The last 20,000,000 are a `vmovaps` on the back edge: with
+  `sbb` taking the flags at once, the pressure scheduler computes the
+  float the loop carries earlier, while XMM0 still holds a temporary, so
+  it lands in another register (TODO.md).
+- salsa20 (-369,819,586) and ecbdes (-64,000,014) gain from the tie rule;
+  their code was not examined in detail. `f4f57e6` copied for any use
+  running at least half as often, which kept pi's gain and lost these two.
+- The one increase, Misc/flops +1,674, is below a millionth of its count.
+
 ## 2026-10-03: a loop carrying a call's result takes its register (ackermann)
 
 Implementation: the commit adding this entry, on `209c4f1`, with the code in
