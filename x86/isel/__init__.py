@@ -2615,6 +2615,49 @@ def _isel_sub(ctx: X86ISel, llvm_sub: Operation) -> Value:
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
 
+_NARROW_MEMORY_BINOPS: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
+    generic_ops.I_Add: (x86_instructions.I_ADD8rm, x86_instructions.I_ADD16rm),
+    generic_ops.I_Sub: (x86_instructions.I_SUB8rm, x86_instructions.I_SUB16rm),
+    generic_ops.I_And: (x86_instructions.I_AND8rm, x86_instructions.I_AND16rm),
+    generic_ops.I_Or: (x86_instructions.I_OR8rm, x86_instructions.I_OR16rm),
+    generic_ops.I_Xor: (x86_instructions.I_XOR8rm, x86_instructions.I_XOR16rm),
+}
+
+
+def _isel_narrow_memory_binop(ctx: X86ISel, instruction: Operation) -> Value | None:
+    """Fold a byte/word load using arithmetic of the same logical width.
+
+    Legalization widens these operations only as a register policy: their
+    upper result bits remain unspecified. Native byte/word arithmetic is
+    therefore valid for every use, including multiple uses; consumers that
+    need defined upper bits still extend explicitly. There is no r32,m8 or
+    r32,m16 arithmetic form with an implicit zero-extension.
+    """
+    bits = _gpr_bits(instruction.results[0])
+    if bits not in (8, 16):
+        return None
+    lhs, rhs = g.data_inputs(instruction)
+    if _match_arithmetic_immediate(rhs) is not None:
+        return None
+    match = _match_load_address_operand(ctx, rhs)
+    if match is None and instruction.name is not generic_ops.I_Sub:
+        match = _match_load_address_operand(ctx, lhs)
+        if match is not None:
+            lhs, rhs = rhs, lhs
+    if match is None or _gpr_bits(rhs) != bits:
+        return None
+    load, address = match
+    op = _NARROW_MEMORY_BINOPS[instruction.name][bits == 16]
+    operation = new_mi_operation(op, isel_parent(ctx, instruction))
+    _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, load))
+    _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+    _isel_address_op(ctx, operation, op.OP_src2, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
 def _isel_bitwise(
     ctx: X86ISel,
     llvm_binop: Operation,
@@ -2625,6 +2668,8 @@ def _isel_bitwise(
     op64_m: MIOperationName,
     op64_r: MIOperationName,
 ) -> Value:
+    if (result := _isel_narrow_memory_binop(ctx, llvm_binop)) is not None:
+        return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
     bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])
@@ -2816,6 +2861,8 @@ def _isel_add_sub(
 ) -> Value:
     """`add`/`sub`, or a LEA where the address arithmetic covers it and
     `lea` allows: three-address, no flags, no tie."""
+    if (result := _isel_narrow_memory_binop(ctx, llvm_binop)) is not None:
+        return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
     bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])

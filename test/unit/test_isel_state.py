@@ -746,3 +746,29 @@ def test_folded_divisor_retains_sibling_loads(opcode: str, sibling_first: bool) 
     assert join.results[0] in _states(divide)
     store = next(op for op in operations if op.name is I_MOV64mr)
     assert _states(store) == [divide.results[0]]
+
+
+@pytest.mark.parametrize("opcode", ["add", "sub", "and", "or", "xor"])
+@pytest.mark.parametrize("bits", [8, 16])
+def test_narrow_arithmetic_fold_preserves_sibling_states(
+    opcode: str, bits: int
+) -> None:
+    operations = _operations(
+        _select(f"""
+        define i{bits} @f(ptr %p, ptr %q, i{bits} %x) {{
+            %a = load i{bits}, ptr %p
+            %b = load i64, ptr %q
+            %r = {opcode} i{bits} %x, %a
+            store i64 %b, ptr %q
+            ret i{bits} %r
+        }}
+    """)
+    )
+    folded = next(
+        op for op in operations if op.name.name == f"{opcode.upper()}{bits}rm"
+    )
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    sibling = next(op for op in operations if op.name is I_MOV64rm)
+    assert folded.results[0] in _states(join)
+    assert sibling.results[0] in _states(join)
+    assert _states(folded) == _states(sibling)

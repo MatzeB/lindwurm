@@ -504,8 +504,8 @@ def test_native_mir_rule_families(text: str) -> None:
                         assert use.owner.block in function.blocks
 
 
-@pytest.mark.parametrize("opcode", ["add", "sub", "mul"])
-def test_widened_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> None:
+@pytest.mark.parametrize("opcode", ["add", "sub", "and", "or", "xor", "mul"])
+def test_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> None:
     source, function = _prepare(f"""
         @byte = internal constant i8 7
         define i8 @f(i8 %x) {{
@@ -516,8 +516,13 @@ def test_widened_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> Non
     """)
     selected = _select(source, function)
     names = [op.name.name for block in selected for op in block]
-    assert "MOVZX32rm8" in names
-    assert not any(name in names for name in ("ADD32rm", "SUB32rm", "IMUL32rm"))
+    if opcode == "mul":
+        assert "MOVZX32rm8" in names
+        assert "IMUL32rm" not in names
+    else:
+        assert f"{opcode.upper()}8rm" in names
+        assert f"{opcode.upper()}32rm" not in names
+        assert "MOVZX32rm8" not in names
 
 
 def test_selection_copies_materialized_abi_constraints() -> None:

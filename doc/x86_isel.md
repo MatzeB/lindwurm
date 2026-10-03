@@ -88,9 +88,17 @@ inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
   the low operand bits use 32-bit instructions for narrower values: constants
   (`movl`, also the `%al` count of a variadic call, which can then share a
   register with another zero), `add`, `sub`, `and`, `or`, `xor`, `mul` and
-  left shifts. They fold no memory operand, which would be read at 32 bits,
-  narrow `add` forms no `lea` yet, and their flags stand in for no `test`,
-  since they describe the 32-bit result.
+  left shifts. As an exception, `add`, `sub`, `and`, `or` and `xor` fold an
+  eligible byte/word load using the native 8/16-bit memory form, preserving
+  the exact access width. Commutative operations try either source; `sub`
+  only folds its right source. The logical result width already makes every
+  upper bit unspecified, even with multiple uses; a later `zext`/`sext` still
+  defines those bits explicitly. x86 has no `add r32, m8` with implicit
+  zero-extension. A genuinely wide operation on an extended narrow load is
+  left wide; this rule does not analyze demanded bits through casts.
+  Narrow `add` forms no `lea` yet. Widened flags stand in for no narrow
+  `test`, since they describe the 32-bit result; the new narrow memory forms
+  also retain separate comparisons for now.
   Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high
   bits are garbage.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md

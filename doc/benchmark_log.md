@@ -83,6 +83,80 @@ Olden/flops/huffbench/stepanov moves of at most a few hundred instructions,
 noise from unrelated tie-breaking. See `TODO.md` for the nested-loop gap
 this exposes.
 
+## 2026-10-02: exact-width narrow arithmetic memory folds (RC4)
+
+Implementation: the commit adding this entry, following divisor-fold commit
+`eea0138`; both changes are compared against `1bf910a` in the full sweep.
+Native byte/word ADD/SUB/AND/OR/XOR forms can now fold a load of that exact
+width, including the left source of commutative operations. The RC4 input
+already contains `add i8` with the load on the left; no analysis of demanded
+bits through genuinely wide arithmetic is needed for this case.
+
+Measured `MultiSource/Benchmarks/Trimaran/enc-rc4` with
+`scripts/bench.py ... --callgrind -e ''`, one layout, no perf timing,
+`clang -O3 -march=native` input and `llc -O2` reference. All output checks
+report `ok`; the before/after IR SHA-256 is
+`f0c1c0be1a7a6100bc02172f244810448271c996878ea70b755c2c14b61a4728`.
+
+| Measurement | `1bf910a` | Narrow folds | `llc -O2` |
+|---|---:|---:|---:|
+| Callgrind `Ir` | 4,502,035,549 | 4,118,035,549 | 3,953,835,043 |
+| Static instructions | 1,526 | 1,516 | 495 |
+| Static jumps | 16 | 16 | 5 |
+| Static RSP accesses | 426 | 426 | 54 |
+
+The hot key-scheduling loop now emits `addb 1(%r15,%rdi), %cl` followed
+by `movzbl %cl, %edi`. The saved load/register arithmetic instructions reduce
+whole-program `Ir` by exactly 384,000,000 (8.53%). The remaining gap to llc
+is 164,200,506 instructions (4.15%). These are instruction counts, not cycle
+measurements; partial-register performance is not measured by Callgrind.
+
+Raw results: `/tmp/narrow-fold-before.json`, `/tmp/narrow-fold-after.json`;
+the corresponding build directories retain assembly and Callgrind profiles.
+Both RC4 and primes also pass `--check-regalloc`, producing byte-identical
+assembly to the measured builds.
+
+The full comparison uses an archived `1bf910a` checkout for `before` and
+both fixes for `after`:
+
+```sh
+scripts/bench.py --code-size all \
+  -c before=llpc:/tmp/memory-fold-baseline-1bf910a -c after=llpc -c llc \
+  --callgrind -e '' --build /tmp/memory-fold-sweep \
+  --json /tmp/memory-fold-sweep.json
+```
+
+All 120 programs report `ok` in all three configurations (360 output checks).
+The 65 timed programs have all 195 Callgrind profiles; the remaining 55 are
+output checks only. Input hashes for RC4 and primes match the focused runs.
+
+| Full-sweep measurement | `1bf910a` | Both fixes | `llc -O2` |
+|---|---:|---:|---:|
+| Total Callgrind `Ir` (65 programs) | 498,912,611,425 | 498,478,166,451 | 480,824,388,581 |
+| Static instructions (120 programs) | 239,091 | 239,002 | 195,438 |
+| Static jumps | 11,322 | 11,321 | 7,529 |
+| Static RSP accesses | 39,099 | 39,099 | 16,579 |
+
+The raw total falls by 434,444,974 instructions (0.087%). Only three programs
+change by more than 1,000 dynamic instructions, all reductions:
+
+| Program | Before `Ir` | After `Ir` | `llc -O2` `Ir` |
+|---|---:|---:|---:|
+| `Trimaran/enc-rc4` | 4,502,035,563 | 4,118,035,549 | 3,953,835,057 |
+| `Prolangs-C++/primes` | 798,907,740 | 752,583,665 | 706,330,875 |
+| `Applications/sqlite3` | 16,114,482,617 | 16,110,360,781 | 15,177,350,700 |
+
+SQLite saves 4,121,836 instructions (0.026%) and 77 static instructions with
+both fixes. Only five assembly files change: these three, `McGill/exptree`
+(an output check only, 1,210 to 1,209 static instructions), and
+`MiBench/telecomm-CRC32` (unchanged static counts and essentially unchanged
+`Ir`: 693,377,979 to 693,377,965; llc 640,157,568).
+
+Raw whole-process counts include startup differences between executable paths:
+for example, unchanged `Misc/flops-1` has identical assembly and `main` counts,
+but 14 fewer instructions in the loader's `strcspn` with the `after` path.
+These tiny differences are not backend improvements.
+
 ## 2026-10-02: fold native division's memory divisor (primes)
 
 Implementation: the commit adding this entry, based on `1bf910a`.
