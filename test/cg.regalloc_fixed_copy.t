@@ -63,7 +63,6 @@
   \ttestb\t%r10b, %r10b (esc)
   \tje\t.LBB0_11 (esc)
   \tmovq\t%r10, %r11 (esc)
-  \txorps\t%xmm0, %xmm0 (esc)
   .LBB0_13:
   \ttestb\t%r10b, %r10b (esc)
   \tjne\t.LBB0_15 (esc)

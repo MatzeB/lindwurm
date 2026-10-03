@@ -66,19 +66,13 @@ def x86_allocate_registers(
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
     liveness = compute_liveness(unallocatable_modeled, function)
-    # What the allocator hands out, to measure a loop's room for invariants in.
+    # What the allocator hands out, to measure a loop's room in.
     pressure_banks = (
-        (
-            PressureBank(
-                "GPR",
-                tuple(
-                    r for r in CLS_GR64 if not r.register_units & unallocatable_units
-                ),
-            ),
-            PressureBank("XMM", CLS_VR128.members),
-        )
-        if carry_loop_invariants
-        else ()
+        PressureBank(
+            "GPR",
+            tuple(r for r in CLS_GR64 if not r.register_units & unallocatable_units),
+        ),
+        PressureBank("XMM", CLS_VR128.members),
     )
     ctx = RegAllocContext(
         liveness=liveness,
@@ -94,6 +88,7 @@ def x86_allocate_registers(
         swap=swap,
         copy_register_class=copy_register_class,
         pressure_banks=pressure_banks,
+        carry_loop_invariants=carry_loop_invariants,
     )
     if allocator == "two-phase":
         allocate_two_phase(ctx, function, make_jump)

@@ -185,9 +185,13 @@ Left to do:
     does not weigh against the reloads it saves.
   - The room comes from bank-wide counts measured before any split; a loop
     whose peak is set by fixed registers or a subclass can still spill the
-    argument. libfirm's Belady spiller also lets values the loop does not
-    read stay in registers when there is room left (`decide_start_workset()`
-    in `bespillbelady.c`); here the allocator sends those to memory.
+    argument.
+  - Values a loop does not read keep their registers through it where the
+    loop's pressure leaves room (`_delayed_kept()`, after libfirm's
+    `decide_start_workset()`), but only rematerializable ones follow that
+    choice. The others keep their register at the header regardless and
+    lose it to whatever the loop evicts first; choosing them by next use
+    and room as well would decide which stay.
 - Demand placement (`doc/demand_placement.md`) duplicates an operation
   instead of sinking it to the common dominator of its uses, but is off by
   default: a block argument joining copies of a constant loses the

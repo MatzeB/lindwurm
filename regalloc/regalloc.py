@@ -17,7 +17,7 @@ from analysis.block_frequency import (
     compute_block_frequencies,
     compute_branch_probabilities,
 )
-from analysis.register_pressure import PressureBank
+from analysis.register_pressure import PressureBank, compute_register_pressure
 from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
@@ -274,8 +274,16 @@ class RegAllocContext:
     # repoint. Retain its new definition until final SSA links are rebuilt.
     edge_restores: dict[tuple[Operation, Value], Value] = field(default_factory=dict)
     # Banks to measure a loop's pressure in, to carry invariants through loops
-    # (regalloc/loop_invariants.py). Empty leaves invariants as they are.
+    # (regalloc/loop_invariants.py) and to choose what lives through a loop
+    # in a register (_delayed_kept()). Empty leaves both as they were.
     pressure_banks: tuple[PressureBank, ...] = ()
+    # Whether to split invariants at their loop headers at all.
+    carry_loop_invariants: bool = True
+    # Each loop's peak demand per pressure bank, its nested loops included,
+    # measured before allocation starts (libfirm's beloopana).
+    loop_pressure: dict[Loop[Block], dict[str, int]] = field(
+        default_factory=dict, repr=False
+    )
     # Header arguments standing in for a value throughout a loop. They hold
     # its bits, so they share its stack slot.
     carried: dict[BlockArgument, CarriedValue] = field(default_factory=dict, repr=False)
@@ -718,6 +726,89 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
+
+
+def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
+    """Record each loop's peak register demand per bank: the highest of its
+    blocks', those of nested loops included, as libfirm's beloopana does."""
+    if not ctx.pressure_banks:
+        return
+    assert ctx.flow is not None
+    pressure = compute_register_pressure(function, ctx.pressure_banks)
+    pending = [ctx.flow.loops.root]
+    while pending:
+        loop = pending.pop()
+        pending.extend(member for member in loop.members if isinstance(member, Loop))
+        if loop.depth == 0:
+            continue
+        ctx.loop_pressure[loop] = {
+            bank.name: max(
+                pressure.blocks[block][bank.name].count
+                for block in ctx.loop_members[loop]
+            )
+            for bank in ctx.pressure_banks
+        }
+
+
+def _delayed_kept(
+    ctx: RegAllocContext,
+    block: Block,
+    model: AllocState,
+    live_ins: list[Value],
+    next_uses: FlowCursor,
+) -> ValueSet:
+    """The live-ins of loop header `block` that the loop does not read and
+    that keep their registers through it, as libfirm's Belady spiller
+    decides its start workset (`decide_start_workset()`).
+
+    Every such value is live at every point of the loop, so the loop's peak
+    less their number is what the loop computes itself, and the bank's
+    capacity less that, or less what the loop reads and defines at its
+    header if that is more, is the room left for them. The ones needed
+    soonest get it. A value whose register the loop clobbers gets none: a
+    live-in has only the register it arrives in. Callee-saved entry values
+    are among them, their next use the return.
+    """
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop.get(block)
+    if (
+        loop is None
+        or loop.depth == 0
+        or loop.members[0] is not block
+        or loop not in ctx.loop_pressure
+    ):
+        return set()
+    reads = ctx.loop_uses[loop]
+    arguments = _block_arguments(ctx, block)
+    clobbers = ctx.loop_clobbers[loop]
+    kept: ValueSet = set()
+    for bank in ctx.pressure_banks:
+        delayed = [
+            value
+            for value in live_ins
+            if value not in reads and bank.domain(value.type)
+        ]
+        starters = sum(
+            1 for value in (*live_ins, *arguments) if bank.domain(value.type)
+        ) - len(delayed)
+        own = ctx.loop_pressure[loop][bank.name] - len(delayed)
+        room = len(bank.registers) - max(starters, own)
+        if room <= 0:
+            continue
+        candidates = [
+            value
+            for value in delayed
+            if (register := model.register.get(value)) is not None
+            and not _clobbered(clobbers, register)
+        ]
+        candidates.sort(
+            key=lambda value: (
+                _next_use_distance(next_uses, value),
+                ctx.value_order[value],
+            )
+        )
+        kept.update(candidates[:room])
+    return kept
 
 
 def _loop_without_reads(ctx: RegAllocContext, block: Block, value: Value) -> bool:
@@ -2113,6 +2204,7 @@ def _entry_state(
     assert allocated, f"{block.name} is allocated before any of its predecessors"
     model = ctx.exit_states[allocated[0]]
     live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
+    kept = _delayed_kept(ctx, block, model, live_ins, next_uses)
     for value in live_ins:
         assert (
             value in model.register
@@ -2142,8 +2234,10 @@ def _entry_state(
                 # the other predecessors set a register that is lost unread.
                 _clobbered(next_uses.lookahead(value).local_before_use, inherited)
                 # Or a loop it enters has no read that could use the register
-                # as it is: the back edges would rebuild it for nothing.
-                or _loop_without_reads(ctx, block, value)
+                # as it is: the back edges would rebuild it for nothing --
+                # unless the loop does not read it at all and has room to
+                # leave it be.
+                or (_loop_without_reads(ctx, block, value) and value not in kept)
             )
         ):
             state.register[value] = inherited
@@ -3008,7 +3102,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             loop_info, successor_blocks, target_weight=edge_target_weight
         ),
     )
-    if ctx.pressure_banks:
+    if ctx.pressure_banks and ctx.carry_loop_invariants:
         ctx.carried, changed = carry_loop_invariants(
             function,
             ctx.pressure_banks,
@@ -3023,6 +3117,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)
+    _measure_loop_pressure(ctx, function)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()

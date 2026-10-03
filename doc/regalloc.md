@@ -245,7 +245,9 @@ constant there costs no more. Such a loop's header does not even take the
 constant's register over from the preheader, or the back edges would rebuild
 it for nothing: ackermann's `1` only feeds a phi, and was kept in a
 callee-saved register across the recursive call, which cost a save, a restore
-and a copy per call. Their estimated recreation cost
+and a copy per call. A loop that does not read the constant at all is the
+exception where it has room to leave it be (below, "Values a loop does not
+read"). Their estimated recreation cost
 includes the header frequency. When it exceeds four times their definition
 frequency (the initial store/reload cost scale), they prefer registers that
 survive clobbers. At their definition, victim selection considers the loop
@@ -446,6 +448,34 @@ can take O(S times the sum of loop sizes), followed by exit propagation; nested
 loops contribute their memberships separately. There is no allocation retry
 or unbounded search. Demoted arguments acquire their stack slot immediately, so
 local restores can use it before deferred edge transfers fill it.
+
+## Values a loop does not read
+
+Before the allocation walk starts, the allocator measures each loop's peak
+register demand per bank (`_measure_loop_pressure()`): the highest of
+`analysis/register_pressure.py`'s block peaks over its blocks, those of
+nested loops included, as libfirm's `beloopana` does. A loop header then
+decides which of its live-ins that the loop does not read keep their
+registers through it (`_delayed_kept()`), as libfirm's Belady spiller
+decides its start workset (`decide_start_workset()` in `bespillbelady.c`,
+its "delayed" values). Each of them is live at every point of the loop, so
+the peak less their number is what the loop computes itself; the bank's
+capacity less that, or less the number of values the loop reads and defines
+at its header if that is more, is the room left for them. The ones needed
+soonest after the loop get it. Callee-saved entry values compete like any
+other, with the return as their next use. A value whose register the loop
+clobbers gets no room: a live-in has only the register it arrives in.
+
+So far only rematerializable values follow the decision: without it, a
+header whose loop has no read in place drops them (above), and a constant
+that an enclosing loop needs on every round was rebuilt there although the
+inner loop left its register alone. huffbench's decoder clones its `128` in
+front of the outer loop, which has room for it (below, "Carrying invariants
+through loops"), and the inner loop that searches the code table then
+dropped it again. Other values keep their register at the header as before
+and lose it where the loop runs out of registers, after which the loop
+forgets them (above). Choosing them by the room too, as libfirm does, would
+pick by next use rather than by eviction order; it is not done yet.
 
 ## Shared phi spill slots
 

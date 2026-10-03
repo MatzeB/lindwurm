@@ -221,6 +221,23 @@ Callgrind profiles, totaling 498,912,611,767 instructions; the remaining 55
 are output checks only. DES reproduces the count above exactly. This sweep
 checks the changed compiler; the direct before/after measurement is DES.
 
+## 2026-10-02: loop room for values a loop does not read (huffbench)
+
+Implementation: the commit adding this entry, on `a397968`. A loop header
+keeps a constant the loop does not read in its register where the loop's
+pressure leaves room for it (doc/regalloc.md, "Values a loop does not
+read"), instead of dropping it.
+
+`CoyoteBench/huffbench`, `scripts/bench.py --callgrind -e '' -r 1`, input
+IR as in the entry below, output matching the reference:
+78,536,860,628 instructions at `a397968`, 77,036,865,188 with this change
+(-1,499,995,440, -1.9%; llc 73,839,324,704). The outer bit loop of
+`compdecomp` resets its mask to 128 in a `cmov`; the inner loop that
+searches the code table left the constant's register alone but its header
+dropped it, and the outer loop rebuilt it with a `mov` 1.5G times. With the
+entry below, huffbench is at 81,536,860,628 → 77,036,865,188 since
+`63756af`. Static instructions go from 949 to 954.
+
 ## 2026-10-02: adc/sbb for comparison outcomes, free extensions (huffbench, CRC32)
 
 Implementation: the commit adding this entry, on `63756af`. Adding an
