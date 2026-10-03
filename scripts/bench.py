@@ -30,8 +30,10 @@ CMake under the state directory, done on first use.
 
 Artifacts live in --state (default ~/llparse_bench_state; --build is an
 alias). Input descriptions are hashed with SHA-256; complete directories
-are published by renaming a <hash>.tmp directory. ll_files, s_files,
-callgrind and perf symlinks point to the last artifact used for each stage.
+are published by renaming a <hash>.tmp directory under data/. The ll_files
+symlink points to the last IR set used. Assembly, profiles, annotations and
+perf results are linked beside executables under work/; --work-name NAME
+chooses another title for that directory without changing cache identities.
 Suite IR keys include the selected sources, compiler versions, flags and
 suite commit; suite and llpc checkouts must have no staged, modified or
 untracked files. Assembly keys include compiler identity and IR contents.
@@ -69,7 +71,11 @@ configuration.
 event `Ir`: exact and the same on every run, unlike perf's, so it needs no
 quiet machine, and these runs go in parallel (`-j`). The profile stays next to
 the program as `PROGRAM.callgrind`, with `--dump-instr=yes`, for
-`callgrind_annotate` or per-instruction analysis. `-e ''` skips perf, for
+`callgrind_annotate` or per-instruction analysis. `PROGRAM.callgrind.asm`
+contains the executable's disassembly with exclusive Ir counts beside every
+instruction, including zero for instructions that did not execute. Shared
+library costs stay in the raw profile. Annotated disassembly is cached
+separately, so an existing profile needs no new run. `-e ''` skips perf, for
 instruction counts alone.
 
 `--html PATH` writes the same results as an HTML page: one
@@ -101,6 +107,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from itertools import starmap
 from pathlib import Path
 from typing import NoReturn
 
@@ -325,19 +332,24 @@ class ArtifactStore:
 
     root: Path
 
+    @property
+    def data(self) -> Path:
+        return self.root / "data"
+
     def path(self, stage: str, key: object) -> Path:
-        return self.root / f"{digest([stage, key])}.{stage}"
+        return self.data / f"{digest([stage, key])}.{stage}"
 
     @contextmanager
     def entry(
         self, stage: str, key: object, *, refresh: bool = False
     ) -> Iterator[tuple[Path, bool]]:
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.data.mkdir(parents=True, exist_ok=True)
         final = self.path(stage, key)
         with final.with_suffix(f".{stage}.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if final.exists() and not refresh:
-                symlink(final, self.root / stage)
+                if stage == "ll_files":
+                    symlink(final, self.root / stage)
                 yield final, True
                 return
             temporary = final.with_suffix(".tmp")
@@ -354,12 +366,13 @@ class ArtifactStore:
                     (temporary / "measurement.json").write_text(
                         json.dumps({"measured_at_ns": measured_at}), encoding="utf-8"
                     )
-                    sample = self.root / f"{digest([key, measured_at])}.perf_samples"
+                    sample = self.data / f"{digest([key, measured_at])}.perf_samples"
                     temporary.rename(sample)
                     symlink(sample, final)
                 else:
                     temporary.rename(final)
-                symlink(final, self.root / stage)
+                if stage == "ll_files":
+                    symlink(final, self.root / stage)
             finally:
                 if temporary.exists():
                     shutil.rmtree(temporary)
@@ -864,7 +877,13 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
         raise RuntimeError(lines[-1][:200])
 
 
-def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Path:
+def assembly(
+    benchmark: Benchmark,
+    config: Config,
+    ll: Path,
+    build: Path,
+    work_name: str = "work",
+) -> Path:
     """Reuse assembly by compiler identity, options, and IR contents."""
     store = ArtifactStore(build)
     key = assembly_key(config, ll)
@@ -874,7 +893,7 @@ def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Pat
             if assembly_key(config, ll) != key:
                 fail("compiler or IR changed while building assembly")
     name = benchmark.name.replace("/", "_")
-    out = build / "work" / config.label / name / (ll.stem + ".s")
+    out = build / work_name / config.label / name / (ll.stem + ".s")
     symlink(store.path("s_files", key) / "output.s", out)
     return out
 
@@ -1153,6 +1172,119 @@ def callgrind(benchmark: Benchmark, exe: Path, out: Path | None = None) -> float
     raise RuntimeError(f"callgrind: {lines[-1][:150]}")
 
 
+def callgrind_position(text: str, previous: int) -> int:
+    """Decode a compressed instruction address or source line position."""
+    if text == "*":
+        return previous
+    if text.startswith(("+", "-")):
+        return previous + int(text, 16 if "0x" in text else 10)
+    return int(text, 16 if text.startswith("0x") else 10)
+
+
+def callgrind_instruction_counts(profile: Path, exe: Path) -> dict[int, int]:
+    """Read exclusive Ir costs for the executable, excluding shared objects.
+
+    Decode object names and relative positions from the Callgrind format.
+    Call association rows contain callee costs, so only their positions
+    update the decoding state. The profile's command identifies the original
+    executable when a cached profile is reused for another configuration.
+    See https://valgrind.org/docs/manual/cl-format.html.
+    """
+    objects: dict[str, str] = {}
+    counts: dict[str, dict[int, int]] = {}
+    current_object = ""
+    command = ""
+    positions = ["line"]
+    previous = [0]
+    events: list[str] = []
+    association = False
+    with profile.open(encoding="utf-8", errors="replace") as file:
+        for raw in file:
+            line = raw.strip()
+            if line.startswith("cmd:"):
+                command = line.removeprefix("cmd:").strip()
+            elif line.startswith("positions:"):
+                positions = line.removeprefix("positions:").split()
+                previous = [0] * len(positions)
+            elif line.startswith("events:"):
+                events = line.removeprefix("events:").split()
+            elif line.startswith(("ob=", "cob=")):
+                kind, name = line.split("=", 1)
+                match = re.fullmatch(r"\((\d+)\)(?:\s+(.*))?", name)
+                if match:
+                    identifier, definition = match.groups()
+                    if definition is not None:
+                        objects[identifier] = definition
+                    name = objects[identifier]
+                if kind == "ob":
+                    current_object = name
+            elif line.startswith("calls="):
+                association = True
+            elif line and line[0] in "0123456789*+-":
+                fields = line.split()
+                previous = list(
+                    starmap(
+                        callgrind_position,
+                        zip(fields[: len(positions)], previous, strict=True),
+                    )
+                )
+                if not association and "instr" in positions and "Ir" in events:
+                    address = previous[positions.index("instr")]
+                    index = len(positions) + events.index("Ir")
+                    cost = int(fields[index]) if index < len(fields) else 0
+                    by_address = counts.setdefault(current_object, {})
+                    by_address[address] = by_address.get(address, 0) + cost
+                association = False
+    if "instr" not in positions or "Ir" not in events:
+        raise RuntimeError("callgrind profile lacks instruction positions or Ir counts")
+    for name, by_address in counts.items():
+        if name == str(exe) or command == name or command.startswith(name + " "):
+            return by_address
+    raise RuntimeError("callgrind profile has no instruction counts for the executable")
+
+
+def write_callgrind_disassembly(profile: Path, exe: Path, out: Path) -> None:
+    """Annotate every instruction in objdump's executable disassembly with Ir."""
+    counts = callgrind_instruction_counts(profile, exe)
+    result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
+    if result.returncode:
+        raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
+    width = max(2, len(f"{max(counts.values(), default=0):,}"))
+    lines = [
+        "# Ir: exclusive executed instruction counts; 0 means no recorded executions.",
+        "# Executable sections only; shared-library costs remain in the "
+        ".callgrind profile.",
+    ]
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*([0-9a-fA-F]+):\s+\S", line)
+        if match:
+            count = counts.get(int(match[1], 16), 0)
+            lines.append(f"{count:>{width},}  {line}")
+        else:
+            # Avoid embedding a configuration-specific path in a reusable report.
+            if "file format" in line:
+                line = "executable:     file format" + line.partition("file format")[2]
+            lines.append(" " * (width + 2) + line)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
+    """Derive disassembly from existing profiles without repeating execution."""
+    key = {
+        "profile": file_hash(profile),
+        "exe": file_hash(exe),
+        "tool": tool_version("objdump"),
+        "format": 1,
+    }
+    store = ArtifactStore(build)
+    with store.entry("callgrind_asm", key) as (directory, reused):
+        if not reused:
+            write_callgrind_disassembly(
+                profile, exe, directory / "profile.callgrind.asm"
+            )
+    return store.path("callgrind_asm", key) / "profile.callgrind.asm"
+
+
 def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, object]:
     """Include data files a benchmark can open as well as its stdin."""
     directory = benchmark.run_directory.resolve()
@@ -1217,6 +1349,9 @@ def cached_perf(
                 )
             (directory / "results.json").write_text(json.dumps([runs, disturbed]))
         data = json.loads((directory / "results.json").read_text())
+    symlink(
+        store.path("perf", key) / "results.json", exe.with_name(exe.name + ".perf.json")
+    )
     return data[0], data[1]
 
 
@@ -1233,10 +1368,10 @@ def cached_callgrind(benchmark: Benchmark, exe: Path, build: Path) -> float:
             count = callgrind(benchmark, exe, directory / "profile.callgrind")
             (directory / "results.json").write_text(json.dumps(count))
         count = float(json.loads((directory / "results.json").read_text()))
-    symlink(
-        store.path("callgrind", key) / "profile.callgrind",
-        exe.with_name(exe.name + ".callgrind"),
-    )
+    profile = store.path("callgrind", key) / "profile.callgrind"
+    symlink(profile, exe.with_name(exe.name + ".callgrind"))
+    annotated = cached_callgrind_disassembly(profile, exe, build)
+    symlink(annotated, exe.with_name(exe.name + ".callgrind.asm"))
     return count
 
 
@@ -1665,6 +1800,11 @@ def main() -> None:
         help="artifact store (default: %(default)s); --build is an alias",
     )
     parser.add_argument(
+        "--work-name",
+        default="work",
+        help="title of the working directory under --state (default: %(default)s)",
+    )
+    parser.add_argument(
         "--remeasure-perf",
         action="store_true",
         help="collect fresh perf samples even when cached results exist",
@@ -1684,6 +1824,14 @@ def main() -> None:
     args.events = tuple(e for e in args.events.split(",") if e)
     args.suite = args.suite.expanduser().resolve()
     args.build = args.build.expanduser().resolve()
+    if (
+        not args.work_name
+        or Path(args.work_name).name != args.work_name
+        or args.work_name in (".", "..", "data", "ll_files", "work.lock")
+    ):
+        fail(
+            "--work-name must be a single directory name outside reserved state entries"
+        )
     args.build.mkdir(parents=True, exist_ok=True)
     if args.repeat < 1 or args.jobs < 1:
         fail("--repeat and --jobs must be at least 1")
@@ -1702,17 +1850,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     ):
         suite_commit = git_version(args.suite)
         global SUITE_BUILD
-        SUITE_BUILD = (
-            args.build
-            / "suite_build"
-            / digest(
-                [
-                    str(args.suite),
-                    suite_commit,
-                    tool_version("clang"),
-                    tool_version("clang++"),
-                ]
-            )
+        SUITE_BUILD = ArtifactStore(args.build).path(
+            "suite_build",
+            [
+                str(args.suite),
+                suite_commit,
+                tool_version("clang"),
+                tool_version("clang++"),
+            ],
         )
     code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)
     benchmarks = select(args.benchmarks, args.suite, args.set, code_sizes)
@@ -1783,7 +1928,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             return None, lls, 0.0
         start = time.monotonic()
         try:
-            asms = [assembly(benchmark, config, ll, args.build) for ll in lls]
+            asms = [
+                assembly(benchmark, config, ll, args.build, args.work_name)
+                for ll in lls
+            ]
             return asms, "", time.monotonic() - start
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start

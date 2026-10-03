@@ -5,6 +5,7 @@ import json
 import sys
 from argparse import Namespace
 from pathlib import Path
+from subprocess import CompletedProcess
 from types import ModuleType
 
 import pytest
@@ -238,7 +239,7 @@ def test_store_publishes_only_complete_artifacts(tmp_path: Path) -> None:
         assert not reused and not final.exists()
         (directory / "partial.ll").write_text("incomplete")
         raise RuntimeError("compiler failed")
-    assert not final.exists() and not list(store.root.glob("*.tmp"))
+    assert not final.exists() and not list(store.data.glob("*.tmp"))
     with store.entry("ll_files", key) as (directory, reused):
         assert not reused and not final.exists()
         (directory / "complete.ll").write_text("complete")
@@ -266,7 +267,7 @@ def test_perf_refresh_keeps_previous_samples(tmp_path: Path) -> None:
         assert not reused
         (directory / "results.json").write_text("[2]")
     assert (previous / "results.json").read_text() == "[1]"
-    assert (store.root / "perf" / "results.json").read_text() == "[2]"
+    assert (store.path("perf", key) / "results.json").read_text() == "[2]"
     with store.entry("perf", key) as (directory, reused):
         assert reused and (directory / "results.json").read_text() == "[2]"
 
@@ -417,6 +418,7 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(bench, "perf_stat", perf_stat)
     monkeypatch.setattr(bench, "callgrind", callgrind)
+    monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
     assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
     assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
     args.remeasure_perf = True
@@ -429,6 +431,7 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert bench.cached_callgrind(benchmark, exe, state) == 100.0
     assert profile_calls == [1]
     assert exe.with_name("exe.callgrind").is_symlink()
+    assert exe.with_name("exe.callgrind.asm").read_text(encoding="utf-8") == "annotated"
 
 
 def test_failed_perf_is_not_cached(
@@ -448,8 +451,8 @@ def test_failed_perf_is_not_cached(
     monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0))
     with pytest.raises(bench.PerfUnavailableError):
         bench.cached_perf(benchmark, exe, args, "", None)
-    assert not list(state.glob("*.perf"))
-    assert not list(state.glob("*.tmp"))
+    assert not list((state / "data").glob("*.perf"))
+    assert not list((state / "data").glob("*.tmp"))
 
 
 def test_identical_outputs_reuse_measurements_across_compiler_commits(
@@ -491,11 +494,15 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
     monkeypatch.setattr(bench, "compile_assembly", compile_assembly)
     monkeypatch.setattr(bench, "perf_stat", perf_stat)
     monkeypatch.setattr(bench, "callgrind", callgrind)
+    monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
     args = Namespace(build=state, events=("cycles",), repeat=3, remeasure_perf=False)
     for version, label in (("old commit", "first"), ("new commit", "second")):
         commit[0] = version
         config.label = label
-        asm = bench.assembly(benchmark, config, ll, state)
+        work_name = f"run_{label}"
+        asm = bench.assembly(benchmark, config, ll, state, work_name)
+        assert asm.is_relative_to(state / work_name)
+        assert asm.resolve().is_relative_to(state / "data")
         exe = asm.with_suffix("")
         # Model a linker whose output is unchanged despite the new compiler.
         exe.write_bytes(asm.read_bytes())
@@ -506,3 +513,98 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
         assert bench.cached_callgrind(benchmark, exe, state) == 200.0
     assert compilations == ["old commit", "new commit"]
     assert measurements == ["perf", "callgrind"]
+    assert not (state / "callgrind").exists()
+    assert not (state / "s_files").exists()
+    assert not (state / "callgrind_asm").exists()
+    assert not (state / "perf").exists()
+    assert exe.with_name(exe.name + ".perf.json").is_symlink()
+
+
+def _fake_disassembly(_profile: Path, _exe: Path, out: Path) -> None:
+    out.write_text("annotated", encoding="utf-8")
+
+
+def test_callgrind_instruction_counts(tmp_path: Path) -> None:
+    profile = tmp_path / "profile.callgrind"
+    profile.write_text(
+        "cmd: /old/config/program argument\n"
+        "positions: instr line\n"
+        "events: Dr Ir\n"
+        "ob=(1) /old/config/program\n"
+        "fn=main\n"
+        "0x1000 10 0 3\n"
+        "+0x4 * 0 4\n"
+        "cob=(2) /lib/libc.so\n"
+        "calls=4 0x2000 0\n"
+        "* * 0 999\n"
+        "+4 +1 0 5\n"
+        "-4 -1 0 2\n"
+        "ob=(2)\n"
+        "0x1000 0 0 900\n"
+        "cob=(1)\n"
+        "ob=(1)\n"
+        "fn=other\n"
+        "0x1000 0 0 1\n"
+        "+12 * 1\n",
+        encoding="utf-8",
+    )
+    # A reused profile may name an old configuration's identical executable.
+    assert bench.callgrind_instruction_counts(profile, tmp_path / "program") == {
+        0x1000: 4,
+        0x1004: 6,
+        0x1008: 5,
+        0x100C: 0,
+    }
+
+
+def test_callgrind_annotation_includes_unexecuted_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exe = tmp_path / "program"
+    exe.write_bytes(b"executable")
+    profile = tmp_path / "profile.callgrind"
+    profile.write_text(
+        f"cmd: {exe}\npositions: instr\nevents: Ir\nob={exe}\n0x1000 1234\n+4 1\n",
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    def disassemble(command: list[str]) -> CompletedProcess[str]:
+        calls.append(command)
+        return CompletedProcess(
+            command,
+            0,
+            f"{exe}:     file format elf64-x86-64\n\n"
+            "0000000000001000 <main>:\n"
+            "    1000:\txor %eax,%eax\n"
+            "    1004:\tret\n"
+            "    1005:\tnop\n",
+            "",
+        )
+
+    monkeypatch.setattr(bench, "run", disassemble)
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "objdump 1"})
+    state = tmp_path / "state"
+    out = bench.cached_callgrind_disassembly(profile, exe, state)
+    text = out.read_text(encoding="utf-8")
+    assert "1,234      1000:\txor %eax,%eax" in text
+    assert "    1      1004:\tret" in text
+    assert "    0      1005:\tnop" in text
+    assert "<main>:" in text
+    assert str(exe) not in text
+    assert bench.cached_callgrind_disassembly(profile, exe, state) == out
+    assert len(calls) == 1
+    profile.write_text(
+        profile.read_text(encoding="utf-8").replace("1234", "1235"), encoding="utf-8"
+    )
+    assert bench.cached_callgrind_disassembly(profile, exe, state) != out
+    assert len(calls) == 2
+
+
+def test_callgrind_annotation_rejects_profiles_without_instruction_positions(
+    tmp_path: Path,
+) -> None:
+    profile = tmp_path / "profile.callgrind"
+    profile.write_text("positions: line\nevents: Ir\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="instruction positions"):
+        bench.callgrind_instruction_counts(profile, tmp_path / "program")
