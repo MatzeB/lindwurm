@@ -35,6 +35,52 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-03: scalarized vector intrinsics, masked memory, regrouping bitcasts
+
+Implementation: `d510fa9` (element-wise intrinsic calls per lane),
+`f6801e5` (masked loads and stores, min/max reductions) and `04e021b`
+(bitcasts that change the lane count), on `b38710f`. Fifteen llvm-test-suite
+programs outside `scripts/benchmarks.toml`, picked from an inventory of
+programs llpc could not compile, failed at `b38710f` with "Cannot scalarize
+vector call" (`llvm.fmuladd`, `llvm.smax`/`umax`, `llvm.bitreverse`,
+`llvm.masked.load`/`store`), a min/max reduction, or a lane-count-changing
+bitcast. Fourteen now build and produce their reference output; d's
+`make_dparser` stops at `llvm.ucmp`, an intrinsic of its own.
+
+`scripts/bench.py <program> -c llpc -c llc --callgrind -r 1`, `clang -O3
+-march=native`, instructions under callgrind. llc's revertBits uses GFNI
+(`vgf2p8affineqb`), which valgrind cannot run, so its row is user-space
+instructions from `perf stat` instead.
+
+| | llpc | llc | ratio | IR SHA-256 |
+|---|---:|---:|---:|---|
+| `BenchmarkGame/fannkuch` | 10,624,744,788 | 9,378,589,019 | 1.13 | `9aa76e7fb0bd` |
+| `McGill/chomp` | 2,332,064,759 | 2,062,355,238 | 1.13 | `425e9bc0c55d` |
+| `Misc/matmul_f64_4x4` | 7,650,265,487 | 2,400,265,482 | 3.19 | `ee784db2453a` |
+| `Misc/revertBits` (perf) | 1,766,430,055 | 375,944,497 | 4.70 | `e642f36a656b` |
+| `MultiSource/Applications/d/make_dparser` | build: `llvm.ucmp` | 151,409,895 | | `be649205fb70` |
+| `MultiSource/Benchmarks/ASC_Sequoia/AMGmk` | 52,942,891,129 | 41,937,858,773 | 1.26 | `d4fac5770aa3` |
+| `MultiSource/Benchmarks/ASC_Sequoia/CrystalMk` | 25,682,259,785 | 22,564,259,801 | 1.14 | `0e9b0e23947e` |
+| `MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench` | 1,666,729,689 | 1,586,207,102 | 1.05 | `349777505bc6` |
+| `MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench` | 11,476,432,579 | 10,784,457,234 | 1.06 | `03efa94ad8b5` |
+| `MultiSource/Benchmarks/FreeBench/analyzer` | 214,153,007 | 208,616,122 | 1.03 | `f68feb99da5f` |
+| `MultiSource/Benchmarks/FreeBench/neural` | 339,061,373 | 267,885,133 | 1.27 | `3cd5bc37ad9f` |
+| `MultiSource/Benchmarks/MiBench/automotive-susan` | 384,812,192 | 242,475,752 | 1.59 | `8364e297dd58` |
+| `MultiSource/Benchmarks/MiBench/security-blowfish` | 1,210,288 | 1,209,880 | 1.00 | `85bc3971b70e` |
+| `Stanford/Oscar` | 10,241,247 | 4,644,811 | 2.20 | `1e298de597d1` |
+| `Stanford/Queens` | 81,722,274 | 74,332,470 | 1.10 | `58950f90903e` |
+
+These are the first numbers, with no before. The 256-bit AVX code clang
+writes for `-march=native` scalarizes entirely, as the x86 policy does for
+any vector operation it has no 128-bit form for: matmul_f64_4x4's 4x4 FMA
+kernel and revertBits' bit reversal, packed in llc, are lane by lane here.
+The masked accesses of vectorized loop remainders branch per lane.
+
+The programs of `scripts/benchmarks.toml` do not change: with
+`--code-size all --no-run`, all 119 besides sqlite3 build, pass their output
+check and keep their static instruction counts against a clean `b38710f`;
+sqlite3's two units, compiled directly, give the same assembly.
+
 ## 2026-10-02: a chain's own counter is free, not a dedicated register (Shootout/lists)
 
 Implementation: the commit adding this entry, based on `645c921`.

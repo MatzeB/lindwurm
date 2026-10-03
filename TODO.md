@@ -20,6 +20,20 @@ information"), `i40` stores (spirit), `blockaddress` and `indirectbr`
 and passes its reference SQL workload with default long-double precision; see
 `doc/benchmark_log.md` for the input revision and reproduction details.
 
+On 2026-10-03 an inventory of 110 programs outside
+`scripts/benchmarks.toml` found 34 that did not compile, 29 of them on vector
+intrinsics in the scalar fallback. Element-wise intrinsics, masked loads and
+stores, min/max reductions and lane-regrouping bitcasts are scalarized now
+(doc/x86_vectors.md, doc/isel.md, "Masked memory intrinsics"); fifteen of
+the programs were checked to run correctly (doc/benchmark_log.md). Left from
+that inventory: `llvm.ucmp`/`llvm.scmp` (Applications/d), `indirectbr`
+(Misc/evalloop), `llvm.eh.typeid.for`, a vector return type
+(BenchmarkGame/partialsums), and the scheduler failing to restore the flags
+of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). The code these
+programs get is lane by lane wherever clang wrote 256-bit vectors: splitting
+them into 128-bit pieces, and testing masks with `movmsk`, would recover
+much of the 1.1x to 4.7x instructions they execute against llc.
+
 Next improvements, with priorities to be checked against real inputs:
 
 1. Rerun the inventory after changes, and extend it beyond SingleSource.
