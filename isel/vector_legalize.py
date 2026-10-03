@@ -507,6 +507,8 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             state=_load_state(ctx, anchor),
             align=align,
         ).results[0]
+    elif ctx.scalar and name is ops.I_BitCast and _regroups(inputs[0], typ):
+        result = _bitcast_lane(ctx, anchor, inputs[0], typ, number)
     elif ctx.scalar and name in _LANEWISE:
         if any(
             isinstance(t := g.value_type(v), VectorType)
@@ -529,6 +531,102 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
         raise ValueError(f"Cannot legalize vector source {name.name}")
     ctx.cache[key] = result
     return result
+
+
+def _regroups(source: Value, typ: VectorType) -> bool:
+    """Whether a bitcast of `source` to `typ` puts other bits in a lane than
+    the source lane of the same number: lane counts differ, or the source
+    is a scalar."""
+    source_type = g.value_type(source)
+    return (
+        not isinstance(source_type, VectorType)
+        or source_type.num_elements != typ.num_elements
+    )
+
+
+def _bits(ctx: Context, typ: Type) -> int:
+    if isinstance(typ, (IntegerType, PointerType)) or typ in (typ_float, typ_double):
+        return ctx.layout.size_in_bits(typ)
+    raise ValueError(f"Cannot scalarize a bitcast of {typ} lanes")
+
+
+def _as_integer(
+    ctx: Context, anchor: Operation, value: Value, typ: IntegerType
+) -> Value:
+    if g.value_type(value) == typ:
+        return value
+    name = (
+        ops.I_PtrToInt
+        if isinstance(g.value_type(value), PointerType)
+        else ops.I_BitCast
+    )
+    return _emit(ctx, anchor, name, typ, [value]).results[0]
+
+
+def _bitcast_lane(
+    ctx: Context, anchor: Operation, source: Value, typ: VectorType, number: int
+) -> Value:
+    """Lane `number` of a bitcast to `typ` that regroups bits: the source's
+    lanes, a scalar source one lane, as integers, little endian; the result
+    lane is the part of one wider source lane, shifted down and truncated,
+    or several narrower ones, extended, shifted up and or-ed together."""
+    if not ctx.layout.little_endian:
+        raise ValueError("Cannot scalarize a big-endian vector bitcast")
+    source_type = g.value_type(source)
+    element = (
+        source_type.element_type if isinstance(source_type, VectorType) else source_type
+    )
+    source_bits = _bits(ctx, element)
+    lane_bits = _bits(ctx, typ.element_type)
+    lane_type = IntegerType(lane_bits)
+    first = number * lane_bits
+    if lane_bits <= source_bits:
+        if source_bits % lane_bits:
+            raise ValueError("Cannot scalarize a bitcast of unaligned lanes")
+        part = _as_integer(
+            ctx,
+            anchor,
+            _piece(ctx, source, first // source_bits),
+            IntegerType(source_bits),
+        )
+        if first % source_bits:
+            part = _emit(
+                ctx,
+                anchor,
+                ops.I_LShr,
+                IntegerType(source_bits),
+                [part, _integer(anchor, first % source_bits, source_bits)],
+            ).results[0]
+        if lane_bits < source_bits:
+            part = _emit(ctx, anchor, ops.I_Trunc, lane_type, [part]).results[0]
+        result = part
+    else:
+        if lane_bits % source_bits:
+            raise ValueError("Cannot scalarize a bitcast of unaligned lanes")
+        result = _integer(anchor, 0, lane_bits)
+        for index in range(lane_bits // source_bits):
+            part = _as_integer(
+                ctx,
+                anchor,
+                _piece(ctx, source, first // source_bits + index),
+                IntegerType(source_bits),
+            )
+            part = _emit(ctx, anchor, ops.I_ZExt, lane_type, [part]).results[0]
+            if index:
+                part = _emit(
+                    ctx,
+                    anchor,
+                    ops.I_Shl,
+                    lane_type,
+                    [part, _integer(anchor, index * source_bits, lane_bits)],
+                ).results[0]
+            result = _emit(ctx, anchor, ops.I_Or, lane_type, [result, part]).results[0]
+    if typ.element_type == lane_type:
+        return result
+    name = (
+        ops.I_IntToPtr if isinstance(typ.element_type, PointerType) else ops.I_BitCast
+    )
+    return _emit(ctx, anchor, name, typ.element_type, [result]).results[0]
 
 
 def _lane_call(

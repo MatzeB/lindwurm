@@ -81,7 +81,12 @@ Masked loads and stores are expanded before this pass (`doc/isel.md`,
 "Masked memory intrinsics"). Vector ABI splitting, volatile/atomic or
 packed-bit memory, variable lane indices, inactive gathers and other vector
 intrinsics are rejected.
-Lane-count-changing bitcasts need more legalization. Selecting native mask
+A bitcast that changes the lane count, or casts a scalar to a vector, puts each
+scalar lane together from the bits of the source lanes it covers (`_bitcast_lane()`):
+a part of one wider lane, shifted down and truncated, or several narrower lanes,
+extended, shifted up and or-ed, little endian; floating-point and pointer lanes go
+through integers of their width. Packed lowering of such bitcasts outside the
+scalar fallback needs more legalization. Selecting native mask
 operations and splitting wide arithmetic into packed chunks remain future work.
 
 ## AVX encodings
