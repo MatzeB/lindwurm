@@ -35,7 +35,9 @@ def _source(bits: int, attributes: str = "", groups: str = "") -> str:
     """
 
 
-def _compile(source: str, stop_after: str | None = None) -> str:
+def _compile(
+    source: str, stop_after: str | None = None, *, check_regalloc: bool = False
+) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
@@ -43,7 +45,10 @@ def _compile(source: str, stop_after: str | None = None) -> str:
         if function:
             cg_function(
                 CGContext(
-                    output, {}, pass_context=PassRunContext(stop_after=stop_after)
+                    output,
+                    {},
+                    pass_context=PassRunContext(stop_after=stop_after),
+                    check_regalloc=check_regalloc,
                 ),
                 function,
                 number,
@@ -140,3 +145,175 @@ def test_invalid_signature(bits: int) -> None:
     """
     with pytest.raises(ValueError, match="Invalid floating-point intrinsic"):
         _compile(source)
+
+
+def _hoisted_source(typ: str, suffix: str, slot: int, *, case: str = "plain") -> str:
+    scalar = "float" if suffix.endswith("f32") else "double"
+    parameters = f"{typ} %a, {typ} %b"
+    setup = ""
+    result = f"ret {typ} %r"
+    if typ.startswith("<"):
+        lanes = 4 if scalar == "float" else 2
+        parameters = f"{scalar} %sa, {scalar} %sb"
+        setup = f"""
+            %va = insertelement {typ} poison, {scalar} %sa, i32 0
+            %a = shufflevector {typ} %va, {typ} poison, <{lanes} x i32> zeroinitializer
+            %vb = insertelement {typ} poison, {scalar} %sb, i32 0
+            %b = shufflevector {typ} %vb, {typ} poison, <{lanes} x i32> zeroinitializer
+        """
+        result = f"%lane = extractelement {typ} %r, i32 0\nret {scalar} %lane"
+    qualifier = case + " " if case in ("volatile", "atomic") else ""
+    ordering = " monotonic" if case == "atomic" else ""
+    alignment = (4 if scalar == "float" else 8) if case == "atomic" else 1
+    shared = f"store {typ} %old, ptr %out" if case == "shared" else ""
+    late = f"%late = load {typ}, ptr %q" if case == "dependent" else ""
+    first = "%late" if case == "dependent" else "%a"
+    operands = [first, "%b"]
+    operands.insert(slot, "%old")
+    arguments = ", ".join(f"{typ} {value}" for value in operands)
+    return f"""
+        declare {typ} @llvm.fmuladd.{suffix}({typ}, {typ}, {typ})
+        define {scalar} @hoisted({parameters}, ptr %p, ptr %q, ptr %out)
+            "target-features"="+avx,+fma" {{
+            {setup}
+            %old = load {qualifier}{typ}, ptr %p{ordering}, align {alignment}
+            store {typ} zeroinitializer, ptr %q, align 1
+            {late}
+            %r = call {typ} @llvm.fmuladd.{suffix}({arguments})
+            {shared}
+            {result}
+        }}
+    """
+
+
+@pytest.mark.parametrize(
+    "typ,suffix,form",
+    [
+        ("float", "f32", "SS"),
+        ("double", "f64", "SD"),
+        ("<4 x float>", "v4f32", "PS"),
+        ("<2 x double>", "v2f64", "PD"),
+    ],
+)
+@pytest.mark.parametrize("slot", [0, 1, 2])
+@pytest.mark.parametrize("case", ["plain", "dependent", "shared", "volatile"])
+def test_hoist_fmuladd_to_load(
+    typ: str, suffix: str, form: str, slot: int, case: str
+) -> None:
+    mir = _compile(
+        _hoisted_source(typ, suffix, slot, case=case),
+        "x86.isel.x86_select_instructions",
+    )
+    (function,) = list(parse_mir(StringIO(mir)))
+    operations = function.entry().operations
+    if case == "plain":
+        opcode = f"VFMADD{213 if slot == 2 else 132}{form}m"
+        (fma,) = [op for op in operations if op.name.name == opcode]
+        # A folded load retains its state position, so even an aliasing store
+        # waits for the FMA's read. The later pure computation moves up to it.
+        store = next(op for op in operations if op.name.name.endswith("mr"))
+        assert store.operands[0].value is fma.results[0]
+        assert fma.operands[0].value is function.entry().arguments[0]
+    elif case in ("shared", "volatile"):
+        assert not any(op.name.name.endswith(f"{form}m") for op in operations)
+    else:
+        # The later load depends on the store which consumes the old read's
+        # state: moving the FMA before that store would make a cycle. The
+        # later load may itself fold, but the old one must remain separate.
+        old_load = next(op for op in operations if op.name.name.endswith("rm"))
+        store = next(op for op in operations if op.name.name.endswith("mr"))
+        assert store.operands[0].value is old_load.results[0]
+    # Verify the complete schedule and allocation, too.
+    _compile(_hoisted_source(typ, suffix, slot, case=case), check_regalloc=True)
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("slot", [0, 1, 2])
+def test_hoisted_fmuladd_executes_before_aliasing_store(
+    tmp_path: Path, bits: int, slot: int
+) -> None:
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C compiler")
+    typ = "float" if bits == 32 else "double"
+    assembly = tmp_path / "hoisted.s"
+    assembly.write_text(
+        _compile(_hoisted_source(typ, f"f{bits}", slot), check_regalloc=True),
+        encoding="utf-8",
+    )
+    helper = tmp_path / "cpu.c"
+    helper.write_text(
+        'int has_fma(void) { return __builtin_cpu_supports("avx") && '
+        '__builtin_cpu_supports("fma"); }\n',
+        encoding="utf-8",
+    )
+    library = tmp_path / "hoisted.so"
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), str(helper), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    lib = ctypes.CDLL(str(library))
+    if not lib.has_fma():
+        pytest.skip("host cannot execute FMA/AVX")
+    ty = ctypes.c_float if bits == 32 else ctypes.c_double
+    pointer = ctypes.POINTER(ty)
+    compute = lib.hoisted
+    compute.argtypes, compute.restype = [ty, ty, pointer, pointer, pointer], ty
+    epsilon = 2.0 ** (-23 if bits == 32 else -52)
+    cases = [(2.0, 3.0, 7.0, 13.0 if slot == 2 else 17.0)]
+    cases.append(
+        (1.0 + epsilon, 1.0 - epsilon, -1.0, -(epsilon**2))
+        if slot == 2
+        else (1.0 - epsilon, -1.0, 1.0 + epsilon, -(epsilon**2))
+    )
+    for alias in (False, True):
+        for a, b, old, expected in cases:
+            value, separate, unused = ty(old), ty(99.0), ty(0.0)
+            destination = value if alias else separate
+            assert (
+                compute(
+                    a,
+                    b,
+                    ctypes.byref(value),
+                    ctypes.byref(destination),
+                    ctypes.byref(unused),
+                )
+                == expected
+            )
+            assert destination.value == 0.0
+            if not alias:
+                assert value.value == old
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+def test_hoisted_fmuladd_rejects_atomic_load(bits: int) -> None:
+    typ = "float" if bits == 32 else "double"
+    with pytest.raises(
+        ValueError, match="Atomic floating-point loads are not implemented"
+    ):
+        _compile(
+            _hoisted_source(typ, f"f{bits}", 2, case="atomic"),
+            "x86.isel.x86_select_instructions",
+        )
+
+
+def test_hoisted_fmuladd_stays_in_load_block() -> None:
+    mir = _compile(
+        """
+        declare double @llvm.fmuladd.f64(double, double, double)
+        define double @across_blocks(double %a, double %b, ptr %p, i1 %cond)
+            "target-features"="+avx,+fma" {
+            %old = load double, ptr %p
+            br i1 %cond, label %yes, label %no
+        yes:
+            %r = call double @llvm.fmuladd.f64(double %a, double %b, double %old)
+            ret double %r
+        no:
+            ret double 0.0
+        }
+    """,
+        "x86.isel.x86_select_instructions",
+    )
+    assert "VFMADD213SDr" in mir
+    assert "VFMADD213SDm" not in mir

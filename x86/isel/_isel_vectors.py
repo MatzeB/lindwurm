@@ -531,7 +531,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
                 block,
                 (addend_form, factor_form),
                 (a, b, c),
-                lambda value: _foldable_load(ctx, value),
+                lambda value: _foldable_load(ctx, value, hoist_consumer=call),
             )
             if folded is not None:
                 return folded
@@ -673,14 +673,16 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
 
 
 def _foldable_load(
-    ctx: X86ISel, operand: Value
+    ctx: X86ISel, operand: Value, *, hoist_consumer: Operation | None = None
 ) -> tuple[Operation, AddressMatch] | None:
     """A load of a whole vector that the one instruction reading it can do.
 
     SSE requires a 16-byte aligned memory operand; the VEX forms, which AVX
     functions get, do not.
     """
-    match = isel._match_load_address_operand(ctx, operand)
+    match = isel._match_load_address_operand(
+        ctx, operand, hoist_consumer=hoist_consumer
+    )
     if match is None:
         return None
     if (

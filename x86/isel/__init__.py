@@ -620,7 +620,16 @@ def _match_arithmetic_immediate(source_value: Value) -> int | None:
 def _match_load_address_operand(
     ctx: X86ISel,
     source_value: Value,
+    *,
+    hoist_consumer: Operation | None = None,
 ) -> tuple[Operation, AddressMatch] | None:
+    """Match a load, optionally moving its sole pure user to the load's state.
+
+    The caller must know that `hoist_consumer` has no ordered effects. Its
+    other operands may not depend on the load's outputs. Mapping the folded
+    load's state then keeps the new instruction before intervening effects,
+    even if the user followed them in the unscheduled operation list.
+    """
     if not isinstance(source_value, OpResult):
         return None
     load = source_value.owner
@@ -642,12 +651,17 @@ def _match_load_address_operand(
         return None
     user = use.owner
     # Sibling loads with the same input state can be crossed. Other effects
-    # still block folding, and the consumer's data dependencies must not close
-    # a cycle through the load's output state in this unscheduled graph.
+    # block folding unless the caller permits hoisting this exact pure user.
+    # Its data dependencies must never close a cycle through the load's output
+    # state in this unscheduled graph.
     if (
         source_value in ctx.value_map
         or load in ctx.state_map
-        or load_fold_crosses_barrier(ctx.previous_effect, load, user)
+        or load.block is not user.block
+        or (
+            user is not hoist_consumer
+            and load_fold_crosses_barrier(ctx.previous_effect, load, user)
+        )
         or load_fold_would_cycle(load, user)
     ):
         return None
@@ -1173,7 +1187,7 @@ def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
         block,
         (addend_form, factor_form),
         (a, b, c),
-        lambda value: _match_load_address_operand(ctx, value),
+        lambda value: _match_load_address_operand(ctx, value, hoist_consumer=call),
     )
     if folded is not None:
         return folded

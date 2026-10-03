@@ -233,6 +233,18 @@ for every read. The graph dependency check remains necessary even when list
 order permits a fold. Loads from immutable memory with ARBITRARY input state
 and unused output state may also be folded repeatedly, across blocks.
 
+Scalar and packed FMA selection can additionally hoist a pure computation to
+its single-use load (`hoist_consumer` in the matcher). The load and its memory
+access stay at their original state position: mapping its outgoing state to
+the FMA's outgoing state keeps intervening stores and calls after the fused
+read, including when their addresses alias. The operation-list barrier is
+therefore unnecessary for this case. The load's sole user must be exactly
+the FMA, in the same block; its other operands must not transitively depend
+on the load's data or state outputs. A factor loaded after an intervening
+store fails that dependency check, since hoisting would create a cycle.
+Atomic, volatile, shared and already-selected loads retain their restrictions.
+Other consumers keep the conservative list-order check.
+
 Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
 and the SSE arithmetic; the divisor of 32/64-bit `div`/`idiv`;
 either factor of `imul`; the source of `movsx`/`movzx`;
