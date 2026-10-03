@@ -757,17 +757,30 @@ def _delayed_kept(
     live_ins: list[Value],
     next_uses: FlowCursor,
 ) -> ValueSet:
-    """The live-ins of loop header `block` that the loop does not read and
-    that keep their registers through it, as libfirm's Belady spiller
-    decides its start workset (`decide_start_workset()`).
+    """The rematerializable live-ins of loop header `block` that the loop
+    does not read and that keep their registers through it, after libfirm's
+    Belady spiller deciding its start workset (`decide_start_workset()`).
 
-    Every such value is live at every point of the loop, so the loop's peak
-    less their number is what the loop computes itself, and the bank's
-    capacity less that, or less what the loop reads and defines at its
-    header if that is more, is the room left for them. The ones needed
-    soonest get it. A value whose register the loop clobbers gets none: a
-    live-in has only the register it arrives in. Callee-saved entry values
-    are among them, their next use the return.
+    Every live-in the loop does not read is live at every point of it, so
+    the loop's peak less their number is what the loop computes itself, and
+    the bank's capacity less that, or less what the loop reads and defines
+    at its header if that is more, is the room left for them. The others
+    among them keep the register they arrive in regardless, callee-saved
+    entry values included, and take their share of it first; what is left
+    goes to the rematerializable ones needed soonest. One whose register the
+    loop clobbers gets none: a live-in has only the register it arrives in.
+    Nor does one whose register something may clobber before its next use,
+    which rebuilds it anyway (llubenchmark's zero vector, which otherwise
+    some of a row of loops kept and the others dropped, and their exits
+    rebuilt for the joins after them).
+
+    Only values an enclosing loop reads in place on every round qualify:
+    otherwise the register saves one rebuild after the loop and may cost
+    what a later loop needs (Shootout-C++/lists, whose sentinel address
+    lost its callee-saved register to a value read once after a short
+    loop). Loops with a call keep none, as carry_loop_invariants() carries
+    none through them: only a callee-saved register would survive, which
+    values the loop does read need across its calls more.
     """
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop.get(block)
@@ -776,6 +789,13 @@ def _delayed_kept(
         or loop.depth == 0
         or loop.members[0] is not block
         or loop not in ctx.loop_pressure
+    ):
+        return set()
+    members = ctx.loop_members[loop]
+    if any(
+        operation.has_trait(MI_CLOBBERS)
+        for member in members
+        for operation in member.operations
     ):
         return set()
     reads = ctx.loop_uses[loop]
@@ -793,14 +813,21 @@ def _delayed_kept(
         ) - len(delayed)
         own = ctx.loop_pressure[loop][bank.name] - len(delayed)
         room = len(bank.registers) - max(starters, own)
+        candidates: list[Value] = []
+        for value in delayed:
+            register = model.register.get(value)
+            if register is None:
+                continue
+            if not _is_rematerializable(value):
+                room -= 1
+            elif (
+                not _clobbered(clobbers, register)
+                and not _clobbered(next_uses.lookahead(value).may_clobber, register)
+                and _read_around(ctx, loop, value)
+            ):
+                candidates.append(value)
         if room <= 0:
             continue
-        candidates = [
-            value
-            for value in delayed
-            if (register := model.register.get(value)) is not None
-            and not _clobbered(clobbers, register)
-        ]
         candidates.sort(
             key=lambda value: (
                 _next_use_distance(next_uses, value),
@@ -809,6 +836,23 @@ def _delayed_kept(
         )
         kept.update(candidates[:room])
     return kept
+
+
+def _read_around(ctx: RegAllocContext, loop: Loop[Block], value: Value) -> bool:
+    """Whether a loop enclosing `loop` that `value` is invariant in reads it
+    where it could use its register as it is."""
+    reading = ctx.loop_rematerialization.get(value, {})
+    definition = _definition_block(value)
+    enclosing = loop.parent
+    while (
+        enclosing is not None
+        and enclosing.depth > 0
+        and definition not in ctx.loop_members[enclosing]
+    ):
+        if enclosing in reading:
+            return True
+        enclosing = enclosing.parent
+    return False
 
 
 def _loop_without_reads(ctx: RegAllocContext, block: Block, value: Value) -> bool:

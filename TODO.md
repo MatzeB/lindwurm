@@ -188,10 +188,14 @@ Left to do:
     argument.
   - Values a loop does not read keep their registers through it where the
     loop's pressure leaves room (`_delayed_kept()`, after libfirm's
-    `decide_start_workset()`), but only rematerializable ones follow that
-    choice. The others keep their register at the header regardless and
-    lose it to whatever the loop evicts first; choosing them by next use
-    and room as well would decide which stay.
+    `decide_start_workset()`), but only rematerializable ones that an
+    enclosing loop reads in place follow that choice. The others keep their
+    register at the header regardless and lose it to whatever the loop
+    evicts first; choosing them by next use and room as well would decide
+    which stay. Ptrdist/ft gained 18M instructions from keeping constants
+    whose next use is a single read after their loop, while
+    Shootout-C++/lists lost 30M the same way (doc/regalloc.md); telling
+    the two apart needs the cost of the register at the later loop.
 - Demand placement (`doc/demand_placement.md`) duplicates an operation
   instead of sinking it to the common dominator of its uses, but is off by
   default: a block argument joining copies of a constant loses the

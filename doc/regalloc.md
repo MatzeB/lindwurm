@@ -454,28 +454,48 @@ local restores can use it before deferred edge transfers fill it.
 Before the allocation walk starts, the allocator measures each loop's peak
 register demand per bank (`_measure_loop_pressure()`): the highest of
 `analysis/register_pressure.py`'s block peaks over its blocks, those of
-nested loops included, as libfirm's `beloopana` does. A loop header then
-decides which of its live-ins that the loop does not read keep their
-registers through it (`_delayed_kept()`), as libfirm's Belady spiller
-decides its start workset (`decide_start_workset()` in `bespillbelady.c`,
-its "delayed" values). Each of them is live at every point of the loop, so
-the peak less their number is what the loop computes itself; the bank's
-capacity less that, or less the number of values the loop reads and defines
-at its header if that is more, is the room left for them. The ones needed
-soonest after the loop get it. Callee-saved entry values compete like any
-other, with the return as their next use. A value whose register the loop
-clobbers gets no room: a live-in has only the register it arrives in.
+nested loops included, as libfirm's `beloopana` does. A loop header uses it
+to decide which rematerializable live-ins that the loop does not read keep
+their registers through it (`_delayed_kept()`), after libfirm's Belady
+spiller deciding its start workset (`decide_start_workset()` in
+`bespillbelady.c`, its "delayed" values).
 
-So far only rematerializable values follow the decision: without it, a
-header whose loop has no read in place drops them (above), and a constant
-that an enclosing loop needs on every round was rebuilt there although the
-inner loop left its register alone. huffbench's decoder clones its `128` in
-front of the outer loop, which has room for it (below, "Carrying invariants
-through loops"), and the inner loop that searches the code table then
-dropped it again. Other values keep their register at the header as before
-and lose it where the loop runs out of registers, after which the loop
-forgets them (above). Choosing them by the room too, as libfirm does, would
-pick by next use rather than by eviction order; it is not done yet.
+Every live-in the loop does not read is live at every point of the loop,
+so the peak less their number is what the loop computes itself; the bank's
+capacity less that, or less the number of values the loop reads and
+defines at its header if that is more, is the room left for them. The
+other such values, callee-saved entry values among them, keep the register
+they arrive in regardless (below), so they take their share of the room
+first, and the rematerializable ones needed soonest get what is left. One
+whose register the loop clobbers gets none: a live-in has only the register
+it arrives in.
+
+Without this, a header whose loop has no read in place drops such a value
+(above). A constant that an enclosing loop needs on every round was then
+rebuilt there, although the inner loop left its register alone: huffbench's
+decoder clones its `128` in front of the outer bit loop, which has room for
+it (below, "Carrying invariants through loops"), and the inner loop that
+searches the code table dropped it again. Taking the room from what is left
+matters: in n-body, giving a zero the room that values kept anyway had
+already filled made the loop evict something else.
+
+Room alone does not make keeping a constant worthwhile. It has to be read in
+place on every round of an enclosing loop it is invariant in, as huffbench's
+`128` is, and its register must survive to that read; a loop with a call
+keeps none, as the carry pass carries none through one. Without the first
+condition, a short loop in Shootout-C++/lists kept a list head's address
+for a single store after it, and the sentinel address of the next loop,
+which has calls, lost the callee-saved register it had lived in and was
+rebuilt on every round. Without the second, a row of loops in llubenchmark
+kept a zero vector whose register a call clobbered later anyway, some
+loops kept it and others did not, and every exit rebuilt it for the join
+after it.
+
+libfirm decides the other values the same way, sending the ones that miss
+out to memory at the header. Here they keep their register and lose it
+where the loop runs out of registers, after which the loop forgets them
+(above). Choosing them by next use and room would decide which stay; it is
+not done yet.
 
 ## Shared phi spill slots
 

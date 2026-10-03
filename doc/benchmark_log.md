@@ -221,6 +221,38 @@ Callgrind profiles, totaling 498,912,611,767 instructions; the remaining 55
 are output checks only. DES reproduces the count above exactly. This sweep
 checks the changed compiler; the direct before/after measurement is DES.
 
+## 2026-10-02: loop room only where an enclosing loop reads the constant
+
+Implementation: the commit adding this entry, on `3b7b67c`, which kept
+constants through loops by pressure alone (entry below). The values a loop
+header keeps anyway now take their share of the room first, and a constant
+qualifies only where an enclosing loop reads it in place and nothing may
+clobber its register before that read (doc/regalloc.md, "Values a loop
+does not read").
+
+`scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
+programs and variants of `scripts/benchmarks.toml`, all matching their
+reference output, against a clean checkout of `a397968`:
+
+| | `3b7b67c` | this change |
+|---|---:|---:|
+| `CoyoteBench/huffbench` | -1,499,995,454 | -1,499,999,984 |
+| `MultiSource/Benchmarks/Ptrdist/ft` | -18,139,439 | -61 |
+| `MultiSource/Applications/sqlite3` | -597,441 | -6,160,894 |
+| `BenchmarkGame/nsieve-bits` | +40,959,989 | -14 |
+| `Shootout-C++/lists` | +29,988,073 | 0 |
+| `BenchmarkGame/n-body` | +5,000,014 | 0 |
+| `MultiSource/Benchmarks/llubenchmark/llu` | +1,319,950 | 0 |
+| `MultiSource/Benchmarks/Trimaran/enc-rc4` | +1,199,995 | 0 |
+| `MultiSource/Benchmarks/Olden/em3d` | +1,019,320 | -47 |
+| total | -1,446,037,799 | -1,506,196,926 |
+
+All other differences are below a thousand instructions. nsieve-bits and
+n-body lost to `3b7b67c`'s room going to a constant after values kept
+anyway had filled it, lists to a constant kept for one store after a short
+loop, llu to a zero vector a call clobbered later anyway. ft's gain was of
+the lists kind, and goes with it (TODO.md).
+
 ## 2026-10-02: loop room for values a loop does not read (huffbench)
 
 Implementation: the commit adding this entry, on `a397968`. A loop header
@@ -261,6 +293,15 @@ matching the reference output. Input IR SHA-256: huffbench
 - CRC32: -26,610,191 (-3.8%), half the gap to llc. `crc32file`'s table
   index `(crc ^ zext(c)) & 255` loses its `mov %eax, %eax`, one instruction
   per input byte.
+
+Over all 120 programs and variants (`--code-size all`, same options) the
+change saves 3,077,620,034 instructions. Besides the two above,
+`BitBench/drop3` loses 51,498,460 (-2.4%, seven `movzwl`) and `sqlite3`
+9,508,493. `BenchmarkGame/n-body` gains 10,000,000 (+0.44%): an extension
+of the body count, read only by two masks, now forwards the parameter
+itself, whose longer life costs `advance` a reload per call outside its
+loops. Requiring the source to have no other user would have kept n-body
+as it was but lost drop3's gain.
 
 ## 2026-10-01: byte compositions with wider leaves (enc-md5)
 
