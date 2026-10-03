@@ -36,6 +36,15 @@ def _source() -> str:
                     ret i{bits} %r
                 }}
             """
+        for bits in (8, 16, 32, 64):
+            source += f"""
+                define i{bits} @{opcode}_divisor{bits}(i{bits} %a, ptr %p) {{
+                    %b = load i{bits}, ptr %p
+                    %r = {opcode} i{bits} %a, %b
+                    store i{bits} %r, ptr %p
+                    ret i{bits} %r
+                }}
+            """
         # Divisors arrive in RDX, are shared with the dividend, or start as
         # constants in RAX. Preserve live operands and comparisons across DIV.
         source += f"""
@@ -264,3 +273,58 @@ def test_unsupported_wide_division(opcode: str) -> None:
     with pytest.raises(ValueError, match="supports scalar widths 1 to 64"):
         llvm_function = module.functions[0]
         lower_to_x86(llvm_function, x86_policy(llvm_function))
+
+
+@pytest.mark.parametrize("opcode", OPCODES)
+@pytest.mark.parametrize("bits", [8, 16, 32, 64])
+def test_memory_divisor_execution(
+    division_library: ctypes.CDLL, opcode: str, bits: int
+) -> None:
+    signed = opcode.startswith("s")
+    ty = getattr(ctypes, f"c_{'int' if signed else 'uint'}{bits}")
+    function = getattr(division_library, f"{opcode}_divisor{bits}")
+    function.argtypes, function.restype = [ty, ctypes.POINTER(ty)], ty
+    for a in (-101, 101) if signed else (101, (1 << bits) - 1):
+        for b in (-7, 7) if signed else (7, (1 << (bits - 1)) + 1):
+            divisor = ty(b)
+            expected = _expected(opcode, a, b)
+            assert function(a, ctypes.byref(divisor)) == expected
+            assert divisor.value == expected
+
+
+@pytest.mark.parametrize("opcode", OPCODES)
+@pytest.mark.parametrize("bits", [8, 16, 32, 64])
+@pytest.mark.parametrize("case", ["plain", "volatile", "atomic", "store", "shared"])
+def test_memory_divisor_selection(opcode: str, bits: int, case: str) -> None:
+    qualifier = case + " " if case in ("volatile", "atomic") else ""
+    ordering = f" monotonic, align {bits // 8}" if case == "atomic" else ""
+    between = f"store i{bits} 7, ptr %p" if case == "store" else ""
+    shared = f"store i{bits} %b, ptr %out" if case == "shared" else ""
+    module = parse(
+        StringIO(f"""
+        define i{bits} @f(i{bits} %a, ptr %p, ptr %out) {{
+            %b = load {qualifier}i{bits}, ptr %p{ordering}
+            {between}
+            %r = {opcode} i{bits} %a, %b
+            {shared}
+            ret i{bits} %r
+        }}
+    """)
+    )
+    assert module is not None
+    function = module.functions[0]
+    selected = lower_to_x86(function, x86_policy(function))
+    verify = MIVerifyContext()
+    check_function(verify, selected)
+    assert not verify.errors
+    prefix = "IDIV" if opcode.startswith("s") else "DIV"
+    width = max(32, bits)
+    form = "m" if case == "plain" and bits in (32, 64) else "r"
+    divides = [
+        op
+        for block in selected.blocks
+        for op in block.operations
+        if op.name.name.startswith(prefix)
+    ]
+    assert len(divides) == 1
+    assert divides[0].name.name == f"{prefix}{width}{form}"

@@ -3655,7 +3655,21 @@ def _isel_divrem(
         isel_map_value(ctx, instruction, value)
         return constant_state, value
 
-    lhs, rhs = (extend_operand(value) for value in g.data_inputs(instruction))
+    lhs, rhs = g.data_inputs(instruction)
+    # The native divide reads 32 or 64 bits. Narrow divisors still need their
+    # explicit extension; folding those loads would over-read their storage.
+    match = _match_load_address_operand(ctx, rhs) if bits in (32, 64) else None
+    state_input = _state_input(ctx, instruction)
+    if match is not None:
+        load, _address = match
+        contracted = contract_load_state(load, instruction)
+        if contracted is None:
+            match = None
+        else:
+            state_input = contracted
+    lhs = extend_operand(lhs)
+    if match is None:
+        rhs = extend_operand(rhs)
     if signed:
         extend = I_CDQ if bits <= 32 else I_CQO
         operation = new_mi_operation(extend, block)
@@ -3673,22 +3687,33 @@ def _isel_divrem(
         # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
         high_value = _isel_int_constant(ctx, 0, 32)
         op = I_DIV32r if bits <= 32 else I_DIV64r
+    if match is not None:
+        op = (
+            (x86_instructions.I_IDIV32m if signed else x86_instructions.I_DIV32m)
+            if bits == 32
+            else (x86_instructions.I_IDIV64m if signed else x86_instructions.I_DIV64m)
+        )
     low = op.OP_EAX if bits <= 32 else op.OP_RAX
     high = op.OP_EDX if bits <= 32 else op.OP_RDX
     quotient = op.RES_EAX if bits <= 32 else op.RES_RAX
     remainder = op.RES_EDX if bits <= 32 else op.RES_RDX
     operation = new_mi_operation(op, block)
-    _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, instruction))
+    _isel_state_op(ctx, operation, op.OP_state, state_input)
     if g.is_selected(lhs, ctx.function):
         add_reg_op(operation, low, lhs)
     else:
         _isel_reg_op(ctx, operation, low, lhs)
     add_reg_op(operation, high, high_value)
-    if g.is_selected(rhs, ctx.function):
+    if match is not None:
+        load, address = match
+        _isel_address_op(ctx, operation, op.OP_src1, address)
+    elif g.is_selected(rhs, ctx.function):
         add_reg_op(operation, op.OP_src1, rhs)
     else:
         _isel_reg_op(ctx, operation, op.OP_src1, rhs)
     state = add_state_res(operation, op.RES_state)
+    if match is not None:
+        isel_map_state(ctx, match[0], state)
     quotient_value = add_reg_res(operation, quotient)
     remainder_value = add_reg_res(operation, remainder)
     result = (

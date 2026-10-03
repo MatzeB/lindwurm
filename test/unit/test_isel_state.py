@@ -719,3 +719,30 @@ def test_selected_groups_execute_with_aliasing_and_calls(
         value = ctypes.c_int64(a)
         assert run(ctypes.byref(value), ctypes.byref(slot)) == 2 * a + 20
         assert value.value == 999
+
+
+@pytest.mark.parametrize("opcode", ["sdiv", "udiv", "srem", "urem"])
+@pytest.mark.parametrize("sibling_first", [False, True])
+def test_folded_divisor_retains_sibling_loads(opcode: str, sibling_first: bool) -> None:
+    loads = ["%b = load i64, ptr %p", "%other = load i64, ptr %q"]
+    if sibling_first:
+        loads.reverse()
+    operations = _operations(
+        _select(f"""
+        define i64 @f(i64 %a, ptr %p, ptr %q) {{
+            {loads[0]}
+            {loads[1]}
+            %r = {opcode} i64 %a, %b
+            store i64 %r, ptr %p
+            ret i64 %r
+        }}
+    """)
+    )
+    divide = next(op for op in operations if op.name.name in ("DIV64m", "IDIV64m"))
+    sibling = next(op for op in operations if op.name is I_MOV64rm)
+    join = next(op for op in operations if op.name is STATE_JOIN)
+    assert sibling.results[0] in _states(join)
+    assert divide.results[0] not in _states(join)
+    assert join.results[0] in _states(divide)
+    store = next(op for op in operations if op.name is I_MOV64mr)
+    assert _states(store) == [divide.results[0]]

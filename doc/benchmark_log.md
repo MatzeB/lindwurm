@@ -83,6 +83,33 @@ Olden/flops/huffbench/stepanov moves of at most a few hundred instructions,
 noise from unrelated tie-breaking. See `TODO.md` for the nested-loop gap
 this exposes.
 
+## 2026-10-02: fold native division's memory divisor (primes)
+
+Implementation: the commit adding this entry, based on `1bf910a`.
+32/64-bit signed and unsigned division/remainder now fold an eligible divisor
+load while contracting state dependencies and retaining sibling reads. Narrow
+operands still extend to the native divide width.
+
+Measured `MultiSource/Benchmarks/Prolangs-C++/primes` with
+`scripts/bench.py ... --callgrind -e ''`, one layout, no perf timing,
+`clang -O3 -march=native` input and `llc -O2` reference. All output checks
+report `ok`; the before/after IR SHA-256 is
+`6b6e1fe443dc45ca01124a5aba681b545f4822fe23f85619f470278fddf076cf`.
+
+| Measurement | `1bf910a` | Divisor fold | `llc -O2` |
+|---|---:|---:|---:|
+| Callgrind `Ir` | 798,907,740 | 752,583,665 | 706,330,834 |
+| Static instructions | 77 | 76 | 78 |
+| Static jumps | 1 | 1 | 0 |
+| Static RSP accesses | 15 | 15 | 4 |
+
+The separate divisor load in `filter::out()` becomes `idivl 16(%r15)`.
+Dynamic instructions fall by 46,324,075 (5.80%); the result remains 6.55%
+above llc. These are instruction counts, not cycle measurements.
+
+Raw results: `/tmp/narrow-fold-before.json`, `/tmp/divisor-fold-after.json`;
+the corresponding build directories retain assembly and Callgrind profiles.
+
 ## 2026-10-01: fold loads across sibling reads (DES)
 
 Implementation: the commit adding this entry, based on `bc86236`. The x86 matcher

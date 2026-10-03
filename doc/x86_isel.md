@@ -226,7 +226,8 @@ order permits a fold. Loads from immutable memory with ARBITRARY input state
 and unused output state may also be folded repeatedly, across blocks.
 
 Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
-and the SSE arithmetic; either factor of `imul`; the source of `movsx`/`movzx`;
+and the SSE arithmetic; the divisor of 32/64-bit `div`/`idiv`;
+either factor of `imul`; the source of `movsx`/`movzx`;
 either side of `cmp` and `test`; an indirect call target (`call *mem`).
 
 A store of `add`, `sub`, `and`, `or` or `xor` of a load from the same pointer
@@ -339,7 +340,10 @@ of narrow values take one of their own width.
   a native width. Signed division uses `cdq`/`cqo` and `idiv`; unsigned
   division uses `div` with a zeroed high half. The selected result is the
   quotient or remainder. All forms take state, since they may trap, and
-  model their EFLAGS clobber.
+  model their EFLAGS clobber. A single-use 32/64-bit divisor load can fold
+  into the matching memory form. Contracting the input state retains sibling
+  reads and maps both the load and division outputs to the new state. Narrow
+  divisors keep their extension and register divide, avoiding over-reads.
 - **Division by a constant** (`_divide_by_constant()`) needs no `div`, which
   takes tens of cycles. The constants come from `isel/magic_division.py`:
   the classic round-up magic number where one fits the register, Robison's
