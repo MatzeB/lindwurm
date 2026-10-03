@@ -70,6 +70,58 @@ from a separate run of `-c llpc -c llc` on the same IR.
 - The one increase, `DOE-ProxyApps-C/Pathfinder` +26,822, is below a
   millionth of its count. 93 programs are unchanged.
 
+## 2026-10-03: hoist pure FMAs to fold loads before intervening stores
+
+Implementation: `a9d6367`, based on `209c4f1`. In n-body's `advance`, the
+scalar velocity load has one use and no dependency cycle, but a packed
+velocity store precedes the scalar FMA in the unscheduled operation list.
+That store triggered the conservative load-fold barrier; the packed FMA
+appears before the store and already folded. Scalar and packed FMAs may now
+move their pure computation to the original load's state position, with
+the same-block, direct-single-use and dependency checks retained. The
+memory read still precedes the store even if their addresses alias.
+
+`python3 scripts/bench.py BenchmarkGame/n-body -c llpc -c llc --callgrind
+-r 1`, `clang -O3 -march=native`, llc `-O2`, one code position, CPU 7.
+Both versions and llc pass the reference-output check. The IR is identical,
+SHA-256 `d5ec5db6e6c9d6642687407286a7a6f42f5fb8aa7f1c143fb0343041e335f79b`.
+
+| | llpc before | llpc after | llc after |
+|---|---:|---:|---:|
+| Whole-program Callgrind Ir | 2,305,229,687 | 2,255,229,715 | 2,140,229,697 |
+| `advance` exclusive Ir | 2,275,000,000 | 2,225,000,000 | 2,110,000,000 |
+| Static instructions | 784 | 781 | 754 |
+| Static jumps / rsp references | 6 / 51 | 6 / 51 | 8 / 65 |
+
+Three `vmovsd` loads become `vfnmadd213sd` memory operands, executing 20M,
+20M and 10M times. This saves exactly 50M instructions in `advance`, or
+2.17% for the whole program. It explains part of the original 165M gap:
+115M instructions remain in `advance`, leaving llpc about 5.37% above llc
+overall. The after measurements use a private copy of the immutable cache
+under `/tmp/fma-bench-state` to avoid another session's shared-store lock.
+Whole-program totals include a few instructions of startup/library variation
+(llc before: 2,140,229,705); the function counts give the exact codegen delta.
+The single perf samples include concurrent-core activity, so they do not
+establish a cycle improvement.
+
+The default sweep used `scripts/bench.py --callgrind -e ''`: a clean
+detached `209c4f1` snapshot selected with `-c base=llpc:PATH -c llc`, then
+`-c after=llpc` at `a9d6367`. All 72 programs pass before and after, and
+all input IR hashes match. Of 42 profiled programs, n-body improves as
+above, 36 retain exactly the same whole-program Ir, and the other five
+differ by only 5–425 library instructions with byte-identical assembly
+and unchanged executable-function counts. No instruction-count regression
+was observed. The 30 remaining programs are reference-check-only entries
+in the default set.
+
+Generated assembly is byte-identical for 70 of 72 programs. Besides
+n-body, `CoyoteBench/almabench` improves from 1,294 to 1,287 static
+instructions and from 563 to 557 rsp references (one jump in both).
+Hoisting its FMA also reduces the stack frame from 880 to 848 bytes.
+Its reference check passes; the default set does not profile it because
+it spends most of its time in libm. Its IR SHA-256 is
+`04f77ca94ca7ff9d8d7dacbe81c995b7f98742a136c2aa8d1030be5f7228d1c7`.
+
 ## 2026-10-03: scalarized vector intrinsics, masked memory, regrouping bitcasts
 
 Implementation: `d510fa9` (element-wise intrinsic calls per lane),
