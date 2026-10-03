@@ -22,7 +22,9 @@ repeatable, `label=kind` to name it) compiles that same file to assembly,
 which is linked with the system compiler. The JSON results record the
 SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
 arguments, input and output check come from the test suite configured with
-CMake under the state directory, done on first use.
+CMake under the state directory, done on first use. Generated inputs may
+require additional tools (sqlite3 needs tclsh); a failed setup reports SETUP
+for that program and lets the other benchmarks continue.
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits.
@@ -70,7 +72,10 @@ configuration.
 `--callgrind` also runs each timed program once under `valgrind
 --tool=callgrind`, after the timing, and reports its instruction count as the
 event `Ir`: exact and the same on every run, unlike perf's, so it needs no
-quiet machine, and these runs go in parallel (`-j`). The profile stays next to
+quiet machine, and these runs go in parallel (`-j`). A failed run reports
+CALLGRIND and its partial profile is not cached. Benchmark subprocesses run
+with core dumps disabled so they cannot leave vgcore files in the suite.
+The profile stays next to
 the program as `PROGRAM.callgrind`, with `--dump-instr=yes`, for
 `callgrind_annotate` or per-instruction analysis. `PROGRAM.callgrind.asm`
 contains the executable's disassembly with exclusive Ir counts beside every
@@ -1022,6 +1027,16 @@ def _input_text(benchmark: Benchmark) -> str:
     return ""
 
 
+def no_core_command(command: list[str]) -> list[str]:
+    """Limit cores in the child without preexec_fn in a multithreaded parent.
+
+    Valgrind respects RLIMIT_CORE too, so a crashed profile cannot leave a
+    vgcore file in the source checkout. prlimit comes with Linux util-linux,
+    like the taskset used for perf pinning.
+    """
+    return ["prlimit", "--core=0", "--", *command]
+
+
 def run_with_input(
     benchmark: Benchmark,
     command: list[str],
@@ -1032,6 +1047,7 @@ def run_with_input(
     if any, on stdin; capture stdout only if asked, stderr always. An input
     file is stdin itself, as the suite's timeit gives it: a program may seek
     on it, which a pipe does not allow."""
+    command = no_core_command(command)
     if benchmark.stdin and not benchmark.numbers:
         with benchmark.stdin.open("rb") as stdin:
             return subprocess.run(
@@ -1066,7 +1082,7 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
         # translate. The input file is stdin itself, which a program may seek.
         with (benchmark.stdin or Path(os.devnull)).open("rb") as stdin:
             result = subprocess.run(
-                [str(exe), *benchmark.args],
+                no_core_command([str(exe), *benchmark.args]),
                 stdin=stdin,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -1175,7 +1191,12 @@ def perf_stat(
     return runs, disturbed
 
 
-def callgrind(benchmark: Benchmark, exe: Path, out: Path | None = None) -> float:
+def callgrind(
+    benchmark: Benchmark,
+    exe: Path,
+    out: Path | None = None,
+    expected_returncode: int = 0,
+) -> float:
     """Instructions one run of `exe` executes under callgrind; its profile
     stays next to it as `EXE.callgrind`."""
     out = out or exe.with_name(exe.name + ".callgrind")
@@ -1191,6 +1212,15 @@ def callgrind(benchmark: Benchmark, exe: Path, out: Path | None = None) -> float
     result = run_with_input(
         benchmark, command, capture=False, timeout=CALLGRIND_TIMEOUT
     )
+    if result.returncode < 0 or result.returncode != expected_returncode:
+        lines = result.stderr.strip().splitlines() or ["no diagnostic"]
+        diagnostic = next(
+            (line for line in lines if "Unrecognised instruction" in line), lines[-1]
+        )
+        raise RuntimeError(
+            f"callgrind exited {result.returncode}, expected {expected_returncode}: "
+            f"{diagnostic[:150]}"
+        )
     if out.exists():
         for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith(("summary:", "totals:")):
@@ -1382,8 +1412,15 @@ def cached_perf(
     return data[0], data[1]
 
 
-def cached_callgrind(benchmark: Benchmark, exe: Path, build: Path) -> float:
+def cached_callgrind(
+    benchmark: Benchmark, exe: Path, build: Path, expected_returncode: int = 0
+) -> float:
+    # Older entries may contain a summary written on a fatal signal. A key
+    # recording the validated exit excludes those unverified measurements.
+    for suffix in (".callgrind", ".callgrind.asm"):
+        exe.with_name(exe.name + suffix).unlink(missing_ok=True)
     key = {
+        "expected_exit": expected_returncode,
         "runtime": runtime_key(benchmark, exe, build),
         "tool": tool_version("valgrind"),
         "options": ["--tool=callgrind", "--dump-instr=yes"],
@@ -1392,7 +1429,9 @@ def cached_callgrind(benchmark: Benchmark, exe: Path, build: Path) -> float:
     store = ArtifactStore(build)
     with store.entry("callgrind", key) as (directory, reused):
         if not reused:
-            count = callgrind(benchmark, exe, directory / "profile.callgrind")
+            count = callgrind(
+                benchmark, exe, directory / "profile.callgrind", expected_returncode
+            )
             (directory / "results.json").write_text(json.dumps(count))
         count = float(json.loads((directory / "results.json").read_text()))
     profile = store.path("callgrind", key) / "profile.callgrind"
@@ -1870,6 +1909,49 @@ def main() -> None:
         run_benchmarks(args)
 
 
+def prepare_benchmark(benchmark: Benchmark) -> str | None:
+    """Prepare runtime data and read the reference before compiling a program.
+
+    Failed generated-input commands must not leave a missing reference to
+    abort the whole run. The caller reports SETUP and continues with others.
+    """
+    if benchmark.setup:
+        result = subprocess.run(  # noqa: S602
+            benchmark.setup,
+            shell=True,
+            capture_output=True,
+            text=True,
+            env=CLANG_ENV,
+            timeout=COMPILE_TIMEOUT,
+        )
+        if result.returncode:
+            lines = (result.stderr + result.stdout).strip().splitlines()
+            diagnostic = next(
+                (
+                    line
+                    for line in lines
+                    if any(
+                        text in line.lower()
+                        for text in (
+                            "command not found",
+                            "no such file",
+                            "error:",
+                            "permission denied",
+                        )
+                    )
+                ),
+                "\n".join(lines[-3:]),
+            )
+            raise RuntimeError(f"setup exited {result.returncode}: {diagnostic[-300:]}")
+    if benchmark.stdin and not benchmark.stdin.is_file():
+        raise RuntimeError(f"missing benchmark input: {benchmark.stdin}")
+    return (
+        benchmark.reference.read_text(encoding="utf-8", errors="surrogateescape")
+        if benchmark.reference
+        else None
+    )
+
+
 def run_benchmarks(args: argparse.Namespace) -> None:
     if (
         any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)
@@ -1884,6 +1966,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 suite_commit,
                 tool_version("clang"),
                 tool_version("clang++"),
+                # Adding Tcl must select a new configuration instead of reusing
+                # a CMake cache that recorded TCL_TCLSH-NOTFOUND.
+                shutil.which("tclsh"),
             ],
         )
     code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)
@@ -1910,17 +1995,22 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         file=sys.stderr,
     )
 
-    # MultiSource programs run where the suite's build runs them, with the
-    # data files its build puts there.
+    references: dict[str, str | None] = {}
+    setup_errors: dict[str, str] = {}
     for benchmark in benchmarks:
-        if benchmark.setup:
-            subprocess.run(benchmark.setup, shell=True, check=False, env=CLANG_ENV)  # noqa: S602
+        try:
+            references[benchmark.name] = prepare_benchmark(benchmark)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            setup_errors[benchmark.name] = str(error)
 
-    # The IR files of a benchmark, which every configuration compiles.
+    # The IR files of a benchmark, which every configuration compiles. A
+    # setup failure affects only that program and publishes no partial IR set.
+    ready = [b for b in benchmarks if b.name not in setup_errors]
     try:
-        irs = prepare_ir(benchmarks, args.suite, args.build, args.march)
+        irs = prepare_ir(ready, args.suite, args.build, args.march)
     except RuntimeError as error:
         fail(str(error))
+    irs.update(setup_errors)
     ir_hashes: dict[str, str] = {}
     for benchmark in benchmarks:
         try:
@@ -1969,17 +2059,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
 
     results: list[Result] = []
     # The measured results with their assembly, for callgrind.
-    profiled: dict[str, list[tuple[Result, list[Path]]]] = {}
+    profiled: dict[str, list[tuple[Result, list[Path], int]]] = {}
     for benchmark in benchmarks:
-        expected = (
-            benchmark.reference.read_text(encoding="utf-8", errors="surrogateescape")
-            if benchmark.reference
-            else None
-        )
+        expected = references.get(benchmark.name)
         for config in configs:
             asms, error, seconds = next(built)
             if asms is None:
-                results.append(Result(benchmark.name, config.label, "BUILD", error))
+                status = "SETUP" if benchmark.name in setup_errors else "BUILD"
+                results.append(Result(benchmark.name, config.label, status, error))
                 continue
             print(f"  {benchmark.name} [{config.label}]", file=sys.stderr)
             try:
@@ -1995,8 +2082,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             if expected is None and output is not None and result.status == "ok":
                 expected = output
             results.append(result)
-            if result.status == "ok" and benchmark.timed:
-                profiled.setdefault(benchmark.name, []).append((result, asms))
+            if result.status == "ok" and benchmark.timed and output is not None:
+                returncode = int(output.rsplit("exit ", 1)[1])
+                profiled.setdefault(benchmark.name, []).append(
+                    (result, asms, returncode)
+                )
 
     if args.callgrind and not args.no_run:
         by_name = {benchmark.name: benchmark for benchmark in benchmarks}
@@ -2004,13 +2094,13 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         # The configurations of one program one after another: they run in
         # the same directory, which it may write to.
         def profile(name: str) -> None:
-            for result, asms in profiled[name]:
+            for result, asms, returncode in profiled[name]:
                 print(f"  {name} [{result.config}] callgrind", file=sys.stderr)
                 try:
                     # measure() linked this without padding.
                     exe = asms[0].with_suffix("")
                     result.counters["Ir"] = cached_callgrind(
-                        by_name[name], exe, args.build
+                        by_name[name], exe, args.build, returncode
                     )
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     result.status = "CALLGRIND"
@@ -2043,7 +2133,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 indent=1,
             )
         )
-    if any(r.status in ("WRONG", "BUILD") for r in results):
+    if any(r.status in ("WRONG", "BUILD", "SETUP", "CALLGRIND") for r in results):
         raise SystemExit(1)
 
 

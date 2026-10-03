@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import resource
+import shlex
 import sys
 from argparse import Namespace
 from pathlib import Path
@@ -411,7 +413,9 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         perf_calls.append(repeat)
         return [{"cycles": float(len(perf_calls))}], 0.1
 
-    def callgrind(_benchmark: object, _exe: Path, out: Path) -> float:
+    def callgrind(
+        _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
+    ) -> float:
         profile_calls.append(1)
         out.write_text("summary: 100\n", encoding="utf-8")
         return 100.0
@@ -486,7 +490,9 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
         measurements.append("perf")
         return [{"cycles": 100.0}], 0.0
 
-    def callgrind(_benchmark: object, _exe: Path, out: Path) -> float:
+    def callgrind(
+        _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
+    ) -> float:
         measurements.append("callgrind")
         out.write_text("summary: 200\n", encoding="utf-8")
         return 200.0
@@ -653,3 +659,234 @@ def test_dhrystone_source_paths_preserve_required_flags(tmp_path: Path) -> None:
         source.write_text("source", encoding="utf-8")
         (selected,) = bench.select([f"Dhrystone/{filename}"], tmp_path)
         assert selected.flags == ("-Wno-implicit-int",)
+
+
+def test_setup_failure_precedes_missing_reference(tmp_path: Path) -> None:
+    benchmark = bench.Benchmark(
+        "sqlite3",
+        tmp_path / "sqlite3.c",
+        reference=tmp_path / "missing.reference_output",
+        setup=shlex.join(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stderr.write('TCL_TCLSH-NOTFOUND'); sys.exit(1)",
+            ]
+        ),
+    )
+    with pytest.raises(RuntimeError, match=r"setup exited 1.*TCL_TCLSH-NOTFOUND"):
+        bench.prepare_benchmark(benchmark)
+
+
+def test_missing_reference_is_reported_during_setup(tmp_path: Path) -> None:
+    benchmark = bench.Benchmark(
+        "sqlite3",
+        tmp_path / "sqlite3.c",
+        reference=tmp_path / "missing.reference_output",
+    )
+    with pytest.raises(FileNotFoundError):
+        bench.prepare_benchmark(benchmark)
+
+
+@pytest.mark.parametrize("file_input", [False, True])
+def test_benchmark_children_disable_core_dumps_without_changing_parent(
+    tmp_path: Path, file_input: bool
+) -> None:
+    parent_limit = resource.getrlimit(resource.RLIMIT_CORE)
+    input_file = tmp_path / "input"
+    input_file.write_text("file input\n", encoding="utf-8")
+    benchmark = bench.Benchmark(
+        "program",
+        tmp_path / "program.ll",
+        stdin=input_file if file_input else None,
+        numbers=0 if file_input else 1,
+    )
+    result = bench.run_with_input(
+        benchmark,
+        [
+            sys.executable,
+            "-c",
+            "import resource, sys; print(resource.getrlimit(resource.RLIMIT_CORE)[0]); "
+            "print(sys.stdin.read())",
+        ],
+        capture=True,
+    )
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == [
+        "0",
+        "file input" if file_input else "-300",
+        "",
+    ]
+    assert resource.getrlimit(resource.RLIMIT_CORE) == parent_limit
+
+
+@pytest.mark.parametrize(
+    "returncode, expected, successful",
+    [
+        (0, 0, True),
+        (5, 5, True),
+        (5, 0, False),
+        (-4, -4, False),
+    ],
+)
+def test_callgrind_checks_native_exit_before_accepting_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    expected: int,
+    successful: bool,
+) -> None:
+    out = tmp_path / "profile.callgrind"
+    benchmark = bench.Benchmark("program", tmp_path / "program.ll")
+
+    def partial_profile(
+        _benchmark: object, command: list[str], capture: bool, timeout: float
+    ) -> CompletedProcess[str]:
+        assert not capture and timeout == bench.CALLGRIND_TIMEOUT
+        out.write_text("summary: 100\n", encoding="utf-8")
+        return CompletedProcess(command, returncode, "", "profile diagnostic")
+
+    monkeypatch.setattr(bench, "run_with_input", partial_profile)
+    if successful:
+        assert bench.callgrind(benchmark, tmp_path / "exe", out, expected) == 100.0
+    else:
+        with pytest.raises(RuntimeError, match="callgrind exited"):
+            bench.callgrind(benchmark, tmp_path / "exe", out, expected)
+
+
+def test_crashed_callgrind_profile_is_not_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "program.ll"
+    ll.write_text("IR", encoding="utf-8")
+    benchmark = bench.Benchmark("program", ll)
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_bytes(b"binary")
+    # Links from an older executable must not look like a current successful run.
+    exe.with_name("exe.callgrind").write_text("stale", encoding="utf-8")
+    exe.with_name("exe.callgrind.asm").write_text("stale", encoding="utf-8")
+
+    def partial_profile(
+        _benchmark: object, command: list[str], capture: bool, timeout: float
+    ) -> CompletedProcess[str]:
+        assert not capture and timeout == bench.CALLGRIND_TIMEOUT
+        out = Path(
+            next(
+                arg.removeprefix("--callgrind-out-file=")
+                for arg in command
+                if arg.startswith("--callgrind-out-file=")
+            )
+        )
+        out.write_text("summary: 123\n", encoding="utf-8")
+        return CompletedProcess(command, -4, "", "valgrind: Unrecognised instruction")
+
+    monkeypatch.setattr(bench, "run_with_input", partial_profile)
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    with pytest.raises(RuntimeError, match="Unrecognised instruction"):
+        bench.cached_callgrind(benchmark, exe, state)
+    assert not list((state / "data").glob("*.callgrind"))
+    assert not list((state / "data").glob("*.tmp"))
+    assert not exe.with_name("exe.callgrind").exists()
+    assert not exe.with_name("exe.callgrind.asm").exists()
+
+
+def test_setup_error_does_not_stop_other_benchmarks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good_source = tmp_path / "good.ll"
+    good_source.write_text("IR", encoding="utf-8")
+    good = bench.Benchmark("good", good_source)
+    bad = bench.Benchmark(
+        "sqlite3",
+        tmp_path / "sqlite3.c",
+        reference=tmp_path / "missing.reference_output",
+    )
+    monkeypatch.setattr(bench, "select", lambda *_args: [bad, good])
+
+    def ready_ir(
+        benchmarks: list[object], _suite: Path, _build: Path, _march: str
+    ) -> dict[str, list[Path]]:
+        assert benchmarks == [good]
+        return {"good": [good_source]}
+
+    monkeypatch.setattr(bench, "prepare_ir", ready_ir)
+    monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "good.s")
+    monkeypatch.setattr(
+        bench, "measure", lambda *_args: (bench.Result("good", "llc"), "exit 0\n")
+    )
+    monkeypatch.setattr(bench, "report", lambda *_args: None)
+    args = Namespace(
+        benchmarks=["bad.ll", "good.ll"],
+        suite=tmp_path,
+        set=None,
+        code_size="all",
+        config=["llc"],
+        core="any",
+        cpu=None,
+        no_run=True,
+        all_offsets=False,
+        offsets=1,
+        repeat=1,
+        build=tmp_path / "state",
+        march="",
+        jobs=1,
+        work_name="work",
+        events=(),
+        callgrind=False,
+        html=None,
+        json=tmp_path / "report.json",
+    )
+    with pytest.raises(SystemExit) as error:
+        bench.run_benchmarks(args)
+    assert error.value.code == 1
+    results = json.loads(args.json.read_text(encoding="utf-8"))["results"]
+    assert [(result["benchmark"], result["status"]) for result in results] == [
+        ("sqlite3", "SETUP"),
+        ("good", "ok"),
+    ]
+
+
+def test_callgrind_ignores_old_unverified_cache_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "program.ll"
+    ll.write_text("IR", encoding="utf-8")
+    benchmark = bench.Benchmark("program", ll)
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_bytes(b"binary")
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    # The historical key did not say whether the process exit was checked.
+    old_key = {
+        "runtime": bench.runtime_key(benchmark, exe, state),
+        "tool": bench.tool_version("valgrind"),
+        "options": ["--tool=callgrind", "--dump-instr=yes"],
+        "cpu_identity": bench.cpu_identity(),
+    }
+    store = bench.ArtifactStore(state)
+    with store.entry("callgrind", old_key) as (directory, _reused):
+        (directory / "results.json").write_text("123", encoding="utf-8")
+        (directory / "profile.callgrind").write_text("partial", encoding="utf-8")
+    calls: list[int] = []
+
+    def complete_profile(
+        _benchmark: object, _exe: Path, out: Path, expected: int
+    ) -> float:
+        calls.append(expected)
+        out.write_text("complete", encoding="utf-8")
+        return 321.0
+
+    monkeypatch.setattr(bench, "callgrind", complete_profile)
+    monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
+    assert bench.cached_callgrind(benchmark, exe, state) == 321.0
+    assert calls == [0]
+    assert (store.path("callgrind", old_key) / "results.json").read_text(
+        encoding="utf-8"
+    ) == "123"
