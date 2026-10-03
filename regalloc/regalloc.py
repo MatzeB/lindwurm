@@ -483,12 +483,10 @@ def _tie_coalesces(
     if desired_register is None or desired_register is current_register:
         return True
     # The copy runs every time the operation does: a use wanting the result
-    # elsewhere has to run about as often to pay for it. Misc/pi counts in
-    # a loop with `sbb`, its total read once after it by `printf` in RSI;
-    # copying the count into RSI and back each round served that one read.
-    # A loop's back edge runs a little less often than its body and still
-    # pays: its copy would go on the edge instead.
-    if 2 * desired_weight < _weight(state.ctx, state.block):
+    # elsewhere has to run as often to pay for it. Misc/pi counts in a loop
+    # with `sbb`, its total read once after it by `printf` in RSI; copying
+    # the count into RSI and back each round served that one read.
+    if desired_weight < _weight(state.ctx, state.block):
         return True
     # A desired register someone else holds is not on offer here -- the tied
     # path never displaces one -- so copying would only pick an arbitrary
