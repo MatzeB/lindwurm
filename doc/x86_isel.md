@@ -710,7 +710,12 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
   CSE shares it; `>u` and `<=u` with the operands swapped, or against a
   constant with the next one (`a >u c` is `a >=u c + 1`), unless that does
   not fit the immediate; `== 0` and `!= 0` as `cmp $1`. Signed comparisons
-  and other equalities keep `setcc`.
+  and other equalities keep `setcc`. A comparison of floats or doubles
+  qualifies where the carry of `ucomis` alone says its outcome
+  (`_fcmp_carry_flags()`): it sets CF for less and for unordered, so `oge`,
+  and `ole` with swapped operands, hold exactly when CF is clear, NaN
+  included, and `ult`, and `ugt` swapped, exactly when it is set. The other
+  predicates read ZF or PF too. Misc/pi counts `x <= 1.0` this way.
 - With the carry set when the condition holds, adding is `adc $0` and taking
   away `sbb $0`. With it set when the condition fails, `sbb $-1` adds one
   less the carry and `adc $-1` takes one away and gives the carry back.

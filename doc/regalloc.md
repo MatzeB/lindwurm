@@ -313,6 +313,13 @@ partial sum while the other factor, the `x*x` of a Horner chain, lives on;
 then, like the `231` form, to switch between `213` and `231`, which moves the
 tie from a multiplicand to the addend.
 
+A tied result takes its dying operand's register even where a later use
+prefers another, unless that use runs at least as often as the operation:
+the copy that lands the result there runs every time the operation does.
+Misc/pi's loop counts with `sbb`, and `printf` reads the total once, in
+RSI, after the loop; copying the count into RSI and back on every round
+served that single read.
+
 ## Reading a spilled operand from its slot
 
 Before an operation is allocated, an operand whose value is only in its stack

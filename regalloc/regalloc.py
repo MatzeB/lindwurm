@@ -8,6 +8,7 @@ repair makes every register transfer explicit in SSA. See doc/regalloc.md.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
@@ -408,9 +409,15 @@ def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
 
 
 def _desired_register(state: RegAllocState, result: Value) -> Register | None:
+    return _desire(state, result)[0]
+
+
+def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float]:
+    """The register `result` would best be in, and how strongly its uses vote
+    for it, in weighted uses: infinite for a fixed result."""
     constraint = result.type
     if isinstance(constraint, FixedRegisterResult):
-        return constraint.register
+        return constraint.register, math.inf
     if isinstance(constraint, RegisterClassResult):
         ahead = state.next_uses.lookahead(result)
         votes = {
@@ -445,8 +452,8 @@ def _desired_register(state: RegAllocState, result: Value) -> Register | None:
             default=None,
         )
         if register is not None and register in constraint.register_class:
-            return register
-    return None
+            return register, votes[register]
+    return None, 0.0
 
 
 def _tie_coalesces(
@@ -455,6 +462,7 @@ def _tie_coalesces(
     tied_avoid_units: RegisterUnits,
     current_register: Register | None,
     desired_register: Register | None,
+    desired_weight: float = math.inf,
 ) -> bool:
     """Whether a tied result can just take over its operand's register.
 
@@ -473,6 +481,12 @@ def _tie_coalesces(
     if current_register not in tied_constraint.register_class:
         return False
     if desired_register is None or desired_register is current_register:
+        return True
+    # The copy runs every time the operation does: a use wanting the result
+    # elsewhere has to run as often to pay for it. Misc/pi counts in a loop
+    # with `sbb`, its total read once after it by `printf` in RSI; copying
+    # the count into RSI and back each round served that one read.
+    if desired_weight < _weight(state.ctx, state.block):
         return True
     # A desired register someone else holds is not on offer here -- the tied
     # path never displaces one -- so copying would only pick an arbitrary
@@ -1260,7 +1274,7 @@ def _pin_fixed_and_tied(
             # The tied result inherits this operand's register, so a result
             # living across a call constrains where the operand may sit too.
             tied_avoid_units = _avoid_units(state, tied_result)
-            desired_register = _desired_register(state, tied_result)
+            desired_register, desired_weight = _desire(state, tied_result)
             if desired_register is not None and _clobbered(
                 tied_avoid_units, desired_register
             ):
@@ -1300,6 +1314,7 @@ def _pin_fixed_and_tied(
                                     tied_avoid_units,
                                     current_register,
                                     desired_register,
+                                    desired_weight,
                                 )
                             )
                             and _tie_coalesces(
@@ -1308,6 +1323,7 @@ def _pin_fixed_and_tied(
                                 tied_avoid_units,
                                 other_register,
                                 desired_register,
+                                desired_weight,
                             )
                         )
                     ):
@@ -1328,6 +1344,7 @@ def _pin_fixed_and_tied(
                 tied_avoid_units,
                 current_register,
                 desired_register,
+                desired_weight,
             ):
                 # The result takes the operand's register over as-is.
                 # TODO: "freeze" so reg isn't displaced by other tied ops

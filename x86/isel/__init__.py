@@ -2625,6 +2625,8 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
     `a >u c` is `a >=u c + 1`. Equality with zero is `a <u 1`.
     """
     pred = g.attr(llvm_icmp, "pred")
+    if llvm_icmp.name is generic_ops.I_FCmp:
+        return _fcmp_carry_flags(ctx, llvm_icmp)
     lhs, rhs = g.data_inputs(llvm_icmp)
     bits = _gpr_bits(lhs)
     constant = _match_immediate_simple(rhs)
@@ -2676,9 +2678,30 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
     return _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands), carry
 
 
+def _fcmp_carry_flags(ctx: X86ISel, fcmp: Operation) -> tuple[Value, bool] | None:
+    """The flags of `ucomiss`/`ucomisd` for `fcmp` where the carry alone
+    says its outcome, and whether it is set when the comparison holds.
+
+    `ucomis` sets CF for less and for unordered, so a NaN takes the side of
+    the carry: `oge`, and `ole` with the operands swapped, hold exactly when
+    CF is clear (FLOAT_ABOVE_EQUAL); `ult`, and `ugt` swapped, exactly when
+    it is set (FLOAT_UNORDERED_BELOW). Misc/pi counts `x <= 1.0` this way.
+    The other predicates read ZF or PF as well.
+    """
+    condition = _FCMP_CONDITIONS.get(g.attr(fcmp, "pred"))
+    if condition is CCODE.FLOAT_ABOVE_EQUAL:
+        carry = False
+    elif condition is CCODE.FLOAT_UNORDERED_BELOW:
+        carry = True
+    else:
+        return None
+    return _isel_fcmp_flags(ctx, fcmp), carry
+
+
 def _match_carry_term(value: Value) -> tuple[Operation, int] | None:
-    """`(icmp, sign)` for a `zext` (sign 1) or `sext` (sign -1) of an integer
-    comparison that nothing else reads."""
+    """`(comparison, sign)` for a `zext` (sign 1) or `sext` (sign -1) of an
+    integer comparison, or one of floats or doubles, that nothing else
+    reads."""
     if g.matches(value, generic_ops.I_ZExt):
         sign = 1
     elif g.matches(value, generic_ops.I_SExt):
@@ -2688,9 +2711,12 @@ def _match_carry_term(value: Value) -> tuple[Operation, int] | None:
     if len(g.data_uses(value)) != 1:
         return None
     condition = g.input_value(value, 0)
-    if not g.matches(condition, generic_ops.I_ICmp) or g.value_type(
-        condition
-    ) != LLVMIntegerType(1):
+    if g.value_type(condition) != LLVMIntegerType(1):
+        return None
+    if g.matches(condition, generic_ops.I_FCmp):
+        if g.value_type(g.input_value(condition, 0)) not in (typ_float, typ_double):
+            return None
+    elif not g.matches(condition, generic_ops.I_ICmp):
         return None
     return g.operation(condition), sign
 
