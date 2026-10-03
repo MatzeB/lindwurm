@@ -314,8 +314,10 @@ then, like the `231` form, to switch between `213` and `231`, which moves the
 tie from a multiplicand to the addend.
 
 A tied result takes its dying operand's register even where a later use
-prefers another, unless that use runs at least as often as the operation:
-the copy that lands the result there runs every time the operation does.
+prefers another, unless that use runs at least half as often as the
+operation: the copy that lands the result there runs every time the
+operation does. A loop's back edge runs a little less often than the loop
+and still qualifies, or its copy would only move onto the edge.
 Misc/pi's loop counts with `sbb`, and `printf` reads the total once, in
 RSI, after the loop; copying the count into RSI and back on every round
 served that single read.
