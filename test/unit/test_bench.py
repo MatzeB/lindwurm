@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from argparse import Namespace
 from pathlib import Path
 from types import ModuleType
 
@@ -224,3 +225,284 @@ def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert benchmark.setup is not None
     assert benchmark.setup.endswith("cmake -E create_symlink x y")
     assert "cmake_object_order_depends_target_prog" in benchmark.setup
+
+
+def test_store_publishes_only_complete_artifacts(tmp_path: Path) -> None:
+    store = bench.ArtifactStore(tmp_path / "state")
+    key = {"flags": ["-O3"], "version": "clang 23"}
+    final = store.path("ll_files", key)
+    with (
+        pytest.raises(RuntimeError),
+        store.entry("ll_files", key) as (directory, reused),
+    ):
+        assert not reused and not final.exists()
+        (directory / "partial.ll").write_text("incomplete")
+        raise RuntimeError("compiler failed")
+    assert not final.exists() and not list(store.root.glob("*.tmp"))
+    with store.entry("ll_files", key) as (directory, reused):
+        assert not reused and not final.exists()
+        (directory / "complete.ll").write_text("complete")
+    assert (store.root / "ll_files").resolve() == final
+    assert json.loads((final / "inputs.json").read_text()) == key
+    with store.entry("ll_files", dict(reversed(list(key.items())))) as (
+        directory,
+        reused,
+    ):
+        assert reused and (directory / "complete.ll").read_text() == "complete"
+    assert store.path("ll_files", {**key, "flags": ["-O2"]}) != final
+
+
+def test_perf_refresh_keeps_previous_samples(tmp_path: Path) -> None:
+    store = bench.ArtifactStore(tmp_path)
+    key = {"exe": "abc", "events": ["cycles"]}
+    with store.entry("perf", key) as (directory, reused):
+        assert not reused
+        (directory / "results.json").write_text("[1]")
+    previous = store.path("perf", key).resolve()
+    with pytest.raises(RuntimeError), store.entry("perf", key, refresh=True):
+        raise RuntimeError("perf failed")
+    assert store.path("perf", key).resolve() == previous
+    with store.entry("perf", key, refresh=True) as (directory, reused):
+        assert not reused
+        (directory / "results.json").write_text("[2]")
+    assert (previous / "results.json").read_text() == "[1]"
+    assert (store.root / "perf" / "results.json").read_text() == "[2]"
+    with store.entry("perf", key) as (directory, reused):
+        assert reused and (directory / "results.json").read_text() == "[2]"
+
+
+def test_git_identity_rejects_all_uncommitted_changes(tmp_path: Path) -> None:
+    bench.checked_run(["git", "init", "-q"], tmp_path)
+    source = tmp_path / "source.c"
+    source.write_text("original")
+    bench.checked_run(["git", "add", "source.c"], tmp_path)
+    bench.checked_run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-qm",
+            "Initial",
+        ],
+        tmp_path,
+    )
+    commit = bench.git_version(tmp_path)
+    assert len(commit) == 40
+    untracked = tmp_path / "untracked"
+    untracked.write_text("untracked")
+    with pytest.raises(SystemExit, match="untracked"):
+        bench.git_version(tmp_path)
+    untracked.unlink()
+    source.write_text("modified")
+    with pytest.raises(SystemExit, match="modified"):
+        bench.git_version(tmp_path)
+    bench.checked_run(["git", "add", "source.c"], tmp_path)
+    with pytest.raises(SystemExit, match="staged"):
+        bench.git_version(tmp_path)
+
+
+def test_assembly_reuse_and_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ll = tmp_path / "input.ll"
+    ll.write_text("first input")
+    benchmark = bench.Benchmark("input", ll)
+    config = bench.Config("first", "llc")
+    version = {"version": "llc 23"}
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: version.copy())
+    calls: list[str] = []
+
+    def compile_assembly(_config: object, source: Path, out: Path) -> None:
+        calls.append(source.read_text(encoding="utf-8"))
+        out.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+    monkeypatch.setattr(bench, "compile_assembly", compile_assembly)
+    state = tmp_path / "state"
+    first = bench.assembly(benchmark, config, ll, state)
+    original = first.resolve()
+    config.label = "second"
+    assert bench.assembly(benchmark, config, ll, state).resolve() == original
+    assert calls == ["first input"]
+    ll.write_text("changed input")
+    assert bench.assembly(benchmark, config, ll, state).resolve() != original
+    version["version"] = "llc 24"
+    bench.assembly(benchmark, config, ll, state)
+    assert calls == ["first input", "changed input", "changed input"]
+
+
+def test_ir_set_reuse_and_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    benchmark = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    state = tmp_path / "state"
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "clang 23"})
+    calls: list[str] = []
+
+    def unit_ir(unit: object, out: Path, march: str) -> Path:
+        calls.append(march)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(str(unit), encoding="utf-8")
+        return out
+
+    monkeypatch.setattr(bench, "_unit_ir", unit_ir)
+    first = bench.prepare_ir([benchmark], suite, state, "x86-64")
+    assert bench.prepare_ir([benchmark], suite, state, "x86-64") == first
+    assert calls == ["x86-64"]
+    assert bench.prepare_ir([benchmark], suite, state, "x86-64-v2") != first
+    benchmark.flags = ("-DX",)
+    assert bench.prepare_ir([benchmark], suite, state, "x86-64") != first
+    assert calls == ["x86-64", "x86-64-v2", "x86-64"]
+    assert (state / "ll_files").is_symlink()
+
+
+def test_runtime_inputs_invalidate_measurements(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    data = source / "data"
+    data.write_text("first")
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_text("binary")
+    benchmark = bench.Benchmark("input", ll, stdin=data)
+    first = bench.runtime_key(benchmark, exe, state)
+    (state / "unrelated").write_text("not runtime data")
+    assert bench.runtime_key(benchmark, exe, state) == first
+    data.write_text("second")
+    assert bench.runtime_key(benchmark, exe, state) != first
+    data.write_text("first")
+    benchmark.args = ("argument",)
+    assert bench.runtime_key(benchmark, exe, state) != first
+
+
+def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_text("binary")
+    benchmark = bench.Benchmark("input", ll)
+    args = Namespace(build=state, events=("cycles",), repeat=3, remeasure_perf=False)
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    perf_calls: list[int] = []
+    profile_calls: list[int] = []
+
+    def perf_stat(
+        _benchmark: object,
+        _exe: Path,
+        _events: object,
+        _pmu: str,
+        _cpu: int | None,
+        repeat: int,
+    ) -> tuple[list[dict[str, float]], float]:
+        perf_calls.append(repeat)
+        return [{"cycles": float(len(perf_calls))}], 0.1
+
+    def callgrind(_benchmark: object, _exe: Path, out: Path) -> float:
+        profile_calls.append(1)
+        out.write_text("summary: 100\n", encoding="utf-8")
+        return 100.0
+
+    monkeypatch.setattr(bench, "perf_stat", perf_stat)
+    monkeypatch.setattr(bench, "callgrind", callgrind)
+    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
+    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 1.0}], 0.1)
+    args.remeasure_perf = True
+    assert bench.cached_perf(benchmark, exe, args, "", None) == ([{"cycles": 2.0}], 0.1)
+    args.remeasure_perf = False
+    args.repeat = 5
+    bench.cached_perf(benchmark, exe, args, "", None)
+    assert perf_calls == [3, 3, 5]
+    assert bench.cached_callgrind(benchmark, exe, state) == 100.0
+    assert bench.cached_callgrind(benchmark, exe, state) == 100.0
+    assert profile_calls == [1]
+    assert exe.with_name("exe.callgrind").is_symlink()
+
+
+def test_failed_perf_is_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_text("binary")
+    benchmark = bench.Benchmark("input", ll)
+    args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0))
+    with pytest.raises(bench.PerfUnavailableError):
+        bench.cached_perf(benchmark, exe, args, "", None)
+    assert not list(state.glob("*.perf"))
+    assert not list(state.glob("*.tmp"))
+
+
+def test_identical_outputs_reuse_measurements_across_compiler_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    benchmark = bench.Benchmark("input", ll)
+    config = bench.Config("first", "llpc")
+    state = tmp_path / "state"
+    commit = ["old commit"]
+    compilations: list[str] = []
+    measurements: list[str] = []
+    monkeypatch.setattr(bench, "git_version", lambda _root: commit[0])
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+
+    def compile_assembly(_config: object, _ll: Path, out: Path) -> None:
+        compilations.append(commit[0])
+        out.write_text("same assembly", encoding="utf-8")
+
+    def perf_stat(
+        _benchmark: object,
+        _exe: Path,
+        _events: object,
+        _pmu: str,
+        _cpu: int | None,
+        _repeat: int,
+    ) -> tuple[list[dict[str, float]], float]:
+        measurements.append("perf")
+        return [{"cycles": 100.0}], 0.0
+
+    def callgrind(_benchmark: object, _exe: Path, out: Path) -> float:
+        measurements.append("callgrind")
+        out.write_text("summary: 200\n", encoding="utf-8")
+        return 200.0
+
+    monkeypatch.setattr(bench, "compile_assembly", compile_assembly)
+    monkeypatch.setattr(bench, "perf_stat", perf_stat)
+    monkeypatch.setattr(bench, "callgrind", callgrind)
+    args = Namespace(build=state, events=("cycles",), repeat=3, remeasure_perf=False)
+    for version, label in (("old commit", "first"), ("new commit", "second")):
+        commit[0] = version
+        config.label = label
+        asm = bench.assembly(benchmark, config, ll, state)
+        exe = asm.with_suffix("")
+        # Model a linker whose output is unchanged despite the new compiler.
+        exe.write_bytes(asm.read_bytes())
+        assert bench.cached_perf(benchmark, exe, args, "", None) == (
+            [{"cycles": 100.0}],
+            0.0,
+        )
+        assert bench.cached_callgrind(benchmark, exe, state) == 200.0
+    assert compilations == ["old commit", "new commit"]
+    assert measurements == ["perf", "callgrind"]

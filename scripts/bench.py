@@ -21,12 +21,26 @@ repeatable, `label=kind` to name it) compiles that same file to assembly,
 which is linked with the system compiler. The JSON results record the
 SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
 arguments, input and output check come from the test suite configured with
-CMake in build/test-suite, done on first use.
+CMake under the state directory, done on first use.
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits.
 - `llc`: `llc -O2`.
 - `clang`: `clang -O3`, which optimizes the IR again before generating code.
+
+Artifacts live in --state (default ~/llparse_bench_state; --build is an
+alias). Input descriptions are hashed with SHA-256; complete directories
+are published by renaming a <hash>.tmp directory. ll_files, s_files,
+callgrind and perf symlinks point to the last artifact used for each stage.
+Suite IR keys include the selected sources, compiler versions, flags and
+suite commit; suite and llpc checkouts must have no staged, modified or
+untracked files. Assembly keys include compiler identity and IR contents.
+Perf and callgrind keys include executable contents, arguments, stdin,
+runtime directory files, environment and tool version. Perf also includes
+the host, CPU, kernel, events and repetition count. --remeasure-perf collects
+new samples and preserves older measurements. Linking and output checks
+still run on every invocation. Runs sharing a store serialize to protect
+their working executables and benchmark data.
 
 The IR is built without hardening, since our backend refuses the attributes
 it becomes (stack protectors, zeroing used registers on return, stack
@@ -69,6 +83,7 @@ needs network access.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import functools
 import hashlib
 import html
@@ -82,8 +97,9 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import NoReturn
@@ -92,7 +108,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
 PIVOETTE_ELEMENT = "https://matzeb.github.io/pivoette/pivoette-element.js"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
-DEFAULT_BUILD = ROOT / "build" / "bench"
+DEFAULT_BUILD = Path("~/llparse_bench_state")
 # The test suite configured with CMake, for the sources, flags, commands and
 # checks of its MultiSource programs; configured on first use.
 SUITE_BUILD = ROOT / "build" / "test-suite"
@@ -222,6 +238,131 @@ class Result:
 
 def fail(message: str) -> NoReturn:
     raise SystemExit(f"bench.py: {message}")
+
+
+# ------------------------------------------------------- persistent artifacts
+
+
+def digest(value: object) -> str:
+    """Hash a versioned, canonical description of an artifact's inputs."""
+    data = json.dumps({"schema": 1, "inputs": value}, sort_keys=True).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def checked_run(command: list[str], cwd: Path | None = None) -> str:
+    result = run(command, cwd=cwd)
+    if result.returncode:
+        fail(f"{shlex.join(command)}: {result.stderr.strip()[-300:]}")
+    return result.stdout.strip()
+
+
+def git_version(root: Path) -> str:
+    """A commit identifies a build only when its entire checkout is clean."""
+    status = checked_run(
+        ["git", "status", "--porcelain", "--untracked-files=all"], root
+    )
+    if status:
+        fail(f"{root}: checkout has staged, modified or untracked files:\n{status}")
+    return checked_run(["git", "rev-parse", "HEAD"], root)
+
+
+@functools.cache
+def tool_version(tool: str) -> dict[str, str]:
+    return {
+        "path": str(Path(shutil.which(tool) or tool).resolve()),
+        "version": checked_run([tool, "--version"]),
+    }
+
+
+def native_cpu(march: str) -> str:
+    # -march=native changes IR across hosts with the same compiler version.
+    if march != "native":
+        return ""
+    return cpu_identity()
+
+
+@functools.cache
+def cpu_identity() -> str:
+    fields = (
+        "vendor_id",
+        "cpu family",
+        "model",
+        "model name",
+        "stepping",
+        "microcode",
+        "flags",
+    )
+    return "\n".join(
+        line
+        for line in Path("/proc/cpuinfo")
+        .read_text(encoding="utf-8")
+        .split("\n\n", 1)[0]
+        .splitlines()
+        if line.split(":", 1)[0].strip() in fields
+    )
+
+
+def symlink(target: Path, alias: Path) -> None:
+    """Replace a convenience link atomically, including between processes."""
+    alias.parent.mkdir(parents=True, exist_ok=True)
+    temporary = alias.with_name(f".{alias.name}.{os.getpid()}.{time.time_ns()}")
+    temporary.symlink_to(os.path.relpath(target, alias.parent))
+    temporary.replace(alias)
+
+
+@dataclass(slots=True)
+class ArtifactStore:
+    """Publish complete directories under input hashes, serialized by flock.
+
+    Failed/interrupted builds leave no reusable entry. Perf keeps immutable
+    samples and a per-request link to the latest successful measurement.
+    """
+
+    root: Path
+
+    def path(self, stage: str, key: object) -> Path:
+        return self.root / f"{digest([stage, key])}.{stage}"
+
+    @contextmanager
+    def entry(
+        self, stage: str, key: object, *, refresh: bool = False
+    ) -> Iterator[tuple[Path, bool]]:
+        self.root.mkdir(parents=True, exist_ok=True)
+        final = self.path(stage, key)
+        with final.with_suffix(f".{stage}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if final.exists() and not refresh:
+                symlink(final, self.root / stage)
+                yield final, True
+                return
+            temporary = final.with_suffix(".tmp")
+            if temporary.exists():
+                shutil.rmtree(temporary)
+            temporary.mkdir()
+            try:
+                (temporary / "inputs.json").write_text(
+                    json.dumps(key, sort_keys=True, indent=2) + "\n"
+                )
+                yield temporary, False
+                if stage == "perf":
+                    measured_at = time.time_ns()
+                    (temporary / "measurement.json").write_text(
+                        json.dumps({"measured_at_ns": measured_at}), encoding="utf-8"
+                    )
+                    sample = self.root / f"{digest([key, measured_at])}.perf_samples"
+                    temporary.rename(sample)
+                    symlink(sample, final)
+                else:
+                    temporary.rename(final)
+                symlink(final, self.root / stage)
+            finally:
+                if temporary.exists():
+                    shutil.rmtree(temporary)
 
 
 # ------------------------------------------------------------ benchmark set
@@ -607,8 +748,7 @@ def compiler(benchmark: Benchmark) -> str:
 
 
 def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
-    """`unit` as LLVM IR in `ll`, rebuilt when the source is newer or the
-    command differs."""
+    """Compile `unit` into a fresh staging directory."""
     command = [
         "clang++" if unit.is_cxx else "clang",
         *SUITE_FLAGS,
@@ -620,19 +760,10 @@ def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
         str(ll),
         str(unit.source),
     ]
-    stamp = ll.with_suffix(".command")
-    if (
-        ll.exists()
-        and ll.stat().st_mtime >= unit.source.stat().st_mtime
-        and stamp.exists()
-        and stamp.read_text(encoding="utf-8") == shlex.join(command)
-    ):
-        return ll
     ll.parent.mkdir(parents=True, exist_ok=True)
     result = run(command)
     if result.returncode:
         raise RuntimeError(f"clang: {result.stderr.strip()[-300:]}")
-    stamp.write_text(shlex.join(command), encoding="utf-8")
     return ll
 
 
@@ -650,15 +781,73 @@ def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> list[Path]:
     ]
 
 
-def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Path:
-    """Compile the shared IR `ll` with `config`: every configuration reads
-    the same file. `clang` optimizes it again before generating code."""
-    name = benchmark.name.replace("/", "_")
-    if benchmark.multi_units:
-        out = build / config.label / name / (ll.stem + ".s")
+def prepare_ir(
+    benchmarks: list[Benchmark], suite: Path, build: Path, march: str
+) -> dict[str, list[Path] | str]:
+    """Atomically publish the selected suite translation units as one set."""
+    sources = [benchmark for benchmark in benchmarks if not benchmark.is_ll]
+    result: dict[str, list[Path] | str] = {
+        benchmark.name: [benchmark.source]
+        for benchmark in benchmarks
+        if benchmark.is_ll
+    }
+    if not sources:
+        return result
+    key = {
+        "suite": str(suite),
+        "commit": git_version(suite),
+        "compilers": {compiler(b): tool_version(compiler(b)) for b in sources},
+        "flags": SUITE_FLAGS,
+        "march": march,
+        "native_cpu": native_cpu(march),
+        "environment_sha256": digest(CLANG_ENV),
+        "units": [
+            (b.name, [(str(u.source), u.flags) for u in b.units]) for b in sources
+        ],
+    }
+    store = ArtifactStore(build)
+    with store.entry("ll_files", key) as (directory, reused):
+        if not reused:
+            manifest = {}
+            for benchmark in sources:
+                paths = llvm_ir(benchmark, directory, march)
+                manifest[benchmark.name] = [
+                    str(path.relative_to(directory)) for path in paths
+                ]
+            # Detect edits made during the build before publishing anything.
+            if git_version(suite) != key["commit"]:
+                fail(f"{suite}: commit changed while building IR")
+            (directory / "files.json").write_text(json.dumps(manifest))
+    final = store.path("ll_files", key)
+    manifest = json.loads((final / "files.json").read_text())
+    result.update(
+        {name: [final / path for path in paths] for name, paths in manifest.items()}
+    )
+    return result
+
+
+def assembly_key(config: Config, ll: Path) -> dict[str, object]:
+    if config.kind == "llpc":
+        identity: object = {
+            "commit": git_version(config.root),
+            "root": str(config.root),
+        }
     else:
-        out = build / config.label / (name + ".s")
-    out.parent.mkdir(parents=True, exist_ok=True)
+        identity = tool_version(config.kind)
+    return {
+        "compiler": config.kind,
+        "identity": identity,
+        "ir": file_hash(ll),
+        "environment_sha256": digest(CLANG_ENV),
+        "flags": {
+            "llpc": [],
+            "llc": ["-O2", "-relocation-model=pic"],
+            "clang": ["-O3", "-S"],
+        }[config.kind],
+    }
+
+
+def compile_assembly(config: Config, ll: Path, out: Path) -> None:
     if config.kind == "llpc":
         python = config.root / ".venv" / "bin" / "python"
         if not python.exists():
@@ -673,6 +862,20 @@ def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Pat
     if result.returncode:
         lines = (result.stderr or result.stdout).strip().splitlines() or ["failed"]
         raise RuntimeError(lines[-1][:200])
+
+
+def assembly(benchmark: Benchmark, config: Config, ll: Path, build: Path) -> Path:
+    """Reuse assembly by compiler identity, options, and IR contents."""
+    store = ArtifactStore(build)
+    key = assembly_key(config, ll)
+    with store.entry("s_files", key) as (directory, reused):
+        if not reused:
+            compile_assembly(config, ll, directory / "output.s")
+            if assembly_key(config, ll) != key:
+                fail("compiler or IR changed while building assembly")
+    name = benchmark.name.replace("/", "_")
+    out = build / "work" / config.label / name / (ll.stem + ".s")
+    symlink(store.path("s_files", key) / "output.s", out)
     return out
 
 
@@ -926,10 +1129,10 @@ def perf_stat(
     return runs, disturbed
 
 
-def callgrind(benchmark: Benchmark, exe: Path) -> float:
+def callgrind(benchmark: Benchmark, exe: Path, out: Path | None = None) -> float:
     """Instructions one run of `exe` executes under callgrind; its profile
     stays next to it as `EXE.callgrind`."""
-    out = exe.with_name(exe.name + ".callgrind")
+    out = out or exe.with_name(exe.name + ".callgrind")
     out.unlink(missing_ok=True)
     command = [
         "valgrind",
@@ -948,6 +1151,93 @@ def callgrind(benchmark: Benchmark, exe: Path) -> float:
                 return float(line.split()[1])
     lines = result.stderr.strip().splitlines() or ["no profile written"]
     raise RuntimeError(f"callgrind: {lines[-1][:150]}")
+
+
+def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, object]:
+    """Include data files a benchmark can open as well as its stdin."""
+    directory = benchmark.run_directory.resolve()
+    files = []
+    for parent, directories, names in directory.walk():
+        directories[:] = sorted(
+            name
+            for name in directories
+            if name != ".git"
+            and not (parent / name).resolve().is_relative_to(build.resolve())
+        )
+        for name in sorted(names):
+            path = parent / name
+            if (
+                path.is_file()
+                and path != exe
+                and not path.resolve().is_relative_to(build.resolve())
+            ):
+                files.append((str(path.relative_to(directory)), file_hash(path)))
+    return {
+        "exe": file_hash(exe),
+        "args": benchmark.args,
+        "stdin": file_hash(benchmark.stdin)
+        if benchmark.stdin and not benchmark.numbers
+        else hashlib.sha256(
+            _input_text(benchmark).encode("utf-8", errors="surrogateescape")
+        ).hexdigest(),
+        "stdin_kind": "file" if benchmark.stdin and not benchmark.numbers else "pipe",
+        "directory": str(directory),
+        "files": files,
+        "environment_sha256": digest(dict(os.environ)),
+    }
+
+
+class PerfUnavailableError(RuntimeError):
+    """A perf invocation produced no usable counters; never cache it."""
+
+
+def cached_perf(
+    benchmark: Benchmark, exe: Path, args: argparse.Namespace, pmu: str, cpu: int | None
+) -> tuple[list[dict[str, float]], float]:
+    key = {
+        "runtime": runtime_key(benchmark, exe, args.build),
+        "tool": tool_version("perf"),
+        "cpu": cpu,
+        "cpu_identity": cpu_identity(),
+        "host": os.uname().nodename,
+        "kernel": os.uname().release,
+        "events": args.events,
+        "pmu": pmu,
+        "repeat": args.repeat,
+    }
+    store = ArtifactStore(args.build)
+    with store.entry("perf", key, refresh=args.remeasure_perf) as (directory, reused):
+        if not reused:
+            runs, disturbed = perf_stat(
+                benchmark, exe, args.events, pmu, cpu, args.repeat
+            )
+            if not runs:
+                raise PerfUnavailableError(
+                    "perf stat reported nothing; is perf_event_paranoid <= 2?"
+                )
+            (directory / "results.json").write_text(json.dumps([runs, disturbed]))
+        data = json.loads((directory / "results.json").read_text())
+    return data[0], data[1]
+
+
+def cached_callgrind(benchmark: Benchmark, exe: Path, build: Path) -> float:
+    key = {
+        "runtime": runtime_key(benchmark, exe, build),
+        "tool": tool_version("valgrind"),
+        "options": ["--tool=callgrind", "--dump-instr=yes"],
+        "cpu_identity": cpu_identity(),
+    }
+    store = ArtifactStore(build)
+    with store.entry("callgrind", key) as (directory, reused):
+        if not reused:
+            count = callgrind(benchmark, exe, directory / "profile.callgrind")
+            (directory / "results.json").write_text(json.dumps(count))
+        count = float(json.loads((directory / "results.json").read_text()))
+    symlink(
+        store.path("callgrind", key) / "profile.callgrind",
+        exe.with_name(exe.name + ".callgrind"),
+    )
+    return count
 
 
 def parse_perf(
@@ -995,14 +1285,13 @@ def measure(
     for index in range(offsets):
         # The first translation unit's padding moves all the code after it.
         variant = link(benchmark, [padded(asms[0], index * PAD_STEP), *asms[1:]])
-        runs, disturbed = perf_stat(
-            benchmark, variant, args.events, pmu, cpu, args.repeat
-        )
-        result.disturbed = max(result.disturbed, disturbed)
-        if not runs:
+        try:
+            runs, disturbed = cached_perf(benchmark, variant, args, pmu, cpu)
+        except PerfUnavailableError as error:
             result.status = "NOPERF"
-            result.detail = "perf stat reported nothing; is perf_event_paranoid <= 2?"
+            result.detail = str(error)
             return result, output
+        result.disturbed = max(result.disturbed, disturbed)
         # The median of the repetitions: now and then a run takes several
         # times the branch misses of the others, with the same code.
         for event in runs[0]:
@@ -1367,7 +1656,19 @@ def main() -> None:
         help="which entries of the set run without names: small, the "
         "SingleSource programs (default), medium, the MultiSource ones, or all",
     )
-    parser.add_argument("--build", type=Path, default=DEFAULT_BUILD)
+    parser.add_argument(
+        "--state",
+        "--build",
+        dest="build",
+        type=Path,
+        default=DEFAULT_BUILD,
+        help="artifact store (default: %(default)s); --build is an alias",
+    )
+    parser.add_argument(
+        "--remeasure-perf",
+        action="store_true",
+        help="collect fresh perf samples even when cached results exist",
+    )
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument(
@@ -1381,15 +1682,46 @@ def main() -> None:
     )
     args = parser.parse_args()
     args.events = tuple(e for e in args.events.split(",") if e)
-    args.suite = args.suite.expanduser()
+    args.suite = args.suite.expanduser().resolve()
+    args.build = args.build.expanduser().resolve()
+    args.build.mkdir(parents=True, exist_ok=True)
+    if args.repeat < 1 or args.jobs < 1:
+        fail("--repeat and --jobs must be at least 1")
     if args.offsets < 1:
         fail("--offsets must be at least 1")
 
+    with (args.build / "work.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run_benchmarks(args)
+
+
+def run_benchmarks(args: argparse.Namespace) -> None:
+    if (
+        any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)
+        or not args.benchmarks
+    ):
+        suite_commit = git_version(args.suite)
+        global SUITE_BUILD
+        SUITE_BUILD = (
+            args.build
+            / "suite_build"
+            / digest(
+                [
+                    str(args.suite),
+                    suite_commit,
+                    tool_version("clang"),
+                    tool_version("clang++"),
+                ]
+            )
+        )
     code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)
     benchmarks = select(args.benchmarks, args.suite, args.set, code_sizes)
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]
     if len({c.label for c in configs}) != len(configs):
         fail("configuration labels must differ; name them with LABEL=...")
+    for config in configs:
+        if config.kind == "llpc":
+            git_version(config.root)
     cpu, pmu = pick_cpu(args.core, args.cpu)
     load = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])
     if load > 1.5 and not args.no_run:
@@ -1413,11 +1745,16 @@ def main() -> None:
             subprocess.run(benchmark.setup, shell=True, check=False, env=CLANG_ENV)  # noqa: S602
 
     # The IR files of a benchmark, which every configuration compiles.
-    irs: dict[str, list[Path] | str] = {}
+    try:
+        irs = prepare_ir(benchmarks, args.suite, args.build, args.march)
+    except RuntimeError as error:
+        fail(str(error))
     ir_hashes: dict[str, str] = {}
     for benchmark in benchmarks:
         try:
-            lls = llvm_ir(benchmark, args.build, args.march)
+            lls = irs[benchmark.name]
+            if isinstance(lls, str):
+                raise RuntimeError(lls)
         except RuntimeError as error:
             irs[benchmark.name] = str(error)
             continue
@@ -1497,7 +1834,9 @@ def main() -> None:
                 try:
                     # measure() linked this without padding.
                     exe = asms[0].with_suffix("")
-                    result.counters["Ir"] = callgrind(by_name[name], exe)
+                    result.counters["Ir"] = cached_callgrind(
+                        by_name[name], exe, args.build
+                    )
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     result.status = "CALLGRIND"
                     result.detail = str(error)[:200]
