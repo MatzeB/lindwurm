@@ -221,6 +221,30 @@ Callgrind profiles, totaling 498,912,611,767 instructions; the remaining 55
 are output checks only. DES reproduces the count above exactly. This sweep
 checks the changed compiler; the direct before/after measurement is DES.
 
+## 2026-10-02: adc/sbb for comparison outcomes, free extensions (huffbench, CRC32)
+
+Implementation: the commit adding this entry, on `63756af`. Adding an
+unsigned comparison's outcome to a value is `adc`/`sbb` on its carry
+(doc/x86_isel.md, "Carry arithmetic"), and an extension nobody reads above
+its source's width costs nothing (`_demanded_low_bits()`).
+
+`scripts/bench.py --callgrind -r 1`, `clang -O3 -march=native`, all builds
+matching the reference output. Input IR SHA-256: huffbench
+`d8f14fb3423d03e0e82e4bce47615ab4fbcba30005219bd6f57281fdaf412d75`, CRC32
+`fe84cef54403c6e5f4e9105c94faba6e05d637184b5074fe367caa14ef77dc0a`.
+
+| | `63756af` | this change | llc |
+|---|---:|---:|---:|
+| `CoyoteBench/huffbench` | 81,536,860,628 | 78,536,860,628 | 73,839,324,704 |
+| `MiBench/telecomm-CRC32` | 693,381,134 | 666,770,943 | 640,160,751 |
+
+- huffbench: -3,000,000,000 (-3.7%). The bit loop of `compdecomp` advances
+  its input pointer by `zext(bit < 2)`, 1.5G times: `adc $0` in place of
+  `setb`, `movzbl` and `add`, two instructions per round.
+- CRC32: -26,610,191 (-3.8%), half the gap to llc. `crc32file`'s table
+  index `(crc ^ zext(c)) & 255` loses its `mov %eax, %eax`, one instruction
+  per input byte.
+
 ## 2026-10-01: byte compositions with wider leaves (enc-md5)
 
 Implementation: the commit adding this entry, on `bc86236`. The byte

@@ -474,7 +474,16 @@ of narrow values take one of their own width.
   usual branch-free sequences.
 - **Casts**: `sext`/`zext` use `movsx`/`movzx` for supported native widths.
   `sext` also handles odd widths by shifting; `zext` masks them. Both support
-  scalar extensions up to 64 bits. `bitcast` between
+  scalar extensions up to 64 bits. An extension is free where its source's
+  register already holds it, and where no user reads its result above the
+  source's width (`_demanded_low_bits()`): the users are followed through
+  `add`, `sub`, `mul`, `and`, `or` and `xor`, whose low result bits depend on
+  the low operand bits alone, to an `and` with a constant mask, a `trunc`,
+  or a `shl` by a constant, which drop the rest; anything else reads every
+  bit, and the search stops after four levels. CRC32's table index
+  `(crc ^ zext(c)) & 255` needs no `mov %eax, %eax`. LLVM does this with
+  `SimplifyDemandedBits`, which turns such an extension into an
+  `any_extend`. `bitcast` between
   integer and float registers uses `movd`/`movq`.
 
 ## Internal extended precision
@@ -672,6 +681,30 @@ subtractions, and flag reuse was first planned as a post-allocation peephole
 like libfirm's `peephole_ia32_Test`. Selecting the final instruction directly
 works because neither decision depends on register allocation, while the
 choice between LEA and `add` for other uses does.
+
+### Carry arithmetic
+
+Adding the outcome of an unsigned comparison to a value, or taking it away,
+needs no boolean: after `cmp a, b` the carry flag is `a <u b`, and `adc`/`sbb`
+add or subtract it (`_isel_carry_arithmetic()`), as LLVM's combines do.
+huffbench's decoder advances its input pointer by `zext(bit < 2)` this way,
+one `adc $0` in place of `setb`, `movzx` and `add`.
+
+- The pattern is an `add`, `sub` or `ptradd` of a `zext` or `sext` of an
+  `icmp` that nothing else reads; the other operand must not be a constant.
+  A `sext` takes the condition away where a `zext` adds it.
+- `_carry_flags()` puts the outcome in the carry: `<u` and `>=u` as they
+  are, with the same `cmp` a branch or `cmov` on the comparison selects, so
+  CSE shares it; `>u` and `<=u` with the operands swapped, or against a
+  constant with the next one (`a >u c` is `a >=u c + 1`), unless that does
+  not fit the immediate; `== 0` and `!= 0` as `cmp $1`. Signed comparisons
+  and other equalities keep `setcc`.
+- With the carry set when the condition holds, adding is `adc $0` and taking
+  away `sbb $0`. With it set when the condition fails, `sbb $-1` adds one
+  less the carry and `adc $-1` takes one away and gives the carry back.
+- Sums narrower than 32 bits use the 32-bit forms, whose low bits are right.
+- The `adc`/`sbb` reads EFLAGS, so placement leaves it where the comparison
+  is; the scheduler orders it after the other readers of those flags.
 
 ### Branches on an and/or
 

@@ -287,6 +287,18 @@ Still to do from the list of comparison patterns:
   whose operands were still pending, which keeps its `test`.
 - Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
   the byte the mask lies in.
+- Carry arithmetic (`_isel_carry_arithmetic()`) covers `add`/`sub`/`ptradd`
+  of a single-use `zext`/`sext` of an unsigned or zero comparison. Not yet:
+  the carry of a `bt` (`x + ((y >> n) & 1)`), of an `add`/`sub` itself
+  (`llvm.uadd.with.overflow` feeding an add), a `select c, x + 1, x`, a
+  constant other operand, and `sbb %r, %r` for `sext(a <u b)` alone, which
+  LLVM selects for `-(a < b)` masks.
+- Extensions nobody reads above their source's width are free
+  (`_demanded_low_bits()`), but the operations around them keep their
+  width: llc computes CRC32's `(crc ^ zext(c)) & 255` as a 32-bit `xor` and
+  a `movzbl`, we as a 64-bit `xor` and `and $255`. Same count; shorter
+  encodings. A general demanded-bits pass on generic MIR could also narrow
+  constants and drop masks the users make redundant.
 - A branch on a floating-point condition that needs the parity flag
   (`oeq`, `une`; `doc/x86_flags.md`) is emitted as two jumps, but block
   layout and `X86CostModel` price it as one conditional branch. Layout

@@ -2601,9 +2601,137 @@ def _isel_fcmp(ctx: X86ISel, instruction: Operation) -> Value:
     return _setcc(ctx, block, flags, _FCMP_CONDITIONS[pred])
 
 
+def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | None:
+    """Flags whose carry says the outcome of `llvm_icmp`, and whether it is
+    set when the comparison holds (or when it does not); None for a
+    comparison the carry cannot say.
+
+    After `cmp a, b` the carry is `a <u b`. `>u` and `<=u` swap the operands,
+    or against a constant compare with the next one, as LLVM does:
+    `a >u c` is `a >=u c + 1`. Equality with zero is `a <u 1`.
+    """
+    pred = g.attr(llvm_icmp, "pred")
+    lhs, rhs = g.data_inputs(llvm_icmp)
+    bits = _gpr_bits(lhs)
+    constant = _match_immediate_simple(rhs)
+    unsigned = pred in (LLVMPredicate.ULT, LLVMPredicate.UGE)
+    if _match_immediate_simple(lhs) is not None or (unsigned and constant == 0):
+        # Not canonical, or constant, in which case LLVM folds it.
+        return None
+    if unsigned:
+        ccode, flags = _isel_icmp_flags(ctx, llvm_icmp)
+        assert ccode in (CCODE.BELOW, CCODE.ABOVE_EQUAL), ccode
+        return flags, ccode is CCODE.BELOW
+    if bits not in _CMP_FORMS:
+        return None
+    users = g.data_uses(llvm_icmp)
+    fold_loads = (
+        len(users) == 1
+        and isinstance(users[0], OpOperand)
+        and (g.value_block(users[0].owner) is g.value_block(llvm_icmp))
+    )
+    block = isel_parent(ctx, llvm_icmp)
+    mask = (1 << bits) - 1
+    if pred in (LLVMPredicate.UGT, LLVMPredicate.ULE) and constant is None:
+        operands = _match_flag_operands(
+            ctx, rhs, lhs, bits, fold_loads=fold_loads, commutative=False
+        )
+        flags = _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
+        return flags, pred is LLVMPredicate.UGT
+    if pred in (LLVMPredicate.UGT, LLVMPredicate.ULE):
+        assert constant is not None
+        if constant & mask == mask:
+            return None
+        next_constant = (constant & mask) + 1
+        carry = pred is LLVMPredicate.ULE
+    elif pred in (LLVMPredicate.EQ, LLVMPredicate.NE) and constant == 0:
+        next_constant = 1
+        carry = pred is LLVMPredicate.EQ
+    else:
+        return None
+    if bits == 64 and next_constant >= 1 << 31:
+        # Out of reach of the sign-extended 32-bit immediate.
+        return None
+    match = _match_load_address_operand(ctx, lhs) if fold_loads else None
+    if match is not None:
+        operands = _FlagOperands(
+            "mi", immediate=next_constant, load=match[0], address=match[1]
+        )
+    else:
+        operands = _FlagOperands("ri", first=lhs, immediate=next_constant)
+    return _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands), carry
+
+
+def _match_carry_term(value: Value) -> tuple[Operation, int] | None:
+    """`(icmp, sign)` for a `zext` (sign 1) or `sext` (sign -1) of an integer
+    comparison that nothing else reads."""
+    if g.matches(value, generic_ops.I_ZExt):
+        sign = 1
+    elif g.matches(value, generic_ops.I_SExt):
+        sign = -1
+    else:
+        return None
+    if len(g.data_uses(value)) != 1:
+        return None
+    condition = g.input_value(value, 0)
+    if not g.matches(condition, generic_ops.I_ICmp) or g.value_type(
+        condition
+    ) != LLVMIntegerType(1):
+        return None
+    return g.operation(condition), sign
+
+
+def _isel_carry_arithmetic(
+    ctx: X86ISel, operation: Operation, *, subtract: bool
+) -> Value | None:
+    """`a + zext(cmp)` and its relatives as `adc`/`sbb` of an immediate on the
+    flags of the comparison, rather than `setcc`, `movzx` and `add`.
+
+    A `sext`, or subtracting, takes the condition away instead. With the
+    carry set when the condition holds, adding it is `adc $0` and taking it
+    away `sbb $0`; with the carry set when it does not, `sbb $-1` adds one
+    less the carry and `adc $-1` takes one away and gives the carry back.
+    """
+    lhs, rhs = g.data_inputs(operation)
+    bits = g.attr(operation, "operation_bits") or _gpr_bits(operation.results[0])
+    if bits not in (32, 64):
+        return None
+    term = _match_carry_term(rhs)
+    if term is None and not subtract:
+        lhs, rhs = rhs, lhs
+        term = _match_carry_term(rhs)
+    if term is None or _match_immediate_simple(lhs) is not None:
+        return None
+    icmp, sign = term
+    carry_flags = _carry_flags(ctx, icmp)
+    if carry_flags is None:
+        return None
+    flags, carry = carry_flags
+    adds = (sign < 0) == subtract
+    if carry:
+        immediate = 0
+        add_carry = adds
+    else:
+        immediate = -1
+        add_carry = not adds
+    if bits == 64:
+        op = x86_instructions.I_ADC64ri32 if add_carry else I_SBB64ri32
+    else:
+        op = x86_instructions.I_ADC32ri if add_carry else x86_instructions.I_SBB32ri
+    block = isel_parent(ctx, operation)
+    arithmetic = new_mi_operation(op, block, op.properties_type(src2=immediate))
+    add_reg_op(arithmetic, op.OP_EFLAGS, flags)
+    _isel_reg_op(ctx, arithmetic, op.OP_src1, lhs)
+    result = add_reg_res(arithmetic, op.RES_dst)
+    add_reg_res(arithmetic, op.RES_EFLAGS)
+    return result
+
+
 def _isel_add(ctx: X86ISel, llvm_add: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_add)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (result := _isel_carry_arithmetic(ctx, llvm_add, subtract=False)) is not None:
         return result
     return _isel_add_sub(ctx, llvm_add, subtract=False)
 
@@ -2611,6 +2739,8 @@ def _isel_add(ctx: X86ISel, llvm_add: Operation) -> Value:
 def _isel_sub(ctx: X86ISel, llvm_sub: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_sub)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (result := _isel_carry_arithmetic(ctx, llvm_sub, subtract=True)) is not None:
         return result
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
 
@@ -3164,6 +3294,62 @@ def _isel_ext_impl(
     return result
 
 
+# How far _demanded_low_bits() follows a value's users.
+_DEMAND_DEPTH = 4
+
+# Operations whose low result bits depend on the low bits of their operands
+# alone.
+_LOW_BITS_OPERATIONS = frozenset(
+    (
+        generic_ops.I_Add,
+        generic_ops.I_Sub,
+        generic_ops.I_Mul,
+        generic_ops.I_And,
+        generic_ops.I_Or,
+        generic_ops.I_Xor,
+    )
+)
+
+
+def _demanded_low_bits(value: Value, depth: int = _DEMAND_DEPTH) -> int:
+    """How many low bits of integer `value` its users can tell apart, at
+    most its width: following them through arithmetic and logic that only
+    passes low bits on to its result, up to a mask, a truncation or a left
+    shift by a constant that drops the rest. Any other user reads them all.
+
+    An extension whose result is read no further than its source's width
+    leaves the register as it is (`_isel_zext()`): CRC32's
+    `(crc ^ zext(c)) & 255` needs no `mov %eax, %eax`.
+    """
+    width = _gpr_bits(value)
+    demanded = 0
+    for use in value.uses:
+        if depth == 0 or not isinstance(use, OpOperand):
+            return width
+        user = use.owner
+        name = user.name
+        if name is generic_ops.I_Trunc:
+            read = _gpr_bits(user.results[0])
+        elif name in _LOW_BITS_OPERATIONS:
+            read = _demanded_low_bits(user.results[0], depth - 1)
+            if name is generic_ops.I_And:
+                first, second = g.data_inputs(user)
+                mask = _match_immediate_simple(second if first is value else first)
+                if mask is not None:
+                    read = min(read, (mask & ((1 << width) - 1)).bit_length())
+        elif name is generic_ops.I_Shl and use.number == 0:
+            count = _match_immediate_simple(g.data_inputs(user)[1])
+            if count is None or not 0 <= count < width:
+                return width
+            read = max(0, _demanded_low_bits(user.results[0], depth - 1) - count)
+        else:
+            return width
+        demanded = max(demanded, read)
+        if demanded >= width:
+            return width
+    return demanded
+
+
 def _already_extended(
     ctx: X86ISel,
     source_value: Value,
@@ -3194,7 +3380,10 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     from_bits = from_type.bits
     to_bits = to_type.bits
     assert from_bits < to_bits
-    if _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.SIGN):
+    if (
+        _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.SIGN)
+        or _demanded_low_bits(g.result_value(llvm_sext)) <= from_bits
+    ):
         return Forward(source_value)
 
     op_r: MIOperationName | None = None
@@ -3253,7 +3442,10 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
     from_bits = from_type.bits
     to_bits = to_type.bits
     assert from_bits < to_bits
-    if _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.ZERO):
+    if (
+        _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.ZERO)
+        or _demanded_low_bits(g.result_value(llvm_zext)) <= from_bits
+    ):
         return Forward(source_value)
 
     op_r: MIOperationName | None = None
@@ -3298,6 +3490,8 @@ def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
 
 
 def _isel_ptradd(ctx: X86ISel, operation: Operation) -> Value:
+    if (result := _isel_carry_arithmetic(ctx, operation, subtract=False)) is not None:
+        return result
     return _isel_address(ctx, isel_parent(ctx, operation), g.result_value(operation))
 
 
