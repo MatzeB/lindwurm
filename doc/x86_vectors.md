@@ -56,6 +56,20 @@ and integer-to-FP casts with lanes other than i32. Supported SSE2 patterns keep
 packed selection; wide load/extract/store graphs keep chunked memory lowering.
 Reductions and all-active masked gathers also request scalar fallback.
 
+Element-wise intrinsics (`lane_intrinsic()` in `isel/vector_legalize.py`,
+LangRef's "element-wise" ones such as `fmuladd`, `sqrt`, the integer
+min/max, `abs`, `bitreverse` or the saturating arithmetic) become one call
+of the scalar intrinsic per lane: each vector type in the name becomes its
+element type, `llvm.fmuladd.v4f64` four calls of `llvm.fmuladd.f64`, and a
+scalar operand such as `abs`'s poison flag goes to every lane. Scalar
+lowering after the pass then handles them as it would the source's own
+scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
+and `cmov`. The policy requests the fallback for any element-wise call
+vector selection cannot select packed, which is all but `sqrt`, `fabs`
+and `fmuladd` of float and double lanes; 256-bit vectors scalarize anyway.
+The rewrites that run later read such calls through their MIR attributes
+rather than the LLVM call they came from (`_rewrite_abs()`).
+
 This is an initial correctness policy: one unsupported pattern scalarizes the
 function's local vector graph, potentially losing useful packed operations.
 The generic pass owns lane expansion, cyclic block arguments, byte offsets and
@@ -64,7 +78,8 @@ MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
 the resulting operations and supplies integer/pointer carriers afterward.
 
 Vector ABI splitting, volatile/atomic or packed-bit memory, variable lane
-indices, inactive gathers and unsupported vector intrinsics are rejected.
+indices, inactive gathers and other vector intrinsics, notably masked loads
+and stores, are rejected.
 Lane-count-changing bitcasts need more legalization. Selecting native mask
 operations and splitting wide arithmetic into packed chunks remain future work.
 

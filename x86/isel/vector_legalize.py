@@ -5,14 +5,30 @@ from __future__ import annotations
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.vector_legalize import VectorLegalizationPolicy, legalize_vectors
+from isel.vector_legalize import (
+    VectorLegalizationPolicy,
+    lane_intrinsic,
+    legalize_vectors,
+)
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, Type, VectorType
+from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
+
+
+def _native_intrinsic(operation: Operation, name: str) -> bool:
+    """Whether vector selection has a packed form of element-wise intrinsic
+    `name` (`select_intrinsic()`): `sqrt`, `fabs` and `fmuladd` of float and
+    double lanes. Selection checks the rest."""
+    typ = g.attr(operation, "function_type").return_type
+    return (
+        isinstance(typ, VectorType)
+        and typ.element_type in (typ_float, typ_double)
+        and name.removeprefix("llvm.").split(".")[0] in ("sqrt", "fabs", "fmuladd")
+    )
 
 
 class X86VectorLegalization(VectorLegalizationPolicy):
@@ -49,6 +65,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 or ""
             )
             if name.startswith(("llvm.vector.reduce.", "llvm.masked.gather.")):
+                return True
+            if lane_intrinsic(name) is not None and not _native_intrinsic(
+                operation, name
+            ):
                 return True
         if not operation.results or operation.results[0].type is type_state:
             return False

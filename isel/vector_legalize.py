@@ -10,6 +10,7 @@ The LLVM graph is retained only as provenance and is never modified.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from math import gcd
 
@@ -35,9 +36,12 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
+from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     ArrayType,
+    FunctionType,
     IntegerType,
     PointerType,
     StructType,
@@ -91,6 +95,68 @@ _LANEWISE = {
     ops.I_AddrSpaceCast,
     ops.I_BitCast,
 }
+# Intrinsics that apply to each lane on its own (LangRef's "element-wise"):
+# a vector call is the scalar intrinsic of each lane.
+_ELEMENTWISE = frozenset(
+    (
+        "abs",
+        "bitreverse",
+        "bswap",
+        "canonicalize",
+        "ceil",
+        "copysign",
+        "cos",
+        "ctlz",
+        "ctpop",
+        "cttz",
+        "exp",
+        "exp10",
+        "exp2",
+        "fabs",
+        "floor",
+        "fma",
+        "fmuladd",
+        "fptosi.sat",
+        "fptoui.sat",
+        "fshl",
+        "fshr",
+        "is.fpclass",
+        "ldexp",
+        "llrint",
+        "llround",
+        "log",
+        "log10",
+        "log2",
+        "lrint",
+        "lround",
+        "maximum",
+        "maximumnum",
+        "maxnum",
+        "minimum",
+        "minimumnum",
+        "minnum",
+        "nearbyint",
+        "pow",
+        "powi",
+        "rint",
+        "round",
+        "roundeven",
+        "sadd.sat",
+        "sin",
+        "smax",
+        "smin",
+        "sqrt",
+        "sshl.sat",
+        "ssub.sat",
+        "tan",
+        "trunc",
+        "uadd.sat",
+        "umax",
+        "umin",
+        "ushl.sat",
+        "usub.sat",
+    )
+)
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,
@@ -143,6 +209,25 @@ def _call_name(operation: Operation) -> str:
         )
         or ""
     )
+
+
+def lane_intrinsic(name: str) -> str | None:
+    """The scalar intrinsic one lane of the element-wise vector intrinsic
+    `name` calls: each vector type in its name becomes its element type, as
+    `llvm.fmuladd.v4f64` becomes `llvm.fmuladd.f64`. None for any other."""
+    for stem in _ELEMENTWISE:
+        prefix = f"llvm.{stem}."
+        if not name.startswith(prefix):
+            continue
+        suffixes = name.removeprefix(prefix).split(".")
+        lanes = [re.fullmatch(r"v\d+(.+)", suffix) for suffix in suffixes]
+        if not any(lanes):
+            return None
+        return prefix + ".".join(
+            match.group(1) if match else suffix
+            for match, suffix in zip(lanes, suffixes, strict=True)
+        )
+    return None
 
 
 @dataclass(slots=True)
@@ -221,6 +306,18 @@ def _validate(ctx: Context, operation: Operation) -> None:
         elif target.startswith("llvm.vector.reduce."):
             if target.split(".")[3] not in _REDUCTIONS or len(args) != 1:
                 raise ValueError(f"Cannot scalarize vector reduction {target}")
+        elif lane_intrinsic(target) is not None:
+            typ = g.value_type(operation.results[0])
+            if (
+                not isinstance(typ, VectorType)
+                or g.attr(operation, "function_type").variable_arguments
+                or any(
+                    isinstance(t := g.value_type(arg), VectorType)
+                    and t.num_elements != typ.num_elements
+                    for arg in args
+                )
+            ):
+                raise ValueError(f"Invalid element-wise vector intrinsic {target}")
         else:
             raise ValueError(f"Cannot scalarize vector call {target}")
     else:
@@ -246,9 +343,10 @@ def _emit(
     *,
     state: Value | None = None,
     align: int | None = None,
+    attributes: dict[str, object] | None = None,
 ) -> Operation:
     # Attributes describe the new instruction; LLVM source is provenance.
-    attrs: dict[str, object] = {}
+    attrs: dict[str, object] = dict(attributes or {})
     if align is not None:
         attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
     operation = Operation(
@@ -385,6 +483,12 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
         )
     elif ctx.scalar and name is ops.I_GetElementPtr:
         result = _gep(ctx, anchor, [_piece(ctx, v, number) for v in inputs], part_type)
+    elif (
+        ctx.scalar
+        and name is ops.I_Call
+        and (lane_name := lane_intrinsic(_call_name(anchor)))
+    ):
+        result = _lane_call(ctx, anchor, lane_name, part_type, number)
     elif ctx.scalar and name is ops.I_Call:
         args = g.call_arguments(anchor)
         align = g.int_constant(args[1])
@@ -420,6 +524,35 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
         raise ValueError(f"Cannot legalize vector source {name.name}")
     ctx.cache[key] = result
     return result
+
+
+def _lane_call(
+    ctx: Context, anchor: Operation, name: str, typ: Type, number: int
+) -> Value:
+    """Lane `number` of an element-wise intrinsic call: the scalar intrinsic
+    `name` on that lane of each vector argument, other arguments as they
+    are. The call keeps its attributes; a state it threads goes through the
+    lanes in turn."""
+    arguments = [_piece(ctx, v, number) for v in g.call_arguments(anchor)]
+    function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
+    callee = Function(
+        type=PointerType(0),
+        name=name,
+        linkage=Linkage.EXTERNAL,
+        value_type=function_type,
+    )
+    state = _state_input(anchor)
+    if state is not None and ctx.states.get(anchor):
+        state = ctx.states[anchor][-1]
+    return _emit(
+        ctx,
+        anchor,
+        ops.I_Call,
+        typ,
+        [_constant(anchor, callee), *arguments],
+        state=state,
+        attributes={"function_type": function_type, "num_arguments": len(arguments)},
+    ).results[0]
 
 
 def _gep(ctx: Context, anchor: Operation, inputs: list[Value], typ: Type) -> Value:

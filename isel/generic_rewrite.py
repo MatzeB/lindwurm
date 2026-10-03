@@ -41,6 +41,7 @@ from . import matchers as g
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
+from .rewrite import source_origin
 from .store_merging import merge_constant_stores
 
 
@@ -59,16 +60,10 @@ class RewriteContext:
         flags: int = 0,
         predicate: Predicate | None = None,
     ) -> Value:
-        source = anchor.properties
-        if isinstance(source, LLVMSource):
-            origin = source.value
-        else:
-            assert isinstance(source, GeneratedSource)
-            origin = source.origin
         operation = Operation(
             name,
             anchor.block,
-            GeneratedSource(origin, flags, predicate),
+            GeneratedSource(source_origin(anchor), flags, predicate),
         )
         for value in operands:
             operation.add_operand(value)
@@ -152,28 +147,25 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 def _rewrite_abs(ctx: RewriteContext, operation: Operation) -> bool:
+    # Read through the MIR attributes: vector legalization makes calls of
+    # its own, one per lane of `llvm.abs.v8i32`.
     if operation.name is not ops.I_Call:
         return False
-    source = operation.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Call):
-        return False
-    call = source.value
-    typ = call.type
+    function_type = g.attr(operation, "function_type")
+    typ = function_type.return_type
     if not isinstance(typ, IntegerType):
         return False
-    target = call.operands[Call.OP_target]
-    if not isinstance(target, Function):
+    if g.attr(operation.operands[0].value, "name") != f"llvm.abs.i{typ.bits}":
         return False
-    if target.name != f"llvm.abs.i{typ.bits}":
-        return False
+    arguments = g.call_arguments(operation)
+    poison = g.int_constant(arguments[1]) if len(arguments) == 2 else None
     if (
-        call.bundles
-        or call.function_type.variable_arguments
-        or len(call.arguments) != 2
-        or call.arguments[0].type != typ
-        or call.arguments[1].type != typ_i1
-        or not isinstance(call.arguments[1], ConstantInt)
-        or call.arguments[1].value not in (0, 1)
+        g.attr(operation, "bundles")
+        or function_type.variable_arguments
+        or len(arguments) != 2
+        or g.value_type(arguments[0]) != typ
+        or g.value_type(arguments[1]) != typ_i1
+        or poison not in (0, 1)
     ):
         return False
     input_value = operation.operands[1].value
@@ -197,7 +189,7 @@ def _rewrite_abs(ctx: RewriteContext, operation: Operation) -> bool:
         ops.I_Sub,
         (zero, frozen),
         value_type,
-        flags=FLAG_NSW if call.arguments[1].value else 0,
+        flags=FLAG_NSW if poison else 0,
     )
     result = ctx.emit(operation, ops.I_Select, (negative, negated, frozen), value_type)
     if len(operation.results) > 1:
