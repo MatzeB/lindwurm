@@ -13,7 +13,8 @@ optional arguments after a colon. Without names, the set in
 scripts/benchmarks.toml runs, less the entries it marks `skipped`, and of
 those only the SingleSource ones, `code_size = "small"`, unless --code-size
 asks for the MultiSource ones ("medium") or all; naming one runs it all the
-same.
+same. Explicit source paths use matching TOML entries, including their
+compiler flags and run settings; a path absent from the list uses suite defaults.
 
 Each translation unit becomes one LLVM IR file, `clang -O3 -march=native`
 (see --march) with Nix's hardening off, and every configuration (`-c`,
@@ -648,6 +649,16 @@ def multisource_benchmark(
     )
 
 
+def benchmark_entries(listing: Path | None) -> list[dict[str, object]]:
+    """Load configured entries without constructing unrelated suite programs."""
+    with (listing or DEFAULT_SET).open("rb") as file:
+        entries = tomllib.load(file).get("benchmark", [])
+    for entry in entries:
+        if not isinstance(entry.get("path"), str):
+            fail(f"a [[benchmark]] in {listing or DEFAULT_SET} has no path")
+    return entries
+
+
 def default_set(
     suite: Path,
     listing: Path | None = None,
@@ -655,10 +666,8 @@ def default_set(
 ) -> list[Benchmark]:
     """The entries of `listing` of the given code sizes: a MultiSource one is
     "medium" unless it says otherwise, anything else "small"."""
-    with (listing or DEFAULT_SET).open("rb") as file:
-        entries = tomllib.load(file).get("benchmark", [])
     result = []
-    for entry in entries:
+    for entry in benchmark_entries(listing):
         path = entry.get("path")
         if not isinstance(path, str):
             fail(f"a [[benchmark]] in {listing or DEFAULT_SET} has no path")
@@ -698,6 +707,24 @@ def select(
             result.append(
                 Benchmark(name=source.stem, source=source, args=tuple(args.split()))
             )
+            continue
+        # A source path is also an alias for its configured entries. Resolve
+        # those before the raw-source shortcut so flags and run settings survive.
+        configured = [
+            entry
+            for entry in benchmark_entries(listing)
+            if entry["path"] == spec.rstrip("/")
+        ]
+        if configured:
+            for entry in configured:
+                relative = str(entry["path"])
+                benchmark = (
+                    multisource_benchmark(suite, relative, entry)
+                    if relative.startswith("MultiSource/")
+                    else suite_benchmark(suite, relative, entry)
+                )
+                if benchmark not in result:
+                    result.append(benchmark)
             continue
         if spec.startswith("MultiSource/") and (suite / spec).is_dir():
             result.append(multisource_benchmark(suite, spec.rstrip("/"), {}))

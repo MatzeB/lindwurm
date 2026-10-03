@@ -608,3 +608,48 @@ def test_callgrind_annotation_rejects_profiles_without_instruction_positions(
     profile.write_text("positions: line\nevents: Ir\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="instruction positions"):
         bench.callgrind_instruction_counts(profile, tmp_path / "program")
+
+
+def test_explicit_source_paths_preserve_configured_entries(tmp_path: Path) -> None:
+    suite = _suite(tmp_path)
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text(LISTING, encoding="utf-8")
+    selected = bench.select(["Shootout/fib2.c"], suite, listing)
+    assert [b.name for b in selected] == ["Shootout/fib2", "Shootout/fib2@30"]
+    assert selected[0].flags == ("-DX",)
+    assert selected[1].args == ("30",) and not selected[1].timed
+    assert bench.select(["Shootout/fib2.c", "fib2"], suite, listing) == selected
+
+
+def test_explicit_unlisted_source_path_uses_defaults(tmp_path: Path) -> None:
+    suite = _suite(tmp_path)
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text('[[benchmark]]\npath = "Shootout/fib2.c"\n', encoding="utf-8")
+    (selected,) = bench.select(["Shootout/sieve.c"], suite, listing)
+    assert selected.name == "Shootout/sieve" and selected.flags == ()
+
+
+def test_explicit_source_avoids_unrelated_multisource_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path)
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text(
+        LISTING + '\n[[benchmark]]\npath = "MultiSource/Benchmarks/x"\n',
+        encoding="utf-8",
+    )
+
+    def unrelated(_suite: Path, _path: str, _entry: object) -> object:
+        raise AssertionError("unrelated MultiSource entry must not be configured")
+
+    monkeypatch.setattr(bench, "multisource_benchmark", unrelated)
+    assert bench.select(["Shootout/fib2.c"], suite, listing)[0].flags == ("-DX",)
+
+
+def test_dhrystone_source_paths_preserve_required_flags(tmp_path: Path) -> None:
+    for filename in ("dry.c", "fldry.c"):
+        source = tmp_path / "SingleSource" / "Benchmarks" / "Dhrystone" / filename
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("source", encoding="utf-8")
+        (selected,) = bench.select([f"Dhrystone/{filename}"], tmp_path)
+        assert selected.flags == ("-Wno-implicit-int",)
