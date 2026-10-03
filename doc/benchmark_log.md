@@ -35,6 +35,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-03: a loop carrying a call's result takes its register (ackermann)
+
+Implementation: the commit adding this entry, on `209c4f1`, with the code in
+`c867fb7` (doc/regalloc.md, "Choosing locations"; doc/block_layout.md). A
+loop header's argument hears the register the back edge's value is defined
+in, and `hoist_edge_moves()` drops a move another successor repeats.
+
+`scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
+programs and variants of `scripts/benchmarks.toml`, against a clean
+checkout of `209c4f1`. All match their reference output but sqlite3, whose
+setup needs `tclsh`, which this machine lacks, for both builds.
+`Shootout/ackermann@12`'s IR SHA-256:
+`5c4809efb40301607dd9f76139394c2ff6ebd91984149dd89ae22dc4d7576cee`; llc
+from a separate run of `-c llpc -c llc` on the same IR.
+
+| | `209c4f1` | this change | llc |
+|---|---:|---:|---:|
+| `Shootout/ackermann@12` | 6,441,108,967 | 5,725,477,629 | 6,083,260,545 |
+| `Shootout-C++/ackermann` | 6,443,878,117 | 5,728,246,765 | |
+| `BenchmarkGame/recursive` | 4,026,309,799 | 3,847,451,087 | |
+| `Misc/richards_benchmark` | 4,179,709,226 | 4,155,062,657 | |
+| `Shootout/heapsort` | 3,777,524,308 | 3,765,524,324 | |
+| all 119 | 476,993,918,592 | 475,333,765,896 | |
+
+- ackermann: -715,631,338 (-11.1%), from 6% behind llc to 6% ahead.
+  `Ack`'s inner loop carries the recursive call's result as its next `y`.
+  It lived in RSI, where the parameter arrives, so every call was followed
+  by `mov %rax, %rsi`; and with RAX free in the loop header, the rare
+  `y == 0` edge's `mov $1, %eax` was hoisted in front of the branch and ran
+  on every call too. Now `y` is in RAX: 7 instructions per round, llc 8.
+- recursive (-178,858,712), richards (-24,646,569) and both heapsorts
+  (-11,999,984) gain as well; their code was not examined in detail.
+- The one increase, `DOE-ProxyApps-C/Pathfinder` +26,822, is below a
+  millionth of its count. 93 programs are unchanged.
+
 ## 2026-10-03: scalarized vector intrinsics, masked memory, regrouping bitcasts
 
 Implementation: `d510fa9` (element-wise intrinsic calls per lane),
