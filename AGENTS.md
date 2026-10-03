@@ -196,7 +196,8 @@ does not come to an end. A new field that links back or sideways needs
 ## Non-obvious conventions
 
 - **Op identity**: `OperationName`, `Value` and `Block` use
-  `object.__eq__`/`__hash__` — always compare with `is`, never `==`.
+  `object.__eq__`/`__hash__` — always compare with `is`, never `==`
+  (`test/unit/test_identity.py` checks subclasses).
 - **Operand lists**: `Operation.operands` contains instruction inputs as
   `OpOperand`s. `Block.ins` and `Block.outs` contain `BlockEdge`s, whose
   `BlockEdgeOperand`s feed the destination's block arguments. Edge uses occur
