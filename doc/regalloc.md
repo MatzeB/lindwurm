@@ -185,7 +185,12 @@ vote; instead the value each will carry lends the argument its lookahead
 a counter that the loop updates first thing still avoids the registers a call
 later in the loop clobbers, because its updated value lives across that call,
 and argument and updated value can share one register with no copy on the
-back edge. Preferences cannot arbitrarily evict another useful live value just
+back edge. The register the carried value is defined in votes as well, as often
+as the back edge runs (`_defined_registers()`): a call's fixed result
+register, or the ones that feed a block argument the edge passes on.
+Ackermann's inner loop carries the recursive call's result as its next `y`;
+the entry edge alone voted for RSI, where the parameter arrives, and the
+back edge copied RAX into RSI on every call. Preferences cannot arbitrarily evict another useful live value just
 to save a copy. Next-use queries advance past earlier uses within a block.
 
 A live-in keeps the register it has at the end of the first allocated

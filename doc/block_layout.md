@@ -23,7 +23,10 @@ of them first: register moves in the block of an edge from a conditional
 branch go in front of the branch, when the other paths do not need the
 registers they write and the edge is not much rarer than the others, so that
 the branch goes straight to the join instead of through a block that jumps
-there.
+there. Where another successor that has no other predecessor starts with the
+same move, before anything writes its register, the hoisted one serves it
+too and its own goes (`_merge_duplicates()`): ackermann's early return and
+its loop both copy the parameter into RAX.
 
 ## Liveness for edge moves
 

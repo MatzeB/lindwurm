@@ -58,7 +58,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir.mutate import remove_block_argument
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
@@ -67,7 +67,12 @@ from mir.mifunction import (
     edge_target_weight,
     has_no_edge_hoist,
 )
-from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
+from mir.mioperation import (
+    MI_CLOBBERS,
+    ControlFlowShape,
+    MIOperationName,
+    clobbered_register_units,
+)
 from mir.mistate import StateType
 from mir.registers import assigned_register, step_backward
 from mir.traits import UNSCHEDULED
@@ -173,8 +178,8 @@ def _hoist(
     function: MIFunction,
     frequencies: BlockFrequencyInfo[Block],
     live_in: dict[Block, RegisterUnits],
-) -> tuple[Block, Block] | None:
-    """Hoist one block, returning the two blocks whose transfers changed."""
+) -> tuple[Block, ...] | None:
+    """Hoist one block, returning the blocks whose transfers changed."""
     for block in function.blocks:
         if len(block.ins) != 1 or not _movable(block):
             continue
@@ -246,8 +251,54 @@ def _hoist(
                 remove_block_argument(argument)
         if DEBUG:
             print(f"Hoisted {block.name} into {predecessor.name}")
-        return predecessor, block
+        merged = _merge_duplicates(operations, [other.dest for other in others])
+        return predecessor, block, *merged
     return None
+
+
+def _merge_duplicates(moves: list[Operation], blocks: list[Block]) -> list[Block]:
+    """Drop what repeats a hoisted move at the top of another successor.
+
+    Both of a branch's successors often need the same copy: ackermann's
+    argument goes into RAX for the early return and for the loop. Once one
+    edge's copy is in front of the branch, the other successor's is
+    redundant if it has no other predecessor and nothing in it writes the
+    register first. Its register was not live into that successor, or the
+    hoist would not have happened, so nothing there reads the old contents.
+    Its operands are the same values in the same registers. Return the
+    blocks that changed.
+    """
+    changed: list[Block] = []
+    for block in blocks:
+        if len(block.ins) != 1:
+            continue
+        written = 0
+        for operation in list(block.operations[:-1]):
+            twin = next(
+                (
+                    move
+                    for move in moves
+                    if move.name is operation.name
+                    and move.properties == operation.properties
+                    and len(move.results) == len(operation.results) == 1
+                    and [o.value for o in move.operands]
+                    == [o.value for o in operation.operands]
+                    and assigned_register(move.results[0])
+                    is assigned_register(operation.results[0])
+                ),
+                None,
+            )
+            units = _units(operation.results[0]) if len(operation.results) == 1 else 0
+            if twin is not None and not written & units:
+                replace_uses_with(operation.results[0], twin.results[0])
+                invalidate_operation(operation)
+                if block not in changed:
+                    changed.append(block)
+                continue
+            for result in operation.results:
+                written |= _units(result)
+            written |= clobbered_register_units(operation)
+    return changed
 
 
 def _insertion_point(

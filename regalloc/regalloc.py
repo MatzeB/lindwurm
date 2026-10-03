@@ -2536,6 +2536,12 @@ def _carried_preferences(
     call it lives across counts for the argument, even when the argument
     itself dies before the call, as when the loop's first instruction
     updates the counter it carries.
+
+    The register the carried value is defined in counts too, as often as
+    the edge runs (`_defined_registers()`): a loop that carries a call's
+    result, as ackermann's does, wants the argument in the call's result
+    register, where the entry edge would vote for whatever its own value
+    is in.
     """
     assert ctx.flow is not None
     units: RegisterUnits = 0
@@ -2544,6 +2550,9 @@ def _carried_preferences(
         if edge.source in allocated:
             continue
         value = edge.operands[argument.index].value
+        weight = _edge_weight(ctx, edge)
+        for register, share in _defined_registers(value):
+            hints.append(Hint(register, 0, weight * share))
         if not isinstance(value, OpResult):
             continue
         definition = value.owner
@@ -2555,6 +2564,37 @@ def _carried_preferences(
         units |= carried.may_clobber
         hints.extend(carried.hints)
     return units, tuple(hints)
+
+
+def _edge_weight(ctx: RegAllocContext, edge: BlockEdge) -> float:
+    """How often `edge` runs, by block frequency and branch probability."""
+    weight = _weight(ctx, edge.source)
+    if ctx.frequencies is not None:
+        slot = edge.source.outs.index(edge)
+        weight *= ctx.frequencies.branches.probabilities[edge.source][slot]
+    return weight
+
+
+def _defined_registers(value: Value) -> list[tuple[Register, float]]:
+    """The fixed registers `value` is defined in, each with the share of
+    `value` it defines: one for a call's result; for a block argument, the
+    fixed results its edges pass it, by how often each edge runs among
+    them. Static branch probabilities are not at hand here, so the edges
+    count alike."""
+    value_type = value.type
+    if isinstance(value_type, FixedRegisterResult):
+        return [(value_type.register, 1.0)]
+    # An argument demoted to memory is gone from its block already; its
+    # reads become reloads once their block is allocated.
+    if not isinstance(value, BlockArgument) or value._owner is None:
+        return []
+    edges = value.owner.ins
+    found: list[tuple[Register, float]] = []
+    for edge in edges:
+        incoming = edge.operands[value.index].value.type
+        if isinstance(incoming, FixedRegisterResult):
+            found.append((incoming.register, 1.0 / len(edges)))
+    return found
 
 
 def _argument_register(
@@ -2588,11 +2628,7 @@ def _argument_register(
         register = ctx.exit_states[predecessor].register.get(operand_value)
         if register is None:
             continue
-        weight = _weight(ctx, predecessor)
-        if ctx.frequencies is not None:
-            slot = predecessor.outs.index(edge)
-            weight *= ctx.frequencies.branches.probabilities[predecessor][slot]
-        votes[register] = votes.get(register, 0.0) + weight
+        votes[register] = votes.get(register, 0.0) + _edge_weight(ctx, edge)
     for hint in ahead.hints:
         votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
     candidates = [
