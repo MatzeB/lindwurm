@@ -90,6 +90,21 @@ define void @sqrt_v4f64(ptr %a, ptr %out) {
   ret void
 }
 
+; Min/max reductions step through the scalar intrinsic.
+define i32 @reduce_smax_v8i32(ptr %a) {
+  %x = load <8 x i32>, ptr %a, align 4
+  %r = call i32 @llvm.vector.reduce.smax.v8i32(<8 x i32> %x)
+  ret i32 %r
+}
+
+define i64 @reduce_umin_v4i64(ptr %a) {
+  %x = load <4 x i64>, ptr %a, align 8
+  %r = call i64 @llvm.vector.reduce.umin.v4i64(<4 x i64> %x)
+  ret i64 %r
+}
+
+declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)
+declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)
 declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)
 declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
 declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)

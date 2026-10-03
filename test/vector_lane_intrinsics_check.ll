@@ -43,6 +43,8 @@ declare void @smin_v4i32_constant(ptr, ptr)
 declare void @bitreverse_v4i32(ptr, ptr)
 declare void @abs_v8i32(ptr, ptr)
 declare void @sqrt_v4f64(ptr, ptr)
+declare i32 @reduce_smax_v8i32(ptr)
+declare i64 @reduce_umin_v4i64(ptr)
 
 define i32 @check(i32 %number, i1 %ok, i32 %failures) {
   br i1 %ok, label %pass, label %fail
@@ -289,5 +291,11 @@ define i32 @main() {
   %v56 = load double, ptr %p56
   %c56 = fcmp oeq double %v56, 0x3FF0000000000000
   %f56 = call i32 @check(i32 56, i1 %c56, i32 %f55)
-  ret i32 %f56
+  %v57 = call i32 @reduce_smax_v8i32(ptr @ia)
+  %c57 = icmp eq i32 %v57, 2147483647
+  %f57 = call i32 @check(i32 57, i1 %c57, i32 %f56)
+  %v58 = call i64 @reduce_umin_v4i64(ptr @la)
+  %c58 = icmp eq i64 %v58, 3
+  %f58 = call i32 @check(i32 58, i1 %c58, i32 %f57)
+  ret i32 %f58
 }

@@ -34,6 +34,7 @@ from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
+from isel.masked_memory import expand_masked_memory
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
@@ -288,6 +289,7 @@ def cg_function(
             memory_lowering_policy(policy),
             parallel_loads=ctx.parallel_loads,
         )
+        run_pass(ctx.pass_context, expand_masked_memory, function, layout)
         run_pass(
             ctx.pass_context,
             legalize_x86_vectors,

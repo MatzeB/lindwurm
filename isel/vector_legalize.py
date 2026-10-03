@@ -157,6 +157,8 @@ _ELEMENTWISE = frozenset(
         "usub.sat",
     )
 )
+# Reductions whose step is the scalar intrinsic of the same name.
+_MINMAX_REDUCTIONS = frozenset(("smax", "smin", "umax", "umin"))
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,
@@ -304,7 +306,10 @@ def _validate(ctx: Context, operation: Operation) -> None:
             if g.int_constant(args[1]) is None:
                 raise ValueError("Gather alignment must be constant")
         elif target.startswith("llvm.vector.reduce."):
-            if target.split(".")[3] not in _REDUCTIONS or len(args) != 1:
+            if (
+                target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
+                or len(args) != 1
+            ):
                 raise ValueError(f"Cannot scalarize vector reduction {target}")
         elif lane_intrinsic(target) is not None:
             typ = g.value_type(operation.results[0])
@@ -534,6 +539,24 @@ def _lane_call(
     are. The call keeps its attributes; a state it threads goes through the
     lanes in turn."""
     arguments = [_piece(ctx, v, number) for v in g.call_arguments(anchor)]
+    return _scalar_call(ctx, anchor, name, typ, arguments, lanewise=True)
+
+
+def _scalar_call(
+    ctx: Context,
+    anchor: Operation,
+    name: str,
+    typ: Type,
+    arguments: list[Value],
+    *,
+    lanewise: bool = False,
+) -> Value:
+    """A call of scalar intrinsic `name` in place of vector call `anchor`,
+    in its state chain. It keeps the call's attributes; those of its
+    arguments only where it takes the same ones, `lanewise`."""
+    attributes: dict[str, object] = {"num_arguments": len(arguments)}
+    if not lanewise:
+        attributes["argument_attributes"] = ()
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
     callee = Function(
         type=PointerType(0),
@@ -551,7 +574,7 @@ def _lane_call(
         typ,
         [_constant(anchor, callee), *arguments],
         state=state,
-        attributes={"function_type": function_type, "num_arguments": len(arguments)},
+        attributes={**attributes, "function_type": function_type},
     ).results[0]
 
 
@@ -738,12 +761,19 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         vector = g.call_arguments(operation)[0]
         vector_type = g.value_type(vector)
         assert isinstance(vector_type, VectorType)
-        opcode = _REDUCTIONS[_call_name(operation).split(".")[3]]
+        kind = _call_name(operation).split(".")[3]
         result = _piece(ctx, vector, 0)
         for n in range(1, vector_type.num_elements):
-            result = _emit(
-                ctx, operation, opcode, typ, [result, _piece(ctx, vector, n)]
-            ).results[0]
+            lane = _piece(ctx, vector, n)
+            if kind in _MINMAX_REDUCTIONS:
+                assert isinstance(typ, IntegerType)
+                result = _scalar_call(
+                    ctx, operation, f"llvm.{kind}.i{typ.bits}", typ, [result, lane]
+                )
+            else:
+                result = _emit(
+                    ctx, operation, _REDUCTIONS[kind], typ, [result, lane]
+                ).results[0]
     elif name is ops.I_BitCast:
         vector = inputs[0]
         vt = g.value_type(vector)

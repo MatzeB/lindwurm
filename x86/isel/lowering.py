@@ -10,6 +10,7 @@ from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
+from isel.masked_memory import expand_masked_memory
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
@@ -38,6 +39,7 @@ def lower_to_x86(
     lower_memory_intrinsics(
         function, layout, memory_lowering_policy(policy), parallel_loads=parallel_loads
     )
+    expand_masked_memory(function, layout)
     legalize_x86_vectors(function, layout, policy, parallel_loads=parallel_loads)
     lower_x86_switches(function, layout, policy)
     lower_x86_mir(function, layout, policy)

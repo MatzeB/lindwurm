@@ -77,9 +77,10 @@ state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
 MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
 the resulting operations and supplies integer/pointer carriers afterward.
 
-Vector ABI splitting, volatile/atomic or packed-bit memory, variable lane
-indices, inactive gathers and other vector intrinsics, notably masked loads
-and stores, are rejected.
+Masked loads and stores are expanded before this pass (`doc/isel.md`,
+"Masked memory intrinsics"). Vector ABI splitting, volatile/atomic or
+packed-bit memory, variable lane indices, inactive gathers and other vector
+intrinsics are rejected.
 Lane-count-changing bitcasts need more legalization. Selecting native mask
 operations and splitting wide arithmetic into packed chunks remain future work.
 

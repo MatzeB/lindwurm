@@ -674,6 +674,42 @@ raise destination stack alignment and turn constant-source copies into
 constant stores. Those optimizations, libc/REP cost comparisons and vector
 instruction legalization remain separate from this pass.
 
+## Masked memory intrinsics
+
+`isel/masked_memory.py:expand_masked_memory()` replaces `llvm.masked.load`
+and `llvm.masked.store` with ordinary memory operations before vector
+legalization, for targets without masked memory instructions, as LLVM's
+`ScalarizeMaskedMemIntrin` does. Clang's vectorizer uses them for the
+remainder of a loop: the lanes past its end must not be touched, as they may
+lie outside the object, so the expansion may access only the active lanes.
+
+- A mask of all ones becomes the vector access itself, which vector
+  legalization then splits or scalarizes like any other.
+- Another constant mask becomes one scalar access per active lane, in the
+  call's block. Stanford/Queens stores rows of ones this way; the lanes of
+  a constant vector are constants rather than extracted lanes.
+- A variable mask branches around each lane's access. The block splits at
+  the call: the operations that read the call's results, transitively, and
+  the terminator with its edges move to the last join. Each lane tests its
+  mask bit (frozen, so a poison bit picks an arbitrary arm rather than
+  being undefined behavior), branches to a block with its scalar access, and
+  joins with the state and, for a load, the lane's value or the
+  pass-through lane as arguments. The last join builds the loaded vector
+  from those arguments with `insertelement`.
+
+Lane `i` is at byte `i` times the element's store size, its alignment the
+call's reduced by that offset. The accesses keep the call's metadata, its
+branches and freezes none. The lanes keep the call's place in the state
+chain; once the block splits, effects in it that the call is not ordered
+against go in front of the first lane, the order a sequential reading of
+the block would give anyway. LLVM 21 passes the alignment as an argument,
+later versions as an attribute, which the expansion does not read yet: it
+then takes the lanes as unaligned.
+
+The code is plain: x86 tests each lane's bit of the mask separately where
+the mask comes from a comparison it can repeat per lane, and otherwise from
+a `setcc` per lane computed up front. LLVM moves the mask into an integer
+with `movmsk` and tests its bits; with AVX it also selects `vmaskmov`.
 ## Store merging
 
 Generic MIR rewriting optionally merges stores of integer constants to

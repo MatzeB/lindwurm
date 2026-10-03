@@ -16,6 +16,7 @@ from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
+from isel.masked_memory import expand_masked_memory
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -112,6 +113,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         x86_strength_reduce,
         llvm2mir,
         lower_memory_intrinsics,
+        expand_masked_memory,
         legalize_x86_vectors,
         lower_x86_switches,
         lower_x86_mir,

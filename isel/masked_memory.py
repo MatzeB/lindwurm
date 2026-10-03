@@ -1,0 +1,443 @@
+"""Expand masked vector loads and stores in unscheduled generic MIR.
+
+`expand_masked_memory()` runs before vector legalization, for targets without
+masked memory instructions, as LLVM's ScalarizeMaskedMemIntrin does. Each
+`llvm.masked.load`/`llvm.masked.store` becomes ordinary memory operations:
+
+- with a mask of all ones, the vector load or store;
+- with another constant mask, one scalar access per active lane;
+- with a variable mask, a branch per lane around its scalar access. The block
+  splits at the call; what depends on the call moves to the last join, and
+  each join takes the state and, for a load, the lane's value as arguments.
+
+Lanes a mask turns off are not accessed: they may lie outside the object. A
+load's result takes the pass-through operand there. The lanes keep the
+call's order in the state chain. Effects the rest of the block orders
+independently of the call come before the first lane once the block splits.
+"""
+
+from __future__ import annotations
+
+from math import gcd
+
+from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
+from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.rewrite import as_value
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantVector,
+    PoisonValue,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1, typ_void
+from mir.jump_table import block_jump_table, set_block_jump_table
+from mir.mifunction import MIFunction
+from mir.mistate import StateType, type_state
+from mir.state_join import join_states
+
+
+def _target(call: Operation) -> str:
+    return g.attr(call.operands[0].value, "name", "") or ""
+
+
+def _parts(
+    call: Operation,
+) -> tuple[Value | None, Value, int | None, Value, Value | None, VectorType]:
+    """`(stored value, pointer, alignment, mask, pass-through, vector type)`
+    of a masked load or store, the alignment None where the call gives none.
+    LLVM 21 passes it as an argument; later versions as an attribute."""
+    arguments = g.call_arguments(call)
+    if _target(call).startswith("llvm.masked.store."):
+        stored, pointer, *rest = arguments
+        passthru = None
+        typ = g.value_type(stored)
+    else:
+        stored = None
+        pointer, *rest = arguments
+        passthru = rest.pop()
+        typ = g.value_type(call.results[0])
+    if len(rest) == 2:
+        align = g.int_constant(rest[0])
+        if align is None:
+            raise ValueError("Masked memory alignment must be constant")
+        mask = rest[1]
+    else:
+        (mask,) = rest
+        align = None
+    assert isinstance(typ, VectorType)
+    return stored, pointer, align, mask, passthru, typ
+
+
+def _emit(
+    block: Block,
+    anchor: Operation,
+    name: OperationName,
+    typ: Type,
+    inputs: list[Value],
+    *,
+    state: Value | None = None,
+    align: int | None = None,
+    before: Operation | None = None,
+) -> Operation:
+    # The call's attributes describe a memory access: its metadata (`!tbaa`,
+    # alias scopes) suits the lanes' accesses, not the control flow.
+    attrs: dict[str, object] = (
+        {"metadata": ()} if name in (ops.I_Br, ops.I_Freeze) else {}
+    )
+    if align is not None:
+        attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
+    # Below the call's own attributes: the LLVM call it came from.
+    source = anchor.properties
+    while isinstance(source, GenericAttributes):
+        source = source.source
+    operation = Operation(name, block, GenericAttributes(attrs, source))
+    for value in inputs:
+        operation.add_operand(value)
+    if typ is not typ_void:
+        operation.add_result(LLVMValueType(typ))
+    if state is not None:
+        operation.add_operand(state)
+        operation.add_result(type_state)
+    if before is None:
+        block.operations.append(operation)
+    else:
+        block.operations.insert(block.operations.index(before), operation)
+    return operation
+
+
+def _zero(typ: Type) -> Constant:
+    if isinstance(typ, IntegerType):
+        return ConstantInt(typ, 0)
+    if isinstance(typ, PointerType):
+        return ConstantPointerNull(typ)
+    return ConstantFP(typ, bits=0)
+
+
+def _constant(block: Block, constant: object, before: Operation | None = None) -> Value:
+    value = as_value(block, constant)  # ty: ignore[invalid-argument-type]
+    assert isinstance(value, OpResult)
+    if before is not None:
+        block.operations.remove(value.owner)
+        block.operations.insert(block.operations.index(before), value.owner)
+    return value
+
+
+class _Lanes:
+    """Emits the accesses of one masked call's lanes, each where it is put."""
+
+    def __init__(self, call: Operation, layout: DataLayout) -> None:
+        self.call = call
+        self.layout = layout
+        stored, pointer, align, mask, passthru, typ = _parts(call)
+        self.stored = stored
+        self.pointer = pointer
+        self.mask = mask
+        self.passthru = passthru
+        self.typ = typ
+        element = typ.element_type
+        if isinstance(element, IntegerType) and element.bits % 8:
+            raise ValueError("Masked memory lanes must be whole bytes")
+        self.size = layout.store_size(element)
+        # Without an alignment argument, nothing is promised.
+        self.align = align or 1
+
+    def lane(
+        self, block: Block, value: Value, number: int, before: Operation | None
+    ) -> Value:
+        # A constant's lane is a constant: Queens' stored ones, pass-through
+        # values.
+        if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
+            return _constant(block, PoisonValue(self.typ.element_type), before)
+        payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
+        if isinstance(payload, ConstantVector):
+            element = payload.operands[number]
+            assert isinstance(element, Constant)
+            return _constant(block, element, before)
+        if isinstance(payload, ConstantAggregateZero):
+            return _constant(block, _zero(self.typ.element_type), before)
+        index = _constant(block, ConstantInt(IntegerType(32), number), before)
+        return _emit(
+            block,
+            self.call,
+            ops.I_ExtractElement,
+            self.typ.element_type,
+            [value, index],
+            before=before,
+        ).results[0]
+
+    def access(
+        self, block: Block, number: int, state: Value, before: Operation | None = None
+    ) -> tuple[Value, Value | None]:
+        """Lane `number`'s access in `block`: the state after it and, for a
+        load, the value."""
+        offset = number * self.size
+        address = self.pointer
+        if offset:
+            typ = g.value_type(address)
+            assert isinstance(typ, PointerType)
+            bits = self.layout.index_size_bits(typ.address_space_id)
+            index = _constant(block, ConstantInt(IntegerType(bits), offset), before)
+            address = _emit(
+                block, self.call, ops.I_PtrAdd, typ, [address, index], before=before
+            ).results[0]
+        align = gcd(self.align, offset) if offset else self.align
+        if self.stored is not None:
+            element = self.lane(block, self.stored, number, before)
+            store = _emit(
+                block,
+                self.call,
+                ops.I_Store,
+                typ_void,
+                [element, address],
+                state=state,
+                align=align,
+                before=before,
+            )
+            return store.results[0], None
+        load = _emit(
+            block,
+            self.call,
+            ops.I_Load,
+            self.typ.element_type,
+            [address],
+            state=state,
+            align=align,
+            before=before,
+        )
+        return load.results[1], load.results[0]
+
+    def skipped(self, block: Block, number: int, before: Operation | None) -> Value:
+        """A load's value of a lane the mask turns off."""
+        assert self.passthru is not None
+        return self.lane(block, self.passthru, number, before)
+
+    def vector(
+        self, block: Block, lanes: list[Value], before: Operation | None
+    ) -> Value:
+        result = _constant(block, PoisonValue(self.typ), before)
+        for number, lane in enumerate(lanes):
+            index = _constant(block, ConstantInt(IntegerType(32), number), before)
+            result = _emit(
+                block,
+                self.call,
+                ops.I_InsertElement,
+                self.typ,
+                [result, lane, index],
+                before=before,
+            ).results[0]
+        return result
+
+
+def _state_operand(call: Operation) -> OpOperand:
+    (operand,) = (o for o in call.operands if isinstance(o.value.type, StateType))
+    return operand
+
+
+def _state_result(call: Operation) -> Value:
+    (result,) = (r for r in call.results if isinstance(r.type, StateType))
+    return result
+
+
+def _finish(call: Operation, state: Value, value: Value | None) -> None:
+    replace_uses_with(_state_result(call), state)
+    if value is not None:
+        replace_uses_with(call.results[0], value)
+    invalidate_operation(call)
+
+
+def _constant_mask(mask: Value) -> list[bool] | None:
+    payload = g.payload(mask) if g.matches(mask, ops.I_Constant) else None
+    if isinstance(payload, ConstantVector) and all(
+        isinstance(v, ConstantInt) for v in payload.operands
+    ):
+        return [bool(v.value) for v in payload.operands]  # ty: ignore[unresolved-attribute]
+    return None
+
+
+def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
+    block = call.block
+    assert block is not None
+    state = _state_operand(call).value
+    if all(mask):
+        # The whole vector: legalization splits it as any other.
+        inputs = [lanes.stored] if lanes.stored is not None else []
+        access = _emit(
+            block,
+            call,
+            ops.I_Store if lanes.stored is not None else ops.I_Load,
+            typ_void if lanes.stored is not None else lanes.typ,
+            [*inputs, lanes.pointer],
+            state=state,
+            align=lanes.align,
+            before=call,
+        )
+        _finish(
+            call,
+            access.results[-1],
+            None if lanes.stored is not None else access.results[0],
+        )
+        return
+    values: list[Value] = []
+    for number, active in enumerate(mask):
+        if active:
+            state, value = lanes.access(block, number, state, call)
+        else:
+            value = (
+                None if lanes.stored is not None else lanes.skipped(block, number, call)
+            )
+        if value is not None:
+            values.append(value)
+    _finish(
+        call,
+        state,
+        None if lanes.stored is not None else lanes.vector(block, values, call),
+    )
+
+
+def _dependents(call: Operation) -> set[Operation]:
+    """The operations of the call's block that read its results, transitively,
+    and the terminator: they move behind the last lane."""
+    block = call.block
+    assert block is not None
+    selected = {block.terminator()}
+    pending = [call]
+    while pending:
+        operation = pending.pop()
+        for result in operation.results:
+            for use in result.uses:
+                if (
+                    isinstance(use, OpOperand)
+                    and use.owner.block is block
+                    and use.owner not in selected
+                ):
+                    selected.add(use.owner)
+                    pending.append(use.owner)
+    return selected
+
+
+class _Blocks:
+    def __init__(self, function: MIFunction) -> None:
+        self.function = function
+        self.names = {b.name for b in function if b.name is not None} | set(
+            function.value_names.values()
+        )
+
+    def new(self, stem: str) -> Block:
+        name = stem
+        index = 0
+        while name in self.names:
+            index += 1
+            name = f"{stem}.{index}"
+        self.names.add(name)
+        block = Block(parent=self.function)
+        block.name = name
+        block.add_argument(type_state)
+        return block
+
+
+def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
+    block = call.block
+    assert block is not None
+    moved = _dependents(call)
+    final = blocks.new("masked.end")
+    for operation in tuple(block.operations):
+        if operation in moved:
+            block.operations.remove(operation)
+            operation.block = final
+            final.operations.append(operation)
+    for edge in tuple(block.outs):
+        set_edge_source(edge, final)
+    if (table := block_jump_table(block)) is not None:
+        set_block_jump_table(block, None)
+        set_block_jump_table(final, table)
+    # States the moved operations read that the call does not produce come
+    # from effects the block orders independently of it: they go first.
+    own_state = _state_result(call)
+    boundary = [
+        operand
+        for operand in [
+            *(operand for operation in final for operand in operation.operands),
+            *(operand for edge in final.outs for operand in edge.operands),
+        ]
+        if isinstance(operand.value.type, StateType)
+        and not (isinstance(operand.value, OpResult) and operand.value.owner in moved)
+    ]
+    others = [o.value for o in boundary if o.value is not own_state]
+    state = join_states(
+        block,
+        [_state_operand(call).value, *others],
+        fallback=_state_operand(call).value,
+    )
+    for operand in boundary:
+        operand.set(final.arguments[0])
+    current = block
+    values: list[Value] = []
+    new_blocks: list[Block] = []
+    for number in range(lanes.typ.num_elements):
+        last = number == lanes.typ.num_elements - 1
+        join = final if last else blocks.new(f"masked.next{number}")
+        lane_value = (
+            join.add_argument(LLVMValueType(lanes.typ.element_type))
+            if lanes.stored is None
+            else None
+        )
+        access = blocks.new(f"masked.lane{number}")
+        bit = lanes.lane(current, lanes.mask, number, None)
+        bit = _emit(current, call, ops.I_Freeze, typ_i1, [bit]).results[0]
+        _emit(current, call, ops.I_Br, typ_void, [bit])
+        skipped = (
+            [lanes.skipped(current, number, current.terminator())]
+            if lanes.stored is None
+            else []
+        )
+        current.add_successor(access, (state,))
+        current.add_successor(join, (state, *skipped))
+        lane_state, loaded = lanes.access(access, number, access.arguments[0])
+        _emit(access, call, ops.I_Br, typ_void, [])
+        access.add_successor(
+            join, (lane_state, *([loaded] if loaded is not None else []))
+        )
+        new_blocks.append(access)
+        if not last:
+            new_blocks.append(join)
+        if lane_value is not None:
+            values.append(lane_value)
+        state = join.arguments[0]
+        current = join
+    result = (
+        lanes.vector(final, values, final.operations[0] if final.operations else None)
+        if lanes.stored is None
+        else None
+    )
+    _finish(call, final.arguments[0], result)
+    position = blocks.function.blocks.index(block) + 1
+    blocks.function.blocks[position:position] = [*new_blocks, final]
+
+
+def expand_masked_memory(function: MIFunction, layout: DataLayout) -> bool:
+    """Replace every masked vector load and store by ordinary accesses."""
+    calls = [
+        op
+        for block in function
+        for op in block
+        if op.name is ops.I_Call
+        and _target(op).startswith(("llvm.masked.load.", "llvm.masked.store."))
+    ]
+    blocks = _Blocks(function)
+    for call in calls:
+        lanes = _Lanes(call, layout)
+        if g.attr(call, "bundles"):
+            raise ValueError("Masked memory with operand bundles is not supported")
+        mask = _constant_mask(lanes.mask)
+        if mask is not None:
+            _expand_constant(call, lanes, mask)
+        else:
+            _expand_variable(call, lanes, blocks)
+    return bool(calls)
