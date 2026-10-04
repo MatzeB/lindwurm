@@ -712,6 +712,21 @@ like libfirm's `peephole_ia32_Test`. Selecting the final instruction directly
 works because neither decision depends on register allocation, while the
 choice between LEA and `add` for other uses does.
 
+### Booleans read as bytes
+
+Used as a value, a comparison is `setcc` and `movzx`: 0 or 1 in the whole
+register. Where every reader looks at the low byte alone, the `movzx` is
+for nothing (`_byte_boolean()`): branches and selects on the boolean, which
+test that byte, and `and`, `or` and `xor` of booleans read that way, which
+are then done on bytes themselves (`_isel_byte_logic()`, `andb` and the
+like, and `xorb $1` for a negation). A branch or select on such a byte
+operation reuses its flags, which are those a `test` would set.
+PathFinder's `findNextLabel` returns early unless four pointers are set:
+four `test`/`setne` and three `andb`, the last of which the branch reads,
+where it extended each byte and tested the 32-bit `and`. A select whose own
+value is a boolean does not count as reading only the byte: selection turns
+it into 32-bit arithmetic on its condition.
+
 ### Carry arithmetic
 
 Adding the outcome of an unsigned comparison to a value, or taking it away,

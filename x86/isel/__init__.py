@@ -2067,6 +2067,15 @@ def _isel_condition(
         )
     if g.value_type(llvm_conv) != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
+    if g.matches(llvm_conv, *_BOOLEAN_LOGIC):
+        # A byte `and`/`or`/`xor` leaves the flags `test` would.
+        value = _isel_value_now(ctx, llvm_conv)
+        if (
+            isinstance(value, OpResult)
+            and value.owner.name in _BYTE_FORMS
+            and value is value.owner.results[0]
+        ):
+            return CCODE.NOT_EQUAL, value.owner.results[-1]
     operation = new_mi_operation(I_TEST8rr, block)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src1, llvm_conv)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src2, llvm_conv)
@@ -2544,12 +2553,17 @@ def _setcc(ctx: X86ISel, block: Block, flags: Value, condition: CCODE) -> Value:
         result = add_reg_res(combine, op.RES_dst)
         add_reg_res(combine, op.RES_EFLAGS)
         return result
+    byte = _setcc_byte(block, flags, condition)
+    return _register_move(ctx, block, I_MOVZX32rr8, byte)
+
+
+def _setcc_byte(block: Block, flags: Value, condition: CCODE) -> Value:
+    """The `setcc` alone, 0 or 1 in the low byte, the rest unspecified."""
     operation = new_mi_operation(
         I_SETCCr, block, I_SETCCr.properties_type(cond=condition)
     )
     add_reg_op(operation, I_SETCCr.OP_EFLAGS, flags)
-    byte = add_reg_res(operation, I_SETCCr.RES_dst)
-    return _register_move(ctx, block, I_MOVZX32rr8, byte)
+    return add_reg_res(operation, I_SETCCr.RES_dst)
 
 
 # The condition after `ucomiss`/`ucomisd` for each predicate, the operands
@@ -2612,7 +2626,10 @@ def _isel_fcmp(ctx: X86ISel, instruction: Operation) -> Value:
         return _isel_int_constant(ctx, int(pred is LLVMPredicate.FCMP_TRUE), 32)
     block = isel_parent(ctx, instruction)
     flags = _isel_fcmp_flags(ctx, instruction)
-    return _setcc(ctx, block, flags, _FCMP_CONDITIONS[pred])
+    condition = _FCMP_CONDITIONS[pred]
+    if not ccode_needs_parity(condition) and _byte_boolean(instruction.results[0]):
+        return _setcc_byte(block, flags, condition)
+    return _setcc(ctx, block, flags, condition)
 
 
 def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | None:
@@ -2828,6 +2845,75 @@ def _isel_narrow_memory_binop(ctx: X86ISel, instruction: Operation) -> Value | N
     return result
 
 
+# The 8-bit forms of and/or/xor on booleans that are only read as bytes.
+_BYTE_LOGIC = {
+    I_AND32rr: (x86_instructions.I_AND8rr, x86_instructions.I_AND8ri),
+    I_OR32rr: (x86_instructions.I_OR8rr, x86_instructions.I_OR8ri),
+    I_XOR32rr: (x86_instructions.I_XOR8rr, x86_instructions.I_XOR8ri),
+}
+_BOOLEAN_LOGIC = (generic_ops.I_And, generic_ops.I_Or, generic_ops.I_Xor)
+_BYTE_FORMS = frozenset(op for forms in _BYTE_LOGIC.values() for op in forms)
+
+
+def _byte_boolean(value: Value, depth: int = 8) -> bool:
+    """Whether every reader of boolean `value` looks at its low byte only:
+    branches and selects on it, which test that byte, and `and`, `or` and
+    `xor` of booleans read the same way, which are then done on bytes
+    (`_isel_byte_logic()`). Such a comparison needs no `movzx` after its
+    `setcc`: PathFinder's `findNextLabel` combines four null tests with
+    `and` and branches on the result."""
+    if g.value_type(value) != LLVMIntegerType(1):
+        return False
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return False
+        user = use.owner
+        if user.name is generic_ops.I_Br or (
+            # A select of booleans is a logical and/or, which selection
+            # turns into 32-bit arithmetic on its condition.
+            user.name is generic_ops.I_Select
+            and use.number == 0
+            and g.value_type(user.results[0]) != LLVMIntegerType(1)
+        ):
+            continue
+        if (
+            user.name in _BOOLEAN_LOGIC
+            and depth > 0
+            and _byte_boolean(user.results[0], depth - 1)
+        ):
+            continue
+        return False
+    return bool(value.uses)
+
+
+def _isel_byte_logic(
+    ctx: X86ISel, llvm_binop: Operation, op32_r: MIOperationName
+) -> Value | None:
+    """`and`/`or`/`xor` of booleans that are only read as bytes, on bytes;
+    the operands' low bytes are theirs."""
+    forms = _BYTE_LOGIC.get(op32_r)
+    if forms is None or not _byte_boolean(llvm_binop.results[0]):
+        return None
+    register_op, immediate_op = forms
+    lhs, rhs = g.data_inputs(llvm_binop)
+    if _match_immediate_simple(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    block = isel_parent(ctx, llvm_binop)
+    imm = _match_immediate_simple(rhs)
+    if imm is not None:
+        op = immediate_op
+        operation = new_mi_operation(op, block, op.properties_type(src2=imm & 1))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+    else:
+        op = register_op
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        _isel_reg_op(ctx, operation, op.OP_src2, rhs)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
 def _isel_bitwise(
     ctx: X86ISel,
     llvm_binop: Operation,
@@ -2839,6 +2925,8 @@ def _isel_bitwise(
     op64_r: MIOperationName,
 ) -> Value:
     if (result := _isel_narrow_memory_binop(ctx, llvm_binop)) is not None:
+        return result
+    if (result := _isel_byte_logic(ctx, llvm_binop, op32_r)) is not None:
         return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
@@ -4586,6 +4674,8 @@ def _value_icmp(ctx: X86ISel, value: Operation) -> Value:
         assert isinstance(result, Value)
         return result
     condition, flags = _isel_icmp_flags(ctx, value)
+    if _byte_boolean(value.results[0]):
+        return _setcc_byte(isel_parent(ctx, value), flags, condition)
     return _setcc(ctx, isel_parent(ctx, value), flags, condition)
 
 
