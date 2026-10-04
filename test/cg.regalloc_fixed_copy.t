@@ -20,7 +20,6 @@
   \tshll\t$1, %ebx (esc)
   \timulq\t$560, %r11, %r11 (esc)
   \tmovl\t$1, %r10d (esc)
-  \t.p2align\t4 (esc)
   .LBB0_3:
   \tmovq\t%r10, %rax (esc)
   \txorl\t%edx, %edx (esc)
@@ -58,7 +57,6 @@
   \tmovq\t%r10, %r11 (esc)
   \ttestb\t%r10b, %r10b (esc)
   \tjne\t.LBB0_13 (esc)
-  \t.p2align\t4 (esc)
   .LBB0_11:
   \ttestb\t%r10b, %r10b (esc)
   \tje\t.LBB0_11 (esc)

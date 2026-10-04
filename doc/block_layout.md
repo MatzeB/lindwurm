@@ -205,21 +205,28 @@ Once the order is fixed, `_align_loop_blocks()` marks blocks for alignment
 `.p2align` with `nop` padding in front of them. `layout_blocks()` takes the
 alignment as an argument; `cg_test.py` passes the x86 policy's
 `loop_alignment` (`x86/policy.py`): 16 bytes as llc's `X86TargetLowering`
-prefers for every CPU, none in a function optimized for size. The rule is
-LLVM's `MachineBlockPlacement::alignBlocks()`. A block is aligned when
+prefers for every CPU, none in a function optimized for size. The rule starts
+from LLVM's `MachineBlockPlacement::alignBlocks()`, with an additional limit
+on executed padding. A block is aligned when
 
 - it is in a loop, and is not the entry;
 - it runs at least a fifth as often as the entry, and at least a fifth as
   often as its loop's header;
 - its layout predecessor does not fall into it, or that fall-through edge
-  carries at most a fifth of the block's visits.
+  carries at most a fifth of the block's visits and runs at most once per
+  function entry, according to the estimated edge frequencies.
 
 The last condition keeps the padding off hot paths: in front of a block that
 is reached by jumps the `nop`s never run. That is why the rule looks at every
 block rather than at loop headers only. After loop rotation the block that a
 back edge enters is often the latch, and the header is the one the latch falls
 into. A loop entered once through a fall-through and then through its back
-edge gets aligned too; the padding runs once.
+edge gets aligned too; the padding runs once. For nested loops, comparing
+fall-through traffic only with the target's frequency is insufficient: an
+inner loop's back edges may dominate while its entry still runs on every
+outer iteration. The per-function-entry limit rejects padding on those
+frequent fall-through paths without adding jumps or changing block order.
+These are heuristic frequencies, not a guarantee about runtime counts.
 
 The hope was predictability. Where the branches of a hot loop land matters
 to the branch predictor and to fetch, and small benchmarks move by a fifth
@@ -227,8 +234,8 @@ of their time when unrelated changes shift their code by a few bytes
 (`TODO.md`, "Code placement makes timings unreliable"). Averaged over code
 positions, though, alignment turned out neutral on most benchmarks and a
 loss on one; it does not remove the spread either, since calls, returns and
-the branches inside a loop still land wherever they do. Whether to keep it,
-restrict it, or leave it off is open. Measurements are in
+the branches inside a loop still land wherever they do. Whether to restrict
+it further or leave it off is open. Measurements are in
 `doc/benchmark_log.md`.
 
 The assembler pads with a few long `nop`s: the directive has no fill byte,

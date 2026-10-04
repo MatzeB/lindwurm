@@ -44,7 +44,6 @@ outer loop's header to its back edge:
   \ttestq\t%r13, %r9 (esc)
   \tcmoveq\t%r10, %r12 (esc)
   \tdecq\t%rcx (esc)
-  \t.p2align\t4 (esc)
   .LBB0_5:
   \tmovq\t8(%rsi,%rcx,8), %r10 (esc)
   \tincq\t%rcx (esc)

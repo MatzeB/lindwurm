@@ -133,6 +133,55 @@ def test_no_alignment_by_default() -> None:
     assert _aligned(function) == {}
 
 
+def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
+    function = _function(
+        {
+            "entry": ("outer",),
+            "outer": ("done", "preheader"),
+            "preheader": ("latch", "inner"),
+            "inner": ("latch", "inner"),
+            "latch": ("outer",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16)
+    assert [block.name for block in function.blocks[:-1]] == [
+        "entry",
+        "preheader",
+        "inner",
+        "latch",
+        "outer",
+        "done",
+    ]
+    # The inner loop gets 55 visits per function entry, of which only five
+    # fall through. That passes the relative coldness test but would execute
+    # padding repeatedly in the outer loop. Its preheader is a jump target.
+    assert _aligned(function) == {"preheader": 16}
+
+
+def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:
+    function = _function(
+        {
+            "entry": ("outer",),
+            "outer": ("done", "inner"),
+            "inner": ("latch", "inner"),
+            "latch": ("outer",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16)
+    assert [block.name for block in function.blocks[:-1]] == [
+        "entry",
+        "inner",
+        "latch",
+        "outer",
+        "done",
+    ]
+    # The entry jumps past the inner loop to the outer header. Both the
+    # outer header and the inner back edge jump into it, skipping padding.
+    assert _aligned(function) == {"inner": 16}
+
+
 def test_alignment_survives_printing_and_parsing() -> None:
     text = """mi_function aligned scheduled registers_assigned blocks_layouted {
   entry(s:state) {

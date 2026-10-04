@@ -27,8 +27,8 @@ outgoing edge stay in the function. Rings of jump blocks stay as well. The ABI
 exit remains in the function but is not emitted.
 
 With `loop_alignment` above 1, blocks of hot loops that are mostly entered by
-a jump get that alignment in their `MIBlockProperties`; emission pads in front
-of them.
+a jump get that alignment in their `MIBlockProperties`, provided fall-through
+traffic is at most one visit per function entry; emission pads in front of them.
 
 The pass requires `SCHEDULED` and `REGISTERS_ASSIGNED`. It is a no-op when
 `BLOCKS_LAYOUTED` is already set; callers changing the CFG or block order must
@@ -177,8 +177,9 @@ def _align_loop_blocks(
 ) -> None:
     """Align the blocks in loops that are mostly entered by a jump.
 
-    Padding in front of a block that its layout predecessor mostly falls into
-    would be executed; padding in front of a jump target is not.
+    Limit executed padding to at most one estimated visit per function entry.
+    A nested loop's back edges can dominate its visits even when its entry
+    fall-through is hot; comparing only with the target hides that cost.
     """
     for block in placed:
         if block_alignment(block) != 1:
@@ -205,7 +206,7 @@ def _align_loop_blocks(
             for index, edge in enumerate(previous.outs)
             if edge.dest is block and _can_fall_through(previous, index)
         )
-        if fallthrough <= frequency * _COLD:
+        if fallthrough <= min(frequency * _COLD, entry_frequency):
             set_block_alignment(block, alignment)
 
 

@@ -20,7 +20,6 @@
   \tmovq\t32(%rsp), %rsi (esc)
   \tmovq\t40(%rsp), %rax (esc)
   \tmovups\t16(%rsp), %xmm0 (esc)
-  \t.p2align\t4 (esc)
   .LBB0_2:
   \tmovaps\t%xmm0, %xmm1 (esc)
   \taddsd\t(%rax), %xmm1 (esc)
@@ -81,7 +80,6 @@
   .LBB0_1:
   \tmovq\t%r15, %rax (esc)
   \tmovups\t16(%rsp), %xmm0 (esc)
-  \t.p2align\t4 (esc)
   .LBB0_2:
   \tmovaps\t%xmm0, %xmm1 (esc)
   \taddsd\t(%rax), %xmm1 (esc)
