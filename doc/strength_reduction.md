@@ -176,6 +176,10 @@ LoopSimplify form and LCSSA phis come first (`isel/loop_simplify.py`), as
 `isel/lsr_formula.py` holds registers, `Formula`, the legality checks, the
 cost and `StrengthReductionPolicy`, the target's hooks; `x86/strength_reduction.py`
 answers them as LLVM's X86 TTI does for small-model PIC code.
+Splitting nested recurrence starts is bounded to limit formula growth. At
+that cutoff, the unsplit recurrence retains its integer terms and any
+separately represented pointer base remains an explicit addend. A `Rec`
+contains only the integer offset; retaining it alone would lose the base.
 `isel/strength_reduction.py` ports `LSRInstance` up to the solver:
 `OptimizeShadowIV`, `OptimizeLoopTermCond` with `OptimizeMax` (which, as in
 LLVM, only knows maxima written as `select`, not the `smax` intrinsics

@@ -238,7 +238,12 @@ class Registers:
         """`CollectSubexprs` of a recurrence of an enclosing loop: the parts
         split off its start, and the recurrence that remains. What remains
         of a nested recurrence of yet another loop stays in its start."""
-        if depth >= 3 or (term.start.is_zero() and base is None):
+        if depth >= 3:
+            # Rec holds only the integer offset. Even when we stop splitting
+            # its start, the separately represented pointer base must survive.
+            parts = [] if base is None else [self.from_base(base, term.start.bits)]
+            return parts, term
+        if term.start.is_zero() and base is None:
             return [], term
         rec = self.recurrences
         start = term.start
