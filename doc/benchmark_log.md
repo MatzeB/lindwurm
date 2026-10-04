@@ -35,6 +35,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: store comparison results with SETcc memory destinations
+
+Implementation: `6208346`, based on `fd0146a`. The real methcall MIR
+contained `SETCCr -> MOVZX32rr8 -> MOV8mr`: selection materializes the
+comparison as a full-register boolean, and combine previously kept that
+extension even though the store reads only a byte. The new byte-store
+combine bypasses register extensions for that use, preserving them for
+wider users, and folds a same-block, single-use SETCCr into SETCCm with
+the original store address and memory-state dependencies.
+
+`python3 scripts/bench.py Shootout/methcall -c llpc -c llc --callgrind -r 1`,
+`clang -O3 -march=native`, llc `-O2`, one code position, CPU 7. Before is a
+clean detached `fd0146a` snapshot selected as `llpc=llpc:PATH`; measurements
+use a private cache at `/tmp/methcall-bench-state`. Input IR SHA-256:
+`798c5c57562b2229d0c630b4718fda8b99aa22f2031fc84bf89df9ab44a2fdf7`.
+
+Both compilers and both llpc revisions pass the reference-output check;
+the input IR hashes match.
+
+| | llpc before | llpc after | llc |
+|---|---:|---:|---:|
+| Whole-program Callgrind Ir | 15,333,561,096 | 14,000,227,778 | 14,000,227,779 |
+| `toggle_activate` exclusive Ir | 3,000,000,000 | 2,000,000,000 | 2,000,000,000 |
+| `nth_toggle_activate` exclusive Ir | 4,333,333,330 | 3,999,999,998 | 3,999,999,998 |
+| Static instructions | 133 | 129 | 128 |
+| Static jumps / rsp references | 3 / 6 | 3 / 6 | 0 / 0 |
+
+This reduces whole-program Ir by 8.70%, matching llc to within one
+instruction. The executable instruction counts save exactly 1,333,333,332;
+the whole-program delta is 14 instructions smaller because of library
+variation. Single perf samples were disturbed by concurrent activity and
+were not averaged over code positions, so no cycle improvement is claimed.
+
+`toggle_activate` runs 500M times and drops from six to four instructions
+per call, saving exactly 1B instructions. `nth_toggle_activate` uses the
+same byte toggle 166,666,666 times and saves another 333,333,332 instructions.
+The generated toggle is `cmpb $0, (p); sete (p)` followed by returning the
+pointer. Multiple byte stores of one boolean retain SETCCr but no longer
+need MOVZX; a wider value user still keeps its extension.
+
+The default sweep used `scripts/bench.py --callgrind -e ''`, selecting the
+clean baseline with `-c base=llpc:PATH` and the fix with `-c after=llpc`.
+All 72 programs pass before and after, with identical input IR hashes.
+Of 42 profiled programs, methcall saves exactly 1,333,333,332 instructions
+(15,333,561,155 -> 14,000,227,823 in this run); the other 41 retain exactly
+the same whole-program Ir. The small absolute difference from the focused
+run is library variation. There are no instruction-count regressions.
+
+Assembly is byte-identical for 70 of 72 programs. `Shootout/objinst`, the
+other changed program, contains the same toggle methods and drops from
+184 to 180 static instructions; its one jump and 26 rsp references stay
+the same. It passes its reference check and is one of the 30 default
+entries that are checked without profiling. Its IR SHA-256 is
+`5a7d99446301e5ac7326ed914fd25981b9110f5cca03e74caf025c218901ea0d`.
+
 ## 2026-10-03: adc/sbb for float comparisons; ties copy only for hot uses (Misc/pi)
 
 Implementation: `778d1b0` on `5eaa737`; `f4f57e6` loosened its tie rule
