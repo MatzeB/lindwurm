@@ -35,6 +35,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: the fmuladd inventory's 31 programs on `3741922`
+
+codex_3's inventory of programs outside `scripts/benchmarks.toml`
+(`analysis/benchmark_inventory_2026-10-04.tsv` in its checkout, built on
+`d544e93`) lists 31 whose first blocker was "Cannot scalarize vector call
+llvm.fmuladd.*". `d544e93` predates `ef87a94`, which scalarizes those
+calls per lane, so on `012662c` (main) 25 of them already build and match
+their reference output. `73ee35f` adds a scalar fallback for split values
+reaching other operations (mafft), and `3741922` fixes a strength
+reduction miscompile that McCat/05-eks then exposed.
+
+Checked with codex_3's `scripts/bench.py --no-run --core any` and a set
+file listing the 31 (`suite_settings` for the SingleSource ones, as the
+inventory used), `-c llpc:<checkout> -c llc`; llc passes all 31.
+
+| | `012662c` | `3741922` |
+|---|---:|---:|
+| build and match the reference | 25 | 27 |
+
+- Now passing as well: McCat/05-eks (strength reduction lost the row
+  pointer of an address recurring in three enclosing loops: wrong output)
+  and mafft/pairlocalalign ("Cannot legalize vector operation I_FPTrunc").
+- Still blocked, by other gaps: DOE-ProxyApps-C/SimpleMOC
+  (`llvm.stackrestore`), DOE-ProxyApps-C/miniGMG (scalar
+  `llvm.is.fpclass.f64`), FreeBench/pifft (`llvm.scmp`), and
+  DOE-ProxyApps-C++/PENNANT, which builds but fails to link (an undefined
+  `InputFile` symbol).
+- The 120 programs of `scripts/benchmarks.toml` keep their instruction
+  counts under callgrind against `012662c` (total -99, noise); sqlite3's
+  setup needs `tclsh`, which this machine lacks, for both builds.
+
 ## 2026-10-04: booleans read only as bytes (PathFinder)
 
 Implementation: `e363713` on `98828a7` (doc/x86_isel.md, "Booleans read as
