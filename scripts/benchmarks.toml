@@ -1129,3 +1129,154 @@ timed = false
 path = "MultiSource/Benchmarks/sim"
 code_size = "medium"
 timed = false
+
+
+# Former vector fmuladd blockers verified on 2026-10-04.
+# See analysis/benchmark_inventory_2026-10-04_fmuladd_followup.tsv.
+
+[[benchmark]]
+path = "CoyoteBench/lpbench.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc-C++/oopack_v1p8.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/matmul_f64_4x4.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/oourafft.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/perlin.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "MultiSource/Applications/sgefa"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/ASC_Sequoia/CrystalMk"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/ASC_Sequoia/IRSmk"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/distray"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/04-bisect"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/05-eks"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/08-main"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/18-imp"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/power"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/tsp"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Rodinia/hotspot"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/SciMark2-C"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mafft"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/gemm/gemm.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/syr2k/syr2k.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/syrk/syrk.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/durbin/durbin.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/fdtd-2d/fdtd-2d.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/heat-3d/heat-3d.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Stanford/Oscar.c"
+code_size = "small"
+timed = false
+suite_settings = true

@@ -1,0 +1,32 @@
+path	mode	llpc_012662c	llpc_3741922	llc	configuration	diagnostic
+CoyoteBench/lpbench.c	suite_settings	ok	ok	ok	added	-
+Misc-C++/oopack_v1p8.cpp	suite_settings	ok	ok	ok	added	-
+Misc/matmul_f64_4x4.c	suite_settings	ok	ok	ok	added	-
+Misc/oourafft.c	suite_settings	ok	ok	ok	added	-
+Misc/perlin.c	suite_settings	ok	ok	ok	added	-
+MultiSource/Applications/sgefa	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/ASC_Sequoia/CrystalMk	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/ASC_Sequoia/IRSmk	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT	suite	BUILD	BUILD	ok	excluded	link: undefined InputFile symbol
+MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC	suite	BUILD	BUILD	ok	excluded	llvm.stackrestore
+MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG	suite	BUILD	BUILD	ok	excluded	scalar llvm.is.fpclass.f64
+MultiSource/Benchmarks/FreeBench/distray	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/FreeBench/pifft	suite	BUILD	BUILD	ok	excluded	llvm.scmp
+MultiSource/Benchmarks/McCat/04-bisect	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/McCat/05-eks	suite	WRONG	ok	ok	added	-
+MultiSource/Benchmarks/McCat/08-main	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/McCat/18-imp	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/Olden/power	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/Olden/tsp	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/Rodinia/hotspot	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/SciMark2-C	suite	ok	ok	ok	added	-
+MultiSource/Benchmarks/mafft	suite	BUILD	ok	ok	added	-
+Polybench/linear-algebra/blas/gemm/gemm.c	suite_settings	ok	ok	ok	added	-
+Polybench/linear-algebra/blas/syr2k/syr2k.c	suite_settings	ok	ok	ok	added	-
+Polybench/linear-algebra/blas/syrk/syrk.c	suite_settings	ok	ok	ok	added	-
+Polybench/linear-algebra/solvers/durbin/durbin.c	suite_settings	ok	ok	ok	added	-
+Polybench/stencils/fdtd-2d/fdtd-2d.c	suite_settings	ok	ok	ok	added	-
+Polybench/stencils/heat-3d/heat-3d.c	suite_settings	ok	ok	ok	added	-
+Stanford/Oscar.c	suite_settings	ok	ok	ok	added	-

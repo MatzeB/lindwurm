@@ -11,8 +11,9 @@
 
 ## Backend coverage and next steps
 
-State on 2026-10-04: 116 of 141 SingleSource/Benchmarks programs and 88 of
-199 MultiSource applications/benchmarks compile, link and pass the suite
+Inventory at `d544e93` on 2026-10-04: 116 of 141 SingleSource/Benchmarks
+programs and 88 of 199 MultiSource applications/benchmarks compile, link
+and pass the suite
 reference with both llpc and llc. The inventory adds 89 missing programs to
 `scripts/benchmarks.toml`. Remaining results: 96 compilation/link failures,
 36 unresolved TSVC compile timeouts, and two setup/frontend failures. Two
@@ -20,8 +21,16 @@ llpc executables that segfaulted (`Ptrdist/yacr2`, `VersaBench/bmm`) are
 fixed (`53d3e8d`, "retain pointer bases when bounding recurrence splitting",
 doc/benchmark_log.md): `Registers._split_recurrence()` dropped a pointer
 base at its depth-3 splitting cutoff; both now build, pass, and are in
-`scripts/benchmarks.toml`. Vector intrinsics dominate the remaining compile
-failures; five C++ link failures need global-alias emission.
+`scripts/benchmarks.toml`.
+
+A follow-up of the 31 vector `fmuladd` first blockers finds 25 already pass
+on `012662c`; split-value scalar fallback and the eks pointer-base fix raise
+that to 27 on `3741922` (equivalent fixes are now on main). All 27 are added
+to the benchmark list. The four remaining blockers are `llvm.stackrestore`
+(SimpleMOC), scalar `llvm.is.fpclass.f64` (miniGMG), `llvm.scmp` (pifft), and
+an undefined `InputFile` symbol at link (PENNANT). This partial recheck does
+not update the other failures or TSVC timeouts. Five original C++ link
+failures need global-alias emission.
 See `analysis/benchmark_inventory_2026-10-04.tsv` for every program and
 `doc/benchmark_log.md` for the input revision, limits and ranked suggestions.
 SQLite remains configured, but needs Tcl to generate its input in this shell.

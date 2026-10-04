@@ -35,6 +35,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: 27 former vector fmuladd blockers added to the benchmark list
+
+The original inventory measured `d544e93`, before the element-wise intrinsic
+scalarization in `ef87a94` and masked-memory/reduction support in `7572608`.
+Its 31 first failures on vector `llvm.fmuladd` do not describe current main.
+The follow-up from `llparse_claude_2` checked all 31 with this harness,
+`--no-run --core any`, llpc and llc, and `suite_settings` for SingleSource.
+On `012662c`, 25 already build and pass the suite reference; on `3741922`,
+27 pass, with llc passing all 31. This configuration update uses that
+agent's reported whole-program results.
+
+The additional two passes require scalar fallback when a split value reaches
+an operation without a piece form (`mafft`, `73ee35f`) and retaining the pointer
+base at the strength-reduction splitting depth limit (`McCat/05-eks`,
+`3741922`). Main contains the equivalent fixes as `1bef656` and `8411f8e`.
+The latter was exposed by the enclosing-loop row addresses in eks; it is not
+an fmuladd lowering fix.
+
+`scripts/benchmarks.toml` gains all 27 missing passing programs: 12 SingleSource
+and 15 MultiSource. They are `timed = false`; all 12 SingleSource entries use
+`suite_settings = true`. The four remaining programs stay excluded:
+
+| Program | Remaining blocker |
+|---|---|
+| DOE-ProxyApps-C/SimpleMOC | `llvm.stackrestore` |
+| DOE-ProxyApps-C/miniGMG | scalar `llvm.is.fpclass.f64` |
+| FreeBench/pifft | `llvm.scmp` |
+| DOE-ProxyApps-C++/PENNANT | undefined `InputFile` symbol at link |
+
+[Follow-up results](../analysis/benchmark_inventory_2026-10-04_fmuladd_followup.tsv)
+record all 31 programs and both backend revisions. The original full inventory
+remains a snapshot of its measured revision; this partial recheck does not
+establish the current status of its other failures or unresolved timeouts.
+
+
 ## 2026-10-04: the fmuladd inventory's 31 programs on `3741922`
 
 codex_3's inventory of programs outside `scripts/benchmarks.toml`
