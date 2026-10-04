@@ -565,7 +565,16 @@ The normal form, after LLVM's `emitGEPOffset` and `collectOffset`:
 - One `PtrAdd` per variable term, in index order, then one for the combined
   constant. Existing pointer chains and shared values stay; the arithmetic
   producing an original index is not reassociated or widened, so an i32 add
-  still wraps at i32 before its extension.
+  still wraps at i32 before its extension. The exception is a constant
+  added to an index (`_peel_constant()`), which joins the combined constant
+  as LLVM's SeparateConstOffsetFromGEP moves it: `sext(x +nsw c)` is
+  `sext(x) + c`, as is a narrower index the GEP extends itself, since the
+  `nsw` add does not wrap; an index of the full width may wrap like the
+  address. Address matching then puts the constant in the displacement:
+  Prolangs-C++/life reads `grid[row - 1][col - 1]` as
+  `-328(%rax,%rcx,8)`, the loads of `row` and `col` folded into `movslq`,
+  where it decremented both. The scaling multiplication of such a term
+  loses its flags, which held for the index with its constant.
 - `inbounds`/`nusw` and `nuw` become `nsw` and `nuw` on the multiplication
   that scales an index, which strength reduction relies on as SCEV does; the
   `PtrAdd`s and other new arithmetic are unflagged.

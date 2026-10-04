@@ -115,7 +115,10 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
         # cannot decompose, notably vector-result or scalable forms.
         return False
     index_type = LLVMValueType(plan.index_type)
+    bits = plan.index_type.bits
     base = operation.operands[0].value
+    total = plan.constant
+    peeled_indices: list[Value] = []
     for index, stride in plan.terms:
         position = next(
             position
@@ -124,26 +127,88 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
         )
         value = operation.operands[position].value
         assert isinstance(index.type, IntegerType)
-        if index.type.bits < plan.index_type.bits:
+        original = value
+        value, peeled = _peel_constant(ctx, operation, value, index.type.bits, bits)
+        total += peeled * stride
+        if peeled:
+            peeled_indices.append(original)
+        if index.type.bits < bits and not peeled:
             value = ctx.emit(operation, ops.I_SExt, (value,), index_type)
-        elif index.type.bits > plan.index_type.bits:
+        elif index.type.bits > bits:
             value = ctx.emit(operation, ops.I_Trunc, (value,), index_type)
         if stride != 1:
             constant = ctx.constant(operation, plan.index_type, stride)
-            flags = (FLAG_NSW if gep.inbounds or gep.nusw else 0) | (
-                FLAG_NUW if gep.nuw else 0
+            # The flags describe the original index; without its constant,
+            # the product may overflow where that one did not.
+            flags = (
+                0
+                if peeled
+                else (FLAG_NSW if gep.inbounds or gep.nusw else 0)
+                | (FLAG_NUW if gep.nuw else 0)
             )
             value = ctx.emit(
                 operation, ops.I_Mul, (value, constant), index_type, flags=flags
             )
         base = ctx.emit(operation, ops.I_PtrAdd, (base, value), LLVMValueType(gep.type))
-    if plan.constant:
-        offset = ctx.constant(operation, plan.index_type, plan.constant)
+    total &= (1 << bits) - 1
+    if total >= 1 << (bits - 1):
+        total -= 1 << bits
+    if total:
+        offset = ctx.constant(operation, plan.index_type, total)
         base = ctx.emit(
             operation, ops.I_PtrAdd, (base, offset), LLVMValueType(gep.type)
         )
     ctx.replace(operation, base)
+    for value in peeled_indices:
+        _remove_unread(value)
     return True
+
+
+def _remove_unread(value: Value) -> None:
+    """Remove the extension and arithmetic a peeled index leaves unread, so
+    that the load it came from has its one user again and folds into the
+    new extension (`movslq 8(%rdi), %rax`)."""
+    while (
+        isinstance(value, OpResult)
+        and not value.uses
+        and value.owner.name in (ops.I_SExt, ops.I_Add, ops.I_Sub)
+    ):
+        operation = value.owner
+        value = operation.operands[0].value
+        invalidate_operation(operation)
+
+
+def _peel_constant(
+    ctx: RewriteContext, anchor: Operation, value: Value, width: int, bits: int
+) -> tuple[Value, int]:
+    """`(rest, constant)` with `value` equal to `rest + constant` as an index
+    of `bits` bits, `rest` already of that width; `(value, 0)` where no
+    constant comes off.
+
+    LLVM's SeparateConstOffsetFromGEP does the same: the constant goes into
+    the GEP's offset, and from there into an address displacement, rather
+    than an add or subtract on the index. `sext(x +nsw c)` is `sext(x) + c`
+    since the add does not wrap; so is a narrower index the GEP extends
+    itself. An index of the full width may wrap: addresses do too.
+    """
+    narrow = width < bits
+    source = value
+    if not narrow and g.matches(value, ops.I_SExt):
+        source = g.input_value(value, 0)
+        narrow = True
+    if not g.matches(source, ops.I_Add, ops.I_Sub):
+        return value, 0
+    lhs, rhs = g.data_inputs(g.operation(source))
+    constant = g.int_constant(rhs)
+    if not constant:
+        return value, 0
+    if narrow and not g.attr(source, "flags") & FLAG_NSW:
+        return value, 0
+    if g.matches(source, ops.I_Sub):
+        constant = -constant
+    if narrow:
+        lhs = ctx.emit(anchor, ops.I_SExt, (lhs,), LLVMValueType(IntegerType(bits)))
+    return lhs, constant
 
 
 def _rewrite_abs(ctx: RewriteContext, operation: Operation) -> bool:

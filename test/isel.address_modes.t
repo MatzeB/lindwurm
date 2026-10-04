@@ -72,7 +72,7 @@ and offsets too large for a displacement.
       v.13:GR64 = LEA64r 7(#0) | v.0:GR64
   mi_function shared_gep_index {
       v.10:GR64, v.11:%EFLAGS = SUB64rr v.12:GR64, v.13:GR64
-      v.14:state, v.12:GR64 = MOV64rm (#1,#2) | v:state, v.0:GR64, v.13:GR64
+      v.14:state, v.12:GR64 = MOV64rm 7(#1,#2) | v:state, v.0:GR64, v.1:GR64
       v.13:GR64 = LEA64r 7(#0) | v.1:GR64
   mi_function shared_flags {
       v.9:GR64 = LEA64r (#0,#1) | v.10:GR64, v.1:GR64
