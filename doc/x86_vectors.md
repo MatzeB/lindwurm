@@ -68,7 +68,12 @@ and `cmov`. The policy requests the fallback for any element-wise call
 vector selection cannot select packed, which is all but `sqrt`, `fabs`
 and `fmuladd` of float and double lanes; 256-bit vectors scalarize anyway.
 The rewrites that run later read such calls through their MIR attributes
-rather than the LLVM call they came from (`_rewrite_abs()`).
+rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
+a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
+they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/vector_fmuladd_features.ll).
+`llvm.fma` scalarizes to lanes of `llvm.fma` too, but scalar `llvm.fma`, which
+needs a single rounding, has no lowering yet: selection rejects it rather
+than expanding it like `llvm.fmuladd`.
 
 This is an initial correctness policy: one unsupported pattern scalarizes the
 function's local vector graph, potentially losing useful packed operations.
