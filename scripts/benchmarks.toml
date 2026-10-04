@@ -609,6 +609,10 @@ path = "MultiSource/Benchmarks/Ptrdist/ks"
 code_size = "medium"
 
 [[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/yacr2"
+code_size = "medium"
+
+[[benchmark]]
 path = "MultiSource/Benchmarks/Rodinia/backprop"
 code_size = "medium"
 
@@ -622,6 +626,10 @@ code_size = "medium"
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/Trimaran/enc-rc4"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/bmm"
 code_size = "medium"
 
 [[benchmark]]

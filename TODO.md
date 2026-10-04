@@ -430,8 +430,6 @@ over the suite's own list). The rest, by the first error of our backend:
   scalar code of these programs.
 - Missing intrinsics: `llvm.ctpop`, `llvm.load.relative`, `llvm.usub.sat`,
   `llvm.sadd.sat`, `llvm.ucmp`.
-- **VersaBench/bmm prints wrong output**: a miscompile, llc's build is
-  right.
 - hexxagon, Prolangs-C++/city and lambda do not link: C++ constructors are
   undefined (`HexxagonBoard::HexxagonBoard(HexxagonBoard const&)`), likely
   the aliases clang makes of complete to base object constructors.
