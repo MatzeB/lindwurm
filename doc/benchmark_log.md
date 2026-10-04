@@ -35,6 +35,39 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: booleans read only as bytes (PathFinder)
+
+Implementation: `e363713` on `98828a7` (doc/x86_isel.md, "Booleans read as
+bytes"). A comparison whose readers look at its low byte alone needs no
+`movzx` after its `setcc`; and/or/xor of such booleans are byte operations,
+and a branch or select on one reuses its flags.
+
+`scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
+programs and variants of `scripts/benchmarks.toml`, against a clean
+checkout of `98828a7`. All match their reference output but sqlite3, whose
+setup needs `tclsh`, which this machine lacks, for both builds.
+PathFinder's IR SHA-256, as bench.py records it:
+`a3a5c58cfeee6cb99acbe21474c717a35488e0dd370ea9711d03adbc97e4552e`; llc
+from a separate run of `-c llpc -c llc` on the same IR.
+
+| | `98828a7` | this change | llc |
+|---|---:|---:|---:|
+| `DOE-ProxyApps-C/Pathfinder/PathFinder` | 12,778,204,801 | 12,350,251,331 | 11,757,484,775 |
+| `Fhourstones-3.1/fhourstones3.1` | 4,196,752,869 | 4,176,469,624 | |
+| `Rodinia/pathfinder` | 2,638,469,854 | 2,638,669,864 | |
+| all 119 | 472,523,022,901 | 472,074,989,698 | |
+
+- PathFinder: -427,953,470 (-3.3%), 42% of the gap to llc.
+  `findNextLabel`, called 97.6M times, returns early unless four pointers
+  are set: its entry is now four `test`/`setne` and three `andb`, the
+  branch reading the last one's flags, where each byte was extended, the
+  three `and`s were 32-bit and a `testb` followed.
+- fhourstones: -20,283,245; not examined in detail.
+- Rodinia/pathfinder: +200,010 (+0.008%). Its kernel's vectorizer check,
+  an `or` of two comparisons, is now byte logic, and the code around it
+  is scheduled and assigned registers differently. Rodinia/backprop gains
+  3,486. 100 programs are unchanged.
+
 ## 2026-10-04: constants added to GEP indices go into the displacement (life)
 
 Implementation: `14962a0` on `cd37a22` (doc/isel.md, "GEP preparation").
