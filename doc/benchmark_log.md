@@ -66,6 +66,96 @@ from a separate run of `-c llpc -c llc` on the same IR.
   in callee-saved registers.
 - No other program changes its instruction count.
 
+## 2026-10-04: keep loop-alignment padding off frequent fallthroughs
+
+Implementation: `2803e77`, based on `cd37a22`. Tracing the real
+`FindMaxGpAndSwap` MIR at `scheduler.block_layout.layout_blocks` showed
+that the alignment heuristic already used edge frequencies, not edge
+counts. Its relative test nevertheless admitted hot nested-loop entries:
+`bb9 -> bb12` had estimated fallthrough frequency 15.125 and target
+frequency 166.375 visits per function entry; `bb12 -> bb14` had 83.1875
+and 915.0625 respectively. Both fallthroughs were below the 20% threshold,
+although each repeated many times per call. The fix also requires at most
+one estimated fallthrough visit per function entry. One-time loop entries
+and jump-only entries remain eligible; block order is unchanged.
+
+Focused measurement: `python3 scripts/bench.py
+MultiSource/Benchmarks/Ptrdist/ks -c llpc -c llc --callgrind -r 1`,
+`clang -O3 -march=native`, llc `-O2`, one code position, CPU 7. Before uses
+a clean detached `cd37a22` snapshot with `-c before=llpc:PATH` and
+`--state /tmp/ks-bench-state --work-name before`; after uses the committed
+fix with `--state /tmp/ks-focused-state --work-name after`. Both revisions
+and llc pass the reference check. Input IR SHA-256 is identical:
+`431c56e0af555c4e9e8d3160932ba4d55211ddff2af99984c1c9a49b76471104`.
+
+| | llpc before | llpc after | llc |
+|---|---:|---:|---:|
+| Whole-program Callgrind Ir | 4,785,509,130 | 4,439,233,250 | 4,396,834,246 |
+| `FindMaxGpAndSwap` exclusive Ir | 4,776,977,184 | 4,430,871,732 | 4,388,380,803 |
+| Executed NOPs in `FindMaxGpAndSwap` | 346,118,952 | 13,500 | 0 |
+| Static instructions / jumps / rsp references | 1,526 / 55 / 142 | 1,526 / 55 / 142 | 1,311 / 62 / 34 |
+
+Whole-program Ir falls by exactly 346,275,880 instructions (7.24%),
+closing 89.09% of the gap; llpc remains 0.96% above llc. The executable
+instruction counts give the same delta. The hot bucket-loop padding
+(two NOPs executed 137,446,368 times each) disappears, as does the
+padding on the surrounding loop entry. The remaining 13,500 NOP visits
+in this function are at ordinary outer-loop entries. Static counts do
+not include assembler-generated padding. Assembly differs only by
+removed `.p2align` directives. Single perf samples were not averaged over
+code positions and shared the machine with other work, so these results
+establish an instruction-count reduction, not a cycle-speed improvement.
+
+A follow-up timing run used `--offsets 4 --all-offsets -r 3
+--remeasure-perf` with the same three configurations. Mean cycles were
+1,352,969,475 before, 1,224,540,296 after, and 1,294,341,135 for llc.
+All three configurations were flagged for sibling-thread activity (up to
+7% of a run), and code-position spread was substantial, so this is
+suggestive rather than a reliable cycle-speed result.
+
+The full sweep used `scripts/bench.py --code-size all --callgrind -e ''
+-j 8 -c before=llpc:/tmp/ks-baseline-cd37a22 -c after=llpc -c llc
+--state /tmp/ks-bench-state --work-name full-after`. Tcl 8.6.16 from the
+Nix store was added to PATH for SQLite's generated input. All **120
+programs pass for all three configurations**, including SQLite; 65 are
+profiled and 55 receive reference-output checks without profiling. The
+119 IR hashes available from the earlier sweep match; the final sweep
+compiles identical IR for all configurations, including SQLite.
+
+Across the 65 profiled programs, annotated executable instruction counts
+fall in **23**, stay identical in **42**, and increase in **none**. All
+deltas equal the change in executed NOPs (including `xchg %ax,%ax`
+padding), saving 582,144,760 executable instructions in total. Assembly
+is byte-identical in 80 of 120 programs; the other 40 differ only by
+removed alignment directives. Static instruction, jump and rsp-reference
+counts remain identical for all 120.
+
+Largest additional whole-program Ir reductions in the full sweep:
+
+| Benchmark | Before | After |
+|---|---:|---:|
+| `Shootout/sieve` | 20,187,726,984 | 20,044,926,984 |
+| `BenchmarkGame/n-body` | 2,250,229,679 | 2,215,229,679 |
+| `Adobe-C++/functionobjects` | 8,218,649,985 | 8,196,597,918 |
+| `MultiSource/Benchmarks/Olden/bisort` | 1,279,816,922 | 1,266,562,235 |
+| `MultiSource/Benchmarks/BitBench/five11` | 9,751,407,675 | 9,739,057,661 |
+
+Whole-program counters, which include shared libraries, fall in 24
+programs, stay equal in 36, and rise slightly in five: `Misc/flops`
+(+577), `FreeBench/mason`, `McCat/12-IOtest/iotest`, and
+`MiBench/telecomm-CRC32` (+14 each), and `VersaBench/ecbdes` (+28).
+The latter four have identical executable instruction counts; flops
+executes 27 fewer instructions. These small increases are library
+variation. Likewise, full-sweep ks is 4,785,509,130 -> 4,439,233,264,
+14 instructions above the focused after measurement, with exactly the
+same 346,275,880 executable-instruction saving.
+
+The ignored local report and raw data are
+`build/benchmarks/2026-10-04-alignment-full.html` and the adjacent `.json`.
+They identify both compiler commits and contain all 360 results; the HTML
+shows Callgrind Ir and static counts, not timing. Focused data are
+`/tmp/ks-before.json`, `/tmp/ks-after.json`, and `/tmp/ks-timing.json`.
+
 ## 2026-10-04: store comparison results with SETcc memory destinations
 
 Implementation: `6208346`, based on `fd0146a`. The real methcall MIR
