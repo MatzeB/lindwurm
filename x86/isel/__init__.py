@@ -617,6 +617,13 @@ def _match_arithmetic_immediate(source_value: Value) -> int | None:
     return value if -(1 << 31) <= value < 1 << 31 else None
 
 
+def _is_independent_load(ctx: X86ISel, load: Operation) -> bool:
+    """A read whose value can be shared without contracting a state edge."""
+    return is_arbitrary(_state_input(ctx, load)) and all(
+        not result.uses for result in load.results if result.type is type_state
+    )
+
+
 def _match_load_address_operand(
     ctx: X86ISel,
     source_value: Value,
@@ -637,9 +644,7 @@ def _match_load_address_operand(
         return None
     if g.attr(load, "ordering") is not None or g.attr(load, "volatile"):
         return None
-    if is_arbitrary(_state_input(ctx, load)) and all(
-        not result.uses for result in load.results if result.type is type_state
-    ):
+    if _is_independent_load(ctx, load):
         # An independent read may be duplicated at any user, including across
         # blocks. Its unused state output never needs contraction. This covers
         # legalized constant-pool loads without recognizing their payload.
@@ -668,6 +673,33 @@ def _match_load_address_operand(
     load_ptr = load.operands[0].value
     address = match_address(load_ptr, ctx.data_layout)
     return load, address
+
+
+def _match_binary_load(
+    ctx: X86ISel,
+    lhs: Value,
+    rhs: Value,
+    *,
+    commutative: bool,
+    foldable: Callable[
+        [X86ISel, Value], tuple[Operation, AddressMatch] | None
+    ] = _match_load_address_operand,
+) -> tuple[Value, tuple[Operation, AddressMatch] | None]:
+    """Choose the register operand and a legal memory operand for a binary op.
+
+    Prefer an ordered load over an independent read such as a constant-pool
+    load. Keeping the independent value in a register lets placement share
+    it and hoist it out of loops instead of rereading it at every arithmetic
+    operation. The callback retains each instruction family's folding rules.
+    """
+    match = foldable(ctx, rhs)
+    if commutative and (match is None or _is_independent_load(ctx, match[0])):
+        other = foldable(ctx, lhs)
+        if other is not None and (
+            match is None or not _is_independent_load(ctx, other[0])
+        ):
+            return rhs, other
+    return lhs, match
 
 
 def _isel_funnel_shift(
@@ -2302,13 +2334,12 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
     }
     lhs, rhs = g.data_inputs(instruction)
     # Only the second operand can be in memory; commute add/mul when useful.
-    if (
-        instruction.name in (generic_ops.I_FAdd, generic_ops.I_FMul)
-        and _match_load_address_operand(ctx, rhs) is None
-        and _match_load_address_operand(ctx, lhs) is not None
-    ):
-        lhs, rhs = rhs, lhs
-    memory = _match_load_address_operand(ctx, rhs)
+    lhs, memory = _match_binary_load(
+        ctx,
+        lhs,
+        rhs,
+        commutative=instruction.name in (generic_ops.I_FAdd, generic_ops.I_FMul),
+    )
     op = choices[instruction.name][(width == 64) + (2 if memory is not None else 0)]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
     if memory is not None:

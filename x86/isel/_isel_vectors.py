@@ -703,7 +703,6 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
     if memory_form is None or vector_bits(g.value_type(value.results[0])) != 128:
         return None
     lhs, rhs = g.data_inputs(value)
-    match = _foldable_load(ctx, rhs)
     commutative = (
         generic_ops.I_FAdd,
         generic_ops.I_FMul,
@@ -713,9 +712,9 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
         generic_ops.I_Or,
         generic_ops.I_Xor,
     )
-    if match is None and value.name in commutative:
-        match = _foldable_load(ctx, lhs)
-        lhs, rhs = rhs, lhs
+    lhs, match = isel._match_binary_load(
+        ctx, lhs, rhs, commutative=value.name in commutative, foldable=_foldable_load
+    )
     if match is None:
         return None
     load, address = match

@@ -245,6 +245,15 @@ store fails that dependency check, since hoisting would create a cycle.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
 Other consumers keep the conservative list-order check.
 
+Scalar floating-point and packed binary selection share `_match_binary_load()`
+to choose between legal memory operands. For commutative operations, an
+ordered single-use load takes priority over an independent read such as a
+constant-pool load. The latter can then stay in a register, allowing CSE and
+placement to share and hoist it. Folding the constant instead would force
+both a separate ordered load and another constant read on every iteration.
+Noncommutative operations still fold only the right operand, and each
+family's legality checks (including legacy SSE vector alignment) still apply.
+
 Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
 and the SSE arithmetic; the divisor of 32/64-bit `div`/`idiv`;
 either factor of `imul`; the source of `movsx`/`movzx`;
