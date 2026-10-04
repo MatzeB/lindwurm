@@ -68,6 +68,83 @@ from a separate run of `-c llpc -c llc` on the same IR.
   is scheduled and assigned registers differently. Rodinia/backprop runs
   3,486 more. 100 programs are unchanged.
 
+## 2026-10-04: prefer the accumulator over a constant-pool binary operand
+
+Implementation: `b120526`, based on `98828a7`. Tracing all four `Proc0`
+adds at `x86.isel.x86_select_instructions` showed that both the ordered
+`Array2Glob+3320` load and the independent constant-pool load of `1.0`
+passed `_match_load_address_operand()`. The accumulator had no intervening
+barrier or dependency cycle. The selector simply tried the right-hand
+constant first. This was not the FMA consumer-hoisting problem.
+
+Scalar floating-point and packed binary selection now share a preference
+for an ordered load over an independent load when either operand can be
+folded into a commutative operation. Existing legality checks, including
+state dependencies, single use, volatility and SSE alignment, are unchanged;
+noncommutative operations retain their operand order. CSE and placement can
+then share the constant and move its register load outside the loop.
+
+Focused measurement: `python3 scripts/bench.py Dhrystone/fldry
+-c before=llpc:/tmp/fldry-baseline-98828a7 -c after=llpc -c llc
+--callgrind -r 1 --state /tmp/fldry-bench-state --work-name focused-after`.
+Same `clang -O3 -march=native` IR for all three, llc `-O2`, CPU 7, one code
+position. All pass the reference check. IR SHA-256:
+`6815c52201cf261b140358c50fd7ab1cec7f51493e68d4913167ab81edc9c98e`.
+
+| | llpc before | llpc after | llc |
+|---|---:|---:|---:|
+| Whole-program Callgrind Ir | 1,350,228,269 | 1,250,228,224 | 1,250,228,280 |
+| Executable exclusive Ir | 1,350,000,108 | 1,250,000,108 | 1,250,000,105 |
+| `Proc0` exclusive Ir | 1,350,000,052 | 1,250,000,052 | 1,250,000,049 |
+| Static instructions / jumps / rsp references | 211 / 3 / 2 | 208 / 3 / 2 | 197 / 3 / 0 |
+
+`Proc0` loses exactly 100,000,000 instructions: each of its four updates,
+executed 25,000,000 times, becomes `vaddsd Array2Glob+3320(%rip), ...`
+plus the store. One constant load in the preheader replaces one padding
+NOP. Whole-program Ir falls 7.41%; the extra 45-instruction difference is
+outside the executable. The hot-loop instruction gap to llc is closed.
+Single perf samples were approximately 804M / 806M / 802M cycles, with
+other work on the machine and llc flagged for sibling-thread activity.
+These measurements establish an instruction-count reduction, not a cycle
+speedup.
+
+The default sweep uses the same three configurations with
+`--callgrind -e '' --work-name default-after`, writing JSON and HTML.
+All **72 programs pass for all three configurations**: 42 are profiled
+and 30 receive reference-output checks without profiling. The 72 IR hashes
+match the baseline run; assembly is byte-identical in 69 programs. Besides fldry, `CoyoteBench/almabench`
+only swaps a two-instruction load/add sequence, while `Misc/flops` gains
+four `vmovaps` copies around its final printing calls (each executes once;
+static instructions 1,827 to 1,831). No other assembly changes.
+
+Across the 42 profiled programs, **40 have identical executable Ir**;
+fldry saves exactly 100,000,000 instructions. The remaining program is
+`Misc/flops`, discussed below. Excluding it, executable totals are
+334,741,627,366 before and 334,641,627,366 after. Small whole-process Ir
+differences (at most 37 instructions) also occur in five programs with
+identical executable counts and assembly; those differences are outside
+the executable.
+
+`Misc/flops` chooses its initial calibration-loop count using
+`gettimeofday()` (`while (sa < TLimit)`, with `TLimit = 1.0` in the suite
+source). Its measured totals vary even though that loop's assembly is
+unchanged. The observed Ir decrease there is not attributed to this fix;
+the four cold copies above are a small regression. The reference-only
+almabench receives an output check but no dynamic instruction claim.
+
+Validation: `bash scripts/lint.sh && bash scripts/test.sh`: **5,928 passed,
+13 skipped**. The 71 new cases cover scalar/packed and SSE/AVX selection,
+noncommutative ordering, shared/volatile/barrier rejection, vector alignment,
+state threading, repeated updates and native scalar arithmetic execution.
+The loop regression fails on the baseline. No expected-output updates
+were needed.
+
+Local artifacts (not committed):
+`build/benchmarks/2026-10-04-fldry-{focused,default}.{json,html}` and
+`build/benchmarks/fldry-analysis/` contain reports and the selector trace.
+Raw profiles and annotated assembly are under
+`/tmp/fldry-bench-state/{focused-after,default-after}/{before,after,llc}/`.
+
 ## 2026-10-04: constants added to GEP indices go into the displacement (life)
 
 Implementation: `14962a0` on `cd37a22` (doc/isel.md, "GEP preparation").
