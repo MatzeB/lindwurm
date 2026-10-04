@@ -663,6 +663,24 @@ Further rules:
   codes of `doc/x86_flags.md`, which also says how the two tests of `oeq`
   and `une` are emitted.
 
+### Storing conditions
+
+`_setcc()` materializes a condition as `SETCCr` followed by `MOVZX32rr8`,
+so register arithmetic can read a full 32-bit boolean. After selection,
+`x86.combine._combine_byte_store()` bypasses register extensions for a
+byte store: the low byte is unchanged, and upper bits are discarded. An
+extension stays available to any other user that needs its wider value.
+This also removes extensions when a byte is stored more than once.
+
+When the byte store is the only remaining user of a `SETCCr` in the same
+block, combine replaces the pair with `SETCCm`. It retains the store's
+input/output state and complete address, writing one byte at the original
+store position. Wider stores, sign-extended booleans (0/-1), shared
+conditions and compound floating-point predicates retain their register
+computations. Flag scheduling handles intervening clobbers; unfolding a
+memory comparison retains the original read before a call or aliasing
+store rather than repeating that read at the new flags consumer.
+
 ### Flag reuse
 
 After `add`, `sub`, `and`, `or` or `xor` the flags already describe the

@@ -1,5 +1,12 @@
+"""Simplify selected x86 MIR before placement and scheduling.
+
+Combine arithmetic, remove redundant extensions and fold byte condition
+stores while retaining the original memory-state dependencies.
+"""
+
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -35,14 +42,23 @@ from .extension import x86_extension_rule
 from .gen.instructions import (
     I_AND32ri,
     I_AND64ri32,
+    I_MOV8mr,
     I_MOV32ri,
     I_MOV32rr,
     I_NEG32r,
+    I_SETCCm,
+    I_SETCCr,
     I_SUB32rr,
     MOV32riProperties,
 )
 from .instruction_lists import REGISTER_EXTENSIONS
-from .operands import add_reg_op, add_reg_res
+from .operands import (
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
 
 DEBUG = False
 
@@ -149,6 +165,53 @@ def _combine_redundant_extension(ctx: CombineContext, operation: Operation) -> b
     return True
 
 
+def _combine_byte_store(operation: Operation) -> Operation | None:
+    """Discard unused upper bits and store a sole SETcc result directly.
+
+    Register extensions preserve the low byte even when other users need
+    their upper bits. A SETcc with only this store as a user can instead
+    consume flags at the store, retaining its address and state position.
+    """
+    source_spec = I_MOV8mr.OP_src
+    assert isinstance(source_spec, ReadRegister)
+    operand = operation.operands[source_spec.operand_index]
+    source = operand.value
+    while isinstance(source, OpResult) and (
+        source.owner.name in REGISTER_EXTENSIONS or source.owner.name is I_MOV32rr
+    ):
+        extension = source.owner
+        source = extension.operands[0].value
+        operand.set(source)
+        if not extension.results[0].uses:
+            invalidate_operation(extension)
+
+    if (
+        not isinstance(source, OpResult)
+        or source.owner.name is not I_SETCCr
+        or len(source.uses) != 1
+        or source.owner.block is not operation.block
+    ):
+        return None
+    setcc = source.owner
+    op = I_SETCCm
+    combined = new_mi_operation(
+        op, operation.block, op.properties_type(cond=setcc.properties.cond)
+    )
+    add_state_op(combined, op.OP_state, operand_value(operation, I_MOV8mr.OP_state))
+    add_reg_op(combined, op.OP_EFLAGS, operand_value(setcc, I_SETCCr.OP_EFLAGS))
+    address = operation.properties.dst
+    base = operation.operands[address.base].value if address.base >= 0 else None
+    index = operation.operands[address.index].value if address.index >= 0 else None
+    add_address_op(
+        combined, op.OP_dst, copy(address.address), base, index, address.scale
+    )
+    state = add_state_res(combined, op.RES_state)
+    replace_uses_with(result(operation, I_MOV8mr.RES_state), state)
+    invalidate_operation(operation)
+    invalidate_operation(setcc)
+    return combined
+
+
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     if operation._block is None:
         # Removed by an earlier rewrite of this round.
@@ -156,6 +219,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
     op = operation.name
     if op is I_SUB32rr:
         return _combine_sub32rr(ctx, operation)
+    if op is I_MOV8mr:
+        return _combine_byte_store(operation)
     if _combine_redundant_extension(ctx, operation):
         return None
 

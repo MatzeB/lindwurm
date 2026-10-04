@@ -34,9 +34,7 @@
   .type\tsi1_compare,@function (esc)
   si1_compare:
   \tcmpl\t%edx, %esi (esc)
-  \tsetl\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
-  \tmovb\t%al, (%rdi) (esc)
+  \tsetl\t(%rdi) (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\tsi1_compare, .Lfunc_end3-si1_compare (esc)
