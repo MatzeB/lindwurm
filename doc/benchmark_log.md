@@ -65,8 +65,8 @@ from a separate run of `-c llpc -c llc` on the same IR.
 - fhourstones: -20,283,245; not examined in detail.
 - Rodinia/pathfinder: +200,010 (+0.008%). Its kernel's vectorizer check,
   an `or` of two comparisons, is now byte logic, and the code around it
-  is scheduled and assigned registers differently. Rodinia/backprop gains
-  3,486. 100 programs are unchanged.
+  is scheduled and assigned registers differently. Rodinia/backprop runs
+  3,486 more. 100 programs are unchanged.
 
 ## 2026-10-04: constants added to GEP indices go into the displacement (life)
 
