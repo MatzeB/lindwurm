@@ -68,6 +68,73 @@ from a separate run of `-c llpc -c llc` on the same IR.
   is scheduled and assigned registers differently. Rodinia/backprop runs
   3,486 more. 100 programs are unchanged.
 
+## 2026-10-04: retain pointer bases when bounding recurrence splitting
+
+Implementation: `53d3e8d`, based on `8ec9914`. Rebuilding the inventory's
+saved IR with `--check-regalloc` reproduced both SIGSEGVs: `matmult` in
+VersaBench/bmm read from address zero, and `Maze3` in Ptrdist/yacr2 compared
+a byte through the small offset `0x8d4` instead of the `horzPlane` allocation.
+
+Both originate in `Registers._split_recurrence()` at its depth-three cutoff.
+The method returned the unexpanded `Rec`, which contains only integer terms,
+while its caller cleared the separately represented pointer base. The chosen
+formula therefore lost `@a` in bmm and the loaded `horzPlane` pointer in yacr2.
+The cutoff now returns that base as an explicit addend alongside the intact
+integer recurrence. The depth bound and strength reduction remain enabled.
+
+A four-level nested-loop reproducer passes with llc on its original IR but
+SIGSEGVs with llc on the old strength-reduced IR, isolating the bug before
+machine instruction selection. The new semantic reconstruction and native
+runtime tests also fail on the original `8ec9914` checkout. They cover
+argument, global and loaded bases, nonzero offsets, and nests above and below
+the cutoff; runtime compilation enables register-allocation checking.
+
+The saved inputs come from llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`,
+clang/llc 21.1.8, `clang -O3 -DNDEBUG -w -fomit-frame-pointer -march=native`
+with hardening disabled. All seven yacr2 translation units and bmm were
+rebuilt with `cg_test.py --check-regalloc`; fresh llc builds use `-O2
+-relocation-model=pic`. Both backends pass the suite's official checks:
+
+| Program / arguments | Before | Fixed llpc and llc |
+|---|---|---|
+| `MultiSource/Benchmarks/Ptrdist/yacr2 input2.in` | SIGSEGV | exit 0; `HashProgramOutput.sh` then `fpcmp-target` pass |
+| `MultiSource/Benchmarks/VersaBench/bmm 1024 64` | SIGSEGV | exit 0; `fpcmp-target` passes |
+
+yacr2's output hash is `7566cf9576352abefb6ef02a5da26058`; bmm prints
+`final sum = 2455048192.000000`. A fresh source build through
+`scripts/bench.py MultiSource/Benchmarks/Ptrdist/yacr2
+MultiSource/Benchmarks/VersaBench/bmm -c llpc -c llc --no-run --core any
+--state /tmp/llparse-codex2-runtime-bench` also passes all four official
+checks. Its eight IR files are byte-identical to the inventory inputs. Benchmark IR hashes:
+yacr2 `c67450caf48e6744baaed50d0d04bb858e760839c38518e822ab791ce682443c`;
+bmm `c859f4486659483865407036b6d5e37c033c334a76aa6026b9f385c7c8b208e2`.
+
+Validation: `bash scripts/lint.sh && bash scripts/test.sh`: **5,952 passed,
+13 skipped**. The 24 new regression cases and the existing strength-reduction
+and recurrence tests pass (63 focused cases total). No expected-output changes
+were needed. There are no remaining blockers for these two runtime failures.
+
+The inventory agent owns `scripts/benchmarks.toml`; these entries are ready
+to add alongside its pending inventory update (neither exists in this checkout):
+
+```toml
+[[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/yacr2"
+code_size = "medium"
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/bmm"
+code_size = "medium"
+```
+
+Local reproduction artifacts, GDB traces, per-TU SHA-256 hashes, checked
+assembly and official-check results are in `/tmp/llparse-codex2-crashes/`.
+The compact original and corrupted IR are `nested.ll` and `nested-bad.ll`;
+`nested-driver.c` checks the values written. Saved inventory IR remains under
+`/tmp/llparse-benchmark-inventory/programs/`. A copy of the compact evidence
+and the final harness JSON is under `build/benchmarks/runtime-crashes/`
+(not committed).
+
 ## 2026-10-04: prefer the accumulator over a constant-pool binary operand
 
 Implementation: `b120526`, based on `98828a7`. Tracing all four `Proc0`
