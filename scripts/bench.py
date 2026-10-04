@@ -15,6 +15,10 @@ those only the SingleSource ones, `code_size = "small"`, unless --code-size
 asks for the MultiSource ones ("medium") or all; naming one runs it all the
 same. Explicit source paths use matching TOML entries, including their
 compiler flags and run settings; a path absent from the list uses suite defaults.
+SingleSource entries with `suite_settings = true` also use CMake's compile
+flags, run command and lit check, including floating-point tolerances and
+hashed output. `target` names the CMake executable when its name differs
+from the source stem.
 
 Each translation unit becomes one LLVM IR file, `clang -O3 -march=native`
 (see --march) with Nix's hardening off, and every configuration (`-c`,
@@ -123,7 +127,7 @@ PIVOETTE_ELEMENT = "https://matzeb.github.io/pivoette/pivoette-element.js"
 DEFAULT_SUITE = Path(os.environ.get("LLVM_TEST_SUITE", "~/dev/llvm-test-suite"))
 DEFAULT_BUILD = Path("~/llparse_bench_state")
 # The test suite configured with CMake, for the sources, flags, commands and
-# checks of its MultiSource programs; configured on first use.
+# checks of its programs; configured on first use.
 SUITE_BUILD = ROOT / "build" / "test-suite"
 DEFAULT_EVENTS = ("cycles", "instructions", "branch-misses")
 # The flags the test suite's CMake build records for these programs, and no
@@ -397,6 +401,7 @@ ENTRY_KEYS = {
     "layout_sensitive",
     "code_size",
     "target",
+    "suite_settings",
 }
 CODE_SIZES = ("small", "medium")
 
@@ -406,8 +411,9 @@ def suite_benchmark(
 ) -> Benchmark:
     """A test-suite program, with the options of its scripts/benchmarks.toml
     entry: `args`, `stdin = { numbers = N }`, `timed`, `flags`, `skipped`
-    and `layout_sensitive`. A program without an entry was never measured
-    for layout sensitivity."""
+    and `layout_sensitive`. `suite_settings` uses CMake's sources, flags,
+    runtime data and lit output check instead of the raw-source defaults.
+    A program without an entry was never measured for layout sensitivity."""
     layout_sensitive: bool | None = None
     if entry is not None:
         marked = entry.get("layout_sensitive", False)
@@ -445,6 +451,24 @@ def suite_benchmark(
         name += "@" + "_".join(str(arg) for arg in args)
     if numbers:
         name += f"@stdin{numbers}"
+    suite_settings = entry.get("suite_settings", False)
+    if not isinstance(suite_settings, bool):
+        fail(f"{relative}: suite_settings is true or false")
+    if suite_settings:
+        if args or flags or numbers:
+            fail(f"{relative}: suite_settings cannot override args, flags or stdin")
+        benchmark = multisource_benchmark(
+            suite,
+            str(source.parent.relative_to(suite)),
+            {
+                **entry,
+                "target": entry.get("target", source.stem),
+                "code_size": code_size,
+            },
+        )
+        benchmark.name = name
+        benchmark.source = source
+        return benchmark
     benchmark = Benchmark(
         name=name,
         source=source,
@@ -470,7 +494,7 @@ def suite_benchmark(
 def suite_build(suite: Path) -> Path:
     """The test suite configured with CMake in SUITE_BUILD, with its `fpcmp`
     built: configuring writes the compilation database and a lit test per
-    program, which is all that is needed of it."""
+    program, including SingleSource entries using `suite_settings`."""
     if not (SUITE_BUILD / "compile_commands.json").exists():
         SUITE_BUILD.mkdir(parents=True, exist_ok=True)
         result = run(
@@ -481,7 +505,7 @@ def suite_build(suite: Path) -> Path:
                 "-DCMAKE_C_COMPILER=clang",
                 "-DCMAKE_CXX_COMPILER=clang++",
                 "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-                "-DTEST_SUITE_SUBDIRS=MultiSource",
+                "-DTEST_SUITE_SUBDIRS=SingleSource/Benchmarks;MultiSource",
                 "-DTEST_SUITE_COLLECT_CODE_SIZE=OFF",
                 # sqlite3 generates its input with Tcl.
                 *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := shutil.which("tclsh")) else []),
@@ -493,8 +517,13 @@ def suite_build(suite: Path) -> Path:
         )
         if result.returncode:
             fail(f"configuring the test suite: {result.stdout[-300:]}")
-    if not (SUITE_BUILD / "tools" / "fpcmp-target").exists():
-        result = run(["ninja", "fpcmp-target"], cwd=SUITE_BUILD)
+    if not all(
+        (SUITE_BUILD / "tools" / name).exists()
+        for name in ("fpcmp-target", "HashProgramOutput.sh")
+    ):
+        result = run(
+            ["ninja", "fpcmp-target", "build-HashProgramOutput.sh"], cwd=SUITE_BUILD
+        )
         if result.returncode:
             fail(f"building fpcmp: {result.stdout[-300:]}")
     return SUITE_BUILD
@@ -570,7 +599,7 @@ def _link_steps(build: Path) -> dict[str, tuple[tuple[str, ...], str | None]]:
 def multisource_benchmark(
     suite: Path, relative: str, entry: dict[str, object]
 ) -> Benchmark:
-    """A MultiSource program, a directory under the suite with a lit test in
+    """A configured program, a directory under the suite with a lit test in
     the configured build: its sources and flags from the compilation
     database, how it runs from the test's RUN line, and how its output is
     checked from its VERIFY lines. `target` names the program where the
@@ -1943,6 +1972,9 @@ def prepare_benchmark(benchmark: Benchmark) -> str | None:
                 "\n".join(lines[-3:]),
             )
             raise RuntimeError(f"setup exited {result.returncode}: {diagnostic[-300:]}")
+        # lit creates this directory for temporary test files before running
+        # a program. Some suite commands also write their own output into it.
+        (benchmark.run_directory / "Output").mkdir(exist_ok=True)
     if benchmark.stdin and not benchmark.stdin.is_file():
         raise RuntimeError(f"missing benchmark input: {benchmark.stdin}")
     return (
@@ -1969,6 +2001,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 # Adding Tcl must select a new configuration instead of reusing
                 # a CMake cache that recorded TCL_TCLSH-NOTFOUND.
                 shutil.which("tclsh"),
+                "SingleSource/Benchmarks;MultiSource",
             ],
         )
     code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)

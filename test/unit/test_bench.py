@@ -230,6 +230,52 @@ def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "cmake_object_order_depends_target_prog" in benchmark.setup
 
 
+def test_singlesource_suite_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    source = suite / "SingleSource/Benchmarks/Shootout/fib2.c"
+    build = tmp_path / "build"
+    directory = build / "SingleSource/Benchmarks/Shootout"
+    directory.mkdir(parents=True)
+    (directory / "Shootout-fib2.test").write_text(
+        "RUN: cd %S ; %S/Shootout-fib2\n"
+        "VERIFY: %b/HashProgramOutput.sh %o\n"
+        "VERIFY: %b/fpcmp-target -r 0.01 %o %S/fib2.reference_output\n"
+    )
+    objects = directory / "CMakeFiles/Shootout-fib2.dir"
+    (build / "compile_commands.json").write_text(
+        json.dumps(
+            [
+                {
+                    "directory": str(build),
+                    "file": str(source),
+                    "output": str(objects / "fib2.c.o"),
+                    "command": f"clang -O3 -DNEEDED=1 -Iinclude "
+                    f"-o {objects}/fib2.c.o -c {source}",
+                }
+            ]
+        )
+    )
+    (build / "build.ninja").write_text("")
+    monkeypatch.setattr(bench, "suite_build", lambda _suite: build)
+    benchmark = bench.suite_benchmark(
+        suite,
+        "Shootout/fib2.c",
+        {"suite_settings": True, "target": "Shootout-fib2", "timed": False},
+    )
+    assert benchmark.name == "Shootout/fib2" and benchmark.code_size == "small"
+    assert benchmark.source == source and not benchmark.timed
+    assert benchmark.units[0].flags == ("-DNEEDED=1", f"-I{build / 'include'}")
+    assert benchmark.run_directory == directory
+    assert benchmark.hash_output and benchmark.fpcmp == ("-r", "0.01")
+    assert benchmark.reference == directory / "fib2.reference_output"
+    with pytest.raises(SystemExit, match="cannot override"):
+        bench.suite_benchmark(
+            suite, "Shootout/fib2.c", {"suite_settings": True, "args": ["30"]}
+        )
+
+
 def test_store_publishes_only_complete_artifacts(tmp_path: Path) -> None:
     store = bench.ArtifactStore(tmp_path / "state")
     key = {"flags": ["-O3"], "version": "clang 23"}
@@ -686,6 +732,21 @@ def test_missing_reference_is_reported_during_setup(tmp_path: Path) -> None:
     )
     with pytest.raises(FileNotFoundError):
         bench.prepare_benchmark(benchmark)
+
+
+def test_suite_setup_creates_lit_output_directory(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    benchmark = bench.Benchmark(
+        "sim",
+        tmp_path / "sim.c",
+        workdir=runtime,
+        setup=shlex.join([sys.executable, "-c", "pass"]),
+    )
+    assert bench.prepare_benchmark(benchmark) is None
+    assert (runtime / "Output").is_dir()
+    # Preparing an existing runtime directory is safe to repeat.
+    assert bench.prepare_benchmark(benchmark) is None
 
 
 @pytest.mark.parametrize("file_input", [False, True])

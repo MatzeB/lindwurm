@@ -13,6 +13,8 @@
 #   skipped = "why"             left out unless named on the command line
 #   layout_sensitive = true     cycles move with the position of the code:
 #                               --offsets applies (the others take one)
+#   suite_settings = true       SingleSource sources, flags, run and checks
+#                               from CMake (cannot override args/flags/stdin)
 #   target = "name"             the program, where a MultiSource directory
 #                               has several
 # A MultiSource program takes its sources, flags, arguments, input and output
@@ -22,11 +24,9 @@
 # against the suite's reference output; other variants against the first
 # configuration.
 #
-# Not here although the suite's own build passes: Polybench, which needs its
-# polybench.c and headers; programs whose -march=native IR has 256-bit
-# vectors the backend does not select yet; and ray, sphereflake, FloatMM and
-# Large/fasta, whose -march=native output differs from the reference with
-# llc too, where the suite compares with a tolerance.
+# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-04, and
+# analysis/benchmark_inventory_2026-10-04.tsv. New inventory entries are
+# checked only until their runtime and layout sensitivity are measured.
 #
 # Layout-sensitive entries took 3% or more (up to 25%) more cycles at one of
 # four code positions than at another, with our backend or with llc, in each
@@ -421,9 +421,8 @@ timed = false
 
 # MultiSource programs: code_size = "medium", run with --code-size medium or
 # all. These build, run and pass their check with our backend and llc; the
-# others of the suite's MultiSource (UnitTests left out) do not yet, mostly
-# for 256-bit vector code from -march=native. Those under 200 million cycles
-# with llc are checked only.
+# inventory below adds the newly working programs (UnitTests left out).
+# Those under 200 million cycles with llc are checked only.
 
 [[benchmark]]
 path = "MultiSource/Applications/sqlite3"
@@ -647,5 +646,486 @@ timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/mediabench/adpcm/rawdaudio"
+code_size = "medium"
+timed = false
+
+
+# Additional SingleSource programs verified on 2026-10-04.
+
+[[benchmark]]
+path = "Adobe-C++/simple_types_constant_folding.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Adobe-C++/simple_types_loop_invariant.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Adobe-C++/stepanov_abstraction.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Adobe-C++/stepanov_vector.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "BenchmarkGame/Large/fasta.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "BenchmarkGame/puzzle.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "CoyoteBench/fftbench.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Misc-C++/Large/ray.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc-C++/Large/sphereflake.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc-C++/stepanov_container.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Misc/dt.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Misc/ffbench.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/fp-convert.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Misc/himenobmtxpa.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/whetstone.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Polybench/datamining/correlation/correlation.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/datamining/covariance/covariance.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/gemver/gemver.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/gesummv/gesummv.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/symm/symm.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/blas/trmm/trmm.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/2mm/2mm.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/3mm/3mm.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/atax/atax.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/bicg/bicg.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/doitgen/doitgen.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/kernels/mvt/mvt.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/cholesky/cholesky.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/gramschmidt/gramschmidt.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/lu/lu.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/ludcmp/ludcmp.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/linear-algebra/solvers/trisolv/trisolv.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/medley/deriche/deriche.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/medley/nussinov/nussinov.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/adi/adi.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/jacobi-1d/jacobi-1d.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/jacobi-2d/jacobi-2d.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/stencils/seidel-2d/seidel-2d.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Shootout-C++/ary.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/ary3.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/hash.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/hash2.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout-C++/matrix.cpp"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout/ary3.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "Shootout/matrix.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
+path = "SmallPT/smallpt.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Stanford/FloatMM.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Stanford/IntMM.c"
+code_size = "small"
+timed = false
+
+
+# Additional MultiSource programs verified on 2026-10-04.
+
+[[benchmark]]
+path = "MultiSource/Applications/Burg"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/aha"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/lemon"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/siod"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/spiff"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/treecc"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/viterbi"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/BitBench/uudecode"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/BitBench/uuencode"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Fhourstones"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/fourinarow"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/pcompress2"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MallocBench/cfrac"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/McCat/09-vor"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/automotive-basicmath"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/automotive-bitcount"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/office-stringsearch"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/security-sha"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/telecomm-FFT"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/NPB-serial/is"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/perimeter"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/ocean"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/shapes"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/archie-client"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/assembler"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/bison"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/cdecl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/compiler"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/gnugo"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/simulator"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/unix-smail"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/anagram"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Ptrdist/bc"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/enc-3des"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/enc-pc1"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/netbench-crc"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Trimaran/netbench-url"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/8b10b"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/dbms"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/g721/g721encode"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/sim"
 code_size = "medium"
 timed = false

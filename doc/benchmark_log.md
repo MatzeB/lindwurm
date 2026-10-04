@@ -559,6 +559,102 @@ The programs of `scripts/benchmarks.toml` do not change: with
 check and keep their static instruction counts against a clean `b38710f`;
 sqlite3's two units, compiled directly, give the same assembly.
 
+## 2026-10-04: whole-program benchmark inventory
+
+Backend: `d544e93f139e638bbd9464029223c1917e9bd0b5`. Suite:
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. Clang and llc 21.1.8,
+`-O3 -march=native`, i5-1340P, with the harness's hardening exclusions.
+These are correctness checks, with no performance measurements.
+
+The inventory covers all 141 configured SingleSource/Benchmarks programs and
+199 MultiSource applications and benchmarks. External suites and UnitTests
+are excluded, as are the PolyBench utility/template sources and the
+architecture-specific aarch64 source that CMake does not select here.
+Every translation unit is compiled, the complete program is linked, and its
+output is checked against the suite reference with llpc and llc. SingleSource
+programs needing CMake flags, floating-point tolerances, or output hashing
+were rechecked with the suite settings. The two PolyBench reference runs
+that exceeded 120 seconds under concurrent load passed on retry within that
+limit. Runtime data was prepared in writable temporary directories.
+
+| Result with llpc | SingleSource | MultiSource | Total |
+|---|---:|---:|---:|
+| Builds and passes the reference, with llc passing too | 116 | 88 | 204 |
+| Compilation or linking fails | 25 | 71 | 96 |
+| Compilation times out, unresolved | 0 | 36 | 36 |
+| Builds, but crashes while llc passes | 0 | 2 | 2 |
+| Setup or frontend compilation fails | 0 | 2 | 2 |
+| Total | 141 | 199 | 340 |
+
+[The full inventory](../analysis/benchmark_inventory_2026-10-04.tsv) records
+each path, the input mode, both compiler results, whether the configuration
+already contained it, and the failure diagnostic. `raw` uses the existing
+SingleSource defaults; `suite` and `suite_settings` read CMake and lit.
+`BUILD` includes assembly and link failures; `WRONG` includes a failing
+exit status; `TIMEOUT` is not evidence that an operation is unsupported.
+
+The list gains **89 programs: 48 SingleSource and 41 MultiSource**. All are
+`timed = false` until runtime and layout sensitivity are measured. Thirty
+SingleSource additions opt into `suite_settings = true`, which reads the
+suite's flags, run command, tolerance and output hashing. This includes 23
+PolyBench programs, `Large/fasta`, `ray`, `sphereflake`, and `FloatMM`.
+The harness now creates lit's `Output` directory before executing configured
+programs: this makes `sim` pass and removes the unrelated missing-output-file
+failures from the JM control runs.
+
+SQLite remains configured, but this shell lacks `tclsh` for its generated
+input. 7zip fails in clang before backend compilation. The ALAC LLVM control
+runs have a binary-output comparison failure (decode) and a UTF-8 diagnostic
+decoding failure (encode); their llpc runs also fail vector legalization.
+
+The 36 TSVC programs are unresolved compile timeouts: eight reached the
+600-second per-unit inventory limit, and the other 28 reached a 90-second
+screening limit. The normal harness allows 1800 seconds. Their llc runs all
+pass. Direct parsing of ControlFlow-dbl's 2.4 MB `tsc.ll` takes about three
+seconds; a 30-second cProfile sample reaches the large `init` function and
+shows substantial strength-reduction and MIR-verification work. Profile that
+function further before assigning the long-running phase or claiming these
+programs cannot compile.
+
+Priorities suggested by the first observed blockers (fixing one may expose
+another):
+
+1. **Correctness:** `Ptrdist/yacr2` and `VersaBench/bmm` segfault with llpc,
+   while llc passes. All their translation units also compile successfully
+   with `--check-regalloc`; the value-flow checker does not catch these
+   crashes. Reduce the failing inputs/functions and investigate emitted
+   memory accesses, frame layout, and lowering semantics.
+2. **Vector intrinsics:** vector `fmuladd` is the first blocker for 31
+   programs; masked loads/stores for 12; integer min/max for 13. Extend the
+   scalar fallback, respecting inactive lanes for masked memory operations.
+   Other small groups need vector `fabs`, `floor`, `bitreverse`, `bswap`,
+   lane-changing casts and masked gathers. PolyBench gemm/syrk/syr2k/durbin,
+   fannkuch, chomp, and several proxy applications are concrete inputs.
+3. **Global aliases:** five C++ programs compile to assembly but fail linking:
+   `hbd`, `hexxagon`, `lambda-0.1.3`, `HPCCG`, and Prolangs-C++ `city`.
+   Constructor/destructor aliases occur in their IR; `x86_emit_globals`
+   currently emits only `GlobalVariable` objects. For example, hbd calls
+   the C1 constructor alias while only its C2 implementation is emitted.
+4. **Small intrinsic and ABI gaps:** `llvm.ucmp.i32.i32` blocks SPASS and
+   MallocBench/gs; `llvm.modf.f64` blocks lua; `llvm.is.fpclass.f64` blocks
+   tramp3d-v4. Two-lane vector returns block partialsums, Bullet and
+   Olden/health. The three exception benchmarks stop at `llvm.eh.typeid.for`.
+5. **Flag recovery:** oggenc, CLAMR and miniAMR reject rematerializing
+   `VUCOMISDrm` flags across a clobber. Extend recovery while preserving the
+   original load's state ordering. Prolangs-C/agrep also needs an iterative
+   traversal where the failure log currently ends in `RecursionError`.
+6. **Compile time and harness coverage:** investigate the TSVC `init` case,
+   supply Tcl for SQLite, and make binary fpcmp diagnostics decodable.
+   Isolate frontend failures per program in `prepare_ir` so a future broad
+   `bench.py` run can continue past 7zip rather than aborting the entire set.
+
+To run the expanded configured set without timing:
+
+```sh
+uv run python scripts/bench.py --code-size all --no-run --core any \
+  --state /tmp/llparse-bench-check --json /tmp/llparse-bench-check.json
+```
+
 ## 2026-10-02: a chain's own counter is free, not a dedicated register (Shootout/lists)
 
 Implementation: the commit adding this entry, based on `645c921`.

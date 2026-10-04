@@ -11,14 +11,20 @@
 
 ## Backend coverage and next steps
 
-State on 2026-09-26: 80 of the 141 SingleSource/Benchmarks translation units
-compile with llpc and pass the suite's lit checks; each of the others fails
-to compile, nearly all on vector operations the SSE2 selection does not
-cover yet. Other blockers: exception tables (`except`, see "Unwind
-information"), `i40` stores (spirit), `blockaddress` and `indirectbr`
-(evalloop). This inventory predates the MultiSource work. SQLite now compiles
-and passes its reference SQL workload with default long-double precision; see
-`doc/benchmark_log.md` for the input revision and reproduction details.
+State on 2026-10-04: 116 of 141 SingleSource/Benchmarks programs and 88 of
+199 MultiSource applications/benchmarks compile, link and pass the suite
+reference with both llpc and llc. The inventory adds 89 missing programs to
+`scripts/benchmarks.toml`. Remaining results: 96 compilation/link failures,
+36 unresolved TSVC compile timeouts, and two setup/frontend failures. Two
+llpc executables that segfaulted (`Ptrdist/yacr2`, `VersaBench/bmm`) are
+fixed (`53d3e8d`, "retain pointer bases when bounding recurrence splitting",
+doc/benchmark_log.md): `Registers._split_recurrence()` dropped a pointer
+base at its depth-3 splitting cutoff; both now build, pass, and are in
+`scripts/benchmarks.toml`. Vector intrinsics dominate the remaining compile
+failures; five C++ link failures need global-alias emission.
+See `analysis/benchmark_inventory_2026-10-04.tsv` for every program and
+`doc/benchmark_log.md` for the input revision, limits and ranked suggestions.
+SQLite remains configured, but needs Tcl to generate its input in this shell.
 
 On 2026-10-03 an inventory of 110 programs outside
 `scripts/benchmarks.toml` found 34 that did not compile, 29 of them on vector
@@ -36,7 +42,7 @@ much of the 1.1x to 4.7x instructions they execute against llc.
 
 Next improvements, with priorities to be checked against real inputs:
 
-1. Rerun the inventory after changes, and extend it beyond SingleSource.
+1. Rerun the whole-program inventory after changes, including MultiSource.
    `scripts/backend_inventory.py` compiles function bodies independently:
    test whole-module emission, linking and execution too before claiming
    that a program works.
