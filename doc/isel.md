@@ -146,7 +146,10 @@ and `--stop-after=legalize_x86_vectors` exposes its result.
 
 The initial fallback scalarizes the function's local vector graph when an
 operation needs it. Otherwise, wide loads, stores, extracts and narrow shuffles
-use packed pieces. Constants are split lazily. The `Context` dataclass carries
+use packed pieces. A split value that reaches any other operation also
+scalarizes the graph (`_pieces_suffice()`), even where the policy accepts that
+operation at its own width: mafft's `fptrunc` of a `<4 x double>` load to
+`<4 x float>` has a legal result, but no rewrite for the load's two pieces. Constants are split lazily. The `Context` dataclass carries
 the policy, layout, piece cache and produced states; module-level functions
 perform the rewrites directly on MIR operations and values. LLVM SSA is never
 modified or consulted for current operands.

@@ -975,4 +975,37 @@ def legalize_vectors(
 ) -> bool:
     """Apply target vector choices before generic scalar legalization."""
     scalar = any(policy.scalarize(op, layout) for block in function for op in block)
-    return _run(Context(function, policy, layout, scalar, parallel_loads))
+    ctx = Context(function, policy, layout, scalar, parallel_loads)
+    if not scalar and not _pieces_suffice(ctx):
+        ctx.scalar = True
+    return _run(ctx)
+
+
+# What splitting into the policy's pieces can rewrite; anything else a split
+# value reaches takes the scalar fallback.
+_PIECE_OPERATIONS = frozenset(
+    (
+        ops.I_Load,
+        ops.I_Store,
+        ops.I_ExtractElement,
+        ops.I_InsertElement,
+        ops.I_ShuffleVector,
+    )
+)
+
+
+def _pieces_suffice(ctx: Context) -> bool:
+    """Whether every operation splitting touches has a form for pieces.
+
+    A wide value can reach an operation the policy accepts at its own width:
+    mafft converts `<4 x double>` loads with `fptrunc` to `<4 x float>`,
+    whose 128-bit result is legal, but the loads split into two pieces and a
+    conversion of pieces has no rewrite. The graph is then scalarized, as it
+    would be for an operation the policy rejects.
+    """
+    return all(
+        op.name in _PIECE_OPERATIONS
+        for block in ctx.function
+        for op in block
+        if _affected(ctx, op)
+    )
