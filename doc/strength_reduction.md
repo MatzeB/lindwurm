@@ -234,6 +234,15 @@ choice depends on:
   recurrence ever starts from one; reassociation leaves opaque ones alone
   and combination skips them, and the expander computes them in place,
   where they dominate the use.
+- **Pointer bases in reassociation.** SCEV keeps a pointer's base inside the
+  sum it is part of; we keep it beside the linear form (`Expression.base`).
+  `CollectSubexprs` stops splitting the start of an enclosing loop's
+  recurrence three recurrences deep and returns what remains whole, base
+  included; `_split_recurrence()` makes the base a part of its own there,
+  since its caller treats a base it passes as split off.
+  McCat/05-eks' Jacobi addresses two rows through recurrences of three
+  enclosing loops: without that, both became one address without either
+  row (test/lsr_nested_base.ll).
 
 What remains different:
 
