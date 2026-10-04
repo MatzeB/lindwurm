@@ -199,5 +199,5 @@ vector_fmuladd_features_check.ll runs them where the CPU has FMA and AVX2.
 llvm.fma needs one rounding and is not expanded to a multiply and an add;
 scalar llvm.fma has no lowering, so selection rejects it.
 
-  $ cg_test.py -o /dev/null ${TESTDIR}/vector_fma_rejected.ll 2>&1 | tail -1
+  $ PYTHON_COLORS=0 cg_test.py -o /dev/null ${TESTDIR}/vector_fma_rejected.ll 2>&1 | tail -1
   Exception: X86 ISel does not handle builtin llvm.fma.f64
