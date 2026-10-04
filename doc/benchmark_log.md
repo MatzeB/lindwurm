@@ -35,6 +35,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: constants added to GEP indices go into the displacement (life)
+
+Implementation: `14962a0` on `cd37a22` (doc/isel.md, "GEP preparation").
+A constant added to a GEP index joins the GEP's constant offset where the
+add has `nsw` or the index already has the address width, as LLVM's
+SeparateConstOffsetFromGEP does, and address matching puts it in the
+displacement.
+
+`scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
+programs and variants of `scripts/benchmarks.toml`, against a clean
+checkout of `cd37a22`. All match their reference output but sqlite3, whose
+setup needs `tclsh`, which this machine lacks, for both builds.
+Prolangs-C++/life's IR SHA-256, as bench.py records it:
+`c6764966e85849be8e650ada5fac464be5d347f216f7d1e1cfef413d2aed26f3`; llc
+from a separate run of `-c llpc -c llc` on the same IR.
+
+| | `cd37a22` | this change | llc |
+|---|---:|---:|---:|
+| `MultiSource/Benchmarks/Prolangs-C++/life` | 5,462,302,191 | 5,115,742,191 | 4,967,051,377 |
+| all 119 | 473,451,614,728 | 473,105,054,742 | |
+
+- life: -346,560,000 (-6.3%), 70% of the gap to llc. `living::sums`
+  reads the eight neighbours `grid[row + dr][col + dc]` of a cell, 14.4M
+  times: an index with a constant took a load, a `dec` or `inc` and a
+  `movslq`, now one `movslq` from memory, the constant going into a
+  displacement such as -328. Among the remaining differences, the same
+  function keeps its three parameters in stack slots across its eight
+  indirect calls, reloading them for each neighbour, where llc keeps them
+  in callee-saved registers.
+- No other program changes its instruction count.
+
 ## 2026-10-04: store comparison results with SETcc memory destinations
 
 Implementation: `6208346`, based on `fd0146a`. The real methcall MIR
