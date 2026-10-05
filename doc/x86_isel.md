@@ -402,6 +402,10 @@ of narrow values take one of their own width.
   Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,
   a general register for the count, and no EFLAGS clobber. Otherwise the
   legacy form takes `cl`. Immediate shifts keep the smaller legacy encoding.
+  A full-width left shift by 1 to 3 is a LEA (`lea (%r,%r)`, `lea (,%r,4)`),
+  untied like LLVM's convertToThreeAddress makes it where the source lives
+  on; late combining turns it into `add %r, %r` or `shl` where the registers
+  coalesce.
   BMI2 may fold an adjacent single-use 32- or 64-bit load, with the usual
   state and ordering checks; narrow loads retain their original access width.
   Right shifts still extend narrow sources before shifting. Counts narrower

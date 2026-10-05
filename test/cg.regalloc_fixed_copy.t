@@ -17,8 +17,7 @@
   .LBB0_1:
   \ttestb\t%r11b, %r11b (esc)
   \tjne\t.LBB0_5 (esc)
-  \tmovq\t%r9, %rbx (esc)
-  \tshll\t$1, %ebx (esc)
+  \tleal\t(%r9,%r9), %ebx (esc)
   \timulq\t$560, %r9, %r9 (esc)
   \tmovl\t$1, %r11d (esc)
   .LBB0_3:

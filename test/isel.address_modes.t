@@ -62,7 +62,7 @@ and offsets too large for a displacement.
       v.12:GR64 = LEA64r (#0,#1) | v.0:GR64, v.1:GR64
   mi_function two_scales {
       v.10:GR64 = LEA64r (#0,#1,4) | v.11:GR64, v.0:GR64
-      v.11:GR64, v.12:%EFLAGS = SHL64ri 3 | v.1:GR64
+      v.11:GR64 = LEA64r (,#0,8) | v.1:GR64
   mi_function nested_gep {
       v.11:state, v.12:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.13:GR64, v.2:GR64
       v.13:GR64 = LEA64r (#0,#1) | v.0:GR64, v.1:GR64

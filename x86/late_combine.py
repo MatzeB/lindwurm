@@ -1,7 +1,8 @@
 """Combine allocated x86 instructions without rescheduling or reallocating.
 
 Run after register allocation and before frame layout. Coalesced 32/64-bit
-LEAs become ADD/SUB, or INC/DEC when policy permits, and `movl $0` becomes
+LEAs become ADD/SUB, or INC/DEC when policy permits, a scaled index alone
+becomes SHL, and `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
@@ -34,6 +35,8 @@ from .gen.instructions import (
     I_MOV32r0,
     I_MOV32ri,
     I_MOV64rr,
+    I_SHL32ri,
+    I_SHL64ri,
     I_SUB32ri,
     I_SUB64ri32,
 )
@@ -75,6 +78,8 @@ def _match_lea(
             indexes.append(address.index)
         elif address.scale == 1 and address.base == -1:
             indexes.extend((address.index, address.index))
+        elif address.base == -1 and amount == 0:
+            return _match_scale(operation, address.index, address.scale, flags_liveness)
         else:
             return None
     if not indexes or set(indexes) != set(range(len(operation.operands))):
@@ -101,6 +106,24 @@ def _match_lea(
     if -(1 << 31) < amount < 0:
         return (I_SUB64ri32 if wide else I_SUB32ri), sources, -amount
     return (I_ADD64ri32 if wide else I_ADD32ri), sources, amount
+
+
+def _match_scale(
+    operation: Operation,
+    index: int,
+    shift: int,
+    flags_liveness: RegisterLivenessQuery,
+) -> Replacement | None:
+    """`lea (,%r,4)` into its own index register is `shl $2, %r`."""
+    if len(operation.operands) != 1 or index != 0:
+        return None
+    source = operation.operands[0].value
+    register = assigned_register(operation.results[0])
+    if register is None or assigned_register(source) is not register:
+        return None
+    if flags_liveness.live_after(operation):
+        return None
+    return (I_SHL64ri if operation.name is I_LEA64r else I_SHL32ri), (source,), shift
 
 
 def _match_incdec(operation: Operation) -> Replacement | None:

@@ -3338,6 +3338,16 @@ def _isel_shift(
 
     if (imm := _match_immediate_simple(rhs)) is not None:
         imm = imm % size
+        # A LEA scales without a tie to its source, as LLVM's
+        # convertToThreeAddress does when the source stays live; late
+        # combining makes it a shift again where the registers coalesce.
+        if (
+            op32_r_i is I_SHL32ri
+            and size == register_bits
+            and 1 <= imm <= 3
+            and (address := _isel_arithmetic_lea(ctx, llvm_binop)) is not None
+        ):
+            return address
         properties = op_r_i.properties_type(src2=imm)
         operation = new_mi_operation(op_r_i, block, properties)
         source(operation, op_r_i.OP_src1)

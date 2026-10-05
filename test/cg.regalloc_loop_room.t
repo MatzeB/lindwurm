@@ -37,7 +37,7 @@ outer loop's header to its back edge:
   \tmovq\t%rdx, %rax (esc)
   \t.p2align\t4 (esc)
   .LBB0_4:
-  \tshlq\t$1, %r10 (esc)
+  \taddq\t%r10, %r10 (esc)
   \tleaq\t2(%r10), %r12 (esc)
   \torq\t$1, %r10 (esc)
   \tmovzbl\t(%rax), %r13d (esc)
