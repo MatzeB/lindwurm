@@ -113,6 +113,22 @@ has one, but lowering makes them: a call to `memset` passes its `i8` fill
 byte as an `int`, and `zext i8 -1` would otherwise cost a `movzbl` of a
 materialized -1 instead of `movl $255`.
 
+Two rules look at masked right shifts, which GEP expansion turns into scaled
+table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
+
+- `((x >> c) & m) << s` with `c <= s` is `(x & (m << c)) << (s - c)`, and
+  the same for a multiplication by `2**s`. The right shift only made room for
+  bits the left shift puts back; an address then scales by `2**(s - c)` and
+  no shift is left, as in LLVM's x86 `foldMaskedShiftToScaledMask`. The
+  result is the same integer, so the flags stay. Both inner operations must
+  have no other use, or the rewrite would add work.
+- `(x >> c) & (2**n - 1)` of an integer wider than the target's
+  `free_narrow_bits`, with `c + n` equal to that width, is the narrow shift
+  of the truncated `x`, zero-extended: it leaves just `n` bits, so the mask
+  goes. LLVM reaches the same `shrl $26` through demanded-bits narrowing.
+  The target states the width (32 on x86, where truncation is a
+  subregister and 32-bit results are zero-extended); zero disables it.
+
 A fourth rule widens a narrower-than-destination big-endian byte composition
 straight to its final width, dropping the intermediate extend: `sext i32
 (Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same

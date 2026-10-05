@@ -49,6 +49,9 @@ from .store_merging import merge_constant_stores
 class RewriteContext:
     function: MIFunction
     layout: DataLayout
+    # Width an integer register operation may be narrowed to for free: its
+    # truncation costs nothing and its result is zero-extended. Zero: none.
+    free_narrow_bits: int = 0
 
     def emit(
         self,
@@ -350,6 +353,115 @@ def _fold_constant_cast(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _single_use_of(value: Value, name: OperationName) -> Operation | None:
+    """The `name` operation defining `value`, if `value` has no other use."""
+    if not g.matches(value, name) or len(value.uses) != 1:
+        return None
+    return g.defining_op(value)
+
+
+def _low_mask_bits(value: Value, bits: int) -> int | None:
+    """n if `value` is the constant 2**n - 1 of a `bits`-wide type."""
+    mask = g.int_constant(value)
+    if mask is None:
+        return None
+    mask &= (1 << bits) - 1
+    return mask.bit_length() if mask & (mask + 1) == 0 else None
+
+
+def _fold_shifted_mask_scale(ctx: RewriteContext, operation: Operation) -> bool:
+    """`((x >> c) & m) << s` with c <= s is `(x & (m << c)) << (s - c)`: the
+    right shift only made room for a left shift that puts the bits back. A
+    scaled index then needs no shift at all, which LLVM's x86 selection gets
+    from foldMaskedShiftToScaledMask. Multiplication by 2**s, as GEP expansion
+    scales an index, counts as the shift. The product is exactly the same
+    integer, so the flags stay."""
+    if operation.name not in (ops.I_Shl, ops.I_Mul):
+        return False
+    masked, amount = g.data_inputs(operation)
+    typ = g.value_type(operation.results[0])
+    factor = g.int_constant(amount)
+    if not isinstance(typ, IntegerType) or factor is None:
+        return False
+    bits = typ.bits
+    if operation.name is ops.I_Shl:
+        scale = factor if 0 <= factor < bits else None
+    else:
+        factor &= (1 << bits) - 1
+        scale = factor.bit_length() - 1 if factor & (factor - 1) == 0 else None
+    mask_operation = _single_use_of(masked, ops.I_And)
+    if scale is None or mask_operation is None:
+        return False
+    shifted, mask = g.data_inputs(mask_operation)
+    mask_value = g.int_constant(mask)
+    shift_operation = _single_use_of(shifted, ops.I_LShr)
+    if mask_value is None or shift_operation is None:
+        return False
+    source, count = g.data_inputs(shift_operation)
+    shift = g.int_constant(count)
+    if shift is None or not 0 < shift <= scale:
+        return False
+    moved = (mask_value << shift) & ((1 << bits) - 1)
+    if bits > 1 and moved >= 1 << (bits - 1):
+        moved -= 1 << bits
+    value = ctx.emit(
+        operation,
+        ops.I_And,
+        (source, ctx.constant(operation, typ, moved)),
+        LLVMValueType(typ),
+    )
+    if scale > shift:
+        value = ctx.emit(
+            operation,
+            ops.I_Shl,
+            (value, ctx.constant(operation, typ, scale - shift)),
+            LLVMValueType(typ),
+            flags=g.attr(operation, "flags") or 0,
+        )
+    ctx.replace(operation, value)
+    invalidate_operation(mask_operation)
+    invalidate_operation(shift_operation)
+    return True
+
+
+def _narrow_masked_shift(ctx: RewriteContext, operation: Operation) -> bool:
+    """`(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width,
+    is that narrow shift extended: it leaves n bits, so it needs no mask.
+    LLVM gets there by narrowing the demanded bits; DES's S-box indices
+    `(x >> 26) & 63` become one `shrl $26`."""
+    narrow = ctx.free_narrow_bits
+    if operation.name is not ops.I_And or not narrow:
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits <= narrow:
+        return False
+    shifted, mask = g.data_inputs(operation)
+    shift_operation = _single_use_of(shifted, ops.I_LShr)
+    if shift_operation is None:
+        shifted, mask = mask, shifted
+        shift_operation = _single_use_of(shifted, ops.I_LShr)
+    width = _low_mask_bits(mask, typ.bits)
+    if shift_operation is None or width is None:
+        return False
+    source, count = g.data_inputs(shift_operation)
+    shift = g.int_constant(count)
+    if shift is None or shift + width != narrow:
+        return False
+    narrow_type = IntegerType(narrow)
+    low = ctx.emit(operation, ops.I_Trunc, (source,), LLVMValueType(narrow_type))
+    value = ctx.emit(
+        operation,
+        ops.I_LShr,
+        (low, ctx.constant(operation, narrow_type, shift)),
+        LLVMValueType(narrow_type),
+    )
+    ctx.replace(
+        operation, ctx.emit(operation, ops.I_ZExt, (value,), LLVMValueType(typ))
+    )
+    invalidate_operation(shift_operation)
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -517,6 +629,8 @@ REWRITE_RULES = (
     _rewrite_abs,
     _rewrite_freeze,
     _fold_constant_cast,
+    _fold_shifted_mask_scale,
+    _narrow_masked_shift,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
     _rewrite_bswap,
@@ -529,13 +643,18 @@ def rewrite_generic_mir(
     *,
     merge_store_bytes: int = 0,
     combine_access_bytes: int = 0,
+    free_narrow_bits: int = 0,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
+
+    `free_narrow_bits` is a width to which wider integer operations narrow
+    for free (truncation is a register subset, results are zero-extended);
+    zero disables the rewrites that need it.
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
-    ctx = RewriteContext(function, layout)
+    ctx = RewriteContext(function, layout, free_narrow_bits)
     changed = False
     again = True
     while again:

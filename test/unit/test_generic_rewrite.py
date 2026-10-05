@@ -263,3 +263,94 @@ def test_casts_of_constants_fold(
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
+
+
+def _rewritten(source: str, free_narrow_bits: int = 0) -> list[str]:
+    module = parse(StringIO(source))
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    rewrite_generic_mir(
+        function, module.get_data_layout(), free_narrow_bits=free_narrow_bits
+    )
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
+    return [
+        op.name.name
+        + "".join(
+            f" {g.int_constant(o.value)}"
+            for o in op.operands
+            if g.int_constant(o.value) is not None
+        )
+        for op in function.entry()
+        if op.name not in (ops.I_Constant, ops.I_Return)
+    ]
+
+
+def test_shifted_mask_folds_into_gep_scale() -> None:
+    # ((x >> 2) & 63) * 8 is (x & 252) * 2.
+    assert _rewritten("""
+        define ptr @f(ptr %base, i64 %x) {
+          %s = lshr i64 %x, 2
+          %m = and i64 %s, 63
+          %a = getelementptr inbounds i64, ptr %base, i64 %m
+          ret ptr %a
+        }
+    """) == ["I_And 252", "I_Shl 1", "I_PtrAdd"]
+
+
+def test_shifted_mask_scale_needs_no_left_shift() -> None:
+    assert _rewritten("""
+        define i32 @f(i32 %x) {
+          %s = lshr i32 %x, 3
+          %m = and i32 %s, -1
+          %r = shl i32 %m, 3
+          ret i32 %r
+        }
+    """) == ["I_And -8"]
+
+
+@pytest.mark.parametrize(("shift", "uses"), [(4, ""), (1, "  store i64 %s, ptr %p\n")])
+def test_shifted_mask_scale_keeps_other_forms(shift: int, uses: str) -> None:
+    # A right shift past the scale, or one read elsewhere, stays.
+    operations = _rewritten(f"""
+        define i64 @f(i64 %x, ptr %p) {{
+          %s = lshr i64 %x, {shift}
+        {uses}  %m = and i64 %s, 63
+          %r = shl i64 %m, 3
+          ret i64 %r
+        }}
+    """)
+    assert "I_LShr " + str(shift) in operations
+
+
+@pytest.mark.parametrize("narrow", [0, 32])
+def test_masked_shift_to_narrow_width_drops_the_mask(narrow: int) -> None:
+    operations = _rewritten(
+        """
+        define i64 @f(i64 %x) {
+          %s = lshr i64 %x, 26
+          %m = and i64 %s, 63
+          ret i64 %m
+        }
+    """,
+        narrow,
+    )
+    if narrow:
+        assert operations == ["I_Trunc", "I_LShr 26", "I_ZExt"]
+    else:
+        assert operations == ["I_LShr 26", "I_And 63"]
+
+
+@pytest.mark.parametrize("mask", [31, 127, 64])
+def test_masked_shift_keeps_masks_of_other_widths(mask: int) -> None:
+    assert _rewritten(
+        f"""
+        define i64 @f(i64 %x) {{
+          %s = lshr i64 %x, 26
+          %m = and i64 %s, {mask}
+          ret i64 %m
+        }}
+    """,
+        32,
+    ) == ["I_LShr 26", f"I_And {mask}"]

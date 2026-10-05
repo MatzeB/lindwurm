@@ -307,6 +307,7 @@ def cg_function(
             layout,
             merge_store_bytes=8,
             combine_access_bytes=8,
+            free_narrow_bits=32,
         )
         run_pass(ctx.pass_context, lower_x86_selects, function, policy)
         run_pass(ctx.pass_context, split_x86_conditions, function)

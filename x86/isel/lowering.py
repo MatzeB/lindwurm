@@ -43,7 +43,13 @@ def lower_to_x86(
     legalize_x86_vectors(function, layout, policy, parallel_loads=parallel_loads)
     lower_x86_switches(function, layout, policy)
     lower_x86_mir(function, layout, policy)
-    rewrite_generic_mir(function, layout, merge_store_bytes=8, combine_access_bytes=8)
+    rewrite_generic_mir(
+        function,
+        layout,
+        merge_store_bytes=8,
+        combine_access_bytes=8,
+        free_narrow_bits=32,
+    )
     lower_x86_selects(function, policy)
     split_x86_conditions(function)
     plan_x86_abi(function, source)
