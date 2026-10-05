@@ -35,6 +35,77 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: edge copies and call-crossing register values
+
+Baseline `1345507`, final code `0e7be6b`, on `llparse_codex_2`. The changes
+are `f892142` (scratch registers before swaps), `529e1b0` (call-survival
+preferences through phi edges), and `0e7be6b` (flexible copies of fixed values
+that cross clobbers and block boundaries, plus removal of whole-register
+self-copies). These use the default allocator.
+
+The final comparison ran:
+
+```sh
+.venv/bin/python scripts/bench.py \
+  Shootout/heapsort Shootout-C++/heapsort Shootout/strcat@30000000 \
+  BenchmarkGame/nsieve-bits Misc-C++/stepanov_v1p2 \
+  Misc-C++/bigfib@th_75000 Shootout-C++/lists \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --cpu 3 --offsets 4 --work-name codex2-copy-cpu3 \
+  --json build/copy-quality/results.json
+```
+
+All fourteen program/configuration pairs passed their output checks. The
+artifacts are in `~/llparse_bench_state/codex2-copy-cpu3/`; the checkout's
+`build/copy-quality/bench.log` and `results.json` retain the final report.
+Three repetitions per offset, with four offsets for layout-sensitive cases.
+
+| Program | Static instructions, main → branch | Explicit rsp accesses, main → branch |
+|---|---:|---:|
+| Shootout/heapsort | 228 → 232 | 0 → 0 |
+| Shootout-C++/heapsort | 228 → 232 | 0 → 0 |
+| Shootout/strcat@30000000 | 101 → 96 | 14 → 10 |
+| BenchmarkGame/nsieve-bits | 205 → 202 | 2 → 0 |
+| Misc-C++/stepanov_v1p2 | 1300 → 1229 | 251 → 100 |
+| Misc-C++/bigfib@th_75000 | 2280 → 2245 | 507 → 415 |
+| Shootout-C++/lists | 345 → 343 | 87 → 87 |
+
+Heapsort's inner register permutation uses three ordinary moves in place of
+`xchg`, allowing hardware move elimination. Retired instructions rise about
+8%. The isolated scratch-register change `f892142`, measured with one offset
+and three repetitions on CPU 7, reduced cycles from 6.76G to 6.37G for C and
+6.81G to 6.35G for C++ (ratios 0.94 and 0.93). This is a single-position
+result, not a robust final speedup claim.
+
+Later four-offset measurements were inconsistent. CPU 5 reported final-code
+precursor ratios 1.07 for C heapsort and 0.93 for C++; the final CPU 3 run
+reported 0.81 and 0.93, with sibling-thread interference on both C
+configurations and the C++ baseline. Seven of the fourteen final results
+were flagged for interference, up to an entire run, while another checkout
+was running tests. These cycle ratios should not be used to claim a gain.
+Other final cycle ratios were about 0.99–1.01. A quiet-machine rerun is still
+needed to establish the runtime effect of the complete series.
+
+Strcat's repeated caller-to-callee-saved transfers disappear: the loop values
+start in surviving registers. Retired instructions fall from about 1.12G to
+968M (ratio 0.87), though libc dominates its runtime. Nsieve-bits keeps the
+malloc result across memset without an explicit stack store/reload. Stepanov
+keeps incoming pointers across its clock calls rather than spilling and
+reloading them. Its explicit rsp accesses fall 60%; bigfib's fall 18%.
+Those static improvements do not establish proportional runtime gains.
+
+Lists' stack-access count is unchanged in the final version. The final
+fixed-value split excludes rare clobbers to avoid unconditional preservation
+costs; an earlier unrestricted version had slightly fewer static accesses
+in lists and bigfib. Conditional callee-save slots remain intentional, and
+these changes do not solve every local pressure spill or invoke-result
+lifetime.
+
+Validation: `bash scripts/lint.sh` passed, and
+`bash scripts/test.sh --dist=worksteal` passed with 5,977 tests and 14 skips.
+The changed assembly expectations were regenerated with prysk and reviewed.
+
 ## 2026-10-04: 27 former vector fmuladd blockers added to the benchmark list
 
 The original inventory measured `d544e93`, before the element-wise intrinsic
