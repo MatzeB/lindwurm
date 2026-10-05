@@ -3146,6 +3146,9 @@ def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
     address = match_address(source_value, ctx.data_layout, bits=bits, fold_root=True)
     if address.base is source_value or address.index is source_value:
         return None
+    if address.base is None and address.index is None:
+        # Constant operands: an absolute `lea 1, %r` is a long `mov`.
+        return None
     op = I_LEA64r if bits == 64 else I_LEA64_32r
     operation = new_mi_operation(op, isel_parent(ctx, llvm_binop))
     _isel_address_op(ctx, operation, op.OP_src, address)

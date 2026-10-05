@@ -12,7 +12,7 @@
   \tmovq\t%rbx, -48(%rbp) (esc)
   \txorl\t%ebx, %ebx (esc)
   \tmovq\t%rbx, %rax (esc)
-  \torq\t$1, %rax (esc)
+  \tincq\t%rax (esc)
   \tmovq\t%rbx, %rcx (esc)
   \tshrq\t$1, %rcx (esc)
   \txorps\t%xmm0, %xmm0 (esc)
