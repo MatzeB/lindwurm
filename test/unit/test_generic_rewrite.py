@@ -265,12 +265,17 @@ def test_casts_of_constants_fold(
     assert not ctx.errors
 
 
-def _rewritten(source: str, free_narrow_bits: int = 0) -> list[str]:
+def _rewritten(
+    source: str, free_narrow_bits: int = 0, cheap_factors: tuple[int, ...] = ()
+) -> list[str]:
     module = parse(StringIO(source))
     assert module is not None
     function = llvm2mir(module.functions[0])
     rewrite_generic_mir(
-        function, module.get_data_layout(), free_narrow_bits=free_narrow_bits
+        function,
+        module.get_data_layout(),
+        free_narrow_bits=free_narrow_bits,
+        cheap_factors=cheap_factors,
     )
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -354,3 +359,27 @@ def test_masked_shift_keeps_masks_of_other_widths(mask: int) -> None:
     """,
         32,
     ) == ["I_LShr 26", f"I_And {mask}"]
+
+
+@pytest.mark.parametrize(
+    ("factor", "expected"),
+    [
+        (24, ["I_Mul 3", "I_Shl 3"]),
+        (48, ["I_Mul 3", "I_Shl 4"]),
+        (40, ["I_Mul 5", "I_Shl 3"]),
+        (45, ["I_Mul 9", "I_Mul 5"]),
+        (9, ["I_Mul 9"]),
+        (16, ["I_Mul 16"]),
+        (7, ["I_Mul 7"]),
+        (-24, ["I_Mul -24"]),
+    ],
+)
+def test_multiply_splits_into_cheap_factors(factor: int, expected: list[str]) -> None:
+    source = f"""
+        define i64 @f(i64 %x) {{
+          %m = mul i64 %x, {factor}
+          ret i64 %m
+        }}
+    """
+    assert _rewritten(source, cheap_factors=(3, 5, 9)) == expected
+    assert _rewritten(source) == [f"I_Mul {factor}"]

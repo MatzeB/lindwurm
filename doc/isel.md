@@ -129,6 +129,15 @@ table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
   The target states the width (32 on x86, where truncation is a
   subregister and 32-bit results are zero-extended); zero disables it.
 
+A target may also name `cheap_factors`, constants it multiplies by in one
+cheap instruction (x86: 3, 5 and 9, a LEA). A multiplication by such a
+factor times a power of two, or by a product of two of them, then splits:
+`x * 24` becomes `(x * 3) << 3` and `x * 45` becomes `(x * 9) * 5`, as in
+LLVM's x86 `combineMul`. Two one-cycle instructions beat a three-cycle
+`imul`, and where the product is an index, the shift becomes the address
+scale: GEP strides of 24 for three-pointer structs are everywhere in
+SQLite. A cheap factor or a power of two alone stays whole.
+
 A fourth rule widens a narrower-than-destination big-endian byte composition
 straight to its final width, dropping the intermediate extend: `sext i32
 (Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same

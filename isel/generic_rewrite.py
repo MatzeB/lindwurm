@@ -52,6 +52,8 @@ class RewriteContext:
     # Width an integer register operation may be narrowed to for free: its
     # truncation costs nothing and its result is zero-extended. Zero: none.
     free_narrow_bits: int = 0
+    # Constant factors the target multiplies by in one cheap instruction.
+    cheap_factors: tuple[int, ...] = ()
 
     def emit(
         self,
@@ -462,6 +464,66 @@ def _narrow_masked_shift(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _split_factor(factor: int, cheap: tuple[int, ...]) -> tuple[int, int] | None:
+    """(f, rest): `factor` as a cheap f times a power of two or another cheap
+    factor, largest f first; None if it is neither. A cheap factor stays
+    whole, and so does a power of two, which is a shift."""
+    if factor in cheap or factor & (factor - 1) == 0:
+        return None
+    for first in sorted(cheap, reverse=True):
+        if factor % first:
+            continue
+        rest = factor // first
+        if rest > 1 and (rest & (rest - 1) == 0 or rest in cheap):
+            return first, rest
+    return None
+
+
+def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+    """A multiplication by f * 2**k or by f * g, with f and g factors the
+    target multiplies by cheaply, becomes those multiplications and a shift,
+    as in LLVM's x86 combineMul: two LEAs or a LEA and a shift beat `imul`,
+    and an address scales away the shift. GEP strides such as 24 for a
+    three-pointer struct become `lea (%r,%r,2)` and an index scaled by 8."""
+    if operation.name is not ops.I_Mul or not ctx.cheap_factors:
+        return False
+    value, amount = g.data_inputs(operation)
+    factor = g.int_constant(amount)
+    if factor is None:
+        value, amount = amount, value
+        factor = g.int_constant(amount)
+    typ = g.value_type(operation.results[0])
+    if factor is None or not isinstance(typ, IntegerType) or factor <= 0:
+        return False
+    split = _split_factor(factor & ((1 << typ.bits) - 1), ctx.cheap_factors)
+    if split is None or g.int_constant(value) is not None:
+        return False
+    first, rest = split
+    result_type = LLVMValueType(typ)
+    product = ctx.emit(
+        operation,
+        ops.I_Mul,
+        (value, ctx.constant(operation, typ, first)),
+        result_type,
+    )
+    if rest & (rest - 1) == 0:
+        result = ctx.emit(
+            operation,
+            ops.I_Shl,
+            (product, ctx.constant(operation, typ, rest.bit_length() - 1)),
+            result_type,
+        )
+    else:
+        result = ctx.emit(
+            operation,
+            ops.I_Mul,
+            (product, ctx.constant(operation, typ, rest)),
+            result_type,
+        )
+    ctx.replace(operation, result)
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -631,6 +693,7 @@ REWRITE_RULES = (
     _fold_constant_cast,
     _fold_shifted_mask_scale,
     _narrow_masked_shift,
+    _split_multiply,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
     _rewrite_bswap,
@@ -644,17 +707,20 @@ def rewrite_generic_mir(
     merge_store_bytes: int = 0,
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
+    cheap_factors: tuple[int, ...] = (),
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
     `free_narrow_bits` is a width to which wider integer operations narrow
     for free (truncation is a register subset, results are zero-extended);
-    zero disables the rewrites that need it.
+    zero disables the rewrites that need it. `cheap_factors` are constants
+    the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
+    LEA); larger products of them and powers of two split into those.
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
-    ctx = RewriteContext(function, layout, free_narrow_bits)
+    ctx = RewriteContext(function, layout, free_narrow_bits, cheap_factors)
     changed = False
     again = True
     while again:

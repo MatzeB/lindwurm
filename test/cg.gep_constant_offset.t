@@ -10,7 +10,8 @@ A constant added to a GEP index ends up in the address displacement.
   .type\tupper_left,@function (esc)
   upper_left:
   \tmovslq\t8(%rdi), %rax (esc)
-  \timulq\t$320, %rax, %rax (esc)
+  \tleaq\t(%rax,%rax,4), %rax (esc)
+  \tshlq\t$6, %rax (esc)
   \taddq\t%rax, %rsi (esc)
   \tmovslq\t12(%rdi), %rdi (esc)
   \tmovq\t-328(%rsi,%rdi,8), %rax (esc)

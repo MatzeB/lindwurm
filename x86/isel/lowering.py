@@ -49,6 +49,7 @@ def lower_to_x86(
         merge_store_bytes=8,
         combine_access_bytes=8,
         free_narrow_bits=32,
+        cheap_factors=(3, 5, 9),
     )
     lower_x86_selects(function, policy)
     split_x86_conditions(function)
