@@ -2337,7 +2337,7 @@ def _entry_state(
             ctx, block, argument, argument_type, assigned_units, allocated
         )
         avoid_units = (
-            next_uses.lookahead(argument).may_clobber
+            next_uses.lookahead(argument).affinity_clobbers
             | _carried_preferences(ctx, block, argument, allocated)[0]
         )
         if register is None or _clobbered(avoid_units, register):
@@ -2630,7 +2630,7 @@ def _argument_register(
     assert ctx.flow is not None
     ahead = ctx.flow.cursor(block).lookahead(argument)
     carried_units, carried_hints = _carried_preferences(ctx, block, argument, allocated)
-    avoid_units = ahead.may_clobber | carried_units
+    avoid_units = ahead.affinity_clobbers | carried_units
     votes: dict[Register, float] = {}
     for hint in carried_hints:
         votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight

@@ -406,6 +406,15 @@ chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
 
+Block-argument placement also uses a separate clobber preference propagated
+through phi transfers. A value passed unchanged through several arguments
+can then start in a register that survives calls in its later incarnations,
+avoiding a move to a callee-saved register and back on every loop iteration.
+This preference does not extend the source value's lifetime: the ordinary
+clobber summary still stops at a phi, and local hazards and spill decisions
+continue to use that summary. If all surviving registers are occupied, the
+usual boundary victim selection and fallback still apply.
+
 Register cycles first borrow a free compatible register, excluding reserved
 registers, pending destinations, and values already in place. Ordinary copies
 can benefit from hardware move elimination; x86's register `XCHG` executes

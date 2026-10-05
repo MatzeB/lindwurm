@@ -74,6 +74,8 @@ class Summary:
     transfer: int = _NEVER
     use_weight: float = 0.0
     may_clobber: RegisterUnits = 0
+    # Soft coalescing preference across phi edges, not this lifetime's hazards.
+    affinity_clobbers: RegisterUnits = 0
     local_before_use: RegisterUnits = 0
     hints: tuple[Hint, ...] = ()
 
@@ -102,6 +104,7 @@ def _shift(summary: Summary, distance: int) -> Summary:
         min(summary.transfer + distance, _NEVER),
         summary.use_weight,
         summary.may_clobber,
+        summary.affinity_clobbers,
         summary.local_before_use,
         tuple(
             Hint(h.register, min(h.distance + distance, _NEVER), h.weight)
@@ -122,6 +125,7 @@ def _merge(first: Summary, second: Summary) -> Summary:
         # would count a use twice where the paths join before it.
         use_weight=max(first.use_weight, second.use_weight),
         may_clobber=first.may_clobber | second.may_clobber,
+        affinity_clobbers=first.affinity_clobbers | second.affinity_clobbers,
         # A union across successors is not an unavoidable clobber.
         hints=_hints(first.hints, second.hints),
     )
@@ -320,6 +324,7 @@ class FlowInfo:
                 summary = replace(
                     summary,
                     may_clobber=summary.may_clobber | event.units,
+                    affinity_clobbers=summary.affinity_clobbers | event.units,
                     local_before_use=summary.local_before_use | event.units,
                     hints=tuple(
                         h

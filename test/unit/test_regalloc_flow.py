@@ -264,6 +264,10 @@ def test_phi_clobbers_do_not_extend_the_source_register_lifetime() -> None:
     flow = _flow(fn)
     assert flow.cursor(blocks["entry"]).lookahead(value).may_clobber == 0
     assert (
+        flow.cursor(blocks["entry"]).lookahead(value).affinity_clobbers
+        == R0.register_units
+    )
+    assert (
         flow.cursor(blocks["exit"]).lookahead(target).may_clobber == R0.register_units
     )
 
@@ -417,3 +421,27 @@ def test_self_phi_still_records_an_edge_transfer() -> None:
     _use(blocks["loop"], argument)
     ahead = _flow(fn).cursor(blocks["loop"]).lookahead(argument)
     assert ahead.transfer == 8
+
+
+def test_phi_clobber_preference_propagates_around_loop() -> None:
+    fn, blocks = _function(
+        {
+            "entry": ("header",),
+            "header": ("body",),
+            "body": ("header", "exit"),
+            "exit": (),
+        }
+    )
+    initial = _argument(blocks["entry"])
+    header = _argument(blocks["header"])
+    body = _argument(blocks["body"])
+    blocks["entry"].outs[0].add_operand(initial)
+    blocks["header"].outs[0].add_operand(header)
+    blocks["body"].outs[0].add_operand(body)
+    _use(blocks["header"], header)
+    _call(blocks["body"], R0, R1)
+    _use(blocks["body"], body)
+    ahead = _flow(fn).cursor(blocks["header"]).lookahead(header)
+    assert ahead.may_clobber == 0
+    assert ahead.local_before_use == 0
+    assert ahead.affinity_clobbers == R0.register_units | R1.register_units
