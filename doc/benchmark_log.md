@@ -35,6 +35,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-04: constant folding, masked shifts, LEA forms of shl/or/mul
+
+Baseline main `593907f`, final code `0466a17`, on `claude_2`. The changes are
+`f087397` (immediate stores for memcpy from constant globals), `c8901d6`
+(folding casts of constants), `cd7ea80` (masked right shifts into address
+scales and 32-bit shifts), `fea0a16` (`shl` by 1-3 as LEA), `4b339a6`
+(`or disjoint` as `add`), `cb4bdd7` (no register-less LEA) and `f47529e`
+(multiplications split into 3/5/9 and shifts). Averaged over positions,
+CPU 7, against main and llc:
+
+| program | main | branch | llc |
+|---|---|---|---|
+| Shootout/heapsort cycles | 7.21G | 0.96 | 0.93 |
+| Shootout-C++/heapsort cycles | 7.16G | 0.92 | 0.83 |
+| heapsort instructions (both) | 4.08G | 0.91 | 0.92 |
+| VersaBench/ecbdes cycles | 5.03G | 0.91 | 0.94 |
+| VersaBench/ecbdes instructions | 12.4G | 0.94 | 0.94 |
+| BenchmarkGame/nsieve-bits cycles | 1.22G | 0.99 | 0.92 |
+| BitBench/drop3 cycles | 432M | 0.98 | 0.91 |
+| sqlite3, salsa20, PathFinder, richards, functionobjects | | 1.00-1.01 | |
+
+ecbdes gains from the masked shifts: DES's S-box indices `(x >> 2) & 63`
+scaled by 8 become `x & 252` scaled by 2, and `(x >> 26) & 63` one `shrl`.
+heapsort gains from `lea (%r,%r)` for `2 * i` and `lea 1(...)` for its
+`or disjoint` sibling index. sqlite3 went from 7906 `imul` to 734 (llc:
+522) without a measurable change in cycles. strcat, timed nowhere, stores
+"hello\n" as two immediates like llc.
+
+`or disjoint` alone, against the same branch with it reverted, with 8
+positions and 5 runs each: heapsort 0.98 and 0.97, nsieve-bits 0.97, drop3
+1.00 cycles. drop3 executes 3% more instructions with it: the untied LEAs
+change register choices, and the allocator then fails to coalesce some
+`add $3` (`leal 3(%rsi), %eax; movq %rax, %rsi`).
+
 ## 2026-10-04: edge copies and call-crossing register values
 
 Baseline `1345507`, final code `0e7be6b`, on `llparse_codex_2`. The changes
