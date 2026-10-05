@@ -361,11 +361,46 @@ def test_pushed_slots_roundtrip_through_mir() -> None:
 
 def test_callee_saves_spilled_on_a_cold_path_stay_spills() -> None:
     function = _laid_out(_PUSH_POP, "cold")
-    assert not _pushed_slots(function)
+    # The incoming argument now survives the mandatory entry call in a
+    # callee-saved register. Registers borrowed only by the cold loop must
+    # still use conditional stores and reloads instead of entry pushes.
+    slots = spill_slots(function)
+    conditional = [
+        save for save in callee_saves(function, slots) if save.slot.pushed is None
+    ]
+    assert conditional
+    assert all(
+        store.block is not function.entry()
+        for save in conditional
+        for store in slots[save.slot].stores
+    )
     x86_prologue_epilogue(function)
     _verify(function)
     operations = [op for block in function.blocks for op in block.operations]
-    assert not any(op.name in (I_PUSH64r, I_POP64r) for op in operations)
+    assert all(
+        store in operations for save in conditional for store in slots[save.slot].stores
+    )
+    assert all(
+        load in operations for save in conditional for load in slots[save.slot].loads
+    )
+
+
+def test_rare_call_does_not_force_unconditional_fixed_value_preservation() -> None:
+    function = _laid_out("""
+        declare void @callee()
+        define i64 @rare(i64 %a, i1 %first, i1 %second) {
+        entry:
+          br i1 %first, label %next, label %done
+        next:
+          br i1 %second, label %call, label %done
+        call:
+          call void @callee()
+          br label %done
+        done:
+          ret i64 %a
+        }
+    """)
+    assert not _pushed_slots(function)
 
 
 def test_values_carried_round_loops_are_recognized_and_removed() -> None:

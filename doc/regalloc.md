@@ -406,6 +406,28 @@ chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
 
+Before assigning registers, fixed-register definitions whose lifetime crosses
+a clobber of their ABI register and leaves their defining block receive a
+flexible copy immediately after the definition. Local-only lifetimes retain
+the existing local preservation mechanism. This includes entry arguments and ordinary call results. Uses of
+the original value become uses of the copy, allowing it to choose a surviving
+register throughout its cross-block lifetime. Without this split, local
+preservation cannot change the fixed value's boundary location, and calls
+force stores and reloads even when a callee-saved register could be borrowed.
+
+The split requires a compatible allocatable register that avoids the known
+clobbers. The hottest actual clobber must execute at least half as often as
+the definition; rare-path spills should not become unconditional preservation
+copies and callee-save evictions. Immutable clobber events provide those
+weights in one linear scan. It skips reserved registers, subregister
+definitions, and terminator results, whose unwind-edge semantics need separate handling. Values with no
+surviving register, such as SysV XMM values across calls, retain their existing
+spill behavior. Liveness and immutable lookahead are rebuilt after insertion;
+normal allocation prices any callee-save eviction and reconciles all edges.
+Loop-invariant records follow the flexible replacements as well. Target late
+combining can remove a copy that ends up in its input register when the
+opcode guarantees no other effects.
+
 Block-argument placement also uses a separate clobber preference propagated
 through phi transfers. A value passed unchanged through several arguments
 can then start in a register that survives calls in its later incarnations,

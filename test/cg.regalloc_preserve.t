@@ -20,9 +20,8 @@ A later forced spill stores before the first move, without unused move chains.
   .p2align\t4, 0x90 (esc)
   .type\tpreserve_rdx,@function (esc)
   preserve_rdx:
-  \tmovq\t%rdx, %rax (esc)
+  \tmovq\t%rdx, %rcx (esc)
   \txorl\t%edx, %edx (esc)
-  \tmovq\t%rax, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \tdivq\t%rsi (esc)
   \taddq\t%rcx, %rax (esc)

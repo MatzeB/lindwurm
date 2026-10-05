@@ -188,15 +188,47 @@ def test_later_spill_uses_first_preservation_point(intervening_use: bool) -> Non
     assert len(context.spill_points[value]) == 1
 
 
-def test_live_out_value_keeps_the_existing_memory_fallback() -> None:
+def test_fixed_live_out_value_gets_a_flexible_surviving_location() -> None:
     function, block, value = _function()
     _clobber(block, 1)
     _op(block, JUMP)
     successor = Block(parent=function)
     function.blocks.append(successor)
     block.add_successor(successor)
-    _input(_op(successor), value)
+    use = _op(successor)
+    _input(use, value)
     _op(successor, END)
     context = _allocate(function)
-    assert value in context.spill_infos
-    assert all(operation.name is not COPY for operation in block.operations)
+    assert not context.spill_infos
+    assert get_register(use.operands[0].value) is REGS[1]
+    copies = [operation for operation in block.operations if operation.name is COPY]
+    assert len(copies) == 1
+    assert copies[0].operands[0].value is value
+
+
+@pytest.mark.parametrize("from_call", [False, True])
+@pytest.mark.parametrize("clobbers", [1, 3, 15])
+def test_fixed_value_crosses_call_and_block_boundary(
+    from_call: bool, clobbers: int
+) -> None:
+    function, block, value = _function()
+    if from_call:
+        value = _clobber(block, 15).add_result(FixedRegisterResult(REGS[0]))
+    call = _clobber(block, clobbers)
+    _op(block, JUMP)
+    successor = Block(parent=function)
+    function.blocks.append(successor)
+    block.add_successor(successor)
+    use = _op(successor)
+    _input(use, value)
+    _op(successor, END)
+    context = _allocate(function)
+    if clobbers == 15:
+        assert value in context.spill_infos
+        assert all(op.name is not COPY for op in block.operations)
+    else:
+        assert not context.spill_infos
+        assert not get_register(use.operands[0].value).register_units & clobbers
+        copies = [op for op in block.operations if op.name is COPY]
+        assert len(copies) == 1
+        assert block.operations.index(copies[0]) < block.operations.index(call)

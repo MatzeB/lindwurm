@@ -190,7 +190,9 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
             if affected:
                 for value in values:
                     if value is not reader:
-                        events.append(_Event(value, position, _Kind.CLOBBER, affected))
+                        # Keep the entire write mask: a fixed value may be
+                        # copied into another register to survive this clobber.
+                        events.append(_Event(value, position, _Kind.CLOBBER, units))
 
     for value in liveness[block].live_out:
         add(value)
@@ -369,6 +371,16 @@ class FlowInfo:
             summary, anchor = current.get(value, (EMPTY, block.end))
             entry[value] = _shift(summary, anchor)
         return entry
+
+    def clobber_weights(self) -> dict[Value, float]:
+        """Frequency of the hottest actual clobber in each value's lifetime."""
+        weights: dict[Value, float] = {}
+        for block in self.blocks.values():
+            weight = self.weight(block.block)
+            for event in block.events:
+                if event.kind is _Kind.CLOBBER:
+                    weights[event.value] = max(weights.get(event.value, 0.0), weight)
+        return weights
 
     def cursor(self, block: Block) -> FlowCursor:
         return FlowCursor(self.blocks[block])

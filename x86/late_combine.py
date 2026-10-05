@@ -5,6 +5,7 @@ LEAs become ADD/SUB, or INC/DEC when policy permits, and `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
+Whole-register GPR copies whose source and destination agree are removed.
 
 Rewrite matchers query EFLAGS liveness after their instruction on demand.
 The shared register query caches block-exit facts and advances a backward cursor.
@@ -32,6 +33,7 @@ from .gen.instructions import (
     I_LEA64r,
     I_MOV32r0,
     I_MOV32ri,
+    I_MOV64rr,
     I_SUB32ri,
     I_SUB64ri32,
 )
@@ -186,6 +188,12 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     flags_liveness = RegisterLivenessQuery(function, frozenset({R_EFLAGS}))
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
+            if operation.name is I_MOV64rr and assigned_register(
+                operation.results[0]
+            ) is assigned_register(operation.operands[0].value):
+                replace_uses_with(operation.results[0], operation.operands[0].value)
+                invalidate_operation(operation)
+                continue
             match = None
             if operation.name in (I_LEA64_32r, I_LEA64r):
                 match = _match_lea(operation, policy, flags_liveness)

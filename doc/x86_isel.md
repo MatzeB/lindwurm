@@ -886,6 +886,11 @@ unsupported intrinsic variants; this is not a port of all LLVM memory lowering.
 
 ## Late combining
 
+A whole-register `MOV64rr` whose allocated source and destination agree is
+removed, redirecting its result's SSA uses to the input. This includes
+preservation copies that stayed in their input register under pressure.
+Narrower copies remain: a 32-bit self-move can clear the register's upper bits.
+
 `x86_late_combine()` (`x86/late_combine.py`) runs after register allocation and
 before frame layout. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
 ADD for two unscaled registers, or ADD of a register to itself for a doubled

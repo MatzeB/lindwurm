@@ -23,6 +23,7 @@ from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
+    TERMINATOR,
     Block,
     BlockArgument,
     BlockEdge,
@@ -3186,6 +3187,59 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             forget(block, value)
 
 
+def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) -> bool:
+    """Let ABI-pinned values choose a surviving register after their definition."""
+    assert ctx.flow is not None
+    candidates = [
+        value
+        for block in function.blocks
+        if block.operations
+        for value in (
+            *block.arguments,
+            *(r for op in block.operations for r in op.results),
+        )
+        if isinstance(value.type, FixedRegisterResult)
+        and ctx.copy_register_class(value) is not None
+        and value.type.subregister_index is None
+        and value.type.register not in ctx.unallocatable_modeled
+    ]
+    weights = ctx.flow.clobber_weights()
+    replacements: dict[Value, Value] = {}
+    for value in candidates:
+        block = _definition_block(value)
+        # Local preservation already handles a value confined to one block.
+        # Only cross-block values need a new, flexible boundary identity.
+        if value not in ctx.liveness[block].live_out:
+            continue
+        # Do not turn a rare path's spill into an unconditional preservation
+        # copy and callee-save eviction at the definition.
+        if 2 * weights.get(value, 0.0) < _weight(ctx, block):
+            continue
+        if isinstance(value, OpResult) and value.owner.has_trait(TERMINATOR):
+            continue
+        cursor = ctx.flow.cursor(block)
+        if isinstance(value, OpResult):
+            cursor.move(value.owner)
+        constraint = value.type
+        assert isinstance(constraint, FixedRegisterResult)
+        clobbers = cursor.lookahead(value).may_clobber
+        register_class = ctx.copy_register_class(value)
+        assert register_class is not None
+        if not _clobbered(clobbers, constraint.register) or not any(
+            not _clobbered(clobbers | ctx.unallocatable_units, register)
+            for register in register_class
+        ):
+            continue
+        uses = list(value.uses)
+        replacement = ctx.make_copy(_after_definition(value), value)
+        for use in uses:
+            use.set(replacement)
+        replacements[value] = replacement
+    for carried in ctx.carried.values():
+        carried.value = replacements.get(carried.value, carried.value)
+    return bool(replacements)
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -3211,6 +3265,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
+    if _split_fixed_clobbered_values(ctx, function):
+        ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
+        ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)
     _measure_loop_pressure(ctx, function)

@@ -35,7 +35,7 @@ from scheduler.schedule import schedule_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
-from x86.gen.registers import R_RDI
+from x86.gen.registers import R_XMM0
 from x86.isel.lowering import lower_to_x86
 from x86.mutate import make_jump
 from x86.parse import parse_mir
@@ -47,7 +47,7 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 def _allocated_diamond() -> MIFunction:
     return _allocate("""
         declare void @callee()
-        define i32 @restore(i32 %a, i32 %condition) {
+        define double @restore(double %a, i32 %condition) {
         entry:
           %cond = icmp eq i32 %condition, 0
           br i1 %cond, label %skip, label %call
@@ -57,8 +57,8 @@ def _allocated_diamond() -> MIFunction:
           call void @callee()
           br label %join
         join:
-          %result = add i32 %a, 1
-          ret i32 %result
+          %result = fadd double %a, 1.0
+          ret double %result
         }
     """)
 
@@ -87,11 +87,11 @@ def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None
     function = _allocated_diamond()
     assert not _errors(function)
     join = next(block for block in function.blocks if block.name == "join")
-    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_RDI)
+    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_XMM0)
     sources = [edge.operands[preserved.index].value for edge in join.ins]
     assert any(isinstance(value, BlockArgument) for value in sources)
     assert any(
-        isinstance(value, OpResult) and value.owner.name is I_MOV64rm
+        isinstance(value, OpResult) and value.owner.name is I_MOVUPSrm
         for value in sources
     )
     assert any(
@@ -110,10 +110,10 @@ def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None
 def test_old_unrewritten_use_is_rejected_even_with_the_correct_register() -> None:
     function = _allocated_diamond()
     original = next(
-        arg for arg in function.entry().arguments if assigned_register(arg) is R_RDI
+        arg for arg in function.entry().arguments if assigned_register(arg) is R_XMM0
     )
     join = next(block for block in function.blocks if block.name == "join")
-    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_RDI)
+    preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_XMM0)
     operand = next(
         use
         for use in preserved.uses
@@ -152,7 +152,14 @@ def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
         if operation.name in (I_MOV64rm, I_MOVUPSrm)
     ]
     assert len(restores) == 3
-    assert all(operation.block is function.entry() for operation in restores)
+    vector_restores = [op for op in restores if op.name is I_MOVUPSrm]
+    assert len(vector_restores) == 1
+    assert vector_restores[0].block is function.entry()
+    # The GPR inputs survive in callee-saved registers; their callers' values
+    # are restored only on the return path, never in the repeated loop.
+    for operation in restores:
+        if operation.name is I_MOV64rm:
+            assert any(edge.dest is function.exit() for edge in operation.block.outs)
     out = StringIO()
     print_function(print_context(out), function)
     parsed = list(parse_mir(StringIO(out.getvalue())))

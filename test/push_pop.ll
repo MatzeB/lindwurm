@@ -75,9 +75,10 @@ done:
 }
 
 ; The call in the entry needs the frame there, but the callee-saved registers
-; are only needed on a path taken a quarter of the time: pushing them in the
-; entry would cost the other paths more than the spills save, so they stay
-; spills.
+; borrowed by the loop are only needed on a path taken a quarter of the time:
+; pushing those in the entry would cost the other paths more than their spills
+; save, so they stay spills. Preserving an incoming argument across the mandatory
+; entry call can independently need a pushed register.
 define i64 @cold(i64 %b, i64 %n) {
 entry:
   %a = call i64 @source()

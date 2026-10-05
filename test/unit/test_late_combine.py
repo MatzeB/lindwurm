@@ -355,3 +355,24 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
     _verify(function)
     assert function.blocks[0].operations[1].name.name == "MOV32ri"
     assert function.blocks[1].operations[1].name.name == "MOV32r0"
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+def test_identity_copy_removal_preserves_narrow_zero_extension(bits: int) -> None:
+    suffix = "@sub_32bit" if bits == 32 else ""
+    function = _parse(f"""mi_function identity scheduled registers_assigned {{
+      entry(s:state, x:%RAX) {{
+        y:RAX{suffix} = MOV{bits}rr x:GR64{suffix}
+        RET64
+      exit: s, y
+      }}
+      exit(s1:state, result:%RAX) {{ }}
+    }}""")
+    x86_late_combine(function)
+    _verify(function)
+    names = [op.name.name for op in function.entry().operations]
+    assert (f"MOV{bits}rr" in names) == (bits == 32)
+    if bits == 64:
+        assert (
+            function.entry().outs[0].operands[1].value is function.entry().arguments[1]
+        )
