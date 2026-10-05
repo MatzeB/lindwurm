@@ -20,6 +20,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import as_value, insert_before
+from llvm_ir.constant_bytes import constant_global_address, constant_global_bytes
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -29,6 +30,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
@@ -322,15 +324,65 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
     return value
 
 
+def _constant_source(
+    source: Value, layout: DataLayout, depth: int = 0
+) -> tuple[GlobalVariable, int] | None:
+    """The constant global and offset a copy reads from, if known."""
+    target = g.payload(source)
+    if isinstance(target, Constant):
+        return constant_global_address(target, layout)
+    if depth < 8 and g.matches(source, ops.I_PtrAdd):
+        operands = g.defining_op(source)
+        assert operands is not None
+        base, amount = (operand.value for operand in operands.operands[:2])
+        offset = g.int_constant(amount)
+        if offset is None:
+            return None
+        address = _constant_source(base, layout, depth + 1)
+        if address is not None:
+            return address[0], address[1] + offset
+    return None
+
+
+def _source_constants(
+    source: Value, chunks: list[tuple[int, MemOpAccess]], layout: DataLayout
+) -> dict[int, Constant]:
+    """Chunks whose bytes come from a constant initializer, by index.
+
+    Integer chunks become immediates. A vector chunk would have to be loaded
+    from a constant pool instead, which is no better than reading the source,
+    so only zeros replace a vector load, as in LLVM's getMemcpyLoadsAndStores.
+    """
+    address = _constant_source(source, layout)
+    if address is None:
+        return {}
+    variable, base = address
+    constants: dict[int, Constant] = {}
+    for index, (offset, access) in enumerate(chunks):
+        data = constant_global_bytes(variable, base + offset, access.size, layout)
+        if data is None:
+            return {}
+        type = access.type
+        if isinstance(type, IntegerType):
+            constants[index] = ConstantInt(
+                type, int.from_bytes(data, "little", signed=True)
+            )
+        elif not any(data):
+            constants[index] = ConstantAggregateZero(type)
+    return constants
+
+
 def _expand(
     call: Operation,
     routine: str,
     chunks: list[tuple[int, MemOpAccess]],
-    index_type: IntegerType,
+    layout: DataLayout,
     *,
     parallel_loads: bool,
 ) -> None:
     destination, source, _length = g.call_arguments(call)[:3]
+    index_type = IntegerType(layout.index_size_bits())
+    constants = {} if routine == "memset" else _source_constants(source, chunks, layout)
     inputs = [
         operand.value for operand in call.operands if operand.value.type is type_state
     ]
@@ -344,7 +396,10 @@ def _expand(
     reads: list[Value] = []
     if routine == "memmove":
         # Unknown overlap requires a snapshot of the complete source range.
-        for offset, access in chunks:
+        for index, (offset, access) in enumerate(chunks):
+            if index in constants:
+                values.append(_constant(ctx, constants[index]))
+                continue
             load = _emit(
                 ctx,
                 ops.I_Load,
@@ -363,7 +418,9 @@ def _expand(
     for index, (offset, access) in enumerate(chunks):
         if parallel_stores:
             state = incoming
-        if routine == "memcpy":
+        if index in constants and routine == "memcpy":
+            value = _constant(ctx, constants[index])
+        elif routine == "memcpy":
             load = _emit(
                 ctx,
                 ops.I_Load,
@@ -447,6 +504,6 @@ def lower_memory_intrinsics(
             )
             if chunks is None:
                 continue
-            _expand(call, routine, chunks, index_type, parallel_loads=parallel_loads)
+            _expand(call, routine, chunks, data_layout, parallel_loads=parallel_loads)
             changed = True
     return changed

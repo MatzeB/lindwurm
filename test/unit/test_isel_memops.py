@@ -638,3 +638,78 @@ def test_native_constant_vector_fill(inline_library: ctypes.CDLL) -> None:
         buffer = (ctypes.c_ubyte * 40)(*range(40))
         run(ctypes.byref(buffer, 1), None, 0, 0)
         assert bytes(buffer) == bytes([0, *([byte] * 31), *range(32, 40)])
+
+
+def _constant_copy(global_text: str, kind: str, size: int, offset: int = 0) -> str:
+    return f"""
+        {global_text}
+        declare void @llvm.{kind}.p0.p0.i64(ptr, ptr, i64, i1)
+        define void @test(ptr %dest) {{
+            call void @llvm.{kind}.p0.p0.i64(
+                ptr %dest, ptr getelementptr (i8, ptr @g, i64 {offset}),
+                i64 {size}, i1 false)
+            ret void
+        }}
+    """
+
+
+def _stored_bytes(function: MIFunction) -> tuple[bytes, int]:
+    """Bytes of the constant stores in program order, and the remaining loads."""
+    data = b""
+    loads = 0
+    for block in function:
+        for instruction in block:
+            if instruction.name is ops.I_Load:
+                loads += 1
+            if instruction.name is ops.I_Store:
+                value = instruction.operands[0].value
+                typ = g.value_type(value)
+                constant = g.int_constant(value)
+                assert isinstance(typ, IntegerType)
+                if constant is None:
+                    continue
+                data += (constant & ((1 << typ.bits) - 1)).to_bytes(
+                    typ.bits // 8, "little"
+                )
+    return data, loads
+
+
+@pytest.mark.parametrize("kind", ["memcpy", "memmove"])
+@pytest.mark.parametrize(
+    ("global_text", "offset", "expected"),
+    [
+        ('@g = private constant [8 x i8] c"hello\\0A\\00\\00"', 0, b"hello\n\0"),
+        ('@g = private constant [8 x i8] c"hello\\0A\\00\\00"', 1, b"ello\n\0\0"),
+        (
+            "@g = internal constant { i8, i32, i16 } { i8 -1, i32 305419896, i16 -2 }",
+            0,
+            b"\xff\0\0\0\x78\x56\x34",
+        ),
+        ("@g = constant [2 x double] [double 1.0, double 0.0]", 0, b"\0" * 6 + b"\xf0"),
+        ("@g = linkonce_odr constant [8 x i8] zeroinitializer", 1, b"\0" * 7),
+    ],
+)
+def test_copy_from_constant_global_stores_immediates(
+    kind: str, global_text: str, offset: int, expected: bytes
+) -> None:
+    module = _module(_constant_copy(global_text, kind, len(expected), offset))
+    function = llvm2mir(_function(module))
+    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    _check_uses(function)
+    assert _stored_bytes(function) == (expected, 0)
+
+
+@pytest.mark.parametrize(
+    "global_text",
+    [
+        '@g = global [8 x i8] c"hello\\0A\\00\\00"',
+        '@g = weak constant [8 x i8] c"hello\\0A\\00\\00"',
+        '@g = private externally_initialized constant [8 x i8] c"hello\\0A\\00\\00"',
+        "@g = private constant [1 x ptr] [ptr @g]",
+    ],
+)
+def test_copy_from_variable_global_keeps_loads(global_text: str) -> None:
+    module = _module(_constant_copy(global_text, "memcpy", 8))
+    function = llvm2mir(_function(module))
+    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert _stored_bytes(function)[1] == 1

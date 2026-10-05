@@ -653,6 +653,17 @@ extension/multiplication for scalar patterns and insert/shuffle for vector
 splats, reusing each pattern across stores. Budgets bound code growth and the
 number of simultaneously live loaded values.
 
+A copy whose source is a constant global at a constant offset stores
+immediates instead of loading: `llvm_ir/constant_bytes.py` reads the
+initializer's bytes, and every integer chunk becomes a constant store without
+a state-threaded load. The global must be `constant`, with a linkage whose
+initializer cannot be replaced at link time (not weak, linkonce, common or
+extern_weak), not `externally_initialized` and not thread-local. Bytes holding
+an address keep the whole copy as loads, since only the linker knows them.
+A vector chunk keeps its load unless its bytes are all zero: a nonzero vector
+constant would itself be a load from a constant pool. Memmove from such a
+source needs no snapshot for the folded chunks.
+
 The pass reads current MIR operands and replaces state uses through the normal
 IR mutation helpers. Generic loads/stores then use the ordinary legalization,
 scheduling and selection machinery. Only debug locations are copied: whole-copy
@@ -681,9 +692,10 @@ LLVM's
 loads every piece, joins their chains with a TokenFactor, then issues stores.
 It rechecks alignment for shifted final accesses. Our preparation produces
 ordinary LLVM operations; the existing state planner supplies the equivalent
-read join. Stores remain serial under our current state model. LLVM can also
-raise destination stack alignment and turn constant-source copies into
-constant stores. Those optimizations, libc/REP cost comparisons and vector
+read join. Stores remain serial under our current state model. Constant-source copies follow
+[`getMemcpyLoadsAndStores`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L9430),
+which stores `getMemsetStringVal()` immediates for scalar integer chunks and
+zero vectors. LLVM can also raise destination stack alignment. That, libc/REP cost comparisons and vector
 instruction legalization remain separate from this pass.
 
 ## Masked memory intrinsics

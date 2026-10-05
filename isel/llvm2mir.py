@@ -18,20 +18,16 @@ from ir.ir import Block, Operation, OperationName, Value
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import (
     Constant,
-    ConstantExpr,
-    ConstantExprOpcode,
     ConstantInt,
-    GetElementPtrConstantExpr,
     PoisonValue,
-    PtrAddConstantExpr,
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
-from llvm_ir.gep import decompose_gep, signed_index
-from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Alloca,
     CallBase,
@@ -149,52 +145,11 @@ def _effectful(instruction: Instruction) -> bool:
     return isinstance(instruction, Alloca) or llvm_instruction_needs_state(instruction)
 
 
-def _constant_global_address(
-    pointer: LLVMValue, layout: DataLayout, depth: int = 0
-) -> tuple[GlobalVariable, int] | None:
-    if depth >= 8:
-        return None
-    if isinstance(pointer, GlobalVariable):
-        return pointer, 0
-    if isinstance(
-        pointer, (llvm_instructions.GetElementPtr, GetElementPtrConstantExpr)
-    ):
-        try:
-            offset = decompose_gep(pointer, layout)
-        except LayoutError:
-            return None
-        if offset.terms:
-            return None
-        base = _constant_global_address(pointer.operands[0], layout, depth + 1)
-        return (base[0], base[1] + offset.constant) if base is not None else None
-    if isinstance(pointer, (llvm_instructions.PtrAdd, PtrAddConstantExpr)):
-        offset = pointer.operands[1]
-        if not isinstance(offset, ConstantInt) or not isinstance(
-            offset.type, IntegerType
-        ):
-            return None
-        base = _constant_global_address(pointer.operands[0], layout, depth + 1)
-        if base is None:
-            return None
-        index_bits = layout.index_size_bits(0)
-        return base[0], base[1] + signed_index(
-            offset.value, min(offset.type.bits, index_bits)
-        )
-    if isinstance(pointer, llvm_instructions.BitCast):
-        return _constant_global_address(pointer.operands[0], layout, depth + 1)
-    if (
-        isinstance(pointer, ConstantExpr)
-        and pointer.opcode is ConstantExprOpcode.BITCAST
-    ):
-        return _constant_global_address(pointer.operands[0], layout, depth + 1)
-    return None
-
-
 def _constant_global_load(instruction: Instruction, layout: DataLayout) -> bool:
     if not is_parallel_load(instruction):
         return False
     assert isinstance(instruction, Load)
-    address = _constant_global_address(instruction.operands[Load.OP_ptr], layout)
+    address = constant_global_address(instruction.operands[Load.OP_ptr], layout)
     if address is None:
         return False
     global_value, offset = address
