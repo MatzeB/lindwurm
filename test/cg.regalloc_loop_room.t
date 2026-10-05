@@ -15,9 +15,9 @@ outer loop's header to its back edge:
   decode:
   \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
-  \tpushq\t%r13 (esc)
   \tpushq\t%r12 (esc)
   \tpushq\t%rbx (esc)
+  \tsubq\t$8, %rsp (esc)
   \tmovq\t$-1, %rax (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -38,10 +38,10 @@ outer loop's header to its back edge:
   \t.p2align\t4 (esc)
   .LBB0_4:
   \taddq\t%r10, %r10 (esc)
+  \tmovzbl\t(%rax), %r12d (esc)
+  \ttestq\t%r12, %r9 (esc)
   \tleaq\t2(%r10), %r12 (esc)
-  \torq\t$1, %r10 (esc)
-  \tmovzbl\t(%rax), %r13d (esc)
-  \ttestq\t%r13, %r9 (esc)
+  \tleaq\t1(%r10), %r10 (esc)
   \tcmoveq\t%r10, %r12 (esc)
   \tdecq\t%rcx (esc)
   .LBB0_5:
@@ -63,9 +63,9 @@ outer loop's header to its back edge:
   \tjb\t.LBB0_4 (esc)
   .LBB0_8:
   \tmovq\t%rdx, %rdi (esc)
+  \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r12 (esc)
-  \tpopq\t%r13 (esc)
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tjmp\tfree@PLT (esc)

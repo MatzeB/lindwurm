@@ -362,6 +362,11 @@ of narrow values take one of their own width.
   a memory operand, or the flag-setting form for flag reuse (below), where
   late combining can choose `inc`/`dec`. After allocation, late combining
   also rewrites LEA back into arithmetic where input and output share a register.
+  An `or disjoint` is an `add` to both, as in LLVM's address matching: its
+  operands share no set bit, so nothing carries. Its flags agree with
+  `or`'s (no carry, no overflow), so flag reuse need not tell them apart.
+  Scalar legalization keeps `disjoint` when it widens the operation: carries
+  only move up, so the low bits still add.
 - **`mul`** (`_isel_mul()`): by 2, 3, 5 or 9 a LEA, by another power of two a
   shift, by an encodable constant `imul r, r/m, imm`, else `imul r, r/m`.
 - **Division** (`_isel_divrem()`): `sdiv`, `udiv`, `srem` and `urem` support

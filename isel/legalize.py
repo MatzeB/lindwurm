@@ -17,7 +17,7 @@ from ir.ir import Operation, OperationName, OpResult, Value
 from isel.generic_ops import GenericAttributes
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import Predicate, Store
+from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.values import Value as LLVMValue
@@ -253,8 +253,11 @@ def _legalize_binary(
     if width is None:
         return False
     # Wrapping arithmetic and bitwise operations depend only on low bits.
-    # Dropping poison-producing nsw/nuw flags is a valid refinement.
-    _set_source(operation, GeneratedSource(source[0], operation_bits=width))
+    # Dropping poison-producing nsw/nuw flags is a valid refinement; they
+    # would not hold above the logical width. `disjoint` still does where it
+    # counts: carries only move up, so adding gives the same low bits.
+    flags = source[1] & FLAG_DISJOINT
+    _set_source(operation, GeneratedSource(source[0], flags, operation_bits=width))
     return True
 
 

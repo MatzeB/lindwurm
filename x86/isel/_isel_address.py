@@ -16,6 +16,7 @@ from isel import generic_ops
 from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
 
 from ..operands import ConstantAddress, RelocationType
@@ -105,6 +106,13 @@ def _expand_multiple(
     return None
 
 
+def _disjoint_or(operation: Operation) -> bool:
+    """An `or disjoint` adds: its operands have no set bit in common."""
+    return operation.name is generic_ops.I_Or and bool(
+        (g.attr(operation, "flags") or 0) & FLAG_DISJOINT
+    )
+
+
 def _expand(
     value: Value, scale: int, bits: int, data_layout: DataLayout, *, force: bool
 ) -> tuple[list[tuple[Value, int]], int] | None:
@@ -154,12 +162,14 @@ def _expand(
 
     if not (force or _single_local_use(value)):
         return None
-    if operation.name in (generic_ops.I_Add, generic_ops.I_Sub):
+    if operation.name in (generic_ops.I_Add, generic_ops.I_Sub) or _disjoint_or(
+        operation
+    ):
         lhs, rhs = g.data_inputs(operation)
         # Keep an arithmetic operation which can consume a load directly.
         if g.matches(rhs, generic_ops.I_Load) and len(g.data_uses(rhs)) == 1:
             return None
-        if operation.name is generic_ops.I_Add:
+        if operation.name is not generic_ops.I_Sub:
             return [(lhs, scale), (rhs, scale)], 0
         if g.int_constant(rhs) is not None and (not sub_has_comparison(operation)):
             return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))

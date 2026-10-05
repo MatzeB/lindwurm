@@ -58,7 +58,7 @@ from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
-from llvm_ir.instructions import FLAG_NNEG
+from llvm_ir.instructions import FLAG_DISJOINT, FLAG_NNEG
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -3022,6 +3022,13 @@ def _isel_or(ctx: X86ISel, llvm_or: Operation) -> Value:
     if (match := _match_or_funnel_shift(llvm_or)) is not None:
         left, first, second, count = match
         return _isel_funnel_shift(ctx, llvm_or, first, second, count, left=left)
+    if g.attr(llvm_or, "flags") & FLAG_DISJOINT and not _byte_boolean(
+        llvm_or.results[0]
+    ):
+        # Without common bits it adds, which an address can do untied, with
+        # a shifted operand scaled; late combining makes it ADD again. The
+        # flags agree with OR's: no carry, no overflow.
+        return _isel_add_sub(ctx, llvm_or, subtract=False)
     return _isel_bitwise(
         ctx,
         llvm_or,
