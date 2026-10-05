@@ -323,6 +323,33 @@ def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _fold_constant_cast(ctx: RewriteContext, operation: Operation) -> bool:
+    """An extension or truncation of an integer constant, which lowering
+    creates for call arguments, is a constant of the new width."""
+    if operation.name not in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
+        return False
+    source = operation.operands[0].value
+    value = g.int_constant(source)
+    source_type = g.value_type(source)
+    result_type = g.value_type(operation.results[0])
+    if (
+        value is None
+        or not isinstance(source_type, IntegerType)
+        or not isinstance(result_type, IntegerType)
+    ):
+        return False
+    # An i1 constant holds 0 or 1, every other one its signed value.
+    value &= (1 << source_type.bits) - 1
+    if operation.name is ops.I_SExt and value >= 1 << (source_type.bits - 1):
+        value -= 1 << source_type.bits
+    bits = result_type.bits
+    value &= (1 << bits) - 1
+    if bits > 1 and value >= 1 << (bits - 1):
+        value -= 1 << bits
+    ctx.replace(operation, ctx.constant(operation, result_type, value))
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -489,6 +516,7 @@ REWRITE_RULES = (
     _rewrite_gep,
     _rewrite_abs,
     _rewrite_freeze,
+    _fold_constant_cast,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
     _rewrite_bswap,

@@ -107,6 +107,12 @@ created by the `llvm.abs` expansion in the same pass. Parameter definedness
 is recorded on the transferred SSA value; replacing a Freeze operand never
 reuses the old LLVM operand as evidence.
 
+An extension or truncation of an integer constant becomes the constant of the
+new width, as SelectionDAG folds it when the node is created. LLVM IR rarely
+has one, but lowering makes them: a call to `memset` passes its `i8` fill
+byte as an `int`, and `zext i8 -1` would otherwise cost a `movzbl` of a
+materialized -1 instead of `movl $255`.
+
 A fourth rule widens a narrower-than-destination big-endian byte composition
 straight to its final width, dropping the intermediate extend: `sext i32
 (Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same

@@ -227,3 +227,39 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
+
+
+@pytest.mark.parametrize(
+    ("cast", "source", "target", "expected"),
+    [
+        ("zext", "i8 -1", "i32", 255),
+        ("sext", "i8 -1", "i32", -1),
+        ("sext", "i1 1", "i64", -1),
+        ("zext", "i1 1", "i64", 1),
+        ("trunc", "i32 383", "i8", 127),
+        ("trunc", "i32 255", "i8", -1),
+        ("trunc", "i32 3", "i1", 1),
+    ],
+)
+def test_casts_of_constants_fold(
+    cast: str, source: str, target: str, expected: int
+) -> None:
+    module = parse(
+        StringIO(f"""
+        define {target} @f() {{
+          %value = {cast} {source} to {target}
+          ret {target} %value
+        }}
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    assert rewrite_generic_mir(function, module.get_data_layout())
+    block = function.entry()
+    assert not any(op.name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc) for op in block)
+    value = block.outs[0].operands[1].value
+    assert g.int_constant(value) == expected
+    assert g.value_type(value) == IntegerType(int(target[1:]))
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert not ctx.errors
