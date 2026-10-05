@@ -2069,13 +2069,10 @@ def reconcile_edge(
         blocked = blocked_registers()
         ready = [register for register in moves if not _clobbered(blocked, register)]
         if not ready:
-            # Only cycles left: a swap costs one instruction and no register,
-            # strictly no worse than a free register and sometimes much
-            # cheaper, so try it first; fall back to a free register, or
-            # finally through memory.
+            # Prefer ordinary copies through a free register. A target swap
+            # can decode to several dependent micro-operations (x86 XCHG),
+            # whereas register copies may be eliminated by register renaming.
             target_register = next(iter(moves))
-            if swap_into(target_register):
-                continue
             transfer = moves[target_register]
             scratch = cycle_register(transfer)
             if scratch is not None:
@@ -2084,6 +2081,8 @@ def reconcile_edge(
                 moves[target_register] = Transfer(
                     copy, transfer.target, transfer.operand
                 )
+                continue
+            if swap_into(target_register):
                 continue
             via_memory(target_register)
             continue

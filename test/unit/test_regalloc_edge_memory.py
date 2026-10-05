@@ -266,3 +266,20 @@ def test_scratch_eviction_respects_reserved_register_aliases() -> None:
         [Transfer(keep, keep), Transfer(new, stored), Transfer(old, moved)],
         reserved={alias},
     )
+
+
+def test_register_cycle_prefers_scratch_to_target_swap() -> None:
+    machine = _machine(3)
+    ctx = machine.context()
+    ctx.swap = lambda *_: pytest.fail("swap chosen despite a free scratch register")
+    r0, r1 = ALL_REGISTERS[:2]
+    a, b = machine.value(r0), machine.value(r1)
+    x, y = machine.value(), machine.value()
+    machine.check(
+        ctx,
+        AllocState(register={a: r0, b: r1}),
+        AllocState(register={x: r1, y: r0}),
+        [Transfer(a, x), Transfer(b, y)],
+    )
+    assert len(machine.operations) == 3
+    assert not machine.slots

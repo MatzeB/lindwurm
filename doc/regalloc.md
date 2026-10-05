@@ -406,6 +406,12 @@ chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
 
+Register cycles first borrow a free compatible register, excluding reserved
+registers, pending destinations, and values already in place. Ordinary copies
+can benefit from hardware move elimination; x86's register `XCHG` executes
+several dependent micro-operations despite being one instruction. When no
+scratch register exists, target swaps still avoid a stack temporary.
+
 Edge reconciliation treats registers and stack slots as one parallel copy.
 A store must wait until every pending memory move or final register load has
 read the destination slot's old contents. Dependencies use physical slot
