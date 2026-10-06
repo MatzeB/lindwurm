@@ -144,6 +144,18 @@ The remaining `schedule()` differences include `setne` followed by `movzbl`
 register for the path through tracing calls. These are separate selection
 and allocation opportunities; this change only adds early constant CSE.
 
+## 2026-10-05: remaining cmovs: dependent groups, bounds by 0 or 1
+
+On `claude_2` against main `ccef35b`, 4 positions, CPU 7: sqlite3,
+functionobjects and richards 1.00 in cycles and instructions. cmov counts
+(main / branch / llc): sqlite3 1235 / 1217 / 878, bigfib 13 / 9 / 9. The
+remaining sqlite3 gap is vector code: `sqlite3HexToBlob` (224 against 0),
+`sqlite3ValueFromExpr` (65) and the vectorized bitmask loop of
+`sqlite3WhereBegin` (20), whose vector selects are scalarized. Apart from
+those, llc's tail merging accounts for one in richards' `idlefn`, and two
+groups of `balance_nonroot`'s minimum search stay just under the
+conversion threshold of our latency approximation.
+
 ## 2026-10-05: selects of two constants
 
 Baseline main `9f42183`, change `88524e1` (isel/constant_selects.py, x86
