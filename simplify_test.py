@@ -15,7 +15,7 @@ of `<combinespec>/examples/*.ll`, or those of the specifications named by
 has an operation with a simplification rule are checked; `--all` checks
 every pair. A pair
 marked `instsimplify-missing` that does not match is reported as MISSING
-rather than as a failure.
+rather than as a failure, and one in KNOWN_DIFFERENCES as KNOWN.
 """
 
 from __future__ import annotations
@@ -30,7 +30,12 @@ from io import StringIO
 from pathlib import Path
 
 from isel.generic_print import print_context
-from isel.generic_simplify import SIMPLIFY_RULES, simplify_generic_mir
+from isel.generic_simplify import (
+    SIMPLIFY_RULES,
+    SimplifyContext,
+    null_pointer_is_valid,
+    simplify_generic_mir,
+)
 from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_ir.module import Module
@@ -40,7 +45,12 @@ from mir.mifunction import MIFunction
 from mir.print import print_function
 
 SUFFIX = ".simplified"
-_RULE = re.compile(r"; Rule: doc/combine/([^/]+)\.md,")
+# Pairs where generic MIR deliberately simplifies differently than LLVM.
+KNOWN_DIFFERENCES = {
+    "addrspacecast.nonnull.null.ll:valid_null": "LLVM folds to a constant "
+    "expression, which x86 selection does not take in code",
+}
+_RULE = re.compile(r"^; Rule: doc/combine/([^/]+)\.md,", re.MULTILINE)
 _MISSING = re.compile(
     r"^; instsimplify-missing:.*\n(?:;.*\n)*define [^@]*@([^(\s]+)\(", re.MULTILINE
 )
@@ -113,7 +123,8 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 if verbose:
                     print(f"SKIP {label}")
                 continue
-            simplify_generic_mir(actual, layout)
+            context = SimplifyContext(layout, null_pointer_is_valid(function))
+            simplify_generic_mir(actual, context)
             actual_text = _canonical_text(actual)
             expected_text = _canonical_text(_transfer(expected_function, name))
         except Exception as error:
@@ -126,8 +137,11 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 print(f"PASS {label}")
             continue
         status = "MISSING" if name in missing else "FAIL"
+        if label in KNOWN_DIFFERENCES:
+            status = "KNOWN"
         counts.add(status)
-        print(f"{status} {label}")
+        reason = KNOWN_DIFFERENCES.get(label)
+        print(f"{status} {label}" + (f": {reason}" if reason else ""))
         if status == "FAIL" or verbose:
             sys.stdout.writelines(
                 difflib.unified_diff(
@@ -158,7 +172,8 @@ def _simplify_module(text: str, label: str) -> int:
         if not function.basic_blocks:
             continue
         mir = llvm2mir(function)
-        simplify_generic_mir(mir, layout)
+        context = SimplifyContext(layout, null_pointer_is_valid(function))
+        simplify_generic_mir(mir, context)
         remove_dead_code(mir)
         sys.stdout.write(_print_text(mir))
     return 0
@@ -166,8 +181,7 @@ def _simplify_module(text: str, label: str) -> int:
 
 def _spec(path: Path) -> str | None:
     """The specification an example file's `; Rule:` header names."""
-    with path.open(encoding="utf-8") as file:
-        match = _RULE.match(file.readline())
+    match = _RULE.search(path.read_text(encoding="utf-8"))
     return match.group(1) if match else None
 
 

@@ -33,8 +33,11 @@ of a function in place until nothing changes; it leaves what became dead for
 dead code removal.
 
 `SimplifyContext` carries what rules need beyond the operation: the data
-layout, which constant folding needs for sizes and endianness, and once
-scalar operations are legalized the `ScalarLegalizationPolicy` that did it.
+layout, which constant folding needs for sizes, pointer widths and
+endianness; whether the function has `null_pointer_is_valid`
+(`null_pointer_is_valid()` reads it from the LLVM function), which a rule
+must not assume away; and once scalar operations are legalized the
+`ScalarLegalizationPolicy` that did it.
 
 ## Constants
 
@@ -72,9 +75,16 @@ dictionary lookup, so asking costs little for operations without rules.
 
 A rule knows the operand layout of its operation kind and reads operands by
 position rather than filtering them: a cast takes its source as operand 0
-and no state, so the bitcast rule reads `operands[0]`, and of a matched
-inner bitcast `operands[0]` too. Helpers such as `matchers.data_inputs()`
-have to test every operand for being state and are avoided in rules.
+and no state, so a cast rule reads `operands[0]`, and of a matched inner
+cast `operands[0]` too. Helpers such as `matchers.data_inputs()` have to
+test every operand for being state and are avoided in rules.
+
+The casts other than bitcast share `_simplify_cast()`, which takes the
+operation name; the table holds one small function per cast that passes it.
+Flags come from `property_flags()`, which reads them from the properties
+of the operation being built (`properties`) or from a matched operation,
+whatever form they have (`LLVMSource`, `GeneratedSource`,
+`GenericAttributes`).
 
 ### Order: constant folding first
 
@@ -98,16 +108,30 @@ replacement always has the root's exact type.
 
 ## Implemented rules
 
-From `casts.md`, for `bitcast` only:
+All of `casts.md`:
 
 | Family | Rule |
 |---|---|
-| `cast.constant` | Folds a bitcast of an integer, floating-point or fixed vector constant to a constant of the result type, with the same bits. Vector lanes are laid out like memory: lane 0 is lowest on little endian and highest on big endian, including `i1` lanes. A zero vector result is `zeroinitializer`. Poison stays poison, undef stays undef. Undefined lanes fold as in LLVM's constant folder: lane by lane where result lanes have the same width or are narrower; where lanes merge, all poison gives poison, all undefined undef, and otherwise undefined lanes read as zero, as they do for a scalar result. |
-| `cast.identity` | `bitcast X : T to T` is `X`. |
-| `cast.cancel` | `bitcast (bitcast X : T to U) to T` is `X`. |
+| `cast.constant` | Folds a cast of a constant. A bitcast keeps the bits of an integer, floating-point or fixed vector constant; see below. Other casts fold as LLVM's `ConstantFoldCastInstruction`: poison stays poison; undef becomes zero for `zext`, `sext`, `uitofp` and `sitofp`, whose result is bounded, and stays undef otherwise; a null value (zero, +0.0, null pointer, `zeroinitializer`) becomes the null of the result, except through `addrspacecast`; vectors fold lane by lane. Integer casts wrap and extend; `[us]itofp` round to nearest even; `fpto[us]i` round toward zero and give poison out of range or for infinity and NaN; `fpext`/`fptrunc` convert exactly or round to nearest even, and keep a NaN's payload at its distance from the quiet bit while quieting it. |
+| `cast.identity` | `bitcast`, `zext`, `sext`, `trunc X : T to T` is `X`; the equal-width extensions are not LLVM IR, but MIR may build them. |
+| `cast.cancel` | `cast2 (cast1 X : T to U) to T` is `X` for the pairs in the table of `_CANCELLING`: bitcast/bitcast, zext or sext/trunc, fpext/fptrunc, addrspacecast/addrspacecast, ptrtoint/inttoptr if the integer is at least as wide as the pointer, inttoptr/ptrtoint if the pointer is at least as wide as the integer, inttoptr/ptrtoaddr if its address (index) width is. |
+| `ext.trunc.nowrap` | `zext (trunc nuw X)` and `sext (trunc nsw X)` back to X's type are `X`. |
+| `ptrtoaddr.ptradd.roundtrip` | `ptrtoaddr (ptradd P, (sub X, (ptrtoint or ptrtoaddr P)))` to the index type is `X`; the ptradd is an `I_PtrAdd` or a GEP over `i8` with one index. |
+| `addrspacecast.nonnull.null` | `addrspacecast nonnull` of null in address space 0 is poison, unless the function has `null_pointer_is_valid`. |
 
-Pointer, byte-type and scalable vector constants are not folded. A vector
-with undefined lanes whose widths do not divide each other is not either.
+A bitcast lays vector lanes out like memory: lane 0 is lowest on little
+endian and highest on big endian, including `i1` lanes. A zero vector
+result is `zeroinitializer`. Undefined lanes fold as in LLVM's constant
+folder: lane by lane where result lanes have the same width or are
+narrower; where lanes merge, all poison gives poison, all undefined undef,
+and otherwise undefined lanes read as zero, as they do for a scalar result.
+
+Not folded: pointer constants other than null, constant expressions, byte
+types, `ppc_fp128`, scalable vectors, and bitcast vectors with undefined
+lanes whose widths do not divide each other. Unlike LLVM, a constant cast
+never becomes a constant expression -- LLVM folds `addrspacecast` of null
+to `addrspacecast (ptr null to ptr addrspace(1))` -- because x86 selection
+does not take constant expressions in code.
 
 ## Checking against combinespec
 
@@ -131,17 +155,14 @@ reports how far the implemented rules get without the noise of rules not
 written yet. Such a pair can still fail on a rule of another operation
 (`icmp.uitofp-sign.ll` contains bitcasts but needs icmp rules).
 A mismatch of a pair marked `instsimplify-missing`, a fold LLVM does not
-do either, is reported as MISSING instead of FAIL. Modules our parser
-rejects report ERROR.
+do either, is reported as MISSING instead of FAIL. A pair where we differ
+from LLVM on purpose is listed in `KNOWN_DIFFERENCES` of `simplify_test.py`
+with the reason and reported as KNOWN. Modules our parser rejects report
+ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 
 ## What is left
 
-- The remaining cast rules of `casts.md` (`zext`/`sext`/`trunc` folding and
-  cancellation, `ext.trunc.nowrap`, pointer roundtrips with data layout
-  widths, `ptrtoaddr.ptradd.roundtrip`), then the other specifications.
-- Rules that need flags read them from `properties`; a helper that reads
-  flags from the property forms (`LLVMSource`, `GeneratedSource`,
-  `GenericAttributes`) without an operation is still to be written.
+- The other specifications of combinespec.
 - Calling `simplify()` where generic operations are built, starting with
   `RewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
   in the pipeline `simplify_generic_mir()` runs.
