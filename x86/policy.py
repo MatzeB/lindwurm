@@ -69,6 +69,9 @@ class X86Policy:
     memset_inline_max_stores: int = 16
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
+    # Turn CMOV groups of innermost loops into branches where that shortens
+    # the loop's critical path (x86/cmov_conversion.py).
+    cmov_conversion: bool = True
     jump_tables: bool = True
     # The share of a jump table's range that must be cases, as LLVM's
     # getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.

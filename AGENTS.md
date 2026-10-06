@@ -51,6 +51,7 @@ shaped the way they are, and what is left:
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
 | `doc/x86_emit.md` | x86 assembly emission: ELF and Mach-O from the target triple, the format descriptor, global data (layout, relocations, sections, linkage), cross-target `llpc` |
+| `doc/x86_cmov_conversion.md` | Turning cmov groups of innermost loops into branches: the critical path model, profitability, the rewrite, LLVM differences |
 | `doc/x86_flags.md` | x86 condition codes: negation versus inversion, the floating-point conditions after `ucomis` and those that need two tests |
 | `doc/induction.md` | The fixed loop counter rewrites that strength reduction replaced for x86: rotating updates, counting down to the exit |
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
@@ -82,7 +83,8 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`, then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
-`split_critical_edges` → `place_operations` → `schedule_function` →
+`split_critical_edges` → `place_operations` → `x86_convert_cmovs` →
+`schedule_function` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
@@ -109,6 +111,11 @@ The surrounding passes and callee-save value model make allocation tractable:
   constant. Whatever threads state is pinned. A target can pass a `CSEPolicy`
   that says which different instructions compute the same. An earlier generic
   constant CSE pass shares scalar constants and globals before switch lowering.
+- **Cmov conversion** (`x86/cmov_conversion.py`, LLVM's X86CmovConversion)
+  turns CMOV groups of innermost loops into branches where that shortens the
+  loop's critical path by enough to pay for some mispredictions. It runs
+  after placement, whose CSE gives the CMOVs of one comparison one flags
+  value, and keeps critical edges split.
 - **Scheduling** orders each block for low register pressure with libfirm's
   Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
   block argument before computing the next one, and repairs flag lifetimes;

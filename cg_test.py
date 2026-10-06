@@ -59,6 +59,7 @@ from regalloc.check import (
 )
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
+from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
@@ -116,6 +117,7 @@ class CGContext:
     no_code_intrinsic_state: bool = True
     parallel_read_calls: bool = True
     select_diamonds: bool = True
+    cmov_conversion: bool = True
     stack_coloring: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
@@ -267,6 +269,8 @@ def cg_function(
     policy = x86_policy(llvm_function)
     if not ctx.select_diamonds:
         policy = replace(policy, select_diamonds=False)
+    if not ctx.cmov_conversion:
+        policy = replace(policy, cmov_conversion=False)
     try:
         layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
         run_pass(run_ctx, x86_strength_reduce, llvm_function, layout, policy)
@@ -337,6 +341,7 @@ def cg_function(
         run_pass(run_ctx, x86_combine, function)
         run_pass(run_ctx, x86_split_critical_edges, function)
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
+        run_pass(run_ctx, x86_convert_cmovs, function, policy.cmov_conversion)
         run_pass(
             run_ctx,
             x86_schedule,
@@ -534,6 +539,12 @@ def _main() -> None:
         help="keep selects branchless for comparison",
     )
     parser.add_argument(
+        "--no-cmov-conversion",
+        dest="cmov_conversion",
+        action="store_false",
+        help="keep every cmov instead of branching in hot loops",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -607,6 +618,7 @@ def _main() -> None:
             no_code_intrinsic_state=args.no_code_intrinsic_state,
             parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
+            cmov_conversion=args.cmov_conversion,
             stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
                 print_out=sys.stderr,

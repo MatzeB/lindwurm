@@ -1,0 +1,580 @@
+"""Turn cmov groups in innermost loops into branches where that pays.
+
+A port of LLVM's X86CmovConversion to SSA x86 MIR with block arguments; see
+doc/x86_cmov_conversion.md for the algorithm and its differences. Run after
+placement, whose CSE gives CMOVs of one comparison one EFLAGS value, and
+before scheduling: a block's operations are ordered by their operands only.
+Critical edges must be split already; the pass keeps them so.
+`x86_convert_cmovs()` returns whether it changed anything.
+
+A group is every CMOV of a block that reads one EFLAGS value, all with the
+same condition or its negation, when nothing else reads those flags. The
+group becomes a branch on that condition, through an empty block on either
+side, to a new block whose arguments replace the CMOV results. Everything in
+the block that depends on a CMOV result moves behind the branch, with the
+terminator and the pure operations only they read, and state crossing the
+split is joined first, as select diamonds do (isel/lower_selects.py).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from graph.loops import Loop, compute_loopinfo
+from ir.ir import (
+    TERMINATOR,
+    Block,
+    BlockArgument,
+    BlockEdgeOperand,
+    Operation,
+    OpOperand,
+    OpResult,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from mir.jump_table import block_jump_table, set_block_jump_table
+from mir.mifunction import MIFunction, set_value_name
+from mir.mioperation import (
+    FixedRegisterOperand,
+    MIOperandSpec,
+    ReadRegister,
+    RegisterClassOperand,
+    RegisterClassResult,
+    new_mi_operation,
+    operand_constraints,
+)
+from mir.mistate import StateType, type_state
+from mir.state_join import join_states
+
+from .gen.instructions import (
+    I_JCC_1,
+    I_JMP_1,
+    I_CMOV16rr,
+    I_CMOV32rr,
+    I_CMOV64rr,
+    I_MOV32rm,
+    I_MOV64rm,
+)
+from .gen.registers import X86SubReg
+from .latency import MISPREDICTION_PENALTY, instruction_latency
+from .operands import CCODE, add_reg_op
+
+_CMOVS = (I_CMOV16rr, I_CMOV32rr, I_CMOV64rr)
+
+
+def _operand_index(spec: MIOperandSpec) -> int:
+    assert isinstance(spec, ReadRegister)
+    return spec.operand_index
+
+
+_FLAGS = _operand_index(I_CMOV64rr.OP_EFLAGS)
+_FALSE = _operand_index(I_CMOV64rr.OP_src1)
+_TRUE = _operand_index(I_CMOV64rr.OP_src2)
+assert all(
+    tuple(_operand_index(spec) for spec in (cmov.OP_EFLAGS, cmov.OP_src1, cmov.OP_src2))
+    == (_FLAGS, _FALSE, _TRUE)
+    for cmov in _CMOVS
+)
+
+# LLVM's x86-cmov-converter-threshold: the least gain, in cycles, over two
+# iterations of the loop.
+GAIN_CYCLE_THRESHOLD = 4
+# Iterations of the loop whose critical path is estimated.
+_ITERATIONS = 2
+
+
+def _condition(cmov: Operation) -> CCODE:
+    condition = cmov.properties.cond
+    assert isinstance(condition, CCODE)
+    return condition
+
+
+def _negated(condition: CCODE) -> CCODE:
+    return CCODE(condition.value ^ CCODE.NEGATED.value)
+
+
+@dataclass(slots=True)
+class _Group:
+    block: Block = field(repr=False)
+    flags: Value = field(repr=False)
+    # In an order where a CMOV comes after the CMOVs of the group it reads.
+    cmovs: list[Operation] = field(repr=False)
+
+
+def _block_order(operations: list[Operation]) -> list[Operation]:
+    """`operations` with each after the ones of the list it reads."""
+    members = set(operations)
+    order: list[Operation] = []
+    done: set[Operation] = set()
+    for root in operations:
+        if root in done:
+            continue
+        stack: list[tuple[Operation, bool]] = [(root, False)]
+        while stack:
+            operation, expanded = stack.pop()
+            if expanded:
+                order.append(operation)
+                continue
+            if operation in done:
+                continue
+            done.add(operation)
+            stack.append((operation, True))
+            for operand in operation.operands:
+                value = operand.value
+                if (
+                    isinstance(value, OpResult)
+                    and value.owner in members
+                    and value.owner not in done
+                ):
+                    stack.append((value.owner, False))
+    return order
+
+
+def _reads_upper_bits(value: Value) -> bool:
+    """Whether a use of 32-bit `value` reads the whole register, relying on
+    the CMOV having zero-extended it."""
+    for use in value.uses:
+        if isinstance(use, BlockEdgeOperand):
+            return True
+        assert isinstance(use, OpOperand)
+        constraint = operand_constraints(use.owner)[use.number]
+        if (
+            isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
+            and constraint.subregister_index is None
+        ):
+            return True
+    return False
+
+
+def _zero_extended(value: Value) -> bool:
+    """Whether `value` was written as a 32-bit register, clearing the rest."""
+    return (
+        isinstance(value, OpResult)
+        and isinstance(value.type, RegisterClassResult)
+        and value.type.subregister_index is X86SubReg.sub_32bit
+    )
+
+
+def _group_supported(flags: Value, cmovs: list[Operation]) -> bool:
+    first = _condition(cmovs[0])
+    if any(_condition(cmov) not in (first, _negated(first)) for cmov in cmovs):
+        return False
+    members = set(cmovs)
+    if any(
+        not isinstance(use, OpOperand) or use.owner not in members for use in flags.uses
+    ):
+        # Other readers would keep the flags live across the new branch.
+        return False
+    for cmov in cmovs:
+        if cmov.name is I_CMOV16rr:
+            # The upper bits come from the tied first source; a branch would
+            # take them from whichever source it picks.
+            return False
+        if (
+            cmov.name is I_CMOV32rr
+            and _reads_upper_bits(cmov.results[0])
+            and not all(
+                _zero_extended(cmov.operands[index].value) for index in (_FALSE, _TRUE)
+            )
+        ):
+            # LLVM declines these too (SUBREG_TO_REG users).
+            return False
+    return True
+
+
+def _collect_groups(blocks: list[Block]) -> list[_Group]:
+    groups: list[_Group] = []
+    for block in blocks:
+        by_flags: dict[Value, list[Operation]] = {}
+        for operation in block.operations:
+            if operation.name in _CMOVS:
+                flags = operation.operands[_FLAGS].value
+                by_flags.setdefault(flags, []).append(operation)
+        for flags, cmovs in by_flags.items():
+            if _group_supported(flags, cmovs):
+                groups.append(_Group(block, flags, _block_order(cmovs)))
+    return groups
+
+
+def _optimized_cmov_depth(true_depth: int, false_depth: int) -> int:
+    """A converted CMOV's input depth: one side predicted 75% of the time, the
+    other 25%, whichever way round gives more."""
+    return max(
+        -(-(true_depth * 3 + false_depth) // 4),
+        -(-(false_depth * 3 + true_depth) // 4),
+    )
+
+
+@dataclass(slots=True)
+class _Depths:
+    """Critical path depths, as is and with the candidate groups converted."""
+
+    loop_blocks: set[Block] = field(repr=False)
+    operations: dict[Operation, tuple[int, int]] = field(
+        default_factory=dict, repr=False
+    )
+    arguments: dict[BlockArgument, tuple[int, int]] = field(
+        default_factory=dict, repr=False
+    )
+
+    def value(self, value: Value) -> tuple[int, int]:
+        if isinstance(value.type, StateType):
+            # Memory order is not a latency.
+            return 0, 0
+        if isinstance(value, OpResult):
+            return self.operations.get(value.owner, (0, 0))
+        if isinstance(value, BlockArgument):
+            return self.arguments.get(value, (0, 0))
+        return 0, 0
+
+
+def _loop_block_order(loop: Loop[Block]) -> list[Block] | None:
+    """The loop's blocks in an order where every edge inside the loop goes
+    forward, but those back to the header; None for an irreducible loop."""
+    blocks = [member for member in loop.members if isinstance(member, Block)]
+    header = blocks[0]
+    members = set(blocks)
+    pending = {
+        block: sum(
+            1 for edge in block.ins if edge.source in members and block is not header
+        )
+        for block in blocks
+    }
+    order: list[Block] = []
+    ready = [header]
+    while ready:
+        block = ready.pop()
+        order.append(block)
+        for edge in block.outs:
+            successor = edge.dest
+            if successor in members and successor is not header:
+                pending[successor] -= 1
+                if pending[successor] == 0:
+                    ready.append(successor)
+    return order if len(order) == len(blocks) else None
+
+
+def _compute_depths(
+    order: list[Block], groups: list[_Group]
+) -> tuple[list[_Depths], list[tuple[int, int]]]:
+    """Depths of every operation over `_ITERATIONS` iterations: each
+    iteration's header arguments arriving over a back edge see the previous
+    iteration's values. Also returns the loop depth, as is and optimized,
+    after each iteration."""
+    header = order[0]
+    loop_blocks = set(order)
+    cmovs = {cmov for group in groups for cmov in group.cmovs}
+    per_iteration: list[_Depths] = []
+    loop_depths: list[tuple[int, int]] = []
+    previous: _Depths | None = None
+    for _ in range(_ITERATIONS):
+        depths = _Depths(loop_blocks)
+        maximum = (0, 0)
+        for block in order:
+            for argument in block.arguments:
+                if isinstance(argument.type, StateType):
+                    continue
+                depth, optimized = 0, 0
+                for edge in block.ins:
+                    if edge.source not in loop_blocks:
+                        continue
+                    incoming = edge.operands[argument.index].value
+                    if block is header:
+                        source = previous.value(incoming) if previous else (0, 0)
+                    else:
+                        source = depths.value(incoming)
+                    depth = max(depth, source[0])
+                    optimized = max(optimized, source[1])
+                depths.arguments[argument] = (depth, optimized)
+            for operation in _block_order(list(block.operations)):
+                depth, optimized = 0, 0
+                for operand in operation.operands:
+                    source = depths.value(operand.value)
+                    depth = max(depth, source[0])
+                    if operation not in cmovs:
+                        optimized = max(optimized, source[1])
+                if operation in cmovs:
+                    optimized = _optimized_cmov_depth(
+                        depths.value(operation.operands[_TRUE].value)[1],
+                        depths.value(operation.operands[_FALSE].value)[1],
+                    )
+                latency = instruction_latency(operation)
+                depths.operations[operation] = (
+                    depth + latency,
+                    optimized + latency,
+                )
+                maximum = (
+                    max(maximum[0], depth + latency),
+                    max(maximum[1], optimized + latency),
+                )
+        per_iteration.append(depths)
+        loop_depths.append(maximum)
+        previous = depths
+    return per_iteration, loop_depths
+
+
+def _worth_converting_loop(loop_depths: list[tuple[int, int]]) -> bool:
+    """LLVM's test: the gain over two iterations reaches the threshold and
+    takes an eighth of the loop's depth; where the critical path carries
+    over from one iteration to the next, the gain must also grow by half as
+    much as the depth does."""
+    (depth0, optimized0), (depth1, optimized1) = loop_depths
+    diff0, diff1 = depth0 - optimized0, depth1 - optimized1
+    if diff1 < GAIN_CYCLE_THRESHOLD:
+        return False
+    if diff1 == diff0:
+        return diff0 * 8 >= depth0
+    if diff1 > diff0:
+        return (diff1 - diff0) * 2 >= depth1 - depth0 and diff1 * 8 >= depth1
+    return False
+
+
+def _feeds_load_address(cmov: Operation) -> bool:
+    """A result only loaded from, as a tree search's next node: LLVM's guard
+    against branches that follow an unpredictable data structure."""
+    uses = cmov.results[0].uses
+    return (
+        len(uses) == 1
+        and isinstance(uses[0], OpOperand)
+        and uses[0].owner.name in (I_MOV64rm, I_MOV32rm)
+    )
+
+
+def _worth_converting_group(group: _Group, depths: _Depths) -> bool:
+    """Each CMOV must gain at least a quarter of a misprediction: its
+    condition must be that much deeper than the value a branch would wait
+    for."""
+    for cmov in group.cmovs:
+        if _feeds_load_address(cmov):
+            return False
+        condition = depths.value(cmov.operands[_FLAGS].value)[0]
+        value = _optimized_cmov_depth(
+            depths.value(cmov.operands[_TRUE].value)[0],
+            depths.value(cmov.operands[_FALSE].value)[0],
+        )
+        if value > condition or (condition - value) * 4 < MISPREDICTION_PENALTY:
+            return False
+    return True
+
+
+def _profitable_groups(loop: Loop[Block], groups: list[_Group]) -> list[_Group]:
+    order = _loop_block_order(loop)
+    if order is None:
+        return []
+    per_iteration, loop_depths = _compute_depths(order, groups)
+    if not _worth_converting_loop(loop_depths):
+        return []
+    return [
+        group for group in groups if _worth_converting_group(group, per_iteration[-1])
+    ]
+
+
+def _still_convertible(group: _Group, split: set[Block]) -> bool:
+    """Whether `group` can still be converted after earlier conversions:
+    its CMOVs and their flags must be in one block that has not been split
+    already. A later group of a split block would move the earlier branch
+    behind its own and keep that branch's flags live across it. A group
+    whose CMOVs depended on an earlier one moved behind that branch, with
+    its flags if only they read them, and converts there."""
+    block = group.cmovs[0].block
+    flags = group.flags
+    if (
+        block in split
+        or any(cmov.block is not block for cmov in group.cmovs)
+        or not isinstance(flags, OpResult)
+        or flags.owner.block is not block
+    ):
+        return False
+    group.block = block
+    return True
+
+
+def _dependent_operations(group: _Group) -> set[Operation]:
+    """The block's operations that read a CMOV result, directly or not, and
+    its terminator: they move behind the branch."""
+    block = group.block
+    terminator = block.terminator()
+    moved = {terminator}
+    pending = list(group.cmovs)
+    members = set(group.cmovs)
+    while pending:
+        operation = pending.pop()
+        for result in operation.results:
+            for use in result.uses:
+                if not isinstance(use, OpOperand):
+                    continue
+                user = use.owner
+                if user.block is block and user not in moved and user not in members:
+                    moved.add(user)
+                    pending.append(user)
+    return moved
+
+
+def _new_block(function: MIFunction, name: str, *, arguments: bool) -> Block:
+    block = Block(parent=function)
+    set_value_name(block, name)
+    if arguments:
+        block.add_argument(type_state)
+    return block
+
+
+def _sink_operands(block: Block, merge: Block, keep: set[Operation]) -> None:
+    """Move pure operations that only the moved part reads behind the branch
+    too, such as the comparison of the terminator: its flags would otherwise
+    have to live across the new branch."""
+    changed = True
+    while changed:
+        changed = False
+        for operation in reversed(tuple(block.operations)):
+            if (
+                operation in keep
+                or operation.has_trait(TERMINATOR)
+                or not operation.results
+                or any(
+                    isinstance(value.type, StateType)
+                    for value in (
+                        *operation.results,
+                        *(operand.value for operand in operation.operands),
+                    )
+                )
+                or any(
+                    isinstance(use, OpOperand) and use.owner.block is block
+                    for result in operation.results
+                    for use in result.uses
+                )
+                or any(
+                    isinstance(use, BlockEdgeOperand) and use.owner.source is block
+                    for result in operation.results
+                    for use in result.uses
+                )
+                or not any(result.uses for result in operation.results)
+            ):
+                continue
+            block.operations.remove(operation)
+            operation.block = merge
+            merge.operations.insert(0, operation)
+            changed = True
+
+
+def _convert(function: MIFunction, group: _Group) -> None:
+    block = group.block
+    cmovs = group.cmovs
+    condition = _condition(cmovs[0])
+    moved = _dependent_operations(group)
+    name = block.name or "bb"
+    # Placement split the critical edges already: both sides get a block.
+    true_block = _new_block(function, f"{name}.cmov.true", arguments=False)
+    false_block = _new_block(function, f"{name}.cmov.false", arguments=False)
+    merge = _new_block(function, f"{name}.cmov.end", arguments=True)
+    results: list[BlockArgument] = []
+    for cmov in cmovs:
+        constraint = cmov.results[0].type
+        assert isinstance(constraint, RegisterClassResult)
+        results.append(
+            merge.add_argument(RegisterClassResult(constraint.register_class))
+        )
+    for operation in tuple(block.operations):
+        if operation in moved:
+            block.operations.remove(operation)
+            operation.block = merge
+            merge.operations.append(operation)
+    for edge in tuple(block.outs):
+        set_edge_source(edge, merge)
+    if (table := block_jump_table(block)) is not None:
+        set_block_jump_table(block, None)
+        set_block_jump_table(merge, table)
+    _sink_operands(block, merge, set(cmovs))
+
+    # State that crosses the split: what stays in the block happens before
+    # the branch, so the moved part continues from all of it.
+    boundary_uses = [
+        operand
+        for operand in [
+            *(operand for operation in merge for operand in operation.operands),
+            *(operand for edge in merge.outs for operand in edge.operands),
+        ]
+        if isinstance(operand.value.type, StateType)
+        and not (isinstance(operand.value, OpResult) and operand.value.owner in moved)
+    ]
+    state = join_states(
+        block,
+        (operand.value for operand in boundary_uses),
+        fallback=block.arguments[0],
+    )
+    for use in boundary_uses:
+        use.set(merge.arguments[0])
+
+    # Taking the branch on `condition` picks what a CMOV on `condition`
+    # moves in. A CMOV of the group reading another one's result reads that
+    # one's input on the same side.
+    taken: list[Value] = []
+    fallthrough: list[Value] = []
+    sides: dict[Value, tuple[Value, Value]] = {}
+    for cmov in cmovs:
+        true_value = cmov.operands[_TRUE].value
+        false_value = cmov.operands[_FALSE].value
+        if _condition(cmov) is not condition:
+            true_value, false_value = false_value, true_value
+        true_value = sides.get(true_value, (true_value, true_value))[0]
+        false_value = sides.get(false_value, (false_value, false_value))[1]
+        sides[cmov.results[0]] = (true_value, false_value)
+        taken.append(true_value)
+        fallthrough.append(false_value)
+
+    branch = new_mi_operation(I_JCC_1, block, I_JCC_1.properties_type(cond=condition))
+    add_reg_op(branch, I_JCC_1.OP_EFLAGS, group.flags)
+    block.add_successor(true_block)
+    block.add_successor(false_block)
+    new_mi_operation(I_JMP_1, true_block)
+    true_block.add_successor(merge, (state, *taken))
+    new_mi_operation(I_JMP_1, false_block)
+    false_block.add_successor(merge, (state, *fallthrough))
+
+    for cmov, result in zip(cmovs, results, strict=True):
+        replace_uses_with(cmov.results[0], result)
+        name_of = function.value_names.pop(id(cmov.results[0]), None)
+        if name_of is not None:
+            function.value_names[id(result)] = name_of
+    for cmov in reversed(cmovs):
+        invalidate_operation(cmov)
+    position = function.blocks.index(block) + 1
+    function.blocks[position:position] = [true_block, false_block, merge]
+
+
+def _innermost_loops(function: MIFunction) -> list[Loop[Block]]:
+    info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    loops: list[Loop[Block]] = []
+    pending = [info.root]
+    while pending:
+        loop = pending.pop()
+        inner = [member for member in loop.members if isinstance(member, Loop)]
+        if loop.depth > 0 and not inner:
+            loops.append(loop)
+        pending.extend(inner)
+    return loops
+
+
+def x86_convert_cmovs(function: MIFunction, enabled: bool = True) -> bool:
+    """Convert profitable CMOV groups of innermost loops into branches."""
+    if not enabled:
+        return False
+    candidates: list[tuple[Loop[Block], list[_Group]]] = []
+    for loop in _innermost_loops(function):
+        blocks = [member for member in loop.members if isinstance(member, Block)]
+        groups = _collect_groups(blocks)
+        if groups:
+            candidates.append((loop, groups))
+    # Decide everything before changing the CFG that loop info describes.
+    chosen = [
+        group
+        for loop, groups in candidates
+        for group in _profitable_groups(loop, groups)
+    ]
+    split: set[Block] = set()
+    for group in chosen:
+        if _still_convertible(group, split):
+            split.add(group.block)
+            _convert(function, group)
+    return bool(split)

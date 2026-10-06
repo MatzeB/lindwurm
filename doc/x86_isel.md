@@ -624,7 +624,8 @@ This follows the mask/blend choices in LLVM's
 The exact min/max matches use the second-source rules in Intel's
 [instruction reference](https://cdrdv2-public.intel.com/774492/325383-sdm-vol-2abcd.pdf).
 This scalar lowering does not add vector-select IR support or branch-based
-selection; choosing branches needs a separate profitability policy.
+selection. After selection, `doc/x86_cmov_conversion.md` turns CMOVs of
+innermost loops into branches where the loop's critical path profits.
 
 ## Comparisons
 

@@ -1,0 +1,159 @@
+# x86 cmov conversion
+
+`x86/cmov_conversion.py` turns groups of CMOVs into branches where a branch
+shortens the critical path of an innermost loop. It ports LLVM's
+[`X86CmovConversion`](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/X86/X86CmovConversion.cpp)
+to our SSA machine IR, with block arguments for phis and explicit state.
+
+## Why branches
+
+A CMOV waits for its condition and for both of its inputs. A predicted
+branch waits for neither: the processor follows the predicted side and only
+checks the condition when it is known. Where the condition comes at the end
+of a long chain, typically a comparison of loaded values, and the selected
+values are ready early, the branch lets the next iteration start before the
+comparison completes. When the prediction is wrong, the misprediction
+penalty (14 cycles on Skylake and Alder Lake P) is lost, so the gain has to
+be large enough to pay for some mispredictions.
+
+The heap sifts of Adobe-C++/functionobjects are the example: each step loads
+two children, compares them and continues with the larger one's index.
+`cmova` keeps the index waiting for both loads and the comparison; with a
+branch, only the loads of the next level do.
+
+## Where it runs
+
+The pass works on selected x86 MIR after `x86_place_operations` and before
+scheduling:
+
+- **After selection**, not inside it. The decision compares the critical
+  path of the whole loop with and without the branches, in the latencies of
+  the instructions selection chose: a folded load, a LEA instead of a
+  multiplication. Selection picks values one at a time on demand, so when it
+  reaches a select the rest of the loop is not selected yet, and it does not
+  create blocks. Selects that selection synthesizes itself (`smax`, `umin`,
+  `abs`) become CMOVs too and are covered the same way. The generic-MIR
+  select diamonds of `doc/x86_isel.md` remain a separate, earlier decision
+  about moving expensive arms off the common path.
+- **After placement**, because a group is the CMOVs that read one EFLAGS
+  value. Selection computes a condition for each select that uses it, and
+  only placement's CSE gives the CMOVs of one comparison the same flags.
+  Placement has also split the critical edges; the pass keeps them split by
+  putting an empty block on either side of its branch, which block layout
+  later forwards.
+- **Before scheduling**: a block's operations are still ordered by their
+  operands alone, so the pass can split a block by dependence instead of
+  position.
+
+## Candidates
+
+The pass considers the innermost loops of `graph/loops.py`. In each of their
+blocks, a group is all CMOVs (`CMOV32rr`, `CMOV64rr`) reading one EFLAGS
+value. A group qualifies when:
+
+- every CMOV has the same condition or its negation, so one branch decides
+  them all;
+- nothing else reads those flags, which would otherwise have to live across
+  the new branch (LLVM tracks such flags as live-ins instead);
+- no 32-bit CMOV is read as a 64-bit value unless both its inputs are 32-bit
+  results: CMOV32rr zero-extends whichever value it picks, and a branch
+  passes on the register as it is. LLVM refuses groups whose results feed a
+  `SUBREG_TO_REG`. 16-bit CMOVs keep the upper bits of their tied input and
+  stay.
+
+## Profitability
+
+The critical path estimate follows LLVM step by step. Each operation's depth
+is its latency plus the deepest of its inputs; inputs from outside the loop
+and state count zero, since memory order is not a latency. Depths are
+computed twice: once as the code is, once with the candidate groups
+converted, where a CMOV's input depth is `max(ceil((3t + f) / 4), ceil((3f +
+t) / 4))` of its true and false input depths, one side predicted 75% of the
+time. The flags no longer count.
+
+The blocks of the loop are visited in an order where all edges inside the
+loop go forward except those to the header (an irreducible loop is left
+alone). The loop is evaluated over two iterations: in the second, the header
+arguments arriving over a back edge take the first iteration's depths. LLVM
+gets the same effect by keeping its map of last definitions between two
+passes over the blocks.
+
+With `D[i]` the loop depth and `O[i]` the optimized depth after iteration
+`i`, and the gain `G[i] = D[i] - O[i]`, the loop is worth converting when
+`G[1]` reaches 4 cycles and either `G[1] == G[0]` and `8 G[0] >= D[0]` (the
+critical path does not carry over to the next iteration, and the first
+iteration gains an eighth), or `G[1] > G[0]`, `2 (G[1] - G[0]) >= D[1] -
+D[0]` and `8 G[1] >= D[1]` (it carries over, and the gain grows at least
+half as fast as the depth).
+
+In a profitable loop, a group converts when each of its CMOVs gains at least
+a quarter of a misprediction: the depth of its condition must exceed the
+optimized depth of its inputs by `penalty / 4`. Like LLVM, a CMOV whose
+result is only used as the address of a load keeps its group branchless: a
+tree search's next node is what a branch mispredicts.
+
+Latencies come from `x86/latency.py`, a short table in the spirit of
+LLVM's Skylake and Alder Lake P scheduling models: 5 cycles for a load, 3
+for an integer multiplication, 4 for floating-point arithmetic, more for
+division and square roots, 1 for the rest.
+
+## The rewrite
+
+For a group in block `B` with condition `c`:
+
+1. The operations of `B` that read a CMOV result, directly or not, move to a
+   new block `B.cmov.end`, with `B`'s terminator, its outgoing edges and any
+   jump table. Pure operations that only the moved part reads follow them,
+   such as the comparison of the loop's exit branch, whose flags would
+   otherwise overlap the new branch's.
+2. State that crosses the split is joined in `B`, as for select diamonds
+   (`isel/lower_selects.py`): effects left in `B` happen before the branch,
+   and the moved ones continue from all of them.
+3. `B` ends in `JCC c` to an empty `B.cmov.true` and falls through to an
+   empty `B.cmov.false`; both jump to `B.cmov.end`. Each CMOV result becomes
+   an argument of `B.cmov.end`: the true side passes what a CMOV on `c`
+   moves in, the false side what it keeps, swapped for a CMOV on the negated
+   condition. A CMOV reading another one of its group takes that one's input
+   on the same side, as LLVM's rewrite table does for phis.
+
+Block layout places one of the empty blocks as the fallthrough and forwards
+the other, so a converted sift step is `ucomisd; ja` around one move.
+
+Groups are decided per loop before any conversion. Converting one group can
+make another one's block different: a group whose CMOVs depend on an
+earlier one moves behind its branch, with its comparison if only it read
+the flags, and converts there. A group that stayed in an already split
+block does not convert, since its branch would have to come after the first
+one with its flags live across it.
+
+## Differences from LLVM
+
+- **Memory operands.** LLVM's `x86-cmov-converter-force-mem-operand`
+  converts every CMOV with a folded load, anywhere, moving the load behind
+  the branch. Our selection does not fold loads into CMOVs, so there are
+  none. The equivalent case, a CMOV fed by a load used only there, is not
+  converted yet; it is rare (sqlite3 has about twenty).
+- **Grouping** is by flags value after CSE, not by consecutive position;
+  `!unpredictable` metadata is not visible on selected CMOVs yet.
+- **Latencies** are the approximate table above, not the scheduling model of
+  the target CPU. The tablegen dump that `make generated` reads has those
+  models; generating per-CPU latencies from it would make this and later
+  latency-driven decisions exact.
+
+## Remaining work
+
+- Convert CMOVs fed by single-use loads, sinking the load into the side that
+  needs it, as LLVM's memory-operand path does.
+- Selection evaluates a comparison once per select that reads it. When the
+  first one folds a load into `ucomisd`, the others compare the loaded value
+  again, so their CMOVs get different flags and do not form one group, and
+  the value is loaded twice.
+- Generated latencies, see above.
+- Selects of two constants are a larger part of the remaining cmov gap to
+  llc than conversion is (sqlite3, bigfib). LLVM's folds for them are
+  target-independent (`c ? C+1 : C` is `C + zext(c)`, `c ? -1 : 0` is
+  `sext(c)`, `c ? 2^k : 0` a shifted `zext(c)`) and belong into the generic
+  rewrite as optional rules. The `sbb`/`adc` forms need generic
+  add/subtract-with-carry operations on the result of an unsigned
+  comparison, as LLVM's `UADDO_CARRY`/`USUBO_CARRY`; which comparisons
+  leave their result in the carry stays a matter of x86 selection.
