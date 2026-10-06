@@ -77,7 +77,7 @@ commit they measure. Other notes: `analysis/README.md`,
 
 The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
 `lower_memory_intrinsics` → `expand_masked_memory` → `legalize_x86_vectors` →
-`lower_x86_switches` → `lower_x86_mir` →
+`cse_constants` → `lower_x86_switches` → `lower_x86_mir` →
 `rewrite_generic_mir` → `lower_x86_selects` → `plan_x86_abi` →
 `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`, then:
 
@@ -106,8 +106,9 @@ The surrounding passes and callee-save value model make allocation tractable:
   demand placement (disabled by default) may make copies on alternative paths
   when that reduces execution frequency, with the single-definition result as
   fallback. Instruction selection therefore need not care where it puts a
-  constant. Whatever threads state is pinned. CSE runs nowhere else; a target
-  can pass a `CSEPolicy` that says which different instructions compute the same.
+  constant. Whatever threads state is pinned. A target can pass a `CSEPolicy`
+  that says which different instructions compute the same. An earlier generic
+  constant CSE pass shares scalar constants and globals before switch lowering.
 - **Scheduling** orders each block for low register pressure with libfirm's
   Sethi-Ullman based normal scheduler, reads the old value of a loop-carried
   block argument before computing the next one, and repairs flag lifetimes;

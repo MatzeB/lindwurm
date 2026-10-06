@@ -12,6 +12,7 @@ import pytest
 
 import cg_test
 from cg_test import CGContext, cg_function
+from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
@@ -115,6 +116,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         lower_memory_intrinsics,
         expand_masked_memory,
         legalize_x86_vectors,
+        cse_constants,
         lower_x86_switches,
         lower_x86_mir,
         rewrite_generic_mir,

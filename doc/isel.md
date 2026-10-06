@@ -13,7 +13,8 @@ strategies — are described in `doc/<target>_isel.md`.
 unscheduled MIR function. Before transfer, `x86_strength_reduce` keeps loop
 strength reduction on LLVM IR, expanding scalar GEPs in functions with loops.
 Vector GEPs remain for MIR legalization. `cg_test.py` then runs vector
-legalization, the generic rewrite, select-diamond lowering, x86 ABI planning, scalar type legalization,
+legalization, early constant CSE, switch lowering, the generic rewrite,
+select-diamond lowering, x86 ABI planning, scalar type legalization,
 x86 ABI materialization, and scalar
 operation legalization, then x86 selection and the remaining machine passes
 through assembly emission. Verification runs after every MIR phase; stop options
@@ -37,7 +38,10 @@ The transfer creates a MIR block per LLVM block, an ABI exit block, entry
 arguments for LLVM parameters, and block arguments for phis. Incoming phi
 values move onto the corresponding CFG edges, including duplicate edges from
 one predecessor. Constants and global references become definitions in the
-entry block. No machine instruction has been chosen and the function
+entry block. The early `isel/cse.py` pass shares equal scalar constants and
+global references using the common dominance-aware CSE infrastructure, before
+lowering decisions compare their SSA identities (see `doc/cse.md`).
+No machine instruction has been chosen and the function
 does not have MIR's `SCHEDULED` property.
 
 ## Generic MIR text

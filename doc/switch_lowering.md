@@ -67,6 +67,44 @@ can specialize policy. We should expose policy rather than treat these numbers
 as universally good defaults.
 [Source: TargetLoweringBase.cpp](https://github.com/llvm/llvm-project/blob/f91a3b1bcd7bb69634bc40da1f599daab2aea67c/llvm/lib/CodeGen/TargetLoweringBase.cpp#L72)
 
+### Bit-test comparison with LLVM
+
+Rechecked against the local LLVM source at `f7e8e3d0bf7c` on 2026-10-05:
+
+- Both planners sort signed case values and merge adjacent equivalent
+  transfers. LLVM can identify these by destination block because repeated
+  LLVM phi predecessors must have equal inputs. Our MIR also allows different
+  inputs on repeated edges, so destination identity alone is insufficient.
+  Early constant CSE preserves this distinction without splitting a destination
+  just because equal constants were separately materialized.
+- LLVM's suitability metric counts a singleton cluster as one comparison and
+  a range as two. At least one destination must reach the target's minimum
+  comparison count (two for x86), and one, two or three destinations need at
+  least three, five or six comparisons respectively. Our `prefers_bit_tests`
+  uses this rule to reserve suitable regions from jump tables. Bit tests
+  otherwise compete with comparisons by estimated cost; the threshold is not
+  a legality restriction on an explicitly costed candidate.
+- LLVM partitions range clusters into the fewest word-sized regions with at
+  most three destinations, after jump-table partitioning. Our bounded search
+  instead considers the median and large gaps, reevaluating strategies in each
+  subtree. It need not find every region LLVM's dynamic programming finds.
+- Both order destination masks by descending summed case weight. LLVM breaks
+  ties by descending population count, then ascending mask; our stable ties
+  follow the first signed case. LLVM may zero-base a positive cluster fitting
+  a word to avoid subtraction, adding default holes below its first case. We
+  retain the minimum case as the base. These are remaining cost refinements.
+- Both guard reachable out-of-range inputs and omit a final mask test only
+  when the remaining input domain is exhausted. Our path bounds and exclusions
+  can additionally prove checks redundant, and undefined holes may contribute
+  to an exhaustive domain. An unreachable original default never justifies
+  discarding another cluster's defined cases. The disjoint-island, hole and
+  full-domain tests cover these obligations.
+
+For `{0,1}->A`, `{3}->B`, `{2,4,5,6,7}->C`, the sorted clusters are
+`0..1:A`, `2:C`, `3:B`, `4..7:C`: three destinations and six comparisons.
+With equal constant bindings on A's edges, this yields masks 244, 3 and 8,
+with the last action unconditional after a range check and two mask tests.
+
 ## Public boundary
 
 The public API lives in `isel/switch.py`, independently of x86 instructions and
@@ -361,8 +399,12 @@ and FP constants are ordinary operations processed by later legalization.
 A switch plan reads block-argument inputs from each specific outgoing edge.
 Several edges may target the same block while carrying different SSA values;
 case transfers retain those differences, including cases targeting the default
-block. Only a transfer identical to the default can be omitted. Equal LLVM
-constants need not share objects, and lowering never relies on that identity.
+block. Only a transfer identical to the default can be omitted. The pipeline
+runs `isel.cse.cse_constants()` before switch lowering so equal scalar constants
+have one dominating SSA definition. This lets their edges share range clusters
+and destination masks without changing the planner's SSA identity comparisons.
+Standalone planner callers may run that pass too; correctness does not depend
+on it. Equal LLVM constants need not share objects.
 Bounds analysis likewise considers every incoming edge separately.
 
 After all switches are lowered, unreachable blocks and their edge uses are

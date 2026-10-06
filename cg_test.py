@@ -30,6 +30,7 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
+from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
@@ -298,6 +299,7 @@ def cg_function(
             policy,
             parallel_loads=ctx.parallel_loads,
         )
+        run_pass(ctx.pass_context, cse_constants, function)
         run_pass(ctx.pass_context, lower_x86_switches, function, layout, policy)
         run_pass(ctx.pass_context, lower_x86_mir, function, layout, policy)
         run_pass(

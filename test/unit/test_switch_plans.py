@@ -12,6 +12,7 @@ import pytest
 from ir.ir import Block, BlockArgument, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.cse import cse_constants
 from isel.llvm2mir import llvm2mir
 from isel.rewrite import as_value
 from isel.switch import (
@@ -38,7 +39,13 @@ from isel.switch import (
     format_switch_plan,
     plan_switch,
 )
-from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue
+from llvm_ir.constants import (
+    Constant,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    PoisonValue,
+)
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, typ_double
 from llvm_parse.parser import parse
@@ -203,6 +210,8 @@ def _destination(block: Block, incoming: tuple[Value, ...]) -> Outcome:
             values.append(integer % (1 << typ.bits))
         elif floating is not None:
             values.append(floating)
+        elif isinstance(g.payload(value), ConstantPointerNull):
+            values.append(0)
         else:
             values.append(value)
     return block, tuple(values)
@@ -344,6 +353,70 @@ def test_coalesce_range_and_keep_phi_provenance() -> None:
     assert isinstance(plan.root, If) and isinstance(plan.root.test, InRange)
     assert isinstance(plan.root.yes, Transfer)
     assert plan.root.yes.predecessor is switch.block
+
+
+@pytest.mark.parametrize(
+    "typ,constant", [("ptr", "null"), ("i32", "17"), ("double", "-0.0")]
+)
+def test_shared_destination_with_equal_constant_bindings(
+    typ: str, constant: str
+) -> None:
+    switch = _parse(f"""
+        define i32 @test(i8 %x, ptr %out) {{
+        entry:
+          switch i8 %x, label %default [
+            i8 0, label %a i8 1, label %a i8 2, label %c i8 3, label %b
+            i8 4, label %c i8 5, label %c i8 6, label %c i8 7, label %c
+          ]
+        a:
+          %v = phi {typ} [{constant}, %entry], [{constant}, %entry]
+          store {typ} %v, ptr %out
+          ret i32 11
+        b: ret i32 22
+        c: ret i32 33
+        default: ret i32 44
+        }}
+    """)
+    # Equal constants deliberately arrive as distinct SSA definitions.
+    first = switch.block.outs[1].operands[1].value
+    second = switch.block.outs[2].operands[1].value
+    assert first is not second
+    cse_constants(_function(switch))
+    assert (
+        switch.block.outs[1].operands[1].value is switch.block.outs[2].operands[1].value
+    )
+    policy = replace(POLICY, bit_test_cost=0.0, allow_constant_results=False)
+    plan = _check(switch, policy)
+    assert isinstance(plan.root, BitTests)
+    assert [mask for mask, _ in plan.root.masks] == [244, 3, 8]
+    assert plan.root.exhaustive and plan.root.requires_range_check
+
+    # MIR permits edges to the same block with different bindings. They must
+    # remain separate even though the destination is identical.
+    switch.block.outs[2].operands[1].set(
+        as_value(switch.block, PoisonValue(type=g.value_type(first)))
+    )
+    distinct = _check(switch, policy)
+    assert not isinstance(distinct.root, BitTests)
+
+
+def test_equivalent_default_binding_is_redundant() -> None:
+    switch = _parse("""
+        define i32 @test(i8 %x) {
+        entry:
+          switch i8 %x, label %join [i8 1, label %join]
+        join:
+          %v = phi i32 [42, %entry], [42, %entry]
+          ret i32 %v
+        }
+    """)
+    cse_constants(_function(switch))
+    plan = _check(switch, COMPARISONS)
+    assert isinstance(plan.root, Transfer)
+    switch.block.outs[1].operands[1].set(
+        as_value(switch.block, ConstantInt(type=IntegerType(32), value=43))
+    )
+    assert isinstance(_check(switch, COMPARISONS).root, If)
 
 
 def test_jump_tables_and_local_unreachable_proofs() -> None:

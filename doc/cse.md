@@ -9,10 +9,27 @@ is described in `doc/<target>_cse.md`.
 
 ## Where it runs
 
-Only inside code placement (`ir_opt/placement.py`), between hoisting and
-sinking; there is no separate CSE pass. Placement takes the policy as an
+Machine CSE runs inside code placement (`ir_opt/placement.py`), between hoisting
+and sinking. Placement takes the policy as an
 argument, and the pipeline passes the target's. See `doc/placement.md` for why
 that point finds every common subexpression.
+
+An earlier `isel.cse.cse_constants()` pass uses the same dominance-aware walker
+with a conservative generic MIR policy, immediately before switch lowering.
+LLVM-to-MIR transfer creates separate definitions for separately encountered
+constants. Sharing them before lowering lets passes compare SSA operands by
+identity, including switch edges carrying equal constants to a block argument.
+Waiting for machine placement CSE would miss those early decisions.
+
+The policy keys scalar integers and floating-point constants by opcode, full MIR
+result type and exact representation. This preserves floating-point signed zero
+and NaN payloads, and native integer carrier bits after legalization. Null
+pointers compare by type; globals by symbol identity and result type. Constants
+with unsupported payloads, undef, poison, and all nonconstant operations remain
+separate. In particular, generic LLVM provenance is not a structural equivalence
+key for arithmetic, calls or memory operations. This initial policy neither
+moves definitions nor changes the state chain; future expression CSE needs
+explicit semantic keys for those operations.
 
 ## The algorithm
 
@@ -146,3 +163,5 @@ selection and a combine pass used to do.
   merges, the size allowance, accumulated demands, local CSE after rejection,
   and loop preheader costs.
 - Target policies have tests of their own, listed in their documents.
+- `test/unit/test_generic_cse.py`: constant representations, dominance, globals
+  and excluded operations. Switch planner tests cover repeated phi constants.
