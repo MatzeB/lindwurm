@@ -39,6 +39,7 @@ from mir.mistate import StateType
 from . import generic_ops as ops
 from . import matchers as g
 from .byte_combine import combine_byte_accesses, rewrite_bswap
+from .constant_selects import fold_constant_select, split_factor
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewrite import source_origin
@@ -54,6 +55,8 @@ class RewriteContext:
     free_narrow_bits: int = 0
     # Constant factors the target multiplies by in one cheap instruction.
     cheap_factors: tuple[int, ...] = ()
+    # Whether selects of two constants become arithmetic on the condition.
+    fold_constant_selects: bool = False
 
     def emit(
         self,
@@ -464,21 +467,6 @@ def _narrow_masked_shift(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _split_factor(factor: int, cheap: tuple[int, ...]) -> tuple[int, int] | None:
-    """(f, rest): `factor` as a cheap f times a power of two or another cheap
-    factor, largest f first; None if it is neither. A cheap factor stays
-    whole, and so does a power of two, which is a shift."""
-    if factor in cheap or factor & (factor - 1) == 0:
-        return None
-    for first in sorted(cheap, reverse=True):
-        if factor % first:
-            continue
-        rest = factor // first
-        if rest > 1 and (rest & (rest - 1) == 0 or rest in cheap):
-            return first, rest
-    return None
-
-
 def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
     """A multiplication by f * 2**k or by f * g, with f and g factors the
     target multiplies by cheaply, becomes those multiplications and a shift,
@@ -495,7 +483,7 @@ def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
     typ = g.value_type(operation.results[0])
     if factor is None or not isinstance(typ, IntegerType) or factor <= 0:
         return False
-    split = _split_factor(factor & ((1 << typ.bits) - 1), ctx.cheap_factors)
+    split = split_factor(factor & ((1 << typ.bits) - 1), ctx.cheap_factors)
     if split is None or g.int_constant(value) is not None:
         return False
     first, rest = split
@@ -522,6 +510,12 @@ def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
         )
     ctx.replace(operation, result)
     return True
+
+
+def _fold_constant_select(ctx: RewriteContext, operation: Operation) -> bool:
+    return ctx.fold_constant_selects and fold_constant_select(
+        ctx, operation, ctx.cheap_factors
+    )
 
 
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
@@ -693,6 +687,7 @@ REWRITE_RULES = (
     _fold_constant_cast,
     _fold_shifted_mask_scale,
     _narrow_masked_shift,
+    _fold_constant_select,
     _split_multiply,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
@@ -708,6 +703,7 @@ def rewrite_generic_mir(
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
+    fold_constant_selects: bool = False,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
@@ -716,11 +712,15 @@ def rewrite_generic_mir(
     zero disables the rewrites that need it. `cheap_factors` are constants
     the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
     LEA); larger products of them and powers of two split into those.
+    `fold_constant_selects` turns selects of two constants into arithmetic
+    on the condition (isel/constant_selects.py).
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
-    ctx = RewriteContext(function, layout, free_narrow_bits, cheap_factors)
+    ctx = RewriteContext(
+        function, layout, free_narrow_bits, cheap_factors, fold_constant_selects
+    )
     changed = False
     again = True
     while again:

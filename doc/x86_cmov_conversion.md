@@ -149,11 +149,8 @@ one with its flags live across it.
   again, so their CMOVs get different flags and do not form one group, and
   the value is loaded twice.
 - Generated latencies, see above.
-- Selects of two constants are a larger part of the remaining cmov gap to
-  llc than conversion is (sqlite3, bigfib). LLVM's folds for them are
-  target-independent (`c ? C+1 : C` is `C + zext(c)`, `c ? -1 : 0` is
-  `sext(c)`, `c ? 2^k : 0` a shifted `zext(c)`) and belong into the generic
-  rewrite as optional rules. The `sbb`/`adc` forms need generic
-  add/subtract-with-carry operations on the result of an unsigned
-  comparison, as LLVM's `UADDO_CARRY`/`USUBO_CARRY`; which comparisons
-  leave their result in the carry stays a matter of x86 selection.
+- Selects of two constants, a larger part of the remaining cmov gap to llc
+  than conversion, are arithmetic now (`isel/constant_selects.py`, see
+  `doc/isel.md`). Most of sqlite3's gap is vectorized loops whose selects
+  vector legalization scalarizes into one cmov per lane
+  (`sqlite3HexToBlob`), see `doc/x86_vectors.md`.

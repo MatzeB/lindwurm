@@ -20,64 +20,40 @@ width, since the instruction takes the count modulo that width itself.
   $ rg '^(_\w+:|\t(cmp[bwlq]|test[bwlq]|bt[lq]|sh[lr][lq]|sub[lq]|add[lq]|and[lq]|or[lq]|inc[lq]|dec[lq]|j\w+|mov[lq]?|set\w+|cmov\w+)\t)' compare.s
   _cmp_rr:
   \tcmpl\t%esi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovll\t%ecx, %eax (esc)
+  \tsetl\t%al (esc)
   _cmp_ri64:
   \tcmpq\t$1000, %rdi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmoval\t%ecx, %eax (esc)
+  \tseta\t%al (esc)
   _cmp_rm:
   \tcmpl\t(%rsi), %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovll\t%ecx, %eax (esc)
+  \tsetl\t%al (esc)
   _cmp_mr:
   \tcmpq\t%rsi, (%rdi) (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovbl\t%ecx, %eax (esc)
+  \tsetb\t%al (esc)
   _cmp_mi:
   \tcmpl\t$7, (%rdi) (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovgl\t%ecx, %eax (esc)
+  \tsetg\t%al (esc)
   _cmp_m0:
   \tcmpq\t$0, (%rdi) (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovel\t%ecx, %eax (esc)
+  \tsete\t%al (esc)
   _test_rr:
   \ttestl\t%edi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovnel\t%ecx, %eax (esc)
+  \tsetne\t%al (esc)
   _test_mask:
   \ttestl\t$12, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovel\t%ecx, %eax (esc)
+  \tsete\t%al (esc)
   _test_and_rr:
   \ttestq\t%rsi, %rdi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovnel\t%ecx, %eax (esc)
+  \tsetne\t%al (esc)
   _test_mask_mem:
   \ttestl\t$256, (%rdi) (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovnel\t%ecx, %eax (esc)
+  \tsetne\t%al (esc)
   _sign_nonneg:
   \ttestl\t%edi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovnsl\t%ecx, %eax (esc)
+  \tsetns\t%al (esc)
   _sign_neg:
   \ttestq\t%rdi, %rdi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovsl\t%ecx, %eax (esc)
+  \tsets\t%al (esc)
   _load_used_twice:
   \tmovl\t(%rdi), %edi (esc)
   \tcmpl\t$7, %edi (esc)
@@ -85,9 +61,7 @@ width, since the instruction takes the count modulo that width itself.
   \tcmovgl\t%edi, %eax (esc)
   _const_left:
   \tcmpl\t$5, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovgl\t%ecx, %eax (esc)
+  \tsetg\t%al (esc)
   _sub_swapped:
   \tsubl\t%esi, %edi (esc)
   \tmovl\t$0, %eax (esc)
@@ -120,25 +94,17 @@ width, since the instruction takes the count modulo that width itself.
   \tcmovneq\t%rsi, %rax (esc)
   _bt_shl32:
   \tbtl\t%esi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovbl\t%ecx, %eax (esc)
+  \tsetb\t%al (esc)
   _bt_lshr64:
   \tbtq\t%rsi, %rdi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovael\t%ecx, %eax (esc)
+  \tsetae\t%al (esc)
   _bt_const64:
   \tbtq\t$40, %rdi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovbl\t%ecx, %eax (esc)
+  \tsetb\t%al (esc)
   _bt_load:
   \tmovl\t(%rdi), %edi (esc)
   \tbtl\t%esi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
-  \tmovl\t$1, %ecx (esc)
-  \tcmovbl\t%ecx, %eax (esc)
+  \tsetb\t%al (esc)
   _shl_masked:
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)

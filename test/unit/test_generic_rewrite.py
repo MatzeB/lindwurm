@@ -266,7 +266,10 @@ def test_casts_of_constants_fold(
 
 
 def _rewritten(
-    source: str, free_narrow_bits: int = 0, cheap_factors: tuple[int, ...] = ()
+    source: str,
+    free_narrow_bits: int = 0,
+    cheap_factors: tuple[int, ...] = (),
+    fold_constant_selects: bool = False,
 ) -> list[str]:
     module = parse(StringIO(source))
     assert module is not None
@@ -276,12 +279,14 @@ def _rewritten(
         module.get_data_layout(),
         free_narrow_bits=free_narrow_bits,
         cheap_factors=cheap_factors,
+        fold_constant_selects=fold_constant_selects,
     )
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
     return [
         op.name.name
+        + (f" {g.attr(op, 'pred').name}" if op.name in (ops.I_ICmp, ops.I_FCmp) else "")
         + "".join(
             f" {g.int_constant(o.value)}"
             for o in op.operands
@@ -383,3 +388,72 @@ def test_multiply_splits_into_cheap_factors(factor: int, expected: list[str]) ->
     """
     assert _rewritten(source, cheap_factors=(3, 5, 9)) == expected
     assert _rewritten(source) == [f"I_Mul {factor}"]
+
+
+@pytest.mark.parametrize(
+    ("condition", "true_value", "false_value", "expected"),
+    [
+        ("icmp slt", 1, 0, ["I_ICmp SLT", "I_ZExt"]),
+        ("icmp slt", 0, 1, ["I_ICmp SGE", "I_ZExt"]),
+        ("icmp slt", 43, 42, ["I_ICmp SLT", "I_ZExt", "I_Add 42"]),
+        ("icmp slt", 41, 42, ["I_ICmp SGE", "I_ZExt", "I_Add 41"]),
+        ("icmp ult", -1, 0, ["I_ICmp UGE", "I_ZExt", "I_Add -1"]),
+        ("icmp slt", 16, 0, ["I_ICmp SLT", "I_ZExt", "I_Shl 4"]),
+        ("icmp eq", 0, 16, ["I_ICmp NE", "I_ZExt", "I_Shl 4"]),
+        ("icmp slt", 131, 3, ["I_ICmp SLT", "I_ZExt", "I_Shl 7", "I_Add 3"]),
+        ("icmp slt", 45, 42, ["I_ICmp SLT", "I_ZExt", "I_Mul 3", "I_Add 42"]),
+        ("fcmp olt", 2, 10, ["I_FCmp UGE", "I_ZExt", "I_Shl 3", "I_Add 2"]),
+        ("fcmp ult", 2, 10, ["I_FCmp OGE", "I_ZExt", "I_Shl 3", "I_Add 2"]),
+        ("icmp slt", 7, 100, ["I_ICmp SLT", "I_Select 7 100"]),
+    ],
+)
+def test_select_of_constants_becomes_arithmetic(
+    condition: str, true_value: int, false_value: int, expected: list[str]
+) -> None:
+    operand = "double" if condition.startswith("fcmp") else "i64"
+    source = f"""
+        define i64 @f({operand} %x, {operand} %y) {{
+          %c = {condition} {operand} %x, %y
+          %r = select i1 %c, i64 {true_value}, i64 {false_value}
+          ret i64 %r
+        }}
+    """
+    assert (
+        _rewritten(source, cheap_factors=(3, 5, 9), fold_constant_selects=True)
+        == expected
+    )
+
+
+def test_select_of_constants_keeps_a_shared_comparison() -> None:
+    operations = _rewritten(
+        """
+        define i64 @f(i64 %x, i64 %y, ptr %p) {
+          %c = icmp slt i64 %x, %y
+          %r = select i1 %c, i64 32, i64 48
+          store i1 %c, ptr %p
+          ret i64 %r
+        }
+    """,
+        fold_constant_selects=True,
+    )
+    assert operations[:2] == ["I_ICmp SLT", "I_ICmp SGE"]
+    assert "I_Select" not in " ".join(operations)
+
+
+@pytest.mark.parametrize(("true_value", "expected"), [(-1, "I_Sub 0"), (16, "")])
+def test_select_of_constants_on_other_conditions(
+    true_value: int, expected: str
+) -> None:
+    operations = _rewritten(
+        f"""
+        define i64 @f(i1 %c) {{
+          %r = select i1 %c, i64 {true_value}, i64 0
+          ret i64 %r
+        }}
+    """,
+        fold_constant_selects=True,
+    )
+    if true_value == -1:
+        assert operations == ["I_ZExt", expected]
+    else:
+        assert operations == ["I_ZExt", "I_Shl 4"]

@@ -2788,7 +2788,7 @@ def _isel_carry_arithmetic(
     if term is None and not subtract:
         lhs, rhs = rhs, lhs
         term = _match_carry_term(rhs)
-    if term is None or _match_immediate_simple(lhs) is not None:
+    if term is None:
         return None
     icmp, sign = term
     carry_flags = _carry_flags(ctx, icmp)
@@ -2830,7 +2830,23 @@ def _isel_sub(ctx: X86ISel, llvm_sub: Operation) -> Value:
         return result
     if (result := _isel_carry_arithmetic(ctx, llvm_sub, subtract=True)) is not None:
         return result
+    if (result := _isel_negation(ctx, llvm_sub)) is not None:
+        return result
     return _isel_add_sub(ctx, llvm_sub, subtract=True)
+
+
+def _isel_negation(ctx: X86ISel, llvm_sub: Operation) -> Value | None:
+    """`0 - x` is `neg`, rather than a zeroed register and `sub`."""
+    lhs, rhs = g.data_inputs(llvm_sub)
+    bits = g.attr(llvm_sub, "operation_bits") or _gpr_bits(llvm_sub.results[0])
+    if g.int_constant(lhs) != 0 or bits not in (32, 64):
+        return None
+    op = I_NEG64r if bits == 64 else I_NEG32r
+    operation = new_mi_operation(op, isel_parent(ctx, llvm_sub))
+    _isel_reg_op(ctx, operation, op.OP_src1, rhs)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
 
 
 _NARROW_MEMORY_BINOPS: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {

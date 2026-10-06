@@ -755,8 +755,10 @@ huffbench's decoder advances its input pointer by `zext(bit < 2)` this way,
 one `adc $0` in place of `setb`, `movzx` and `add`.
 
 - The pattern is an `add`, `sub` or `ptradd` of a `zext` or `sext` of an
-  `icmp` that nothing else reads; the other operand must not be a constant.
-  A `sext` takes the condition away where a `zext` adds it.
+  `icmp` that nothing else reads. A `sext` takes the condition away where a
+  `zext` adds it. The other operand may be a constant, which goes into the
+  register first: the generic rewrite turns `c ? 43 : 42` into
+  `42 + zext(c)`, and for `x == 0` that is `cmpl $1; movl $42; adcl $0`.
 - `_carry_flags()` puts the outcome in the carry: `<u` and `>=u` as they
   are, with the same `cmp` a branch or `cmov` on the comparison selects, so
   CSE shares it; `>u` and `<=u` with the operands swapped, or against a
@@ -774,6 +776,9 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
 - Sums narrower than 32 bits use the 32-bit forms, whose low bits are right.
 - The `adc`/`sbb` reads EFLAGS, so placement leaves it where the comparison
   is; the scheduler orders it after the other readers of those flags.
+
+`0 - x` is `neg` (`_isel_negation()`), as the generic rewrite makes
+`c ? -1 : 0` of a condition that is no comparison.
 
 ### Branches on an and/or
 

@@ -32,10 +32,10 @@
   .p2align\t4, 0x90 (esc)
   .type\tmask_is_nonzero,@function (esc)
   mask_is_nonzero:
+  \txorl\t%eax, %eax (esc)
   \tandl\t$12, (%rdi) (esc)
-  \tmovl\t$9, %eax (esc)
-  \tmovl\t$7, %ecx (esc)
-  \tcmoval\t%ecx, %eax (esc)
+  \tsetbe\t%al (esc)
+  \tleal\t7(%rax,%rax), %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
   .size\tmask_is_nonzero, .Lfunc_end2-mask_is_nonzero (esc)

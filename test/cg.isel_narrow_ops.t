@@ -51,8 +51,8 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   \ttestl\t%edi, %edi (esc)
   \tcmovnsl\t%edi, %eax (esc)
   _abs64:
-  \txorl\t%eax, %eax (esc)
-  \tsubq\t%rdi, %rax (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tnegq\t%rax (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tcmovnsq\t%rdi, %rax (esc)
   _zext_compare:

@@ -142,6 +142,23 @@ LLVM's x86 `combineMul`. Two one-cycle instructions beat a three-cycle
 scale: GEP strides of 24 for three-pointer structs are everywhere in
 SQLite. A cheap factor or a power of two alone stays whole.
 
+With `fold_constant_selects`, a select between two integer constants becomes
+arithmetic on its condition (`isel/constant_selects.py`), as LLVM's
+`DAGCombiner::foldSelectOfConstants` and x86 `combineSelectOfTwoConstants`
+do. With `d` the true constant less the false one, `c ? A : B` becomes
+`B + zext(c)` for `d = 1`, `B + (zext(c) << k)` for `d = 2**k` and
+`B + zext(c) * d` where `d` is a cheap factor or splits into them, the last
+then split by the multiplication rule; a zero base is left out. A negative
+`d` inverts the comparison instead, a copy with the inverse predicate (for
+`fcmp`, ordered and unordered swap: `olt` becomes `uge`), which the target's
+CSE can merge with the original where that has other users. A condition
+that is no comparison only turns `c ? -1 : 0` into `0 - zext(c)`; selects
+with any other difference stay for a conditional move. The target picks the
+instructions: on x86 `setcc` for the `zext`, `adc`/`sbb` where the
+comparison leaves its outcome in the carry, LEAs for small multiples. No
+carry operations are needed in generic MIR for that: the add or subtract
+of a zero-extended comparison already says it, and the target matches it.
+
 A fourth rule widens a narrower-than-destination big-endian byte composition
 straight to its final width, dropping the intermediate extend: `sext i32
 (Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same
