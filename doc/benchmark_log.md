@@ -144,6 +144,19 @@ The remaining `schedule()` differences include `setne` followed by `movzbl`
 register for the path through tracing calls. These are separate selection
 and allocation opportunities; this change only adds early constant CSE.
 
+## 2026-10-05: selects of two constants
+
+Baseline main `9f42183`, change `88524e1` (isel/constant_selects.py, x86
+adc/sbb with a constant base, `neg`) on `claude_2`, averaged over 4
+positions on CPU 7. On the default set every program stays within noise of
+main (1.00) except Dhrystone/dry 0.98 and Shootout-C++/heapsort 0.99;
+sqlite3, functionobjects and richards 1.00. sqlite3's cmovs go from 1410 to
+1235 (llc 878): its constant selects are not hot. Of the remaining gap, 354
+cmovs are the vectorized loops of `sqlite3HexToBlob` and
+`sqlite3ValueFromExpr`, whose `<32 x i1>` selects vector legalization
+scalarizes; llc keeps them as vector code. bigfib keeps 13 (llc 9): its
+extra ones are `max`/`min` of variables, not of constants.
+
 ## 2026-10-05: cmov conversion
 
 Baseline main `9702c49`, change `e05d18e` (x86/cmov_conversion.py) on
