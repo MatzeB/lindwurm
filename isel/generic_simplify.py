@@ -33,25 +33,31 @@ from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantFP,
     ConstantInt,
+    ConstantPointerNull,
     ConstantVector,
     PoisonValue,
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, float_type_bits
-from llvm_ir.types import IntegerType, VectorType, typ_ppc_fp128
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_ppc_fp128
 from llvm_ir.types import Type as LLVMType
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
 from . import generic_ops as ops
 from .generic_ops import LegalizedScalarType, LLVMSource, LLVMValueType
+from .legalize import ScalarLegalizationPolicy, legalize_operation
 
 
 @dataclass(slots=True)
 class SimplifyContext:
     layout: DataLayout
+    # Set once scalar operations are legalized: new constants then take the
+    # forms the policy gives them (I_IntConstant, I_FloatConstant, ARBITRARY).
+    legalization: ScalarLegalizationPolicy | None = None
 
 
 Simplified = Value | Constant
@@ -82,11 +88,17 @@ def constant_value(value: Value) -> Constant | None:
         return PoisonValue(type=typ)
     if name is ops.I_UndefValue:
         return UndefValue(type=typ)
+    if name is ARBITRARY:
+        # Legalized undef and poison: no use may rely on its bits.
+        return UndefValue(type=typ)
     if name is ops.I_IntConstant:
         assert isinstance(operation.properties, ops.IntConstant)
+        value = operation.properties.value
+        if isinstance(typ, PointerType):
+            return ConstantPointerNull(type=typ) if value == 0 else None
         if not isinstance(typ, IntegerType):
             return None
-        return ConstantInt(type=typ, value=operation.properties.value)
+        return ConstantInt(type=typ, value=value)
     if name is ops.I_FloatConstant:
         assert isinstance(operation.properties, ops.FloatConstant)
         return ConstantFP(type=typ, bits=operation.properties.bits)
@@ -257,9 +269,15 @@ def simplify(
     return result
 
 
-def materialize_constant(function: MIFunction, constant: Constant) -> Value:
-    """Define `constant` at the start of the entry block, as LLVM-to-MIR
-    transfer does; placement moves it later."""
+def materialize_constant(
+    ctx: SimplifyContext,
+    function: MIFunction,
+    constant: Constant,
+    result_type: RegisterValueType,
+) -> Value:
+    """Define `constant` as a value of `result_type` at the start of the
+    entry block, as LLVM-to-MIR transfer does; placement moves it later.
+    Legalization turns it into the form a legalized constant has."""
     entry = function.entry()
     operation = Operation(
         ops.constant_operation_name(constant),
@@ -267,7 +285,10 @@ def materialize_constant(function: MIFunction, constant: Constant) -> Value:
         None if isinstance(constant, UndefValue) else LLVMSource(constant),
     )
     entry.operations.insert(0, operation)
-    return operation.add_result(LLVMValueType(constant.type))
+    result = operation.add_result(result_type)
+    if ctx.legalization is not None:
+        legalize_operation(function, operation, ctx.legalization)
+    return result
 
 
 def _simplify_operation(
@@ -287,16 +308,21 @@ def _simplify_operation(
     if simplified is None:
         return False
     if isinstance(simplified, Constant):
-        simplified = materialize_constant(function, simplified)
+        simplified = materialize_constant(ctx, function, simplified, result_type)
     replace_uses_with(operation.results[0], simplified)
     invalidate_operation(operation)
     return True
 
 
-def simplify_generic_mir(function: MIFunction, layout: DataLayout) -> bool:
+def simplify_generic_mir(
+    function: MIFunction,
+    layout: DataLayout,
+    legalization: ScalarLegalizationPolicy | None = None,
+) -> bool:
     """Simplify every pure operation of `function` until nothing changes;
-    return whether anything did. What becomes unused stays in place."""
-    ctx = SimplifyContext(layout)
+    return whether anything did. What becomes unused stays in place. Pass
+    the `legalization` policy once scalar operations are legalized."""
+    ctx = SimplifyContext(layout, legalization)
     changed = False
     again = True
     while again:

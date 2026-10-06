@@ -23,8 +23,7 @@ result is
 - an existing `Value` that the caller uses instead of building the
   operation,
 - an LLVM `Constant` of the result's logical type, which the caller
-  materializes (`materialize_constant()` defines it at the start of the
-  entry block, as LLVM-to-MIR transfer does; placement moves it later), or
+  materializes with `materialize_constant()` (see below), or
 - `None`: nothing simplified, build the operation.
 
 Places that construct generic operations can therefore ask first and skip
@@ -33,8 +32,37 @@ it yet. `simplify_generic_mir()` applies the rules to every pure operation
 of a function in place until nothing changes; it leaves what became dead for
 dead code removal.
 
-`SimplifyContext` carries what rules need beyond the operation: for now the
-data layout, which constant folding needs for sizes and endianness.
+`SimplifyContext` carries what rules need beyond the operation: the data
+layout, which constant folding needs for sizes and endianness, and once
+scalar operations are legalized the `ScalarLegalizationPolicy` that did it.
+
+## Constants
+
+Generic MIR spells constants differently in different phases. LLVM-to-MIR
+transfer defines `I_Constant` with an LLVM payload, and `I_UndefValue` and
+`I_PoisonValue` without one. `legalize_scalar_types` then gives integers
+and pointers carrier types (`LegalizedScalarType`), and
+`legalize_scalar_operations` rewrites the definitions: integers and null
+pointers become `I_IntConstant`, floats `I_FloatConstant` (x86 loads them
+from the constant pool instead), undef and poison on carriers `ARBITRARY`.
+
+Rules do not care: they read operands through `constant_value()`, which
+returns an LLVM constant for every one of these forms (`ARBITRARY` reads as
+undef, an `I_IntConstant` of a pointer type as null), and they return LLVM
+constants. Only materialization depends on the phase. `materialize_constant()`
+defines the constant at the start of the entry block, as LLVM-to-MIR
+transfer does (placement moves it later), with the planned result type, so
+legalized results get their carrier. Without a legalization policy in the
+context that is the transfer's form. With one, the new definition goes
+through the policy's legalizers (`legalize_operation()`), so it takes exactly
+the form, including target overrides, that legalization gives every other
+constant.
+
+A separate result type that says "create this constant" is not needed: the
+LLVM `Constant` already is one, as it can never be confused with an MIR
+`Value`. Such a type would be worth it if rules had to describe constants
+that LLVM constants cannot, or if allocating LLVM constants on hot paths
+turned out to cost too much.
 
 ## Rule table
 
@@ -67,9 +95,6 @@ value whose MIR type differs from the planned result type -- after scalar
 legalization a different carrier, or a missing register constraint -- so a
 replacement always has the root's exact type.
 
-`constant_value()` reads constants in every form generic MIR has: opaque
-`I_Constant` payloads, `I_IntConstant` and `I_FloatConstant` after
-legalization, and `I_UndefValue`/`I_PoisonValue`.
 
 ## Implemented rules
 
@@ -88,11 +113,12 @@ Pointer, byte-type and scalable vector constants are not folded.
 ## Checking against combinespec
 
 `simplify_test.py` prints the simplified generic MIR of the functions in a
-`.ll` file by default; `test/simplify.*.t` uses that mode. Checking against
+`.ll` file by default; `test/simplify.bitcast.t` uses that mode. Checking against
 combinespec is a separate mode that has to be asked for:
 
 ```bash
 uv run python simplify_test.py --combinespec            # all examples
+uv run python simplify_test.py --combinespec --spec casts  # doc/combine/casts.md
 uv run python simplify_test.py --combinespec ~/dev/combinespec/examples/cast.*.ll
 ```
 

@@ -397,7 +397,7 @@ class ScalarLegalizationPolicy:
         raise NotImplementedError
 
 
-def _legalize_operation(
+def legalize_operation(
     function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
     """Redispatch when a rewrite changes opcode, e.g. Constant -> FloatConstant."""
@@ -420,5 +420,5 @@ def legalize_scalar_operations(
     changed = False
     for block in function:
         for operation in tuple(block.operations):
-            changed |= _legalize_operation(function, operation, policy)
+            changed |= legalize_operation(function, operation, policy)
     return changed

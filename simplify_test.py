@@ -10,8 +10,10 @@ examples. Each example module pairs an input function `f` with
 transferred to generic MIR; the input is simplified and both lose their dead
 code and the names of their values other than function arguments. A pair
 passes if the two print alike. Without file arguments this mode checks all
-of `<combinespec>/examples/*.ll`. Only pairs whose input has an operation
-with a simplification rule are checked; `--all` checks every pair. A pair
+of `<combinespec>/examples/*.ll`, or those of the specifications named by
+`--spec` (`--spec casts` for `doc/combine/casts.md`). Only pairs whose input
+has an operation with a simplification rule are checked; `--all` checks
+every pair. A pair
 marked `instsimplify-missing` that does not match is reported as MISSING
 rather than as a failure.
 """
@@ -38,6 +40,7 @@ from mir.mifunction import MIFunction
 from mir.print import print_function
 
 SUFFIX = ".simplified"
+_RULE = re.compile(r"; Rule: doc/combine/([^/]+)\.md,")
 _MISSING = re.compile(
     r"^; instsimplify-missing:.*\n(?:;.*\n)*define [^@]*@([^(\s]+)\(", re.MULTILINE
 )
@@ -161,8 +164,17 @@ def _simplify_module(text: str, label: str) -> int:
     return 0
 
 
+def _spec(path: Path) -> str | None:
+    """The specification an example file's `; Rule:` header names."""
+    with path.open(encoding="utf-8") as file:
+        match = _RULE.match(file.readline())
+    return match.group(1) if match else None
+
+
 def _check_combinespec(args: argparse.Namespace) -> int:
     files = args.files or sorted((args.combinespec_dir / "examples").glob("*.ll"))
+    if args.spec:
+        files = [path for path in files if _spec(path) in args.spec]
     if not files:
         print(f"no examples found in {args.combinespec_dir}", file=sys.stderr)
         return 2
@@ -186,6 +198,11 @@ def main() -> int:
         type=Path,
         default=_default_combinespec(),
         help="combinespec checkout (default: $COMBINESPEC or ~/dev/combinespec)",
+    )
+    parser.add_argument(
+        "--spec",
+        action="append",
+        help="only examples of this specification, e.g. casts (repeatable)",
     )
     parser.add_argument(
         "--all", action="store_true", help="check pairs without applicable rules"
