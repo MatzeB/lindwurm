@@ -144,6 +144,25 @@ The remaining `schedule()` differences include `setne` followed by `movzbl`
 register for the path through tracing calls. These are separate selection
 and allocation opportunities; this change only adds early constant CSE.
 
+## 2026-10-05: cmov conversion
+
+Baseline main `9702c49`, change `e05d18e` (x86/cmov_conversion.py) on
+`claude_2`, averaged over 4 positions on CPU 7, against main and llc:
+
+| program | main | branch | llc |
+|---|---|---|---|
+| Adobe-C++/functionobjects cycles | 8.84G | 0.99 | 0.96 |
+| sqlite3 cycles | 4.86G | 1.01 | 0.88 |
+| Misc/richards_benchmark cycles | 1.52G | 1.00 | 1.01 |
+
+Static cmov counts (main / branch / llc): functionobjects 26 / 3 / 3,
+sqlite3 1418 / 1410 / 878, bigfib 13 / 13 / 9, richards 14 / 14 / 13. The
+pass reaches llc's count where llc's own conversion is the difference
+(functionobjects' heap sifts), but sqlite3's and bigfib's extra cmovs are
+outside innermost loops: about 600 of sqlite3's select a constant just
+materialized, against about 245 of llc's, which selection of constant
+selects would address, not conversion.
+
 ## 2026-10-04: constant folding, masked shifts, LEA forms of shl/or/mul
 
 Baseline main `593907f`, final code `0466a17`, on `claude_2`. The changes are
