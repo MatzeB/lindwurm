@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import Block, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from llvm_ir.types import FunctionType, typ_void
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -131,7 +131,7 @@ def test_unfold_preserves_width_address_operands_and_state(
     flags = x86_prepare_flag_rematerialization(original.results[1])
     assert flags is not None
     load, compare = block.operations[:2]
-    assert original._block is None
+    assert original.block is INVALID_BLOCK
     assert (
         load.name.name
         == {8: "MOVZX32rm8", 16: "MOVZX32rm16", 32: "MOV32rm", 64: "MOV64rm"}[bits]

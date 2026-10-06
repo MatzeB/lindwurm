@@ -5,7 +5,16 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, TextIO
 
-from ir.ir import TERMINATOR, Block, IROperand, Operation, OperationName, Type, Value
+from ir.ir import (
+    INVALID_VALUE,
+    TERMINATOR,
+    Block,
+    IROperand,
+    Operation,
+    OperationName,
+    Type,
+    Value,
+)
 from target.registers import Register
 
 from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
@@ -467,11 +476,11 @@ class Parser:
 
     def _parse_operand(self, operation: Operation) -> None:
         if self.maybe(DOLLAR):
-            if not self.maybe_name("None"):
-                raise self.fail(f"expected 'None', got '{self.token.text}'")
+            if not self.maybe_name("INVALID_VALUE"):
+                raise self.fail(f"expected 'INVALID_VALUE', got '{self.token.text}'")
             # A cleared operand carries no constraint to print, so there is
             # none to read back either.
-            operation.add_operand(None)
+            operation.add_operand(INVALID_VALUE)
             if isinstance(operation.properties, MIOperationProperties):
                 operand_constraints(operation).append(None)
             return
@@ -508,8 +517,10 @@ class Parser:
         while self.token is not NEWLINE and self.token is not RBRACE:
             operand = edge.add_operand()
             if self.maybe(DOLLAR):
-                if not self.maybe_name("None"):
-                    raise self.fail(f"expected 'None', got '{self.token.text}'")
+                if not self.maybe_name("INVALID_VALUE"):
+                    raise self.fail(
+                        f"expected 'INVALID_VALUE', got '{self.token.text}'"
+                    )
             else:
                 line = self.scanner.token_line
                 name = self.expect_name("an edge operand")

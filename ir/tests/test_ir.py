@@ -4,6 +4,8 @@ import pytest
 
 from ir.ir import (
     BLOCK,
+    INVALID_BLOCK,
+    INVALID_VALUE,
     Block,
     BlockEdge,
     IROperand,
@@ -30,11 +32,34 @@ def test_operand_lifecycle_and_duplicate_uses() -> None:
     assert first.uses == [other] and second.uses == [operand]
     operand.clear()
     operand.clear()
-    assert not second.uses and operand._value is None
-    with pytest.raises(AssertionError):
-        _ = operand.value
+    assert not second.uses and operand.value is INVALID_VALUE
+    assert operand.value is INVALID_VALUE
     operand.set(first)
     assert first.uses == [other, operand]
+
+
+def test_invalid_value_never_collects_placeholder_uses() -> None:
+    operation = Operation(OperationName("op"))
+    edge = Block().add_successor(Block())
+    value = Block().add_argument(Type())
+    operands = [
+        IROperand(INVALID_VALUE, 0),
+        operation.add_operand(),
+        edge.add_operand(),
+    ]
+    for operand in operands:
+        assert operand.value is INVALID_VALUE
+        operand.set(INVALID_VALUE)
+        operand.clear()
+        assert not INVALID_VALUE.uses
+        operand.set(value)
+        assert value.uses == [operand]
+        operand.set(INVALID_VALUE)
+        assert not value.uses and not INVALID_VALUE.uses
+        operand.set(value)
+        operand.clear()
+        assert not value.uses and not INVALID_VALUE.uses
+    assert not INVALID_BLOCK.operations and not INVALID_BLOCK.arguments
 
 
 @pytest.mark.parametrize("index", [0, 1, 2])
@@ -86,10 +111,8 @@ def test_block_arguments_results_and_containers() -> None:
     assert [arg.number for arg in args] == [0, 1]
     assert all(arg.owner is block and arg.type is ty for arg in args)
     op = Operation(OperationName("op"), properties=42)
-    with pytest.raises(AssertionError):
-        _ = op.block
-    with pytest.raises(AssertionError):
-        value_block(op)
+    assert op.block is INVALID_BLOCK
+    assert value_block(op) is INVALID_BLOCK
     op.block = block
     block.operations.append(op)
     results = [op.add_result(ty), op.add_result(ty)]

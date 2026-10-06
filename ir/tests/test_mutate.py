@@ -2,7 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, Region, Type
+from ir.ir import (
+    INVALID_BLOCK,
+    INVALID_VALUE,
+    Block,
+    Operation,
+    OperationName,
+    Region,
+    Type,
+)
 from ir.mutate import (
     INVALID,
     invalidate_operation,
@@ -32,7 +40,7 @@ def test_operation_and_edge_uses() -> None:
     mapping: list[int | None] = []
     remove_operands(operation, 0, 1, lambda _op, remap: mapping.extend(remap))
     assert mapping == [None, 0]
-    assert first.number == 0 and inserted._value is None
+    assert first.number == 0 and inserted.value is INVALID_VALUE
     first.set(value)
     assert value.uses == [first] and replacement.uses == [incoming]
     remove_edge(edge)
@@ -116,7 +124,7 @@ def test_set_edge_destination_operands(same_destination: bool, mode: str) -> Non
         assert edge.operands == [original]
         assert old.uses == [original, other_use]
     else:
-        assert original._value is None and old.uses == [other_use]
+        assert original.value is INVALID_VALUE and old.uses == [other_use]
         assert [operand.value for operand in edge.operands] == list(values or ())
         assert all(operand.owner is edge for operand in edge.operands)
         assert [operand.number for operand in edge.operands] == list(
@@ -160,8 +168,10 @@ def test_remove_operand_ranges(
     assert op.operands == [operands[index] for index in remaining]
     assert mapping == expected_mapping
     assert [operand.number for operand in op.operands] == list(range(len(remaining)))
-    assert value.uses == [operand for operand in op.operands if operand._value is value]
-    assert all(operand._value is None for operand in operands[start : start + count])
+    assert value.uses == [operand for operand in op.operands if operand.value is value]
+    assert all(
+        operand.value is INVALID_VALUE for operand in operands[start : start + count]
+    )
 
 
 @pytest.mark.parametrize(("start", "count"), [(-1, 1), (2, 0), (0, -1), (0, 2)])
@@ -205,10 +215,30 @@ def test_invalidate_operation_detaches_operand_uses() -> None:
     op.add_result(Type())
     invalidate_operation(op)
     assert block.operations == [keep]
-    assert op.name is INVALID and op._block is None
+    assert op.name is INVALID and op.block is INVALID_BLOCK
     assert not op.results and not op.operands
-    assert all(operand._value is None for operand in operands)
+    assert all(operand.value is INVALID_VALUE for operand in operands)
     assert value.uses == [keep_use]
+    assert not INVALID_VALUE.uses and not INVALID_BLOCK.operations
+
+
+def test_replace_uses_with_invalid_value_clears_without_registering_uses() -> None:
+    value = Block().add_argument(Type())
+    operation = Operation(OperationName("op"))
+    edge = Block().add_successor(Block(), [value])
+    operands = [
+        operation.add_operand(value),
+        operation.add_operand(value),
+        *edge.operands,
+    ]
+    replace_uses_with(value, INVALID_VALUE)
+    assert not value.uses and not INVALID_VALUE.uses
+    assert all(operand.value is INVALID_VALUE for operand in operands)
+    replace_uses_with(INVALID_VALUE, value)
+    assert all(operand.value is INVALID_VALUE for operand in operands)
+    for operand in operands:
+        operand.set(value)
+    assert value.uses == operands and not INVALID_VALUE.uses
 
 
 def test_invalidate_operation_rejects_live_result() -> None:

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ir.ir import Block, Operation
+from ir.ir import INVALID_BLOCK, Block, Operation
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -33,7 +33,7 @@ class ClobberProperties(MIOperationProperties):
 
 def _operation(clobbers: int = 0) -> Operation:
     opcode = mioperation_name("op", "", ClobberProperties, (MI_CLOBBERS,))
-    return Operation(opcode, None, ClobberProperties(clobbers=clobbers))
+    return Operation(opcode, INVALID_BLOCK, ClobberProperties(clobbers=clobbers))
 
 
 def _read(operation: Operation, register: Register) -> None:

@@ -16,7 +16,7 @@ The shared register query caches block-exit facts and advances a backward cursor
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult
@@ -170,7 +170,7 @@ def _replace(operation: Operation, match: Replacement) -> None:
         if immediate is None
         else opcode.properties_type(src2=immediate)
     )
-    replacement = Operation(opcode, None, properties)
+    replacement = Operation(opcode, INVALID_BLOCK, properties)
     if sources:
         add_reg_op(replacement, opcode.OP_src1, sources[0])
     if len(sources) == 2:

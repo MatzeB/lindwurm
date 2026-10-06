@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 
 from ir.ir import (
+    INVALID_VALUE,
     Block,
     BlockEdge,
     IROperand,
@@ -256,7 +257,7 @@ def isel_enqueue_terminator(ctx: ISelContext, instruction: Operation) -> None:
 def isel_set_or_enqueue(
     ctx: ISelContext, operand: IROperand, source_value: Value
 ) -> None:
-    assert operand._value is None
+    assert operand.value is INVALID_VALUE
     value_map = ctx.value_map
     value = value_map.get(source_value)
     if value is not None:
@@ -270,7 +271,7 @@ def isel_set_or_enqueue(
 def isel_set(
     ctx: ISelContext, operand: IROperand, source_value: Value, value: Value
 ) -> None:
-    assert operand._value is None
+    assert operand.value is INVALID_VALUE
     value_map = ctx.value_map
     assert source_value not in value_map or value_map[source_value] is value
     value_map[source_value] = value

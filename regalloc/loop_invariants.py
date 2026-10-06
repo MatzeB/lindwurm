@@ -21,6 +21,7 @@ from analysis.block_frequency import BlockFrequencyInfo
 from analysis.register_pressure import PressureBank, compute_register_pressure
 from graph.loops import Loop, LoopInfo
 from ir.ir import (
+    INVALID_BLOCK,
     Block,
     BlockEdgeOperand,
     Operation,
@@ -98,7 +99,7 @@ def _read_block(use: OpOperand | BlockEdgeOperand) -> Block:
     if isinstance(use, BlockEdgeOperand):
         return use.owner.source
     block = use.owner.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     return block
 
 
@@ -268,7 +269,7 @@ def _split(
     construct = SSAConstruct()
     assert isinstance(value, Value)
     definition = value_block(value)
-    assert definition is not None
+    assert definition is not INVALID_BLOCK
     ssa_write(ssa_values(construct, definition), 0, value)
     arguments: list[tuple[Loop[Block], Value]] = []
     for loop in loops:

@@ -3,7 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from ir.ir import Block, Operation, Region, Value
+from ir.ir import (
+    INVALID_BLOCK,
+    INVALID_VALUE,
+    Block,
+    Operation,
+    Region,
+    Value,
+    value_block,
+)
 
 from .mistate import ANY_STATE_OP, type_state
 
@@ -172,9 +180,7 @@ class MIFunction(Region):
         return any_state_value
 
 
-def _block_function(block: Block | None) -> MIFunction | None:
-    if block is None:
-        return None
+def _block_function(block: Block) -> MIFunction | None:
     region = block.parent
     if region is None:
         return None
@@ -189,24 +195,11 @@ def operation_function(operation: Operation) -> MIFunction | None:
     print, not least in the message of whatever went wrong, so this returns
     None rather than asserting.
     """
-    return _block_function(operation._block)
+    return _block_function(operation.block)
 
 
 def _get_function(value: Value | Block) -> MIFunction | None:
-    if isinstance(value, Value):
-        if isinstance(value.owner, Operation):
-            block = value.owner._block
-        else:
-            assert isinstance(value.owner, Block)
-            # A block argument a pass has taken out of its block still has a
-            # name to print, not least in the message of whatever went wrong.
-            block = value.owner
-        if block is None:
-            return None
-    else:
-        assert isinstance(value, Block)
-        block = value
-    return _block_function(block)
+    return _block_function(value if isinstance(value, Block) else value_block(value))
 
 
 def _unique_name(names: set[str], name: str) -> str:
@@ -230,6 +223,10 @@ def set_value_name(value: Value | Block, name: str) -> str:
 
 
 def get_value_name(value: Value | Block) -> str:
+    if value is INVALID_VALUE:
+        return "$INVALID_VALUE"
+    if value is INVALID_BLOCK:
+        return "$INVALID_BLOCK"
     function = _get_function(value)
     if function is None:
         return "$disconnected$"

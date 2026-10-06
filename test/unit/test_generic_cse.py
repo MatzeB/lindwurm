@@ -6,7 +6,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OperationName
+from ir.ir import INVALID_BLOCK, Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import ConstantCSE, cse_constants
@@ -49,7 +49,7 @@ def test_constant_and_symbol_uses_share_definitions() -> None:
     cse_constants(function)
     _verify(function)
     assert len(function.entry().operations) < before
-    assert all(call._block is not None for call in calls)
+    assert all(call.block is not INVALID_BLOCK for call in calls)
     for index in range(4):  # Callee, symbol, integer, exact FP representation.
         assert calls[0].operands[index].value is calls[1].operands[index].value
     for index in range(1, 4):
@@ -108,7 +108,8 @@ def test_exact_scalar_types_and_encodings() -> None:
 
 def test_native_integer_carrier_bits_are_not_discarded() -> None:
     operations = [
-        Operation(ops.I_IntConstant, None, ops.IntConstant(n)) for n in (-1, 255)
+        Operation(ops.I_IntConstant, INVALID_BLOCK, ops.IntConstant(n))
+        for n in (-1, 255)
     ]
     for operation in operations:
         operation.add_result(LegalizedScalarType(IntegerType(8), 32))
@@ -120,6 +121,6 @@ def test_native_integer_carrier_bits_are_not_discarded() -> None:
     "name", [ops.I_UndefValue, ops.I_PoisonValue, ops.I_Load, ops.I_Call]
 )
 def test_nonconstant_operations_are_excluded(name: OperationName) -> None:
-    operation = Operation(name, None)
+    operation = Operation(name, INVALID_BLOCK)
     operation.add_result(LLVMValueType(IntegerType(32)))
     assert ConstantCSE().key(operation) is None

@@ -7,6 +7,8 @@ import pytest
 
 from ir.ir import (
     BLOCK,
+    INVALID_BLOCK,
+    INVALID_VALUE,
     Block,
     BlockEdge,
     BlockEdgeOperand,
@@ -164,6 +166,19 @@ def test_verifier_rejects_values_in_wrong_producer_lists() -> None:
     assert all("Bad owner link" in error for error in ctx.errors)
 
 
+def test_verifier_rejects_sentinels_as_definitions() -> None:
+    block = Block()
+    op = Operation(OperationName("op"))
+    ctx = VerifyContext()
+    check_op_result(ctx, op, INVALID_VALUE, 0)
+    check_block_argument(ctx, block, 0, INVALID_VALUE)
+    check_block(ctx, Region(None), INVALID_BLOCK, is_end=True)
+    assert len(ctx.errors) == 3
+    assert "Invalid value in results list" in ctx.errors[0]
+    assert "Invalid value in arguments list" in ctx.errors[1]
+    assert "Invalid block in region" in ctx.errors[2]
+
+
 @pytest.mark.parametrize("producer", ["block", "operation"])
 def test_verifier_reserves_block_opcode(producer: str) -> None:
     region = Region(None)
@@ -197,7 +212,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
     [
         ("missing_terminator", "Last instruction in block is not a terminator"),
         ("early_terminator", "Terminator must be last"),
-        ("detached", "Bad block link; expected block0, got None"),
+        ("detached", "Bad block link; expected block0, got INVALID_BLOCK"),
         ("wrong_block", "Bad block link; expected block0, got <detached>"),
     ],
 )
@@ -211,7 +226,7 @@ def test_operation_structure_diagnostics(damage: str, message: str) -> None:
         case "early_terminator":
             block.operations.append(Operation(op.name, block))
         case "detached":
-            op._block = None
+            op.block = INVALID_BLOCK
         case "wrong_block":
             op.block = Block()
     errors = verify_region(region)
@@ -287,16 +302,18 @@ def test_wrong_edge_type_reports_error(direction: str) -> None:
 
 
 @pytest.mark.parametrize("endpoint", ["source", "dest"])
-def test_wrong_endpoint_type_reports_error(endpoint: str) -> None:
+@pytest.mark.parametrize(
+    "invalid", [cast(Block, object()), INVALID_BLOCK], ids=["wrong_type", "sentinel"]
+)
+def test_invalid_endpoint_reports_error(endpoint: str, invalid: Block) -> None:
     region = Region(None)
     block = make_block(region)
-    invalid = cast(Block, object())
     if endpoint == "source":
         block.ins.append(BlockEdge(invalid, block))
     else:
         block.outs.append(BlockEdge(block, invalid))
     errors = verify_region(region)
-    assert len(errors) == 1 and "not a block" in errors[0]
+    assert len(errors) == 1 and "not a valid block" in errors[0]
 
 
 def test_wrong_edge_operand_type_reports_error() -> None:

@@ -8,7 +8,7 @@ flag lifetime crosses an existing flags consumer. See doc/x86_flags.md.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -128,13 +128,15 @@ def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
         register = next((r for r in candidates if not r.register_units & touched), None)
     if register is None:
         return False
-    zero = Operation(I_MOV32r0, None, I_MOV32r0.properties_type())
+    zero = Operation(I_MOV32r0, INVALID_BLOCK, I_MOV32r0.properties_type())
     zero_result = add_reg_res(zero, I_MOV32r0.RES_dst)
     assert isinstance(zero_result.type, RegisterClassResult)
     zero_result.type._register = register
     add_reg_res(zero, I_MOV32r0.RES_EFLAGS)
     insert_before(producer, zero)
-    wide = Operation(I_SETCC32r, None, SETCCrProperties(cond=setcc.properties.cond))
+    wide = Operation(
+        I_SETCC32r, INVALID_BLOCK, SETCCrProperties(cond=setcc.properties.cond)
+    )
     add_reg_op(wide, I_SETCC32r.OP_zero, zero_result)
     add_reg_op(wide, I_SETCC32r.OP_EFLAGS, flags)
     wide_result = add_reg_res(wide, I_SETCC32r.RES_dst)

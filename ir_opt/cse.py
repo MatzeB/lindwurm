@@ -38,6 +38,7 @@ from typing import Protocol
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from ir.ir import (
+    INVALID_BLOCK,
     KEEP,
     TERMINATOR,
     Block,
@@ -112,7 +113,7 @@ def cse_function(
     for block in tree.preorder:
         for operation in block_rpo(list(block.operations)):
             # A merge may have removed it after the order was taken.
-            if operation._block is None:
+            if operation.block is INVALID_BLOCK:
                 continue
             key = policy.key(operation)
             if key is None:

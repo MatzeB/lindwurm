@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from ir.ir import Block, Operation, OperationName, Type
+from ir.ir import INVALID_BLOCK, INVALID_VALUE, Block, Operation, OperationName, Type
 from ir.print import (
     DefaultValueNames,
     PrintContext,
@@ -19,7 +19,9 @@ def test_edge_printing_separates_lines() -> None:
     out = StringIO()
     names = DefaultValueNames({source: "source", dest: "dest"})
     print_block(PrintContext(out, names), source)
-    assert out.getvalue() == "  source {\n    > dest: $None\n    > dest: \n  }\n"
+    assert (
+        out.getvalue() == "  source {\n    > dest: $INVALID_VALUE\n    > dest: \n  }\n"
+    )
 
 
 class IntType(Type):
@@ -44,10 +46,16 @@ def test_default_value_names_are_stable() -> None:
     assert names.get(argument) == "v3"
 
 
-def test_print_none_value() -> None:
+def test_print_invalid_value() -> None:
     out = StringIO()
-    print_value_name(PrintContext(out), None)
-    assert out.getvalue() == "None"
+    print_value_name(PrintContext(out), INVALID_VALUE)
+    assert out.getvalue() == "$INVALID_VALUE"
+
+
+def test_print_invalid_block() -> None:
+    out = StringIO()
+    print_value_name(PrintContext(out), INVALID_BLOCK)
+    assert out.getvalue() == "$INVALID_BLOCK"
 
 
 def test_print_operation_results_attributes_and_operand_hooks() -> None:
@@ -72,7 +80,10 @@ def test_print_operation_results_attributes_and_operand_hooks() -> None:
         out, names, print_attributes=attributes, print_operand_type=operand_type
     )
     print_operation(ctx, operation)
-    assert out.getvalue() == "    sum:i32, carry:i32 = add [7] x<0>, $None, y<2>\n"
+    assert (
+        out.getvalue()
+        == "    sum:i32, carry:i32 = add [7] x<0>, $INVALID_VALUE, y<2>\n"
+    )
 
 
 def test_print_block_arguments_operations_and_edge_values() -> None:
@@ -86,7 +97,7 @@ def test_print_block_arguments_operations_and_edge_values() -> None:
     names = DefaultValueNames({source: "entry", target: "exit", argument: "arg"})
     print_block(PrintContext(out, names), source)
     assert out.getvalue() == (
-        "  entry(arg:i32) {\n    sink arg\n    > exit: arg, $None\n  }\n"
+        "  entry(arg:i32) {\n    sink arg\n    > exit: arg, $INVALID_VALUE\n  }\n"
     )
 
 

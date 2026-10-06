@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from typing import Protocol, TextIO
 
 from ir.ir import (
+    INVALID_BLOCK,
+    INVALID_VALUE,
     Block,
     Operation,
     Type,
@@ -64,15 +66,18 @@ class PrintContext:
         self.out.write(string)
 
 
-def print_value_name(out: PrintContext, value: Value | Block | None) -> None:
-    if value is None:
-        out.write("None")
+def print_value_name(out: PrintContext, value: Value | Block) -> None:
+    if value is INVALID_VALUE:
+        out.write("$INVALID_VALUE")
+        return
+    if value is INVALID_BLOCK:
+        out.write("$INVALID_BLOCK")
         return
     out.write(out.value_names.get(value))
 
 
 def print_block_name(out: PrintContext, block: Block) -> None:
-    out.write(out.value_names.get(block))
+    print_value_name(out, block)
 
 
 def print_operands(out: PrintContext, operation: Operation) -> None:
@@ -83,9 +88,9 @@ def print_operands(out: PrintContext, operation: Operation) -> None:
     while index < num_operands:
         out.write(sep)
         sep = ", "
-        value = operands[index]._value
-        if value is None:
-            out.write("$None")
+        value = operands[index].value
+        if value is INVALID_VALUE:
+            out.write("$INVALID_VALUE")
             index += 1
         else:
             assert isinstance(value, Value)
@@ -149,9 +154,9 @@ def print_block(out: PrintContext, block: Block) -> None:
         for operand in out_edge.operands:
             out.write(sep)
             sep = ", "
-            value = operand._value
-            if value is None:
-                out.write("$None")
+            value = operand.value
+            if value is INVALID_VALUE:
+                out.write("$INVALID_VALUE")
             else:
                 assert isinstance(value, Value)
                 print_value_name(out, value)

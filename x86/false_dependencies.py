@@ -17,7 +17,7 @@ processor recognizes as independent of %x and executes without a unit.
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import INVALID_BLOCK, Operation
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, RegisterClassResult, WriteRegister
 from mir.registers import assigned_register
@@ -51,7 +51,7 @@ def _partial_update(operation: Operation) -> tuple[Register, int] | None:
 
 
 def _zero(operation: Operation, register: Register) -> None:
-    zero = Operation(ins.I_V_SET0, None, ins.I_V_SET0.properties_type())
+    zero = Operation(ins.I_V_SET0, INVALID_BLOCK, ins.I_V_SET0.properties_type())
     result = add_reg_res(zero, ins.I_V_SET0.RES_dst)
     assert isinstance(result.type, RegisterClassResult)
     assert register in CLS_VR128

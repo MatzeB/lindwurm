@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields
 
 from ir.ir import (
+    INVALID_BLOCK,
     Block,
     BlockEdge,
     Operation,
@@ -725,7 +726,9 @@ class _Checker:
         if isinstance(value.owner, Block):
             return self.snapshot.argument_blocks.get(value)
         definition = self.snapshot.definitions.get(value)
-        return None if definition is None else definition._block
+        if definition is None or definition.block is INVALID_BLOCK:
+            return None
+        return definition.block
 
     def check_edges(self, block: Block, state: FlowState) -> None:
         """Each original argument receives its original incoming value."""

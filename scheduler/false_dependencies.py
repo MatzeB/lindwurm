@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ir.ir import Block, Operation
+from ir.ir import INVALID_BLOCK, Block, Operation
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
@@ -80,7 +80,7 @@ def distance_to_last_write(
     `operation` where that is closest; `limit` where it is `limit` or more.
     One for a write by the instruction right in front."""
     block = operation.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     instructions = _instructions(block)
     best = limit
     # (block, instructions to walk back through, and how many lie between

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from math import gcd
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -263,7 +263,7 @@ def _constant_mask(mask: Value) -> list[bool] | None:
 
 def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     block = call.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     state = _state_operand(call).value
     if all(mask):
         # The whole vector: legalization splits it as any other.
@@ -305,7 +305,7 @@ def _dependents(call: Operation) -> set[Operation]:
     """The operations of the call's block that read its results, transitively,
     and the terminator: they move behind the last lane."""
     block = call.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     selected = {block.terminator()}
     pending = [call]
     while pending:
@@ -342,7 +342,7 @@ class _Blocks:
 
 def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
     block = call.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     moved = _dependents(call)
     final = blocks.new("masked.end")
     for operation in tuple(block.operations):

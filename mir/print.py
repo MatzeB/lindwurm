@@ -14,7 +14,7 @@ from enum import IntEnum
 from io import StringIO
 from typing import TextIO
 
-from ir.ir import Block, Operation, Type, Value
+from ir.ir import Block, Operation, Type, Value, value_block
 from ir.print import PrintContext, print_block, print_operation
 
 from .jump_table import jump_tables
@@ -46,20 +46,8 @@ class MIValueNames:
     function: MIFunction | None = field(default=None, repr=False)
 
     def get(self, value: Value | Block) -> str:
-        block = (
-            value
-            if isinstance(value, Block)
-            else value.owner._block
-            if isinstance(value.owner, Operation)
-            else value.owner
-            if isinstance(value.owner, Block)
-            else None
-        )
-        self.function = (
-            block.parent
-            if block is not None and isinstance(block.parent, MIFunction)
-            else None
-        )
+        block = value if isinstance(value, Block) else value_block(value)
+        self.function = block.parent if isinstance(block.parent, MIFunction) else None
         name = get_value_name(value)
         if isinstance(value, Block) and name in ("frame", "jump_tables"):
             return quote_string(name)

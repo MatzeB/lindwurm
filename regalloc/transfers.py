@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 
-from ir.ir import TERMINATOR, Operation, Value
+from ir.ir import INVALID_BLOCK, TERMINATOR, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -175,7 +175,7 @@ class TransferQueue:
             for move in moves
         ):
             return {move.key: move.source for move in moves}
-        operation = Operation(_TRANSFER, None, MIOperationProperties())
+        operation = Operation(_TRANSFER, INVALID_BLOCK, MIOperationProperties())
         result: dict[Key, Value] = {}
         for move in moves:
             source = move.source

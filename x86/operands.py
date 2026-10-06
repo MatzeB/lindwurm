@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ir.ir import (
+    INVALID_BLOCK,
     OpOperand,
     Value,
 )
@@ -381,8 +382,8 @@ def add_address_op(
         # Selection's direct stack accesses (including LEA) require setup.
         # Allocator spill/reload operations are detached here; their main
         # state operand already names the frame-ready state.
-        block = operation._block
-        if block is not None:
+        block = operation.block
+        if block is not INVALID_BLOCK:
             function = block.parent
             assert isinstance(function, MIFunction)
             add_mi_operand(operation, type_state, frame_setup(function))

@@ -32,6 +32,7 @@ from graph.demand_placement import DemandPlacementIndex, PlacementBudget
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import (
+    INVALID_BLOCK,
     KEEP,
     TERMINATOR,
     Block,
@@ -424,7 +425,7 @@ def _sink(
                         stack.append((user, _using_operations(user)))
                     continue
                 stack.pop()
-                if operation._block is None:
+                if operation.block is INVALID_BLOCK:
                     continue
                 if not tree.is_reachable(operation.block):
                     continue
@@ -603,7 +604,7 @@ def _restore_order(block: Block, original: list[Operation]) -> None:
     arrived = set(operations).difference(original)
     terminators = [op for op in operations if op.has_trait(TERMINATOR)]
     stayed = [
-        op for op in original if op._block is block and not op.has_trait(TERMINATOR)
+        op for op in original if op.block is block and not op.has_trait(TERMINATOR)
     ]
     block.operations = stayed + [op for op in operations if op in arrived] + terminators
     assert len(block.operations) == len(operations)

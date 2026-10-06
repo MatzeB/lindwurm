@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
+    INVALID_VALUE,
     Block,
     BlockEdgeOperand,
     Operation,
@@ -253,8 +254,8 @@ def _check_op_operand(
     constraint: Type | None,
 ) -> None:
     with context_op_operand(ctx, operand):
-        value = operand._value
-        if not isinstance(value, Value):
+        value = operand.value
+        if value is INVALID_VALUE or not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
             return
         if operand not in value.uses:
@@ -281,8 +282,8 @@ def _check_result_tie(
     if not isinstance(operand, OpOperand):
         ctx.error("tied_to partner must be a register operand")
         return
-    operand_value = operand._value
-    if not isinstance(operand_value, Value):
+    operand_value = operand.value
+    if operand_value is INVALID_VALUE or not isinstance(operand_value, Value):
         return
     constraints = operand_constraints(operation)
     partner = constraints[tied_to] if tied_to < len(constraints) else None
@@ -329,8 +330,8 @@ def _check_block_edge_operand(
     )
 
     with context_block_edge_operand(ctx, operand):
-        operand_value = operand._value
-        if not isinstance(operand_value, Value):
+        operand_value = operand.value
+        if operand_value is INVALID_VALUE or not isinstance(operand_value, Value):
             return
         if isinstance(argument_constraint, StackContentsType):
             _check_operand_constraint(ctx, argument_constraint, operand_value)
@@ -520,7 +521,7 @@ def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     edge = block.ins[0]
     for argument, operand in zip(block.arguments, edge.operands, strict=False):
         fixed = isinstance(argument.type, FixedRegisterResult)
-        if fixed != is_arbitrary(operand._value):
+        if fixed != is_arbitrary(operand.value):
             ctx.error(
                 "A landing pad's fixed-register arguments, and only those, are "
                 "set by the unwinder"
@@ -565,7 +566,7 @@ def _check_register_definitions(
 ) -> None:
     """Register values used by `block` must be defined in its function."""
 
-    def is_undefined(value: Value | None) -> bool:
+    def is_undefined(value: Value) -> bool:
         return (
             isinstance(value, Value)
             and isinstance(
@@ -584,7 +585,7 @@ def _check_register_definitions(
     with context_block(ctx, block):
         for operation in block.operations:
             for operand in operation.operands:
-                if isinstance(operand, OpOperand) and is_undefined(operand._value):
+                if isinstance(operand, OpOperand) and is_undefined(operand.value):
                     with (
                         context_operation(ctx, operation),
                         context_op_operand(ctx, operand),
@@ -592,7 +593,7 @@ def _check_register_definitions(
                         ctx.error(message)
         for index, edge in enumerate(block.outs):
             for edge_operand in edge.operands:
-                if is_undefined(edge_operand._value):
+                if is_undefined(edge_operand.value):
                     with (
                         context_str(ctx, f"Out-edge {index}"),
                         context_block_edge_operand(ctx, edge_operand),
@@ -705,7 +706,7 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
             ):
                 ctx.error("FrameSetup requires one state operand and one state result")
             else:
-                source = setup.operands[0]._value
+                source = setup.operands[0].value
                 if not isinstance(source, Value) or not isinstance(
                     source.type, StateType
                 ):

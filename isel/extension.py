@@ -40,7 +40,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
-from ir.ir import Block, Operation, Value
+from ir.ir import INVALID_VALUE, Block, Operation, Value
 
 
 class ExtensionKind(Enum):
@@ -143,8 +143,8 @@ class KnownExtensions:
         result: Extensions | None = None
         for edge in edges:
             operand = edge.operands[argument.number]
-            incoming = operand._value
-            if incoming is None:
+            incoming = operand.value
+            if incoming is INVALID_VALUE:
                 # Not selected yet.
                 return ()
             facts = self.facts(incoming)

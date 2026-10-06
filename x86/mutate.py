@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -223,9 +223,9 @@ def can_commute(operation: Operation) -> tuple[CommutationInfo, ...]:
 
 def insert_before(before: Operation, insert: Operation) -> None:
     block = before.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
 
-    assert insert._block is None
+    assert insert.block is INVALID_BLOCK
     insert.block = block
     # TODO: this is inefficient! Need linked list instead of array
     # to maintain instructions in block or lazy insertion, ...
@@ -267,7 +267,9 @@ def copy_register_class(value: Value) -> RegisterClass | None:
 def make_copy(before: MIOperation, value: Value) -> Value:
     op = I_MOVAPSrr if _is_xmm(value) else I_MOV64rr
     properties = MIOperationProperties()
-    operation: MIOperation = Operation(name=op, block=None, properties=properties)
+    operation: MIOperation = Operation(
+        name=op, block=INVALID_BLOCK, properties=properties
+    )
     add_reg_op(operation, op.OP_src, value)
     result = add_reg_res(operation, op.RES_dst)
 
@@ -284,7 +286,7 @@ def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] 
         return None
     op = I_XCHG64rr
     operation: MIOperation = Operation(
-        name=op, block=None, properties=MIOperationProperties()
+        name=op, block=INVALID_BLOCK, properties=MIOperationProperties()
     )
     add_reg_op(operation, op.OP_src1, first)
     add_reg_op(operation, op.OP_src2, second)
@@ -309,7 +311,7 @@ def rematerialize(before: Operation, value: Value) -> Value:
     properties = clone_properties(defining_operation)
     assert isinstance(properties, MIOperationProperties)
     properties.operand_constraints = []
-    operation = Operation(name=name, block=None, properties=properties)
+    operation = Operation(name=name, block=INVALID_BLOCK, properties=properties)
     for operand in defining_operation.operands:
         assert operand.value.type is type_state
         add_mi_operand(operation, type_state, operand.value)
@@ -359,7 +361,9 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
 
     op = I_MOVUPSmr if _is_xmm(value) else I_MOV64mr
     properties = op.properties_type()
-    operation: MIOperation = Operation(name=op, block=None, properties=properties)
+    operation: MIOperation = Operation(
+        name=op, block=INVALID_BLOCK, properties=properties
+    )
     add_state_op(operation, op.OP_state, frame_state)
     add_reg_op(operation, op.OP_src, value)
     address = ConstantAddress(
@@ -403,7 +407,7 @@ def fold_reload(
     function = operation.block.parent
     assert isinstance(function, MIFunction)
     replacement: MIOperation = Operation(
-        name=memory, block=None, properties=memory.properties_type()
+        name=memory, block=INVALID_BLOCK, properties=memory.properties_type()
     )
     moved: dict[int, int] = {}
     old_results = [
@@ -462,7 +466,9 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     # Allocator spill slots are 8-byte GPRs or 16-byte XMMs, never user allocas.
     op = I_MOVUPSrm if stack_address.size_bytes == 16 else I_MOV64rm
     properties = op.properties_type()
-    operation: MIOperation = Operation(name=op, block=None, properties=properties)
+    operation: MIOperation = Operation(
+        name=op, block=INVALID_BLOCK, properties=properties
+    )
     add_state_op(operation, op.OP_state, frame_setup(function))
     address = ConstantAddress(
         offset=0,

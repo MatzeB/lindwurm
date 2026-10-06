@@ -15,8 +15,16 @@ owner and a `number` selecting the owner's argument or result. `Block` and
 block has the reserved `BLOCK` opcode. Matchers can dispatch directly on
 `value.owner.name`; passes that need instruction operands or incoming CFG edges
 check the owner kind. `ir.ir.value_block(value)` gives the defining block for either
-kind, once operations are attached. Block arguments are defined at block entry,
+kind. Block arguments are defined at block entry,
 while operation results are defined at their instruction.
+
+`IROperand.value` and `Operation.block` are direct, non-optional fields.
+Unresolved operands start at `INVALID_VALUE`; detached operations start at
+`INVALID_BLOCK`, which is also returned by `value_block()` for their results.
+Clearing an operand or invalidating an operation restores those sentinels.
+Use `IROperand.set()` and `clear()` to update use lists; `INVALID_VALUE` itself
+never records uses. Verification rejects sentinels in completed IR, and the
+text format writes unresolved operands as `$INVALID_VALUE`.
 
 `isel/llvm2mir.py:llvm2mir()` currently gives each defined LLVM function an
 unscheduled MIR function. Before transfer, `x86_strength_reduce` keeps loop

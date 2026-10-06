@@ -21,7 +21,7 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import INVALID_VALUE, Operation, Value
 from isel.extension import Extension, ExtensionKind, Extensions, KnownExtensions
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
@@ -86,8 +86,8 @@ def _zero_bits(
 
 def _operand(result: Value, index: int) -> Value | None:
     assert isinstance(result.owner, Operation)
-    value = result.owner.operands[index]._value
-    return value if value is not None and isinstance(value.owner, Operation) else None
+    value = result.owner.operands[index].value
+    return value if isinstance(value.owner, Operation) else None
 
 
 def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
@@ -102,8 +102,8 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
     extending = REGISTER_EXTENSIONS.get(name)
     if extending is not None:
         read, signed, width = extending
-        source = operation.operands[0]._value
-        if source is not None:
+        source = operation.operands[0].value
+        if source is not INVALID_VALUE:
             kind = SIGN if signed else ZERO
             for fact in known.facts(source):
                 # A fact within the bits read survives the extension.

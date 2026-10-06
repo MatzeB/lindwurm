@@ -21,6 +21,7 @@ from typing import Never
 from graph.dfs import postorder
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
+    INVALID_BLOCK,
     KEEP,
     TERMINATOR,
     Block,
@@ -379,7 +380,7 @@ def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bo
 def _insert_before(before: Operation, insert: Operation) -> None:
     """Place `insert` directly in front of `before`, in the same block."""
     block = before.block
-    assert block is not None
+    assert block is not INVALID_BLOCK
     insert.block = block
     block.operations.insert(block.operations.index(before), insert)
 
@@ -389,7 +390,7 @@ def _clone_before(operation: Operation, before: Operation) -> Operation:
     properties = copy(operation.properties)
     assert isinstance(properties, MIOperationProperties)
     properties.operand_constraints = []
-    clone = Operation(name=operation.name, block=None, properties=properties)
+    clone = Operation(name=operation.name, block=INVALID_BLOCK, properties=properties)
     for operand, constraint in zip(
         operation.operands, operand_constraints(operation), strict=True
     ):

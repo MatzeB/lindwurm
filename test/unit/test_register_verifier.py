@@ -5,7 +5,7 @@ from enum import IntEnum
 
 import pytest
 
-from ir.ir import TERMINATOR, Block, Operation, Value
+from ir.ir import INVALID_VALUE, TERMINATOR, Block, Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -131,6 +131,22 @@ def test_disjoint_register_units_and_repeated_uses_are_legal() -> None:
     second = _define(function.entry(), HIGH)
     _use(function.entry(), first, second, first)
     assert not _errors(function)
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_rejects_unset_operand(edge: bool) -> None:
+    function = _function("entry")
+    block = function.entry()
+    value = _define(block)
+    if edge:
+        function.exit().add_argument(FixedRegisterResult(PAIR))
+        _jump(block, (function.exit(), (value,)))
+        operand = block.outs[0].operands[0]
+    else:
+        operand = _use(block, value).operands[0]
+    operand.clear()
+    assert operand.value is INVALID_VALUE
+    assert "operand value not assigned or invalid" in _errors(function)
 
 
 def test_subregister_selector_does_not_split_a_base_allocation() -> None:

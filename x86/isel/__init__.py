@@ -5,6 +5,8 @@ from dataclasses import dataclass, field, replace
 from typing import cast
 
 from ir.ir import (
+    INVALID_BLOCK,
+    INVALID_VALUE,
     Block,
     BlockEdge,
     IROperand,
@@ -1784,7 +1786,7 @@ def _lea_to_add(lea: Operation, bits: int) -> Operation | None:
     if (
         # An operand still waiting on the worklist would be filled in on the
         # LEA after it is gone.
-        any(operand._value is None for operand in lea.operands)
+        any(operand.value is INVALID_VALUE for operand in lea.operands)
         or op_width != bits
         or properties.base < 0
         or address is None
@@ -2117,7 +2119,7 @@ def _isel_condition(
 
 def _isel_br(ctx: X86ISel, llvm_br: Operation) -> Value:
     source_block = g.value_block(llvm_br)
-    assert source_block is not None
+    assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
 
     edges = source_block.outs
@@ -2221,7 +2223,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
 
 def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
     source_block = g.value_block(llvm_return)
-    assert source_block is not None
+    assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     if (call := _match_tail_call(ctx, llvm_return)) is not None:
         state, value = _isel_call(ctx, call, tail=True)
@@ -4218,7 +4220,7 @@ def _isel_divrem(
 
 def _isel_parameter(ctx: X86ISel, llvm_phi: Value) -> Value:
     source_block = g.value_block(llvm_phi)
-    assert source_block is not None
+    assert source_block is not INVALID_BLOCK
     _add_block_arguments(ctx, source_block)
     value = ctx.value_map.get(g.result_value(llvm_phi))
     assert isinstance(value, Value)

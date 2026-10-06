@@ -210,7 +210,8 @@ does not come to an end. A new field that links back or sideways needs
   `owner: ValueProducer` and `number: int`. `Block` and `Operation` are producers;
   blocks use the reserved `BLOCK` opcode. Dispatch on `value.owner.name`, or
   check the owner's class when accessing block- or operation-specific fields.
-  `value_block(value)` gives the defining block (operations must be attached).
+  `value_block(value)` gives the defining block, or `INVALID_BLOCK` for a
+  detached operation.
 - **Operand lists**: `Operation.operands` contains instruction inputs as
   `OpOperand`s. `Block.ins` and `Block.outs` contain `BlockEdge`s, whose
   `BlockEdgeOperand`s feed the destination's block arguments. Edge uses occur
@@ -221,8 +222,11 @@ does not come to an end. A new field that links back or sideways needs
   backwards has to start from every block without successors, as
   `compute_liveness()` does.
 - **IR mutation**: use helpers in `ir/mutate.py` (e.g. `replace_uses_with`) or
-  `IROperand.set()`/`clear()` rather than modifying `_value` and use lists
-  directly.
+  `IROperand.set()`/`clear()` rather than modifying `value` and use lists
+  directly. `IROperand.value` and `Operation.block` are non-optional fields:
+  unresolved or cleared operands use `INVALID_VALUE`, and detached operations
+  use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
+  IR definitions, and `INVALID_VALUE` never collects uses.
 - **Operands carry constraints**: every MIR instruction operand has an entry in
   `operand_constraints()`. Add and remove them with `add_mi_operand()` /
   `remove_mi_operands()`, never with the raw `ir/` equivalents, or the two

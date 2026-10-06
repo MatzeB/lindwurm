@@ -6,6 +6,7 @@ from enum import Enum, auto
 from typing import Protocol, runtime_checkable
 
 from ir.ir import (
+    INVALID_VALUE,
     TERMINATOR,
     Block,
     Operation,
@@ -235,7 +236,7 @@ def clobbered_register_units(operation: MIOperation) -> RegisterUnits:
 def add_mi_operand(
     operation: MIOperation,
     constraint: OperandConstraintType,
-    value: Value | None = None,
+    value: Value = INVALID_VALUE,
 ) -> OpOperand:
     operands = operation.operands
     constraints = operand_constraints(operation)

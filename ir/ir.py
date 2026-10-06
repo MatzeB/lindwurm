@@ -28,6 +28,7 @@ class OperationName:
 TERMINATOR = Trait("TERMINATOR")
 KEEP = Trait("KEEP")
 BLOCK = OperationName("BLOCK")
+INVALID = OperationName("INVALID")
 
 
 @dataclass(slots=True, repr=False, eq=False)
@@ -42,31 +43,29 @@ class ValueProducer:
 
 @dataclass(slots=True, repr=False)
 class IROperand:
-    _value: Value | None
+    """An input, initially INVALID_VALUE if unresolved; mutate with set()/clear()."""
+
+    value: Value
     number: int
 
     def __post_init__(self) -> None:
-        value = self._value
-        if value is not None:
+        value = self.value
+        if value is not INVALID_VALUE:
             value.uses.append(self)
 
     def set(self, value: Value) -> None:
-        prev_value = self._value
-        if prev_value is not None:
+        prev_value = self.value
+        if prev_value is not INVALID_VALUE:
             prev_value.uses.remove(self)
-        self._value = value
-        value.uses.append(self)
+        self.value = value
+        if value is not INVALID_VALUE:
+            value.uses.append(self)
 
     def clear(self) -> None:
-        prev_value = self._value
-        if prev_value is not None:
+        prev_value = self.value
+        if prev_value is not INVALID_VALUE:
             prev_value.uses.remove(self)
-        self._value = None
-
-    @property
-    def value(self) -> Value:
-        assert self._value is not None
-        return self._value
+        self.value = INVALID_VALUE
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.number}>"
@@ -85,6 +84,8 @@ class Value:
     number: int
 
     def __repr__(self) -> str:
+        if self is INVALID_VALUE:
+            return "<INVALID_VALUE>"
         return f"<Value {self.number} of {self.owner.name.name}>"
 
     __hash__ = object.__hash__
@@ -115,28 +116,6 @@ class BlockEdgeOperand(IROperand):
 
 class Type:
     __slots__ = ()
-
-
-@dataclass(slots=True, repr=False)
-class BlockEdge:
-    """A CFG edge, linked in both source.outs and dest.ins. Edges also contain operands
-    connecting values with the destination block's arguments.
-    """
-
-    source: Block
-    dest: Block
-    operands: list[BlockEdgeOperand] = field(default_factory=list)
-
-    def add_operand(self, value: Value | None = None) -> BlockEdgeOperand:
-        operand = BlockEdgeOperand(value, len(self.operands), self)
-        self.operands.append(operand)
-        return operand
-
-    def __repr__(self) -> str:
-        return f"<BlockEdge {self.source!r} -> {self.dest!r}>"
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
 
 
 @dataclass(slots=True, repr=False)
@@ -182,7 +161,38 @@ class Block(ValueProducer):
         return edge
 
     def __repr__(self) -> str:
+        if self is INVALID_BLOCK:
+            return "<INVALID_BLOCK>"
         return f"<Block at {id(self):#x}>"
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+# Shared construction/teardown sentinels. They are not part of any region;
+# INVALID_VALUE deliberately has no registered uses.
+INVALID_BLOCK = Block()
+INVALID_BLOCK.name = INVALID
+INVALID_VALUE = Value(Type(), INVALID_BLOCK, -1)
+
+
+@dataclass(slots=True, repr=False)
+class BlockEdge:
+    """A CFG edge, linked in both source.outs and dest.ins. Edges also contain operands
+    connecting values with the destination block's arguments.
+    """
+
+    source: Block
+    dest: Block
+    operands: list[BlockEdgeOperand] = field(default_factory=list)
+
+    def add_operand(self, value: Value = INVALID_VALUE) -> BlockEdgeOperand:
+        operand = BlockEdgeOperand(value, len(self.operands), self)
+        self.operands.append(operand)
+        return operand
+
+    def __repr__(self) -> str:
+        return f"<BlockEdge {self.source!r} -> {self.dest!r}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -213,40 +223,20 @@ class Region:
 
 @dataclass(slots=True, repr=False)
 class Operation(ValueProducer):
-    _block: Block | None = None
+    """An instruction; detached operations have block INVALID_BLOCK."""
+
+    block: Block = INVALID_BLOCK
     operands: list[OpOperand] = field(init=False, default_factory=list)
     results: list[Value] = field(init=False, default_factory=list)
     properties: Any = None
 
-    def __init__(
-        self,
-        name: OperationName,
-        block: Block | None = None,
-        properties: Any = None,
-    ) -> None:
-        self.name = name
-        self._block = block
-        self.operands = []
-        self.results = []
-        self.properties = properties
-
-    @property
-    def block(self) -> Block:
-        block = self._block
-        assert block is not None
-        return block
-
-    @block.setter
-    def block(self, block: Block) -> None:
-        self._block = block
-
-    def add_operand(self, value: Value | None = None) -> OpOperand:
+    def add_operand(self, value: Value = INVALID_VALUE) -> OpOperand:
         operands = self.operands
         operand = OpOperand(value, len(operands), self)
         operands.append(operand)
         return operand
 
-    def insert_operand(self, index: int, value: Value | None = None) -> OpOperand:
+    def insert_operand(self, index: int, value: Value = INVALID_VALUE) -> OpOperand:
         operands = self.operands
         assert index <= len(operands)
         operand = OpOperand(value, index, self)
@@ -267,8 +257,8 @@ class Operation(ValueProducer):
         return result
 
     def __repr__(self) -> str:
-        block = self._block
-        where = "detached" if block is None else f"in {block!r}"
+        block = self.block
+        where = "detached" if block is INVALID_BLOCK else f"in {block!r}"
         return f"<Operation {self.name.name} {where}>"
 
     __eq__ = object.__eq__
@@ -276,7 +266,7 @@ class Operation(ValueProducer):
 
 
 def value_block(value: Value | Operation) -> Block:
-    """The defining block; an operation must be attached to one."""
+    """The defining block, or INVALID_BLOCK for a detached operation."""
     owner = value.owner if isinstance(value, Value) else value
     if isinstance(owner, Block):
         return owner

@@ -30,7 +30,7 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import isel_block, isel_map_value
@@ -70,11 +70,11 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         raise Exception(f"Not a struct of scalars: {g.value_type(source_value)}")
     if g.matches(source_value, generic_ops.I_LandingPad):
         parent = g.value_block(source_value)
-        assert parent is not None
+        assert parent is not INVALID_BLOCK
         parts = landing_block_arguments(ctx, parent)
     elif isinstance(source_value.owner, Block):
         parent = g.value_block(source_value)
-        assert parent is not None
+        assert parent is not INVALID_BLOCK
         isel._add_block_arguments(ctx, parent)
         parts = ctx.aggregate_parts[source_value]
     elif g.is_undef_or_poison(source_value):
@@ -173,7 +173,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         assert isinstance(known, Value)
         return known
     source_block = g.value_block(llvm_invoke)
-    assert source_block is not None
+    assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
     normal = g.value_block(llvm_invoke).outs[0].dest
     unwind = g.value_block(llvm_invoke).outs[1].dest

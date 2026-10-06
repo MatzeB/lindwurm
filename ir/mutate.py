@@ -3,14 +3,14 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from ir.ir import (
+    INVALID,
+    INVALID_BLOCK,
+    INVALID_VALUE,
     Block,
     BlockEdge,
     Operation,
-    OperationName,
     Value,
 )
-
-INVALID = OperationName("INVALID")
 
 
 def replace_uses_with(value: Value, replacement: Value) -> None:
@@ -25,8 +25,9 @@ def replace_uses_with(value: Value, replacement: Value) -> None:
     replacement_uses = replacement.uses
     value_uses = value.uses
     for use in value_uses:
-        use._value = replacement
-        replacement_uses.append(use)
+        use.value = replacement
+    if replacement is not INVALID_VALUE:
+        replacement_uses.extend(value_uses)
     value_uses.clear()
 
 
@@ -150,7 +151,7 @@ def remove_edge(edge: BlockEdge) -> None:
 def invalidate_operation(operation: Operation) -> None:
     operation.block.operations.remove(operation)
     operation.name = INVALID
-    operation._block = None
+    operation.block = INVALID_BLOCK
     operands = operation.operands
     for operand in operands:
         operand.clear()

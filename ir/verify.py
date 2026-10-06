@@ -7,6 +7,8 @@ from sys import stderr
 
 from ir.ir import (
     BLOCK,
+    INVALID_BLOCK,
+    INVALID_VALUE,
     TERMINATOR,
     Block,
     BlockEdge,
@@ -21,6 +23,8 @@ from ir.ir import (
 
 def describe_block(block: Block) -> str:
     """Describe a block by its region position when no external name is available."""
+    if block is INVALID_BLOCK:
+        return "INVALID_BLOCK"
     region = block.parent
     if region is not None:
         for index, candidate in enumerate(region.blocks):
@@ -132,8 +136,8 @@ def check_op_operand(
             )
         if operand.number != index:
             ctx.error(f"Operand number {operand.number} differs from index {index}")
-        value = operand._value
-        if not isinstance(value, Value):
+        value = operand.value
+        if value is INVALID_VALUE or not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
             return
         if operand not in value.uses:
@@ -144,6 +148,9 @@ def check_op_result(
     ctx: VerifyContext, operation: Operation, result: Value, index: int
 ) -> None:
     """Structural checks for one result: type, links and numbering."""
+    if result is INVALID_VALUE:
+        ctx.error("Invalid value in results list")
+        return
     if not isinstance(result, Value):
         ctx.error(f"Wrong type {type(result)} in results list")
         return
@@ -172,11 +179,15 @@ def check_operation_structure(
     """
     if operation.name is BLOCK:
         ctx.error("BLOCK opcode is reserved for block producers")
-    operation_block = operation._block
-    if operation_block is not block:
+    operation_block = operation.block
+    if operation_block is INVALID_BLOCK or operation_block is not block:
         ctx.error(
             f"Bad block link; expected {ctx.block_name(block)}, got "
-            + (ctx.block_name(operation_block) if operation_block else "None")
+            + (
+                "INVALID_BLOCK"
+                if operation_block is INVALID_BLOCK
+                else ctx.block_name(operation_block)
+            )
         )
 
     if not operation.has_trait(TERMINATOR):
@@ -205,6 +216,9 @@ def check_operation(
 def check_block_argument(
     ctx: VerifyContext, block: Block, index: int, block_argument: Value
 ) -> None:
+    if block_argument is INVALID_VALUE:
+        ctx.error("Invalid value in arguments list")
+        return
     if not isinstance(block_argument, Value):
         ctx.error(f"Wrong type {type(block_argument)} in arguments list")
         return
@@ -228,6 +242,9 @@ def check_block_structure(
     ctx: VerifyContext, region: Region, block: Block, is_end: bool
 ) -> bool:
     """Parent link and emptiness. False means do not descend into the block."""
+    if block is INVALID_BLOCK:
+        ctx.error("Invalid block in region")
+        return False
     if block.name is not BLOCK:
         ctx.error("Block producer must use the BLOCK opcode")
     parent = block.parent
@@ -255,8 +272,8 @@ def check_block_in_edge(
         if edge.dest is not block:
             ctx.error("has wrong destination")
             return
-        if not isinstance(edge.source, Block):
-            ctx.error("source is not a block")
+        if edge.source is INVALID_BLOCK or not isinstance(edge.source, Block):
+            ctx.error("source is not a valid block")
         else:
             if edge.source.outs.count(edge) != 1:
                 ctx.error("edge must occur exactly once in source.outs")
@@ -286,8 +303,8 @@ def check_block_in_edge(
                     ctx.error(
                         f"Bad operand number; expected {index}, got {operand_number}"
                     )
-                value = operand._value
-                if not isinstance(value, Value):
+                value = operand.value
+                if value is INVALID_VALUE or not isinstance(value, Value):
                     ctx.error("operand value not assigned or invalid")
                     continue
                 if operand not in value.uses:
@@ -306,8 +323,8 @@ def check_block_out_edge(
             return
         if block.outs.count(edge) != 1:
             ctx.error("edge must occur exactly once in source.outs")
-        if not isinstance(edge.dest, Block):
-            ctx.error("destination is not a block")
+        if edge.dest is INVALID_BLOCK or not isinstance(edge.dest, Block):
+            ctx.error("destination is not a valid block")
             return
         if edge.dest.ins.count(edge) != 1:
             ctx.error("edge must occur exactly once in destination.ins")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import copy
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
@@ -74,7 +74,7 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
         assert isinstance(other, Value)
         properties = compare_opcode.properties_type()
 
-    load = Operation(load_opcode, None, load_opcode.properties_type())
+    load = Operation(load_opcode, INVALID_BLOCK, load_opcode.properties_type())
     add_state_op(load, load_opcode.OP_state, state)
     add_address_op(
         load, load_opcode.OP_src, copy(address.address), base, index, address.scale
@@ -82,7 +82,7 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     load_state = add_state_res(load, load_opcode.RES_state)
     loaded = add_reg_res(load, load_opcode.RES_dst)
 
-    compare = Operation(compare_opcode, None, properties)
+    compare = Operation(compare_opcode, INVALID_BLOCK, properties)
     if memory_left:
         add_reg_op(compare, compare_opcode.OP_src1, loaded)
         if not immediate:
@@ -119,7 +119,7 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
     assert base is None or isinstance(base, Value)
     assert index is None or isinstance(index, Value)
 
-    load = Operation(load_opcode, None, load_opcode.properties_type())
+    load = Operation(load_opcode, INVALID_BLOCK, load_opcode.properties_type())
     add_state_op(load, load_opcode.OP_state, state)
     add_address_op(
         load, load_opcode.OP_src, copy(address.address), base, index, address.scale
@@ -131,7 +131,9 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
         constant = operation.properties.src2
         assert isinstance(constant, int)
         compute = Operation(
-            register_opcode, None, register_opcode.properties_type(src2=constant)
+            register_opcode,
+            INVALID_BLOCK,
+            register_opcode.properties_type(src2=constant),
         )
         add_reg_op(compute, register_opcode.OP_src1, loaded)
     else:
@@ -139,13 +141,15 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
         assert isinstance(other_spec, ReadRegister)
         other = operation.operands[other_spec.operand_index].value
         assert isinstance(other, Value)
-        compute = Operation(register_opcode, None, register_opcode.properties_type())
+        compute = Operation(
+            register_opcode, INVALID_BLOCK, register_opcode.properties_type()
+        )
         add_reg_op(compute, register_opcode.OP_src1, loaded)
         add_reg_op(compute, register_opcode.OP_src2, other)
     computed = add_reg_res(compute, register_opcode.RES_dst)
     new_flags = add_reg_res(compute, register_opcode.RES_EFLAGS)
 
-    store = Operation(store_opcode, None, store_opcode.properties_type())
+    store = Operation(store_opcode, INVALID_BLOCK, store_opcode.properties_type())
     add_state_op(store, store_opcode.OP_state, load_state)
     add_reg_op(store, store_opcode.OP_src, computed)
     add_address_op(
@@ -182,7 +186,7 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
         if immediate is not None
         else op.properties_type()
     )
-    comparison = Operation(name=op, block=None, properties=properties)
+    comparison = Operation(name=op, block=INVALID_BLOCK, properties=properties)
     values = [operand.value for operand in operation.operands]
     add_reg_op(comparison, op.OP_src1, values[0])
     if len(values) > 1:
@@ -206,7 +210,7 @@ def _test_result(operation: Operation, before: Operation) -> Operation | None:
             if cond not in ZERO_SIGN_CONDITIONS:
                 return None
     op = ins.I_TEST64rr if width == 64 else ins.I_TEST32rr
-    test = Operation(name=op, block=None, properties=op.properties_type())
+    test = Operation(name=op, block=INVALID_BLOCK, properties=op.properties_type())
     result = flag_producer_result(operation)
     add_reg_op(test, op.OP_src1, result)
     add_reg_op(test, op.OP_src2, result)

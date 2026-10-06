@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Hashable
 
-from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
+from ir.ir import INVALID_BLOCK, TERMINATOR, Block, Operation, OperationName, Value
 from ir_opt.cse import StructuralCSE, cse_function, replace_operation_with
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
@@ -71,7 +71,7 @@ def test_dominating_operation_absorbs_a_later_one() -> None:
     second = _add_before_terminator(blocks["left"], PURE, x)
     use = _add_before_terminator(blocks["left"], USE, second.results[0])
     cse_function(function)
-    assert second._block is None
+    assert second.block is INVALID_BLOCK
     assert use.operands[0].value is first.results[0]
 
 
@@ -80,8 +80,8 @@ def test_siblings_do_not_merge() -> None:
     left = _add_before_terminator(blocks["left"], PURE, x)
     right = _add_before_terminator(blocks["right"], PURE, x)
     cse_function(function)
-    assert left._block is blocks["left"]
-    assert right._block is blocks["right"]
+    assert left.block is blocks["left"]
+    assert right.block is blocks["right"]
 
 
 def test_merged_operands_make_their_users_equal() -> None:
@@ -92,8 +92,8 @@ def test_merged_operands_make_their_users_equal() -> None:
     use_b = _add_before_terminator(blocks["entry"], OTHER, b.results[0])
     cse_function(function)
     # Within a block either may be seen first; one of each pair stays.
-    assert (a._block is None) != (b._block is None)
-    assert (use_a._block is None) != (use_b._block is None)
+    assert (a.block is INVALID_BLOCK) != (b.block is INVALID_BLOCK)
+    assert (use_a.block is INVALID_BLOCK) != (use_b.block is INVALID_BLOCK)
 
 
 class _Picky:
@@ -123,7 +123,7 @@ def test_policy_can_let_the_new_operation_survive() -> None:
     other = _add_before_terminator(blocks["entry"], OTHER, x)
     use = _add_before_terminator(blocks["entry"], USE, pure.results[0])
     cse_function(function, _Picky())
-    assert pure._block is None
+    assert pure.block is INVALID_BLOCK
     assert use.operands[0].value is other.results[0]
 
 
@@ -132,8 +132,8 @@ def test_declined_merge_keeps_both() -> None:
     first = _add_before_terminator(blocks["entry"], OTHER, x)
     second = _add_before_terminator(blocks["entry"], OTHER, x)
     cse_function(function, _Picky())
-    assert first._block is blocks["entry"]
-    assert second._block is blocks["entry"]
+    assert first.block is blocks["entry"]
+    assert second.block is blocks["entry"]
 
 
 def test_terminators_are_not_merged() -> None:

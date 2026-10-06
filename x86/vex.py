@@ -12,7 +12,7 @@ from __future__ import annotations
 from copy import copy
 from dataclasses import fields
 
-from ir.ir import Operation, Value
+from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -76,7 +76,7 @@ def _unary(operation: Operation, vex: MIOperationName, upper: Value) -> None:
     # dependency; integer conversions use an independent zero instead.
     assert len(operation.operands) == len(operation.results) == 1
     source = operation.operands[0].value
-    replacement = Operation(vex, None, vex.properties_type())
+    replacement = Operation(vex, INVALID_BLOCK, vex.properties_type())
     inputs = [spec for spec in vex.operands_results if isinstance(spec, ReadRegister)]
     assert len(inputs) == 2
     add_reg_op(replacement, inputs[0], upper)

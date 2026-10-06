@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName
+from ir.ir import INVALID_VALUE, Block, Operation, OperationName
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
@@ -146,10 +146,30 @@ def test_detached_objects_print_without_a_function() -> None:
     setup_dunder_str()
     operation = Operation(OperationName("step"))
     operation.add_result(type_state)
-    operation.add_operand(None)
-    assert str(operation) == '"$disconnected$":state = step $None'
+    operation.add_operand(INVALID_VALUE)
+    assert str(operation) == '"$disconnected$":state = step $INVALID_VALUE'
     assert str(Block()) == '  "$disconnected$" {\n  }\n'
     assert str(MIFunction(container=None)) == "mi_function {\n}\n"
+
+
+def test_unset_operation_and_edge_operands_roundtrip() -> None:
+    source = """mi_function f {
+  entry {
+    v:GR64 = MOV64rr $INVALID_VALUE
+    RET64
+    > exit: $INVALID_VALUE
+  }
+  exit(result:GR64) {
+  }
+}
+"""
+    function = parse_mir(StringIO(source))[0]
+    assert function.entry().operations[0].operands[0].value is INVALID_VALUE
+    assert function.entry().outs[0].operands[0].value is INVALID_VALUE
+    printed = StringIO()
+    print_function(print_context(printed), function)
+    assert printed.getvalue() == source
+    assert not INVALID_VALUE.uses
 
 
 def test_explicit_block_exits_reparse() -> None:

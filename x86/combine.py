@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 from ir.ir import (
+    INVALID_BLOCK,
     KEEP,
     TERMINATOR,
     Block,
@@ -212,7 +213,7 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
 
 
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
-    if operation._block is None:
+    if operation.block is INVALID_BLOCK:
         # Removed by an earlier rewrite of this round.
         return None
     op = operation.name
@@ -229,7 +230,7 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
             no_use = False
             break
     if no_use and not operation.has_trait(TERMINATOR) and not operation.has_trait(KEEP):
-        assert operation._block is not None
+        assert operation.block is not INVALID_BLOCK
         if DEBUG:
             print(f"Removing unused {operation.name}")
         invalidate_operation(operation)

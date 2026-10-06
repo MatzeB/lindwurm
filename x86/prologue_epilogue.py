@@ -25,6 +25,7 @@ from dataclasses import replace
 
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
+    INVALID_BLOCK,
     Block,
     BlockEdgeOperand,
     Operation,
@@ -144,7 +145,7 @@ def _adjust_stack(
 def _push(
     before: Operation, value: Value, stack_pointer: Value, state: Value
 ) -> tuple[Value, Value]:
-    push = Operation(I_PUSH64r, None, I_PUSH64r.properties_type())
+    push = Operation(I_PUSH64r, INVALID_BLOCK, I_PUSH64r.properties_type())
     add_state_op(push, I_PUSH64r.OP_state, state)
     add_reg_op(push, I_PUSH64r.OP_RSP, stack_pointer)
     add_reg_op(push, I_PUSH64r.OP_reg, value)
@@ -157,7 +158,7 @@ def _push(
 def _pop(
     before: Operation, register: Register, stack_pointer: Value, state: Value
 ) -> tuple[Value, Value, Value]:
-    pop = Operation(I_POP64r, None, I_POP64r.properties_type())
+    pop = Operation(I_POP64r, INVALID_BLOCK, I_POP64r.properties_type())
     add_state_op(pop, I_POP64r.OP_state, state)
     add_reg_op(pop, I_POP64r.OP_RSP, stack_pointer)
     state = add_state_res(pop, I_POP64r.RES_state)
@@ -255,7 +256,7 @@ def _setup_frame_pointer(
     if caller_rbp is None:
         caller_rbp = function.entry().add_argument(FixedRegisterResult(R_RBP))
     old_uses = list(caller_rbp.uses)
-    save = Operation(I_MOV64mr, None, I_MOV64mr.properties_type())
+    save = Operation(I_MOV64mr, INVALID_BLOCK, I_MOV64mr.properties_type())
     add_state_op(save, I_MOV64mr.OP_state, state)
     add_reg_op(save, I_MOV64mr.OP_src, caller_rbp)
     add_address_op(
@@ -264,7 +265,7 @@ def _setup_frame_pointer(
     state = add_state_res(save, I_MOV64mr.RES_state)
     insert_before(before, save)
 
-    setup = Operation(I_LEA64r, None, I_LEA64r.properties_type())
+    setup = Operation(I_LEA64r, INVALID_BLOCK, I_LEA64r.properties_type())
     add_address_op(
         setup, I_LEA64r.OP_src, ConstantAddress(frame_size - 8), stack_pointer, None, 0
     )
@@ -282,7 +283,7 @@ def _setup_frame_pointer(
 def _restore_frame_pointer(
     before: Operation, frame_pointer: Value, state: Value
 ) -> tuple[Value, Value]:
-    restore = Operation(I_MOV64rm, None, I_MOV64rm.properties_type())
+    restore = Operation(I_MOV64rm, INVALID_BLOCK, I_MOV64rm.properties_type())
     add_state_op(restore, I_MOV64rm.OP_state, state)
     add_address_op(
         restore, I_MOV64rm.OP_src, ConstantAddress(0), frame_pointer, None, 0
@@ -298,7 +299,7 @@ def _restore_frame_pointer(
 def _stack_pointer_from_frame_pointer(
     before: Operation, frame_pointer: Value, frame_size: int
 ) -> Value:
-    operation = Operation(I_LEA64r, None, I_LEA64r.properties_type())
+    operation = Operation(I_LEA64r, INVALID_BLOCK, I_LEA64r.properties_type())
     add_address_op(
         operation,
         I_LEA64r.OP_src,
