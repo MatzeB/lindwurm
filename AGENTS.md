@@ -60,6 +60,7 @@ shaped the way they are, and what is left:
 | `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |
 | `doc/cse.md` | Function-wide CSE and target policies |
+| `doc/generic_simplify.md` | Instruction simplification of generic MIR after combinespec's rules, and checking it against their examples |
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
@@ -158,6 +159,7 @@ Entry points, all usable directly on `.ll` files:
 |---|---|
 | `cg_test.py` | Phased LLVM-to-generic-to-x86 pipeline and assembly emission; `--stop-after=PASS` prints verified MIR at any phase |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
+| `simplify_test.py` | Print simplified generic MIR; `--combinespec` checks the rules against combinespec's examples |
 | `scanner_test.py` | Dump the token stream |
 | `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |
 | `scripts/lsr_compare.py` | Compare our strength reduction decisions with those of an `opt` built with assertions (`LSR_OPT=...`), loop by loop |

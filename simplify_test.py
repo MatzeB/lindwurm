@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Simplify generic MIR (isel/generic_simplify.py) of LLVM IR functions.
+
+By default every function defined in the input `.ll` file (or stdin) is
+transferred to generic MIR, simplified, freed of dead code and printed.
+
+`--combinespec` instead checks the simplification against combinespec's
+examples. Each example module pairs an input function `f` with
+`f.simplified`, the result LLVM's instsimplify should give. Both are
+transferred to generic MIR; the input is simplified and both lose their dead
+code and the names of their values other than function arguments. A pair
+passes if the two print alike. Without file arguments this mode checks all
+of `<combinespec>/examples/*.ll`. Only pairs whose input has an operation
+with a simplification rule are checked; `--all` checks every pair. A pair
+marked `instsimplify-missing` that does not match is reported as MISSING
+rather than as a failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import difflib
+import os
+import re
+import sys
+from io import StringIO
+from pathlib import Path
+
+from isel.generic_print import print_context
+from isel.generic_simplify import SIMPLIFY_RULES, simplify_generic_mir
+from isel.llvm2mir import llvm2mir
+from llvm_ir.function import Function
+from llvm_ir.module import Module
+from llvm_parse.parser import parse
+from mir.dead_code import remove_dead_code
+from mir.mifunction import MIFunction
+from mir.print import print_function
+
+SUFFIX = ".simplified"
+_MISSING = re.compile(
+    r"^; instsimplify-missing:.*\n(?:;.*\n)*define [^@]*@([^(\s]+)\(", re.MULTILINE
+)
+
+
+def _default_combinespec() -> Path:
+    path = os.environ.get("COMBINESPEC")
+    return Path(path) if path else Path.home() / "dev" / "combinespec"
+
+
+def _transfer(function: Function, name: str) -> MIFunction:
+    mir = llvm2mir(function)
+    mir.name = name
+    return mir
+
+
+def _print_text(function: MIFunction) -> str:
+    out = StringIO()
+    print_function(print_context(out), function)
+    return out.getvalue()
+
+
+def _canonical_text(function: MIFunction) -> str:
+    remove_dead_code(function)
+    arguments = {id(argument) for argument in function.entry().arguments[1:]}
+    names = function.value_names
+    for key in [key for key in names if key not in arguments]:
+        del names[key]
+    return _print_text(function)
+
+
+def _has_rule(function: MIFunction) -> bool:
+    return any(
+        operation.name in SIMPLIFY_RULES
+        for block in function
+        for operation in block.operations
+    )
+
+
+class Counts:
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def add(self, status: str) -> None:
+        self.counts[status] = self.counts.get(status, 0) + 1
+
+
+def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> None:
+    text = path.read_text(encoding="utf-8")
+    missing = set(_MISSING.findall(text))
+    module = _parse(text, path.name)
+    if module is None:
+        counts.add("ERROR")
+        return
+    layout = module.get_data_layout()
+    functions = {f.name: f for f in module.functions if f.basic_blocks}
+    for name, function in functions.items():
+        if name.endswith(SUFFIX):
+            continue
+        label = f"{path.name}:{name}"
+        expected_function = functions.get(name + SUFFIX)
+        if expected_function is None:
+            print(f"ERROR {label}: no {name}{SUFFIX}")
+            counts.add("ERROR")
+            continue
+        try:
+            actual = _transfer(function, name)
+            if not check_all and not _has_rule(actual):
+                counts.add("SKIP")
+                if verbose:
+                    print(f"SKIP {label}")
+                continue
+            simplify_generic_mir(actual, layout)
+            actual_text = _canonical_text(actual)
+            expected_text = _canonical_text(_transfer(expected_function, name))
+        except Exception as error:
+            print(f"ERROR {label}: {type(error).__name__}: {error}")
+            counts.add("ERROR")
+            continue
+        if actual_text == expected_text:
+            counts.add("PASS")
+            if verbose:
+                print(f"PASS {label}")
+            continue
+        status = "MISSING" if name in missing else "FAIL"
+        counts.add(status)
+        print(f"{status} {label}")
+        if status == "FAIL" or verbose:
+            sys.stdout.writelines(
+                difflib.unified_diff(
+                    expected_text.splitlines(keepends=True),
+                    actual_text.splitlines(keepends=True),
+                    "expected",
+                    "simplified",
+                )
+            )
+
+
+def _parse(text: str, label: str) -> Module | None:
+    messages = StringIO()
+    with contextlib.redirect_stdout(messages), contextlib.redirect_stderr(messages):
+        module = parse(StringIO(text))
+    if module is None:
+        first = messages.getvalue().partition("\n")[0]
+        print(f"ERROR {label}: does not parse: {first}")
+    return module
+
+
+def _simplify_module(text: str, label: str) -> int:
+    module = _parse(text, label)
+    if module is None:
+        return 1
+    layout = module.get_data_layout()
+    for function in module.functions:
+        if not function.basic_blocks:
+            continue
+        mir = llvm2mir(function)
+        simplify_generic_mir(mir, layout)
+        remove_dead_code(mir)
+        sys.stdout.write(_print_text(mir))
+    return 0
+
+
+def _check_combinespec(args: argparse.Namespace) -> int:
+    files = args.files or sorted((args.combinespec_dir / "examples").glob("*.ll"))
+    if not files:
+        print(f"no examples found in {args.combinespec_dir}", file=sys.stderr)
+        return 2
+    counts = Counts()
+    for path in files:
+        _check_file(path, args.all, args.verbose, counts)
+    print(", ".join(f"{count} {status}" for status, count in counts.counts.items()))
+    return 1 if counts.counts.get("FAIL") or counts.counts.get("ERROR") else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser.add_argument("files", nargs="*", type=Path)
+    parser.add_argument(
+        "--combinespec",
+        action="store_true",
+        help="check example pairs of combinespec instead of printing",
+    )
+    parser.add_argument(
+        "--combinespec-dir",
+        type=Path,
+        default=_default_combinespec(),
+        help="combinespec checkout (default: $COMBINESPEC or ~/dev/combinespec)",
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="check pairs without applicable rules"
+    )
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    if args.combinespec:
+        return _check_combinespec(args)
+    if not args.files:
+        return _simplify_module(sys.stdin.read(), "<stdin>")
+    status = 0
+    for path in args.files:
+        status |= _simplify_module(path.read_text(encoding="utf-8"), str(path))
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
