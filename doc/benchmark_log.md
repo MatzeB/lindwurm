@@ -35,6 +35,47 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-05: early constant CSE exposes Richards bit tests
+
+Baseline main `d52f422`, code `bd4f07c`, on `llparse_codex_2`. The generic
+constant CSE pass shares scalar constants and global references before switch
+lowering. Richards' cases 0 and 1 previously passed separate definitions of
+the same null pointer to a block argument, making the planner count four
+transfers. Sharing those definitions exposes three destinations: `schedule()`
+now uses a range check and two bit tests with masks 244 and 3. The switch
+planner itself is unchanged. Generic MIR operations in `schedule()` fall
+from 96 to 87 after constant CSE.
+
+```sh
+.venv/bin/python scripts/bench.py Misc/richards_benchmark \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --cpu 1 --offsets 4 -r 5 --remeasure-perf \
+  --work-name codex2-constant-cse-cpu1 \
+  --json build/switch-quality/results-cpu1.json
+```
+
+The output check passed. These are means across four code positions, using
+the median of five runs at each position:
+
+| Richards counter | main | CSE | CSE/main |
+|---|---:|---:|---:|
+| cycles | 1.599G | 1.521G | 0.951 |
+| instructions | 4.157G | 4.062G | 0.977 |
+| branch misses | 7.625M | 7.125M | 0.934 |
+
+Static whole-program counts are 715 to 716 instructions, with 31 jumps and
+60 rsp-relative accesses unchanged. The CPU 1 run stayed below the tool's
+sibling-activity warning threshold (maximum 4.5% activity); the machine still
+had other work. An initial CPU 7 run with three repetitions at each of four
+positions also measured 0.95 cycles, but was flagged for sibling activity up
+to 7%. Its results are in `build/switch-quality/results.json`.
+
+The remaining `schedule()` differences include `setne` followed by `movzbl`
+(the selector's boolean widening), and a packet-pointer copy into a saved
+register for the path through tracing calls. These are separate selection
+and allocation opportunities; this change only adds early constant CSE.
+
 ## 2026-10-04: constant folding, masked shifts, LEA forms of shl/or/mul
 
 Baseline main `593907f`, final code `0466a17`, on `claude_2`. The changes are
