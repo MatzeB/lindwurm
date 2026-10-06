@@ -55,7 +55,8 @@ def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
     # Removing an argument intentionally leaves its uses for the caller to fix.
     use = dest.terminator().add_operand(removed)
     assert remove_block_argument(removed) is removed
-    assert kept.index == 0 and removed._owner is None
+    assert kept.index == 0 and removed.owner is dest
+    assert removed not in dest.arguments
     assert use.value is removed
     replace_uses_with(removed, kept)
     assert len(value.uses) == 3
@@ -179,14 +180,14 @@ def test_remove_argument_without_predecessors() -> None:
     first, second = block.add_argument(Type()), block.add_argument(Type())
     assert remove_block_argument(first) is first
     assert block.arguments == [second] and second.index == 0
-    assert first._owner is None
-    with pytest.raises(AssertionError):
-        _ = first.owner
+    assert first.owner is block
 
 
-def test_remove_argument_rejects_detached_argument() -> None:
+@pytest.mark.parametrize("index", [0, 1])
+def test_remove_argument_rejects_detached_argument(index: int) -> None:
     block = Block()
-    removed, kept = block.add_argument(Type()), block.add_argument(Type())
+    arguments = [block.add_argument(Type()), block.add_argument(Type())]
+    removed, kept = arguments[index], arguments[1 - index]
     remove_block_argument(removed)
     with pytest.raises(AssertionError):
         remove_block_argument(removed)

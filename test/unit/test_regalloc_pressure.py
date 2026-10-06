@@ -97,7 +97,7 @@ def test_demoted_arguments_can_live_through_an_inner_loop(
     allocator: Literal["current", "two-phase"],
 ) -> None:
     # Removed block arguments retain allocator identities and spill slots,
-    # but have no IR owner. Loop cleanup must not query their removed owner.
+    # but no longer have incoming edge operands. Loop cleanup must skip them.
     module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
     assert module is not None
     function = next(function for function in module.functions if function)

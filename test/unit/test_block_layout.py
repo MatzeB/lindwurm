@@ -320,7 +320,8 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
     assert [operand.value for operand in edge.operands] == entry.arguments[:2]
     assert done.ins == [edge]
     assert all(
-        not argument.uses and argument._owner is None for argument in stale_arguments
+        not argument.uses and argument not in argument.owner.arguments
+        for argument in stale_arguments
     )
     for block in (first, second):
         assert block.parent is None

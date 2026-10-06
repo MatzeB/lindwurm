@@ -51,7 +51,7 @@ class MIValueNames:
             if isinstance(value, Block)
             else value.owner._block
             if isinstance(value, OpResult)
-            else value._owner
+            else value.owner
             if isinstance(value, BlockArgument)
             else None
         )

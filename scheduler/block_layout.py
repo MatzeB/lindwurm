@@ -450,6 +450,5 @@ def _remove_blocks(blocks: list[Block]) -> None:
             invalidate_operation(operation)
         for argument in block.arguments:
             assert not argument.uses
-            argument._owner = None
         block.arguments.clear()
         block.parent = None

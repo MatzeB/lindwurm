@@ -156,7 +156,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
     block = make_block(region, "entry")
     arg = block.add_argument(Type())
     if damage == "owner":
-        arg._owner = Block()
+        arg.owner = Block()
     else:
         arg.index = 2
     errors = verify_region(region)

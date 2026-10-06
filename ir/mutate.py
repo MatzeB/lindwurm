@@ -95,9 +95,13 @@ def remove_block_argument(argument: BlockArgument) -> BlockArgument:
     knows where the value went, and it may not know yet -- an allocator taking
     `argument` out of a register rewrites each use as it reaches it. Whoever
     calls this owes those uses a new value.
+
+    The removed argument retains its owner and last index, but is no longer
+    in `owner.arguments`; that index may now name another argument.
     """
     block = argument.owner
     index = argument.index
+    assert 0 <= index < len(block.arguments)
     assert block.arguments[index] is argument
 
     for edge in block.ins:
@@ -107,7 +111,6 @@ def remove_block_argument(argument: BlockArgument) -> BlockArgument:
     for position, remaining in enumerate(block.arguments):
         remaining.index = position
 
-    argument._owner = None
     return argument
 
 

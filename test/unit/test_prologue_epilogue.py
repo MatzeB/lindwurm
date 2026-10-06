@@ -423,7 +423,7 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
     )
     x86_prologue_epilogue(function)
     _verify(function)
-    assert all(argument._owner is None for argument in carried)
+    assert all(argument not in argument.owner.arguments for argument in carried)
 
 
 def test_shrink_wrap_after_unframed_irreducible_loop() -> None:

@@ -2608,7 +2608,10 @@ def _defined_registers(value: Value) -> list[tuple[Register, float]]:
         return [(value_type.register, 1.0)]
     # An argument demoted to memory is gone from its block already; its
     # reads become reloads once their block is allocated.
-    if not isinstance(value, BlockArgument) or value._owner is None:
+    if not isinstance(value, BlockArgument):
+        return []
+    arguments = value.owner.arguments
+    if not (0 <= value.index < len(arguments) and arguments[value.index] is value):
         return []
     edges = value.owner.ins
     found: list[tuple[Register, float]] = []

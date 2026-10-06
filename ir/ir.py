@@ -80,18 +80,12 @@ class Type:
 
 @dataclass(slots=True, repr=False)
 class BlockArgument(Value):
-    _owner: Block | None
+    owner: Block
     index: int
     name: str | None = None
 
-    @property
-    def owner(self) -> Block:
-        owner = self._owner
-        assert owner is not None
-        return owner
-
     def __repr__(self) -> str:
-        return f"<BlockArgument {self.index} of {self._owner!r}>"
+        return f"<BlockArgument {self.index} of {self.owner!r}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
