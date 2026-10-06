@@ -202,7 +202,10 @@ checks for the current SSA value. The preference uses the existing bounded
 eviction policy, so it can borrow an incoming callee-save register when that
 value's next use is farther away. If no suitable victim exists it falls back
 to an available register and the ordinary edge reconciliation. Cheap
-rematerializable values retain their existing treatment.
+rematerializable values retain their existing treatment. Extending the use
+of a surviving register earlier can increase pressure on other values; this
+is a coalescing preference, not a guarantee of fewer spills throughout the
+function.
 
 A live-in keeps the register it has at the end of the first allocated
 predecessor, and the other predecessors are made to match. Not so a

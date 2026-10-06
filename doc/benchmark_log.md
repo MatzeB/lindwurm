@@ -35,6 +35,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-05: widened condition results and call-crossing phi copies
+
+Baseline main `9702c49`, combined code `51f9ae4`, on `llparse_codex_2`.
+`173691e` replaces suitable SETCC/MOVZX pairs with a register zero before
+its flag producer and a low-byte SETCC into that register. `ff7bf0a` avoids
+renaming through a coalesced copy. `51f9ae4` uses cross-phi call-clobber
+preferences for instruction results, as already done for block arguments.
+Richards' packet pointer loads directly into R15, removing its RDI-to-R15
+edge copy without changing its stack accesses or saved-register set.
+
+```sh
+.venv/bin/python scripts/bench.py Misc/richards_benchmark \
+  MultiSource/Applications/sqlite3 Misc/salsa20 \
+  MultiSource/Benchmarks/BitBench/drop3 BenchmarkGame/nsieve-bits Shootout/sieve \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --cpu 1 --offsets 4 --remeasure-perf \
+  --work-name codex2-setcc-copy \
+  --json build/setcc-quality/final-results.json
+```
+
+All six reference-output checks passed. The median of three repetitions at
+each position, averaged over four positions for layout-sensitive programs
+(and one for salsa20), gave these ratios to main:
+
+| Program | Cycles | Instructions | Static instructions, main → combined |
+|---|---:|---:|---:|
+| Richards | 0.995 | 0.995 | 716 → 715 |
+| sqlite3 | 1.003 | 0.987 | 155,047 → 154,098 |
+| salsa20 | 1.001 | 1.000 | 298 → 297 |
+| drop3 | 1.002 | 1.001 | 368 → 368 |
+| nsieve-bits | 1.003 | 0.999 | 188 → 188 |
+| sieve | 1.004 | 1.000 | 77 → 77 |
+
+These do not establish a performance-core cycle improvement. Richards' main
+sample, both nsieve samples, and sieve's combined sample were flagged for
+sibling activity; the last reached 68%. SQLite's unflagged code-position
+spreads were about 1% for main and 2% for the combined version. Salsa20's hot
+routine, and the drop3/nsieve/sieve loops, do not change. Salsa20 loses a setup
+copy. The setcc-only run (`173691e`, `codex2-setcc`, same programs and CPU)
+was also essentially flat: Richards 0.997 and SQLite 1.011 cycles/main, with
+unchanged static instruction totals. XOR replaces MOVZX one-for-one.
+
+Across SQLite, adjacent SETCC/MOVZX pairs fall from 610 to 89. In
+`sqlite3VdbeExec`, they fall from 30 to 8; its static instructions fall from
+5,340 to 5,260 and literal `(%rsp)` accesses from 774 to 752. The allocator
+preference does trade spills in other functions: whole-program `(%rsp)`
+accesses rise from 25,251 to 25,592, while unconditional jumps fall from
+8,256 to 8,217. Richards stays at 60 stack accesses and salsa20 at 29.
+
+A supplemental Richards measurement reused the already checked binaries in
+`codex2-setcc-copy`, calling `scripts/bench.py`'s `perf_stat()` directly so
+another session could keep using the shared benchmark runner. CPU 10 is an
+efficiency core with no SMT sibling. Main and combined alternated at each of
+0/16/32/48-byte offsets, with the median of five repetitions at each offset:
+
+| Richards, CPU 10 | Main | Combined | Combined/main |
+|---|---:|---:|---:|
+| Cycles | 1.702G | 1.637G | 0.962 |
+| Instructions | 4.060G | 4.035G | 0.994 |
+| Branch misses | 8.570M | 8.621M | 1.006 |
+
+This is a 3.8% cycle reduction on that efficiency core, not evidence for the
+same gain on a performance core. Reproduction script and raw samples are
+`build/setcc-quality/remeasure-richards.py` and `richards-cpu10.json` alongside
+`final-results.json`; the six-program assembly is under
+`~/llparse_bench_state/codex2-setcc-copy/{main,wip}/`.
+
 ## 2026-10-05: early constant CSE exposes Richards bit tests
 
 Baseline main `d52f422`, code `bd4f07c`, on `llparse_codex_2`. The generic
