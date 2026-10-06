@@ -37,7 +37,7 @@ from ir.ir import (
     TERMINATOR,
     Block,
     BlockEdgeOperand,
-    IROperand,
+    Operand,
     Operation,
     OpOperand,
     Value,
@@ -139,7 +139,7 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
     )
 
 
-def _use_block(use: IROperand) -> Block:
+def _use_block(use: Operand) -> Block:
     if isinstance(use, BlockEdgeOperand):
         return use.owner.source
     assert isinstance(use, OpOperand)

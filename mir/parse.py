@@ -9,7 +9,7 @@ from ir.ir import (
     INVALID_VALUE,
     TERMINATOR,
     Block,
-    IROperand,
+    Operand,
     Operation,
     OperationName,
     Type,
@@ -199,7 +199,7 @@ class Parser:
     def stack_object_named(self, name: str) -> StackObject | None:
         return self.stack_objects.get(name)
 
-    def _resolve_value(self, operand: IROperand, name: str, line: int) -> None:
+    def _resolve_value(self, operand: Operand, name: str, line: int) -> None:
         value = self.values.get(name)
         if value is None:
             raise ParseError(f"line {line}: '{name}' is not defined")

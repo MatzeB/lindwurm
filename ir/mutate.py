@@ -16,7 +16,7 @@ from ir.ir import (
 def replace_uses_with(value: Value, replacement: Value) -> None:
     """Redirect every use of `value` to `replacement`.
 
-    Moves the use list in bulk instead of calling `IROperand.set()` per use.
+    Moves the use list in bulk instead of calling `Operand.set()` per use.
     That would be quadratic: every `set()` removes the operand from `value`'s
     use list by searching for it.
     """

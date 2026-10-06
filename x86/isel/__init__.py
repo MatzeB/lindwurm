@@ -9,7 +9,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     BlockEdge,
-    IROperand,
+    Operand,
     Operation,
     OperationName,
     OpOperand,
@@ -449,7 +449,7 @@ def _state_ref_value(ctx: X86ISel, reference: Value) -> Value | Forward:
     return result
 
 
-def _set_or_enqueue_state(ctx: X86ISel, operand: IROperand, reference: Value) -> None:
+def _set_or_enqueue_state(ctx: X86ISel, operand: Operand, reference: Value) -> None:
     state = _state_ref_value(ctx, reference)
     if isinstance(state, Forward):
         assert isinstance(state.source_value.owner, Operation)
@@ -546,7 +546,7 @@ def _add_block_arguments(ctx: X86ISel, source_block: Block) -> Value:
 
 def _set_or_enqueue_block_end(
     ctx: X86ISel,
-    operand: IROperand,
+    operand: Operand,
     source_block: Block,
 ) -> None:
     if source_block.outs:

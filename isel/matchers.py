@@ -15,7 +15,7 @@ from typing import Any, TypeGuard
 
 from ir.ir import (
     Block,
-    IROperand,
+    Operand,
     Operation,
     OperationName,
     Value,
@@ -163,7 +163,7 @@ def input_value(value: Value, index: int) -> Value:
     return value.owner.operands[index].value
 
 
-def data_uses(value: Value | Operation) -> list[IROperand]:
+def data_uses(value: Value | Operation) -> list[Operand]:
     value = result_value(value)
     return value.uses
 

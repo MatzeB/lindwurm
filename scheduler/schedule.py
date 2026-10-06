@@ -26,7 +26,7 @@ from ir.ir import (
     TERMINATOR,
     Block,
     BlockEdgeOperand,
-    IROperand,
+    Operand,
     Operation,
     OpOperand,
     Value,
@@ -72,7 +72,7 @@ def _terminator(block: Block) -> Operation:
     raise Exception(f"{get_value_name(block)}: block with edges has no terminator")
 
 
-def _use_operation(use: IROperand) -> Operation:
+def _use_operation(use: Operand) -> Operation:
     if isinstance(use, BlockEdgeOperand):
         return _terminator(use.owner.source)
     assert isinstance(use, OpOperand)

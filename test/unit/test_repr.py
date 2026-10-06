@@ -8,7 +8,7 @@ over and over, and a failing test never reported its failure.
 
 from __future__ import annotations
 
-from ir.ir import IROperand
+from ir.ir import Operand
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from x86.isel.lowering import lower_to_x86
@@ -47,7 +47,7 @@ def test_mir_reprs_are_short() -> None:
         assert repr(block) == f"<Block at {id(block):#x}>"
         values = [*block.arguments]
         edges = [*block.ins, *block.outs]
-        operands: list[IROperand] = [
+        operands: list[Operand] = [
             operand for edge in edges for operand in edge.operands
         ]
         for operation in block.operations:

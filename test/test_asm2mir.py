@@ -14,7 +14,7 @@ from asm2mir import parse_assembly
 from asm2mir.generate import att_template
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import CONDITIONS, AssemblyError, address
-from ir.ir import IROperand, Value, value_block
+from ir.ir import Operand, Value, value_block
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -317,7 +317,7 @@ def test_cfg_and_mir_roundtrip(body: str) -> None:
                 dominators[block] = new
                 changed = True
     for block in blocks:
-        operands: list[IROperand] = [
+        operands: list[Operand] = [
             operand for operation in block for operand in operation.operands
         ]
         operands.extend(operand for edge in block.outs for operand in edge.operands)

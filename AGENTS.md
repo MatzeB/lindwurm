@@ -222,8 +222,8 @@ does not come to an end. A new field that links back or sideways needs
   backwards has to start from every block without successors, as
   `compute_liveness()` does.
 - **IR mutation**: use helpers in `ir/mutate.py` (e.g. `replace_uses_with`) or
-  `IROperand.set()`/`clear()` rather than modifying `value` and use lists
-  directly. `IROperand.value` and `Operation.block` are non-optional fields:
+  `Operand.set()`/`clear()` rather than modifying `value` and use lists
+  directly. `Operand.value` and `Operation.block` are non-optional fields:
   unresolved or cleared operands use `INVALID_VALUE`, and detached operations
   use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
   IR definitions, and `INVALID_VALUE` never collects uses.

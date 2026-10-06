@@ -42,7 +42,7 @@ class ValueProducer:
 
 
 @dataclass(slots=True, repr=False)
-class IROperand:
+class Operand:
     """An input, initially INVALID_VALUE if unresolved; mutate with set()/clear()."""
 
     value: Value
@@ -78,7 +78,7 @@ class IROperand:
 class Value:
     """An SSA value, numbered in its owner's arguments or results."""
 
-    uses: list[IROperand] = field(init=False, default_factory=list)
+    uses: list[Operand] = field(init=False, default_factory=list)
     type: Type
     owner: ValueProducer
     number: int
@@ -93,7 +93,7 @@ class Value:
 
 
 @dataclass(slots=True, repr=False)
-class OpOperand(IROperand):
+class OpOperand(Operand):
     owner: Operation
 
     def __repr__(self) -> str:
@@ -104,7 +104,7 @@ class OpOperand(IROperand):
 
 
 @dataclass(slots=True, repr=False)
-class BlockEdgeOperand(IROperand):
+class BlockEdgeOperand(Operand):
     owner: BlockEdge
 
     def __repr__(self) -> str:

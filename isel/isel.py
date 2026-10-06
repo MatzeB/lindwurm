@@ -17,7 +17,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     BlockEdge,
-    IROperand,
+    Operand,
     Operation,
     Value,
 )
@@ -76,13 +76,13 @@ class WorklistItem:
 
 @dataclass(slots=True, frozen=True)
 class WorklistSSAValue(WorklistItem):
-    operand: IROperand
+    operand: Operand
     source_value: Value
 
 
 @dataclass(slots=True, frozen=True)
 class WorklistStateValue(WorklistItem):
-    operand: IROperand | None
+    operand: Operand | None
     instruction: Operation
 
 
@@ -243,7 +243,7 @@ def isel_parent(ctx: ISelContext, instruction: Operation) -> Block:
 
 
 def isel_enqueue_state_value(
-    ctx: ISelContext, operand: IROperand, instruction: Operation
+    ctx: ISelContext, operand: Operand, instruction: Operation
 ) -> None:
     worklist = ctx.low_priority_worklist
     worklist.append(WorklistStateValue(operand, instruction))
@@ -255,7 +255,7 @@ def isel_enqueue_terminator(ctx: ISelContext, instruction: Operation) -> None:
 
 
 def isel_set_or_enqueue(
-    ctx: ISelContext, operand: IROperand, source_value: Value
+    ctx: ISelContext, operand: Operand, source_value: Value
 ) -> None:
     assert operand.value is INVALID_VALUE
     value_map = ctx.value_map
@@ -269,7 +269,7 @@ def isel_set_or_enqueue(
 
 
 def isel_set(
-    ctx: ISelContext, operand: IROperand, source_value: Value, value: Value
+    ctx: ISelContext, operand: Operand, source_value: Value, value: Value
 ) -> None:
     assert operand.value is INVALID_VALUE
     value_map = ctx.value_map

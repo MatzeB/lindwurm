@@ -8,7 +8,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     BlockEdge,
-    IROperand,
+    Operand,
     Operation,
     OperationName,
     Region,
@@ -24,7 +24,7 @@ from ir.ir import (
 
 def test_operand_lifecycle_and_duplicate_uses() -> None:
     first, second = Block().add_argument(Type()), Block().add_argument(Type())
-    operand, other = IROperand(first, 0), IROperand(first, 1)
+    operand, other = Operand(first, 0), Operand(first, 1)
     assert first.uses == [operand, other]
     operand.set(first)
     assert len(first.uses) == 2 and operand.value is first
@@ -43,7 +43,7 @@ def test_invalid_value_never_collects_placeholder_uses() -> None:
     edge = Block().add_successor(Block())
     value = Block().add_argument(Type())
     operands = [
-        IROperand(INVALID_VALUE, 0),
+        Operand(INVALID_VALUE, 0),
         operation.add_operand(),
         edge.add_operand(),
     ]
