@@ -457,3 +457,29 @@ def test_select_of_constants_on_other_conditions(
         assert operations == ["I_ZExt", expected]
     else:
         assert operations == ["I_ZExt", "I_Shl 4"]
+
+
+@pytest.mark.parametrize(
+    ("predicate", "bound", "expected"),
+    [
+        ("ugt", 1, ["I_ICmp EQ 0", "I_ZExt", "I_Add"]),
+        ("sgt", 0, ["I_AShr 63", "I_Xor -1", "I_And"]),
+        ("slt", 0, ["I_AShr 63", "I_And"]),
+        ("sgt", 1, ["I_ICmp SGT 1", "I_Select 1"]),
+    ],
+)
+def test_bounds_by_zero_or_one_lose_their_select(
+    predicate: str, bound: int, expected: list[str]
+) -> None:
+    # The form min/max intrinsics expand to.
+    operations = _rewritten(
+        f"""
+        define i64 @f(i64 %x) {{
+          %c = icmp {predicate} i64 %x, {bound}
+          %r = select i1 %c, i64 %x, i64 {bound}
+          ret i64 %r
+        }}
+    """,
+        fold_constant_selects=True,
+    )
+    assert operations == expected

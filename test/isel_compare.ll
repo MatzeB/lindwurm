@@ -145,7 +145,7 @@ define i32 @_flags_and_greater(i32 %a, i32 %b) {
 define i32 @_flags_add_greater(i32 %a, i32 %b) {
   %s = add i32 %a, %b
   %c = icmp sgt i32 %s, 0
-  %r = select i1 %c, i32 %s, i32 0
+  %r = select i1 %c, i32 %s, i32 7
   ret i32 %r
 }
 

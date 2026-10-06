@@ -232,6 +232,23 @@ is no cheap multiple, `no_form` and `loaded_kept` keep a cmov.
   \tsetg\t%al (esc)
   \taddl\t$127, %eax (esc)
   \tretq (esc)
+  at_least_one:
+  \tcmpq\t$1, %rdi (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tadcq\t$0, %rax (esc)
+  \taddq\t%rdi, %rax (esc)
+  \tretq (esc)
+  not_negative:
+  \tmovq\t%rdi, %rax (esc)
+  \tsarl\t$31, %eax (esc)
+  \tnotl\t%eax (esc)
+  \tandl\t%edi, %eax (esc)
+  \tretq (esc)
+  not_positive:
+  \tmovq\t%rdi, %rax (esc)
+  \tsarl\t$31, %eax (esc)
+  \tandl\t%edi, %eax (esc)
+  \tretq (esc)
   $ grep -cP '^\tcmov' selects.s
   4
 
@@ -242,4 +259,4 @@ that of its output.
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
   >   cc -w -o selects selects.s check.s && ./selects | md5sum
   > fi
-  944ec38b76d6e1b10a7014e58660af21  -
+  ed9a2ba290e715772ea021b97303fbc4  -

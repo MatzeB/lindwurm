@@ -204,3 +204,20 @@ define i8 @narrow(i8 %x) {
   %r = select i1 %c, i8 -128, i8 127
   ret i8 %r
 }
+; Bounds by 0 or 1, as min/max expand to selects.
+define i64 @at_least_one(i64 %x) {
+  %m = call i64 @llvm.umax.i64(i64 %x, i64 1)
+  %r = add i64 %m, %x
+  ret i64 %r
+}
+define i32 @not_negative(i32 %x) {
+  %r = call i32 @llvm.smax.i32(i32 %x, i32 0)
+  ret i32 %r
+}
+define i32 @not_positive(i32 %x) {
+  %r = call i32 @llvm.smin.i32(i32 %x, i32 0)
+  ret i32 %r
+}
+declare i64 @llvm.umax.i64(i64, i64)
+declare i32 @llvm.smax.i32(i32, i32)
+declare i32 @llvm.smin.i32(i32, i32)

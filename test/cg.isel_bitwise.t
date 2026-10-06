@@ -18,7 +18,6 @@
   \txorl\t$305419896, %eax (esc)
   \txorl\t(%rsi), %eax (esc)
   \txorq\t%rsi, %rax (esc)
-  \txorq\t$-1, %rax (esc)
   \txorq\t(%rsi), %rax (esc)
 
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then

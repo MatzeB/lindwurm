@@ -123,6 +123,8 @@ from ..gen.instructions import (
     I_AND64ri32,
     I_AND64rm,
     I_AND64rr,
+    I_ANDN32rr,
+    I_ANDN64rr,
     I_ANDPSrr,
     I_BT32ri8,
     I_BT32rr,
@@ -230,6 +232,8 @@ from ..gen.instructions import (
     I_MULSSrr,
     I_NEG32r,
     I_NEG64r,
+    I_NOT32r,
+    I_NOT64r,
     I_OR32ri,
     I_OR32rm,
     I_OR32rr,
@@ -3015,9 +3019,45 @@ def _isel_bitwise(
     return result
 
 
+def _complement(value: Value, bits: int) -> Value | None:
+    """`y` if `value` is `xor y, -1` at `bits` and nothing else reads it."""
+    if not g.matches(value, generic_ops.I_Xor) or len(g.data_uses(value)) != 1:
+        return None
+    first, second = g.data_inputs(g.operation(value))
+    mask = (1 << bits) - 1
+    for operand, other in ((second, first), (first, second)):
+        constant = _match_immediate_simple(operand)
+        if constant is not None and constant & mask == mask:
+            return other
+    return None
+
+
+def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
+    """`x & ~y` as BMI's `andn`: untied, and no `not` of its own."""
+    if X86Feature.FeatureBMI not in ctx.policy.features:
+        return None
+    bits = g.attr(llvm_and, "operation_bits") or _gpr_bits(llvm_and.results[0])
+    if bits not in (32, 64):
+        return None
+    lhs, rhs = g.data_inputs(llvm_and)
+    for value, other in ((rhs, lhs), (lhs, rhs)):
+        complemented = _complement(value, bits)
+        if complemented is not None:
+            op = I_ANDN64rr if bits == 64 else I_ANDN32rr
+            operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
+            _isel_reg_op(ctx, operation, op.OP_src1, complemented)
+            _isel_reg_op(ctx, operation, op.OP_src2, other)
+            result = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+            return result
+    return None
+
+
 def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_and)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (result := _isel_and_not(ctx, llvm_and)) is not None:
         return result
     return _isel_bitwise(
         ctx,
@@ -3061,6 +3101,19 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_xor)) is not None:
         assert isinstance(result, Value)
         return result
+    bits = g.attr(llvm_xor, "operation_bits") or _gpr_bits(llvm_xor.results[0])
+    lhs, rhs = g.data_inputs(llvm_xor)
+    constant = _match_immediate_simple(rhs)
+    if (
+        bits in (32, 64)
+        and constant is not None
+        and constant & (1 << bits) - 1 == (1 << bits) - 1
+    ):
+        # `not`, which leaves the flags alone and takes no immediate.
+        op = I_NOT64r if bits == 64 else I_NOT32r
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_xor))
+        _isel_reg_op(ctx, operation, op.OP_src1, lhs)
+        return add_reg_res(operation, op.RES_dst)
     return _isel_bitwise(
         ctx,
         llvm_xor,

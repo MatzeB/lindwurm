@@ -159,6 +159,12 @@ comparison leaves its outcome in the carry, LEAs for small multiples. No
 carry operations are needed in generic MIR for that: the add or subtract
 of a zero-extended comparison already says it, and the target matches it.
 
+The same rule takes the selects that bound a value by 0 or 1, as min/max
+expand to: `umax(x, 1)` becomes `x + zext(x == 0)`, which x86 makes
+`cmp $1; adc`, and `smax(x, 0)` and `smin(x, 0)` mask `x` with its sign,
+`x & ~(x >>s n-1)` and `x & (x >>s n-1)`, as LLVM does. Other bounds keep
+the select.
+
 A fourth rule widens a narrower-than-destination big-endian byte composition
 straight to its final width, dropping the intermediate extend: `sext i32
 (Or-tree of sign/zero-extended, shifted byte loads) to i64` becomes the same

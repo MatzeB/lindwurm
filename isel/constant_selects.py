@@ -13,7 +13,11 @@ condition is a comparison, the comparison is inverted instead, so the term
 adds; a copy with the inverse predicate compares the same operands, so the
 target's CSE can share the comparison itself with remaining users. With
 another condition, only `c ? -1 : 0` becomes `0 - zext(c)`. Other selects
-stay, for a conditional move. LLVM's
+stay, for a conditional move.
+
+The rule also takes the selects that bound a value by 0 or 1, as min/max
+expand to: `umax(x, 1)` becomes `x + zext(x == 0)` (on x86 `cmp $1; adc`),
+`smax(x, 0)` `x & ~(x >>s n-1)` and `smin(x, 0)` `x & (x >>s n-1)`. LLVM's
 DAGCombiner::foldSelectOfConstants and X86's combineSelectOfTwoConstants do
 the same; see doc/isel.md. A target's selection then picks `setcc` for a
 `zext`, `adc`/`sbb` for adding or subtracting the zero-extended outcome of a
@@ -127,6 +131,57 @@ def _inverse(condition: Value) -> tuple[Operation, Predicate] | None:
     return None if inverse is None else (comparison, inverse)
 
 
+def _fold_bound(ctx: RewriteEmitter, operation: Operation) -> bool:
+    """A select that bounds a value by 0 or 1, as min/max expand to,
+    without the select: `umax(x, 1)` is `x + zext(x == 0)`, `smax(x, 0)`
+    is `x & ~(x >>s n-1)` and `smin(x, 0)` is `x & (x >>s n-1)`."""
+    condition, if_true, if_false = g.data_inputs(operation)
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or not g.matches(condition, ops.I_ICmp):
+        return False
+    comparison = g.defining_op(condition)
+    assert comparison is not None
+    lhs, rhs = g.data_inputs(comparison)
+    predicate = g.attr(comparison, "pred")
+    bound = g.int_constant(rhs)
+    # Constants are not uniqued: compare the bounds by value.
+    if lhs is not if_true or bound is None or g.int_constant(if_false) != bound:
+        return False
+    value = lhs
+    result_type = LLVMValueType(typ)
+    if predicate is Predicate.UGT and bound == 1:
+        zero = ctx.emit(
+            operation,
+            ops.I_ICmp,
+            (value, ctx.constant(operation, typ, 0)),
+            LLVMValueType(typ_i1),
+            predicate=Predicate.EQ,
+        )
+        extended = ctx.emit(operation, ops.I_ZExt, (zero,), result_type)
+        result = ctx.emit(operation, ops.I_Add, (value, extended), result_type)
+    elif predicate in (Predicate.SGT, Predicate.SLT) and bound == 0:
+        sign = ctx.emit(
+            operation,
+            ops.I_AShr,
+            (value, ctx.constant(operation, typ, typ.bits - 1)),
+            result_type,
+        )
+        if predicate is Predicate.SGT:
+            sign = ctx.emit(
+                operation,
+                ops.I_Xor,
+                (sign, ctx.constant(operation, typ, -1)),
+                result_type,
+            )
+        result = ctx.emit(operation, ops.I_And, (value, sign), result_type)
+    else:
+        return False
+    ctx.replace(operation, result)
+    if not condition.uses:
+        invalidate_operation(comparison)
+    return True
+
+
 def fold_constant_select(
     ctx: RewriteEmitter, operation: Operation, cheap: tuple[int, ...]
 ) -> bool:
@@ -134,6 +189,8 @@ def fold_constant_select(
     form the module docstring lists, multiplying only by `cheap` factors."""
     if operation.name is not ops.I_Select:
         return False
+    if _fold_bound(ctx, operation):
+        return True
     condition, if_true, if_false = g.data_inputs(operation)
     typ = g.value_type(operation.results[0])
     true_value, false_value = g.int_constant(if_true), g.int_constant(if_false)

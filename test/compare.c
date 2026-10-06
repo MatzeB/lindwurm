@@ -87,7 +87,7 @@ int main(void) {
             /* Only where the sum and difference do not overflow. */
             int64_t sum = (int64_t)a + b, difference = (int64_t)a - b;
             if (sum == (int32_t)sum)
-                CHECK(_flags_add_greater(a, b) == (sum > 0 ? (int32_t)sum : 0));
+                CHECK(_flags_add_greater(a, b) == (sum > 0 ? (int32_t)sum : 7));
             if (difference == (int32_t)difference)
                 CHECK(_flags_sub_equal(a, b) == (a == b ? 100 : (int32_t)difference));
         }

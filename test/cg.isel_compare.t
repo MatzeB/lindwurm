@@ -81,7 +81,7 @@ width, since the instruction takes the count modulo that width itself.
   _flags_add_greater:
   \taddl\t%esi, %edi (esc)
   \ttestl\t%edi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
+  \tmovl\t$7, %eax (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_sub_equal:
   \tmovq\t%rdi, %rax (esc)

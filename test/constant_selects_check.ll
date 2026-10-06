@@ -43,6 +43,9 @@ declare i64 @loaded(ptr)
 declare i64 @loaded_kept(ptr)
 declare i64 @shared(i64, i64, ptr)
 declare i8 @narrow(i8)
+declare i64 @at_least_one(i64)
+declare i32 @not_negative(i32)
+declare i32 @not_positive(i32)
 
 define void @print(i64 %v) {
   %r = call i32 (ptr, ...) @printf(ptr @format, i64 %v)
@@ -298,5 +301,29 @@ define i32 @main() {
   %nr.100 = call i8 @narrow(i8 -100)
   %nw.100 = sext i8 %nr.100 to i64
   call void @print(i64 %nw.100)
+  %u.0 = call i64 @at_least_one(i64 0)
+  call void @print(i64 %u.0)
+  %u.1 = call i64 @at_least_one(i64 1)
+  call void @print(i64 %u.1)
+  %u.5 = call i64 @at_least_one(i64 5)
+  call void @print(i64 %u.5)
+  %nn.m7 = call i32 @not_negative(i32 -7)
+  %nnw.m7 = sext i32 %nn.m7 to i64
+  call void @print(i64 %nnw.m7)
+  %np.m7 = call i32 @not_positive(i32 -7)
+  %npw.m7 = sext i32 %np.m7 to i64
+  call void @print(i64 %npw.m7)
+  %nn.z = call i32 @not_negative(i32 0)
+  %nnw.z = sext i32 %nn.z to i64
+  call void @print(i64 %nnw.z)
+  %np.z = call i32 @not_positive(i32 0)
+  %npw.z = sext i32 %np.z to i64
+  call void @print(i64 %npw.z)
+  %nn.p9 = call i32 @not_negative(i32 9)
+  %nnw.p9 = sext i32 %nn.p9 to i64
+  call void @print(i64 %nnw.p9)
+  %np.p9 = call i32 @not_positive(i32 9)
+  %npw.p9 = sext i32 %np.p9 to i64
+  call void @print(i64 %npw.p9)
   ret i32 0
 }
