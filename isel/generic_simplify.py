@@ -110,6 +110,10 @@ def constant_value(value: Value) -> Constant | None:
     return None
 
 
+# A lane of a constant: its bits, or the undef or poison value it is.
+type Lane = int | UndefValue
+
+
 def _scalar_bits(typ: LLVMType) -> int | None:
     """The width of an integer or floating-point type."""
     if isinstance(typ, IntegerType):
@@ -119,90 +123,137 @@ def _scalar_bits(typ: LLVMType) -> int | None:
     return None
 
 
-def _constant_bits(layout: DataLayout, constant: Constant, typ: LLVMType) -> int | None:
-    """The bits of a fully defined integer, floating-point or fixed vector
-    constant, as an unsigned integer in the order bitcast sees them."""
+def _scalar_constant_bits(constant: Constant, typ: LLVMType) -> int | None:
     if isinstance(constant, ConstantInt) and isinstance(typ, IntegerType):
         return constant.value & ((1 << typ.bits) - 1)
     if isinstance(constant, ConstantFP):
         return constant.bits
-    if not isinstance(typ, VectorType) or typ.scalable:
-        return None
-    if _scalar_bits(typ.element_type) is None:
+    return None
+
+
+def _lanes(constant: Constant, typ: LLVMType) -> tuple[list[Lane], int] | None:
+    """The lanes of an integer, floating-point or fixed vector constant and
+    their width; a scalar is a single lane."""
+    if not isinstance(typ, VectorType):
+        bits = _scalar_constant_bits(constant, typ)
+        width = _scalar_bits(typ)
+        return None if bits is None or width is None else ([bits], width)
+    width = _scalar_bits(typ.element_type)
+    if typ.scalable or width is None:
         return None
     if isinstance(constant, ConstantAggregateZero):
-        return 0
+        return [0] * typ.num_elements, width
     if not isinstance(constant, ConstantVector):
         return None
-    lanes = []
+    lanes: list[Lane] = []
     for lane in constant.operands:
+        if isinstance(lane, UndefValue):
+            lanes.append(lane)
+            continue
         if not isinstance(lane, Constant):
             return None
-        bits = _constant_bits(layout, lane, typ.element_type)
+        bits = _scalar_constant_bits(lane, typ.element_type)
         if bits is None:
             return None
         lanes.append(bits)
-    return _pack_lanes(layout, lanes, _lane_bits(typ))
+    return lanes, width
 
 
-def _lane_bits(typ: VectorType) -> int:
-    bits = _scalar_bits(typ.element_type)
-    assert bits is not None
-    return bits
-
-
-def _pack_lanes(layout: DataLayout, lanes: list[int], lane_bits: int) -> int:
+def _join(layout: DataLayout, lanes: list[Lane], width: int) -> Lane:
+    """Lanes of `width` bits, in memory order, as one wider lane. As in LLVM,
+    all poison is poison, all undefined is undef, and otherwise undefined
+    lanes read as zero."""
+    defined = [lane for lane in lanes if isinstance(lane, int)]
+    if not defined:
+        undef = [lane for lane in lanes if not isinstance(lane, PoisonValue)]
+        return undef[0] if undef else lanes[0]
     # A bitcast is a store and a load: lane 0 is at the lowest address.
-    if not layout.little_endian:
-        lanes.reverse()
+    ordered = lanes if layout.little_endian else lanes[::-1]
     result = 0
-    for index, lane in enumerate(lanes):
-        result |= lane << (index * lane_bits)
+    for index, lane in enumerate(ordered):
+        if isinstance(lane, int):
+            result |= lane << (index * width)
     return result
 
 
-def _bits_constant(layout: DataLayout, bits: int, typ: LLVMType) -> Constant | None:
-    """The constant of type `typ` whose bits `_constant_bits()` gives."""
+def _split(layout: DataLayout, lane: Lane, width: int, count: int) -> list[Lane]:
+    """A lane as `count` lanes of `width` bits, in memory order; undef and
+    poison split into lanes of their own kind."""
+    if isinstance(lane, UndefValue):
+        return [lane] * count
+    mask = (1 << width) - 1
+    parts: list[Lane] = [(lane >> (index * width)) & mask for index in range(count)]
+    if not layout.little_endian:
+        parts.reverse()
+    return parts
+
+
+def _scalar_constant(lane: Lane, typ: LLVMType) -> Constant:
+    if isinstance(lane, PoisonValue):
+        return PoisonValue(type=typ)
+    if isinstance(lane, UndefValue):
+        return UndefValue(type=typ)
     if isinstance(typ, IntegerType):
         # An i1 constant holds 0 or 1, every other one its signed value.
-        if typ.bits > 1 and bits >= 1 << (typ.bits - 1):
-            bits -= 1 << typ.bits
-        return ConstantInt(type=typ, value=bits)
-    if typ in FORMATS or typ is typ_ppc_fp128:
-        return ConstantFP(type=typ, bits=bits)
-    if not isinstance(typ, VectorType) or typ.scalable:
-        return None
-    lane_bits = _scalar_bits(typ.element_type)
-    if lane_bits is None:
-        return None
-    if bits == 0:
+        if typ.bits > 1 and lane >= 1 << (typ.bits - 1):
+            lane -= 1 << typ.bits
+        return ConstantInt(type=typ, value=lane)
+    return ConstantFP(type=typ, bits=lane)
+
+
+def _vector_constant(lanes: list[Lane], typ: VectorType) -> Constant:
+    if all(isinstance(lane, PoisonValue) for lane in lanes):
+        return PoisonValue(type=typ)
+    if all(isinstance(lane, UndefValue) for lane in lanes):
+        return UndefValue(type=typ)
+    if all(lane == 0 for lane in lanes):
         return ConstantAggregateZero(type=typ)
-    mask = (1 << lane_bits) - 1
-    lanes = [(bits >> (index * lane_bits)) & mask for index in range(typ.num_elements)]
-    if not layout.little_endian:
-        lanes.reverse()
-    elements = []
-    for lane in lanes:
-        element = _bits_constant(layout, lane, typ.element_type)
-        assert element is not None
-        elements.append(element)
-    return ConstantVector(typ, elements)
+    element = typ.element_type
+    return ConstantVector(typ, [_scalar_constant(lane, element) for lane in lanes])
 
 
 def _fold_bitcast(
     layout: DataLayout, constant: Constant, typ: LLVMType
 ) -> Constant | None:
-    """`cast.constant` for bitcasts: the same bits as a constant of `typ`."""
+    """`cast.constant` for bitcasts: the same bits as a constant of `typ`.
+
+    Undefined lanes fold as LLVM's ConstantFolding does: lane by lane where
+    lanes split or keep their width, read as zero where they merge with
+    defined lanes or into a scalar."""
     if isinstance(constant, PoisonValue):
         return PoisonValue(type=typ)
     if isinstance(constant, UndefValue):
         return UndefValue(type=typ)
     if layout.size_in_bits(constant.type) != layout.size_in_bits(typ):
         return None
-    bits = _constant_bits(layout, constant, constant.type)
-    if bits is None:
+    source = _lanes(constant, constant.type)
+    if source is None:
         return None
-    return _bits_constant(layout, bits, typ)
+    lanes, width = source
+    if not isinstance(typ, VectorType):
+        if _scalar_bits(typ) is None:
+            return None
+        return _scalar_constant(_join(layout, lanes, width), typ)
+    lane_width = _scalar_bits(typ.element_type)
+    if typ.scalable or lane_width is None:
+        return None
+    if width % lane_width == 0:
+        count = width // lane_width
+        result = [
+            part for lane in lanes for part in _split(layout, lane, lane_width, count)
+        ]
+    elif lane_width % width == 0:
+        count = lane_width // width
+        result = [
+            _join(layout, lanes[index : index + count], width)
+            for index in range(0, len(lanes), count)
+        ]
+    elif all(isinstance(lane, int) for lane in lanes):
+        whole = _join(layout, lanes, width)
+        result = _split(layout, whole, lane_width, typ.num_elements)
+    else:
+        return None
+    return _vector_constant(result, typ)
 
 
 def _simplify_bitcast(

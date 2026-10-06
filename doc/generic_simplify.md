@@ -102,13 +102,12 @@ From `casts.md`, for `bitcast` only:
 
 | Family | Rule |
 |---|---|
-| `cast.constant` | Folds a bitcast of an integer, floating-point or fixed vector constant to a constant of the result type, with the same bits. Vector lanes are laid out like memory: lane 0 is lowest on little endian and highest on big endian, including `i1` lanes. A zero vector result is `zeroinitializer`. Poison stays poison, undef stays undef. |
+| `cast.constant` | Folds a bitcast of an integer, floating-point or fixed vector constant to a constant of the result type, with the same bits. Vector lanes are laid out like memory: lane 0 is lowest on little endian and highest on big endian, including `i1` lanes. A zero vector result is `zeroinitializer`. Poison stays poison, undef stays undef. Undefined lanes fold as in LLVM's constant folder: lane by lane where result lanes have the same width or are narrower; where lanes merge, all poison gives poison, all undefined undef, and otherwise undefined lanes read as zero, as they do for a scalar result. |
 | `cast.identity` | `bitcast X : T to T` is `X`. |
 | `cast.cancel` | `bitcast (bitcast X : T to U) to T` is `X`. |
 
-Differences from LLVM: a vector constant with an undef or poison lane is not
-folded, where LLVM reads such a lane as zero (both are refinements).
-Pointer, byte-type and scalable vector constants are not folded.
+Pointer, byte-type and scalable vector constants are not folded. A vector
+with undefined lanes whose widths do not divide each other is not either.
 
 ## Checking against combinespec
 
