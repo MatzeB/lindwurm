@@ -234,7 +234,7 @@ def build_ssa(
     infos = []
     for index, source in enumerate(source_blocks):
         block = Block(parent=function)
-        block.name = f"bb{index}"
+        set_value_name(block, f"bb{index}")
         function.blocks.append(block)
         successors = list(source.successors)
         if source.instructions[-1].opcode in (I_RET64, I_TAILJMPd64):
@@ -247,7 +247,7 @@ def build_ssa(
             except AssemblyError as error:
                 raise AssemblyError(f"line {instruction.line}: {error}") from error
     exit_block = Block(parent=function)
-    exit_block.name = "exit"
+    set_value_name(exit_block, "exit")
     function.blocks.append(exit_block)
     outputs = list(
         dict.fromkeys(

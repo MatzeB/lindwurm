@@ -12,7 +12,7 @@ from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
-from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterOperand,
@@ -62,7 +62,7 @@ def _function(*names: str) -> tuple[MIFunction, list[Block]]:
     fn.policy = decide_frame_pointer(fn, DEFAULT_POLICY)
     for name in names:
         block = Block(parent=fn)
-        block.name = name
+        set_value_name(block, name)
         fn.blocks.append(block)
     return fn, fn.blocks
 

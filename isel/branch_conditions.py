@@ -37,7 +37,7 @@ from isel.rewrite import emit, emit_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
 
 from . import generic_ops as ops
@@ -377,9 +377,7 @@ def split_branch_conditions(function: MIFunction, policy: BranchSplitPolicy) -> 
     that tests it.
     """
     edges: _Edges | None = None
-    names = {block.name for block in function if block.name is not None} | set(
-        function.value_names.values()
-    )
+    names = set(function.value_names.values())
     changed = False
     for block in list(function.blocks):
         branch = block.operations[-1] if block.operations else None
@@ -450,7 +448,7 @@ def _split(
     tests: list[Block] = []
     for _ in leaves[1:]:
         test = Block(parent=function)
-        test.name = unique(f"{block.name or 'block'}.cond.split")
+        set_value_name(test, unique(f"{get_value_name(block) or 'block'}.cond.split"))
         test.add_argument(type_state)
         tests.append(test)
     # The and/or tree goes; its parts are what the branches test.

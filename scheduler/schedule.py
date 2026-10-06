@@ -35,8 +35,8 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation
-from ir.verify import describe_block, describe_operation
-from mir.mifunction import SCHEDULED, MIFunction
+from ir.verify import describe_operation
+from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterResult,
@@ -69,7 +69,7 @@ def _terminator(block: Block) -> Operation:
     for operation in reversed(block.operations):
         if operation.has_trait(TERMINATOR):
             return operation
-    raise Exception(f"{describe_block(block)}: block with edges has no terminator")
+    raise Exception(f"{get_value_name(block)}: block with edges has no terminator")
 
 
 def _use_operation(use: IROperand) -> Operation:
@@ -330,7 +330,7 @@ def _check_unspillable_register_ranges(
                 )
                 if clobbered:
                     raise Exception(
-                        f"{describe_block(block)}: "
+                        f"{get_value_name(block)}: "
                         f"{describe_operation(operations[between])} clobbers "
                         f"{sorted(r.name for r in clobbered)} between "
                         f"{describe_operation(operation)} and "
@@ -456,7 +456,7 @@ def _restore_flags(
 
     def fail(reason: str) -> Never:
         raise Exception(
-            f"{describe_block(block)}: cannot restore "
+            f"{get_value_name(block)}: cannot restore "
             f"{describe_operation(result.owner)} for "
             f"{describe_operation(uses[0].owner)} after {boundary}: {reason}"
         )
@@ -595,7 +595,7 @@ def _repair_unspillable_registers(
                 value = inputs[0].value
                 if not isinstance(value, OpResult):
                     raise Exception(
-                        f"{describe_block(block)}: block argument uses "
+                        f"{get_value_name(block)}: block argument uses "
                         "an unspillable register"
                     )
                 if any(operand.value is not value for operand in inputs):
@@ -646,7 +646,7 @@ def _check_cross_block_unspillable_register_use(
     for argument in block.arguments:
         if _is_unspillable_result(argument.type, registers):
             raise Exception(
-                f"{describe_block(block)}: block argument {argument.index} "
+                f"{get_value_name(block)}: block argument {argument.index} "
                 "uses an unspillable register"
             )
 
@@ -660,12 +660,12 @@ def _check_cross_block_unspillable_register_use(
                 use_block = _use_operation(use).block
                 if use_block is not block:
                     raise Exception(
-                        f"{describe_block(block)}: "
+                        f"{get_value_name(block)}: "
                         f"{describe_operation(operation)} defines "
                         f"{result_type.register.name} in an unspillable "
                         f"register, but it is used by "
                         f"{describe_operation(_use_operation(use))} in "
-                        f"{describe_block(use_block)}"
+                        f"{get_value_name(use_block)}"
                     )
 
 

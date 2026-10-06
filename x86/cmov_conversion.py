@@ -35,7 +35,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from mir.jump_table import block_jump_table, set_block_jump_table
-from mir.mifunction import MIFunction, set_value_name
+from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mioperation import (
     FixedRegisterOperand,
     MIOperandSpec,
@@ -463,7 +463,7 @@ def _convert(function: MIFunction, group: _Group) -> None:
     cmovs = group.cmovs
     condition = _condition(cmovs[0])
     moved = _dependent_operations(group)
-    name = block.name or "bb"
+    name = get_value_name(block) or "bb"
     # Placement split the critical edges already: both sides get a block.
     true_block = _new_block(function, f"{name}.cmov.true", arguments=False)
     false_block = _new_block(function, f"{name}.cmov.false", arguments=False)

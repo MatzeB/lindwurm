@@ -8,7 +8,7 @@ from graph.demand_placement import PlacementBudget
 from ir.ir import Block, Operation
 from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function
 from x86.combine import x86_combine
 from x86.cse import X86CSE
@@ -86,9 +86,9 @@ def test_copies_cover_join_without_changing_cfg(name: str) -> None:
     expected = (
         {"first", "second"} if name == "duplicate_join" else {"preheader", "second"}
     )
-    assert {operation.block.name for operation in computations} == expected
+    assert {get_value_name(operation.block) for operation in computations} == expected
     assert len(computations) == 2
-    join = next(block for block in function.blocks if block.name == "join")
+    join = next(block for block in function.blocks if get_value_name(block) == "join")
     assert len(join.arguments) == 2  # state and merged computation
     assert computations[0].results[0].type is not computations[1].results[0].type
     addresses = [operation.properties.src for operation in computations]

@@ -18,7 +18,12 @@ from isel.generic_ops import GenericAttributes
 from isel.rewrite import emit, set_attribute
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
-from mir.mifunction import MIFunction, has_no_edge_hoist, set_no_edge_hoist
+from mir.mifunction import (
+    MIFunction,
+    has_no_edge_hoist,
+    set_no_edge_hoist,
+    set_value_name,
+)
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
@@ -75,7 +80,7 @@ def _new_block(ctx: Context, suffix: str) -> Block:
         name = f"{stem}.{index}"
     ctx.names.add(name)
     block = Block(parent=ctx.function)
-    block.name = name
+    set_value_name(block, name)
     block.add_argument(type_state)
     return block
 
@@ -231,11 +236,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
     remaining = policy.max_diamonds - len(joins)
     if remaining <= 0:
         return False
-    ctx = Context(
-        function,
-        {block.name for block in function if block.name is not None}
-        | set(function.value_names.values()),
-    )
+    ctx = Context(function, set(function.value_names.values()))
     changed = False
     candidates = [op for block in function for op in block if op.name is ops.I_Select]
     for select in candidates:

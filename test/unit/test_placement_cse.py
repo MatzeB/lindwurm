@@ -13,7 +13,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import Operation, predecessor_blocks, successor_blocks
 from ir_opt.placement import _hoist, _PlacementCSE, place_operations
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function
 from x86.cse import X86CSE
 from x86.isel.lowering import lower_to_x86
@@ -91,7 +91,7 @@ def test_cold_chains_merge_only_with_sufficient_size_allowance(
     _place(function, factor)
     multiplies = _multiplications(function)
     assert len(multiplies) == count
-    assert {op.block.name for op in multiplies} == (
+    assert {get_value_name(op.block) for op in multiplies} == (
         {"first", "second"} if count == 2 else {"entry"}
     )
     x86_schedule(function)
@@ -107,7 +107,7 @@ def test_equal_frequency_merges() -> None:
     function = _function(source)
     _place(function)
     assert len(_multiplications(function)) == 1
-    assert _multiplications(function)[0].block.name == "entry"
+    assert get_value_name(_multiplications(function)[0].block) == "entry"
 
 
 def test_rejected_candidate_does_not_prevent_local_cse() -> None:
@@ -118,7 +118,10 @@ def test_rejected_candidate_does_not_prevent_local_cse() -> None:
     function = _function(source)
     _place(function)
     assert len(_multiplications(function)) == 2
-    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}
+    assert {get_value_name(op.block) for op in _multiplications(function)} == {
+        "first",
+        "second",
+    }
 
 
 def test_cascading_merge_updates_definition_placement() -> None:
@@ -127,7 +130,7 @@ def test_cascading_merge_updates_definition_placement() -> None:
     function = _function(COLD.replace("xor i32 %y, 13", "xor i32 %y, 11"))
     _place(function, 2.0)
     assert len(_multiplications(function)) == 1
-    assert _multiplications(function)[0].block.name == "entry"
+    assert get_value_name(_multiplications(function)[0].block) == "entry"
     assert (
         sum(
             op.name.name.startswith("XOR")
@@ -167,7 +170,7 @@ def test_successive_merges_include_the_survivors_accumulated_demands() -> None:
         )
     )
     function = _function(source)
-    multiplies = {op.block.name: op for op in _multiplications(function)}
+    multiplies = {get_value_name(op.block): op for op in _multiplications(function)}
     tree = compute_dominator_tree(
         function.entry(), predecessor_blocks, successor_blocks
     )
@@ -205,7 +208,10 @@ def test_loop_demands_are_priced_at_the_preheader() -> None:
     )
     function = _function(source)
     _place(function)
-    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}
+    assert {get_value_name(op.block) for op in _multiplications(function)} == {
+        "first",
+        "second",
+    }
 
 
 def test_dead_computation_chain_does_not_hold_a_candidate_at_entry() -> None:
@@ -215,4 +221,7 @@ def test_dead_computation_chain_does_not_hold_a_candidate_at_entry() -> None:
     )
     function = _function(source)
     _place(function)
-    assert {op.block.name for op in _multiplications(function)} == {"first", "second"}
+    assert {get_value_name(op.block) for op in _multiplications(function)} == {
+        "first",
+        "second",
+    }

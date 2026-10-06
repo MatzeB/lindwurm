@@ -17,7 +17,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import remove_block_argument
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -97,7 +97,7 @@ def _function(
     function.blocks.extend(blocks.values())
     for name, successors in graph.items():
         block = blocks[name]
-        block.name = name
+        set_value_name(block, name)
         terminator = Operation(BRANCH, block, MIOperationProperties())
         block.operations.append(terminator)
         for successor in successors:

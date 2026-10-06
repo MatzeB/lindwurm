@@ -248,8 +248,10 @@ does not come to an end. A new field that links back or sideways needs
   machines. `mir/verify.py` owns the walk and interleaves the MIR checks
   (register constraints, ties, state types) with the generic ones. It also
   checks that every definition dominates its uses, and once the function is
-  scheduled that it comes before them within a block. Interpolate an `Operation` or `Block` into a message with
-  `describe_operation()`/`describe_block()`, which say where it is.
+  scheduled that it comes before them within a block. Use `describe_operation()`
+  for an opcode and `ctx.block_name(block)` for block names in verifier messages.
+  Other MIR diagnostics use `get_value_name(block)`; generic `describe_block()`
+  identifies a block by its region position without importing MIR naming.
 - **Printing is two layers** the same way: `ir/print.py` does the walk and calls
   out through `value_names`, `print_type` and `print_operand_type`;
   `mir/print.py` supplies register constraints and the function's own value

@@ -58,7 +58,7 @@ def liveness_step_backward(
 def print_liveness(function: MIFunction, liveness: LivenessInfo) -> None:
     print("Liveness: ")
     for block in function.blocks:
-        print(f"- {block.name}")
+        print(f"- {get_value_name(block)}")
         block_info = liveness[block]
         live_in = block_info.live_in
         live_out = block_info.live_out

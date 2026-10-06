@@ -20,7 +20,7 @@ from llvm_ir.transform import set_operand
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -144,11 +144,11 @@ def test_selection_uses_current_edge_arguments() -> None:
           ret i32 %result
         }
     """)
-    join = next(block for block in function if block.name == "join")
+    join = next(block for block in function if get_value_name(block) == "join")
     first, second = join.ins
     first.operands[1].set(second.operands[1].value)
     selected = _select(source, function)
-    result_join = next(block for block in selected if block.name == "join")
+    result_join = next(block for block in selected if get_value_name(block) == "join")
     assert result_join.ins[0].operands[1].value is result_join.ins[1].operands[1].value
     assert result_join.arguments[0].type is type_state
 

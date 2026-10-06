@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation
 from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterOperand,
@@ -39,7 +39,7 @@ def _function(*names: str) -> tuple[MIFunction, list[Block]]:
     function = MIFunction(None)
     for name in names:
         block = Block(parent=function)
-        block.name = name
+        set_value_name(block, name)
         function.blocks.append(block)
     return function, function.blocks
 

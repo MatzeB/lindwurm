@@ -40,7 +40,7 @@ from ir.ir import (
     Value,
     successor_blocks,
 )
-from ir.verify import describe_block, describe_operation
+from ir.verify import describe_operation
 from mir.arbitrary import is_arbitrary
 from mir.dead_code import has_effect
 from mir.mifunction import MIFunction, get_value_name
@@ -439,7 +439,7 @@ class _Checker:
                     else exit_state.get(edge.operands[index].value, _UNKNOWN)
                 ),
             )
-            self.origins[argument] = f"argument of {describe_block(block)}"
+            self.origins[argument] = f"argument of {get_value_name(block)}"
             self.sources[argument] = _Joined(block, index)
         return state
 
@@ -520,7 +520,7 @@ class _Checker:
         state: FlowState,
     ) -> None:
         operands = operation.operands
-        where = f"{describe_block(operation.block)}: {describe_operation(operation)}"
+        where = f"{get_value_name(operation.block)}: {describe_operation(operation)}"
         # Reconstruction may append non-register stack-contents dependencies
         # after allocation. Original machine operand indices remain unchanged.
         if len(operands) < len(expected) or any(
@@ -580,7 +580,7 @@ class _Checker:
             ):
                 return
         where = (
-            f"{describe_block(operation.block)}: {describe_operation(operation)} "
+            f"{get_value_name(operation.block)}: {describe_operation(operation)} "
             f"replacing {name.name}"
         )
         if not mappings:
@@ -650,7 +650,7 @@ class _Checker:
                 value = source.source
             elif isinstance(source, _Loaded):
                 lines.append(
-                    f"{self.name(value)} is reloaded in {describe_block(source.block)}"
+                    f"{self.name(value)} is reloaded in {get_value_name(source.block)}"
                 )
                 lines.extend(self.trace_slot(source.slot, source.block, expected))
                 break
@@ -664,13 +664,13 @@ class _Checker:
                         incoming, _UNKNOWN
                     )
                     parts.append(
-                        f"from {describe_block(edge.source)} "
+                        f"from {get_value_name(edge.source)} "
                         f"{self.name(incoming)} {self.describe(contents)}"
                     )
                     if lost is None and expected not in contents:
                         lost = incoming
                 lines.append(
-                    f"{self.name(value)} joins at {describe_block(block)}: "
+                    f"{self.name(value)} joins at {get_value_name(block)}: "
                     + ", ".join(parts)
                 )
                 if lost is None or lost is value:
@@ -686,7 +686,7 @@ class _Checker:
         to where `expected` is defined or the function is entered."""
         if expected in self.entry_state(block).get(slot, _UNKNOWN):
             return [
-                f"the slot holds it at the top of {describe_block(block)} "
+                f"the slot holds it at the top of {get_value_name(block)} "
                 "and is overwritten before the read"
             ]
         definition = self.definition_block(expected)
@@ -712,7 +712,7 @@ class _Checker:
         path = [start]
         while (following := previous[path[-1]]) is not None:
             path.append(following)
-        names = [describe_block(b) for b in path]
+        names = [get_value_name(b) for b in path]
         if len(names) > 8:
             names = [*names[:4], "...", *names[-3:]]
         where = (
@@ -738,7 +738,7 @@ class _Checker:
                     continue  # removed: its uses are checked instead
                 if expected is None:
                     self.errors.append(
-                        f"edge {describe_block(block)} -> {describe_block(target)}"
+                        f"edge {get_value_name(block)} -> {get_value_name(target)}"
                         f" is new and feeds original argument {self.name(argument)}"
                     )
                     continue
@@ -747,7 +747,7 @@ class _Checker:
                 value = edge.operands[argument.index].value
                 if expected[argument] not in state.get(value, _UNKNOWN):
                     self.mismatch(
-                        f"edge {describe_block(block)} -> {describe_block(target)}"
+                        f"edge {get_value_name(block)} -> {get_value_name(target)}"
                         f" argument {self.name(argument)}",
                         expected[argument],
                         value,

@@ -7,7 +7,7 @@ from io import StringIO
 from math import inf
 
 from ir.ir import Block
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.verify import MIVerifyContext, check_function
 from regalloc.order import preference_block_order
 from x86.gen.instructions import I_MOV64rr
@@ -22,7 +22,7 @@ def _graph(
     blocks = {name: Block(parent=function) for name in edges}
     function.blocks.extend(blocks.values())
     for name, targets in edges.items():
-        blocks[name].name = name
+        set_value_name(blocks[name], name)
         for target in targets:
             blocks[name].add_successor(blocks[target])
     return function, blocks

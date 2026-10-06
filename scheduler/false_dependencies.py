@@ -29,7 +29,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Block, Operation
-from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import (
+    BLOCKS_LAYOUTED,
+    REGISTERS_ASSIGNED,
+    MIFunction,
+    get_value_name,
+)
 from mir.mioperation import clobbered_register_units
 from mir.registers import assigned_register
 from mir.traits import NO_CODE, UNSCHEDULED
@@ -137,7 +142,7 @@ def break_false_dependencies(
             if DEBUG:
                 print(
                     f"Break {register.name} for {operation.name.name} in "
-                    f"{block.name}: written {distance} instructions before"
+                    f"{get_value_name(block)}: written {distance} instructions before"
                 )
             insert_break(operation, register)
             count += 1

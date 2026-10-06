@@ -19,10 +19,21 @@ from ir.ir import (
 )
 
 
+def describe_block(block: Block) -> str:
+    """Describe a block by its region position when no external name is available."""
+    region = block.parent
+    if region is not None:
+        for index, candidate in enumerate(region.blocks):
+            if candidate is block:
+                return f"block{index}"
+    return "<detached>"
+
+
 @dataclass(slots=True)
 class VerifyContext:
     errors: list[str] = field(default_factory=list)
     context: list[Callable[[], str]] = field(default_factory=list)
+    block_name: Callable[[Block], str] = describe_block
 
     def push_context(self, context_func: Callable[[], str]) -> None:
         self.context.append(context_func)
@@ -40,17 +51,8 @@ class VerifyContext:
 
 
 def describe_operation(operation: Operation) -> str:
-    """Short description of an operation, for messages.
-
-    Never interpolate an Operation directly: its dataclass repr walks operands
-    to their uses and back to the owning operations, which blows up on any
-    non-trivial function.
-    """
+    """Short opcode description; the surrounding context supplies its location."""
     return operation.name.name
-
-
-def describe_block(block: Block) -> str:
-    return block.name or "<unnamed>"
 
 
 @contextmanager
@@ -65,7 +67,7 @@ def context_str(ctx: VerifyContext, string: str) -> AbstractContextManager[None]
 
 
 def context_block(ctx: VerifyContext, block: Block) -> AbstractContextManager[None]:
-    return context_func(ctx, lambda: f"Block {describe_block(block)}")
+    return context_func(ctx, lambda: f"Block {ctx.block_name(block)}")
 
 
 def context_operation(
@@ -173,8 +175,8 @@ def check_operation_structure(
     operation_block = operation._block
     if operation_block is not block:
         ctx.error(
-            f"Bad block link; expected {describe_block(block)}, got "
-            + (describe_block(operation_block) if operation_block else "None")
+            f"Bad block link; expected {ctx.block_name(block)}, got "
+            + (ctx.block_name(operation_block) if operation_block else "None")
         )
 
     if not operation.has_trait(TERMINATOR):
@@ -207,8 +209,8 @@ def check_block_argument(
         owner = block_argument.owner
         if owner is not block:
             ctx.error(
-                f"Bad owner link; expected {describe_block(block)}, "
-                f"got {describe_block(owner)}"
+                f"Bad owner link; expected {ctx.block_name(block)}, "
+                f"got {ctx.block_name(owner)}"
             )
         argument_index = block_argument.index
         if argument_index != index:

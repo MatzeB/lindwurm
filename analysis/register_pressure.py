@@ -14,7 +14,7 @@ from typing import TextIO
 
 from ir.ir import Block, Operation, Type, Value
 from mir.arbitrary import is_arbitrary
-from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
+from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterOperand,
@@ -275,4 +275,8 @@ def print_register_pressure(
                 else "exit"
             )
             details.append(f"{bank.name}={peak.count} at {where}")
-        out.write(f"  {block.name or f'block{index}'}: " + "; ".join(details) + "\n")
+        out.write(
+            f"  {get_value_name(block) or f'block{index}'}: "
+            + "; ".join(details)
+            + "\n"
+        )

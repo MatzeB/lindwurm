@@ -438,12 +438,13 @@ def llvm2mir(
     blocks: dict[BasicBlock, Block] = {}
     for index, source in enumerate(llvm_function.basic_blocks):
         block = Block(parent=function)
-        block.name = source.name or ("entry" if index == 0 else f"bb{index}")
+        set_value_name(block, source.name or ("entry" if index == 0 else f"bb{index}"))
         function.blocks.append(block)
         blocks[source] = block
     exit_block = Block(parent=function)
-    exit_block.name = (
-        "exit" if all(b.name != "exit" for b in blocks.values()) else "abi_exit"
+    set_value_name(
+        exit_block,
+        "exit" if "exit" not in function.block_names else "abi_exit",
     )
     function.blocks.append(exit_block)
 

@@ -53,9 +53,12 @@ registers both generic and machine opcodes. Generic operands may be bare SSA
 names; machine operands still require their constraints. Both use the same
 explicit `    > destination: values` block exits.
 
-SSA names live in `MIFunction.value_names`, shared by block arguments and
-operation results. Entry-block argument names use the same registry; they have
-no special role in the function signature or calling convention.
+Block labels and SSA names live in `MIFunction.value_names`, shared by blocks,
+block arguments, and operation results. Block labels have their own namespace:
+a block and an SSA value may have the same spelling. `set_value_name()` reserves
+names in `block_names` or `names` accordingly; `get_value_name()` also supplies
+stable names for unnamed objects. Entry-block argument names use the same
+registry; they have no special role in the signature or calling convention.
 
 Types distinguish transfer from legalization even when the widths agree:
 

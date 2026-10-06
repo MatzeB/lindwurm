@@ -145,4 +145,4 @@ def print_next_uses(function: MIFunction, next_uses: NextUseInfo) -> None:
             f"{name}:{'inf' if distance >= NO_NEXT_USE else distance}"
             for distance, name in entries
         )
-        print(f"- {block.name}: {formatted}")
+        print(f"- {get_value_name(block)}: {formatted}")

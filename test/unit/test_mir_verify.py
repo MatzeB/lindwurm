@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterResult,
@@ -31,7 +31,9 @@ def _operation(block: Block, shape: ControlFlowShape) -> Operation:
 def _function(shape: ControlFlowShape, edge_count: int) -> MIFunction:
     function = MIFunction(container=None)
     source, dest, exit_block = (Block(parent=function) for _ in range(3))
-    source.name, dest.name, exit_block.name = "source", "dest", "exit"
+    set_value_name(source, "source")
+    set_value_name(dest, "dest")
+    set_value_name(exit_block, "exit")
     function.blocks.extend((source, dest, exit_block))
     _operation(source, ControlFlowShape.NONE)
     _operation(source, shape)

@@ -8,7 +8,7 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName, OpResult, Type, Value
 from mir.arbitrary import ARBITRARY, is_arbitrary
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import FixedRegisterOperand
 from regalloc.liveness import compute_liveness
 from regalloc.liveness_query import SSALivenessQuery
@@ -23,7 +23,7 @@ def _graph(edges: list[tuple[int, ...]]) -> tuple[MIFunction, list[Block]]:
     blocks = [Block(parent=function) for _ in edges]
     function.blocks.extend(blocks)
     for index, successors in enumerate(edges):
-        blocks[index].name = f"b{index}"
+        set_value_name(blocks[index], f"b{index}")
         for successor in successors:
             blocks[index].add_successor(blocks[successor])
     return function, blocks

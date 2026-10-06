@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import (
     ControlFlowShape,
     MIOperationProperties,
@@ -34,7 +34,8 @@ def _op(block: Block, name: str, shape: ControlFlowShape) -> Operation:
 def _function() -> tuple[MIFunction, Block, Block]:
     function = MIFunction(container=None)
     source, exit_block = Block(parent=function), Block(parent=function)
-    source.name, exit_block.name = "source", "exit"
+    set_value_name(source, "source")
+    set_value_name(exit_block, "exit")
     function.blocks.extend((source, exit_block))
     exit_block.add_argument(RegisterClassResult(CLS))
     return function, source, exit_block
@@ -68,7 +69,7 @@ def test_edge_use_without_a_terminator_is_reported() -> None:
 def test_terminator_placement_preserves_live_through_dependency_order() -> None:
     function, source, exit_block = _function()
     body = Block(parent=function)
-    body.name = "body"
+    set_value_name(body, "body")
     function.blocks.insert(1, body)
     definition = _op(source, "define", ControlFlowShape.NONE)
     value = definition.add_result(RegisterClassResult(CLS))

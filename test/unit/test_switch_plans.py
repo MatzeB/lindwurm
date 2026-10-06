@@ -50,7 +50,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, typ_double
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 
 POLICY = SwitchLoweringPolicy()
 COMPARISONS = replace(
@@ -729,7 +729,9 @@ def test_empty_switch_and_constant_selector() -> None:
     switch = _dispatch([(0, "a"), (3, "b")])
     _set_operand(switch, 0, ConstantInt(type=IntegerType(8), value=3))
     plan = plan_switch(switch, POLICY, layout=DataLayout())
-    assert isinstance(plan.root, Transfer) and plan.root.destination.name == "b"
+    assert (
+        isinstance(plan.root, Transfer) and get_value_name(plan.root.destination) == "b"
+    )
 
 
 def test_wide_sparse_switch_has_bounded_tables_and_search() -> None:

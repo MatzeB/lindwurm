@@ -47,7 +47,7 @@ from ir.verify import (
 )
 def test_verifier_rejects_malformed_edges(damage: str, message: str) -> None:
     region = Region(None)
-    source, dest = make_block(region, "source"), make_block(region, "dest")
+    source, dest = make_block(region), make_block(region)
     dest.add_argument(Type())
     value = source.terminator().add_result(Type())
     edge = source.add_successor(dest)
@@ -153,7 +153,7 @@ def test_verifier_rejects_wrong_operation_operand_and_result_types() -> None:
 )
 def test_block_argument_diagnostics(damage: str, message: str) -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     arg = block.add_argument(Type())
     if damage == "owner":
         arg.owner = Block()
@@ -161,7 +161,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
         arg.index = 2
     errors = verify_region(region)
     assert len(errors) == 1 and message in errors[0]
-    assert "Block entry: Block argument" in errors[0]
+    assert "Block block0: Block argument" in errors[0]
 
 
 @pytest.mark.parametrize(
@@ -169,13 +169,13 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
     [
         ("missing_terminator", "Last instruction in block is not a terminator"),
         ("early_terminator", "Terminator must be last"),
-        ("detached", "Bad block link; expected entry, got None"),
-        ("wrong_block", "Bad block link; expected entry, got <unnamed>"),
+        ("detached", "Bad block link; expected block0, got None"),
+        ("wrong_block", "Bad block link; expected block0, got <detached>"),
     ],
 )
 def test_operation_structure_diagnostics(damage: str, message: str) -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     op = block.terminator()
     match damage:
         case "missing_terminator":
@@ -192,7 +192,7 @@ def test_operation_structure_diagnostics(damage: str, message: str) -> None:
 
 def test_valid_operations_and_nested_error_context() -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     op = Operation(OperationName("producer"), block)
     block.operations.insert(0, op)
     result = op.add_result(Type())
@@ -201,7 +201,7 @@ def test_valid_operations_and_nested_error_context() -> None:
     use.number = 2
     errors = verify_region(region)
     assert errors == [
-        "Block entry: Operation branch: OpOperand 2: "
+        "Block block0: Operation branch: OpOperand 2: "
         "Operand number 2 differs from index 0"
     ]
 
@@ -218,18 +218,31 @@ def test_empty_and_end_blocks(
     is_end: bool, has_operations: bool, message: str | None
 ) -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     if not has_operations:
         block.operations.clear()
     ctx = VerifyContext()
     check_block(ctx, region, block, is_end=is_end)
-    assert ctx.errors == ([f"Block entry: {message}"] if message else [])
+    assert ctx.errors == ([f"Block block0: {message}"] if message else [])
+
+
+def test_block_diagnostics_use_external_names() -> None:
+    region = Region(None)
+    block = make_block(region)
+    other = Block()
+    block.terminator().block = other
+    names = {block: "entry", other: "elsewhere"}
+    ctx = VerifyContext(block_name=names.__getitem__)
+    check_block(ctx, region, block)
+    assert ctx.errors == [
+        "Block entry: Operation branch: Bad block link; expected entry, got elsewhere"
+    ]
 
 
 @pytest.mark.parametrize("direction", ["source", "dest"])
 def test_edges_crossing_region_boundary(direction: str) -> None:
     region, other_region = Region(None), Region(None)
-    source, dest = make_block(region, "source"), make_block(other_region, "dest")
+    source, dest = make_block(region), make_block(other_region)
     source.add_successor(dest)
     errors = verify_region(region if direction == "dest" else other_region)
     assert len(errors) == 1 and "different region" in errors[0]
@@ -238,7 +251,7 @@ def test_edges_crossing_region_boundary(direction: str) -> None:
 @pytest.mark.parametrize("direction", ["ins", "outs"])
 def test_wrong_edge_type_reports_error(direction: str) -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     edges = block.ins if direction == "ins" else block.outs
     edges.append(cast(BlockEdge, object()))
     errors = verify_region(region)
@@ -248,7 +261,7 @@ def test_wrong_edge_type_reports_error(direction: str) -> None:
 @pytest.mark.parametrize("endpoint", ["source", "dest"])
 def test_wrong_endpoint_type_reports_error(endpoint: str) -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     invalid = cast(Block, object())
     if endpoint == "source":
         block.ins.append(BlockEdge(invalid, block))
@@ -260,7 +273,7 @@ def test_wrong_endpoint_type_reports_error(endpoint: str) -> None:
 
 def test_wrong_edge_operand_type_reports_error() -> None:
     region = Region(None)
-    source, dest = make_block(region, "source"), make_block(region, "dest")
+    source, dest = make_block(region), make_block(region)
     dest.add_argument(Type())
     edge = source.add_successor(dest)
     edge.operands.append(cast(BlockEdgeOperand, object()))

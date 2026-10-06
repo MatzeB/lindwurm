@@ -14,7 +14,7 @@ from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
@@ -137,7 +137,7 @@ def test_loop_arguments_and_current_mir_opcode() -> None:
     (add,) = _ops(function, ops.I_Add)
     add.name = ops.I_Sub
     assert _legalize(source, function)
-    loop = next(block for block in function if block.name == "loop")
+    loop = next(block for block in function if get_value_name(block) == "loop")
     assert len(loop.arguments) == 5  # state, two lanes each for a and b
     assert all(len(edge.operands) == 5 for edge in loop.ins)
     assert len(_ops(function, ops.I_Sub)) == 2

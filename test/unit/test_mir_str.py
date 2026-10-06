@@ -9,7 +9,7 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction, set_value_name
+from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
 from mir.print import print_function, setup_dunder_str
 from x86.gen.instructions import I_MOV32ri
@@ -29,7 +29,8 @@ def test_generic_mir_strings_and_reprs() -> None:
     function = MIFunction(container=None)
     function.name = "f"
     entry, exit_block = Block(parent=function), Block(parent=function)
-    entry.name, exit_block.name = "entry", "exit"
+    set_value_name(entry, "entry")
+    set_value_name(exit_block, "exit")
     function.blocks.extend((entry, exit_block))
     argument = entry.add_argument(type_state)
     set_value_name(argument, "input")
@@ -59,8 +60,47 @@ def test_generic_mir_strings_and_reprs() -> None:
     assert str(argument) == "input"
     assert str(result) == "output"
     assert repr(function) == "<MIFunction f of 2 blocks>"
-    assert repr(entry) == "<Block entry>"
-    assert repr(operation) == "<Operation step in entry>"
+    assert repr(entry) == f"<Block at {id(entry):#x}>"
+    assert repr(operation) == f"<Operation step in {entry!r}>"
+
+
+def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
+    function = MIFunction(None)
+    first, second = Block(parent=function), Block(parent=function)
+    function.blocks.extend((first, second))
+    argument = first.add_argument(type_state)
+    result = Operation(OperationName("step"), first).add_result(type_state)
+    assert set_value_name(first, "same") == "same"
+    assert set_value_name(argument, "same") == "same"
+    assert set_value_name(second, "same") == "same.0"
+    assert set_value_name(result, "same") == "same.0"
+    for value in (first, second, argument, result):
+        assert get_value_name(value) == function.value_names[id(value)]
+    # Names survive reordering and a block that is not in the region list yet.
+    function.blocks.reverse()
+    unnamed = Block(parent=function)
+    assert get_value_name(unnamed) == "block"
+    assert get_value_name(unnamed) == "block"
+    assert get_value_name(first) == "same"
+
+
+def test_block_and_value_with_same_name_roundtrip() -> None:
+    source = """mi_function f {
+  entry(entry:state) {
+    RET64
+    > exit: entry
+  }
+  exit(exit:state) {
+  }
+}
+"""
+    function = parse_mir(StringIO(source))[0]
+    printed = StringIO()
+    print_function(print_context(printed), function)
+    assert printed.getvalue() == source
+    reparsed = parse_mir(StringIO(printed.getvalue()))[0]
+    for block in reparsed:
+        assert get_value_name(block) == get_value_name(block.arguments[0])
 
 
 def test_x86_strings_include_immediates_addresses_and_frame() -> None:

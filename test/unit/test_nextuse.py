@@ -15,7 +15,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from regalloc.liveness import compute_liveness
 from regalloc.nextuse import (
     LOOP_EXIT_PENALTY,
@@ -36,7 +36,7 @@ def _function(
     branch.traits.add(TERMINATOR)
     for name, successors in graph.items():
         block = blocks[name]
-        block.name = name
+        set_value_name(block, name)
         terminator = Operation(branch, block)
         block.operations.append(terminator)
         for successor in successors:

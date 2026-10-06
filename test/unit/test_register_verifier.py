@@ -6,7 +6,7 @@ from enum import IntEnum
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
-from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -46,7 +46,7 @@ def _function(*names: str) -> MIFunction:
     function.add_property(REGISTERS_ASSIGNED)
     for name in (*names, "exit"):
         block = Block(parent=function)
-        block.name = name
+        set_value_name(block, name)
         function.blocks.append(block)
     return function
 

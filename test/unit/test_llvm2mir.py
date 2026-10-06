@@ -41,6 +41,7 @@ from llvm_ir.instructions import Add
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
+from mir.mifunction import get_value_name
 from mir.mistate import StateType
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
@@ -96,7 +97,7 @@ def test_invoke_threads_state_to_normal_and_unwind_edges() -> None:
         module = parse(stream)
     assert module is not None
     function = llvm2mir(module.functions[-1])
-    call_block = next(block for block in function if block.name == "call")
+    call_block = next(block for block in function if get_value_name(block) == "call")
     invoke = call_block.terminator()
     state = invoke.results[-1]
     assert len(call_block.outs) == 2

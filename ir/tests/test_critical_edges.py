@@ -33,8 +33,8 @@ def test_split_edge_preserves_operands_and_edge_order(
     self_loop: bool, edge_index: int
 ) -> None:
     region = Region(None)
-    source = make_block(region, "source")
-    dest = source if self_loop else make_block(region, "dest")
+    source = make_block(region)
+    dest = source if self_loop else make_block(region)
     dest.add_argument(Type())
     first, second = source.add_successor(dest), source.add_successor(dest)
     value = source.terminator().add_result(Type())
@@ -74,19 +74,19 @@ def test_critical_edge_requires_both_fan_out_and_fan_in(
     exits: int, entries: int, expected: bool
 ) -> None:
     region = Region(None)
-    source, target = make_block(region, "source"), make_block(region, "target")
+    source, target = make_block(region), make_block(region)
     edge = source.add_successor(target)
     if exits == 2:
-        source.add_successor(make_block(region, "other_target"))
+        source.add_successor(make_block(region))
     if entries == 2:
-        make_block(region, "other_source").add_successor(target)
+        make_block(region).add_successor(target)
     assert is_critical_edge(edge) is expected
     assert critical_edges(region) == ([edge] if expected else [])
 
 
 def test_split_all_critical_edges_and_keep_exit_last() -> None:
     region = Region(None)
-    source, target = make_block(region, "source"), make_block(region, "target")
+    source, target = make_block(region), make_block(region)
     exit_block = Block(parent=region)
     region.blocks.append(exit_block)
     target.add_argument(Type())
@@ -108,7 +108,7 @@ def test_split_all_critical_edges_and_keep_exit_last() -> None:
 
 def test_split_noncritical_edge() -> None:
     region = Region(None)
-    source, target = make_block(region, "source"), make_block(region, "target")
+    source, target = make_block(region), make_block(region)
     edge = source.add_successor(target)
     assert not is_critical_edge(edge)
     middle = split_edge(region, edge)

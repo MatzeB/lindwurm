@@ -45,7 +45,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, typ_i1, typ_void
 from mir.jump_table import MIJumpTable, set_block_jump_table
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
 
 
@@ -154,7 +154,7 @@ def _child(ctx: SwitchContext) -> Block:
         number += 1
     ctx.names.add(name)
     block = Block(parent=ctx.function)
-    block.name = name
+    set_value_name(block, name)
     block.add_argument(type_state)
     ctx.function.blocks.insert(-1, block)
     return block
@@ -341,7 +341,7 @@ def lower_switches(
 ) -> bool:
     """Expand each switch immediately; leave only the actual, reachable CFG."""
     switches = [op for block in function for op in block if op.name is ops.I_Switch]
-    names = {block.name for block in function if block.name is not None}
+    names = {get_value_name(block) for block in function}
     for switch in switches:
         typ = g.value_type(switch.operands[0].value)
         if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:

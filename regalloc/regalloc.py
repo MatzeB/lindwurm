@@ -170,7 +170,7 @@ def _top_of(block: Block) -> Operation:
     for operation in block.operations:
         if not operation.name.has_trait(UNSCHEDULED):
             return operation
-    raise AssertionError(f"{block.name} holds no instruction")
+    raise AssertionError(f"{get_value_name(block)} holds no instruction")
 
 
 @dataclass(slots=True)
@@ -2187,7 +2187,7 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
     """Emit the code for `edge` before its source terminator."""
     predecessor, block = edge.source, edge.dest
     if DEBUG:
-        print(f"Reconcile {predecessor.name} -> {block.name}")
+        print(f"Reconcile {get_value_name(predecessor)} -> {get_value_name(block)}")
     reconcile_edge(
         ctx,
         ctx.exit_states[predecessor],
@@ -2267,7 +2267,9 @@ def _entry_state(
         for predecessor in predecessors
         if predecessor in ctx.allocated_blocks
     ]
-    assert allocated, f"{block.name} is allocated before any of its predecessors"
+    assert allocated, (
+        f"{get_value_name(block)} is allocated before any of its predecessors"
+    )
     model = ctx.exit_states[allocated[0]]
     live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
     kept = _delayed_kept(ctx, block, model, live_ins, next_uses)
@@ -2277,9 +2279,9 @@ def _entry_state(
             or value in model.in_memory
             or _is_rematerializable(value)
         ), (
-            f"{get_value_name(value)} is live into {block.name} but has no "
+            f"{get_value_name(value)} is live into {get_value_name(block)} but has no "
             f"register, stack slot, or rematerialization recipe at the end of "
-            f"{allocated[0].name}"
+            f"{get_value_name(allocated[0])}"
         )
         if value in model.in_memory:
             state.in_memory.add(value)
@@ -2755,7 +2757,7 @@ def _allocate_block(
     block: Block,
 ) -> None:
     if DEBUG:
-        print(f"Block {block.name}")
+        print(f"Block {get_value_name(block)}")
 
     live_info = ctx.liveness[block]
     last_uses: set[OpOperand] = _compute_last_uses(block, live_info.live_out)
@@ -2825,8 +2827,9 @@ def _after_definition(value: Value) -> Operation:
         return operations[index]
     successor = block.outs[0].dest
     assert len(successor.ins) == 1, (
-        f"{get_value_name(value)} is defined by the terminator of {block.name}, "
-        f"and {successor.name} has other predecessors"
+        f"{get_value_name(value)} is defined by the terminator of "
+        f"{get_value_name(block)}, "
+        f"and {get_value_name(successor)} has other predecessors"
     )
     return _top_of(successor)
 
@@ -3289,7 +3292,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         entry_state = _entry_state(ctx, block, next_uses)
         ctx.entry_states[block] = entry_state
         if DEBUG:
-            print(f"Entry state {block.name}: {entry_state.describe()}")
+            print(f"Entry state {get_value_name(block)}: {entry_state.describe()}")
         # Record each edge once, when both endpoint assignments are known.
         # Emit transfers after unused loop register obligations are removed.
         for edge in block.ins:
@@ -3302,7 +3305,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         exit_state = _snapshot(state)
         ctx.exit_states[block] = exit_state
         if DEBUG:
-            print(f"Exit state {block.name}: {exit_state.describe()}")
+            print(f"Exit state {get_value_name(block)}: {exit_state.describe()}")
         for edge in block.outs:
             if edge.dest in ctx.allocated_blocks:
                 edges.append(edge)

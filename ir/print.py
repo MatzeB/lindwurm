@@ -25,11 +25,6 @@ class DefaultValueNames:
         name = names.get(value)
         if name is not None:
             return name
-        if isinstance(value, Block) and value.name:
-            # Explicit block name: use as-is, no numeric suffix.
-            name = value.name
-            names[value] = name
-            return name
         basename = "block" if isinstance(value, Block) else "v"
         name = f"{basename}{len(names)}"
         names[value] = name

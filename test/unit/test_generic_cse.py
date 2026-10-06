@@ -16,7 +16,7 @@ from isel.rewrite import as_value
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.types import IntegerType, PointerType, typ_double
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function
 
 
@@ -68,7 +68,7 @@ def test_constant_cse_obeys_dominance(dominating: bool) -> None:
         right: ret i32 2
         }
     """)
-    blocks = {block.name: block for block in function}
+    blocks = {get_value_name(block): block for block in function}
     first = as_value(
         blocks["entry" if dominating else "left"], ConstantInt(IntegerType(32), 42)
     )

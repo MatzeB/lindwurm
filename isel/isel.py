@@ -24,7 +24,13 @@ from ir.ir import (
 from isel import matchers as g
 from isel.extension import KnownExtensions
 from llvm_ir.data_layout import DataLayout
-from mir.mifunction import MIFunction, has_no_edge_hoist, set_no_edge_hoist
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    has_no_edge_hoist,
+    set_no_edge_hoist,
+    set_value_name,
+)
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -100,7 +106,6 @@ class ISelContext:
     low_priority_worklist: deque[WorklistItem]
     value_map: dict[Value | Block, Value | Block]
     state_map: dict[Operation, Value | Forward]
-    names: set[str]
 
     entry: Block
     exit: Block
@@ -140,14 +145,12 @@ def isel_begin_function[Context: ISelContext](
     adds keep their defaults; the target sets them afterwards."""
     function = MIFunction(container=None)
 
-    names = {"entry", "exit"}
-
     entry = Block(parent=function)
-    entry.name = "entry"
+    set_value_name(entry, "entry")
     function.blocks.append(entry)
 
     exit = Block(parent=function)
-    exit.name = "exit"
+    set_value_name(exit, "exit")
     function.blocks.append(exit)
 
     value_map: dict[Value | Block, Value | Block] = {source.entry(): entry}
@@ -197,7 +200,6 @@ def isel_begin_function[Context: ISelContext](
         low_priority_worklist=deque(),
         value_map=value_map,
         state_map={},
-        names=names,
         entry=entry,
         exit=exit,
         entry_state=entry_state,
@@ -220,23 +222,12 @@ def isel_map_state(
     ctx.state_map[instruction] = value
 
 
-def isel_unique_name(ctx: ISelContext, prefix: str) -> str:
-    names = ctx.names
-    name = prefix
-    idx = 0
-    while name in names:
-        name = f"{name}.{idx}"
-        idx += 1
-    names.add(name)
-    return name
-
-
 def isel_block(ctx: ISelContext, source_block: Block) -> Block:
     value_map = ctx.value_map
     block = value_map.get(source_block)
     if block is None:
         block = Block(parent=ctx.function)
-        block.name = isel_unique_name(ctx, prefix=source_block.name or "")
+        set_value_name(block, get_value_name(source_block))
         if has_no_edge_hoist(source_block):
             set_no_edge_hoist(block)
         ctx.function.blocks.insert(-1, block)

@@ -79,7 +79,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
         return False
     names = (
         function.names
-        | {block.name for block in function.blocks[:-1] if block.name}
+        | function.block_names
         | {
             g.attr(instruction, "name")
             for block in function

@@ -20,7 +20,7 @@ from isel.llvm2mir import llvm2mir
 from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction, has_no_edge_hoist
+from mir.mifunction import MIFunction, get_value_name, has_no_edge_hoist
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
@@ -262,7 +262,7 @@ select.true:
     assert any(operation.name is ops.I_FAdd for operation in function.entry())
     assert any(operation.name is ops.I_FDiv for operation in function.blocks[1])
     assert len(_ops(function, ops.I_Select)) == 1
-    names = [block.name for block in function if block.name is not None]
+    names = [get_value_name(block) for block in function]
     assert len(names) == len(set(names))
     assert not _lower(function, policy)
 

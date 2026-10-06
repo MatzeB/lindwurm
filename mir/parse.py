@@ -182,7 +182,7 @@ class Parser:
         block = self.blocks.get(name)
         if block is None:
             block = Block(parent=self.function)
-            block.name = name
+            set_value_name(block, name)
             self.blocks[name] = block
             self.block_lines[name] = self.scanner.token_line
         return block

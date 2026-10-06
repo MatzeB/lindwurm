@@ -118,7 +118,7 @@ class BlockEdge:
         return operand
 
     def __repr__(self) -> str:
-        return f"<BlockEdge {self.source.name} -> {self.dest.name}>"
+        return f"<BlockEdge {self.source!r} -> {self.dest!r}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -132,7 +132,6 @@ class Block:
     operations: list[Operation] = field(default_factory=list)
     parent: Region | None = None
 
-    name: str | None = field(init=False, default=None)
     # What a dialect records about the block as a whole, as `properties` of an
     # Operation does for an operation; MIR keeps its alignment there.
     properties: Any = field(init=False, default=None)
@@ -167,7 +166,7 @@ class Block:
         return edge
 
     def __repr__(self) -> str:
-        return f"<Block {self.name}>"
+        return f"<Block at {id(self):#x}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -281,7 +280,7 @@ class Operation:
 
     def __repr__(self) -> str:
         block = self._block
-        where = "detached" if block is None else f"in {block.name}"
+        where = "detached" if block is None else f"in {block!r}"
         return f"<Operation {self.name.name} {where}>"
 
     __eq__ = object.__eq__

@@ -4,7 +4,7 @@ from collections.abc import Hashable
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir_opt.cse import StructuralCSE, cse_function, replace_operation_with
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 from mir.mistate import type_state
 
@@ -38,7 +38,7 @@ def _diamond() -> tuple[MIFunction, dict[str, Block], Value]:
     blocks: dict[str, Block] = {}
     for name in ("entry", "left", "right", "join"):
         block = Block(parent=function)
-        block.name = name
+        set_value_name(block, name)
         blocks[name] = block
         function.blocks.append(block)
     x = blocks["entry"].add_argument(type_state)

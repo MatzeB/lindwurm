@@ -24,7 +24,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_block_argument
 from mir.arbitrary import is_arbitrary
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.traits import UNSCHEDULED
 
@@ -260,7 +260,7 @@ def reduce_pressure(
             where = operation.name.name if operation is not None else "entry"
             raise NotImplementedError(
                 "two-phase allocation: unsatisfiable pressure/constraints at "
-                f"{block.name}:{where}"
+                f"{get_value_name(block)}:{where}"
             )
         start = block.operations.index(operation) if operation is not None else -1
         positions = {op: i for i, op in enumerate(block.operations)}

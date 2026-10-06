@@ -41,7 +41,7 @@ def test_operation_and_edge_uses() -> None:
 
 def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
     region = Region(None)
-    source, dest = make_block(region, "source"), make_block(region, "dest")
+    source, dest = make_block(region), make_block(region)
     removed, kept = dest.add_argument(Type()), dest.add_argument(Type())
     value = source.terminator().add_result(Type())
     edges = [

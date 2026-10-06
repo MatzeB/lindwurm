@@ -13,6 +13,8 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     block_alignment,
+    get_value_name,
+    set_value_name,
 )
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 from mir.print import print_function
@@ -49,7 +51,7 @@ def _function(
     blocks: dict[str, Block] = {}
     for name in (*graph, "exit"):
         block = Block(parent=function)
-        block.name = name
+        set_value_name(block, name)
         blocks[name] = block
         function.blocks.append(block)
     for name, successors in graph.items():
@@ -72,7 +74,7 @@ def _function(
 def _order(function: MIFunction) -> list[str | None]:
     layout_blocks(function)
     assert function.has_property(BLOCKS_LAYOUTED)
-    return [block.name for block in function.blocks[:-1]]
+    return [get_value_name(block) for block in function.blocks[:-1]]
 
 
 def test_loop_is_rotated_and_exits_by_falling_through() -> None:
@@ -92,7 +94,7 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
 
 def _aligned(function: MIFunction) -> dict[str | None, int]:
     return {
-        block.name: block_alignment(block)
+        get_value_name(block): block_alignment(block)
         for block in function.blocks
         if block_alignment(block) != 1
     }
@@ -108,7 +110,7 @@ def test_loop_block_entered_by_a_jump_is_aligned() -> None:
         }
     )
     layout_blocks(function, loop_alignment=16)
-    assert [block.name for block in function.blocks[:-1]] == [
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
         "entry",
         "latch",
         "header",
@@ -145,7 +147,7 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
         }
     )
     layout_blocks(function, loop_alignment=16)
-    assert [block.name for block in function.blocks[:-1]] == [
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
         "entry",
         "preheader",
         "inner",
@@ -170,7 +172,7 @@ def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:
         }
     )
     layout_blocks(function, loop_alignment=16)
-    assert [block.name for block in function.blocks[:-1]] == [
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
         "entry",
         "inner",
         "latch",
@@ -215,7 +217,9 @@ def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:
         }
     )
     assert _order(function) == ["entry", "body", "header", "done"]
-    header = next(block for block in function.blocks if block.name == "header")
+    header = next(
+        block for block in function.blocks if get_value_name(block) == "header"
+    )
     header.terminator().name = SHAPES[ControlFlowShape.CONDITIONAL_FIXED]
     function.properties.discard(BLOCKS_LAYOUTED)
     # The header's exit cannot fall through, so select the body's exit instead.
@@ -258,7 +262,7 @@ def test_forwarding_shared_tails(ring: bool, reverse: bool) -> None:
         # Both the ring and paths entering it must stay, whichever is seen first.
         assert not forward
     else:
-        blocks = {block.name: block for block in function.blocks}
+        blocks = {get_value_name(block): block for block in function.blocks}
         assert forward == {
             blocks[name]: blocks["end"] for name in ("left", "right", "tail")
         }
@@ -274,11 +278,11 @@ def test_empty_blocks_are_forwarded() -> None:
         },
         empty=("split.a",),
     )
-    blocks = {block.name: block for block in function.blocks}
+    blocks = {get_value_name(block): block for block in function.blocks}
     layout_blocks(function)
     assert blocks["entry"].outs[0].dest is blocks["join"]
     assert blocks["split.a"].parent is None
-    assert "split.a" not in [block.name for block in function.blocks]
+    assert "split.a" not in [get_value_name(block) for block in function.blocks]
 
 
 def test_ring_of_empty_blocks_stays() -> None:

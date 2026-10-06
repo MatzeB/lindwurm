@@ -18,7 +18,7 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.jump_table import block_jump_table
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from x86.isel.lower_switch import POLICY, lower_x86_switches
@@ -77,19 +77,21 @@ def test_computed_results_remove_only_unreachable_case_blocks(shared: bool) -> N
     source = module.functions[0]
     function = llvm2mir(source)
     original = tuple(tuple(block.instructions) for block in source.basic_blocks)
-    dispatch = next(block for block in function if block.name == "dispatch")
+    dispatch = next(block for block in function if get_value_name(block) == "dispatch")
     state = dispatch.outs[0].operands[0].value
     policy = x86_policy(source)
     assert lower_x86_switches(function, module.get_data_layout(), policy)
     assert not lower_x86_switches(function, module.get_data_layout(), policy)
     _verify(function)
     assert _reachable(function) == set(function.blocks)
-    blocks = {block.name: block for block in function}
+    blocks = {get_value_name(block): block for block in function}
     assert ("a" in blocks) is shared
     assert not {"b", "c", "d"} & blocks.keys()
     assert all(edge.operands[0].value is state for edge in dispatch.outs)
     join = blocks["join"]
-    assert any((edge.source.name or "").startswith("switch") for edge in join.ins)
+    assert any(
+        (get_value_name(edge.source) or "").startswith("switch") for edge in join.ins
+    )
     if shared:
         assert any(edge.source is blocks["a"] for edge in join.ins)
     assert tuple(tuple(block.instructions) for block in source.basic_blocks) == original
@@ -158,7 +160,7 @@ def test_multiple_switches_keep_closed_loops_and_drop_dead_cycles() -> None:
         function, module.get_data_layout(), x86_policy(module.functions[0])
     )
     _verify(function)
-    assert "dead" not in {block.name for block in function}
+    assert "dead" not in {get_value_name(block) for block in function}
     assert _reachable(function) == set(function.blocks) - {function.exit()}
     assert any(op.name is ops.I_Load for block in function for op in block)
     assert any(op.name is ops.I_Store for block in function for op in block)

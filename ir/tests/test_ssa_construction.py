@@ -25,7 +25,7 @@ def define(block: Block, type: Type, *inputs: Value) -> Value:
 
 def test_local_reads_and_writes() -> None:
     region = Region(None)
-    block = make_block(region, "entry")
+    block = make_block(region)
     type = Type()
     first, second = define(block, type), define(block, type)
     bv = ssa_values(SSAConstruct(), block)
@@ -42,7 +42,7 @@ def test_local_reads_and_writes() -> None:
 
 def test_read_after_sealing_without_pending_arguments() -> None:
     region = Region(None)
-    entry, dest = make_block(region, "entry"), make_block(region, "dest")
+    entry, dest = make_block(region), make_block(region)
     edge = entry.add_successor(dest)
     value = define(entry, Type())
     construct = SSAConstruct()
@@ -60,9 +60,7 @@ def test_read_after_sealing_without_pending_arguments() -> None:
 @pytest.mark.parametrize("sealed_first", [False, True])
 def test_diamond_distinct_inputs(sealed_first: bool) -> None:
     region = Region(None)
-    entry, left, right, join = [
-        make_block(region, name) for name in ("entry", "left", "right", "join")
-    ]
+    entry, left, right, join = [make_block(region) for _ in range(4)]
     entry.add_successor(left)
     entry.add_successor(right)
     edges = [left.add_successor(join), right.add_successor(join)]
@@ -85,9 +83,7 @@ def test_diamond_distinct_inputs(sealed_first: bool) -> None:
 
 def test_parallel_edges_existing_arguments_and_renumbering() -> None:
     region = Region(None)
-    entry, left, right, join = [
-        make_block(region, name) for name in ("entry", "left", "right", "join")
-    ]
+    entry, left, right, join = [make_block(region) for _ in range(4)]
     entry.add_successor(left)
     entry.add_successor(right)
     type = Type()
@@ -133,7 +129,7 @@ def test_parallel_edges_existing_arguments_and_renumbering() -> None:
 @pytest.mark.parametrize("self_edge_first", [False, True])
 def test_loop_invariant_and_edges_added_after_read(self_edge_first: bool) -> None:
     region = Region(None)
-    entry, loop = make_block(region, "entry"), make_block(region, "loop")
+    entry, loop = make_block(region), make_block(region)
     value = define(entry, Type())
     construct = SSAConstruct()
     ssa_write(ssa_values(construct, entry), 0, value)
@@ -153,7 +149,7 @@ def test_loop_invariant_and_edges_added_after_read(self_edge_first: bool) -> Non
 
 def test_loop_update_preserves_the_read_before_the_write() -> None:
     region = Region(None)
-    entry, loop = make_block(region, "entry"), make_block(region, "loop")
+    entry, loop = make_block(region), make_block(region)
     initial = define(entry, Type())
     first_edge = entry.add_successor(loop)
     back_edge = loop.add_successor(loop)
@@ -174,9 +170,7 @@ def test_loop_update_preserves_the_read_before_the_write() -> None:
 
 def test_late_sealing_simplifies_users_and_cached_aliases() -> None:
     region = Region(None)
-    entry, left, right, join, exit = [
-        make_block(region, name) for name in ("entry", "left", "right", "join", "exit")
-    ]
+    entry, left, right, join, exit = [make_block(region) for _ in range(5)]
     entry.add_successor(left)
     entry.add_successor(right)
     left.add_successor(join)
@@ -203,7 +197,7 @@ def test_late_sealing_simplifies_users_and_cached_aliases() -> None:
 
 def test_trivial_read_does_not_overwrite_a_later_local_write() -> None:
     region = Region(None)
-    entry, block = make_block(region, "entry"), make_block(region, "block")
+    entry, block = make_block(region), make_block(region)
     entry.add_successor(block)
     first = define(entry, Type())
     construct = SSAConstruct()
@@ -222,7 +216,7 @@ def test_trivial_read_does_not_overwrite_a_later_local_write() -> None:
 @pytest.mark.parametrize("self_loop", [False, True])
 def test_missing_definition_keeps_argument(self_loop: bool) -> None:
     region = Region(None)
-    block = make_block(region, "block")
+    block = make_block(region)
     if self_loop:
         block.add_successor(block)
     bv = ssa_values(SSAConstruct(), block)
@@ -237,9 +231,7 @@ def test_missing_definition_keeps_argument(self_loop: bool) -> None:
 
 def test_irreducible_loop_has_one_input_per_edge() -> None:
     region = Region(None)
-    entry, left, right, a, b = [
-        make_block(region, name) for name in ("entry", "left", "right", "a", "b")
-    ]
+    entry, left, right, a, b = [make_block(region) for _ in range(5)]
     entry.add_successor(left)
     entry.add_successor(right)
     la, rb = left.add_successor(a), right.add_successor(b)
@@ -261,7 +253,7 @@ def test_irreducible_loop_has_one_input_per_edge() -> None:
 
 def test_long_sealed_chain_is_iterative() -> None:
     region = Region(None)
-    blocks = [make_block(region, f"b{index}") for index in range(1500)]
+    blocks = [make_block(region) for _ in range(1500)]
     for source, dest in pairwise(blocks):
         source.add_successor(dest)
     value = define(blocks[0], Type())

@@ -18,7 +18,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
@@ -141,7 +141,7 @@ def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
     select = _ops(function, ops.I_Select)[0]
     set_attribute(select, "note", 'true\n"quoted"\\text\t')
     parsed = _roundtrip(function)
-    assert parsed.name == "scheduled" and parsed.entry().name == "frame"
+    assert parsed.name == "scheduled" and get_value_name(parsed.entry()) == "frame"
     assert g.attr(_ops(parsed, ops.I_Select)[0], "note") == 'true\n"quoted"\\text\t'
     constants = [g.payload(op.results[0]) for op in _ops(parsed, ops.I_Constant)]
     assert {c.bits for c in constants if isinstance(c, ConstantFP)} == {

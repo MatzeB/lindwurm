@@ -233,7 +233,8 @@ def _hoist(
                     if DEBUG:
                         print(
                             f"Hoist {_describe(operation)}: "
-                            f"{operation.block.name} -> {early.name}"
+                            f"{get_value_name(operation.block)} -> "
+                            f"{get_value_name(early)}"
                         )
                     _move(operation, early)
 
@@ -473,7 +474,8 @@ def _sink(
                 if best is not early:
                     if DEBUG:
                         print(
-                            f"Sink {_describe(operation)}: {early.name} -> {best.name}"
+                            f"Sink {_describe(operation)}: "
+                            f"{get_value_name(early)} -> {get_value_name(best)}"
                         )
                     _move(operation, best)
 
@@ -592,7 +594,7 @@ def _place_demands(
     if DEBUG:
         print(
             f"Demand place {_describe(operation)}: "
-            + ", ".join(block.name or "<unnamed>" for block in plan.sites)
+            + ", ".join(get_value_name(block) or "<unnamed>" for block in plan.sites)
         )
     invalidate_operation(operation)
     return copies

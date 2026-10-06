@@ -37,7 +37,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from mir.arbitrary import ARBITRARY
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 
 
 @dataclass(slots=True, frozen=True)
@@ -188,7 +188,9 @@ class Transfer:
     incoming: tuple[tuple[BlockArgument, Value], ...] = field(repr=False)
 
     def __repr__(self) -> str:
-        return f"Transfer({self.destination.name!r}, phis={len(self.incoming)})"
+        return (
+            f"Transfer({get_value_name(self.destination)!r}, phis={len(self.incoming)})"
+        )
 
 
 @dataclass(slots=True, frozen=True)
@@ -1026,7 +1028,9 @@ def format_switch_plan(plan: SwitchPlan) -> str:
                     f"{indent}  {mask:#x}: {action!r}" for mask, action in node.masks
                 )
             else:
-                lines.append(f"{indent}  destination: {node.destination.name!r}")
+                lines.append(
+                    f"{indent}  destination: {get_value_name(node.destination)!r}"
+                )
                 for expression in node.expressions:
                     if isinstance(expression, TableLookup):
                         lines.append(f"{indent}  data: {expression.entries!r}")

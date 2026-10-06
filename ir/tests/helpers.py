@@ -4,9 +4,8 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, Region
 from ir.verify import VerifyContext, check_block
 
 
-def make_block(region: Region, name: str) -> Block:
+def make_block(region: Region) -> Block:
     block = Block(parent=region)
-    block.name = name
     region.blocks.append(block)
     terminator = OperationName("branch")
     terminator.traits.add(TERMINATOR)

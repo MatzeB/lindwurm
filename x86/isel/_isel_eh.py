@@ -33,11 +33,11 @@ from __future__ import annotations
 from ir.ir import Block, BlockArgument, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.isel import isel_block, isel_map_value, isel_unique_name
+from isel.isel import isel_block, isel_map_value
 from isel.legalize import legalize_type
 from llvm_ir.types import PointerType, StructType
 from llvm_ir.types import Type as LLVMType
-from mir.mifunction import set_landing_pad
+from mir.mifunction import get_value_name, set_landing_pad, set_value_name
 from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
 from mir.mistate import type_state
 
@@ -229,7 +229,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
 
     # The landing pad: the unwinder sets RAX and RDX, then on to the IR's block.
     pad = Block(parent=ctx.function)
-    pad.name = isel_unique_name(ctx, prefix=f"{unwind.name or ''}.pad")
+    set_value_name(pad, f"{get_value_name(unwind)}.pad")
     ctx.function.blocks.insert(-1, pad)
     set_landing_pad(pad)
     pad_state = pad.add_argument(type_state)

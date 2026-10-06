@@ -44,16 +44,14 @@ def test_mir_reprs_are_short() -> None:
         == f"<MIFunction {function.name} of {len(function.blocks)} blocks>"
     )
     for block in function.blocks:
-        assert repr(block) == f"<Block {block.name}>"
+        assert repr(block) == f"<Block at {id(block):#x}>"
         values = [*block.arguments]
         edges = [*block.ins, *block.outs]
         operands: list[IROperand] = [
             operand for edge in edges for operand in edge.operands
         ]
         for operation in block.operations:
-            assert (
-                repr(operation) == f"<Operation {operation.name.name} in {block.name}>"
-            )
+            assert repr(operation) == f"<Operation {operation.name.name} in {block!r}>"
             values.extend(operation.results)
             operands.extend(operation.operands)
         for item in (*values, *edges, *operands):

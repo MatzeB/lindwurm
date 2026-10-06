@@ -25,7 +25,7 @@ from ir.ir import (
 from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import MIOperationName
 from mir.mistack import ReferencesFrame
 from mir.print import print_function
@@ -86,7 +86,7 @@ def _errors(function: MIFunction) -> str:
 def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None:
     function = _allocated_diamond()
     assert not _errors(function)
-    join = next(block for block in function.blocks if block.name == "join")
+    join = next(block for block in function.blocks if get_value_name(block) == "join")
     preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_XMM0)
     sources = [edge.operands[preserved.index].value for edge in join.ins]
     assert any(isinstance(value, BlockArgument) for value in sources)
@@ -112,7 +112,7 @@ def test_old_unrewritten_use_is_rejected_even_with_the_correct_register() -> Non
     original = next(
         arg for arg in function.entry().arguments if assigned_register(arg) is R_XMM0
     )
-    join = next(block for block in function.blocks if block.name == "join")
+    join = next(block for block in function.blocks if get_value_name(block) == "join")
     preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_XMM0)
     operand = next(
         use

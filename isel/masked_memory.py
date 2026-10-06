@@ -38,7 +38,7 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
@@ -325,9 +325,7 @@ def _dependents(call: Operation) -> set[Operation]:
 class _Blocks:
     def __init__(self, function: MIFunction) -> None:
         self.function = function
-        self.names = {b.name for b in function if b.name is not None} | set(
-            function.value_names.values()
-        )
+        self.names = set(function.value_names.values())
 
     def new(self, stem: str) -> Block:
         name = stem
@@ -337,7 +335,7 @@ class _Blocks:
             name = f"{stem}.{index}"
         self.names.add(name)
         block = Block(parent=self.function)
-        block.name = name
+        set_value_name(block, name)
         block.add_argument(type_state)
         return block
 

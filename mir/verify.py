@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from graph.dominance import compute_dominator_tree
@@ -30,7 +31,6 @@ from ir.verify import (
     context_operation,
     context_result,
     context_str,
-    describe_block,
     describe_operation,
 )
 from target.registers import (
@@ -48,6 +48,7 @@ from .mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
+    get_value_name,
     is_landing_pad,
 )
 from .mioperation import (
@@ -80,6 +81,7 @@ class MIVerifyContext(VerifyContext):
     """
 
     registers_assigned: bool = False
+    block_name: Callable[[Block], str] = get_value_name
 
 
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
@@ -640,12 +642,12 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
             return
         if not tree.is_reachable(definition_block):
             ctx.error(
-                f"defined in unreachable block {describe_block(definition_block)}"
+                f"defined in unreachable block {ctx.block_name(definition_block)}"
             )
         elif definition_block is not block:
             if not tree.dominates(definition_block, block):
                 ctx.error(
-                    f"defined in block {describe_block(definition_block)}, which does "
+                    f"defined in block {ctx.block_name(definition_block)}, which does "
                     "not dominate the use"
                 )
         elif (

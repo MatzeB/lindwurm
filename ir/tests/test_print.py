@@ -14,11 +14,11 @@ from ir.print import (
 
 def test_edge_printing_separates_lines() -> None:
     source, dest = Block(), Block()
-    source.name, dest.name = "source", "dest"
     source.add_successor(dest).add_operand()
     source.add_successor(dest)
     out = StringIO()
-    print_block(PrintContext(out), source)
+    names = DefaultValueNames({source: "source", dest: "dest"})
+    print_block(PrintContext(out, names), source)
     assert out.getvalue() == "  source {\n    > dest: $None\n    > dest: \n  }\n"
 
 
@@ -36,11 +36,10 @@ def test_default_value_names_are_stable() -> None:
     assert names.get(block) == "block1"
     assert names.get(value) == "v0"
     named = Block()
-    named.name = "entry"
+    names.names[named] = "entry"
     assert names.get(named) == "entry"
     argument = named.add_argument(Type())
     assert names.get(argument) == "v3"
-    named.name = "renamed"
     assert names.get(named) == "entry"
     assert names.get(argument) == "v3"
 
@@ -78,14 +77,13 @@ def test_print_operation_results_attributes_and_operand_hooks() -> None:
 
 def test_print_block_arguments_operations_and_edge_values() -> None:
     source, target = Block(), Block()
-    source.name, target.name = "entry", "exit"
     argument = source.add_argument(IntType())
     op = Operation(OperationName("sink"), source)
     op.add_operand(argument)
     source.operations.append(op)
     source.add_successor(target, [argument]).add_operand()
     out = StringIO()
-    names = DefaultValueNames({argument: "arg"})
+    names = DefaultValueNames({source: "entry", target: "exit", argument: "arg"})
     print_block(PrintContext(out, names), source)
     assert out.getvalue() == (
         "  entry(arg:i32) {\n    sink arg\n    > exit: arg, $None\n  }\n"
@@ -94,7 +92,6 @@ def test_print_block_arguments_operations_and_edge_values() -> None:
 
 def test_custom_type_printer_is_used_for_arguments_and_results() -> None:
     block = Block()
-    block.name = "entry"
     arg = block.add_argument(Type())
     op = Operation(OperationName("constant"), block)
     result = op.add_result(Type())
@@ -106,7 +103,7 @@ def test_custom_type_printer_is_used_for_arguments_and_results() -> None:
         out.write(":custom")
 
     out = StringIO()
-    names = DefaultValueNames({arg: "arg", result: "result"})
+    names = DefaultValueNames({block: "entry", arg: "arg", result: "result"})
     print_block(PrintContext(out, names, print_type=print_type), block)
     assert types == [arg.type, result.type]
     assert (

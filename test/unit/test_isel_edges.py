@@ -15,7 +15,7 @@ from ir.ir import (
 )
 from ir.verify import VerifyContext, check_block
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
@@ -56,7 +56,7 @@ def _select(source: str) -> MIFunction:
 
 
 def _block(function: MIFunction, name: str) -> Block:
-    return next(block for block in function.blocks if block.name == name)
+    return next(block for block in function.blocks if get_value_name(block) == name)
 
 
 def _check_callee_saves(function: MIFunction, edge: BlockEdge, first: int) -> None:

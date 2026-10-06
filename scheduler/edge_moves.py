@@ -65,6 +65,7 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     edge_target_weight,
+    get_value_name,
     has_no_edge_hoist,
 )
 from mir.mioperation import (
@@ -250,7 +251,7 @@ def _hoist(
             if not argument.uses:
                 remove_block_argument(argument)
         if DEBUG:
-            print(f"Hoisted {block.name} into {predecessor.name}")
+            print(f"Hoisted {get_value_name(block)} into {get_value_name(predecessor)}")
         merged = _merge_duplicates(operations, [other.dest for other in others])
         return predecessor, block, *merged
     return None

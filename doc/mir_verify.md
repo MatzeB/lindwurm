@@ -7,6 +7,11 @@ the normal compilation pipeline verifies the function immediately afterwards.
 MIR text preserves the property as `registers_assigned`, so a parsed allocation
 gets the same checks.
 
+Block names for diagnostics come from `VerifyContext.block_name`. The generic
+IR verifier defaults to the block's position in its region, or `<detached>`;
+MIR supplies `get_value_name()` to use the function's external naming registry.
+Core IR objects keep short identity-based reprs and do not consult that registry.
+
 The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.

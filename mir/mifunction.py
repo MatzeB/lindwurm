@@ -120,8 +120,10 @@ def set_block_alignment(block: Block, alignment: int) -> None:
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
-    # TODO: hack? remove naming stuff later...
     names: set[str] = field(init=False, default_factory=set)
+    # Block labels and SSA names occupy separate namespaces in MIR text, but
+    # their spellings are stored together in value_names.
+    block_names: set[str] = field(init=False, default_factory=set)
     value_names: dict[int, str] = field(init=False, default_factory=dict)
     stack_object_names: dict[int, str] = field(init=False, default_factory=dict)
     # The slots that have been named, in naming order. `stack_object_names` is
@@ -207,9 +209,8 @@ def _get_function(value: Value | Block) -> MIFunction | None:
     return _block_function(block)
 
 
-def _unique_name(function: MIFunction, name: str) -> str:
+def _unique_name(names: set[str], name: str) -> str:
     """Reserve `name`, adding a numeric suffix if it is taken already."""
-    names = function.names
     name_try = name
     index = 0
     while name_try in names:
@@ -222,14 +223,13 @@ def _unique_name(function: MIFunction, name: str) -> str:
 def set_value_name(value: Value | Block, name: str) -> str:
     function = _get_function(value)
     assert function is not None
-    name_try = _unique_name(function, name)
+    names = function.block_names if isinstance(value, Block) else function.names
+    name_try = _unique_name(names, name)
     function.value_names[id(value)] = name_try
     return name_try
 
 
 def get_value_name(value: Value | Block) -> str:
-    if isinstance(value, Block) and (block_name := value.name):
-        return block_name
     function = _get_function(value)
     if function is None:
         return "$disconnected$"
@@ -237,7 +237,7 @@ def get_value_name(value: Value | Block) -> str:
     value_id = id(value)
     name = value_names.get(value_id)
     if name is None:
-        name = set_value_name(value, "v")
+        name = set_value_name(value, "block" if isinstance(value, Block) else "v")
     return name
 
 
@@ -257,7 +257,7 @@ def get_stack_object_name(
     stack_object_id = id(stack_object)
     name = stack_object_names.get(stack_object_id)
     if name is None:
-        name = _unique_name(function, stack_object.name or "stack")
+        name = _unique_name(function.names, stack_object.name or "stack")
         stack_object_names[stack_object_id] = name
         function.stack_objects.append(stack_object)
     return name
