@@ -25,7 +25,13 @@ from mir.registers import assigned_register
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 from target.registers import Register
 
-from .gen.instructions import I_MOV32r0, I_MOVZX32rr8, I_SETCCr, SETCCrProperties
+from .gen.instructions import (
+    I_MOV32r0,
+    I_MOV64rr,
+    I_MOVZX32rr8,
+    I_SETCCr,
+    SETCCrProperties,
+)
 from .gen.registers import CLS_GR32, CLS_GR64, R_EFLAGS, R_RBP
 from .mutate import insert_before
 from .operands import CCodeOperand, add_reg_op, add_reg_res
@@ -57,6 +63,12 @@ def _touches(operation: Operation, ignored: OpResult) -> int:
 def _rename_candidates(value: OpResult, candidates: list[Register]) -> list[Register]:
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block is not value.owner.block:
+            return []
+        if use.owner.name is I_MOV64rr and assigned_register(
+            use.owner.results[0]
+        ) is assigned_register(value):
+            # Late combining will remove this identity copy. Renaming its
+            # source would instead retain a real move and cancel the saving.
             return []
         constraint = operand_constraints(use.owner)[use.number]
         if isinstance(constraint, FixedRegisterOperand):

@@ -84,6 +84,26 @@ def test_local_result_can_use_a_free_register() -> None:
     assert _print(_parse(output)) == output
 
 
+def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
+    function = _parse("""mi_function boolean scheduled registers_assigned {
+      entry(s:state, x:%RAX) {
+        f:%EFLAGS = TEST64rr x:GR64, x:GR64
+        b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
+        r:RAX = MOV64rr v:GR64
+        RET64
+      exit: s, r
+      }
+      exit(s1:state, result:%RAX) { }
+    }""")
+    x86_late_combine(function)
+    _verify(function)
+    names = [op.name.name for op in function.entry()]
+    assert "SETCC32r" not in names
+    assert "MOVZX32rr8" in names
+    assert "MOV64rr" not in names
+
+
 def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
     function = _parse("""mi_function carry scheduled registers_assigned {
       entry(s:state, x:%RDI, y:%RSI) {

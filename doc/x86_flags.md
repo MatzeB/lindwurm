@@ -27,6 +27,8 @@ must satisfy every use's constraint, remain untouched throughout the region,
 and be dead after its last use. Register liveness includes outgoing edges.
 Reserved registers and the frame pointer are never borrowed. Otherwise the
 original SETCC/MOVZX pair remains, without introducing spills or edge copies.
+Renaming also declines a coalesced whole-register copy that late combining
+would remove, since changing its source register would retain an extra move.
 
 LLVM's `X86FixupSetCC.cpp` performs a related rewrite before allocation using
 `INSERT_SUBREG` into a zeroed GR32 value. It also requires a local flags
