@@ -71,6 +71,7 @@ from llvm_ir.instructions import (
     FLAG_NINF,
     FLAG_NNAN,
     FLAG_NNEG,
+    FLAG_NONNULL,
     FLAG_NSW,
     FLAG_NSZ,
     FLAG_NUW,
@@ -2817,6 +2818,9 @@ class Parser:
         keyword = self._t
         self._next()
         flags = self._maybe_parse_instruction_flags(keyword, cast_new)
+        # Not among the instruction flags: after `call` it is an attribute.
+        if cast_new is AddrSpaceCast and self._maybe_eat(id_nonnull) is not None:
+            flags |= FLAG_NONNULL
         value = self._parse_type_and_value()
         self._expect(id_to)
         dest_type = self._parse_type()

@@ -76,6 +76,9 @@ FLAG_NSZ = 1 << 9  # The sign of a zero does not matter.
 FLAG_ARCP = 1 << 10  # Multiply by the reciprocal instead of dividing.
 FLAG_CONTRACT = 1 << 11  # Fuse operations, as in a multiply-add.
 FLAG_AFN = 1 << 12  # Approximate library functions.
+# The operand of an `addrspacecast` is not null, so a null result need not
+# be the null of the destination address space.
+FLAG_NONNULL = 1 << 13
 # `fast` is all of them.
 FAST_MATH_FLAGS = (
     FLAG_REASSOC
@@ -102,6 +105,7 @@ FLAG_KEYWORDS = {
     FLAG_DISJOINT: "disjoint",
     FLAG_NNEG: "nneg",
     FLAG_SAMESIGN: "samesign",
+    FLAG_NONNULL: "nonnull",
 }
 
 
@@ -1185,6 +1189,7 @@ ALLOWED_FLAGS: dict[type[Instruction], int] = {
     ZExt: FLAG_NNEG,
     UIToFP: FLAG_NNEG | FAST_MATH_FLAGS,
     ICmp: FLAG_SAMESIGN,
+    AddrSpaceCast: FLAG_NONNULL,
     FNeg: FAST_MATH_FLAGS,
     FAdd: FAST_MATH_FLAGS,
     FSub: FAST_MATH_FLAGS,

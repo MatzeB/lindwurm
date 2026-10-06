@@ -132,7 +132,7 @@ written yet. Such a pair can still fail on a rule of another operation
 (`icmp.uitofp-sign.ll` contains bitcasts but needs icmp rules).
 A mismatch of a pair marked `instsimplify-missing`, a fold LLVM does not
 do either, is reported as MISSING instead of FAIL. Modules our parser
-rejects (`addrspacecast nonnull`) report ERROR.
+rejects report ERROR.
 
 ## What is left
 

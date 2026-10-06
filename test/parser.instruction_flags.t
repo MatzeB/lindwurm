@@ -53,6 +53,11 @@
     %float = uitofp nneg i64 %sum to float
     ret float %float
   }
+  define ptr addrspace(1) @nonnull(ptr %p) {
+  0:
+    %cast = addrspacecast nonnull ptr %p to ptr addrspace(1)
+    ret ptr addrspace(1) %cast
+  }
   define i1 @samesign(i32 %a, i32 %b) {
   0:
     %less = icmp samesign ult i32 %a, %b
