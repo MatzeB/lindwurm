@@ -1,8 +1,10 @@
 CMOV groups in innermost loops become branches when a branch shortens the
 loop's critical path (x86/cmov_conversion.py, doc/x86_cmov_conversion.md).
-The sifting loops choose between cheap indices on a comparison of loaded
-keys and branch; the running maximum and the code outside of loops keep
-their cmovs.
+The sifting loops and the unrolled minimum search choose between cheap
+indices on a comparison of loaded keys and branch; the running maximum and
+the code outside of loops keep their cmovs. Of the minimum search's eight
+groups, each reading the minimum of the one before, the first two stay:
+their comparisons are not far enough ahead of their values.
 
   $ PATH=${TESTDIR}/..:$PATH
 
@@ -36,9 +38,9 @@ their cmovs.
   \tjmp\t.LBB0_2 (esc)
   .Lfunc_end0:
   $ grep -cP '^\tcmov' cmov.s
-  2
-  $ cg_test.py --no-cmov-conversion -o - ${TESTDIR}/cmov_conversion.ll | grep -cP '^\tcmov'
   6
+  $ cg_test.py --no-cmov-conversion -o - ${TESTDIR}/cmov_conversion.ll | grep -cP '^\tcmov'
+  22
 
 A converted group's results are block arguments of the block behind the
 branch, the CMOVs gone:
@@ -67,3 +69,5 @@ The results agree with llc's build of the same functions:
   sift_pair 22 3089
   maximum 90 3366
   larger_child 7 1483
+  minimum_index 1 3366
+  minimum_index 1 3366

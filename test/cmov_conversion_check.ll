@@ -13,6 +13,7 @@
 @pair.name = private constant [10 x i8] c"sift_pair\00"
 @maximum.name = private constant [8 x i8] c"maximum\00"
 @child.name = private constant [13 x i8] c"larger_child\00"
+@minimum.name = private constant [14 x i8] c"minimum_index\00"
 
 declare i32 @printf(ptr, ...)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -20,6 +21,7 @@ declare i64 @sift(ptr, i64, i64)
 declare i64 @sift_pair(ptr, i64, i64)
 declare i64 @maximum(ptr, i64)
 declare i64 @larger_child(ptr, i64)
+declare i64 @minimum_index(ptr, i64)
 
 ; Prints `name result checksum`, the checksum summing the array's elements
 ; times their positions plus one, as integers.
@@ -77,5 +79,10 @@ define i32 @main() {
   call void @report(ptr @maximum.name, i64 %max, ptr @ints, i1 false)
   %child = call i64 @larger_child(ptr @keys, i64 3)
   call void @report(ptr @child.name, i64 %child, ptr @keys, i1 true)
+  %smallest = call i64 @minimum_index(ptr @ints, i64 9)
+  call void @report(ptr @minimum.name, i64 %smallest, ptr @ints, i1 false)
+  %tail = getelementptr i64, ptr @ints, i64 6
+  %smallest.6 = call i64 @minimum_index(ptr %tail, i64 9)
+  call void @report(ptr @minimum.name, i64 %smallest.6, ptr @ints, i1 false)
   ret i32 0
 }

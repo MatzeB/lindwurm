@@ -119,12 +119,14 @@ For a group in block `B` with condition `c`:
 Block layout places one of the empty blocks as the fallthrough and forwards
 the other, so a converted sift step is `ucomisd; ja` around one move.
 
-Groups are decided per loop before any conversion. Converting one group can
-make another one's block different: a group whose CMOVs depend on an
-earlier one moves behind its branch, with its comparison if only it read
-the flags, and converts there. A group that stayed in an already split
-block does not convert, since its branch would have to come after the first
-one with its flags live across it.
+Groups are decided per loop before any conversion, then converted in the
+order of their operands within a block. A group whose CMOVs depend on an
+earlier one, as the steps of an unrolled minimum search do, moves behind
+that one's branch with its comparison, if only it read the flags, and
+converts there in turn. In the other order the earlier group would stay in
+the block already split. A group that stayed in a split block for another
+reason does not convert, since its branch would have to come after the
+first one with its flags live across it.
 
 ## Differences from LLVM
 

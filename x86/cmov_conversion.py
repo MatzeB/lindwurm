@@ -543,6 +543,18 @@ def _convert(function: MIFunction, group: _Group) -> None:
     function.blocks[position:position] = [true_block, false_block, merge]
 
 
+def _dependence_order(groups: list[_Group]) -> list[_Group]:
+    """`groups` with those of a block in the order of their operands: a
+    group that reads another one's results comes after it, so the earlier
+    one's branch moves it behind itself, where it converts in turn. The
+    other way round, the earlier one would stay in the split block."""
+    position: dict[Operation, int] = {}
+    for block in {group.block: None for group in groups}:
+        for index, operation in enumerate(_block_order(list(block.operations))):
+            position[operation] = index
+    return sorted(groups, key=lambda group: position[group.cmovs[0]])
+
+
 def _innermost_loops(function: MIFunction) -> list[Loop[Block]]:
     info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     loops: list[Loop[Block]] = []
@@ -573,7 +585,7 @@ def x86_convert_cmovs(function: MIFunction, enabled: bool = True) -> bool:
         for group in _profitable_groups(loop, groups)
     ]
     split: set[Block] = set()
-    for group in chosen:
+    for group in _dependence_order(chosen):
         if _still_convertible(group, split):
             split.add(group.block)
             _convert(function, group)
