@@ -153,16 +153,13 @@ def isel_begin_function[Context: ISelContext](
     value_map: dict[Value | Block, Value | Block] = {source.entry(): entry}
 
     entry_state = entry.add_argument(type_state)
-    entry_state.name = "state"
 
     exit_state = exit.add_argument(type_state)
-    exit_state.name = "state"
 
     arguments: list[BlockArgument] = []
     for argument_register in calling_convention.arguments:
         constraint = FixedRegisterResult(argument_register)
         argument = entry.add_argument(constraint)
-        argument.name = constraint.register.name
         arguments.append(argument)
 
     return_values: list[BlockArgument] = []
@@ -181,7 +178,6 @@ def isel_begin_function[Context: ISelContext](
         ):
             constraint = replace(source_type.register_constraint)
         argument = exit.add_argument(constraint)
-        argument.name = constraint.register.name
         return_values.append(argument)
 
     callee_saves: list[CalleeSaved] = []
@@ -190,9 +186,6 @@ def isel_begin_function[Context: ISelContext](
         exit_constraint = FixedRegisterResult(callee_saved_register)
         entry_argument = entry.add_argument(entry_constraint)
         exit_argument = exit.add_argument(exit_constraint)
-        register_name = callee_saved_register.name
-        entry_argument.name = register_name
-        exit_argument.name = register_name
         callee_saves.append(CalleeSaved(entry=entry_argument, exit=exit_argument))
 
     return context_type(

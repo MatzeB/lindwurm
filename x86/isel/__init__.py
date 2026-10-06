@@ -961,7 +961,6 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                 and source_type.register_constraint is not None
             ):
                 argument.type = replace(source_type.register_constraint)
-                argument.name = source_type.register_constraint.register.name
             isel_map_value(ctx, llvm_arg, argument)
             continue
         slot = StackObject(8, 8, incoming_offset=8 + location)
@@ -1012,7 +1011,6 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             value = register_values[register]
         else:
             value = ctx.entry.add_argument(FixedRegisterResult(register))
-            value.name = register.name
         op = I_MOV64mr if index < 6 else I_MOVUPSmr
         offset = index * 8 if index < 6 else 48 + (index - 6) * 16
         operation = new_mi_operation(op, ctx.entry)

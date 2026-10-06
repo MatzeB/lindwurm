@@ -77,16 +77,16 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     ]
     if not allocas:
         return False
-    names = {
-        value.name
-        for value in (*function.entry().arguments[1:], *function.blocks[:-1])
-        if value.name
-    } | {
-        g.attr(instruction, "name")
-        for block in function
-        for instruction in block
-        if g.attr(instruction, "name")
-    }
+    names = (
+        function.names
+        | {block.name for block in function.blocks[:-1] if block.name}
+        | {
+            g.attr(instruction, "name")
+            for block in function
+            for instruction in block
+            if g.attr(instruction, "name")
+        }
+    )
     serial = 0
 
     def name_result(anchor: Operation, new: Operation) -> Value:

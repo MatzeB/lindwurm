@@ -53,6 +53,10 @@ registers both generic and machine opcodes. Generic operands may be bare SSA
 names; machine operands still require their constraints. Both use the same
 explicit `    > destination: values` block exits.
 
+SSA names live in `MIFunction.value_names`, shared by block arguments and
+operation results. Entry-block argument names use the same registry; they have
+no special role in the function signature or calling convention.
+
 Types distinguish transfer from legalization even when the widths agree:
 
 - `i32` is an LLVM logical type; `i32<i32>` is a legalized 32-bit carrier.

@@ -39,10 +39,10 @@ def test_default_value_names_are_stable() -> None:
     named.name = "entry"
     assert names.get(named) == "entry"
     argument = named.add_argument(Type())
-    argument.name = "arg"
-    assert names.get(argument) == "arg3"
+    assert names.get(argument) == "v3"
     named.name = "renamed"
     assert names.get(named) == "entry"
+    assert names.get(argument) == "v3"
 
 
 def test_print_none_value() -> None:
@@ -80,7 +80,6 @@ def test_print_block_arguments_operations_and_edge_values() -> None:
     source, target = Block(), Block()
     source.name, target.name = "entry", "exit"
     argument = source.add_argument(IntType())
-    argument.name = "arg"
     op = Operation(OperationName("sink"), source)
     op.add_operand(argument)
     source.operations.append(op)

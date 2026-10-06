@@ -82,7 +82,6 @@ class Type:
 class BlockArgument(Value):
     owner: Block
     index: int
-    name: str | None = None
 
     def __repr__(self) -> str:
         return f"<BlockArgument {self.index} of {self.owner!r}>"

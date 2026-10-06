@@ -30,10 +30,7 @@ class DefaultValueNames:
             name = value.name
             names[value] = name
             return name
-        if isinstance(value, Block):
-            basename = "block"
-        else:
-            basename = getattr(value, "name", "v")
+        basename = "block" if isinstance(value, Block) else "v"
         name = f"{basename}{len(names)}"
         names[value] = name
         return name
