@@ -46,6 +46,7 @@ from mir.traits import NO_CODE
 from target.registers import Register, get_recursive_sub_register
 
 from .gen.instructions import I_V_SET0, I_MOV32r0, I_MULX64Hrr
+from .gen.registers import X86SubReg
 from .operands import (
     CCODE,
     CCODE_ASMNAME,
@@ -60,6 +61,7 @@ from .operands import (
     ccode_hardware,
     ccode_needs_parity,
 )
+from .setcc import I_SETCC32r
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,6 +359,8 @@ def _write_register_op(operation: MIOperation, spec: WriteRegister) -> str:
     register = result_type.register
     assert register is not None
     subregister_index = result_type.subregister_index
+    if operation.name is I_SETCC32r:
+        subregister_index = X86SubReg.sub_8bit
     if subregister_index is not None:
         sub_register = get_recursive_sub_register(register, subregister_index)
         assert sub_register is not None

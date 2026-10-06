@@ -21,9 +21,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tsubtract_is_negative,@function (esc)
   subtract_is_negative:
+  \txorl\t%eax, %eax (esc)
   \tsubl\t%esi, (%rdi) (esc)
   \tsets\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tsubtract_is_negative, .Lfunc_end1-subtract_is_negative (esc)

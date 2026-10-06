@@ -38,9 +38,9 @@
   .type\tcompare_ss,@function (esc)
   compare_ss:
   \tvmovss\t(%rdi), %xmm1 (esc)
+  \txorl\t%eax, %eax (esc)
   \tvucomiss\t%xmm0, %xmm1 (esc)
   \tseta\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\tcompare_ss, .Lfunc_end3-compare_ss (esc)
@@ -119,9 +119,9 @@
   .type\tcompare_sd,@function (esc)
   compare_sd:
   \tvmovsd\t(%rdi), %xmm1 (esc)
+  \txorl\t%eax, %eax (esc)
   \tvucomisd\t%xmm0, %xmm1 (esc)
   \tseta\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end11:
   .size\tcompare_sd, .Lfunc_end11-compare_sd (esc)

@@ -7,6 +7,42 @@ test. Where flags come from is in `doc/x86_isel.md` (comparisons, flag
 reuse), how comparisons share them in `doc/x86_cse.md`, and how their
 lifetimes are kept apart in `doc/scheduling.md`.
 
+## Widening condition results
+
+Selection initially represents a widened boolean as `SETCCr` followed by
+`MOVZX32rr8`. `x86/setcc.py`, called at the start of late combining, can replace
+this with `MOV32r0` before the local flags definition and `SETCC32r` afterward.
+The zero emits `xor reg32, reg32`; the tied pseudo reads that zero, consumes
+the comparison flags, defines a full zero-extended result, and emits a write
+to the destination's low byte. Stores and other users can read the full result
+directly. The zero's dead EFLAGS result is still modeled and verified.
+
+The rewrite requires a single byte-result use, a flags definition in the same
+block, and a producer that does not read EFLAGS. In particular, inserting a
+zero immediately before ADC/SBB would destroy their carry input. It first
+tries the already allocated destination, rejecting any intervening read,
+write or clobber of that register. If that register is unavailable, a result
+whose uses are local and untied may move to a spare register. That register
+must satisfy every use's constraint, remain untouched throughout the region,
+and be dead after its last use. Register liveness includes outgoing edges.
+Reserved registers and the frame pointer are never borrowed. Otherwise the
+original SETCC/MOVZX pair remains, without introducing spills or edge copies.
+
+LLVM's `X86FixupSetCC.cpp` performs a related rewrite before allocation using
+`INSERT_SUBREG` into a zeroed GR32 value. It also requires a local flags
+definition that does not read EFLAGS, and avoids an extra register-class copy.
+Our late version uses actual register availability and has a narrower local
+renaming scope. LLVM's APX zero-upper form is not enabled here.
+`SETCC_CARRY` is a separate LLVM operation producing zero or all ones from CF,
+usually for signed-extension or mask idioms; it is not a zero-extension of a
+zero-or-one boolean.
+
+This runs after scheduling and allocation, so no later scheduler can move
+the zero into the live comparison-flags interval. The false-dependency pass
+handles scalar SSE partial updates only; it does not insert another zero
+around SETCC32r. The tied input represents a real dependence on zeroed upper
+bits, not an unmodeled partial-register hazard.
+
 ## Condition codes
 
 A `CCODE` is the four-bit condition of `jcc`, `setcc` and `cmovcc`; the low

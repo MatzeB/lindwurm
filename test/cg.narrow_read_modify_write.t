@@ -6,9 +6,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tdecrement_word_zero,@function (esc)
   decrement_word_zero:
+  \txorl\t%eax, %eax (esc)
   \taddw\t$65535, (%rdi) (esc)
   \tsete\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tdecrement_word_zero, .Lfunc_end0-decrement_word_zero (esc)
@@ -17,9 +17,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tsubtract_byte_negative,@function (esc)
   subtract_byte_negative:
+  \txorl\t%eax, %eax (esc)
   \tsubb\t%sil, (%rdi) (esc)
   \tsets\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tsubtract_byte_negative, .Lfunc_end1-subtract_byte_negative (esc)
@@ -28,9 +28,9 @@
   .p2align\t4, 0x90 (esc)
   .type\tmask_word_nonzero,@function (esc)
   mask_word_nonzero:
+  \txorl\t%eax, %eax (esc)
   \tandw\t$32768, (%rdi) (esc)
   \tseta\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
   .size\tmask_word_nonzero, .Lfunc_end2-mask_word_nonzero (esc)
@@ -39,9 +39,9 @@
   .p2align\t4, 0x90 (esc)
   .type\txor_byte_sign,@function (esc)
   xor_byte_sign:
+  \txorl\t%eax, %eax (esc)
   \txorb\t%sil, (%rdi) (esc)
   \tsetns\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\txor_byte_sign, .Lfunc_end3-xor_byte_sign (esc)

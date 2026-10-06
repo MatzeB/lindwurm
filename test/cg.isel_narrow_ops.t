@@ -56,11 +56,11 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   \ttestq\t%rdi, %rdi (esc)
   \tcmovnsq\t%rdi, %rax (esc)
   _zext_compare:
+  \txorl\t%eax, %eax (esc)
   \tsetl\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   _zext_compare64:
+  \txorl\t%eax, %eax (esc)
   \tsetb\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   _zext_i1:
   \tmovq\t%rdi, %rax (esc)
   \tandl\t$1, %eax (esc)

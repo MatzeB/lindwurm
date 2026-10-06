@@ -7,6 +7,8 @@ MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 Whole-register GPR copies whose source and destination agree are removed.
+Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
+prove the added local lifetime safe, retaining SETCC+MOVZX otherwise.
 
 Rewrite matchers query EFLAGS liveness after their instruction on demand.
 The shared register query caches block-exit facts and advances a backward cursor.
@@ -44,6 +46,7 @@ from .gen.registers import R_EFLAGS
 from .mutate import insert_before
 from .operands import CCODE, AddressProperties, RelocationType, add_reg_op, add_reg_res
 from .policy import X86Policy, function_policy
+from .setcc import fixup_setcc
 
 type Replacement = tuple[MIOperationName, tuple[Value, ...], int | None]
 
@@ -205,6 +208,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         REGISTERS_ASSIGNED
     ):
         raise ValueError("Late combining requires scheduled, allocated MIR")
+    fixup_setcc(function)
     # Rewrites preserve EFLAGS liveness at boundaries and the query cursor:
     # new definitions only appear where flags are dead, and existing flag
     # consumers keep their inputs. The cursor sees replacements as it advances.

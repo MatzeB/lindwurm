@@ -30,6 +30,7 @@ from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
 from .policy import DEFAULT_POLICY, decide_frame_pointer
+from .setcc import I_SETCC32r
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -45,6 +46,7 @@ def _operation_names() -> dict[str, OperationName]:
         FRAME_SETUP.name: FRAME_SETUP,
         STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
+        I_SETCC32r.name: I_SETCC32r,
     }
     for value in vars(instructions).values():
         if isinstance(value, MIOperationName):

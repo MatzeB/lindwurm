@@ -76,9 +76,9 @@ its carry.
   .p2align\t4, 0x90 (esc)
   .type\tadd_ugt_wide_constant,@function (esc)
   add_ugt_wide_constant:
+  \txorl\t%eax, %eax (esc)
   \tcmpq\t$2147483647, %rdi (esc)
   \tseta\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \taddq\t%rsi, %rax (esc)
   \tretq (esc)
   .Lfunc_end6:
@@ -225,9 +225,9 @@ its carry.
   .p2align\t4, 0x90 (esc)
   .type\tadd_slt,@function (esc)
   add_slt:
+  \txorl\t%eax, %eax (esc)
   \tcmpq\t%rsi, %rdi (esc)
   \tsetl\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \taddq\t%rdx, %rax (esc)
   \tretq (esc)
   .Lfunc_end19:
@@ -237,9 +237,9 @@ its carry.
   .p2align\t4, 0x90 (esc)
   .type\tadd_shared_zext,@function (esc)
   add_shared_zext:
+  \txorl\t%eax, %eax (esc)
   \tcmpq\t%rsi, %rdi (esc)
   \tsetb\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tmovq\t%rax, (%rcx) (esc)
   \taddq\t%rdx, %rax (esc)
   \tretq (esc)

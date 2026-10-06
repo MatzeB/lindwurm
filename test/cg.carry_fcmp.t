@@ -83,9 +83,9 @@ alone says is `adc` or `sbb` on the flags of `ucomis`.
   .p2align\t4, 0x90 (esc)
   .type\tadd_olt_f64,@function (esc)
   add_olt_f64:
+  \txorl\t%eax, %eax (esc)
   \tucomisd\t%xmm0, %xmm1 (esc)
   \tseta\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \taddq\t%rdi, %rax (esc)
   \tretq (esc)
   .Lfunc_end6:

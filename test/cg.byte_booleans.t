@@ -105,12 +105,12 @@ and a branch or select reuses the combination's flags.
   .p2align\t4, 0x90 (esc)
   .type\treturned,@function (esc)
   returned:
+  \txorl\t%eax, %eax (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tsetne\t%al (esc)
+  \txorl\t%ecx, %ecx (esc)
   \ttestq\t%rsi, %rsi (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tsetne\t%cl (esc)
-  \tmovzbl\t%cl, %ecx (esc)
   \tandl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end5:

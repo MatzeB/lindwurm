@@ -145,10 +145,10 @@
   .p2align\t4, 0x90 (esc)
   .type\tsmulo32,@function (esc)
   smulo32:
+  \txorl\t%eax, %eax (esc)
   \timull\t%esi, %edi (esc)
   \tmovl\t%edi, (%rdx) (esc)
   \tseto\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end13:
   .size\tsmulo32, .Lfunc_end13-smulo32 (esc)
@@ -157,10 +157,10 @@
   .p2align\t4, 0x90 (esc)
   .type\tuaddo8,@function (esc)
   uaddo8:
+  \txorl\t%eax, %eax (esc)
   \taddb\t%sil, %dil (esc)
   \tmovb\t%dil, (%rdx) (esc)
   \tsetb\t%al (esc)
-  \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end14:
   .size\tuaddo8, .Lfunc_end14-uaddo8 (esc)
