@@ -6,7 +6,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import OpResult
+from ir.ir import BLOCK, Block, Operation, OperationName, Type
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GeneratedSource
@@ -17,6 +17,18 @@ from llvm_ir.metadata import MDTuple
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
+
+
+def test_opcode_matching_covers_block_arguments_and_operation_results() -> None:
+    block = Block()
+    argument = block.add_argument(Type())
+    operation = Operation(OperationName("op"), block)
+    result = operation.add_result(Type())
+    assert g.matches(argument, BLOCK)
+    assert not g.matches(argument, operation.name)
+    assert g.matches(result, operation.name)
+    assert not g.matches(result, BLOCK)
+    assert g.value_block(argument) is block and g.value_block(result) is block
 
 
 def test_gep_rewrites_to_scaled_pointer_add() -> None:
@@ -201,7 +213,7 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     if index_bits == pointer_index_bits:
         assert offset is block.arguments[2]
     else:
-        assert isinstance(offset, OpResult)
+        assert isinstance(offset.owner, Operation)
         assert offset.owner.name is (
             ops.I_SExt if index_bits < pointer_index_bits else ops.I_Trunc
         )
@@ -218,7 +230,7 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     if pointer_index_bits == 32:
         assert displacement is load.results[0]
     else:
-        assert isinstance(displacement, OpResult)
+        assert isinstance(displacement.owner, Operation)
         assert displacement.owner.name is ops.I_SExt
         assert displacement.owner.operands[0].value is load.results[0]
     assert block.outs[0].operands[1].value is adds[1].results[0]

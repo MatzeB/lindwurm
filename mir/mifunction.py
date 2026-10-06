@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from ir.ir import Block, BlockArgument, Operation, OpResult, Region, Value
+from ir.ir import Block, Operation, Region, Value
 
 from .mistate import ANY_STATE_OP, type_state
 
@@ -130,7 +130,7 @@ class MIFunction(Region):
     # keyed by `id()` and cannot hand the objects themselves back.
     stack_objects: list[StackObject] = field(init=False, default_factory=list)
     properties: set[Property] = field(init=False, default_factory=set)
-    any_state_value: OpResult | None = field(init=False, default=None)
+    any_state_value: Value | None = field(init=False, default=None)
     _frame_setup: Operation | None = field(init=False, default=None, repr=False)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
@@ -194,10 +194,10 @@ def operation_function(operation: Operation) -> MIFunction | None:
 
 def _get_function(value: Value | Block) -> MIFunction | None:
     if isinstance(value, Value):
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             block = value.owner._block
         else:
-            assert isinstance(value, BlockArgument)
+            assert isinstance(value.owner, Block)
             # A block argument a pass has taken out of its block still has a
             # name to print, not least in the message of whatever went wrong.
             block = value.owner

@@ -30,7 +30,7 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
-from ir.ir import Block, BlockArgument, Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import isel_block, isel_map_value
@@ -72,7 +72,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         parent = g.value_block(source_value)
         assert parent is not None
         parts = landing_block_arguments(ctx, parent)
-    elif isinstance(source_value, BlockArgument):
+    elif isinstance(source_value.owner, Block):
         parent = g.value_block(source_value)
         assert parent is not None
         isel._add_block_arguments(ctx, parent)
@@ -110,7 +110,7 @@ def extract_value(ctx: X86ISel, source_value: Operation) -> Value:
 
 
 def parameter_block_arguments(
-    ctx: X86ISel, block: Block, llvm_phi: BlockArgument
+    ctx: X86ISel, block: Block, llvm_phi: Value
 ) -> list[Value]:
     """The block arguments a phi selects to: one per member of a struct."""
     members = struct_members(g.value_type(llvm_phi))
@@ -150,11 +150,7 @@ def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, .
     """The arguments of the IR's landing block that stand for its landingpad
     value, behind those of its phis: the exception pointer and the selector,
     passed on by the landing pads of the invokes that unwind to it."""
-    landing_pad = next(
-        instruction
-        for instruction in source_block.operations
-        if not isinstance(instruction, BlockArgument)
-    )
+    landing_pad = source_block.operations[0]
     if landing_pad.name is not generic_ops.I_LandingPad:
         raise Exception("An unwind destination starts with a landingpad")
     known = ctx.aggregate_parts.get(g.result_value(landing_pad))

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import type_state
@@ -28,7 +28,7 @@ class Machine:
     def value(self, register: Register | None = None) -> Value:
         constraint = RegisterClassResult(self.register_class)
         constraint._register = register
-        return Value(constraint)
+        return Block().add_argument(constraint)
 
     def read(self, value: Value) -> Value:
         constraint = value.type
@@ -50,7 +50,7 @@ class Machine:
 
     def spill(self, _before: Operation, value: Value, slot: StackObject) -> Value:
         self.operations.append(lambda: self.slots.__setitem__(slot, self.read(value)))
-        return Value(type_state)
+        return Block().add_argument(type_state)
 
     def reload(self, _before: Operation, slot: StackObject) -> Value:
         result = self.value()

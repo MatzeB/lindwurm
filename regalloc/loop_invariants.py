@@ -22,11 +22,9 @@ from analysis.register_pressure import PressureBank, compute_register_pressure
 from graph.loops import Loop, LoopInfo
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
 )
 from ir.mutate import invalidate_operation
@@ -111,7 +109,7 @@ def carry_loop_invariants(
     register_class: Callable[[Value], RegisterClass | None],
     rematerializable: Callable[[Value], bool],
     rematerialize: Callable[[Operation, Value], Value],
-) -> tuple[dict[BlockArgument, CarriedValue], bool]:
+) -> tuple[dict[Value, CarriedValue], bool]:
     """Split chosen invariants at their loop headers. Return the new header
     arguments, and whether the function changed at all.
 
@@ -225,7 +223,7 @@ def carry_loop_invariants(
             _rebuild(loop, value, rematerialize)
         else:
             by_value.setdefault(value, []).append(loop)
-    carried: dict[BlockArgument, CarriedValue] = {}
+    carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
         carried.update(_split(function, value, loops, register_class))
     return carried, bool(chosen)
@@ -245,7 +243,7 @@ def _rebuild(
     for use in _reads(value, members):
         use.set(clone)
     if not value.uses:
-        assert isinstance(value, OpResult)
+        assert isinstance(value.owner, Operation)
         invalidate_operation(value.owner)
 
 
@@ -254,7 +252,7 @@ def _split(
     value: Value,
     loops: list[Loop[Block]],
     register_class: Callable[[Value], RegisterClass | None],
-) -> dict[BlockArgument, CarriedValue]:
+) -> dict[Value, CarriedValue]:
     """Give `value` a new definition at each loop header and rebuild SSA.
 
     Every read takes the nearest definition, so after a loop the argument
@@ -267,17 +265,17 @@ def _split(
     uses = list(value.uses)
     old_arguments = {block: len(block.arguments) for block in function.blocks}
     construct = SSAConstruct()
-    assert isinstance(value, (BlockArgument, OpResult))
-    definition = value.owner if isinstance(value, BlockArgument) else value.owner.block
+    assert isinstance(value, Value)
+    definition = value.owner.block
     assert definition is not None
     ssa_write(ssa_values(construct, definition), 0, value)
-    arguments: list[tuple[Loop[Block], BlockArgument]] = []
+    arguments: list[tuple[Loop[Block], Value]] = []
     for loop in loops:
         header = loop.members[0]
         assert isinstance(header, Block)
         argument = header.add_argument(RegisterClassResult(register_class=cls))
         for edge in header.ins:
-            assert len(edge.operands) == argument.index
+            assert len(edge.operands) == argument.number
             edge.add_operand()
         ssa_write(ssa_values(construct, header), 0, argument)
         arguments.append((loop, argument))
@@ -292,13 +290,14 @@ def _split(
     for use in uses:
         assert isinstance(use, (OpOperand, BlockEdgeOperand))
         use.set(read(_read_block(use)))
-    carried: dict[BlockArgument, CarriedValue] = {}
+    carried: dict[Value, CarriedValue] = {}
     for loop, argument in arguments:
+        assert isinstance(argument.owner, Block)
         members = _members(loop, {})
         entry: Value | None = None
         for edge in argument.owner.ins:
             incoming = read(edge.source)
-            edge.operands[argument.index].set(incoming)
+            edge.operands[argument.number].set(incoming)
             if incoming is not argument and edge.source not in members:
                 entry = incoming
         assert entry is not None

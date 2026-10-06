@@ -1,6 +1,6 @@
 """Queries on generic MIR operations and values.
 
-Patterns operate on Operation, OpResult, and BlockArgument directly. These
+Patterns operate on Operation and Value directly. These
 helpers share opcode tests, logical types, and retained non-SSA attributes;
 LLVM constants are inspected only as opaque operation payloads. Construction
 helpers, including wrapping LLVM constants, live in isel/rewrite.py.
@@ -15,11 +15,9 @@ from typing import Any, TypeGuard
 
 from ir.ir import (
     Block,
-    BlockArgument,
     IROperand,
     Operation,
     OperationName,
-    OpResult,
     Value,
 )
 from isel import generic_ops as ops
@@ -43,21 +41,21 @@ from mir.mistate import type_state
 def defining_op(value: Value | Operation | None) -> Operation | None:
     if isinstance(value, Operation):
         return value
-    return value.owner if isinstance(value, OpResult) else None
+    return (
+        value.owner
+        if value is not None and isinstance(value.owner, Operation)
+        else None
+    )
 
 
 def matches(value: Value, *names: OperationName) -> bool:
-    """Whether an SSA value is a result of one of these operations.
-
-    Block arguments have no defining opcode. When the caller already has an
-    Operation, compare its name directly instead.
-    """
-    return isinstance(value, OpResult) and value.owner.name in names
+    """Whether the value's producer has one of these opcodes, including BLOCK."""
+    return value.owner.name in names
 
 
 def payload(value: Value) -> object:
     """Unwrap an opaque constant/global definition; otherwise return the input."""
-    if isinstance(value, OpResult) and value.owner.name in (
+    if isinstance(value.owner, Operation) and value.owner.name in (
         ops.I_Constant,
         ops.I_Global,
     ):
@@ -75,7 +73,7 @@ def is_undef_or_poison(value: Value) -> bool:
 
 def int_constant(value: Value) -> int | None:
     """Read a native integer constant or an opaque LLVM integer payload."""
-    if not isinstance(value, OpResult):
+    if not isinstance(value.owner, Operation):
         return None
     operation = value.owner
     if operation.name is ops.I_IntConstant:
@@ -87,7 +85,7 @@ def int_constant(value: Value) -> int | None:
 
 def float_constant_bits(value: Value) -> int | None:
     """Read exact floating-point bits from native or opaque constants."""
-    if not isinstance(value, OpResult):
+    if not isinstance(value.owner, Operation):
         return None
     operation = value.owner
     if operation.name is ops.I_FloatConstant:
@@ -110,11 +108,11 @@ def value_type(value: Value) -> Type:
         return typ.llvm_type
     if isinstance(typ, LegalizedScalarType):
         return typ.source_type
-    if isinstance(value, BlockArgument):
+    if isinstance(value.owner, Block):
         function = value.owner.parent
         assert isinstance(function, MIFunction)
-        return source_function(function).arguments[value.index - 1].type
-    assert isinstance(value, OpResult)
+        return source_function(function).arguments[value.number - 1].type
+    assert isinstance(value.owner, Operation)
     if value.owner.name in (ops.I_Call, ops.I_Invoke):
         return attr(value.owner, "function_type").return_type
     source = value.owner.properties
@@ -125,12 +123,12 @@ def value_type(value: Value) -> Type:
 def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
     """Read non-SSA properties only; operands and control flow live in MIR."""
     assert name not in ("operands", "uses", "parent", "arguments")
-    if isinstance(value, BlockArgument):
+    if isinstance(value, Value) and isinstance(value.owner, Block):
         if name == "attributes":
             function = value.owner.parent
             assert isinstance(function, MIFunction)
             if value.owner is function.entry():
-                return source_function(function).arguments[value.index - 1].attributes
+                return source_function(function).arguments[value.number - 1].attributes
             return ()
         return getattr(value, name, default)
     operation = defining_op(value)
@@ -160,7 +158,7 @@ def data_inputs(operation: Operation) -> list[Value]:
 
 
 def input_value(value: Value, index: int) -> Value:
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     return value.owner.operands[index].value
 
 
@@ -170,11 +168,7 @@ def data_uses(value: Value | Operation) -> list[IROperand]:
 
 
 def value_block(value: Value | Operation) -> Block:
-    if isinstance(value, BlockArgument):
-        return value.owner
-    operation = defining_op(value)
-    assert operation is not None
-    return operation.block
+    return value.block if isinstance(value, Operation) else value.owner.block
 
 
 def call_arguments(value: Value | Operation) -> list[Value]:
@@ -184,9 +178,10 @@ def call_arguments(value: Value | Operation) -> list[Value]:
     ]
 
 
-def incoming_value(argument: BlockArgument, predecessor: Block) -> Value:
+def incoming_value(argument: Value, predecessor: Block) -> Value:
+    assert isinstance(argument.owner, Block)
     matches = [
-        edge.operands[argument.index].value
+        edge.operands[argument.number].value
         for edge in argument.owner.ins
         if edge.source is predecessor
     ]
@@ -195,7 +190,7 @@ def incoming_value(argument: BlockArgument, predecessor: Block) -> Value:
 
 
 def operation(value: Value) -> Operation:
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     return value.owner
 
 
@@ -206,11 +201,7 @@ def source_function(function: MIFunction) -> Function:
 
 
 def is_selected(value: object, function: MIFunction) -> TypeGuard[Value]:
-    return isinstance(value, (OpResult, BlockArgument)) and (
-        value.owner.block.parent is function
-        if isinstance(value, OpResult)
-        else value.owner.parent is function
-    )
+    return isinstance(value, Value) and value.owner.block.parent is function
 
 
 def integer_bits(value: Value) -> int:

@@ -35,6 +35,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-06: unified SSA value compilation time
+
+Baseline `905e640`, unified `Value` / `ValueProducer` implementation in this commit.
+This measures compiler execution only: parsing LLVM IR through assembly emission
+with the usual per-pass verification, writing assembly to `/dev/null`.
+
+An ad-hoc driver calls `cg_test._main()` in separate persistent Python 3.14
+processes for the two checkouts. Imports are outside the timed interval; each
+call reparses the input. Both processes use the same virtual environment and
+generated tables, `PYTHONHASHSEED=0`, and CPU 10 (an efficiency core without an
+SMT sibling on the i5-1340P). Each input gets two warmups per version, then nine
+alternating before/after pairs. Full GC runs before, outside each timed sample.
+The unit/prysk suite had finished before measurement started. These are warm
+compiler timings, not cold process-startup measurements.
+
+CPU seconds, medians of nine samples; negative changes mean faster:
+
+| Input | Before (s) | After (s) | Change | Paired change range |
+|---|---:|---:|---:|---:|
+| nsieve | 0.1951 | 0.1945 | -0.33% | -2.38% to +2.33% |
+| Richards | 1.4251 | 1.4319 | +0.48% | -0.49% to +1.08% |
+| huffbench | 2.9466 | 2.9307 | -0.54% | -1.96% to +0.64% |
+| stepanov_vector | 26.0647 | 26.1350 | +0.27% | +0.09% to +0.52% |
+| AES | 4.9489 | 4.9786 | +0.60% | -0.22% to +0.97% |
+
+The result is a wash, with no observed compiler-performance regression on
+these workloads. All five median changes are within 0.6%, and wall-time
+changes agree closely.
+
+The input files are `test/nsieve.ll` and cached llvm-test-suite IR for Richards,
+huffbench, Adobe-C++ stepanov_vector, and MiBench security-rijndael's `aes.c`.
+`build/value-producer-bench/results.json` records every CPU/wall-time and peak-RSS
+sample, input paths and SHA-256 hashes. The driver, worker, environment details,
+and this table generator are in the same directory. The baseline was a detached
+worktree of `905e640`, with `.venv`, `x86/gen`, and `asm2mir/gen` linked to this
+checkout; the driver's `BASE` path identifies where to recreate it.
+
+Object sizes from `sys.getsizeof()` are unchanged for arguments/results (64
+bytes each) and operations (72 bytes). A block grows from 80 to 88 bytes for
+its opcode field. These shallow sizes exclude referenced containers. Peak RSS
+includes imports and allocator high-water marks and varies between processes;
+it does not establish a memory saving from unifying the value classes.
+
 ## 2026-10-05: widened condition results and call-crossing phi copies
 
 Baseline main `9702c49`, combined code `51f9ae4`, on `llparse_codex_2`.

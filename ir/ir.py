@@ -1,8 +1,50 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+
+@dataclass(slots=True, frozen=True)
+class Trait:
+    name: str
+
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+@dataclass(slots=True, frozen=True)
+class OperationName:
+    name: str
+    traits: set[Trait] = field(init=False, default_factory=set)
+
+    def has_trait(self, trait: Trait) -> bool:
+        return trait in self.traits
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
+TERMINATOR = Trait("TERMINATOR")
+KEEP = Trait("KEEP")
+BLOCK = OperationName("BLOCK")
+
+
+@dataclass(slots=True, repr=False, eq=False)
+class ValueProducer(ABC):
+    """An SSA definition site, identified by its opcode."""
+
+    name: OperationName
+
+    @property
+    @abstractmethod
+    def block(self) -> Block:
+        """The defining block; an operation must be attached to one."""
+        raise NotImplementedError
+
+    def has_trait(self, trait: Trait) -> bool:
+        return self.name.has_trait(trait)
 
 
 @dataclass(slots=True, repr=False)
@@ -42,11 +84,15 @@ class IROperand:
 
 @dataclass(slots=True, repr=False)
 class Value:
+    """An SSA value, numbered in its owner's arguments or results."""
+
     uses: list[IROperand] = field(init=False, default_factory=list)
     type: Type
+    owner: ValueProducer
+    number: int
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__}>"
+        return f"<Value {self.number} of {self.owner.name.name}>"
 
     __hash__ = object.__hash__
     __eq__ = object.__eq__
@@ -79,33 +125,9 @@ class Type:
 
 
 @dataclass(slots=True, repr=False)
-class BlockArgument(Value):
-    owner: Block
-    index: int
-
-    def __repr__(self) -> str:
-        return f"<BlockArgument {self.index} of {self.owner!r}>"
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
-
-@dataclass(slots=True, repr=False)
-class OpResult(Value):
-    owner: Operation
-    number: int
-
-    def __repr__(self) -> str:
-        return f"<OpResult {self.number} of {self.owner.name.name}>"
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
-
-@dataclass(slots=True, repr=False)
 class BlockEdge:
     """A CFG edge, linked in both source.outs and dest.ins. Edges also contain operands
-    connecting values with the `dest` blocks `BlockArgument`s.
+    connecting values with the destination block's arguments.
     """
 
     source: Block
@@ -125,10 +147,11 @@ class BlockEdge:
 
 
 @dataclass(slots=True, repr=False)
-class Block:
+class Block(ValueProducer):
+    name: OperationName = field(init=False, default=BLOCK)
     ins: list[BlockEdge] = field(init=False, default_factory=list)
     outs: list[BlockEdge] = field(init=False, default_factory=list)
-    arguments: list[BlockArgument] = field(default_factory=list)
+    arguments: list[Value] = field(default_factory=list)
     operations: list[Operation] = field(default_factory=list)
     parent: Region | None = None
 
@@ -139,13 +162,17 @@ class Block:
     def __iter__(self) -> Iterator[Operation]:
         return iter(self.operations)
 
+    @property
+    def block(self) -> Block:
+        return self
+
     def terminator(self) -> Operation:
         return self.operations[-1]
 
-    def add_argument(self, type: Type) -> BlockArgument:
+    def add_argument(self, type: Type) -> Value:
         arguments = self.arguments
         index = len(arguments)
-        argument = BlockArgument(type, self, index)
+        argument = Value(type, self, index)
         arguments.append(argument)
         return argument
 
@@ -195,36 +222,11 @@ class Region:
     __eq__ = object.__eq__
 
 
-@dataclass(slots=True, frozen=True)
-class Trait:
-    name: str
-
-    __hash__ = object.__hash__
-    __eq__ = object.__eq__
-
-
-@dataclass(slots=True, frozen=True)
-class OperationName:
-    name: str
-    traits: set[Trait] = field(init=False, default_factory=set)
-
-    def has_trait(self, trait: Trait) -> bool:
-        return trait in self.traits
-
-    __eq__ = object.__eq__
-    __hash__ = object.__hash__
-
-
-TERMINATOR = Trait("TERMINATOR")
-KEEP = Trait("KEEP")
-
-
 @dataclass(slots=True, repr=False)
-class Operation:
-    name: OperationName
+class Operation(ValueProducer):
     _block: Block | None = None
     operands: list[OpOperand] = field(init=False, default_factory=list)
-    results: list[OpResult] = field(init=False, default_factory=list)
+    results: list[Value] = field(init=False, default_factory=list)
     properties: Any = None
 
     def __init__(
@@ -269,14 +271,11 @@ class Operation:
         assert isinstance(operand, OpOperand)
         operand.set(value)
 
-    def add_result(self, type: Type) -> OpResult:
+    def add_result(self, type: Type) -> Value:
         results = self.results
-        result = OpResult(type, self, len(results))
+        result = Value(type, self, len(results))
         results.append(result)
         return result
-
-    def has_trait(self, trait: Trait) -> bool:
-        return self.name.has_trait(trait)
 
     def __repr__(self) -> str:
         block = self._block

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from math import gcd
 
-from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -122,7 +122,7 @@ def _zero(typ: Type) -> Constant:
 
 def _constant(block: Block, constant: object, before: Operation | None = None) -> Value:
     value = as_value(block, constant)  # ty: ignore[invalid-argument-type]
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     if before is not None:
         block.operations.remove(value.owner)
         block.operations.insert(block.operations.index(before), value.owner)
@@ -365,7 +365,9 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
             *(operand for edge in final.outs for operand in edge.operands),
         ]
         if isinstance(operand.value.type, StateType)
-        and not (isinstance(operand.value, OpResult) and operand.value.owner in moved)
+        and not (
+            isinstance(operand.value.owner, Operation) and operand.value.owner in moved
+        )
     ]
     others = [o.value for o in boundary if o.value is not own_state]
     state = join_states(

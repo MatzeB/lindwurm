@@ -33,7 +33,6 @@ from dataclasses import dataclass, field, fields
 
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     Operation,
     OperationName,
@@ -142,10 +141,10 @@ class ValueFlowSnapshot:
     operation_names: dict[Operation, OperationName] = field(default_factory=dict)
     # Per edge, the value it feeds into each register argument of its target,
     # where that is not ARBITRARY.
-    incoming: dict[BlockEdge, dict[BlockArgument, Value]] = field(default_factory=dict)
-    arguments: dict[Block, tuple[BlockArgument, ...]] = field(default_factory=dict)
+    incoming: dict[BlockEdge, dict[Value, Value]] = field(default_factory=dict)
+    arguments: dict[Block, tuple[Value, ...]] = field(default_factory=dict)
     # Where each of them was: allocation may remove one.
-    argument_blocks: dict[BlockArgument, Block] = field(default_factory=dict)
+    argument_blocks: dict[Value, Block] = field(default_factory=dict)
     # Operations without register operands or ordering: their results are the
     # same every time they execute, and they may be rematerialized.
     invariant: dict[OperationName, list[_Recipe]] = field(default_factory=dict)
@@ -163,9 +162,9 @@ def _is_register_value(value: Value) -> bool:
     ) and not is_arbitrary(value)
 
 
-def _still_argument(argument: BlockArgument, block: Block) -> bool:
+def _still_argument(argument: Value, block: Block) -> bool:
     arguments = block.arguments
-    return argument.index < len(arguments) and arguments[argument.index] is argument
+    return argument.number < len(arguments) and arguments[argument.number] is argument
 
 
 def _is_invariant(operation: Operation) -> bool:
@@ -209,7 +208,7 @@ def snapshot_value_flow(
             snapshot.incoming[edge] = {
                 argument: value
                 for argument in arguments
-                if _is_register_value(value := edge.operands[argument.index].value)
+                if _is_register_value(value := edge.operands[argument.number].value)
             }
         for operation in block.operations:
             snapshot.operands[operation] = tuple(
@@ -430,7 +429,7 @@ class _Checker:
             if argument in own:
                 state[argument] = frozenset((argument,))
                 continue
-            index = argument.index
+            index = argument.number
             state[argument] = self.join(
                 block,
                 lambda edge, index=index: (
@@ -723,7 +722,7 @@ class _Checker:
         return [f"no store to the slot on the path {where}: " + " -> ".join(names)]
 
     def definition_block(self, value: Value) -> Block | None:
-        if isinstance(value, BlockArgument):
+        if isinstance(value.owner, Block):
             return self.snapshot.argument_blocks.get(value)
         definition = self.snapshot.definitions.get(value)
         return None if definition is None else definition._block
@@ -744,7 +743,7 @@ class _Checker:
                     continue
                 if argument not in expected:
                     continue  # ARBITRARY
-                value = edge.operands[argument.index].value
+                value = edge.operands[argument.number].value
                 if expected[argument] not in state.get(value, _UNKNOWN):
                     self.mismatch(
                         f"edge {get_value_name(block)} -> {get_value_name(target)}"

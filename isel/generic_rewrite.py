@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Operation, OperationName, OpResult, Value
+from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
@@ -100,7 +100,7 @@ class RewriteContext:
         if (
             old_name is not None
             and id(result) not in names
-            and isinstance(result, OpResult)
+            and isinstance(result.owner, Operation)
             and isinstance(result.owner.properties, GeneratedSource)
         ):
             names[id(result)] = old_name
@@ -177,7 +177,7 @@ def _remove_unread(value: Value) -> None:
     that the load it came from has its one user again and folds into the
     new extension (`movslq 8(%rdi), %rax`)."""
     while (
-        isinstance(value, OpResult)
+        isinstance(value.owner, Operation)
         and not value.uses
         and value.owner.name in (ops.I_SExt, ops.I_Add, ops.I_Sub)
     ):
@@ -281,7 +281,7 @@ def _noundef(attributes: tuple[Attribute, ...]) -> bool:
 
 
 def _known_defined(operand: Value) -> bool:
-    if not isinstance(operand, OpResult):
+    if not isinstance(operand.owner, Operation):
         return False
     producer = operand.owner
     if producer.name in (
@@ -310,7 +310,8 @@ def _known_defined(operand: Value) -> bool:
             target = producer.operands[Call.OP_target].value
             declaration = (
                 target.owner.properties
-                if isinstance(target, OpResult) and target.owner.name is ops.I_Global
+                if isinstance(target.owner, Operation)
+                and target.owner.name is ops.I_Global
                 else None
             )
             return _noundef(call.return_attributes) or (

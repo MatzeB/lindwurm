@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from ir.ir import Operation, OperationName, OpResult, Value
+from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import GenericAttributes
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
@@ -175,7 +175,7 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
         if kind is ExtensionKind.ZERO:
             return 0 <= constant < 1 << bits
         return -(1 << (bits - 1)) <= constant < 1 << (bits - 1)
-    if not isinstance(value, OpResult):
+    if not isinstance(value.owner, Operation):
         return False
     owner = value.owner
     if kind is ExtensionKind.ZERO and owner.name is ops.I_And:

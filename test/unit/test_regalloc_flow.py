@@ -9,9 +9,7 @@ from graph.loops import compute_loopinfo
 from ir.ir import (
     TERMINATOR,
     Block,
-    BlockArgument,
     Operation,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -117,7 +115,7 @@ def _use(block: Block, *values: Value, fixed: Register | None = None) -> Operati
     return operation
 
 
-def _define(block: Block, register_class: RegisterClass = CLS) -> OpResult:
+def _define(block: Block, register_class: RegisterClass = CLS) -> Value:
     operation = Operation(DEFINE, block, MIOperationProperties())
     block.operations.insert(len(block.operations) - 1, operation)
     return operation.add_result(RegisterClassResult(register_class))
@@ -132,7 +130,7 @@ def _call(block: Block, *registers: Register) -> Operation:
     return operation
 
 
-def _argument(block: Block, register_class: RegisterClass = CLS) -> BlockArgument:
+def _argument(block: Block, register_class: RegisterClass = CLS) -> Value:
     return block.add_argument(RegisterClassResult(register_class))
 
 
@@ -148,6 +146,7 @@ def test_cursor_passes_old_uses_and_ignores_inserted_operations() -> None:
     first = _use(block, value, value)
     _define(block)
     middle = _define(block).owner
+    assert isinstance(middle, Operation)
     _define(block)
     _use(block, value, fixed=R2)
     cursor = _flow(fn).cursor(block)

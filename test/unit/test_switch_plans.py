@@ -9,7 +9,7 @@ from random import Random
 
 import pytest
 
-from ir.ir import Block, BlockArgument, Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import cse_constants
@@ -659,9 +659,9 @@ def test_floating_point_table_preserves_encodings_and_other_phis() -> None:
     assert not any(isinstance(n, ComputeValues) for n in _nodes(unsupported.root))
     # Distinct constant objects with the same encoding compare structurally.
     phi = plan.root.phis[0]
-    assert isinstance(phi, BlockArgument)
+    assert isinstance(phi.owner, Block)
     for edge in phi.owner.ins:
-        edge.operands[phi.index].set(
+        edge.operands[phi.number].set(
             as_value(edge.source, ConstantFP(type=typ_double, bits=encodings[4]))
         )
     constant_plan = _check(switch, policy)
@@ -824,8 +824,9 @@ def test_unhandled_phi_input_retains_its_original_edge() -> None:
         for argument in block.arguments
         if _function(switch).value_names.get(id(argument)) == "p1"
     )
+    assert isinstance(phi.owner, Block)
     edge = phi.owner.ins[0]
-    edge.operands[phi.index].set(
+    edge.operands[phi.number].set(
         as_value(edge.source, PoisonValue(type=g.value_type(phi)))
     )
     _check(switch)

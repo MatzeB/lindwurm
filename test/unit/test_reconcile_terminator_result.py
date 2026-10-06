@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, Value
 from mir.mioperation import RegisterClassResult
 from regalloc.regalloc import AllocState, Transfer, reconcile_edge
 from regalloc_test import CLS, R0, R1, STUB_OP, Trace, _context, _operand
 from target.registers import Register
 
 
-def _terminator_result(terminator: Operation, register: Register) -> OpResult:
+def _terminator_result(terminator: Operation, register: Register) -> Value:
     constraint = RegisterClassResult(CLS)
     constraint._register = register
     return terminator.add_result(constraint)

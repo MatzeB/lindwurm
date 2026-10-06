@@ -7,7 +7,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OperationName, OpOperand, OpResult, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel.generic_ops import LegalizedScalarType, LLVMSource
 from isel.generic_rewrite import rewrite_generic_mir
@@ -99,7 +99,7 @@ def test_selection_uses_current_opcode_and_operands() -> None:
     (add,) = _operations(function, ops.I_Add)
     add.name = ops.I_Xor
     constant = add.operands[1].value
-    assert isinstance(constant, OpResult)
+    assert isinstance(constant.owner, Operation)
     constant.owner.properties = ops.IntConstant(99)
     # The source's SSA can differ after transfer. It is only provenance now.
     set_operand(
@@ -450,7 +450,7 @@ def test_freeze_undefined_scalar_materializes_stable_value(literal: str) -> None
     )
     selected = _select(source, function)
     returned = selected.exit().ins[0].operands[1].value
-    assert isinstance(returned, OpResult)
+    assert isinstance(returned.owner, Operation)
     assert returned.owner.name is not ARBITRARY
 
 

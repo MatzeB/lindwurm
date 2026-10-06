@@ -15,10 +15,10 @@ import pytest
 from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import (
-    BlockArgument,
+    Block,
     BlockEdgeOperand,
+    Operation,
     OpOperand,
-    OpResult,
     predecessor_blocks,
     successor_blocks,
 )
@@ -88,10 +88,10 @@ def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None
     assert not _errors(function)
     join = next(block for block in function.blocks if get_value_name(block) == "join")
     preserved = next(arg for arg in join.arguments if assigned_register(arg) is R_XMM0)
-    sources = [edge.operands[preserved.index].value for edge in join.ins]
-    assert any(isinstance(value, BlockArgument) for value in sources)
+    sources = [edge.operands[preserved.number].value for edge in join.ins]
+    assert any(isinstance(value.owner, Block) for value in sources)
     assert any(
-        isinstance(value, OpResult) and value.owner.name is I_MOVUPSrm
+        isinstance(value.owner, Operation) and value.owner.name is I_MOVUPSrm
         for value in sources
     )
     assert any(

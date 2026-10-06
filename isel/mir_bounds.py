@@ -15,7 +15,7 @@ dividend's known leading zeros.
 
 from __future__ import annotations
 
-from ir.ir import BlockArgument, Value
+from ir.ir import Block, Value
 from isel import generic_ops
 from isel import matchers as g
 from llvm_ir.types import IntegerType
@@ -47,8 +47,8 @@ def _bound(value: Value, bits: int, depth: int, visiting: set[int]) -> int:
     visiting = visiting | {id(value)}
     depth -= 1
 
-    if isinstance(value, BlockArgument):
-        incoming = [edge.operands[value.index].value for edge in value.owner.ins]
+    if isinstance(value.owner, Block):
+        incoming = [edge.operands[value.number].value for edge in value.owner.ins]
         return max((_bound(v, bits, depth, visiting) for v in incoming), default=full)
     operation = g.defining_op(value)
     if operation is None:

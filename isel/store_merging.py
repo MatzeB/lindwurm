@@ -9,7 +9,7 @@ endian layouts and equal power-of-two halves are supported.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -62,7 +62,7 @@ def _mergeable(
 
 def _merge(second: Operation, layout: DataLayout, max_bytes: int) -> bool:
     state = input_state(second)
-    if not isinstance(state, OpResult) or len(state.uses) != 1:
+    if not isinstance(state.owner, Operation) or len(state.uses) != 1:
         return False
     first = state.owner
     if first.name is not ops.I_Store or first.block is not second.block:

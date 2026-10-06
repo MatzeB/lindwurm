@@ -5,7 +5,7 @@ from enum import IntEnum
 
 import pytest
 
-from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -67,9 +67,7 @@ def _class_result(
     return result
 
 
-def _define(
-    block: Block, register: Register = PAIR, *, fixed: bool = False
-) -> OpResult:
+def _define(block: Block, register: Register = PAIR, *, fixed: bool = False) -> Value:
     constraint = FixedRegisterResult(register) if fixed else _class_result(register)
     return _op(block, "define").add_result(constraint)
 

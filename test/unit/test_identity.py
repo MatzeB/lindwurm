@@ -9,17 +9,18 @@ over the loaded class tree, as no linter can follow the inheritance.
 
 from __future__ import annotations
 
+import gc
 import importlib
 import pkgutil
 from pathlib import Path
 
 import pytest
 
-from ir.ir import Block, OperationName
+from ir.ir import OperationName, ValueProducer
 from ir.ir import Value as IRValue
 from llvm_ir.values import Value as LLVMValue
 
-ROOTS = (IRValue, LLVMValue, Block, OperationName)
+ROOTS = (IRValue, LLVMValue, ValueProducer, OperationName)
 ROOT = Path(__file__).resolve().parent.parent.parent
 # Scripts that run on import: the generators of x86/gen read their input then.
 SKIP = ("x86.llvmtables",)
@@ -51,6 +52,9 @@ def _name(cls: type) -> str:
 
 
 _import_all()
+# slots=True creates replacement classes; discard the originals before walking
+# __subclasses__ so collection is identical in every test worker.
+gc.collect()
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -38,7 +38,9 @@ def _operation(clobbers: int = 0) -> Operation:
 
 def _read(operation: Operation, register: Register) -> None:
     add_mi_operand(
-        operation, FixedRegisterOperand(register), Value(FixedRegisterResult(register))
+        operation,
+        FixedRegisterOperand(register),
+        Block().add_argument(FixedRegisterResult(register)),
     )
 
 
@@ -149,7 +151,9 @@ def test_queries_match_dense_register_dataflow(seed: int) -> None:
             block.add_argument(FixedRegisterResult(rng.choice(registers)))
         for edge in block.outs:
             if rng.randrange(3) == 0:
-                edge.add_operand(Value(FixedRegisterResult(rng.choice(registers))))
+                edge.add_operand(
+                    Block().add_argument(FixedRegisterResult(rng.choice(registers)))
+                )
     expected = _dense_registers(function)
     for requested in ((), (LOW,), (PAIR,), (HIGH, OTHER), registers):
         query = RegisterLivenessQuery(function, frozenset(requested))

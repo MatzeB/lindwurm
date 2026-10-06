@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from ir.ir import TERMINATOR, Block, Operation, Value
 
 from .mioperation import (
     MIOperationProperties,
@@ -56,7 +56,7 @@ def join_states(
             continue
         visited.add(value)
         if (
-            isinstance(value, OpResult)
+            isinstance(value.owner, Operation)
             and value.owner.name is STATE_JOIN
             and value.owner.block is block
         ):

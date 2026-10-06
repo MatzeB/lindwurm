@@ -84,6 +84,7 @@ def test_flags_are_not_clobbered_by_reordering() -> None:
     clobber.add_result(FixedRegisterResult(R_EFLAGS))
     schedule_pressure(fn, x86_pressure_banks(fn), UNSPILLABLE_REGISTERS)
     positions = {op: i for i, op in enumerate(block.operations)}
+    assert isinstance(flags.owner, Operation)
     assert not positions[flags.owner] < positions[clobber] < positions[use]
 
 

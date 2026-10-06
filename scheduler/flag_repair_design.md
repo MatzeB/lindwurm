@@ -22,7 +22,7 @@ The optional keyword argument on `schedule_function()` and
 `schedule_block()` is:
 
 ```python
-type PrepareRematerialization = Callable[[OpResult], OpResult | None]
+type PrepareRematerialization = Callable[[Value], Value | None]
 
 def schedule_function(
     function: MIFunction,

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from ir.ir import OpResult
+from ir.ir import Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
@@ -225,8 +225,8 @@ def test_frame_pointer_with_multiple_exits() -> None:
         if isinstance(a.type, FixedRegisterResult) and a.type.register is R_RBP
     )
     for edge in function.exit().ins:
-        value = edge.operands[rbp_arg.index].value
-        assert isinstance(value, OpResult) and value.owner.name is I_MOV64rm
+        value = edge.operands[rbp_arg.number].value
+        assert isinstance(value.owner, Operation) and value.owner.name is I_MOV64rm
 
 
 def test_native_frame_chain_and_stack_arguments(tmp_path: Path) -> None:

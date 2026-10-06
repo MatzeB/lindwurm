@@ -14,7 +14,7 @@ from asm2mir import parse_assembly
 from asm2mir.generate import att_template
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import CONDITIONS, AssemblyError, address
-from ir.ir import BlockArgument, IROperand, OpResult
+from ir.ir import IROperand, Value
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -42,7 +42,7 @@ def _parse(body: str, *, void: bool = False) -> MIFunction:
     )[0]
 
 
-def _result_register(value: BlockArgument | OpResult) -> Register:
+def _result_register(value: Value) -> Register:
     assert isinstance(value.type, (FixedRegisterResult, RegisterClassResult))
     return value.type.register
 
@@ -184,9 +184,9 @@ def test_backedge_to_function_label_keeps_loop_carried_register() -> None:
     carried = next(arg for arg in loop.arguments[1:] if _result_register(arg) is R_RDI)
     update = loop.operations[0]
     assert update.operands[0].value is carried
-    assert entry.outs[0].operands[carried.index].value is incoming
+    assert entry.outs[0].operands[carried.number].value is incoming
     backedge = next(edge for edge in loop.outs if edge.dest is loop)
-    assert backedge.operands[carried.index].value is update.results[0]
+    assert backedge.operands[carried.number].value is update.results[0]
     assert returning.operations[0].operands[0].value is update.results[0]
 
 
@@ -323,10 +323,8 @@ def test_cfg_and_mir_roundtrip(body: str) -> None:
         operands.extend(operand for edge in block.outs for operand in edge.operands)
         for operand in operands:
             value = operand.value
-            assert isinstance(value, (BlockArgument, OpResult))
-            defining_block = (
-                value.owner if isinstance(value, BlockArgument) else value.owner.block
-            )
+            assert isinstance(value, Value)
+            defining_block = value.owner.block
             assert defining_block in dominators[block]
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from ir.ir import Operation, OpResult
+from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.llvm2mir import llvm2mir
@@ -108,7 +108,9 @@ def test_loop_repair_freeze_and_roundtrip() -> None:
     loop = function.blocks[1]
     arm, merge = function.blocks[2:4]
     condition = loop.terminator().operands[0].value
-    assert isinstance(condition, OpResult) and condition.owner.name is ops.I_Freeze
+    assert (
+        isinstance(condition.owner, Operation) and condition.owner.name is ops.I_Freeze
+    )
     assert [edge.dest for edge in loop.outs] == [arm, merge]
     assert any(operation.name is ops.I_FAdd for operation in arm)
     assert all(
@@ -164,7 +166,9 @@ define float @test(i32 %x, float %a, float %b) {
     branch = function.entry().terminator()
     assert branch.name is ops.I_Br
     condition = branch.operands[0].value
-    assert isinstance(condition, OpResult) and condition.owner.name is ops.I_Freeze
+    assert (
+        isinstance(condition.owner, Operation) and condition.owner.name is ops.I_Freeze
+    )
     assert condition.owner.operands[0].value is compare.results[0]
 
 

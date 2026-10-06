@@ -21,7 +21,7 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
 
 from __future__ import annotations
 
-from ir.ir import OpResult
+from ir.ir import Operation, Value
 from isel.extension import Extension, ExtensionKind, Extensions, KnownExtensions
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
@@ -62,7 +62,7 @@ def _constant(value: int, width: int) -> Extension:
     return Extension(inverted.bit_length() + 1, SIGN, width)
 
 
-def _writes_32(result: OpResult) -> bool:
+def _writes_32(result: Value) -> bool:
     constraint = result.type
     return (
         isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
@@ -71,7 +71,7 @@ def _writes_32(result: OpResult) -> bool:
 
 
 def _zero_bits(
-    known: KnownExtensions, operation: OpResult | None, width: int
+    known: KnownExtensions, operation: Value | None, width: int
 ) -> int | None:
     """The fewest bits a value is zero-extended from within `width`, if any."""
     if operation is None:
@@ -84,13 +84,15 @@ def _zero_bits(
     return min(bits) if bits else None
 
 
-def _operand(result: OpResult, index: int) -> OpResult | None:
+def _operand(result: Value, index: int) -> Value | None:
+    assert isinstance(result.owner, Operation)
     value = result.owner.operands[index]._value
-    return value if isinstance(value, OpResult) else None
+    return value if value is not None and isinstance(value.owner, Operation) else None
 
 
-def x86_extension_rule(result: OpResult, known: KnownExtensions) -> Extensions:
+def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
     operation = result.owner
+    assert isinstance(operation, Operation)
     name = operation.name
     facts: list[Extension] = []
     if _writes_32(result):

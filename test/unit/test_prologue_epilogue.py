@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import BlockArgument, OpOperand, OpResult
+from ir.ir import Block, Operation, OpOperand
 from llvm_parse.parser import parse
 from mir.mifunction import (
     FRAME_LAYOUTED,
@@ -140,7 +140,7 @@ def test_lowering_exposes_adjustments_and_preserves_roundtrip(
         assert isinstance(adjustment.results[2].type, StateType)
     if framed:
         entry_rsp = prologues[0].operands[0].value
-        assert isinstance(entry_rsp, BlockArgument)
+        assert isinstance(entry_rsp.owner, Block)
         assert entry_rsp.uses == [prologues[0].operands[0]]
         for edge in function.exit().ins:
             terminator = edge.source.terminator()
@@ -335,7 +335,7 @@ def test_pushes_and_pops_replace_spills_and_reloads(name: str) -> None:
             for operand in edge.operands:
                 value = operand.value
                 if assigned_register(value) in registers:
-                    assert isinstance(value, OpResult) and value.owner in tail
+                    assert isinstance(value.owner, Operation) and value.owner in tail
 
 
 def test_pushed_slots_roundtrip_through_mir() -> None:
@@ -413,17 +413,21 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
     carried = [
         value
         for value in save.values
-        if isinstance(value, BlockArgument) and value.owner not in fixed
+        if isinstance(value.owner, Block) and value.owner not in fixed
     ]
     assert len(carried) > 1
     assert any(
-        edge.operands[argument.index].value in carried
+        edge.operands[argument.number].value in carried
         for argument in carried
+        if isinstance(argument.owner, Block)
         for edge in argument.owner.ins
     )
     x86_prologue_epilogue(function)
     _verify(function)
-    assert all(argument not in argument.owner.arguments for argument in carried)
+    assert all(
+        isinstance(argument.owner, Block) and argument not in argument.owner.arguments
+        for argument in carried
+    )
 
 
 def test_shrink_wrap_after_unframed_irreducible_loop() -> None:
@@ -461,5 +465,5 @@ exit: ret i32 42
     ]
     assert len(prologues) == 1
     assert prologues[0].block is not function.entry()
-    assert isinstance(prologues[0].operands[0].value, BlockArgument)
+    assert isinstance(prologues[0].operands[0].value.owner, Block)
     assert prologues[0].operands[0].value.owner is not function.entry()

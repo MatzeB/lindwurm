@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, Region, Type, Value
+from ir.ir import Block, Operation, OperationName, Region, Type
 from ir.mutate import (
     INVALID,
     invalidate_operation,
@@ -18,7 +18,7 @@ from ir.tests.helpers import make_block, verify_region
 
 def test_operation_and_edge_uses() -> None:
     operation = Operation(OperationName("op"))
-    value, replacement = Value(Type()), Value(Type())
+    value, replacement = Block().add_argument(Type()), Block().add_argument(Type())
     first = operation.add_operand(value)
     inserted = operation.insert_operand(0, value)
     edge = Block().add_successor(Block())
@@ -55,7 +55,7 @@ def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
     # Removing an argument intentionally leaves its uses for the caller to fix.
     use = dest.terminator().add_operand(removed)
     assert remove_block_argument(removed) is removed
-    assert kept.index == 0 and removed.owner is dest
+    assert kept.number == 0 and removed.owner is dest
     assert removed not in dest.arguments
     assert use.value is removed
     replace_uses_with(removed, kept)
@@ -68,7 +68,7 @@ def test_remove_argument_on_parallel_edges_and_self_loop() -> None:
 
 def test_set_edge_source_preserves_incoming_order_and_operands() -> None:
     source, dest = Block(), Block()
-    value = Value(Type())
+    value = Block().add_argument(Type())
     first, second = source.add_successor(dest), source.add_successor(dest, [value])
     operand = second.operands[0]
     # Moving the second parallel edge makes it a self-loop.
@@ -100,7 +100,7 @@ def test_set_edge_destination_on_parallel_edge() -> None:
 def test_set_edge_destination_operands(same_destination: bool, mode: str) -> None:
     source, dest = Block(), Block()
     target = dest if same_destination else Block()
-    old, new = Value(Type()), Value(Type())
+    old, new = Block().add_argument(Type()), Block().add_argument(Type())
     edge = source.add_successor(dest, [old])
     original = edge.operands[0]
     other_use = Operation(OperationName("op")).add_operand(old)
@@ -126,7 +126,7 @@ def test_set_edge_destination_operands(same_destination: bool, mode: str) -> Non
 
 
 def test_replace_uses_with_self_or_unused_value() -> None:
-    value, replacement = Value(Type()), Value(Type())
+    value, replacement = Block().add_argument(Type()), Block().add_argument(Type())
     operation = Operation(OperationName("op"))
     use = operation.add_operand(value)
     existing = operation.add_operand(replacement)
@@ -153,7 +153,7 @@ def test_remove_operand_ranges(
     start: int, count: int, remaining: list[int], expected_mapping: list[int | None]
 ) -> None:
     op = Operation(OperationName("op"))
-    value = Value(Type())
+    value = Block().add_argument(Type())
     operands = [op.add_operand(value), op.add_operand(), op.add_operand(value)]
     mapping: list[int | None] = []
     remove_operands(op, start, count, lambda _op, remap: mapping.extend(remap))
@@ -167,7 +167,7 @@ def test_remove_operand_ranges(
 @pytest.mark.parametrize(("start", "count"), [(-1, 1), (2, 0), (0, -1), (0, 2)])
 def test_invalid_operand_range_leaves_operation_intact(start: int, count: int) -> None:
     op = Operation(OperationName("op"))
-    value = Value(Type())
+    value = Block().add_argument(Type())
     operand = op.add_operand(value)
     with pytest.raises(AssertionError):
         remove_operands(op, start, count)
@@ -179,7 +179,7 @@ def test_remove_argument_without_predecessors() -> None:
     block = Block()
     first, second = block.add_argument(Type()), block.add_argument(Type())
     assert remove_block_argument(first) is first
-    assert block.arguments == [second] and second.index == 0
+    assert block.arguments == [second] and second.number == 0
     assert first.owner is block
 
 
@@ -199,7 +199,7 @@ def test_invalidate_operation_detaches_operand_uses() -> None:
     op = Operation(OperationName("op"), block)
     keep = Operation(OperationName("keep"), block)
     block.operations.extend([op, keep])
-    value = Value(Type())
+    value = Block().add_argument(Type())
     operands = [op.add_operand(value), op.add_operand(value), op.add_operand()]
     keep_use = keep.add_operand(value)
     op.add_result(Type())

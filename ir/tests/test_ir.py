@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from ir.ir import (
+    BLOCK,
     Block,
     BlockEdge,
     IROperand,
@@ -12,13 +13,14 @@ from ir.ir import (
     Trait,
     Type,
     Value,
+    ValueProducer,
     predecessor_blocks,
     successor_blocks,
 )
 
 
 def test_operand_lifecycle_and_duplicate_uses() -> None:
-    first, second = Value(Type()), Value(Type())
+    first, second = Block().add_argument(Type()), Block().add_argument(Type())
     operand, other = IROperand(first, 0), IROperand(first, 1)
     assert first.uses == [operand, other]
     operand.set(first)
@@ -37,7 +39,7 @@ def test_operand_lifecycle_and_duplicate_uses() -> None:
 @pytest.mark.parametrize("index", [0, 1, 2])
 def test_insert_operand_keeps_numbering_and_ownership(index: int) -> None:
     op = Operation(OperationName("op"))
-    value = Value(Type())
+    value = Block().add_argument(Type())
     before = [op.add_operand(value), op.add_operand()]
     inserted = op.insert_operand(index, value)
     assert op.operands == [*before[:index], inserted, *before[index:]]
@@ -52,7 +54,7 @@ def test_insert_operand_keeps_numbering_and_ownership(index: int) -> None:
 def test_insert_successor_links_and_values(index: int) -> None:
     source, dest = Block(), Block()
     before = [source.add_successor(dest), source.add_successor(dest)]
-    first, second = Value(Type()), Value(Type())
+    first, second = Block().add_argument(Type()), Block().add_argument(Type())
     edge = source.insert_successor(index, dest, [first, second, first])
     assert source.outs == [*before[:index], edge, *before[index:]]
     assert dest.ins == [*before, edge]
@@ -68,7 +70,7 @@ def test_insert_successor_links_and_values(index: int) -> None:
 @pytest.mark.parametrize("index", [-1, 1])
 def test_invalid_successor_index_does_not_register_uses(index: int) -> None:
     source, dest = Block(), Block()
-    value = Value(Type())
+    value = Block().add_argument(Type())
     with pytest.raises(AssertionError):
         source.insert_successor(index, dest, [value])
     assert not source.outs and not dest.ins and not value.uses
@@ -80,7 +82,7 @@ def test_block_arguments_results_and_containers() -> None:
     region.blocks.append(block)
     ty = Type()
     args = [block.add_argument(ty), block.add_argument(ty)]
-    assert [arg.index for arg in args] == [0, 1]
+    assert [arg.number for arg in args] == [0, 1]
     assert all(arg.owner is block and arg.type is ty for arg in args)
     op = Operation(OperationName("op"), properties=42)
     with pytest.raises(AssertionError):
@@ -90,6 +92,10 @@ def test_block_arguments_results_and_containers() -> None:
     results = [op.add_result(ty), op.add_result(ty)]
     assert [result.number for result in results] == [0, 1]
     assert all(result.owner is op and result.type is ty for result in results)
+    assert isinstance(block, ValueProducer) and isinstance(op, ValueProducer)
+    assert block.name is BLOCK and op.name is not BLOCK
+    assert all(type(value) is Value for value in [*args, *results])
+    assert all(value.owner.block is block for value in [*args, *results])
     assert op.block is block and op.properties == 42
     assert list(region) == [block] and list(block) == [op]
     assert block.terminator() is op
@@ -99,7 +105,7 @@ def test_identity_and_traits() -> None:
     ty = Type()
     source, dest = Block(), Block()
     pairs = [
-        (Value(ty), Value(ty)),
+        (Block().add_argument(ty), Block().add_argument(ty)),
         (Block(), Block()),
         (BlockEdge(source, dest), BlockEdge(source, dest)),
         (Region(None), Region(None)),

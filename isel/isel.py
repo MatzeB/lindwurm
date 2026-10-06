@@ -15,7 +15,6 @@ from dataclasses import dataclass, field, replace
 
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     IROperand,
     Operation,
@@ -88,8 +87,8 @@ class WorklistStateValue(WorklistItem):
 
 @dataclass(slots=True, frozen=True)
 class CalleeSaved:
-    entry: BlockArgument
-    exit: BlockArgument
+    entry: Value
+    exit: Value
 
 
 @dataclass(slots=True)
@@ -111,9 +110,9 @@ class ISelContext:
     exit: Block
 
     entry_state: Value
-    exit_state: BlockArgument
-    arguments: list[BlockArgument]
-    return_values: list[BlockArgument]
+    exit_state: Value
+    arguments: list[Value]
+    return_values: list[Value]
     callee_saves: list[CalleeSaved]
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
@@ -159,13 +158,13 @@ def isel_begin_function[Context: ISelContext](
 
     exit_state = exit.add_argument(type_state)
 
-    arguments: list[BlockArgument] = []
+    arguments: list[Value] = []
     for argument_register in calling_convention.arguments:
         constraint = FixedRegisterResult(argument_register)
         argument = entry.add_argument(constraint)
         arguments.append(argument)
 
-    return_values: list[BlockArgument] = []
+    return_values: list[Value] = []
     for index, return_value_register in enumerate(
         calling_convention.return_values, start=1
     ):

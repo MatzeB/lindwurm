@@ -50,10 +50,8 @@ from analysis.block_frequency import (
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
-    BlockArgument,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -236,7 +234,7 @@ def _hoist(
         for operation in operations:
             for operand in operation.operands:
                 value = operand.value
-                if isinstance(value, BlockArgument) and value.owner is block:
+                if isinstance(value.owner, Block) and value.owner is block:
                     operand.set(passed[value])
                 read.append(operand.value)
         before = _insertion_point(predecessor, branch, read, written)
@@ -316,7 +314,11 @@ def _insertion_point(
         ),
         None,
     )
-    if not isinstance(flags, OpResult) or flags.owner.block is not block:
+    if (
+        flags is None
+        or not isinstance(flags.owner, Operation)
+        or flags.owner.block is not block
+    ):
         return branch
     producer = flags.owner
     operations = block.operations

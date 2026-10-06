@@ -5,7 +5,7 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
-from ir.ir import OpResult
+from ir.ir import Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import ANY_STATE_OP
@@ -67,7 +67,7 @@ def test_va_end_forwards_state_across_block_edges(has_store: bool) -> None:
     entry = function.entry()
     state = entry.outs[0].operands[0].value
     if has_store:
-        assert isinstance(state, OpResult) and state.owner.name is I_MOV64mr
+        assert isinstance(state.owner, Operation) and state.owner.name is I_MOV64mr
         assert state.owner.operands[0].value is entry.arguments[0]
     else:
         assert state is entry.arguments[0]

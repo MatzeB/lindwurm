@@ -59,7 +59,6 @@ from graph.dfs import postorder
 from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Value,
     predecessor_blocks,
@@ -414,8 +413,8 @@ def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) 
             arguments = tuple(operand.value for operand in outgoing.operands)
             if outgoing.dest in values:
                 arguments = tuple(
-                    arguments[value.index]
-                    if isinstance(value, BlockArgument) and value.owner is outgoing.dest
+                    arguments[value.number]
+                    if isinstance(value.owner, Block) and value.owner is outgoing.dest
                     else value
                     for value in values[outgoing.dest]
                 )
@@ -428,8 +427,8 @@ def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) 
             if dest not in forward:
                 continue
             arguments = [
-                edge.operands[value.index].value
-                if isinstance(value, BlockArgument) and value.owner is dest
+                edge.operands[value.number].value
+                if isinstance(value.owner, Block) and value.owner is dest
                 else value
                 for value in values[dest]
             ]

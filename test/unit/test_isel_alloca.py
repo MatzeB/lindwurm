@@ -4,7 +4,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import OpResult
+from ir.ir import Operation
 from ir_opt.cse import cse_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -143,13 +143,13 @@ def test_lifetime_markers_forward_memory_state(with_size: bool) -> None:
     operations = function.entry().operations
     load = next(op for op in operations if op.name is I_MOV64rm)
     load_state = load.operands[0].value
-    assert isinstance(load_state, OpResult)
+    assert isinstance(load_state.owner, Operation)
     store = load_state.owner
     assert store.name is I_MOV64mr
     assert load.operands[0].value is store.results[0]
     assert function.entry().outs[0].operands[0].value is load.results[0]
     store_state = store.operands[0].value
-    assert isinstance(store_state, OpResult)
+    assert isinstance(store_state.owner, Operation)
     first_store = store_state.owner
     assert first_store.name is I_MOV64mr
     assert first_store.operands[0].value is function.entry().arguments[0]

@@ -12,7 +12,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_ops import GenericAttributes
 from isel.rewrite import emit, set_attribute
@@ -102,7 +102,7 @@ def _slice(select: Operation, arm: int, limit: int) -> tuple[Operation, ...]:
     pending = deque([select.operands[arm].value])
     while pending and len(result) < limit:
         value = pending.popleft()
-        if not isinstance(value, OpResult):
+        if not isinstance(value.owner, Operation):
             continue
         operation = value.owner
         if operation in selected or operation.block is not select.block:
@@ -173,7 +173,9 @@ def _lower(
             *(operand for edge in merge.outs for operand in edge.operands),
         ]
         if isinstance(operand.value.type, StateType)
-        and not (isinstance(operand.value, OpResult) and operand.value.owner in moved)
+        and not (
+            isinstance(operand.value.owner, Operation) and operand.value.owner in moved
+        )
     ]
     state = join_states(
         block, (operand.value for operand in boundary_uses), fallback=block.arguments[0]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from ir.ir import Block, Operation, OperationName, Type, Value
+from ir.ir import Block, Operation, OperationName, Type
 from ir.print import (
     DefaultValueNames,
     PrintContext,
@@ -31,7 +31,7 @@ class IntType(Type):
 
 def test_default_value_names_are_stable() -> None:
     names = DefaultValueNames()
-    value, block = Value(Type()), Block()
+    value, block = Block().add_argument(Type()), Block()
     assert names.get(value) == "v0"
     assert names.get(block) == "block1"
     assert names.get(value) == "v0"
@@ -53,7 +53,7 @@ def test_print_none_value() -> None:
 def test_print_operation_results_attributes_and_operand_hooks() -> None:
     ty = IntType()
     operation = Operation(OperationName("add"), properties=7)
-    left, right = Value(ty), Value(ty)
+    left, right = Block().add_argument(ty), Block().add_argument(ty)
     operation.add_operand(left)
     operation.add_operand()
     operation.add_operand(right)

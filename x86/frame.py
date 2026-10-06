@@ -22,7 +22,6 @@ from ir.ir import (
     Block,
     Operation,
     OpOperand,
-    OpResult,
     predecessor_blocks,
     successor_blocks,
 )
@@ -275,7 +274,7 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
     if not saves:
         return []
     setup_state = frame_setup(function)
-    assert isinstance(setup_state, OpResult)
+    assert isinstance(setup_state.owner, Operation)
     at = save_point(function, setup_state.owner, saves) or function.entry()
     frequencies = _block_frequencies(function)
     setup_weight = frequencies.bounded_weight(at)

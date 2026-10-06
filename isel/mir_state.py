@@ -8,7 +8,7 @@ both data and state dependencies before excluding its output from a join.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, Value
 from isel import generic_ops, matchers
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
@@ -70,7 +70,12 @@ def load_fold_would_cycle(load: Operation, consumer: Operation) -> bool:
         operand.value
         for operand in consumer.operands
         if operand.value.type is not type_state
-        and (not (isinstance(operand.value, OpResult) and operand.value.owner is load))
+        and (
+            not (
+                isinstance(operand.value.owner, Operation)
+                and operand.value.owner is load
+            )
+        )
     ]
     seen: set[Value] = set()
     while pending:
@@ -78,7 +83,7 @@ def load_fold_would_cycle(load: Operation, consumer: Operation) -> bool:
         if value in seen:
             continue
         seen.add(value)
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             if value.owner is load:
                 return True
             pending.extend(operand.value for operand in value.owner.operands)
@@ -115,7 +120,7 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
         value = pending.pop()
         if value is output:
             retained.append(incoming)
-        elif isinstance(value, OpResult) and value.owner.name is STATE_JOIN:
+        elif isinstance(value.owner, Operation) and value.owner.name is STATE_JOIN:
             pending.extend(operand.value for operand in value.owner.operands)
         else:
             retained.append(value)
@@ -128,7 +133,7 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
         if value in seen:
             continue
         seen.add(value)
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             if value.owner is load:
                 return None
             pending.extend(operand.value for operand in value.owner.operands)

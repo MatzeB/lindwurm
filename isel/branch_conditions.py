@@ -21,12 +21,10 @@ from dataclasses import dataclass
 from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -60,7 +58,7 @@ _CONSTANTS = (
 def logical_parts(value: Value) -> tuple[bool, Value, Value] | None:
     """Whether `value` is an `i1` and (True) or or (False), bitwise or logical
     (LLVM's m_LogicalAnd/m_LogicalOr), with its two parts; or None."""
-    if not isinstance(value, OpResult) or g.value_type(value) != _I1:
+    if not isinstance(value.owner, Operation) or g.value_type(value) != _I1:
         return None
     operation = value.owner
     if operation.name in (ops.I_And, ops.I_Or):
@@ -182,25 +180,26 @@ class _Edges:
 
 def _operation_of(value: Value) -> Operation | None:
     """The instruction defining `value`, in LLVM's sense: not a constant."""
-    if not isinstance(value, OpResult) or value.owner.name in _CONSTANTS:
+    if not isinstance(value.owner, Operation) or value.owner.name in _CONSTANTS:
         return None
     return value.owner
 
 
 # What a condition depends on: operations, and block arguments, which LLVM
 # would have as phis.
-type _Node = Operation | BlockArgument
+type _Node = Operation | Value
 
 
 def _node(value: Value) -> _Node | None:
-    if isinstance(value, BlockArgument):
+    if isinstance(value.owner, Block):
         return None if value.type is type_state else value
     return _operation_of(value)
 
 
 def _inputs(node: _Node) -> list[Value]:
-    if isinstance(node, BlockArgument):
-        return [edge.operands[node.index].value for edge in node.owner.ins]
+    if isinstance(node, Value):
+        assert isinstance(node.owner, Block)
+        return [edge.operands[node.number].value for edge in node.owner.ins]
     return g.data_inputs(node)
 
 
@@ -208,7 +207,7 @@ def _users(node: _Node) -> list[_Node | None]:
     """What reads `node`'s value; None for a use that is neither."""
     uses = (
         node.uses
-        if isinstance(node, BlockArgument)
+        if isinstance(node, Value)
         else [use for result in node.results for use in result.uses]
     )
     users: list[_Node | None] = []
@@ -310,7 +309,7 @@ def _keep_together(
 
 
 def _in_block(value: Value, block: Block) -> bool:
-    if isinstance(value, BlockArgument):
+    if isinstance(value.owner, Block):
         return value.owner is block
     operation = _operation_of(value)
     return operation is None or operation.block is block
@@ -462,7 +461,7 @@ def _split(
         for value in g.data_inputs(node):
             if (
                 value not in leaves
-                and isinstance(value, OpResult)
+                and isinstance(value.owner, Operation)
                 and value.owner not in tree
                 and logical_parts(value) is not None
             ):

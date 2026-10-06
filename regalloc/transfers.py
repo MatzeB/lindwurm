@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 
-from ir.ir import TERMINATOR, Operation, OpResult, Value
+from ir.ir import TERMINATOR, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -217,7 +217,7 @@ class TransferQueue:
                 ):
                     source = operand.value
                     dest = assigned_register(result)
-                    if not isinstance(source, OpResult) or dest is None:
+                    if not isinstance(source.owner, Operation) or dest is None:
                         continue
                     ty = source.type
                     producer = source.owner

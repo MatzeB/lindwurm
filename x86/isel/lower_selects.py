@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ir.ir import BlockArgument, Operation
+from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.lower_selects import SelectLoweringPolicy, lower_selects
@@ -36,10 +36,10 @@ def _profitable(
             return True
         other = select.operands[3 - arm].value
         if (
-            isinstance(other, BlockArgument)
+            isinstance(other.owner, Block)
             and other.owner is select.block
             and any(
-                edge.operands[other.index].value is select.results[0]
+                edge.operands[other.number].value is select.results[0]
                 for edge in other.owner.ins
             )
             and any(

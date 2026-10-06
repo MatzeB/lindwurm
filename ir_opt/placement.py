@@ -35,12 +35,10 @@ from ir.ir import (
     KEEP,
     TERMINATOR,
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     IROperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -140,10 +138,7 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
 
 
 def _definition_block(value: Value) -> Block:
-    if isinstance(value, OpResult):
-        return value.owner.block
-    assert isinstance(value, BlockArgument)
-    return value.owner
+    return value.owner.block
 
 
 def _use_block(use: IROperand) -> Block:
@@ -173,7 +168,7 @@ def _describe(operation: Operation) -> str:
 def _defining_operations(operation: Operation) -> Iterator[Operation]:
     for operand in operation.operands:
         value = operand.value
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             yield value.owner
 
 

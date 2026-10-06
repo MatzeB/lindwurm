@@ -7,11 +7,10 @@ import pytest
 from ir.critical_edges import split_edge
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     BlockEdgeOperand,
+    Operation,
     OpOperand,
-    OpResult,
 )
 from ir.verify import VerifyContext, check_block
 from llvm_parse.parser import parse
@@ -65,7 +64,7 @@ def _check_callee_saves(function: MIFunction, edge: BlockEdge, first: int) -> No
     ):
         assert isinstance(argument.type, FixedRegisterResult)
         value = operand.value
-        assert isinstance(value, BlockArgument) and value.owner is function.entry()
+        assert isinstance(value.owner, Block) and value.owner is function.entry()
         assert isinstance(value.type, FixedRegisterResult)
         assert value.type.register is argument.type.register
 
@@ -128,7 +127,7 @@ def test_diamond_phi_and_implicit_branch_target() -> None:
     assert len(join.arguments) == 2
     assert left.outs[0].operands[1].value is entry.arguments[1]
     constant = right.outs[0].operands[1].value
-    assert isinstance(constant, OpResult) and constant.owner.properties.src == 7
+    assert isinstance(constant.owner, Operation) and constant.owner.properties.src == 7
     assert join.outs[0].operands[1].value is join.arguments[1]
 
 
@@ -152,7 +151,7 @@ def test_phi_loop_initializes_arguments_once_and_resolves_backedge() -> None:
     backedge = loop.outs[0]
     assert backedge.operands[0].value is loop.arguments[0]
     result = backedge.operands[1].value
-    assert isinstance(result, OpResult) and result.owner.block is loop
+    assert isinstance(result.owner, Operation) and result.owner.block is loop
     assert any(operand.value is loop.arguments[1] for operand in result.owner.operands)
     assert done.outs[0].operands[1].value is result
 
@@ -189,10 +188,10 @@ def test_edges_carry_state_after_store_and_load() -> None:
     """)
     entry, read = function.entry(), _block(function, "read")
     stored = entry.outs[0].operands[0].value
-    assert isinstance(stored, OpResult) and stored.owner.block is entry
+    assert isinstance(stored.owner, Operation) and stored.owner.block is entry
     assert stored.owner.operands[0].value is entry.arguments[0]
     loaded = read.outs[0].operands[1].value
-    assert isinstance(loaded, OpResult) and loaded.owner.block is read
+    assert isinstance(loaded.owner, Operation) and loaded.owner.block is read
     assert loaded.owner.operands[0].value is read.arguments[0]
     assert read.outs[0].operands[0].value is loaded.owner.results[0]
 
@@ -271,17 +270,20 @@ def test_multiple_phis_keep_argument_order_and_pointer_values() -> None:
         edge = _block(function, name).outs[0]
         count_value = edge.operands[1].value
         assert (
-            isinstance(count_value, OpResult)
+            isinstance(count_value.owner, Operation)
             and count_value.owner.properties.src == count
         )
         pointer = edge.operands[2].value
         if name == "left":
             assert pointer is function.entry().arguments[2]
         else:
-            assert isinstance(pointer, OpResult) and pointer.owner.properties.src == 0
+            assert (
+                isinstance(pointer.owner, Operation)
+                and pointer.owner.properties.src == 0
+            )
     assert join.outs[0].operands[1].value is join.arguments[2]
     state = join.outs[0].operands[0].value
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     assert any(operand.value is join.arguments[1] for operand in state.owner.operands)
 
 
@@ -302,7 +304,7 @@ def test_builtin_state_forwarding_resolves_edge_operands(has_store: bool) -> Non
     entry = function.entry()
     state = entry.outs[0].operands[0].value
     if has_store:
-        assert isinstance(state, OpResult) and state.owner.name.name == "MOV32mr"
+        assert isinstance(state.owner, Operation) and state.owner.name.name == "MOV32mr"
         assert state.owner.operands[0].value is entry.arguments[0]
     else:
         assert state is entry.arguments[0]

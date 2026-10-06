@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, BlockArgument, OpResult, Value
+from ir.ir import Block, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
@@ -75,12 +75,7 @@ def _propagate(
 ) -> None:
     if is_arbitrary(value):
         return
-    if isinstance(value, BlockArgument):
-        definition = value.owner
-    elif isinstance(value, OpResult):
-        definition = value.owner.block
-    else:
-        definition = None
+    definition = value.owner.block
     if at_end:
         pending = [block]
     else:
@@ -105,8 +100,7 @@ def compute_liveness(exclude: set[Register], function: MIFunction) -> LivenessIn
 
     Local uses need no boundary facts. Other uses seed a predecessor walk,
     stopped by the SSA definition or an already visited boundary. Scan uses
-    in deterministic program order, not mutable use-list or set order. Bare
-    Values are treated as external definitions, as in the instruction walk.
+    in deterministic program order, not mutable use-list or set order.
     """
     liveness = {block: BlockLiveness({}, {}) for block in function.blocks}
     predecessors = {

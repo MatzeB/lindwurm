@@ -14,7 +14,7 @@ from enum import IntEnum
 from io import StringIO
 from typing import TextIO
 
-from ir.ir import Block, BlockArgument, Operation, OpResult, Type, Value
+from ir.ir import Block, Operation, Type, Value
 from ir.print import PrintContext, print_block, print_operation
 
 from .jump_table import jump_tables
@@ -50,9 +50,9 @@ class MIValueNames:
             value
             if isinstance(value, Block)
             else value.owner._block
-            if isinstance(value, OpResult)
+            if isinstance(value.owner, Operation)
             else value.owner
-            if isinstance(value, BlockArgument)
+            if isinstance(value.owner, Block)
             else None
         )
         self.function = (

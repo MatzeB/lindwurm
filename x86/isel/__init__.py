@@ -6,13 +6,11 @@ from typing import cast
 
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     IROperand,
     Operation,
     OperationName,
     OpOperand,
-    OpResult,
     Type,
     Value,
 )
@@ -428,11 +426,11 @@ def _isel_address_op(
 
 
 def _state_ref_value(ctx: X86ISel, reference: Value) -> Value | Forward:
-    if isinstance(reference, BlockArgument):
+    if isinstance(reference.owner, Block):
         source = reference.owner
         _enqueue_predecessors(ctx, source)
         return _add_block_arguments(ctx, source)
-    assert isinstance(reference, OpResult)
+    assert isinstance(reference.owner, Operation)
     operation = reference.owner
     if operation.name is ARBITRARY:
         return isel_arbitrary_state(ctx)
@@ -452,7 +450,7 @@ def _state_ref_value(ctx: X86ISel, reference: Value) -> Value | Forward:
 def _set_or_enqueue_state(ctx: X86ISel, operand: IROperand, reference: Value) -> None:
     state = _state_ref_value(ctx, reference)
     if isinstance(state, Forward):
-        assert isinstance(state.source_value, OpResult)
+        assert isinstance(state.source_value.owner, Operation)
         assert state.source_value.type is type_state
         isel_enqueue_state_value(ctx, operand, state.source_value.owner)
     else:
@@ -641,7 +639,7 @@ def _match_load_address_operand(
     load's state then keeps the new instruction before intervening effects,
     even if the user followed them in the unscheduled operation list.
     """
-    if not isinstance(source_value, OpResult):
+    if not isinstance(source_value.owner, Operation):
         return None
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
@@ -1735,7 +1733,7 @@ def _emit_flag_operation(
     return add_reg_res(operation, op.RES_EFLAGS)
 
 
-def flag_producer_result(operation: Operation) -> OpResult:
+def flag_producer_result(operation: Operation) -> Value:
     """The result of a `FLAG_PRODUCERS` instruction its flags describe; a
     memory form has its state result in front of it."""
     name = operation.name
@@ -1842,7 +1840,7 @@ def _reuse_flags(
         isel_map_value(ctx, source_value, value)
     else:
         value = _isel_value_now(ctx, source_value)
-    if not isinstance(value, OpResult):
+    if value is None or not isinstance(value.owner, Operation):
         return None
     producer = value.owner
     if producer.name in (I_LEA64r, I_LEA64_32r):
@@ -2105,7 +2103,8 @@ def _isel_condition(
         # A byte `and`/`or`/`xor` leaves the flags `test` would.
         value = _isel_value_now(ctx, llvm_conv)
         if (
-            isinstance(value, OpResult)
+            value is not None
+            and isinstance(value.owner, Operation)
             and value.owner.name in _BYTE_FORMS
             and value is value.owner.results[0]
         ):
@@ -2226,7 +2225,8 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
     block = isel_block(ctx, source_block)
     if (call := _match_tail_call(ctx, llvm_return)) is not None:
         state, value = _isel_call(ctx, call, tail=True)
-        assert isinstance(state, OpResult)
+        assert isinstance(state, Value)
+        assert isinstance(state.owner, Operation)
         # This is an ABI restoration edge, not a branch to emitted code. Its
         # operands make callee-save restoration visible to allocation and the
         # independent verifier. Call arguments remain operation operands.
@@ -2250,7 +2250,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
     new_mi_operation(I_RET64, block)
     edge = block.add_successor(ctx.exit)
 
-    assert ctx.exit_state.index == 0
+    assert ctx.exit_state.number == 0
     operand = edge.add_operand()
 
     returned: list[Value] = []
@@ -4216,7 +4216,7 @@ def _isel_divrem(
     return state, result
 
 
-def _isel_parameter(ctx: X86ISel, llvm_phi: BlockArgument) -> Value:
+def _isel_parameter(ctx: X86ISel, llvm_phi: Value) -> Value:
     source_block = g.value_block(llvm_phi)
     assert source_block is not None
     _add_block_arguments(ctx, source_block)
@@ -4950,7 +4950,7 @@ def _isel_state(ctx: X86ISel, instruction: Operation) -> Value | Forward:
 
 
 def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
-    if isinstance(value, BlockArgument):
+    if isinstance(value.owner, Block):
         return _isel_parameter(ctx, value)
     operation = g.operation(value)
     rule = VALUE_RULES.get(operation.name)
@@ -5095,7 +5095,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             if state_value is None:
                 state_value = _isel_state(ctx, instruction)
             if isinstance(state_value, Forward):
-                assert isinstance(state_value.source_value, OpResult)
+                assert isinstance(state_value.source_value.owner, Operation)
                 assert state_value.source_value.type is type_state
                 instruction = state_value.source_value.owner
                 continue

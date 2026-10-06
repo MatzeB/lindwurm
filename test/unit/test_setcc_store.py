@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from ir.ir import OpResult
+from ir.ir import Operation
 from llvm_parse.parser import parse
 from passes.run import PassRunContext
 from x86.parse import parse_mir
@@ -98,7 +98,7 @@ def test_store_state_and_flag_clobber(effect: str) -> None:
     operations = function.entry().operations
     store = next(op for op in operations if op.name.name == "SETCCm")
     incoming = store.operands[0].value
-    assert isinstance(incoming, OpResult)
+    assert isinstance(incoming.owner, Operation)
     assert incoming.owner.name.name in ("MOV8mi", "CALL64pcrel32")
     _compile(source)
 

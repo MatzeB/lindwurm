@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from ir.ir import Block, BlockArgument, BlockEdgeOperand, Type, Value
+from ir.ir import Block, BlockEdgeOperand, Type, Value
 from ir.mutate import remove_block_argument, replace_uses_with
 
 
@@ -30,14 +30,14 @@ from ir.mutate import remove_block_argument, replace_uses_with
 class SSAConstruct:
     block_values: dict[Block, BlockValues] = field(default_factory=dict, repr=False)
     _pending: deque[BlockArgumentIndex] = field(default_factory=deque, repr=False)
-    _simplify: deque[BlockArgument] = field(default_factory=deque, repr=False)
-    _complete: set[BlockArgument] = field(default_factory=set, repr=False)
+    _simplify: deque[Value] = field(default_factory=deque, repr=False)
+    _complete: set[Value] = field(default_factory=set, repr=False)
     _replacements: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
 @dataclass(slots=True, frozen=True)
 class BlockArgumentIndex:
-    block_argument: BlockArgument = field(repr=False)
+    block_argument: Value = field(repr=False)
     index: int
 
 
@@ -117,20 +117,22 @@ def ssa_write(bv: BlockValues, index: int, value: Value) -> None:
 
 def _fill(construct: SSAConstruct, pending: BlockArgumentIndex) -> None:
     argument = pending.block_argument
+    assert isinstance(argument.owner, Block)
     for edge in argument.owner.ins:
         predecessor = ssa_values(construct, edge.source)
         value = _read(predecessor, pending.index, argument.type)
-        edge.operands[argument.index].set(value)
+        edge.operands[argument.number].set(value)
     construct._complete.add(argument)
     construct._simplify.append(argument)
 
 
-def _simplify(construct: SSAConstruct, argument: BlockArgument) -> None:
+def _simplify(construct: SSAConstruct, argument: Value) -> None:
     if argument not in construct._complete:
         return
+    assert isinstance(argument.owner, Block)
     same: Value | None = None
     for edge in argument.owner.ins:
-        value = edge.operands[argument.index].value
+        value = edge.operands[argument.number].value
         if value is argument:
             continue
         if same is None:
@@ -143,7 +145,7 @@ def _simplify(construct: SSAConstruct, argument: BlockArgument) -> None:
 
     # Replacing this argument can make its argument users trivial too. Capture
     # their identities before removing an argument renumbers edge operands.
-    users: dict[BlockArgument, None] = {}
+    users: dict[Value, None] = {}
     for use in argument.uses:
         if isinstance(use, BlockEdgeOperand):
             user = use.owner.dest.arguments[use.number]

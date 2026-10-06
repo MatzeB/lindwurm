@@ -15,7 +15,6 @@ from ir.ir import (
     TERMINATOR,
     Block,
     Operation,
-    OpResult,
     Region,
     Value,
 )
@@ -78,7 +77,7 @@ def operand_value(operation: Operation, spec: MIOperandSpec) -> Value:
     return value
 
 
-def result(operation: Operation, spec: MIOperandSpec) -> OpResult:
+def result(operation: Operation, spec: MIOperandSpec) -> Value:
     assert isinstance(spec, (WriteRegister, WriteState, AntiDependencyState))
     return operation.results[spec.result_index]
 
@@ -89,7 +88,7 @@ def _combine_sub32rr(ctx: CombineContext, operation: Operation) -> Operation | N
 
     if ctx.iteration >= 1:
         src1 = operand_value(operation, op.OP_src1)
-        if isinstance(src1, OpResult):
+        if isinstance(src1.owner, Operation):
             src1_owner = src1.owner
             if (
                 src1_owner.name is I_MOV32ri
@@ -176,7 +175,7 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
     assert isinstance(source_spec, ReadRegister)
     operand = operation.operands[source_spec.operand_index]
     source = operand.value
-    while isinstance(source, OpResult) and (
+    while isinstance(source.owner, Operation) and (
         source.owner.name in REGISTER_EXTENSIONS or source.owner.name is I_MOV32rr
     ):
         extension = source.owner
@@ -186,7 +185,7 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
             invalidate_operation(extension)
 
     if (
-        not isinstance(source, OpResult)
+        not isinstance(source.owner, Operation)
         or source.owner.name is not I_SETCCr
         or len(source.uses) != 1
         or source.owner.block is not operation.block

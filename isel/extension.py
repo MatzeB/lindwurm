@@ -40,7 +40,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
-from ir.ir import BlockArgument, OpResult, Value
+from ir.ir import Block, Operation, Value
 
 
 class ExtensionKind(Enum):
@@ -71,7 +71,7 @@ class Extension:
 
 
 type Extensions = tuple[Extension, ...]
-type ExtensionRule = Callable[[OpResult, "KnownExtensions"], Extensions]
+type ExtensionRule = Callable[[Value, "KnownExtensions"], Extensions]
 
 
 def _meet_one(a: Extension, b: Extension) -> Extension | None:
@@ -122,9 +122,9 @@ class KnownExtensions:
             return ()
         self._pending.add(value)
         try:
-            if isinstance(value, OpResult):
+            if isinstance(value.owner, Operation):
                 result = self.rule(value, self)
-            elif isinstance(value, BlockArgument):
+            elif isinstance(value.owner, Block):
                 result = self._block_argument(value)
             else:
                 result = ()
@@ -133,7 +133,8 @@ class KnownExtensions:
         self._cache[value] = result
         return result
 
-    def _block_argument(self, argument: BlockArgument) -> Extensions:
+    def _block_argument(self, argument: Value) -> Extensions:
+        assert isinstance(argument.owner, Block)
         if not self.infer_block_arguments:
             return ()
         edges = argument.owner.ins
@@ -141,7 +142,7 @@ class KnownExtensions:
             return ()
         result: Extensions | None = None
         for edge in edges:
-            operand = edge.operands[argument.index]
+            operand = edge.operands[argument.number]
             incoming = operand._value
             if incoming is None:
                 # Not selected yet.

@@ -25,12 +25,10 @@ from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
     TERMINATOR,
     Block,
-    BlockArgument,
     BlockEdge,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -288,7 +286,7 @@ class RegAllocContext:
     )
     # Header arguments standing in for a value throughout a loop. They hold
     # its bits, so they share its stack slot.
-    carried: dict[BlockArgument, CarriedValue] = field(default_factory=dict, repr=False)
+    carried: dict[Value, CarriedValue] = field(default_factory=dict, repr=False)
     # Carried arguments whose shared slot was filled before their loop: the
     # store of the value they stand in for serves them too.
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
@@ -323,7 +321,7 @@ def _is_rematerializable(value: Value) -> bool:
     reads a register. A load from the constant pool qualifies: nothing orders
     it; so does the address of a stack slot.
     """
-    if not isinstance(value, OpResult):
+    if not isinstance(value.owner, Operation):
         return False
     operation = value.owner
     return (
@@ -692,8 +690,7 @@ def _weight(ctx: RegAllocContext, block: Block) -> float:
 
 
 def _definition_block(value: Value) -> Block:
-    assert isinstance(value, (BlockArgument, OpResult))
-    return value.owner if isinstance(value, BlockArgument) else value.owner.block
+    return value.owner.block
 
 
 def _prepare_loop_costs(ctx: RegAllocContext) -> None:
@@ -1081,7 +1078,7 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
             original, SpillPoint(before.block, operations[index - 1] if index else None)
         )
     saved = _copy_value(state, current, before)
-    assert isinstance(saved, OpResult)
+    assert isinstance(saved.owner, Operation)
     ctx.origin[saved] = original
     _free_register(state, current, state.register[original], " (preserved)")
     _assign_register(state, saved, register, " (preserved)")
@@ -1186,7 +1183,7 @@ def _pin_fixed_and_tied(
     state: RegAllocState,
     operation: MIOperation,
     operands: list[OpOperand],
-    results: list[OpResult],
+    results: list[Value],
     constraints: list[OperandConstraintType | None],
     num_constraints: int,
     pinned: ValueSet,
@@ -1391,7 +1388,7 @@ def _pin_fixed_and_tied(
 
 
 def _place_arbitrary_tie(
-    state: RegAllocState, operation: MIOperation, result: OpResult, pinned: ValueSet
+    state: RegAllocState, operation: MIOperation, result: Value, pinned: ValueSet
 ) -> None:
     """Place the result tied to an operand that reads an ARBITRARY value.
 
@@ -1424,7 +1421,7 @@ def _resolve_operands(
     state: RegAllocState,
     operation: MIOperation,
     operands: list[OpOperand],
-    results: list[OpResult],
+    results: list[Value],
     constraints: list[OperandConstraintType | None],
     num_constraints: int,
     pinned: ValueSet,
@@ -1509,7 +1506,7 @@ def _resolve_operands(
 def _assign_results(
     state: RegAllocState,
     operation: MIOperation,
-    results: list[OpResult],
+    results: list[Value],
     pinned: ValueSet,
     vacated: list[Register],
 ) -> None:
@@ -1788,7 +1785,7 @@ def reconcile_edge(
         source_register = source.register.get(transfer.source)
         target_register = target.register.get(transfer.target)
         transfer_source = transfer.source
-        if isinstance(transfer_source, OpResult) and transfer_source.owner is at:
+        if transfer_source.owner is at:
             # Defined by the terminator itself, after all edge moves execute.
             # The registers must already agree; nothing emitted in front of the
             # terminator can fix a mismatch.
@@ -2118,10 +2115,10 @@ def _tracked(ctx: RegAllocContext, value: Value) -> bool:
     return False
 
 
-def _block_arguments(ctx: RegAllocContext, block: Block) -> list[BlockArgument]:
+def _block_arguments(ctx: RegAllocContext, block: Block) -> list[Value]:
     """The block's arguments that need a place.
 
-    Read `argument.index` rather than the position in this list to find the
+    Read `argument.number` rather than the position in this list to find the
     operand feeding one: demoting an argument renumbers the rest.
     """
     return [argument for argument in block.arguments if _tracked(ctx, argument)]
@@ -2140,7 +2137,7 @@ def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
         if _tracked(ctx, value):
             transfers.append(Transfer(value, value))
     for argument in _block_arguments(ctx, block):
-        operand = edge.operands[argument.index]
+        operand = edge.operands[argument.number]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
         if is_arbitrary(operand_value):
@@ -2198,9 +2195,7 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
     )
 
 
-def _demote_argument(
-    ctx: RegAllocContext, block: Block, argument: BlockArgument
-) -> None:
+def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:
     """Decide a block argument lives in memory rather than a register.
 
     A value in memory needs no block argument at all: the slot is the same one
@@ -2216,7 +2211,7 @@ def _demote_argument(
     if DEBUG:
         print(f"  Demote block argument {get_value_name(argument)} to memory")
     _stack_object(ctx, argument)
-    index = argument.index
+    index = argument.number
     for edge in block.ins:
         operand = edge.operands[index]
         operand_value = operand.value
@@ -2417,14 +2412,14 @@ def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool
     how often each allocated predecessor runs, comes from memory: a join that
     the paths through a loop reach mostly with the value of a demoted loop
     argument, unchanged."""
-    if not isinstance(value, BlockArgument) or value.owner is not block:
+    if value.owner is not block:
         return False
     in_memory = in_register = 0.0
     for edge in block.ins:
         exit_state = ctx.exit_states.get(edge.source)
         if exit_state is None:
             continue
-        incoming = edge.operands[value.index].value
+        incoming = edge.operands[value.number].value
         weight = _weight(ctx, edge.source)
         if incoming in exit_state.register:
             in_register += weight
@@ -2549,7 +2544,7 @@ def _yield_register(ctx: RegAllocContext, state: AllocState, value: Value) -> No
 def _carried_preferences(
     ctx: RegAllocContext,
     block: Block,
-    argument: BlockArgument,
+    argument: Value,
     allocated: list[Block],
 ) -> tuple[RegisterUnits, tuple[Hint, ...]]:
     """What the values that edges not allocated yet will carry into `argument`
@@ -2573,11 +2568,11 @@ def _carried_preferences(
     for edge in block.ins:
         if edge.source in allocated:
             continue
-        value = edge.operands[argument.index].value
+        value = edge.operands[argument.number].value
         weight = _edge_weight(ctx, edge)
         for register, share in _defined_registers(value):
             hints.append(Hint(register, 0, weight * share))
-        if not isinstance(value, OpResult):
+        if not isinstance(value.owner, Operation):
             continue
         definition = value.owner
         if definition.block not in ctx.flow.blocks:
@@ -2610,15 +2605,15 @@ def _defined_registers(value: Value) -> list[tuple[Register, float]]:
         return [(value_type.register, 1.0)]
     # An argument demoted to memory is gone from its block already; its
     # reads become reloads once their block is allocated.
-    if not isinstance(value, BlockArgument):
+    if not isinstance(value.owner, Block):
         return []
     arguments = value.owner.arguments
-    if not (0 <= value.index < len(arguments) and arguments[value.index] is value):
+    if not (0 <= value.number < len(arguments) and arguments[value.number] is value):
         return []
     edges = value.owner.ins
     found: list[tuple[Register, float]] = []
     for edge in edges:
-        incoming = edge.operands[value.index].value.type
+        incoming = edge.operands[value.number].value.type
         if isinstance(incoming, FixedRegisterResult):
             found.append((incoming.register, 1.0 / len(edges)))
     return found
@@ -2627,7 +2622,7 @@ def _defined_registers(value: Value) -> list[tuple[Register, float]]:
 def _argument_register(
     ctx: RegAllocContext,
     block: Block,
-    argument: BlockArgument,
+    argument: Value,
     argument_type: RegisterClassResult,
     assigned_units: RegisterUnits,
     allocated: list[Block],
@@ -2649,7 +2644,7 @@ def _argument_register(
         predecessor = edge.source
         if predecessor not in allocated:
             continue
-        operand = edge.operands[argument.index]
+        operand = edge.operands[argument.number]
         operand_value = operand.value
         assert isinstance(operand_value, Value)
         register = ctx.exit_states[predecessor].register.get(operand_value)
@@ -2816,9 +2811,9 @@ def _after_definition(value: Value) -> Operation:
     as the call of an invoke, is the top of that edge's block: split critical
     edges make it the only way in.
     """
-    if isinstance(value, BlockArgument):
+    if isinstance(value.owner, Block):
         return _top_of(value.owner)
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     operation = value.owner
     block = operation.block
     operations = block.operations
@@ -3074,11 +3069,8 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
     """
     restored = {value for _, value in ctx.edge_restores}
     for value in sorted(restored, key=ctx.value_order.__getitem__):
-        parameters: dict[Block, BlockArgument] = {}
-        assert isinstance(value, (BlockArgument, OpResult))
-        definition_block = (
-            value.owner if isinstance(value, BlockArgument) else value.owner.block
-        )
+        parameters: dict[Block, Value] = {}
+        definition_block = value.owner.block
         for block in function.blocks:
             state = ctx.entry_states.get(block)
             if (
@@ -3109,7 +3101,7 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
                 incoming = ctx.edge_restores.get(
                     (terminator, value), parameters.get(edge.source, value)
                 )
-                assert len(edge.operands) == parameter.index
+                assert len(edge.operands) == parameter.number
                 edge.add_operand(incoming)
 
 
@@ -3226,10 +3218,10 @@ def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) ->
         # copy and callee-save eviction at the definition.
         if 2 * weights.get(value, 0.0) < _weight(ctx, block):
             continue
-        if isinstance(value, OpResult) and value.owner.has_trait(TERMINATOR):
+        if isinstance(value.owner, Operation) and value.owner.has_trait(TERMINATOR):
             continue
         cursor = ctx.flow.cursor(block)
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             cursor.move(value.owner)
         constraint = value.type
         assert isinstance(constraint, FixedRegisterResult)

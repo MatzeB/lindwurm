@@ -20,11 +20,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ir.ir import (
-    BlockArgument,
+    Block,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
@@ -100,8 +99,8 @@ def _value_inputs(
             for argument in block.arguments:
                 if _whole_register(argument):
                     inputs[argument] = [
-                        edge.operands[argument.index].value
-                        if argument.index < len(edge.operands)
+                        edge.operands[argument.number].value
+                        if argument.number < len(edge.operands)
                         else None
                         for edge in block.ins
                     ]
@@ -211,7 +210,7 @@ def remove_unused(function: MIFunction, values: set[Value]) -> None:
     removable = {
         value
         for value in values
-        if not (isinstance(value, BlockArgument) and value.owner in fixed)
+        if not (isinstance(value.owner, Block) and value.owner in fixed)
     }
     needed: set[Value] = set()
     worklist: list[Value] = []
@@ -222,7 +221,7 @@ def remove_unused(function: MIFunction, values: set[Value]) -> None:
             worklist.append(value)
 
     for value in removable:
-        if isinstance(value, OpResult) and any(
+        if isinstance(value.owner, Operation) and any(
             result.uses for result in value.owner.results if result is not value
         ):
             need(value)
@@ -241,19 +240,19 @@ def remove_unused(function: MIFunction, values: set[Value]) -> None:
                     need(value)
     while worklist:
         value = worklist.pop()
-        if isinstance(value, BlockArgument):
+        if isinstance(value.owner, Block):
             for edge in value.owner.ins:
-                need(edge.operands[value.index].value)
+                need(edge.operands[value.number].value)
         else:
-            assert isinstance(value, OpResult)
+            assert isinstance(value.owner, Operation)
             if value.owner.name is I_MOV64rr:
                 need(value.owner.operands[0].value)
 
     dead = removable - needed
     for value in dead:
-        if isinstance(value, BlockArgument):
+        if isinstance(value.owner, Block):
             remove_block_argument(value)
-    pending = {value.owner for value in dead if isinstance(value, OpResult)}
+    pending = {value.owner for value in dead if isinstance(value.owner, Operation)}
     while pending:
         unused = [
             operation

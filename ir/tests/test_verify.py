@@ -6,13 +6,13 @@ from typing import cast
 import pytest
 
 from ir.ir import (
+    BLOCK,
     Block,
     BlockEdge,
     BlockEdgeOperand,
     Operation,
     OperationName,
     OpOperand,
-    OpResult,
     Region,
     Type,
     Value,
@@ -21,6 +21,7 @@ from ir.tests.helpers import make_block, verify_region
 from ir.verify import (
     VerifyContext,
     check_block,
+    check_block_argument,
     check_op_operand,
     check_op_result,
     check_operation,
@@ -92,7 +93,7 @@ def test_verifier_rejects_malformed_edges(damage: str, message: str) -> None:
 )
 def test_operation_operand_diagnostics(damage: str, message: str) -> None:
     op = Operation(OperationName("consumer"))
-    value = Value(Type())
+    value = Block().add_argument(Type())
     operand = op.add_operand(value)
     match damage:
         case "owner":
@@ -128,7 +129,9 @@ def test_operation_result_diagnostics(damage: str, message: str) -> None:
             result.number = 9
         case "uses":
             # A stale use points elsewhere but is still recorded on this result.
-            use = Operation(OperationName("consumer")).add_operand(Value(Type()))
+            use = Operation(OperationName("consumer")).add_operand(
+                Block().add_argument(Type())
+            )
             result.uses.append(use)
     ctx = VerifyContext()
     check_op_result(ctx, op, result, 0)
@@ -142,10 +145,35 @@ def test_verifier_rejects_wrong_operation_operand_and_result_types() -> None:
     op = Operation(OperationName("op"))
     check_operation(ctx, block, cast(Operation, object()), True)
     check_op_operand(ctx, op, cast(OpOperand, object()), 0)
-    check_op_result(ctx, op, cast(OpResult, object()), 0)
-    assert len(ctx.errors) == 3
+    check_op_result(ctx, op, cast(Value, object()), 0)
+    check_block_argument(ctx, block, 0, cast(Value, object()))
+    assert len(ctx.errors) == 4
     assert all("Wrong type" in error for error in ctx.errors)
     assert not ctx.context
+
+
+def test_verifier_rejects_values_in_wrong_producer_lists() -> None:
+    block = Block()
+    op = Operation(OperationName("op"))
+    argument = block.add_argument(Type())
+    result = op.add_result(Type())
+    ctx = VerifyContext()
+    check_op_result(ctx, op, argument, 0)
+    check_block_argument(ctx, block, 0, result)
+    assert len(ctx.errors) == 2
+    assert all("Bad owner link" in error for error in ctx.errors)
+
+
+@pytest.mark.parametrize("producer", ["block", "operation"])
+def test_verifier_reserves_block_opcode(producer: str) -> None:
+    region = Region(None)
+    block = make_block(region)
+    if producer == "block":
+        block.name = OperationName("other")
+    else:
+        block.operations.insert(0, Operation(BLOCK, block))
+    errors = verify_region(region)
+    assert len(errors) == 1 and "BLOCK opcode" in errors[0]
 
 
 @pytest.mark.parametrize(
@@ -158,7 +186,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
     if damage == "owner":
         arg.owner = Block()
     else:
-        arg.index = 2
+        arg.number = 2
     errors = verify_region(region)
     assert len(errors) == 1 and message in errors[0]
     assert "Block block0: Block argument" in errors[0]

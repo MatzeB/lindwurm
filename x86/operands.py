@@ -15,7 +15,6 @@ from enum import Enum
 
 from ir.ir import (
     OpOperand,
-    OpResult,
     Value,
 )
 from isel.isel import (
@@ -292,7 +291,7 @@ def add_reg_res_direct(
     operation: MIOperation,
     constraint: ResultConstraintType,
     tied_to: int | None = None,
-) -> OpResult:
+) -> Value:
     if isinstance(constraint, RegisterClassResult):
         if constraint.register_class in (CLS_FR32, CLS_FR64):
             constraint.register_class = CLS_VR128
@@ -330,7 +329,7 @@ def add_reg_res_direct(
     return result
 
 
-def add_reg_res(operation: MIOperation, operand_spec: MIOperandSpec) -> OpResult:
+def add_reg_res(operation: MIOperation, operand_spec: MIOperandSpec) -> Value:
     assert isinstance(operand_spec, WriteRegister)
     assert operand_spec.result_index == len(operation.results)
     constraint = make_result_constraint(operand_spec.constraint)
@@ -338,7 +337,7 @@ def add_reg_res(operation: MIOperation, operand_spec: MIOperandSpec) -> OpResult
     return add_reg_res_direct(operation, constraint, tied_to)
 
 
-def add_state_res(operation: MIOperation, operand_spec: MIOperandSpec) -> OpResult:
+def add_state_res(operation: MIOperation, operand_spec: MIOperandSpec) -> Value:
     if isinstance(operand_spec, WriteState):
         assert operand_spec.result_index == len(operation.results)
         type = type_state

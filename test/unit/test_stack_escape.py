@@ -6,7 +6,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Value
+from ir.ir import Block
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.parse import ParseError
@@ -48,7 +48,9 @@ def test_invalid_escape_fact_is_rejected() -> None:
 def test_default_and_compiler_private_slots() -> None:
     assert not StackObject(8, 8).does_not_escape
     for register_class, size in ((CLS_GR64, 8), (CLS_VR128, 16)):
-        slot = make_spill_slot(Value(RegisterClassResult(register_class)))
+        slot = make_spill_slot(
+            Block().add_argument(RegisterClassResult(register_class))
+        )
         assert slot.does_not_escape
         assert slot.size_bytes == size
         assert slot.alignment == size

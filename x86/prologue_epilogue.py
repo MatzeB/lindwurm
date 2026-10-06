@@ -26,11 +26,9 @@ from dataclasses import replace
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -184,7 +182,7 @@ def _set_up(
     for index, value in enumerate(pushes):
         stack_pointer, state = _push(before, value, stack_pointer, state)
         if saves and saves[index].slot.model is StackModel.CONTENTS_SSA:
-            assert isinstance(state, OpResult)
+            assert isinstance(state.owner, Operation)
             save = saves[index]
             save.contents = state.owner.add_result(StackContentsType(save.slot))
             function = before.block.parent
@@ -238,7 +236,7 @@ def _tear_down(
     for push in reversed(pushes):
         value, stack_pointer, state = _pop(before, push.register, stack_pointer, state)
         if push.contents is not None:
-            assert isinstance(value, OpResult)
+            assert isinstance(value.owner, Operation)
             assert isinstance(push.contents.type, StackContentsType)
             add_mi_operand(value.owner, push.contents.type, push.contents)
         restored[push.register] = value
@@ -329,7 +327,8 @@ def _insert_epilogues(
         (arg for arg in exit_block.arguments if assigned_register(arg) is R_RSP), None
     )
     exit_indices = {
-        assigned_register(argument): argument.index for argument in exit_block.arguments
+        assigned_register(argument): argument.number
+        for argument in exit_block.arguments
     }
     # Hand-written MIR may omit the ABI's stack-pointer argument. Keep the
     # restored value live through the exit in that case too.
@@ -351,7 +350,7 @@ def _insert_epilogues(
         assert isinstance(name, MIOperationName)
         assert name.control_flow is ControlFlowShape.EXIT
         assert rsp_argument is not None
-        rsp_index = rsp_argument.index
+        rsp_index = rsp_argument.number
         incoming_rsp = (
             edge.operands[rsp_index].value
             if rsp_index < len(edge.operands)
@@ -384,7 +383,7 @@ def _insert_epilogues(
         )
         if rbp_argument is not None:
             assert frame_pointer is not None
-            rbp_index = rbp_argument.index
+            rbp_index = rbp_argument.number
             incoming_rbp = (
                 edge.operands[rbp_index].value
                 if rbp_index < len(edge.operands)
@@ -412,7 +411,7 @@ def _insert_epilogues(
             edge.operands[rsp_index].set(restored_rsp)
         else:
             edge.add_operand(restored_rsp)
-        if rbp_argument is not None and rbp_argument.index == len(edge.operands):
+        if rbp_argument is not None and rbp_argument.number == len(edge.operands):
             edge.add_operand(restored_rbp)
         if state_input is not None:
             state_input.set(restored_state)
@@ -543,7 +542,7 @@ def _shrink_wrapped_frame(
 
 
 def _replace_argument(
-    argument: BlockArgument, value: Value, at_entry: dict[Block, Value]
+    argument: Value, value: Value, at_entry: dict[Block, Value]
 ) -> None:
     for use in list(argument.uses):
         use.set(value)

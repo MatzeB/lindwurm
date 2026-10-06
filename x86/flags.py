@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import copy
 
-from ir.ir import Operation, OpOperand, OpResult, Value
+from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mioperation import MIOperationName, ReadRegister, ReadState
 
@@ -28,7 +28,7 @@ from .operands import (
 )
 
 
-def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
+def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     """Split a memory CMP/TEST into a load and a repeatable register operation.
 
     Both replacements start at the old instruction's position. All memory
@@ -41,6 +41,7 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     does: the register operation's flags can be moved, copied or recomputed.
     """
     operation = flags.owner
+    assert isinstance(operation, Operation)
     opcode = operation.name
     if isinstance(opcode, MIOperationName) and opcode in UNFOLD_READ_MODIFY_WRITE:
         return _unfold_read_modify_write(operation, flags)
@@ -101,7 +102,7 @@ def x86_prepare_flag_rematerialization(flags: OpResult) -> OpResult | None:
     return new_flags
 
 
-def _unfold_read_modify_write(operation: Operation, flags: OpResult) -> OpResult | None:
+def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | None:
     opcode = operation.name
     assert isinstance(opcode, MIOperationName)
     if len(operation.results) != 2 or flags is not operation.results[1]:

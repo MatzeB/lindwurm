@@ -22,7 +22,7 @@ live at the bottom of the frame, are refused in such functions.
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, OpResult, Value
+from ir.ir import Block, Operation, Value
 from ir.mutate import remove_block_argument
 from ir.ssa_construction import (
     SSAConstruct,
@@ -213,9 +213,9 @@ def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
                 instruction, function
             ):
                 pointer = select_dynamic_alloca(ctx, instruction)
-                assert isinstance(pointer, OpResult)
+                assert isinstance(pointer.owner, Operation)
                 stack_pointer = pointer.owner.operands[0].value
-                assert isinstance(stack_pointer, OpResult)
+                assert isinstance(stack_pointer.owner, Operation)
                 adjustments.append(stack_pointer.owner)
     return adjustments
 
@@ -270,7 +270,7 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
             argument = block.add_argument(FixedRegisterResult(R_RSP))
             for edge in block.ins:
                 edge.add_operand(at_end(edge.source))
-            incoming = {edge.operands[argument.index].value for edge in block.ins}
+            incoming = {edge.operands[argument.number].value for edge in block.ins}
             current = argument
             if len(incoming) == 1:
                 (current,) = incoming
@@ -279,7 +279,7 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
             operation.operands[0].set(current)
             current = operation.results[0]
     for edge in exit_block.ins:
-        edge.operands[exit_rsp.index].set(at_end(edge.source))
+        edge.operands[exit_rsp.number].set(at_end(edge.source))
     # SSA construction shares the supplied type while discovering arguments.
     for block in blocks:
         for argument in block.arguments:

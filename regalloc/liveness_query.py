@@ -14,11 +14,9 @@ from dataclasses import dataclass, field
 from graph.dominance import DominatorTree, compute_dominator_tree
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -27,14 +25,6 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand
 from target.registers import Register
-
-
-def _definition(value: Value) -> Block | None:
-    if isinstance(value, BlockArgument):
-        return value.owner
-    if isinstance(value, OpResult):
-        return value.owner.block
-    return None
 
 
 @dataclass(slots=True)
@@ -127,25 +117,23 @@ class SSALivenessQuery:
             used |= 1 << self._number[block]
         if not used or not starts:
             return False
-        definition = _definition(value)
-        allowed = (1 << len(self._number)) - 1
-        if definition is not None:
-            dom = self._dom
-            if (
-                dom is not None
-                and dom.is_reachable(definition)
-                and starts.bit_length() <= len(dom.nodes)
-            ):
-                info = dom.nodes[definition]
-                # An old SSA instance cannot survive passing its definition
-                # again. Search only its strict dominance subtree. Reduced
-                # paths cannot leave and reenter this subtree without crossing
-                # the definition, which would require a removed backedge.
-                allowed = ((1 << (info.last + 1)) - 1) ^ ((1 << (info.pre + 1)) - 1)
-            else:
-                # Dominance is undefined for entry-unreachable components.
-                # Exact graph search still works: stop at the definition.
-                return self._reaches_without(starts, used, self._number[definition])
+        definition = value.owner.block
+        dom = self._dom
+        if (
+            dom is not None
+            and dom.is_reachable(definition)
+            and starts.bit_length() <= len(dom.nodes)
+        ):
+            info = dom.nodes[definition]
+            # An old SSA instance cannot survive passing its definition
+            # again. Search only its strict dominance subtree. Reduced
+            # paths cannot leave and reenter this subtree without crossing
+            # the definition, which would require a removed backedge.
+            allowed = ((1 << (info.last + 1)) - 1) ^ ((1 << (info.pre + 1)) - 1)
+        else:
+            # Dominance is undefined for entry-unreachable components.
+            # Exact graph search still works: stop at the definition.
+            return self._reaches_without(starts, used, self._number[definition])
         starts &= allowed
         visited = 0
         while starts:
@@ -194,7 +182,7 @@ class SSALivenessQuery:
     def _live_at(self, value: Value, operation: Operation, after: bool) -> bool:
         block = operation.block
         position = block.operations.index(operation)
-        if isinstance(value, OpResult) and value.owner.block is block:
+        if isinstance(value.owner, Operation) and value.owner.block is block:
             defined = block.operations.index(value.owner)
             if defined > position or (defined == position and not after):
                 return False
@@ -215,25 +203,19 @@ class SSALivenessQuery:
     def interferes(self, first: Value, second: Value) -> bool:
         """Would sharing storage let a definition overwrite the other value?
 
-        Requires real SSA definitions (results or block arguments). Equal
-        values and ARBITRARY values do not interfere. Two definitions at the
+        Equal values and ARBITRARY values do not interfere. Two definitions at the
         same point conflict, including otherwise unused results/arguments.
         """
         if first is second or is_arbitrary(first) or is_arbitrary(second):
             return False
-        if not isinstance(first, (BlockArgument, OpResult)) or not isinstance(
-            second, (BlockArgument, OpResult)
-        ):
-            raise TypeError("Interference requires SSA definitions")
         if first.owner is second.owner:
             return True
         return self._live_at_definition(first, second) or self._live_at_definition(
             second, first
         )
 
-    def _live_at_definition(
-        self, value: Value, definition: BlockArgument | OpResult
-    ) -> bool:
-        if isinstance(definition, BlockArgument):
+    def _live_at_definition(self, value: Value, definition: Value) -> bool:
+        if isinstance(definition.owner, Block):
             return self.live_in(value, definition.owner)
+        assert isinstance(definition.owner, Operation)
         return self.live_after(value, definition.owner)

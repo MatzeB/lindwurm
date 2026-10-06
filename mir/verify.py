@@ -6,11 +6,9 @@ from dataclasses import dataclass
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Type,
     Value,
     predecessor_blocks,
@@ -293,9 +291,7 @@ def _check_result_tie(
     _check_tie(ctx, operand_value, partner, constraint)
 
 
-def _check_result(
-    ctx: MIVerifyContext, operation: MIOperation, result: OpResult
-) -> None:
+def _check_result(ctx: MIVerifyContext, operation: MIOperation, result: Value) -> None:
     with context_result(ctx, result):
         constraint = result.type
         for use in result.uses:
@@ -314,7 +310,7 @@ def _check_result(
 
 def _check_block_edge_operand(
     ctx: MIVerifyContext,
-    argument: BlockArgument,
+    argument: Value,
     operand: BlockEdgeOperand,
 ) -> None:
     argument_constraint = argument.type
@@ -605,7 +601,7 @@ def _check_register_definitions(
 
 def _is_invoke_result(value: object) -> bool:
     """A register result of an invoke: only the normal edge has it."""
-    if not isinstance(value, OpResult) or isinstance(value.type, StateType):
+    if not isinstance(value, Value) or isinstance(value.type, StateType):
         return False
     name = value.owner.name
     return (
@@ -628,18 +624,15 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     scheduled = function.has_property(SCHEDULED)
 
     def check(value: object, block: Block, position: int) -> None:
-        if isinstance(value, OpResult):
-            definition_block = value.owner.block
-            if (
-                _is_invoke_result(value)
-                and definition_block is not block
-                and not tree.dominates(definition_block.outs[0].dest, block)
-            ):
-                ctx.error("An invoke's results exist only on its normal edge")
-        elif isinstance(value, BlockArgument):
-            definition_block = value.owner
-        else:
+        if not isinstance(value, Value):
             return
+        definition_block = value.owner.block
+        if (
+            _is_invoke_result(value)
+            and definition_block is not block
+            and not tree.dominates(definition_block.outs[0].dest, block)
+        ):
+            ctx.error("An invoke's results exist only on its normal edge")
         if not tree.is_reachable(definition_block):
             ctx.error(
                 f"defined in unreachable block {ctx.block_name(definition_block)}"
@@ -652,7 +645,7 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
                 )
         elif (
             scheduled
-            and isinstance(value, OpResult)
+            and isinstance(value.owner, Operation)
             and positions[value.owner] >= position
         ):
             ctx.error(f"used before {describe_operation(value.owner)} defines it")

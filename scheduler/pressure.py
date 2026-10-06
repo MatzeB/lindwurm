@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from itertools import starmap
 
 from analysis.register_pressure import PressureBank, instruction_pressure
-from ir.ir import TERMINATOR, Block, Operation, OpResult, Value
+from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import FixedRegisterResult, clobbered_register_units
@@ -204,7 +204,7 @@ def _problem(
                 if j != i:
                     successors[j] |= 1 << i
         for value in dependencies:
-            if isinstance(value, OpResult) and value.owner in positions:
+            if isinstance(value.owner, Operation) and value.owner in positions:
                 predecessor = positions[value.owner]
                 if predecessor != i:
                     successors[predecessor] |= 1 << i

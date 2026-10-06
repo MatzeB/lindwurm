@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from ir.ir import Block, Operation, OperationName, OpResult, Type, Value
+from ir.ir import Block, Operation, OperationName, Type, Value
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import FixedRegisterOperand
@@ -183,7 +183,7 @@ def test_closed_loop_trap_and_disconnected_component() -> None:
 def test_arbitrary_values_and_excluded_instruction_uses() -> None:
     fn, (entry, use, exit_block) = _graph([(1,), (2,), ()])
     register = Register("fixed", 1, "fixed", {})
-    external = Value(FixedRegisterOperand(register))
+    external = entry.add_argument(FixedRegisterOperand(register))
     arbitrary = Operation(ARBITRARY, entry)
     entry.operations.append(arbitrary)
     unknown = arbitrary.add_result(TYPE)
@@ -194,7 +194,9 @@ def test_arbitrary_values_and_excluded_instruction_uses() -> None:
     assert all(not i.live_in and not i.live_out for i in flow.values())
     # Exclusions apply to instruction uses, not explicit edge obligations.
     use.outs[0].operands[0].set(external)
-    assert external in compute_liveness({register}, fn)[entry].live_in
+    flow = compute_liveness({register}, fn)
+    assert external in flow[entry].live_out
+    assert external not in flow[entry].live_in
     _compare(fn, {register})
 
 
@@ -255,10 +257,10 @@ def test_interference_queries_include_unused_writes_and_simultaneous_definitions
     argument = block.add_argument(TYPE)
     unused_argument = block.add_argument(TYPE)
     first = _op(block, argument)
-    assert isinstance(first, OpResult)
+    assert isinstance(first.owner, Operation)
     unused_result = first.owner.add_result(TYPE)
     last_use = _op(block, first)
-    assert isinstance(last_use, OpResult)
+    assert isinstance(last_use.owner, Operation)
     query = SSALivenessQuery(fn)
     assert query.live_before(first, last_use.owner)
     assert not query.live_after(first, last_use.owner)
@@ -278,7 +280,7 @@ def test_query_survives_instruction_and_edge_operand_changes() -> None:
     fn, (entry, end) = _graph([(1,), ()])
     first, second = _op(entry), _op(entry)
     use = _op(end, first)
-    assert isinstance(use, OpResult)
+    assert isinstance(use.owner, Operation)
     end.add_argument(TYPE)
     edge_operand = entry.outs[0].add_operand(first)
     query = SSALivenessQuery(fn)
@@ -291,9 +293,9 @@ def test_query_survives_instruction_and_edge_operand_changes() -> None:
     edge_operand.set(second)
     assert not query.live_out(first, entry)
     # Queries read the current schedule, rather than caching stale positions.
-    assert isinstance(first, OpResult) and isinstance(second, OpResult)
+    assert isinstance(first.owner, Operation) and isinstance(second.owner, Operation)
     reader = _op(entry, first)
-    assert isinstance(reader, OpResult)
+    assert isinstance(reader.owner, Operation)
     assert query.interferes(first, second)
     entry.operations.remove(reader.owner)
     entry.operations.insert(1, reader.owner)
@@ -351,7 +353,7 @@ def test_interference_matches_dense_definition_conflicts(seed: int) -> None:
         for _ in range(3):
             value = _op(block, rng.choice(available), rng.choice(available))
             available.append(value)
-            assert isinstance(value, OpResult)
+            assert isinstance(value.owner, Operation)
             value.owner.add_result(TYPE)  # unused simultaneous definition
         for edge in block.outs:
             edge.add_operand(rng.choice(available))
@@ -382,9 +384,8 @@ def test_interference_matches_dense_definition_conflicts(seed: int) -> None:
             assert query.interferes(second, first) is expected
 
 
-def test_query_rejects_interference_without_ssa_definitions() -> None:
+def test_query_repr_does_not_walk_function() -> None:
     fn, (block,) = _graph([()])
     query = SSALivenessQuery(fn)
-    with pytest.raises(TypeError, match="SSA definitions"):
-        query.interferes(Value(TYPE), block.add_argument(TYPE))
+    _op(block, block.add_argument(TYPE))
     assert len(repr(query)) < 200

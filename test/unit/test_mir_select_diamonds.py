@@ -7,7 +7,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel.llvm2mir import llvm2mir
@@ -48,7 +48,7 @@ def _state_dependencies(value: Value) -> set[Value]:
         if value in seen:
             continue
         seen.add(value)
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             pending.extend(
                 o.value
                 for o in value.owner.operands
@@ -91,7 +91,9 @@ def test_split_follows_dependencies_and_preserves_parallel_loads(reverse: bool) 
     assert [edge.operands[1].value for edge in merge.ins] == arms
     assert all(has_no_edge_hoist(edge.source) for edge in merge.ins)
     condition = entry.terminator().operands[0].value
-    assert isinstance(condition, OpResult) and condition.owner.name is ops.I_Freeze
+    assert (
+        isinstance(condition.owner, Operation) and condition.owner.name is ops.I_Freeze
+    )
     state = entry.outs[0].operands[0].value
     assert {load.results[-1] for load in loads} <= _state_dependencies(state)
     assert all(edge.operands[0].value is state for edge in entry.outs)

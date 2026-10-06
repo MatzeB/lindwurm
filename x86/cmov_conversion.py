@@ -24,11 +24,9 @@ from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
     TERMINATOR,
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -124,7 +122,7 @@ def _block_order(operations: list[Operation]) -> list[Operation]:
             for operand in operation.operands:
                 value = operand.value
                 if (
-                    isinstance(value, OpResult)
+                    isinstance(value.owner, Operation)
                     and value.owner in members
                     and value.owner not in done
                 ):
@@ -151,7 +149,7 @@ def _reads_upper_bits(value: Value) -> bool:
 def _zero_extended(value: Value) -> bool:
     """Whether `value` was written as a 32-bit register, clearing the rest."""
     return (
-        isinstance(value, OpResult)
+        isinstance(value.owner, Operation)
         and isinstance(value.type, RegisterClassResult)
         and value.type.subregister_index is X86SubReg.sub_32bit
     )
@@ -215,17 +213,15 @@ class _Depths:
     operations: dict[Operation, tuple[int, int]] = field(
         default_factory=dict, repr=False
     )
-    arguments: dict[BlockArgument, tuple[int, int]] = field(
-        default_factory=dict, repr=False
-    )
+    arguments: dict[Value, tuple[int, int]] = field(default_factory=dict, repr=False)
 
     def value(self, value: Value) -> tuple[int, int]:
         if isinstance(value.type, StateType):
             # Memory order is not a latency.
             return 0, 0
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             return self.operations.get(value.owner, (0, 0))
-        if isinstance(value, BlockArgument):
+        if isinstance(value.owner, Block):
             return self.arguments.get(value, (0, 0))
         return 0, 0
 
@@ -280,7 +276,7 @@ def _compute_depths(
                 for edge in block.ins:
                     if edge.source not in loop_blocks:
                         continue
-                    incoming = edge.operands[argument.index].value
+                    incoming = edge.operands[argument.number].value
                     if block is header:
                         source = previous.value(incoming) if previous else (0, 0)
                     else:
@@ -383,7 +379,7 @@ def _still_convertible(group: _Group, split: set[Block]) -> bool:
     if (
         block in split
         or any(cmov.block is not block for cmov in group.cmovs)
-        or not isinstance(flags, OpResult)
+        or not isinstance(flags.owner, Operation)
         or flags.owner.block is not block
     ):
         return False
@@ -468,7 +464,7 @@ def _convert(function: MIFunction, group: _Group) -> None:
     true_block = _new_block(function, f"{name}.cmov.true", arguments=False)
     false_block = _new_block(function, f"{name}.cmov.false", arguments=False)
     merge = _new_block(function, f"{name}.cmov.end", arguments=True)
-    results: list[BlockArgument] = []
+    results: list[Value] = []
     for cmov in cmovs:
         constraint = cmov.results[0].type
         assert isinstance(constraint, RegisterClassResult)
@@ -496,7 +492,9 @@ def _convert(function: MIFunction, group: _Group) -> None:
             *(operand for edge in merge.outs for operand in edge.operands),
         ]
         if isinstance(operand.value.type, StateType)
-        and not (isinstance(operand.value, OpResult) and operand.value.owner in moved)
+        and not (
+            isinstance(operand.value.owner, Operation) and operand.value.owner in moved
+        )
     ]
     state = join_states(
         block,

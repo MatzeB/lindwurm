@@ -12,7 +12,7 @@ analysis or list-order assumption is used to move accesses across effects.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, OpResult, Value
+from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -68,7 +68,7 @@ def _depends_on(values: list[Value], operations: set[Operation]) -> bool:
         if value in seen:
             continue
         seen.add(value)
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             if value.owner in operations:
                 return True
             values.extend(operand.value for operand in value.owner.operands)
@@ -106,7 +106,10 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
     leaves: dict[int, Operation] = {}
     while pending:
         value = pending.pop()
-        if not isinstance(value, OpResult) or value.owner.block is not root.block:
+        if (
+            not isinstance(value.owner, Operation)
+            or value.owner.block is not root.block
+        ):
             return None
         if value is not root.results[0] and len(value.uses) != 1:
             return None
@@ -126,7 +129,7 @@ def _load_tree(root: Operation) -> tuple[list[Operation], list[Operation]] | Non
             shift = amount // 8
             nodes.append(op)
             value = op.operands[0].value
-            if not isinstance(value, OpResult) or len(value.uses) != 1:
+            if not isinstance(value.owner, Operation) or len(value.uses) != 1:
                 return None
             op = value.owner
         if op.name is not ops.I_ZExt or op.block is not root.block:
@@ -333,7 +336,7 @@ def combine_byte_accesses(
                 state = input_state(op)
                 while (
                     len(stores) < min(8, max_bytes)
-                    and isinstance(state, OpResult)
+                    and isinstance(state.owner, Operation)
                     and state.owner.name is ops.I_Store
                     and state.owner.block is block
                     and len(state.uses) == 1

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, OperationName, OpResult
+from ir.ir import Block, Operation, OperationName, Value
 from isel.extension import (
     Extension,
     ExtensionKind,
@@ -51,7 +51,8 @@ def test_implies_all() -> None:
 DEFINE = OperationName("define")
 
 
-def _rule(result: OpResult, _known: KnownExtensions) -> Extensions:
+def _rule(result: Value, _known: KnownExtensions) -> Extensions:
+    assert isinstance(result.owner, Operation)
     return result.owner.properties
 
 

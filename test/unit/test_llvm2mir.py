@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import OpResult
+from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
@@ -167,7 +167,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         strict=True,
     ):
         operand = freeze.operands[0].value
-        assert isinstance(operand, OpResult)
+        assert isinstance(operand.owner, Operation)
         definition = operand.owner
         assert definition.name is name
         assert definition.properties is None and not definition.operands
@@ -175,7 +175,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert g.payload(operand) is operand
         # Scratch builders use the same representation as frontend transfer.
         scratch = as_value(function.entry(), constant_class(IntegerType(32)))
-        assert isinstance(scratch, OpResult)
+        assert isinstance(scratch.owner, Operation)
         assert scratch.owner.name is name
         assert scratch.owner.properties is None
     assert not rewrite_generic_mir(function, module.get_data_layout())

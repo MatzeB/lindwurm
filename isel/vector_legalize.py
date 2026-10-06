@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from math import gcd
 
-from ir.ir import Operation, OperationName, OpResult, Value
+from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import (
     invalidate_operation,
     remove_block_argument,
@@ -406,7 +406,9 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
     key = (value, number)
     if key in ctx.cache:
         return ctx.cache[key]
-    assert isinstance(value, OpResult), "Block argument pieces must be precreated"
+    assert isinstance(value.owner, Operation), (
+        "Block argument pieces must be precreated"
+    )
     anchor = value.owner
     if not 0 <= number < len(_piece_types(ctx, typ)):
         assert ctx.scalar
@@ -919,6 +921,7 @@ def _run(ctx: Context) -> bool:
         _validate(ctx, operation)
     # Publish all block argument pieces before following any loop backedge.
     for argument in arguments:
+        assert isinstance(argument.owner, Block)
         typ = g.value_type(argument)
         assert isinstance(typ, VectorType)
         for n, part_type in enumerate(_piece_types(ctx, typ)):
@@ -928,8 +931,9 @@ def _run(ctx: Context) -> bool:
     for argument in arguments:
         typ = g.value_type(argument)
         assert isinstance(typ, VectorType)
+        assert isinstance(argument.owner, Block)
         for edge in argument.owner.ins:
-            old = edge.operands[argument.index].value
+            old = edge.operands[argument.number].value
             for n in range(len(_piece_types(ctx, typ))):
                 edge.add_operand(_piece(ctx, old, n))
     for operation in affected:

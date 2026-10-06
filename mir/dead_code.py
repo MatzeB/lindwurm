@@ -21,7 +21,7 @@ are the function's interface and state arguments order blocks; they stay.
 
 from __future__ import annotations
 
-from ir.ir import KEEP, TERMINATOR, BlockArgument, Operation, OpResult, Value
+from ir.ir import KEEP, TERMINATOR, Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_block_argument
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -60,7 +60,7 @@ def remove_dead_code(function: MIFunction) -> bool:
     """Remove what nothing with an effect needs; return whether MIR changed."""
     entry, exit_block = function.entry(), function.exit()
     live_operations: set[Operation] = set()
-    live_arguments: set[BlockArgument] = set()
+    live_arguments: set[Value] = set()
     pending: list[Value] = []
 
     def mark_operation(operation: Operation) -> None:
@@ -78,11 +78,13 @@ def remove_dead_code(function: MIFunction) -> bool:
                 mark_operation(operation)
     while pending:
         value = pending.pop()
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             mark_operation(value.owner)
-        elif isinstance(value, BlockArgument) and value not in live_arguments:
+        elif isinstance(value.owner, Block) and value not in live_arguments:
             live_arguments.add(value)
-            pending.extend(edge.operands[value.index].value for edge in value.owner.ins)
+            pending.extend(
+                edge.operands[value.number].value for edge in value.owner.ins
+            )
 
     dead_arguments = [
         argument
@@ -97,7 +99,7 @@ def remove_dead_code(function: MIFunction) -> bool:
         if operation not in live_operations
     ]
     # Highest index first: removing an argument renumbers those after it.
-    for argument in sorted(dead_arguments, key=lambda a: -a.index):
+    for argument in sorted(dead_arguments, key=lambda a: -a.number):
         remove_block_argument(argument)
         function.value_names.pop(id(argument), None)
         function.defined_values.discard(argument)

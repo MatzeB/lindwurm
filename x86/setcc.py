@@ -8,7 +8,7 @@ flag lifetime crosses an existing flags consumer. See doc/x86_flags.md.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, OpResult
+from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -49,7 +49,7 @@ I_SETCC32r = mioperation_name(
 )
 
 
-def _touches(operation: Operation, ignored: OpResult) -> int:
+def _touches(operation: Operation, ignored: Value) -> int:
     units = clobbered_register_units(operation)
     for value in (*operation.results, *(o.value for o in operation.operands)):
         if value is ignored:
@@ -60,7 +60,7 @@ def _touches(operation: Operation, ignored: OpResult) -> int:
     return units
 
 
-def _rename_candidates(value: OpResult, candidates: list[Register]) -> list[Register]:
+def _rename_candidates(value: Value, candidates: list[Register]) -> list[Register]:
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block is not value.owner.block:
             return []
@@ -84,14 +84,14 @@ def _rename_candidates(value: OpResult, candidates: list[Register]) -> list[Regi
 
 def _fixup(extension: Operation, liveness: RegisterLivenessQuery) -> bool:
     byte = extension.operands[0].value
-    if not isinstance(byte, OpResult) or byte.owner.name is not I_SETCCr:
+    if not isinstance(byte.owner, Operation) or byte.owner.name is not I_SETCCr:
         return False
     setcc = byte.owner
     block = extension.block
     if setcc.block is not block or len(byte.uses) != 1:
         return False
     flags = setcc.operands[0].value
-    if not isinstance(flags, OpResult) or flags.owner.block is not block:
+    if not isinstance(flags.owner, Operation) or flags.owner.block is not block:
         return False
     producer = flags.owner
     if any(assigned_register(o.value) is R_EFLAGS for o in producer.operands):

@@ -59,7 +59,7 @@ class Trace:
         constraint = RegisterClassResult(CLS)
         if register is not None:
             constraint._register = register
-        value = Value(constraint)
+        value = Block().add_argument(constraint)
         self.names[id(value)] = name
         return value
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import BlockArgument, Operation, OpResult
+from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -47,7 +47,7 @@ def _parse(source: str) -> MIFunction:
     return function
 
 
-def _contents(operation: Operation) -> OpResult:
+def _contents(operation: Operation) -> Value:
     return next(
         result
         for result in operation.results
@@ -187,12 +187,12 @@ def test_loop_contents_refer_to_entry_and_backedge_definitions(
     x86_reconstruct_stack_contents(function)
     _verify(function)
     contents = loop.operations[0].operands[-1].value
-    assert isinstance(contents, BlockArgument)
+    assert isinstance(contents.owner, Block)
     assert contents.owner is loop
     incoming = _contents(entry.operations[1]) if initialized else entry.arguments[-1]
-    assert entry.outs[0].operands[contents.index].value is incoming
+    assert entry.outs[0].operands[contents.number].value is incoming
     assert SSALivenessQuery(function).live_out(incoming, entry)
-    assert loop.outs[0].operands[contents.index].value is _contents(loop.operations[1])
+    assert loop.outs[0].operands[contents.number].value is _contents(loop.operations[1])
     assert _text(_parse(_text(function))) == _text(function)
 
 

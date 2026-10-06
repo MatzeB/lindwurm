@@ -6,16 +6,16 @@ from dataclasses import dataclass, field
 from sys import stderr
 
 from ir.ir import (
+    BLOCK,
     TERMINATOR,
     Block,
-    BlockArgument,
     BlockEdge,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Region,
     Value,
+    ValueProducer,
 )
 
 
@@ -50,7 +50,7 @@ class VerifyContext:
         self.errors.append("".join(strings))
 
 
-def describe_operation(operation: Operation) -> str:
+def describe_operation(operation: ValueProducer) -> str:
     """Short opcode description; the surrounding context supplies its location."""
     return operation.name.name
 
@@ -82,16 +82,14 @@ def context_op_operand(
     return context_func(ctx, lambda: f"OpOperand {operand.number}")
 
 
-def context_result(
-    ctx: VerifyContext, result: OpResult
-) -> AbstractContextManager[None]:
+def context_result(ctx: VerifyContext, result: Value) -> AbstractContextManager[None]:
     return context_func(ctx, lambda: f"Result {result.number}")
 
 
 def context_block_argument(
-    ctx: VerifyContext, block_argument: BlockArgument
+    ctx: VerifyContext, block_argument: Value
 ) -> AbstractContextManager[None]:
-    return context_func(ctx, lambda: f"Block argument {block_argument.index}")
+    return context_func(ctx, lambda: f"Block argument {block_argument.number}")
 
 
 def context_block_in_edge(
@@ -143,10 +141,10 @@ def check_op_operand(
 
 
 def check_op_result(
-    ctx: VerifyContext, operation: Operation, result: OpResult, index: int
+    ctx: VerifyContext, operation: Operation, result: Value, index: int
 ) -> None:
     """Structural checks for one result: type, links and numbering."""
-    if not isinstance(result, OpResult):
+    if not isinstance(result, Value):
         ctx.error(f"Wrong type {type(result)} in results list")
         return
     with context_result(ctx, result):
@@ -172,6 +170,8 @@ def check_operation_structure(
     operand and result lists, so a dialect can drive those itself and
     interleave its own checks.
     """
+    if operation.name is BLOCK:
+        ctx.error("BLOCK opcode is reserved for block producers")
     operation_block = operation._block
     if operation_block is not block:
         ctx.error(
@@ -203,16 +203,23 @@ def check_operation(
 
 
 def check_block_argument(
-    ctx: VerifyContext, block: Block, index: int, block_argument: BlockArgument
+    ctx: VerifyContext, block: Block, index: int, block_argument: Value
 ) -> None:
+    if not isinstance(block_argument, Value):
+        ctx.error(f"Wrong type {type(block_argument)} in arguments list")
+        return
     with context_block_argument(ctx, block_argument):
         owner = block_argument.owner
         if owner is not block:
-            ctx.error(
-                f"Bad owner link; expected {ctx.block_name(block)}, "
-                f"got {ctx.block_name(owner)}"
+            owner_name = (
+                ctx.block_name(owner)
+                if isinstance(owner, Block)
+                else describe_operation(owner)
             )
-        argument_index = block_argument.index
+            ctx.error(
+                f"Bad owner link; expected {ctx.block_name(block)}, got {owner_name}"
+            )
+        argument_index = block_argument.number
         if argument_index != index:
             ctx.error(f"Bad index; expected {index}, got {argument_index}")
 
@@ -221,6 +228,8 @@ def check_block_structure(
     ctx: VerifyContext, region: Region, block: Block, is_end: bool
 ) -> bool:
     """Parent link and emptiness. False means do not descend into the block."""
+    if block.name is not BLOCK:
+        ctx.error("Block producer must use the BLOCK opcode")
     parent = block.parent
     if parent is not region:
         ctx.error("Block parent is not the region being checked")

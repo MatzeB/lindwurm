@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import Block, Operation, OpResult
+from ir.ir import Block, Operation
 from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
@@ -68,7 +68,7 @@ def test_alloca_accesses_depend_on_one_shared_setup() -> None:
         }
     """)
     state = frame_setup(function)
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     setup = state.owner
     assert setup.operands[0].value is function.entry().arguments[0]
     # The loads and stores address the slots directly, without a LEA.
@@ -95,7 +95,7 @@ def test_leaf_stays_frameless_until_spills_request_setup() -> None:
     slot = StackObject(8, 8)
     stored = spill(before, function.entry().arguments[-1], slot)
     loaded = reload(before, slot)
-    assert isinstance(stored, OpResult) and isinstance(loaded, OpResult)
+    assert isinstance(stored.owner, Operation) and isinstance(loaded.owner, Operation)
     state = frame_setup(function)
     assert stored.owner.operands[0].value is state
     assert loaded.owner.operands[0].value is state
@@ -123,9 +123,9 @@ def test_setup_without_entry_state_uses_any_state() -> None:
     function = MIFunction(container=None)
     function.blocks.append(Block(parent=function))
     state = frame_setup(function)
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     source = state.owner.operands[0].value
-    assert isinstance(source, OpResult) and source.owner.name is ANY_STATE_OP
+    assert isinstance(source.owner, Operation) and source.owner.name is ANY_STATE_OP
     assert function.entry().operations == [source.owner, state.owner]
 
 
@@ -136,7 +136,7 @@ def test_allocator_creates_setup_before_entry_spills() -> None:
     assert function._frame_setup is None
     x86_allocate_registers(function)
     state = frame_setup(function)
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     spills = [
         op
         for block in function.blocks
@@ -167,7 +167,7 @@ def test_verifier_rejects_invalid_frame_setup(problem: str) -> None:
         "declare void @callee() define i64 @leaf() { call void @callee() ret i64 42 }"
     )
     state = frame_setup(function)
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     setup = state.owner
     _schedule(function)
     if problem == "late":
@@ -191,7 +191,7 @@ def test_verifier_rejects_invalid_frame_setup(problem: str) -> None:
 def test_setup_may_follow_unrelated_instructions() -> None:
     function = _select("define i64 @leaf() { ret i64 42 }")
     state = frame_setup(function)
-    assert isinstance(state, OpResult)
+    assert isinstance(state.owner, Operation)
     _schedule(function)
     function.entry().operations.remove(state.owner)
     function.entry().operations.insert(-1, state.owner)

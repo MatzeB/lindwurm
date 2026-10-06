@@ -26,7 +26,7 @@ from enum import Enum, auto
 
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.loops import LoopInfo
-from ir.ir import Block, Operation, OpResult, Value, predecessor_blocks
+from ir.ir import Block, Operation, Value, predecessor_blocks
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -144,7 +144,7 @@ class _Event:
     kind: _Kind
     units: RegisterUnits = 0
     fixed: Register | None = None
-    tied: OpResult | None = field(default=None, repr=False)
+    tied: Value | None = field(default=None, repr=False)
 
 
 def _units(value: Value) -> RegisterUnits:
@@ -316,7 +316,7 @@ class FlowInfo:
     def _summarize(self, block: _BlockFlow) -> dict[Value, Summary]:
         at_exit = self._exit(block)
         current = {value: (summary, block.end) for value, summary in at_exit.items()}
-        definitions: dict[OpResult, Summary] = {}
+        definitions: dict[Value, Summary] = {}
         suffixes: dict[Value, tuple[list[int], list[Summary]]] = {}
         for event in block.events:
             value, position = event.value, event.position
@@ -352,7 +352,7 @@ class FlowInfo:
                     hints=hints,
                 )
             else:
-                assert isinstance(value, OpResult)
+                assert isinstance(value.owner, Operation)
                 definitions[value] = summary
             current[value] = summary, position
             positions, summaries = suffixes.setdefault(value, ([], []))

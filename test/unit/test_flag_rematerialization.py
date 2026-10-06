@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ir.ir import Block, Operation, OpResult, Value
+from ir.ir import Block, Operation, Value
 from llvm_ir.types import FunctionType, typ_void
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -103,7 +103,7 @@ def _verify(function: MIFunction) -> None:
         for i, operation in enumerate(block.operations):
             for operand in operation.operands:
                 value = operand.value
-                if isinstance(value, OpResult) and value.owner.block is block:
+                if isinstance(value.owner, Operation) and value.owner.block is block:
                     assert positions[id(value.owner)] < i
 
 

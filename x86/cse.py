@@ -38,7 +38,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OpResult
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName, ReadRegister
@@ -54,7 +54,7 @@ _SUBTRACTION_OF: dict[MIOperationName, MIOperationName] = {
 }
 
 
-def _flags(operation: Operation) -> OpResult:
+def _flags(operation: Operation) -> Value:
     """The EFLAGS result: the only result of a `cmp`, the second of a `sub`."""
     return operation.results[-1]
 

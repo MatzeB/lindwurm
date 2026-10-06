@@ -393,7 +393,7 @@ def allocate_preferences(
             if not tracked(ctx, argument):
                 continue
             for edge in block.ins:
-                reg = assigned_register(edge.operands[argument.index].value)
+                reg = assigned_register(edge.operands[argument.number].value)
                 probabilities = frequencies.branches.probabilities.get(edge.source, ())
                 if reg is not None and probabilities and argument in choices:
                     weight = (

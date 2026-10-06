@@ -13,7 +13,7 @@ from typing import Literal
 import pytest
 
 from graph.loops import compute_loopinfo
-from ir.ir import Block, Operation, OpResult, predecessor_blocks, successor_blocks
+from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -90,7 +90,7 @@ def test_join_builder_normalizes_and_requires_an_empty_fallback() -> None:
         join_states(block, [], fallback=register)
     first = join_states(block, [a, b])
     joined = join_states(block, [first, c, b, first])
-    assert isinstance(joined, OpResult)
+    assert isinstance(joined.owner, Operation)
     assert [operand.value for operand in joined.owner.operands] == [a, b, c]
     assert operand_constraints(joined.owner) == [type_state] * 3
     assert block.operations[-1] is joined.owner
@@ -105,11 +105,11 @@ def test_join_builder_keeps_cross_block_joins_and_inserts_before_terminator() ->
     entry = function.entry()
     original = entry.operations[2].results[0]
     same = join_states(entry, [original, entry.operations[0].results[0]])
-    assert isinstance(same, OpResult)
+    assert isinstance(same.owner, Operation)
     assert entry.operations[-2] is same.owner
     exit_block = function.exit()
     joined = join_states(exit_block, [original, exit_block.arguments[0]])
-    assert isinstance(joined, OpResult)
+    assert isinstance(joined.owner, Operation)
     assert joined.owner.operands[0].value is original
 
 
@@ -124,7 +124,7 @@ def test_large_shared_join_graph_is_flattened_without_recursion() -> None:
         add_mi_operand(operation, type_state, state)
         state = operation.add_result(type_state)
     result = join_states(block, [state, b])
-    assert isinstance(result, OpResult)
+    assert isinstance(result.owner, Operation)
     assert [operand.value for operand in result.owner.operands] == [a, b]
 
 
@@ -293,7 +293,7 @@ def test_instruction_distances_ignore_joins() -> None:
     before = distances()
     for _ in range(80):
         joined = join_states(block, states)
-        assert isinstance(joined, OpResult)
+        assert isinstance(joined.owner, Operation)
         block.operations.remove(joined.owner)
         block.operations.insert(0, joined.owner)
     # Also put joins between the register definition and the distance query.

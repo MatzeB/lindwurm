@@ -24,12 +24,10 @@ from ir.ir import (
     KEEP,
     TERMINATOR,
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     IROperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -49,7 +47,7 @@ from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.traits import UNSCHEDULED
 from target.registers import Register
 
-type PrepareRematerialization = Callable[[OpResult], OpResult | None]
+type PrepareRematerialization = Callable[[Value], Value | None]
 """Normalize a flag producer in place and return its equivalent, repeatable
 result. Redirect all old results' uses. Returning None must leave IR unchanged.
 The replacement must preserve state ordering and have no unspillable inputs.
@@ -207,7 +205,7 @@ def _move_earlier(
         return False
     for operand in operation.operands:
         value = operand.value
-        if not isinstance(value, OpResult):
+        if not isinstance(value.owner, Operation):
             continue
         definition = value.owner
         if definition.block is operation.block:
@@ -338,7 +336,7 @@ def _check_unspillable_register_ranges(
                     )
 
 
-def _is_clonable_definition(result: OpResult, registers: frozenset[Register]) -> bool:
+def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bool:
     """Conservatively recognize computations that can be repeated for flags.
 
     Ordinary outputs may still be live on the original. Flag inputs would
@@ -347,6 +345,8 @@ def _is_clonable_definition(result: OpResult, registers: frozenset[Register]) ->
     needs an explicit policy, not a shallow copy of nested mutable objects.
     """
     operation = result.owner
+    if not isinstance(operation, Operation):
+        return False
     if any(operation.has_trait(trait) for trait in (TERMINATOR, KEEP, MI_CLOBBERS)):
         return False
     properties = operation.properties
@@ -424,18 +424,13 @@ def _inputs_available(
 ) -> bool:
     for operand in operation.operands:
         value = operand.value
-        if isinstance(value, OpResult):
+        if isinstance(value.owner, Operation):
             definition = value.owner
             if definition.block is block:
                 if block.operations.index(definition) >= index:
                     return False
                 continue
-            definition_block = definition.block
-        elif isinstance(value, BlockArgument):
-            definition_block = value.owner
-        else:
-            return False
-        if not dominates(definition_block, block):
+        if not dominates(value.owner.block, block):
             return False
     return True
 
@@ -448,10 +443,10 @@ def _restore_flags(
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
     dominates: Dominates,
-    cleanup: dict[int, OpResult],
+    cleanup: dict[int, Value],
 ) -> None:
     result = uses[0].value
-    assert isinstance(result, OpResult)
+    assert isinstance(result.owner, Operation)
     boundary = describe_operation(after) if after is not None else "block entry"
 
     def fail(reason: str) -> Never:
@@ -466,6 +461,7 @@ def _restore_flags(
 
     def try_move() -> bool:
         operation = result.owner
+        assert isinstance(operation, Operation)
         if operation.block is not block or after is None:
             return False
         # Moving a carry-consuming producer across a flag write is unsafe.
@@ -537,6 +533,7 @@ def _restore_flags(
             return
 
     index = 0 if after is None else block.operations.index(after) + 1
+    assert isinstance(result.owner, Operation)
     if not _inputs_available(result.owner, block, index, dominates):
         fail("producer operands do not dominate the restoration point")
     clone = _clone_before(result.owner, block.operations[index])
@@ -553,7 +550,7 @@ def _repair_unspillable_registers(
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
     dominates: Dominates,
-    cleanup: dict[int, OpResult],
+    cleanup: dict[int, Value],
 ) -> None:
     """Repair a suffix once, restoring flags at each conflicting boundary.
 
@@ -568,7 +565,7 @@ def _repair_unspillable_registers(
             operation = block.operations[index]
             if pending:
                 value = pending[0].value
-                assert isinstance(value, OpResult)
+                assert isinstance(value.owner, Operation)
                 if value.owner is operation:
                     pending = []
                 elif clobbered_register_units(operation) & register.register_units:
@@ -593,7 +590,7 @@ def _repair_unspillable_registers(
             ]
             if inputs:
                 value = inputs[0].value
-                if not isinstance(value, OpResult):
+                if not isinstance(value.owner, Operation):
                     raise Exception(
                         f"{get_value_name(block)}: block argument uses "
                         "an unspillable register"
@@ -624,13 +621,14 @@ def _repair_unspillable_registers(
 
 
 def _cleanup_rematerializations(
-    cleanup: dict[int, OpResult], registers: frozenset[Register]
+    cleanup: dict[int, Value], registers: frozenset[Register]
 ) -> None:
     changed = True
     while changed:
         changed = False
         for result in list(cleanup.values()):
             operation = result.owner
+            assert isinstance(operation, Operation)
             if not any(
                 output.uses for output in operation.results
             ) and _is_clonable_definition(result, registers):
@@ -646,7 +644,7 @@ def _check_cross_block_unspillable_register_use(
     for argument in block.arguments:
         if _is_unspillable_result(argument.type, registers):
             raise Exception(
-                f"{get_value_name(block)}: block argument {argument.index} "
+                f"{get_value_name(block)}: block argument {argument.number} "
                 "uses an unspillable register"
             )
 
@@ -697,7 +695,7 @@ def _local_definitions(operation: Operation) -> list[Operation]:
     result: list[Operation] = []
     for value in _operand_values(operation):
         if (
-            isinstance(value, OpResult)
+            isinstance(value.owner, Operation)
             and value.owner.block is operation.block
             and value.owner is not operation
             and value.owner not in result
@@ -732,7 +730,7 @@ def _register_need(
         if any(value is other for other in seen):
             continue
         seen.append(value)
-        if isinstance(value, OpResult) and value.owner in definitions:
+        if isinstance(value.owner, Operation) and value.owner in definitions:
             costs.append(need[value.owner])
         else:
             costs.append(1)
@@ -798,7 +796,7 @@ def _add_loop_carried_order(
         arguments = edge.dest.arguments
         for edge_operand in edge.operands:
             value = edge_operand.value
-            if not isinstance(value, OpResult) or value.owner.block is not block:
+            if not isinstance(value.owner, Operation) or value.owner.block is not block:
                 continue
             definition = value.owner
             argument = arguments[edge_operand.number]
@@ -875,8 +873,7 @@ def _schedule_dependencies(
 
     def feeds_unspillable(definition: Operation, user: Operation) -> bool:
         return any(
-            isinstance(operand.value, OpResult)
-            and operand.value.owner is definition
+            operand.value.owner is definition
             and not _holds_register(operand.value, registers)
             and not isinstance(operand.value.type, (StateType, AntiDependencyType))
             for operand in user.operands
@@ -931,7 +928,7 @@ def schedule_block(
             for operand in operation.operands:
                 value = operand.value
                 if (
-                    isinstance(value, OpResult)
+                    isinstance(value.owner, Operation)
                     and _is_unspillable_result(value.type, unspillable_registers)
                     and value.owner.block is not block
                 ):
@@ -941,7 +938,7 @@ def schedule_block(
     _schedule_dependencies(block, unspillable_registers)
     if unspillable_registers:
         _fix_unspillable_register_ranges(block, unspillable_registers)
-        cleanup: dict[int, OpResult] = {}
+        cleanup: dict[int, Value] = {}
         _repair_unspillable_registers(
             block,
             unspillable_registers,
@@ -980,7 +977,7 @@ def schedule_function(
         _check_unspillable_register_ranges(block, single_registers)
     if unspillable_registers and function.blocks:
         dominates = _dominance_query(function)
-        cleanup: dict[int, OpResult] = {}
+        cleanup: dict[int, Value] = {}
         for block in function.blocks:
             _repair_unspillable_registers(
                 block,

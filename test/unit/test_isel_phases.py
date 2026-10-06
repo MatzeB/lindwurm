@@ -6,7 +6,7 @@ from io import StringIO
 
 import pytest
 
-from ir.ir import Operation, OpResult, Value
+from ir.ir import Operation, Value
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -46,7 +46,7 @@ def _check(function: MIFunction) -> None:
 
 
 def _owner(value: Value) -> Operation:
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     return value.owner
 
 

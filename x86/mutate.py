@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OperationName, OpOperand, OpResult, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -301,7 +301,7 @@ def rematerialize(before: Operation, value: Value) -> Value:
     instruction without operands, or a load from the constant pool, whose
     only operand is the ARBITRARY state and whose state result nobody reads.
     The clone gets its own copy of any address."""
-    assert isinstance(value, OpResult)
+    assert isinstance(value.owner, Operation)
     defining_operation = value.owner
     name = defining_operation.name
     assert isinstance(name, MIOperationName)

@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from ir.ir import Block, BlockArgument, BlockEdge, Operation, Value
+from ir.ir import Block, BlockEdge, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
@@ -185,7 +185,7 @@ class InRange:
 class Transfer:
     destination: Block = field(repr=False)
     predecessor: Block = field(repr=False)
-    incoming: tuple[tuple[BlockArgument, Value], ...] = field(repr=False)
+    incoming: tuple[tuple[Value, Value], ...] = field(repr=False)
 
     def __repr__(self) -> str:
         return (
@@ -302,7 +302,7 @@ type ResultExpression = (
 class ComputeValues:
     index: Index
     destination: Block = field(repr=False)
-    phis: tuple[BlockArgument, ...] = field(repr=False)
+    phis: tuple[Value, ...] = field(repr=False)
     expressions: tuple[ResultExpression, ...]
     miss: Strategy = field(repr=False)
     range_check: RangeCheck
@@ -327,7 +327,7 @@ class SwitchPlan:
 @dataclass(slots=True, frozen=True)
 class _Outcome:
     destination: Block = field(repr=False)
-    phis: tuple[BlockArgument, ...] = field(repr=False)
+    phis: tuple[Value, ...] = field(repr=False)
     values: tuple[int, ...]
 
 
@@ -401,7 +401,7 @@ def _transfer(edge: BlockEdge) -> Action:
     if len(instructions) == 1 and instructions[0].name is generic_ops.I_Unreachable:
         return Unreachable()
     incoming = tuple(
-        (argument, edge.operands[argument.index].value)
+        (argument, edge.operands[argument.number].value)
         for argument in destination.arguments[1:]
     )
     return Transfer(destination, edge.source, incoming)
@@ -842,7 +842,7 @@ class _Planner:
         )
 
     def peeled(self, cases: tuple[_Case, ...], domain: _Domain) -> list[_Choice]:
-        groups: dict[tuple[Block, tuple[BlockArgument, ...]], list[_Case]] = {}
+        groups: dict[tuple[Block, tuple[Value, ...]], list[_Case]] = {}
         for case in cases:
             if case.outcome is not None:
                 key = case.outcome.destination, case.outcome.phis

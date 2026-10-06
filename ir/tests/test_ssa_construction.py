@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from ir.ir import Block, BlockArgument, Operation, OperationName, Region, Type, Value
+from ir.ir import Block, Operation, OperationName, Region, Type, Value
 from ir.ssa_construction import (
     SSAConstruct,
     ssa_read,
@@ -109,8 +109,8 @@ def test_parallel_edges_existing_arguments_and_renumbering() -> None:
     ssa_seal_predecessors(bv)
 
     kept = arguments[1]
-    assert isinstance(kept, BlockArgument)
-    assert join.arguments == [existing, kept] and kept.index == 1
+    assert isinstance(kept.owner, Block)
+    assert join.arguments == [existing, kept] and kept.number == 1
     assert uses[0].value is common and uses[2].value is common
     assert uses[1].value is kept
     assert [edge.operands[1].value for edge in edges] == [
@@ -282,5 +282,5 @@ def test_negative_variable_indices_are_rejected_without_mutation() -> None:
     with pytest.raises(AssertionError):
         ssa_read(bv, -1, type)
     with pytest.raises(AssertionError):
-        ssa_write(bv, -1, Value(type))
+        ssa_write(bv, -1, Block().add_argument(type))
     assert not bv.values and not bv.block.arguments

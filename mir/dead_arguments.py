@@ -7,7 +7,7 @@ so removing a data argument also removes its constraints from incoming edges.
 
 from __future__ import annotations
 
-from ir.ir import BlockArgument
+from ir.ir import Block
 from ir.mutate import remove_block_argument
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
@@ -28,14 +28,13 @@ def remove_unused_block_arguments(function: MIFunction) -> bool:
         if argument not in candidates:
             continue
         candidates.remove(argument)
-        inputs = [edge.operands[argument.index].value for edge in argument.owner.ins]
+        assert isinstance(argument.owner, Block)
+        inputs = [edge.operands[argument.number].value for edge in argument.owner.ins]
         remove_block_argument(argument)
         changed = True
         pending.extend(
             value
             for value in inputs
-            if isinstance(value, BlockArgument)
-            and value in candidates
-            and not value.uses
+            if isinstance(value.owner, Block) and value in candidates and not value.uses
         )
     return changed

@@ -15,11 +15,9 @@ from dataclasses import dataclass
 
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdgeOperand,
     Operation,
     OpOperand,
-    OpResult,
     Value,
 )
 from ir.mutate import invalidate_operation, remove_block_argument
@@ -61,14 +59,15 @@ def _remove_unused_arguments(function: MIFunction) -> None:
     queued = set(pending)
     while pending:
         argument = pending.popleft()
+        assert isinstance(argument.owner, Block)
         queued.remove(argument)
         incoming = dict.fromkeys(
-            edge.operands[argument.index].value for edge in argument.owner.ins
+            edge.operands[argument.number].value for edge in argument.owner.ins
         )
         remove_block_argument(argument)
         for value in incoming:
             if (
-                isinstance(value, BlockArgument)
+                isinstance(value.owner, Block)
                 and value.owner is not entry
                 and isinstance(value.type, RegisterClassResult)
                 and not value.uses
@@ -84,7 +83,7 @@ def top(block: Block) -> Operation:
 
 def rematerializable(value: Value) -> bool:
     return (
-        isinstance(value, OpResult)
+        isinstance(value.owner, Operation)
         and isinstance(value.type, RegisterClassResult)
         and len(value.owner.results) == 1
         and not value.owner.operands
@@ -102,7 +101,7 @@ def _after_definition(value: Value, at: Operation) -> Operation:
     rounds in between.
     """
     if (
-        isinstance(value, OpResult)
+        isinstance(value.owner, Operation)
         and value.owner.block is at.block
         and value.owner is not at
     ):
@@ -132,14 +131,14 @@ def split_value(
     else:
         home = ctx.make_spill_slot(value)
         statistics.spilled_values += 1
-        if isinstance(value, BlockArgument):
+        if isinstance(value.owner, Block):
             block = value.owner
             if block.ins:
                 assert isinstance(value.type, RegisterClassResult)
                 incoming = ctx.make_spill_slot(value)
                 edges = list(block.ins)
                 for edge in edges:
-                    operand = edge.operands[value.index]
+                    operand = edge.operands[value.number]
                     if not is_arbitrary(operand.value):
                         at = _after_definition(
                             operand.value, edge_insertion_point(operand)
@@ -153,7 +152,7 @@ def split_value(
                     if not (
                         isinstance(use, BlockEdgeOperand)
                         and use.owner.dest is block
-                        and use.number == value.index
+                        and use.number == value.number
                     )
                 ]
                 at = top(block)
@@ -164,7 +163,7 @@ def split_value(
             else:
                 ctx.spill(top(block), value, home)
         else:
-            assert isinstance(value, OpResult)
+            assert isinstance(value.owner, Operation)
             operation = value.owner
             block = operation.block
             at = block.operations[block.operations.index(operation) + 1]
@@ -184,11 +183,11 @@ def split_value(
             restored_at[at] = restored
         use.set(restored)
     if remove_argument:
-        assert isinstance(value, BlockArgument)
+        assert isinstance(value.owner, Block)
         assert not value.uses
         remove_block_argument(value)
     elif home is None:
-        assert isinstance(value, OpResult)
+        assert isinstance(value.owner, Operation)
         invalidate_operation(value.owner)
 
 
@@ -207,7 +206,7 @@ def reduce_pressure(
             if not tracked(ctx, value) or ctx.copy_register_class(value) is None:
                 continue
             if (
-                isinstance(value, BlockArgument)
+                isinstance(value.owner, Block)
                 and block.ins
                 and isinstance(value.type, FixedRegisterResult)
             ):
@@ -224,8 +223,7 @@ def reduce_pressure(
                 value: locations(
                     ctx,
                     value,
-                    definition=isinstance(value, BlockArgument)
-                    and value.owner is block,
+                    definition=isinstance(value.owner, Block) and value.owner is block,
                 )
                 for value in entries[block]
             }

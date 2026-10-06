@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import KEEP, OpResult, Value
+from ir.ir import KEEP, Value
 from target.registers import RegisterClass
 
 from .mioperation import MIOperationProperties, mioperation_name
@@ -48,4 +48,4 @@ ARBITRARY = mioperation_name("ARBITRARY", "", ArbitraryProperties, (KEEP, UNSCHE
 
 
 def is_arbitrary(value: Value | None) -> bool:
-    return isinstance(value, OpResult) and value.owner.name is ARBITRARY
+    return value is not None and value.owner.name is ARBITRARY

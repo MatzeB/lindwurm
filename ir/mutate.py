@@ -4,7 +4,6 @@ from collections.abc import Callable, Sequence
 
 from ir.ir import (
     Block,
-    BlockArgument,
     BlockEdge,
     Operation,
     OperationName,
@@ -83,11 +82,11 @@ def remove_operands(
     remapped(owner, _remove_operands(owner, start, count))
 
 
-def remove_block_argument(argument: BlockArgument) -> BlockArgument:
+def remove_block_argument(argument: Value) -> Value:
     """Drop `argument` from its block together with the operand feeding it in
     every predecessor.
 
-    Renumbers the remaining arguments, because `BlockArgument.index` is the
+    Renumbers the remaining arguments, because `Value.number` is the
     position an incoming edge operand is found at, so both ends have to move
     together.
 
@@ -100,7 +99,8 @@ def remove_block_argument(argument: BlockArgument) -> BlockArgument:
     in `owner.arguments`; that index may now name another argument.
     """
     block = argument.owner
-    index = argument.index
+    assert isinstance(block, Block)
+    index = argument.number
     assert 0 <= index < len(block.arguments)
     assert block.arguments[index] is argument
 
@@ -109,7 +109,7 @@ def remove_block_argument(argument: BlockArgument) -> BlockArgument:
 
     del block.arguments[index]
     for position, remaining in enumerate(block.arguments):
-        remaining.index = position
+        remaining.number = position
 
     return argument
 
