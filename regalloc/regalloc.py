@@ -32,6 +32,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.mutate import remove_block_argument
 from mir.arbitrary import ARBITRARY, is_arbitrary
@@ -501,7 +502,7 @@ def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     if rematerializable and (
         original not in state.ctx.loop_rematerialization
         or _rematerialization_cost(state, original)
-        <= 4.0 * _weight(state.ctx, _definition_block(original))
+        <= 4.0 * _weight(state.ctx, value_block(original))
     ):
         return 0
     ahead = state.next_uses.lookahead(original)
@@ -689,10 +690,6 @@ def _weight(ctx: RegAllocContext, block: Block) -> float:
     return 1.0 if ctx.frequencies is None else ctx.frequencies.bounded_weight(block)
 
 
-def _definition_block(value: Value) -> Block:
-    return value.owner.block
-
-
 def _prepare_loop_costs(ctx: RegAllocContext) -> None:
     """Cache loop regions and the cost of rebuilding an invariant at entry.
 
@@ -737,7 +734,7 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
-            if not _is_rematerializable(value) or _definition_block(value) in members:
+            if not _is_rematerializable(value) or value_block(value) in members:
                 continue
             if _reads_in_place(value, members):
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
@@ -859,7 +856,7 @@ def _read_around(ctx: RegAllocContext, loop: Loop[Block], value: Value) -> bool:
     """Whether a loop enclosing `loop` that `value` is invariant in reads it
     where it could use its register as it is."""
     reading = ctx.loop_rematerialization.get(value, {})
-    definition = _definition_block(value)
+    definition = value_block(value)
     enclosing = loop.parent
     while (
         enclosing is not None
@@ -878,7 +875,7 @@ def _loop_without_reads(ctx: RegAllocContext, block: Block, value: Value) -> boo
     loop = ctx.flow.loops.node2loop.get(block)
     if loop is None or loop.depth == 0 or loop.members[0] is not block:
         return False
-    if _definition_block(value) in ctx.loop_members[loop]:
+    if value_block(value) in ctx.loop_members[loop]:
         return False
     return loop not in ctx.loop_rematerialization.get(value, {})
 
@@ -904,7 +901,7 @@ def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
     cost = state.next_uses.lookahead(value).use_weight
     for loop, weight in state.ctx.loop_rematerialization.get(value, {}).items():
         if (
-            state.block is _definition_block(value)
+            state.block is value_block(value)
             or state.block in state.ctx.loop_members[loop]
         ):
             cost = max(cost, weight)
@@ -926,7 +923,7 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
         0.0
         if value in state.in_memory
         else min(
-            _weight(state.ctx, _definition_block(value)),
+            _weight(state.ctx, value_block(value)),
             _weight(state.ctx, state.block),
         )
     )
@@ -978,7 +975,7 @@ def _evict_register(
             and loop.depth > 0
             and occupant not in state.ctx.loop_uses[loop]
             and occupant not in state.ctx.demoted_arguments
-            and _definition_block(occupant) not in state.ctx.loop_members[loop]
+            and value_block(occupant) not in state.ctx.loop_members[loop]
         )
         key = (doomed, dormant, -_eviction_cost(state, occupant), distance)
         if victim_key is None or key > victim_key:
@@ -2472,7 +2469,7 @@ def _restore_loop_live_ins(
             continue
         if value not in state.in_memory and not _is_rematerializable(value):
             continue
-        if _definition_block(value) in members:
+        if value_block(value) in members:
             continue
         ahead = next_uses.lookahead(value)
         register = get_register(value)
@@ -2844,7 +2841,7 @@ def _dominating_top(
     definition's block, preferring the deepest block among equally frequent
     ones.
     """
-    definition = _definition_block(value)
+    definition = value_block(value)
     block = needs[0].block
     for need in needs[1:]:
         block = dominators.nearest_common_dominator(block, need.block)
@@ -2911,7 +2908,7 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     for value in [*ctx.spill_points, *displaced_only]:
         points = ctx.spill_points.get(value, [])
         edges = ctx.displaced_edges.get(value, []) if value in ctx.displaced else []
-        definition = _weight(ctx, _definition_block(value))
+        definition = _weight(ctx, value_block(value))
         # Candidates as (weight, preference, insertion points); later
         # positions prefer lower numbers.
         choices: list[tuple[float, int, list[Operation]]] = [
@@ -3070,7 +3067,7 @@ def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> No
     restored = {value for _, value in ctx.edge_restores}
     for value in sorted(restored, key=ctx.value_order.__getitem__):
         parameters: dict[Block, Value] = {}
-        definition_block = value.owner.block
+        definition_block = value_block(value)
         for block in function.blocks:
             state = ctx.entry_states.get(block)
             if (
@@ -3155,7 +3152,7 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         members = ctx.loop_members[loop]
         used = set().union(*(reads[block] for block in members))
         for value in ctx.spill_infos:
-            if value in used or value in demoted or _definition_block(value) in members:
+            if value in used or value in demoted or value_block(value) in members:
                 continue
             if not any(value in ctx.exit_states[block].in_memory for block in members):
                 continue
@@ -3180,7 +3177,7 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
     # bypass the loop in registers if any predecessor still supplies one.
     while propagated:
         block, value = propagated.pop()
-        if value in reads[block] or _definition_block(value) is block:
+        if value in reads[block] or value_block(value) is block:
             continue
         if all(
             value in ctx.exit_states[edge.source].in_memory
@@ -3209,7 +3206,7 @@ def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) ->
     weights = ctx.flow.clobber_weights()
     replacements: dict[Value, Value] = {}
     for value in candidates:
-        block = _definition_block(value)
+        block = value_block(value)
         # Local preservation already handles a value confined to one block.
         # Only cross-block values need a new, flexible boundary identity.
         if value not in ctx.liveness[block].live_out:

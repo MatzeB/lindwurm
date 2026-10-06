@@ -13,6 +13,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.verify import (
     VerifyContext,
@@ -626,7 +627,7 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     def check(value: object, block: Block, position: int) -> None:
         if not isinstance(value, Value):
             return
-        definition_block = value.owner.block
+        definition_block = value_block(value)
         if (
             _is_invoke_result(value)
             and definition_block is not block

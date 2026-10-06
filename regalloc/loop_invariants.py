@@ -26,6 +26,7 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
+    value_block,
 )
 from ir.mutate import invalidate_operation
 from ir.ssa_construction import (
@@ -266,7 +267,7 @@ def _split(
     old_arguments = {block: len(block.arguments) for block in function.blocks}
     construct = SSAConstruct()
     assert isinstance(value, Value)
-    definition = value.owner.block
+    definition = value_block(value)
     assert definition is not None
     ssa_write(ssa_values(construct, definition), 0, value)
     arguments: list[tuple[Loop[Block], Value]] = []

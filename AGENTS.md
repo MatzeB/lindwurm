@@ -210,7 +210,7 @@ does not come to an end. A new field that links back or sideways needs
   `owner: ValueProducer` and `number: int`. `Block` and `Operation` are producers;
   blocks use the reserved `BLOCK` opcode. Dispatch on `value.owner.name`, or
   check the owner's class when accessing block- or operation-specific fields.
-  `value.owner.block` gives the defining block (operations must be attached).
+  `value_block(value)` gives the defining block (operations must be attached).
 - **Operand lists**: `Operation.operands` contains instruction inputs as
   `OpOperand`s. `Block.ins` and `Block.outs` contain `BlockEdge`s, whose
   `BlockEdgeOperand`s feed the destination's block arguments. Edge uses occur

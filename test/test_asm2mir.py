@@ -14,7 +14,7 @@ from asm2mir import parse_assembly
 from asm2mir.generate import att_template
 from asm2mir.matcher import match_instruction
 from asm2mir.operands import CONDITIONS, AssemblyError, address
-from ir.ir import IROperand, Value
+from ir.ir import IROperand, Value, value_block
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -324,7 +324,7 @@ def test_cfg_and_mir_roundtrip(body: str) -> None:
         for operand in operands:
             value = operand.value
             assert isinstance(value, Value)
-            defining_block = value.owner.block
+            defining_block = value_block(value)
             assert defining_block in dominators[block]
 
 

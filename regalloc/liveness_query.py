@@ -20,6 +20,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -117,7 +118,7 @@ class SSALivenessQuery:
             used |= 1 << self._number[block]
         if not used or not starts:
             return False
-        definition = value.owner.block
+        definition = value_block(value)
         dom = self._dom
         if (
             dom is not None

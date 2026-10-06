@@ -31,6 +31,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.mutate import invalidate_operation
 from ir.verify import describe_operation
@@ -430,7 +431,7 @@ def _inputs_available(
                 if block.operations.index(definition) >= index:
                     return False
                 continue
-        if not dominates(value.owner.block, block):
+        if not dominates(value_block(value), block):
             return False
     return True
 

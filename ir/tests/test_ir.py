@@ -16,6 +16,7 @@ from ir.ir import (
     ValueProducer,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 
 
@@ -87,6 +88,8 @@ def test_block_arguments_results_and_containers() -> None:
     op = Operation(OperationName("op"), properties=42)
     with pytest.raises(AssertionError):
         _ = op.block
+    with pytest.raises(AssertionError):
+        value_block(op)
     op.block = block
     block.operations.append(op)
     results = [op.add_result(ty), op.add_result(ty)]
@@ -95,7 +98,8 @@ def test_block_arguments_results_and_containers() -> None:
     assert isinstance(block, ValueProducer) and isinstance(op, ValueProducer)
     assert block.name is BLOCK and op.name is not BLOCK
     assert all(type(value) is Value for value in [*args, *results])
-    assert all(value.owner.block is block for value in [*args, *results])
+    assert all(value_block(value) is block for value in [*args, *results])
+    assert value_block(op) is block
     assert op.block is block and op.properties == 42
     assert list(region) == [block] and list(block) == [op]
     assert block.terminator() is op
@@ -117,6 +121,7 @@ def test_identity_and_traits() -> None:
     trait = Trait("trait")
     name = OperationName("op")
     name.traits.add(trait)
+    producer = ValueProducer(name)
     op = Operation(name)
-    assert name.has_trait(trait) and op.has_trait(trait)
+    assert name.has_trait(trait) and producer.has_trait(trait) and op.has_trait(trait)
     assert not op.has_trait(Trait("trait"))

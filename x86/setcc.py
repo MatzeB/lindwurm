@@ -61,6 +61,7 @@ def _touches(operation: Operation, ignored: Value) -> int:
 
 
 def _rename_candidates(value: Value, candidates: list[Register]) -> list[Register]:
+    assert isinstance(value.owner, Operation)
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block is not value.owner.block:
             return []

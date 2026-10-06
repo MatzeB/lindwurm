@@ -42,6 +42,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.mutate import invalidate_operation
 from ir.ssa_construction import (
@@ -137,10 +138,6 @@ def _is_pinned(operation: Operation, registers: frozenset[Register]) -> bool:
     )
 
 
-def _definition_block(value: Value) -> Block:
-    return value.owner.block
-
-
 def _use_block(use: IROperand) -> Block:
     if isinstance(use, BlockEdgeOperand):
         return use.owner.source
@@ -221,7 +218,7 @@ def _hoist(
                 for operand in operation.operands:
                     value = operand.value
                     assert isinstance(value, Value)  # _is_pinned() checked
-                    block = _definition_block(value)
+                    block = value_block(value)
                     if tree.depth(block) > tree.depth(early):
                         early = block
                 if early is not operation.block:

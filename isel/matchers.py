@@ -19,6 +19,7 @@ from ir.ir import (
     Operation,
     OperationName,
     Value,
+    value_block,
 )
 from isel import generic_ops as ops
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
@@ -167,10 +168,6 @@ def data_uses(value: Value | Operation) -> list[IROperand]:
     return value.uses
 
 
-def value_block(value: Value | Operation) -> Block:
-    return value.block if isinstance(value, Operation) else value.owner.block
-
-
 def call_arguments(value: Value | Operation) -> list[Value]:
     call = value if isinstance(value, Operation) else operation(value)
     return [
@@ -201,7 +198,7 @@ def source_function(function: MIFunction) -> Function:
 
 
 def is_selected(value: object, function: MIFunction) -> TypeGuard[Value]:
-    return isinstance(value, Value) and value.owner.block.parent is function
+    return isinstance(value, Value) and value_block(value).parent is function
 
 
 def integer_bits(value: Value) -> int:

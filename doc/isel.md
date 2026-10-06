@@ -14,7 +14,7 @@ owner and a `number` selecting the owner's argument or result. `Block` and
 `Operation` are producers: an operation has its instruction opcode, and every
 block has the reserved `BLOCK` opcode. Matchers can dispatch directly on
 `value.owner.name`; passes that need instruction operands or incoming CFG edges
-check the owner kind. `value.owner.block` gives the defining block for either
+check the owner kind. `ir.ir.value_block(value)` gives the defining block for either
 kind, once operations are attached. Block arguments are defined at block entry,
 while operation results are defined at their instruction.
 

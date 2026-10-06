@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Value
+from ir.ir import Block, Value, value_block
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
@@ -75,7 +75,7 @@ def _propagate(
 ) -> None:
     if is_arbitrary(value):
         return
-    definition = value.owner.block
+    definition = value_block(value)
     if at_end:
         pending = [block]
     else:

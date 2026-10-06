@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,16 +31,10 @@ BLOCK = OperationName("BLOCK")
 
 
 @dataclass(slots=True, repr=False, eq=False)
-class ValueProducer(ABC):
+class ValueProducer:
     """An SSA definition site, identified by its opcode."""
 
     name: OperationName
-
-    @property
-    @abstractmethod
-    def block(self) -> Block:
-        """The defining block; an operation must be attached to one."""
-        raise NotImplementedError
 
     def has_trait(self, trait: Trait) -> bool:
         return self.name.has_trait(trait)
@@ -162,10 +155,6 @@ class Block(ValueProducer):
     def __iter__(self) -> Iterator[Operation]:
         return iter(self.operations)
 
-    @property
-    def block(self) -> Block:
-        return self
-
     def terminator(self) -> Operation:
         return self.operations[-1]
 
@@ -284,3 +273,12 @@ class Operation(ValueProducer):
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+def value_block(value: Value | Operation) -> Block:
+    """The defining block; an operation must be attached to one."""
+    owner = value.owner if isinstance(value, Value) else value
+    if isinstance(owner, Block):
+        return owner
+    assert isinstance(owner, Operation)
+    return owner.block
