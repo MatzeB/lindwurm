@@ -193,6 +193,17 @@ the entry edge alone voted for RSI, where the parameter arrives, and the
 back edge copied RAX into RSI on every call. Preferences cannot arbitrarily evict another useful live value just
 to save a copy. Next-use queries advance past earlier uses within a block.
 
+Instruction results use the same cross-phi clobber preferences as block
+arguments. A load feeding a phi whose later uses cross a call should start in
+a surviving register, rather than follow the final call-argument register
+hint and copy on the edge. `affinity_clobbers` follows these successor
+lifetimes; `may_clobber` stops at a phi and still supplies actual preservation
+checks for the current SSA value. The preference uses the existing bounded
+eviction policy, so it can borrow an incoming callee-save register when that
+value's next use is farther away. If no suitable victim exists it falls back
+to an available register and the ordinary edge reconciliation. Cheap
+rematerializable values retain their existing treatment.
+
 A live-in keeps the register it has at the end of the first allocated
 predecessor, and the other predecessors are made to match. Not so a
 rematerializable one whose register the block clobbers before its next use,

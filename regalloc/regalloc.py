@@ -499,13 +499,18 @@ def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     # Most constants are cheap to recreate. A repeated loop-entry recreation
     # can cost more than a store/reload pair around their definition, though.
     original = _origin(state.ctx, value)
-    if _is_rematerializable(original) and (
+    rematerializable = _is_rematerializable(original)
+    if rematerializable and (
         original not in state.ctx.loop_rematerialization
         or _rematerialization_cost(state, original)
         <= 4.0 * _weight(state.ctx, _definition_block(original))
     ):
         return 0
-    return state.next_uses.lookahead(original).may_clobber
+    ahead = state.next_uses.lookahead(original)
+    # A phi can change the value's register, but choosing a surviving register
+    # at the definition can avoid that edge copy. This is a preference only;
+    # actual preservation checks still use this SSA lifetime's may_clobber.
+    return ahead.may_clobber if rematerializable else ahead.affinity_clobbers
 
 
 def _clobbered(clobbered_units: RegisterUnits, register: Register) -> bool:
@@ -1008,8 +1013,8 @@ def _take_register(
     if available is not None and not _clobbered(avoid_units, available):
         return available
     if avoid_units != 0:
-        # Only registers the value has to avoid are free. Taking one costs a
-        # store and a reload around every call the value crosses, so evicting a
+        # Only registers clobbered later are free. Taking one can cost a spill
+        # around a call, or a copy into a surviving phi register. Evicting a
         # value that is needed later out of one it may keep is the cheaper
         # trade: it pays for itself once and leaves this value in a register
         # throughout.

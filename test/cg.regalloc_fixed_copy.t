@@ -26,9 +26,8 @@
   \tdivl\t%edi (esc)
   \tmovsd\t%xmm0, (%r8,%r9) (esc)
   \tmovq\t%r10, %rax (esc)
+  \taddl\t%ebx, %r11d (esc)
   \tandq\t$2147483646, %rax (esc)
-  \tleal\t(%r11,%rbx), %eax (esc)
-  \tmovq\t%rax, %r11 (esc)
   \tjne\t.LBB0_3 (esc)
   \txorl\t%r11d, %r11d (esc)
   .LBB0_5:

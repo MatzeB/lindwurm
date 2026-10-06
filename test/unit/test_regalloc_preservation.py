@@ -140,6 +140,34 @@ def test_call_argument_keeps_its_register_while_live_value_is_preserved() -> Non
     assert get_register(use.operands[0].value) is REGS[1]
 
 
+@pytest.mark.parametrize("callee_save", [False, True])
+def test_instruction_result_coalesces_with_a_call_crossing_phi(
+    callee_save: bool,
+) -> None:
+    function, entry, base = _function()
+    saved = entry.add_argument(FixedRegisterResult(REGS[3])) if callee_save else None
+    load = _op(entry, LOAD)
+    _input(load, base)
+    value = load.add_result(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    join = Block(parent=function)
+    function.blocks.append(join)
+    argument = join.add_argument(RegisterClassResult(CLS))
+    entry.add_successor(join).add_operand(value)
+    _clobber(join, REGS[0].register_units)
+    _input(_op(join), argument, REGS[0])
+    if saved is not None:
+        _input(_op(join), saved, REGS[3])
+    _op(join, END)
+    context = _allocate(function, REGS[1].register_units | REGS[2].register_units)
+    assert get_register(value) is REGS[3]
+    assert get_register(argument) is REGS[3]
+    assert all(op.name is not COPY for op in entry)
+    # Borrowing the surviving register can require saving its incoming value,
+    # but does not introduce any spills of the loaded value or the phi itself.
+    assert set(context.spill_infos) == ({saved} if saved is not None else set())
+
+
 def test_dead_input_unused_result_and_reserved_alias_are_not_scratch() -> None:
     function, block, value = _function()
     dying = block.add_argument(FixedRegisterResult(REGS[1]))
