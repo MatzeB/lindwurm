@@ -64,6 +64,9 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["test", "ir/tests"]
 pythonpath = ["."]
+# Keep module-scoped compiled libraries on one worker instead of rebuilding
+# them independently on every worker that receives tests from that module.
+addopts = "--dist=loadfile"
 # The slowest test takes 40 seconds with every core busy. One that hangs, in
 # a loop of ours or in a program we compiled, fails instead of holding up its
 # worker and with it the run.

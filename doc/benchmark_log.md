@@ -35,6 +35,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-06: group parallel tests by file
+
+Baseline `94ebdaf`; this commit sets pytest's default distribution to `loadfile`.
+The previous `load` scheduler spread tests from one module over several workers,
+each rebuilding its module-scoped compiled libraries. File grouping keeps those
+fixtures on one worker without removing test cases or changing compiler code.
+
+Measured all 5,596 tests in `ir/tests test/unit`, with Python 3.14 and 16 workers
+on the i5-1340P. Four sequential runs used `load`, `loadfile`, `loadfile`, `load`;
+each ran `uv run pytest -q -n auto --dist=MODE ir/tests test/unit`, plus a temporary
+plugin counting module-fixture setups. Wall time includes process startup and
+collection; CPU time sums user and system time across the process tree.
+
+| Scheduler | Wall seconds, two runs | CPU seconds, two runs |
+|---|---:|---:|
+| `load` | 60.56, 58.79 | 554.70, 564.98 |
+| `loadfile` | 48.85, 46.43 | 425.26, 423.18 |
+
+Mean wall time falls from 59.67 to 47.64 seconds (20.2%); CPU time falls 24.2%.
+In the first pair, module-fixture setups fall from 74 to 39: min/max library
+builds drop from eight to one, and division-library builds from eleven to two
+(one per compiler parameter). Machine load from another checkout's test run
+varied, so these are approximate developer-workflow timings, not isolated
+compiler benchmarks. The reduced fixture count confirms the avoided work.
+
+All four unit runs pass, as does the full suite with the new default: 6,090
+passed, 14 skipped. The driver, profiling plugin, per-worker fixture records,
+and logs are in `build/test-scheduling-bench/`, with totals in `results.json`.
+The longest remaining unit cases exercise compiler command-line subprocesses;
+file grouping does not eliminate their startup and compilation costs.
+
 ## 2026-10-06: unified SSA value compilation time
 
 Baseline `905e640`, unified `Value` / `ValueProducer` implementation in this commit.
