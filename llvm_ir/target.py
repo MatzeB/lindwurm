@@ -25,3 +25,15 @@ def recommended_object_format(triple: bytes) -> ObjectFormat:
     ):
         return ObjectFormat.COFF
     return ObjectFormat.ELF
+
+
+def is_darwin(triple: bytes) -> bool:
+    """Whether `triple` names one of Apple's operating systems, as LLVM's
+    Triple::isOSDarwin: macOS, iOS, tvOS, watchOS, visionOS, DriverKit."""
+    components = triple.lower().split(b"-")
+    return any(
+        component.startswith(
+            (b"darwin", b"macos", b"ios", b"tvos", b"watchos", b"xros", b"driverkit")
+        )
+        for component in components[1:]
+    )

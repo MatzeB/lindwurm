@@ -242,6 +242,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
 ) -> None:
     module = parse(
         StringIO("""
+        target triple = "x86_64-apple-macosx"
         declare signext i8 @g(i8 signext, i8 signext)
         define signext i8 @f(i8 signext %x) {
           %result = call i8 @g(i8 %x, i8 %x)
@@ -556,6 +557,7 @@ def test_unsupported_memory_access_stays_generic(bits: int) -> None:
 def test_abi_extensions_are_planned_and_materialized() -> None:
     module = parse(
         StringIO("""
+        target triple = "x86_64-apple-macosx"
         declare zeroext i8 @g(i8 zeroext)
         define signext i8 @f(i8 signext %x, i8 %y) {
           %r = call zeroext i8 @g(i8 zeroext %y)
@@ -588,7 +590,12 @@ def test_abi_extensions_are_planned_and_materialized() -> None:
 
 
 def test_return_signext_is_inserted_when_input_has_no_guarantee() -> None:
-    module = parse(StringIO("define signext i8 @f(i8 %x) { ret i8 %x }"))
+    module = parse(
+        StringIO("""
+        target triple = "x86_64-apple-macosx"
+        define signext i8 @f(i8 %x) { ret i8 %x }
+    """)
+    )
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
@@ -676,6 +683,7 @@ def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
 def test_direct_call_inherits_declaration_extensions() -> None:
     module = parse(
         StringIO("""
+        target triple = "x86_64-apple-macosx"
         declare signext i8 @g(i8 zeroext)
         define signext i8 @f(i8 %x) {
           %r = call i8 @g(i8 %x)
@@ -752,3 +760,41 @@ def test_binary_legalization_records_width_and_drops_poison_flags(bits: int) -> 
     assert not any(op.name is ops.I_And for op in function.entry())
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
+
+
+@pytest.mark.parametrize(
+    ("triple", "typ", "callee_bits", "caller_bits"),
+    [
+        ("x86_64-unknown-linux-gnu", "i8", None, None),
+        ("x86_64-unknown-linux-gnu", "i16", None, None),
+        ("x86_64-unknown-linux-gnu", "i1", 32, 8),
+        ("x86_64-apple-macosx", "i8", 32, 32),
+        ("x86_64-apple-macosx", "i1", 32, 8),
+    ],
+)
+def test_return_extensions_follow_llvm_outside_darwin(
+    triple: str, typ: str, callee_bits: int | None, caller_bits: int | None
+) -> None:
+    # LLVM's x86 getTypeForExtReturn: only Darwin extends i8/i16 results, and
+    # an i1 result is extended to 8 bits; a function may extend further.
+    module = parse(
+        StringIO(f"""
+        target triple = "{triple}"
+        declare signext {typ} @g()
+        define signext {typ} @f() {{
+          %r = call signext {typ} @g()
+          ret {typ} %r
+        }}
+    """)
+    )
+    assert module is not None
+    source = module.functions[-1]
+    function = llvm2mir(source)
+    plan_x86_abi(function, source)
+    plan = function.abi_plan
+    assert isinstance(plan, ABIPlan)
+    returned = plan.return_extension
+    assert (returned.extent_bits if returned else None) == callee_bits
+    (call_plan,) = plan.calls.values()
+    received = call_plan.return_extension
+    assert (received.extent_bits if received else None) == caller_bits

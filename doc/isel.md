@@ -376,8 +376,14 @@ selection.
 ABI planning also records parameter, call, and return `signext`/`zeroext`
 requirements. Materialization inserts required extensions before outgoing call
 arguments and returns. Entry argument and call result types retain incoming
-extension guarantees through scalar type legalization. The x86 policy currently
-extends narrow values to 32 bits for this contract. ABI materialization runs
+extension guarantees through scalar type legalization. The x86 policy
+extends narrow arguments to 32 bits for this contract. Results follow
+LLVM's x86 `getTypeForExtReturn`: outside Darwin the ABI does not extend
+`i8` and `i16` results, whatever the attribute says, and an `i1` result
+only to 8 bits, so a caller relies on no more; a function still extends
+an `i1` result to 32 bits, which costs nothing after a `setcc`. Darwin
+extends `i8` and `i16` results to 32 bits for code that relies on clang's
+old behaviour, and so do we there (`is_darwin()` in `llvm_ir/target.py`). ABI materialization runs
 before operation legalization so those guarantees can avoid redundant
 extensions in comparisons. No import/export marker operations are needed.
 

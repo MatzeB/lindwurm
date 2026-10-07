@@ -24,6 +24,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import TailCallKind
+from llvm_ir.target import is_darwin
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -131,10 +132,35 @@ def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension
     return ABIExtension(kind, typ.bits, extent)
 
 
+def _return_extension(
+    typ: LLVMType,
+    attributes: tuple[Attribute, ...],
+    *,
+    darwin: bool,
+    for_call: bool,
+) -> ABIExtension | None:
+    """What a `signext`/`zeroext` result promises, after LLVM's x86
+    getTypeForExtReturn: outside Darwin, the ABI does not extend `i8` and
+    `i16` results at all, and an `i1` only to 8 bits; Darwin extends `i8` and
+    `i16` to 32 bits for code relying on clang's old behaviour. A function
+    may still extend further than it promises: its `i1` result goes out
+    extended to 32 bits, which a `setcc` gives for free, but a caller relies
+    on 8 only."""
+    extension = _extension(typ, attributes)
+    if extension is None:
+        return None
+    if extension.source_bits == 1:
+        return ABIExtension(extension.kind, 1, 8) if for_call else extension
+    if extension.source_bits in (8, 16) and not darwin:
+        return None
+    return extension
+
+
 def plan_x86_abi(function: MIFunction, source: Function) -> None:
     """Classify boundaries before value types lose their source ABI identity."""
     function_type = source.value_type
     assert isinstance(function_type, FunctionType)
+    darwin = is_darwin(source.parent.target_triple if source.parent else b"")
     convention = None
     if (
         source.calling_convention == 0
@@ -149,7 +175,12 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
         convention,
         source,
         tuple(_extension(arg.type, arg.attributes) for arg in source.arguments),
-        _extension(function_type.return_type, source.return_attributes),
+        _return_extension(
+            function_type.return_type,
+            source.return_attributes,
+            darwin=darwin,
+            for_call=False,
+        ),
     )
     for block in function:
         for operation in block:
@@ -190,9 +221,11 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
                     )
                     for index, arg in enumerate(g.call_arguments(call))
                 ),
-                _extension(
+                _return_extension(
                     g.attr(call, "function_type").return_type,
                     _call_return_attributes(call),
+                    darwin=darwin,
+                    for_call=True,
                 ),
             )
     function.abi_plan = plan
