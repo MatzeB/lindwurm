@@ -53,6 +53,7 @@ from .generic_ops import (
     I_PtrToAddr,
     I_PtrToInt,
     I_SDiv,
+    I_Select,
     I_SExt,
     I_Shl,
     I_SIToFP,
@@ -68,7 +69,7 @@ from .generic_ops import (
     constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
-from .simplify import add_sub, bitops, bitshifts, casts, icmp, mul_div_mod
+from .simplify import add_sub, bitops, bitshifts, casts, icmp, mul_div_mod, select
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -112,6 +113,8 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_SRem: mul_div_mod.simplify_srem,
     # icmp.md
     I_ICmp: icmp.simplify_icmp,
+    # select.md
+    I_Select: select.simplify_select,
 }
 
 

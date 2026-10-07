@@ -58,17 +58,20 @@ assumption in its block precedes it; and the state of the current query
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py` -- next to what they
-share: `context.py` (the context, `query()`,
+`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py` -- next
+to what they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
-threadBinOpOverSelect, threadBinOpOverPHI and simplifyWithOpReplaced),
+threadBinOpOverSelect, threadBinOpOverPHI and simplifyWithOpsReplaced, which
+refines or, for select arms, only makes the folds that do not),
 `predicates.py` (comparison
 predicate algebra), `constant_range.py` (LLVM's ConstantRange and
 computeConstantRange, with range metadata and attributes),
-`value_tracking.py` (isKnownNonZero, isKnownNonEqual, impliesPoison,
-underlying objects, object sizes, isKnownToBeAPowerOfTwo), `conditions.py` (isImpliedCondition,
+`value_tracking.py` (isKnownNonZero, isKnownNonEqual, underlying objects,
+object sizes, isKnownToBeAPowerOfTwo), `poison.py` (impliesPoison,
+canCreatePoison, isGuaranteedNotToBePoison for constants and `noundef`
+arguments), `conditions.py` (isImpliedCondition,
 dominating branch conditions and `llvm.assume`) and `known_bits.py`.
 Intrinsic calls are `I_Call`s of an `I_Global` function; `intrinsic()`
 gives the name without type suffixes and the data arguments. The submodules reach the
@@ -275,6 +278,21 @@ comparisons (simplifyAndOrOfCmps: unsigned range checks, constant regions,
 ctpop, add bounds, through equal casts only constant results),
 reassociation, distribution, select absorption, threading, Boolean
 implication and dominating equality.
+
+### select.md
+
+All of it, in the order of LLVM 23's simplifySelectInst: constant folding
+(lane by lane for vector conditions), constant and undef conditions, the
+Boolean and logical and/or tables, identical arms, poison and undef arms,
+partially defined vector constants, min/max (also through select-style
+shuffles), limits, bit tests (decomposeBitTest: masks, sign checks,
+power-of-two bounds, truncations), funnel, rotate and abs guards,
+equivalence substitution (refining for the true arm, non-refining for the
+false one, also through or/and equality with zero/all ones, and for
+pointers only where canReplacePointersIfEqual allows), the floating-point
+equivalences and `nsz`, dominating conditions and identical loop PHIs.
+Two equivalence examples need constant folding of intrinsic calls
+(integer_builtins.md) and one the GEP rules (get_element_pointer.md).
 
 ### mul_div_mod.md
 

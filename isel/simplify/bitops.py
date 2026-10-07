@@ -174,7 +174,7 @@ def _with_equality(
     ctx.use_undef = False
     try:
         for old, new in ((a, b), (b, a)):
-            result = simplify_with_replaced(ctx, right, old, new, ctx.recurse)
+            result = simplify_with_replaced(ctx, right, ((old, new),), ctx.recurse)
             if result is None:
                 continue
             if predicate is (Predicate.EQ if name is I_And else Predicate.NE):

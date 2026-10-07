@@ -21,7 +21,6 @@ from isel.generic_ops import (
     I_Call,
     I_GetElementPtr,
     I_Global,
-    I_ICmp,
     I_IntToPtr,
     I_Load,
     I_LShr,
@@ -57,7 +56,6 @@ from llvm_ir.instructions import (
     FLAG_EXACT,
     FLAG_NSW,
     FLAG_NUW,
-    FLAG_SAMESIGN,
     Alloca,
     GetElementPtr,
 )
@@ -75,7 +73,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from mir.mistate import type_state
 
-from .binary import POISON_FLAGS, is_known_negation
+from .binary import is_known_negation
 from .constant_range import annotated_range
 from .context import (
     SimplifyContext,
@@ -467,71 +465,6 @@ def is_known_non_equal(
             ctx, left_cast.operands[0].value, right_cast.operands[0].value, depth + 1
         )
     return False
-
-
-def guaranteed_not_poison(term: Term) -> bool:
-    """A constant without undefined lanes; LLVM's
-    isGuaranteedNotToBePoison as far as constants go."""
-    constant = as_constant(term)
-    if constant is None or isinstance(constant, UndefValue):
-        return False
-    lanes = int_lanes(constant)
-    if lanes is None:
-        return isinstance(constant, ConstantInt | ConstantPointerNull)
-    return not any(isinstance(lane, UndefValue) for lane in lanes)
-
-
-def _propagating_operands(operation: Operation) -> list[Value]:
-    """The operands poison in which makes the result poison."""
-    name = operation.name
-    if name is I_Select:
-        return [operation.operands[0].value]
-    if name is I_Call or name is I_Alloca:
-        return []
-    return [o.value for o in operation.operands if o.value.type is not type_state]
-
-
-def directly_implies_poison(assumed: Term, term: Term, depth: int = 0) -> bool:
-    """LLVM's directlyImpliesPoison."""
-    if same(assumed, term):
-        return True
-    if depth >= 2 or isinstance(term, Constant):
-        return False
-    operation = term.owner
-    if not isinstance(operation, Operation):
-        return False
-    return any(
-        directly_implies_poison(assumed, value, depth + 1)
-        for value in _propagating_operands(operation)
-    )
-
-
-def _can_create_poison(operation: Operation) -> bool:
-    name = operation.name
-    flags = property_flags(operation.properties)
-    if name is I_ICmp:
-        return bool(flags & FLAG_SAMESIGN)
-    if name in (I_Shl, I_LShr, I_AShr, I_Call, I_UDiv, I_SDiv):
-        return True
-    return bool(flags & POISON_FLAGS)
-
-
-def implies_poison(assumed: Term, term: Term, depth: int = 0) -> bool:
-    """LLVM's impliesPoison: whether `assumed` being poison makes `term`
-    poison."""
-    if guaranteed_not_poison(assumed):
-        return True
-    if directly_implies_poison(assumed, term):
-        return True
-    if depth >= 2 or isinstance(assumed, Constant):
-        return False
-    operation = assumed.owner
-    if not isinstance(operation, Operation) or _can_create_poison(operation):
-        return False
-    return all(
-        implies_poison(value, term, depth + 1)
-        for value in _propagating_operands(operation)
-    )
 
 
 def underlying_object(term: Term) -> Term:

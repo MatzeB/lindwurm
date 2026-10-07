@@ -53,6 +53,7 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.float_format import FORMATS
 from llvm_ir.function import Argument, Function
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, VectorType
@@ -326,6 +327,63 @@ def int_constant(lanes: Sequence[IntLane], typ: LLVMType) -> Constant:
             for lane in lanes
         ],
     )
+
+
+def _null_of(typ: LLVMType) -> Constant | None:
+    if isinstance(typ, IntegerType):
+        return ConstantInt(type=typ, value=0)
+    if isinstance(typ, PointerType):
+        return ConstantPointerNull(type=typ)
+    if typ in FORMATS:
+        return ConstantFP(type=typ, bits=0)
+    return None
+
+
+def constant_elements(constant: Constant) -> list[Constant] | None:
+    """The lanes of a fixed vector constant as constants of the element
+    type; a scalar is its own single lane."""
+    typ = constant.type
+    if not isinstance(typ, VectorType):
+        return [constant]
+    if typ.scalable:
+        return None
+    element = typ.element_type
+    if isinstance(constant, UndefValue):
+        kind = PoisonValue if isinstance(constant, PoisonValue) else UndefValue
+        return [kind(type=element) for _ in range(typ.num_elements)]
+    if isinstance(constant, ConstantAggregateZero):
+        null = _null_of(element)
+        return None if null is None else [null] * typ.num_elements
+    if isinstance(constant, ConstantVector):
+        lanes = []
+        for lane in constant.operands:
+            if not isinstance(lane, Constant):
+                return None
+            lanes.append(lane)
+        return lanes
+    return None
+
+
+def vector_constant(elements: Sequence[Constant], typ: LLVMType) -> Constant:
+    """The constant with these lanes, in the form LLVM's uniquing gives it."""
+    if not isinstance(typ, VectorType):
+        (element,) = elements
+        return element
+    if all(isinstance(element, PoisonValue) for element in elements):
+        return PoisonValue(type=typ)
+    if all(isinstance(element, UndefValue) for element in elements):
+        return UndefValue(type=typ)
+    if all(_is_null_constant(element) for element in elements):
+        return ConstantAggregateZero(type=typ)
+    return ConstantVector(typ, list(elements))
+
+
+def _is_null_constant(constant: Constant) -> bool:
+    if isinstance(constant, ConstantInt):
+        return constant.value == 0
+    if isinstance(constant, ConstantFP):
+        return constant.bits == 0
+    return isinstance(constant, ConstantPointerNull)
 
 
 def splat(term: Term) -> int | None:

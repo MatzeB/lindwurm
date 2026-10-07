@@ -10,7 +10,9 @@ from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
+    I_Call,
     I_Freeze,
+    I_GetElementPtr,
     I_LShr,
     I_Mul,
     I_Or,
@@ -26,10 +28,7 @@ from isel.generic_ops import (
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
-    FLAG_EXACT,
-    FLAG_NNEG,
     FLAG_NSW,
-    FLAG_NUW,
 )
 from llvm_ir.types import IntegerType, VectorType
 from llvm_ir.types import Type as LLVMType
@@ -42,10 +41,12 @@ from .context import (
     Term,
     as_constant,
     binary_operands,
+    callee,
     dominates_phi,
     incoming,
     int_constant,
     int_lanes,
+    intrinsic_base,
     is_undef,
     is_zero,
     phi_block,
@@ -55,17 +56,15 @@ from .context import (
     same,
     scalar,
     signed,
+    splat,
     term_type,
     undef,
 )
+from .poison import POISON_FLAGS, can_create_poison, implies_poison
 
 COMMUTATIVE = frozenset((I_Add, I_And, I_Or, I_Xor, I_Mul))
 DIVISIONS = frozenset((I_UDiv, I_SDiv, I_URem, I_SRem))
 SHIFTS = frozenset((I_Shl, I_LShr, I_AShr))
-# The flags that make an operation poison on some inputs (LLVM's
-# hasPoisonGeneratingFlags): a value carrying them is not a replacement for
-# an operation without them.
-POISON_FLAGS = FLAG_NUW | FLAG_NSW | FLAG_EXACT | FLAG_DISJOINT | FLAG_NNEG
 
 
 def _fold_lane(
@@ -436,20 +435,13 @@ def is_known_negation(left: Term, right: Term, *, need_nsw: bool = False) -> boo
     return same(a, d) and same(b, c)
 
 
-def simplify_with_replaced(
-    ctx: SimplifyContext, term: Term, old: Term, new: Term, recurse: int
-) -> Simplified | None:
-    """LLVM's simplifyWithOpReplaced with refinement allowed: what `term`
-    simplifies to with `old` replaced by `new` in the operations it is
-    computed by, at most `recurse` deep; None unless that changes it."""
-    if same(term, old):
-        return new
-    if recurse <= 0 or as_constant(old) is not None or isinstance(term, Constant):
-        return None
-    recurse -= 1
-    operation = term.owner
-    if not isinstance(operation, Operation) or operation.name is I_Freeze:
-        return None
+def _replace_operands(
+    ctx: SimplifyContext,
+    operation: Operation,
+    replacements: Sequence[tuple[Term, Term]],
+    allow_refinement: bool,
+    recurse: int,
+) -> list[Term] | None:
     operands: list[Term] = []
     replaced = False
     for operand in operation.operands:
@@ -457,7 +449,9 @@ def simplify_with_replaced(
         if value.type is type_state:
             operands.append(value)
             continue
-        result = simplify_with_replaced(ctx, value, old, new, recurse)
+        result = simplify_with_replaced(
+            ctx, value, replacements, recurse, allow_refinement=allow_refinement
+        )
         if result is None:
             result = value
         else:
@@ -465,9 +459,166 @@ def simplify_with_replaced(
         if not ctx.use_undef and is_undef(result):
             return None
         operands.append(result)
-    if not replaced:
+    return operands if replaced else None
+
+
+def _binary_identity(
+    name: OperationName, typ: LLVMType, right: bool
+) -> Constant | None:
+    """LLVM's getBinOpIdentity (`right`: also those only on the right)."""
+    if name in (I_Add, I_Or, I_Xor):
+        return int_constant_like(typ, 0)
+    if name is I_And:
+        return int_constant_like(typ, -1)
+    if name is I_Mul:
+        return int_constant_like(typ, 1)
+    if right and name in (I_Sub, I_Shl, I_LShr, I_AShr):
+        return int_constant_like(typ, 0)
+    if right and name in (I_UDiv, I_SDiv):
+        return int_constant_like(typ, 1)
+    return None
+
+
+def _binary_absorber(name: OperationName, typ: LLVMType) -> Constant | None:
+    """LLVM's getBinOpAbsorber."""
+    if name in (I_And, I_Mul):
+        return int_constant_like(typ, 0)
+    if name is I_Or:
+        return int_constant_like(typ, -1)
+    return None
+
+
+def int_constant_like(typ: LLVMType, value: int) -> Constant | None:
+    element = scalar(typ)
+    if not isinstance(element, IntegerType):
         return None
+    lanes = typ.num_elements if isinstance(typ, VectorType) else 1
+    return int_constant([value & ((1 << element.bits) - 1)] * lanes, typ)
+
+
+def _non_refining(
+    operation: Operation,
+    operands: list[Term],
+    replacements: Sequence[tuple[Term, Term]],
+    typ: LLVMType,
+) -> Simplified | None:
+    """The few folds simplifyWithOpsReplaced makes without refinement."""
+    name = operation.name
+    if name in COMMUTATIVE or name in SHIFTS or name in DIVISIONS or name is I_Sub:
+        left, right = operands[0], operands[1]
+        identity = _binary_identity(name, typ, right=False)
+        if identity is not None and same(left, identity):
+            return right
+        identity = _binary_identity(name, typ, right=True)
+        if identity is not None and same(right, identity):
+            return left
+        if name in (I_And, I_Or) and same(left, right):
+            if property_flags(operation.properties) & FLAG_DISJOINT:
+                return None
+            return left
+        if name in (I_Sub, I_Xor) and any(
+            same(left, new) and same(right, new) for _old, new in replacements
+        ):
+            return int_constant_like(typ, 0)
+        absorber = _binary_absorber(name, typ)
+        if (
+            absorber is not None
+            and (same(left, absorber) or same(right, absorber))
+            and any(
+                implies_poison(operation.results[0], old) for old, _new in replacements
+            )
+        ):
+            return absorber
+    if name is I_GetElementPtr and len(operands) == 2 and is_zero(operands[1]):
+        return operands[0]
+    if name is I_Call:
+        return _non_refining_intrinsic(operation, operands, typ)
+    return None
+
+
+def _non_refining_intrinsic(
+    operation: Operation, operands: list[Term], typ: LLVMType
+) -> Simplified | None:
+    """`scmp`/`ucmp` of equal operands is 0, a min/max with its identity
+    the other operand, if the call has no poison-generating attributes."""
+    function = callee(operation)
+    if function is None:
+        return None
+    base = intrinsic_base(function.name)
+    arguments = [
+        operand
+        for operand in operands[1:]
+        if not (isinstance(operand, Value) and operand.type is type_state)
+    ]
+    if len(arguments) != 2:
+        return None
+    left, right = arguments
+    if base in ("llvm.scmp", "llvm.ucmp") and same(left, right):
+        return int_constant_like(typ, 0)
+    element = scalar(typ)
+    if not isinstance(element, IntegerType):
+        return None
+    bits = element.bits
+    identities = {
+        "llvm.umax": 0,
+        "llvm.umin": (1 << bits) - 1,
+        "llvm.smax": 1 << (bits - 1),
+        "llvm.smin": (1 << (bits - 1)) - 1,
+    }
+    identity = identities.get(base)
+    if identity is None:
+        return None
+    if splat(right) == identity:
+        return left
+    if splat(left) == identity:
+        return right
+    return None
+
+
+def simplify_with_replaced(
+    ctx: SimplifyContext,
+    term: Term,
+    replacements: Sequence[tuple[Term, Term]],
+    recurse: int,
+    *,
+    allow_refinement: bool = True,
+) -> Simplified | None:
+    """LLVM's simplifyWithOpsReplaced: what `term` simplifies to with each
+    `old` of `replacements` replaced by its `new` in the operations it is
+    computed by, at most `recurse` deep; None unless that changes it.
+    Without `allow_refinement` only folds that do not refine are made."""
+    for old, new in replacements:
+        if same(term, old):
+            return new
+    if recurse <= 0 or isinstance(term, Constant):
+        return None
+    if any(as_constant(old) is not None for old, _new in replacements):
+        return None
+    recurse -= 1
+    operation = term.owner
+    if not isinstance(operation, Operation) or operation.name is I_Freeze:
+        return None
+    operands = _replace_operands(
+        ctx, operation, replacements, allow_refinement, recurse
+    )
     typ = term_type(term)
-    if typ is None:
+    if operands is None or typ is None:
+        return None
+    if allow_refinement:
+        result = query(
+            ctx, operation.name, operands, typ, recurse, operation.properties
+        )
+        # The query may give back the term itself: no replacement.
+        return None if result is not None and same(result, term) else result
+    result = _non_refining(operation, operands, replacements, typ)
+    if result is not None:
+        return result
+    if not all(
+        as_constant(operand) is not None
+        for operand in operands
+        if not (isinstance(operand, Value) and operand.type is type_state)
+    ):
+        return None
+    if can_create_poison(operation):
         return None
     return query(ctx, operation.name, operands, typ, recurse, operation.properties)

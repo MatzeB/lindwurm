@@ -87,6 +87,7 @@ from .context import (
     zero,
 )
 from .known_bits import known_bits
+from .poison import implies_poison
 from .predicates import (
     INTEGER,
     inverse,
@@ -102,7 +103,6 @@ from .predicates import (
 from .predicates import compare as compare_values
 from .value_tracking import (
     global_value,
-    implies_poison,
     is_alloc_disjoint,
     is_alloc_like_call,
     is_alloca,
