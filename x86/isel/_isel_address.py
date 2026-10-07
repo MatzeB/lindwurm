@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
@@ -114,7 +114,13 @@ def _disjoint_or(operation: Operation) -> bool:
 
 
 def _expand(
-    value: Value, scale: int, bits: int, data_layout: DataLayout, *, force: bool
+    value: Value,
+    scale: int,
+    bits: int,
+    data_layout: DataLayout,
+    *,
+    force: bool,
+    block: Block,
 ) -> tuple[list[tuple[Value, int]], int] | None:
     """Return replacement terms and a displacement, or keep this value intact."""
     value_type = g.value_type(value)
@@ -160,12 +166,29 @@ def _expand(
             )
         return [(base, scale), (offset, scale)], 0
 
-    if not (force or _single_local_use(value)):
-        return None
     if operation.name in (generic_ops.I_Add, generic_ops.I_Sub) or _disjoint_or(
         operation
     ):
         lhs, rhs = g.data_inputs(operation)
+        # A constant displacement does not consume another address register.
+        # Bypass it even when other users still need the computed sum, just
+        # as for PtrAdd above. Keep shared integer expansion local: carrying
+        # the original index into another block can extend its lifetime
+        # alongside the sum and prevent register coalescing.
+        constant_rhs = g.int_constant(rhs) is not None
+        constant_lhs = g.int_constant(lhs) is not None
+        if not (
+            force
+            or _single_local_use(value)
+            or (
+                operation.block is block
+                and (
+                    constant_rhs
+                    or (operation.name is not generic_ops.I_Sub and constant_lhs)
+                )
+            )
+        ):
+            return None
         # Keep an arithmetic operation which can consume a load directly.
         if g.matches(rhs, generic_ops.I_Load) and len(g.data_uses(rhs)) == 1:
             return None
@@ -173,6 +196,8 @@ def _expand(
             return [(lhs, scale), (rhs, scale)], 0
         if g.int_constant(rhs) is not None and (not sub_has_comparison(operation)):
             return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))
+    elif not (force or _single_local_use(value)):
+        return None
     elif operation.name is generic_ops.I_Shl:
         lhs, rhs = g.data_inputs(operation)
         if g.int_constant(rhs) is not None and 0 <= g.attr(rhs, "value") < bits:
@@ -255,8 +280,8 @@ def match_address(
     values. Selecting the defining LEA itself passes fold_root=True so that its
     root is opened even when the result has multiple uses. Other computations
     are only opened when they have one use in the same block, except a
-    pointer plus a constant, which is a displacement in any address, and a
-    pointer only loads and stores use, as their address.
+    pointer plus a constant, an integer plus a constant in the address's
+    block, and a pointer only loads and stores use, as their address.
     Equal-width casts can always be bypassed: they need no instruction.
 
     With bits=32, arithmetic and displacements wrap modulo 2**32. Full register
@@ -267,13 +292,19 @@ def match_address(
     """
     assert isinstance(value, Value)
     assert bits in (32, 64)
+    block = g.value_block(value)
     terms, offset = _normalize_terms([(value, 0)], 0, bits)
     result = _encode_terms(terms, offset)
     assert result is not None
     for _ in range(32):
         for index, (term, scale) in enumerate(terms):
             expanded = _expand(
-                term, scale, bits, data_layout, force=fold_root and term is value
+                term,
+                scale,
+                bits,
+                data_layout,
+                force=fold_root and term is value,
+                block=block,
             )
             if expanded is None:
                 continue

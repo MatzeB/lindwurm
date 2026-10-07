@@ -12,27 +12,27 @@ edge, and the rare edge's constant stays out of the loop header.
   Ack:
   \tmovq\t%rsi, %rax (esc)
   \ttestl\t%edi, %edi (esc)
-  \tje\t.LBB0_6 (esc)
+  \tje\t.LBB0_7 (esc)
   \tpushq\t%r15 (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
   \ttestl\t%eax, %eax (esc)
-  \tje\t.LBB0_7 (esc)
+  \tjne\t.LBB0_4 (esc)
+  \tmovl\t$1, %eax (esc)
+  \tjmp\t.LBB0_5 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_4:
   \tleal\t-1(%rax), %esi (esc)
   \tmovq\t%r15, %rdi (esc)
   \tcallq\tAck@PLT (esc)
-  .LBB0_4:
+  .LBB0_5:
   \tdecl\t%r15d (esc)
   \tjne\t.LBB0_2 (esc)
   \tpopq\t%r15 (esc)
-  .LBB0_6:
+  .LBB0_7:
   \tincl\t%eax (esc)
   \tretq (esc)
-  \t.p2align\t4 (esc)
-  .LBB0_7:
-  \tmovl\t$1, %eax (esc)
-  \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tAck, .Lfunc_end0-Ack (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

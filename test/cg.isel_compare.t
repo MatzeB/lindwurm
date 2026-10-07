@@ -57,14 +57,12 @@ width, since the instruction takes the count modulo that width itself.
   _load_used_twice:
   \tmovl\t(%rdi), %edi (esc)
   \tcmpl\t$7, %edi (esc)
-  \tmovl\t$0, %eax (esc)
   \tcmovgl\t%edi, %eax (esc)
   _const_left:
   \tcmpl\t$5, %edi (esc)
   \tsetg\t%al (esc)
   _sub_swapped:
   \tsubl\t%esi, %edi (esc)
-  \tmovl\t$0, %eax (esc)
   \tcmovgl\t%edi, %eax (esc)
   _flags_dec:
   \tmovq\t%rdi, %rax (esc)

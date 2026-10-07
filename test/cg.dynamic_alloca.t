@@ -30,21 +30,21 @@
   \tmovq\t%rbp, (%rsp) (esc)
   \tleaq\t(%rsp), %rbp (esc)
   \ttestb\t%dil, %dil (esc)
-  \tjne\t.LBB1_3 (esc)
+  \tje\t.LBB1_2 (esc)
+  \tsubq\t$16000, %rsp (esc)
+  \tmovq\t%rsp, %rdi (esc)
+  \tjmp\t.LBB1_3 (esc)
+  .LBB1_2:
   \tleaq\t15(,%rsi,8), %rsi (esc)
   \tandq\t$-16, %rsi (esc)
   \tsubq\t%rsi, %rsp (esc)
   \tmovq\t%rsp, %rdi (esc)
-  .LBB1_2:
+  .LBB1_3:
   \tcallq\tuse@PLT (esc)
   \tleaq\t(%rbp), %rsp (esc)
   \tmovq\t(%rbp), %rbp (esc)
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
-  .LBB1_3:
-  \tsubq\t$16000, %rsp (esc)
-  \tmovq\t%rsp, %rdi (esc)
-  \tjmp\t.LBB1_2 (esc)
   .Lfunc_end1:
   .size\tbranches, .Lfunc_end1-branches (esc)
   .text

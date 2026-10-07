@@ -92,6 +92,110 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
     assert _order(function) == ["entry", "latch", "header", "done"]
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_nested_triangle_arms_stay_before_the_join(reverse: bool) -> None:
+    first = ("outer", "join")
+    second = ("inner", "join")
+    function = _function(
+        {
+            "entry": first[::-1] if reverse else first,
+            "outer": second[::-1] if reverse else second,
+            "inner": ("join",),
+            "join": (),
+        }
+    )
+    assert _order(function) == ["entry", "outer", "inner", "join"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_diamond_likely_arm_falls_through_to_join(reverse: bool) -> None:
+    branches = ("left", "right") if reverse else ("right", "left")
+    function = _function(
+        {
+            "entry": branches,
+            "left": ("join",),
+            "right": ("join",),
+            "join": (),
+        }
+    )
+    assert _order(function) == ["entry", *branches, "join"]
+
+
+def test_diamond_uses_frequency_before_original_branch_direction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    function = _function(
+        {"entry": ("hot", "cold"), "hot": ("join",), "cold": ("join",), "join": ()}
+    )
+    hot = function.blocks[1]
+    monkeypatch.setattr(
+        "scheduler.block_layout.edge_target_weight",
+        lambda block: 3.0 if block is hot else 1.0,
+    )
+    assert _order(function) == ["entry", "cold", "hot", "join"]
+
+
+def test_strongly_cold_triangle_arm_can_still_be_outlined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    function = _function({"entry": ("cold", "join"), "cold": ("join",), "join": ()})
+    cold = function.blocks[1]
+    monkeypatch.setattr(
+        "scheduler.block_layout.edge_target_weight",
+        lambda block: 0.01 if block is cold else 1.0,
+    )
+    assert _order(function) == ["entry", "join", "cold"]
+
+
+def test_many_exit_loop_keeps_arms_inline_and_latch_before_header() -> None:
+    graph: dict[str, tuple[str, ...]] = {"entry": ("check0",)}
+    for index in range(12):
+        following = f"check{index + 1}" if index < 11 else "latch"
+        graph[f"check{index}"] = ("done", f"branch{index}")
+        graph[f"branch{index}"] = (f"arm{index}", following)
+        graph[f"arm{index}"] = (following,)
+    graph["latch"] = ("check0",)
+    graph["done"] = ()
+    order = _order(_function(graph))
+    assert order[0] == "entry" and order[-1] == "done"
+    assert order.index("latch") + 1 == order.index("check0")
+    loop = order[1:-1]
+    start = loop.index("check0")
+    loop = loop[start:] + loop[:start]
+    for index in range(12):
+        following = f"check{index + 1}" if index < 11 else "latch"
+        assert (
+            loop.index(f"branch{index}")
+            < loop.index(f"arm{index}")
+            < loop.index(following)
+        )
+
+
+def test_complex_diamond_loop_keeps_frequent_join_and_exit_fallthroughs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    function = _function(
+        {
+            "entry": ("header",),
+            "header": ("short", "long"),
+            "long": ("left", "right"),
+            "left": ("long_join",),
+            "right": ("long_join",),
+            "long_join": ("join",),
+            "short": ("join",),
+            "join": ("header", "done"),
+            "done": (),
+        }
+    )
+    long = function.blocks[2]
+    monkeypatch.setattr(
+        "scheduler.block_layout.edge_target_weight",
+        lambda block: 2.0 if block is long else 1.0,
+    )
+    order = _order(function)
+    assert order[-3:] == ["long_join", "join", "done"]
+
+
 def _aligned(function: MIFunction) -> dict[str | None, int]:
     return {
         get_value_name(block): block_alignment(block)

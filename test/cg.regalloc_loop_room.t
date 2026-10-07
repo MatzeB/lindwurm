@@ -25,7 +25,7 @@ outer loop's header to its back edge:
   \tleaq\t1(%rax), %rax (esc)
   \tje\t.LBB0_1 (esc)
   \ttestq\t%rsi, %rsi (esc)
-  \tje\t.LBB0_8 (esc)
+  \tje\t.LBB0_9 (esc)
   \tmovl\t$128, %r9d (esc)
   \txorl\t%r10d, %r10d (esc)
   \tmovl\t$128, %r11d (esc)
@@ -50,8 +50,14 @@ outer loop's header to its back edge:
   \tcmpq\t%r10, %r12 (esc)
   \tja\t.LBB0_5 (esc)
   \tcmpq\t%r10, %r12 (esc)
-  \tje\t.LBB0_9 (esc)
-  .LBB0_7:
+  \tjne\t.LBB0_8 (esc)
+  \tmovzbl\t(%r8,%rcx), %ecx (esc)
+  \tmovb\t%cl, (%rdi) (esc)
+  \tincq\t%rbx (esc)
+  \tincq\t%rdi (esc)
+  \tmovq\t%r14, %rcx (esc)
+  \txorl\t%r12d, %r12d (esc)
+  .LBB0_8:
   \tmovq\t%r9, %r10 (esc)
   \tshrq\t$1, %r10 (esc)
   \tcmpq\t$2, %r9 (esc)
@@ -61,7 +67,7 @@ outer loop's header to its back edge:
   \tmovq\t%r12, %r10 (esc)
   \tcmpq\t%r15, %rbx (esc)
   \tjb\t.LBB0_4 (esc)
-  .LBB0_8:
+  .LBB0_9:
   \tmovq\t%rdx, %rdi (esc)
   \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
@@ -69,15 +75,6 @@ outer loop's header to its back edge:
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tjmp\tfree@PLT (esc)
-  \t.p2align\t4 (esc)
-  .LBB0_9:
-  \tmovzbl\t(%r8,%rcx), %ecx (esc)
-  \tmovb\t%cl, (%rdi) (esc)
-  \tincq\t%rbx (esc)
-  \tincq\t%rdi (esc)
-  \tmovq\t%r14, %rcx (esc)
-  \txorl\t%r12d, %r12d (esc)
-  \tjmp\t.LBB0_7 (esc)
   .Lfunc_end0:
   .size\tdecode, .Lfunc_end0-decode (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

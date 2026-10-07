@@ -31,9 +31,12 @@
   \tjne\t.LBB0_2 (esc)
   \tmovups\t%xmm1, 16(%rsp) (esc)
   \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
-  \tjp\t.LBB0_6 (esc)
-  \tjne\t.LBB0_6 (esc)
-  .LBB0_4:
+  \tjp\t1f (esc)
+  \tje\t.LBB0_5 (esc)
+  1:
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcallq\treport@PLT (esc)
+  .LBB0_5:
   \tincl\t%r13d (esc)
   \tcmpl\t%ebx, %r13d (esc)
   \tjl\t.LBB0_1 (esc)
@@ -45,11 +48,6 @@
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
-  \t.p2align\t4 (esc)
-  .LBB0_6:
-  \tmovaps\t%xmm1, %xmm0 (esc)
-  \tcallq\treport@PLT (esc)
-  \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tsum, .Lfunc_end0-sum (esc)
   .section\t.rodata (esc)
@@ -92,9 +90,12 @@
   \tjne\t.LBB0_2 (esc)
   \tmovups\t%xmm1, 16(%rsp) (esc)
   \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
-  \tjp\t.LBB0_6 (esc)
-  \tjne\t.LBB0_6 (esc)
-  .LBB0_4:
+  \tjp\t1f (esc)
+  \tje\t.LBB0_5 (esc)
+  1:
+  \tmovaps\t%xmm1, %xmm0 (esc)
+  \tcallq\treport@PLT (esc)
+  .LBB0_5:
   \tincl\t%ebx (esc)
   \tcmpl\t%r13d, %ebx (esc)
   \tjl\t.LBB0_1 (esc)
@@ -106,11 +107,6 @@
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
-  \t.p2align\t4 (esc)
-  .LBB0_6:
-  \tmovaps\t%xmm1, %xmm0 (esc)
-  \tcallq\treport@PLT (esc)
-  \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tsum, .Lfunc_end0-sum (esc)
   .section\t.rodata (esc)

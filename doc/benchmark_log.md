@@ -35,6 +35,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-06: conditional block layout and shared address displacements
+
+Baseline `efd7c8a` versus this commit's code. Keep ordinary triangle arms
+inline, choose simple-diamond order without moving the sibling jump onto the
+likely arm, and compact loops while preserving their selected fall-through
+exit. Shared local integer offsets can fold into addresses, and allocated
+zero moves can hoist before a local flags definition to become XOR.
+
+Callgrind whole-process instruction counts, with native output checked against
+the baseline. Inputs are the coordinating session's cached LLVM IR from
+`~/llparse_bench_state/ll_files/ir`, copied into this worktree's
+`build/layout-address/inputs`. Drop3 uses the suite's `input-file`; Ackermann
+uses argument `12`; sieve, nsieve-bits and Richards use their defaults.
+For huffbench, change the driver's buffer-size/count literals from 10,000,000
+to 100,000 in the cached IR, leaving the compression/decompression functions
+unchanged. No cycle timings were collected while other agents were active.
+
+| Benchmark | Baseline instructions | This change | Change |
+|---|---:|---:|---:|
+| BitBench/drop3 | 2,138,268,466 | 2,095,214,266 | -2.01% |
+| Shootout/sieve | 19,679,767,061 | 19,071,507,083 | -3.09% |
+| BenchmarkGame/nsieve-bits | 2,521,479,782 | 2,521,479,782 | unchanged |
+| Shootout/ackermann, 12 | 5,725,474,469 | 5,725,474,475 | unchanged |
+| Misc/richards_benchmark | 4,034,928,613 | 4,034,928,627 | unchanged |
+| CoyoteBench/huffbench, smaller buffer | 777,187,893 | 776,059,472 | -0.15% |
+
+The tiny Ackermann/Richards differences are outside their repeated hot paths.
+Drop3's static unconditional jumps fall from 21 to 14; its entry now zeroes
+EAX with XOR before the compare. Sieve emits `cmpb $0, 1(%rax,%rcx)` before
+the separate increment needed by other uses, and also folds the next offset.
+Its static instruction count stays 77: the shared index computations execute
+on fewer paths. Instruction counts do not establish the cycle-time effect of
+the changed branch directions and code positions.
+
+Reproducer, with those local input copies:
+
+```sh
+uv run python scripts/bench.py \
+  build/layout-address/inputs/drop3.ll:input-file \
+  build/layout-address/inputs/sieve.ll \
+  build/layout-address/inputs/nsieve-bits.ll \
+  build/layout-address/inputs/ackermann.ll:12 \
+  build/layout-address/inputs/richards.ll \
+  build/layout-address/inputs/huffbench-small.ll \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/layout-address/state --callgrind -e '' --offsets 1 -j 2 \
+  --json build/layout-address/comparison-final.json
+```
+
 ## 2026-10-06: group parallel tests by file
 
 Baseline `94ebdaf`; this commit sets pytest's default distribution to `loadfile`.

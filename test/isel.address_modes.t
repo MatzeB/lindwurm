@@ -68,7 +68,7 @@ and offsets too large for a displacement.
       v.13:GR64 = LEA64r (#0,#1) | v.0:GR64, v.1:GR64
   mi_function shared_add {
       v.10:GR64, v.11:%EFLAGS = SUB64rr v.12:GR64, v.13:GR64
-      v.12:GR64 = LEA64r (#0,#1) | v.13:GR64, v.1:GR64
+      v.12:GR64 = LEA64r 7(#0,#1) | v.0:GR64, v.1:GR64
       v.13:GR64 = LEA64r 7(#0) | v.0:GR64
   mi_function shared_gep_index {
       v.10:GR64, v.11:%EFLAGS = SUB64rr v.12:GR64, v.13:GR64
@@ -83,7 +83,7 @@ and offsets too large for a displacement.
   mi_function narrow_pointer {
       v.9:GR64@sub_32bit = MOV32rr v.0:GR64@sub_32bit
 
-The matcher must leave shared arithmetic and flag-producing subtractions
+The matcher must retain shared arithmetic for its other uses and flag-producing subtractions
 intact, so that CSE can pair the latter with a comparison.
 
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/address_modes.ll

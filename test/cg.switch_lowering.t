@@ -33,24 +33,24 @@
   \tcmpl\t$2000000000, %edi (esc)
   \tjl\t.LBB1_7 (esc)
   \tcmpl\t$2000000000, %edi (esc)
-  \tje\t.LBB1_9 (esc)
-  .LBB1_3:
-  \tretq (esc)
+  \tjne\t.LBB1_10 (esc)
+  \tjmp\td@PLT (esc)
   .LBB1_4:
   \tcmpl\t$7, %edi (esc)
-  \tjl\t.LBB1_10 (esc)
+  \tjl\t.LBB1_9 (esc)
   \tcmpl\t$7, %edi (esc)
-  \tjne\t.LBB1_3 (esc)
+  \tjne\t.LBB1_10 (esc)
   \tjmp\tb@PLT (esc)
   .LBB1_7:
   \tcmpl\t$1000000, %edi (esc)
-  \tjne\t.LBB1_3 (esc)
+  \tjne\t.LBB1_10 (esc)
   \tjmp\tc@PLT (esc)
   .LBB1_9:
-  \tjmp\td@PLT (esc)
-  .LBB1_10:
   \tcmpl\t$4294867296, %edi (esc)
-  \tjne\t.LBB1_3 (esc)
+  \tje\t.LBB1_11 (esc)
+  .LBB1_10:
+  \tretq (esc)
+  .LBB1_11:
   \tjmp\ta@PLT (esc)
   .Lfunc_end1:
   .size\ttree, .Lfunc_end1-tree (esc)

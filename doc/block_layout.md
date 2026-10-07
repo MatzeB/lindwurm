@@ -92,7 +92,8 @@ before rerunning layout. Running it again without such a change is a no-op.
 
 This is the greedy algorithm of libfirm's `be/beblocksched.c` (the ILP-based
 one in the same file is not ported). It links blocks in pairs, `next` and
-`prev`, one edge at a time, and places them afterwards.
+`prev`, one edge at a time, and places them afterwards. Join-order constraints
+and loop compaction keep ordinary conditional regions and loops together.
 
 1. **Empty blocks** (`forwarding_blocks()`). A block other than the entry
    whose only instruction is a `JUMP` is dropped, and a branch to it goes on to
@@ -122,6 +123,10 @@ one in the same file is not ported). It links blocks in pairs, `next` and
       the source ends in an unconditional jump. A jump that becomes a
       fall-through disappears entirely, which is the biggest saving there is,
       so these go first.
+      Edges entering a deeper loop do not participate in this first choice:
+      its latch must get a chance to precede the header before a preheader
+      claims that slot. Many heuristic exits can otherwise make an actual
+      loop backedge look colder than its one-time entry edge.
    2. *Loop exits*, prioritized by exit penalty. This run skips an exit if it
       has already linked one for the source's loop, and counts each selected
       exit for every loop it leaves on the way out. This is a preference,
@@ -149,6 +154,45 @@ one in the same file is not ported). It links blocks in pairs, `next` and
    through out of the loop, and the one branch taken on every iteration is the
    header's branch back to the body. The walk reaches the loop through a jump
    to the header, which is taken once.
+
+5. **Loop compaction.** Build scope orders from the greedy order, processing
+   innermost loops first and treating each as one member of its parent scope.
+   Keep all retained members of each loop contiguous. After a complete inner
+   loop, prefer a remaining member whose first block is a fall-through successor
+   of the loop's last block. Otherwise preserve the scope order. This prevents
+   an early exit chain from splitting the rest of a loop into a distant island.
+   Rotate whole scope members to keep the greedy layout's selected fall-through
+   exit at the end of the compacted loop; otherwise inserting an outlined arm
+   after that exit can reintroduce a jump on every iteration. Inner loops remain
+   indivisible, and the function entry stays first.
+
+### Joins without profile information
+
+[LLVM's MachineBlockPlacement](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/MachineBlockPlacement.cpp)
+preserves CFG order unless estimated edge probabilities strongly favor breaking
+it. In a triangle, placing the join before the conditional arm adds a jump back
+from that arm. In a diamond, placing the join before the other arm also risks
+extra taken branches when the estimates are wrong.
+
+Our greedy linker conservatively rejects a conditional forward edge to a join if another
+predecessor remains between its source and target in reverse postorder, in the
+same loop scope, unless the candidate carries more than four times the other
+edge's frequency (the static 80% bias used by LLVM). Backedges and loop exits
+retain their separate policy. This covers nested triangles as well as diamonds;
+strongly cold arms can still be outlined. It is a constraint on the existing
+greedy algorithm, not a port of LLVM's full chain builder or tail duplication.
+
+A simple diamond needs one jump over a sibling arm whichever arm comes first.
+For balanced diamonds, keep the more frequent arm next to the join and put the
+other arm first, so the less frequent path pays for that jump. On an estimated
+frequency tie, the original not-taken arm wins the fall-through into the join.
+This overrides reverse-postorder ties; blindly retaining that order can put a
+jump after every recursive call in Ackermann. Both arms must have a single
+incoming and outgoing edge, share the join's loop scope, and be the join's only
+predecessors. A bias stronger than four to one retains the outlining rule.
+For more complex diamonds, unconditional join edges retain their greedy
+frequency ordering: reverse postorder alone does not establish which sibling
+arm should pay for the jump.
 
 ### Worked example
 
@@ -276,7 +320,8 @@ their own linking phase to encourage fall-through out of loops.
 ## Tests
 
 - `test/unit/test_block_layout.py`: rotation, forwarding, rings of empty
-  blocks, preferred loop exits, fixed conditional branches, loop alignment
+  blocks, nested triangles, diamonds, strongly cold arms, loops with many
+  exits, preferred loop exits, fixed conditional branches, loop alignment
   and its MIR syntax (`align=16` after the block arguments), and 100 random
   CFGs checked for every block being placed exactly once.
 - `test/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the

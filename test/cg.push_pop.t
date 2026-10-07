@@ -120,16 +120,14 @@
   \tmovq\t%rax, (%rsp) (esc)
   \tcallq\tsource@PLT (esc)
   \ttestq\t%rax, %rax (esc)
-  \tjs\t.LBB4_2 (esc)
-  .LBB4_1:
-  \taddq\t$32, %rsp (esc)
-  \tpopq\t%rbx (esc)
-  \tretq (esc)
-  .LBB4_2:
+  \tjns\t.LBB4_3 (esc)
   \ttestq\t%rbx, %rbx (esc)
   \tjs\t.LBB4_4 (esc)
   \tmovq\t%rbx, %rax (esc)
-  \tjmp\t.LBB4_1 (esc)
+  .LBB4_3:
+  \taddq\t$32, %rsp (esc)
+  \tpopq\t%rbx (esc)
+  \tretq (esc)
   .LBB4_4:
   \txorl\t%ecx, %ecx (esc)
   \tmovq\t%r15, 8(%rsp) (esc)
@@ -147,7 +145,7 @@
   \tmovq\t%r15, %rax (esc)
   \tmovq\t16(%rsp), %r14 (esc)
   \tmovq\t8(%rsp), %r15 (esc)
-  \tjmp\t.LBB4_1 (esc)
+  \tjmp\t.LBB4_3 (esc)
   .Lfunc_end4:
   .size\tcold, .Lfunc_end4-cold (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

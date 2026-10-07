@@ -67,7 +67,7 @@ def _choose_assembly(width: int) -> str:
     layout_blocks(function)
     x86_emit_function(out, "choose", function)
     assembly = out.getvalue()
-    assert "\tje\t" in assembly
+    assert "\tje\t" in assembly or "\tjne\t" in assembly
     assert "\tretq\n" in assembly
     assert "%rdi" in assembly and "%rsi" in assembly
     return assembly

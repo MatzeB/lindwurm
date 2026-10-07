@@ -323,11 +323,16 @@ def test_zero_move_becomes_xor_where_flags_are_dead() -> None:
     assert "\txorl\t%ecx, %ecx\n" in out.getvalue()
 
 
-def test_zero_move_stays_where_flags_are_live() -> None:
+def test_zero_move_hoists_before_flags_definition() -> None:
     function = _zero_then_test(between_compare_and_use=True)
-    before = _print(function)
     x86_late_combine(function)
     _verify(function)
+    assert [op.name.name for op in function.entry().operations[:2]] == [
+        "MOV32r0",
+        "CMP64ri32",
+    ]
+    before = _print(function)
+    x86_late_combine(function)
     assert _print(function) == before
 
 
@@ -353,8 +358,52 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
     }""")
     x86_late_combine(function)
     _verify(function)
-    assert function.blocks[0].operations[1].name.name == "MOV32ri"
+    assert function.blocks[0].operations[0].name.name == "MOV32r0"
     assert function.blocks[1].operations[1].name.name == "MOV32r0"
+
+
+@pytest.mark.parametrize(
+    "intervening",
+    [
+        "f:%EFLAGS = CMP64ri32 5 | x:GR64",
+        "f:%EFLAGS = CMP64ri32 5 | y:GR64\n t:RCX = MOV64rr y:GR64",
+        "f:%EFLAGS = CMP64ri32 5 | y:GR64\n t:RDI = MOV64rr x:GR64",
+    ],
+)
+def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
+    function = _parse(f"""mi_function live scheduled registers_assigned {{
+      entry(s:state, x:%RCX, y:%RAX) {{
+        {intervening}
+        z:RCX@sub_32bit = MOV32ri 0
+        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        RET64
+      exit: s, z, c
+      }}
+      exit(s1:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) {{ }}
+    }}""")
+    x86_late_combine(function)
+    _verify(function)
+    assert any(op.name.name == "MOV32ri" for op in function.entry().operations)
+
+
+def test_zero_keeps_flags_defined_in_predecessor() -> None:
+    function = _parse("""mi_function incoming scheduled registers_assigned {
+      entry(s:state, x:%RAX) {
+        f:%EFLAGS = CMP64ri32 5 | x:GR64
+        JMP_1
+      use: s
+      }
+      use(s1:state) {
+        z:RCX@sub_32bit = MOV32ri 0
+        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        RET64
+      exit: s1, z, c
+      }
+      exit(s2:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) { }
+    }""")
+    x86_late_combine(function)
+    _verify(function)
+    assert function.blocks[1].operations[0].name.name == "MOV32ri"
 
 
 @pytest.mark.parametrize("bits", [32, 64])

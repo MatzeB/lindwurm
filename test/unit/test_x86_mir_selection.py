@@ -322,6 +322,84 @@ def test_address_terms_are_native_values() -> None:
     _select(source, function)
 
 
+@pytest.mark.parametrize(
+    "arithmetic,offset",
+    [("add i64 %x, 3", 3), ("add i64 3, %x", 3), ("sub i64 %x, 3", -3)],
+)
+@pytest.mark.parametrize("element,scale", [("i8", 0), ("i64", 3)])
+def test_shared_index_constant_folds_into_memory_address(
+    arithmetic: str, offset: int, element: str, scale: int
+) -> None:
+    opcode, operands = arithmetic.split(" ", 1)
+    # Rewrite after preparation, whose GEP lowering can distribute an LLVM
+    # add before the address matcher gets to see the shared MIR expression.
+    source, function = _prepare(f"""
+        define i64 @f(ptr %p, i64 %x, ptr %out) {{
+          %index = xor {operands}
+          store i64 %index, ptr %out
+          %address = getelementptr {element}, ptr %p, i64 %index
+          %loaded = load i64, ptr %address
+          ret i64 %loaded
+        }}
+    """)
+    index_op = _operations(function, ops.I_Xor)[0]
+    index_op.name = ops.I_Add if opcode == "add" else ops.I_Sub
+    load = _operations(function, ops.I_Load)[0]
+    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    assert address.address is not None and address.address.offset == offset << scale
+    assert address.scale == scale
+    assert address.index is not None
+    # The integer sum still has a non-address consumer. Matching bypasses
+    # it locally; it must not rewrite the store or erase the definition.
+    store = _operations(function, ops.I_Store)[0]
+    assert store.operands[0].value is not address.index
+    _select(source, function)
+
+
+@pytest.mark.parametrize("bits,constant", [(32, 1), (64, 2147483648)])
+def test_shared_index_keeps_wrap_and_displacement_limits(
+    bits: int, constant: int
+) -> None:
+    source, function = _prepare(f"""
+        define i64 @f(ptr %p, i{bits} %x, ptr %out) {{
+          %index = add i{bits} %x, {constant}
+          store i{bits} %index, ptr %out
+          %address = getelementptr i8, ptr %p, i{bits} %index
+          %loaded = load i64, ptr %address
+          ret i64 %loaded
+        }}
+    """)
+    load = _operations(function, ops.I_Load)[0]
+    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    assert address.address is None
+    _select(source, function)
+
+
+def test_shared_index_does_not_extend_input_lifetime_into_successor() -> None:
+    source, function = _prepare("""
+        define i64 @f(ptr %p, i64 %x, ptr %out, i1 %go) {
+        entry:
+          %index = xor i64 %x, 3
+          store i64 %index, ptr %out
+          br i1 %go, label %next, label %done
+        next:
+          %address = getelementptr i8, ptr %p, i64 %index
+          %loaded = load i64, ptr %address
+          ret i64 %loaded
+        done:
+          ret i64 0
+        }
+    """)
+    _operations(function, ops.I_Xor)[0].name = ops.I_Add
+    load = _operations(function, ops.I_Load)[0]
+    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    assert address.address is None
+    store = _operations(function, ops.I_Store)[0]
+    index = store.operands[0].value
+    assert index is address.base or index is address.index
+    _select(source, function)
+
+
 def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
     source, function = _prepare(
         "@g = internal global i64 0\ndefine ptr @f() { ret ptr @g }"

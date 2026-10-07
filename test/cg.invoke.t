@@ -46,15 +46,13 @@
   shared_normal:
   \txorl\t%eax, %eax (esc)
   \ttestb\t%dil, %dil (esc)
-  \tjne\t.LBB1_2 (esc)
-  .LBB1_1:
-  \tretq (esc)
-  .LBB1_2:
+  \tje\t.LBB1_3 (esc)
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
   \taddq\t$8, %rsp (esc)
-  \tjmp\t.LBB1_1 (esc)
+  .LBB1_3:
+  \tretq (esc)
   .LBB1_4:
   \tmovq\t%rax, %rdi (esc)
   \tcallq\t_Unwind_Resume@PLT (esc)

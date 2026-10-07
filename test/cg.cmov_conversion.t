@@ -14,31 +14,28 @@ their comparisons are not far enough ahead of their values.
   \tleaq\t2(%rdx,%rdx), %rax (esc)
   \tcmpq\t%rsi, %rax (esc)
   \tmovq\t%rdx, %rax (esc)
-  \tjge\t.LBB0_3 (esc)
+  \tjge\t.LBB0_4 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tleaq\t(%rdx,%rdx), %rax (esc)
-  \tleaq\t2(%rax), %rcx (esc)
-  \tincq\t%rax (esc)
-  \tmovsd\t(%rdi,%rcx,8), %xmm0 (esc)
-  \tucomisd\t(%rdi,%rax,8), %xmm0 (esc)
-  \tja\t.LBB0_4 (esc)
-  .LBB0_2:
+  \tmovsd\t16(%rdi,%rax,8), %xmm0 (esc)
+  \tucomisd\t8(%rdi,%rax,8), %xmm0 (esc)
+  \tleaq\t1(%rax), %rcx (esc)
+  \tleaq\t2(%rax), %rax (esc)
+  \tja\t.LBB0_3 (esc)
+  \tmovq\t%rcx, %rax (esc)
+  .LBB0_3:
   \tmovsd\t(%rdi,%rax,8), %xmm0 (esc)
   \tmovsd\t%xmm0, (%rdi,%rdx,8) (esc)
   \tleaq\t2(%rax,%rax), %rcx (esc)
   \tmovq\t%rax, %rdx (esc)
   \tcmpq\t%rsi, %rcx (esc)
   \tjl\t.LBB0_1 (esc)
-  .LBB0_3:
-  \tretq (esc)
-  \t.p2align\t4 (esc)
   .LBB0_4:
-  \tmovq\t%rcx, %rax (esc)
-  \tjmp\t.LBB0_2 (esc)
+  \tretq (esc)
   .Lfunc_end0:
   $ grep -cP '^\tcmov' cmov.s
-  6
+  2
   $ cg_test.py --no-cmov-conversion -o - ${TESTDIR}/cmov_conversion.ll | grep -cP '^\tcmov'
   22
 
@@ -51,9 +48,9 @@ branch, the CMOVs gone:
       > loop.cmov.true: 
       > loop.cmov.false: 
     loop.cmov.true {
-      > loop.cmov.end: v.33, v.30, v.31, v.27
+      > loop.cmov.end: v.33, v.31, v.27, v.30
     loop.cmov.false {
-      > loop.cmov.end: v.33, v.27, v.23, v.30
+      > loop.cmov.end: v.33, v.30, v.23, v.31
     loop.cmov.end(v.34:state, v.20:GR64, v.35:GR64, v.36:GR64) {
       JCC_1 LESS | v.37:%EFLAGS
 

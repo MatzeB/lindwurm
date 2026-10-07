@@ -187,7 +187,17 @@ participate in address matching.
   by a constant, `shl` and `mul` by suitable constants, and pointer/integer
   casts between equal widths. It opens an instruction only if the address is
   its single use in the same block, or if it is the root of an LEA
-  (`fold_root`), so shared arithmetic stays shared. Two kinds of `PtrAdd`
+  (`fold_root`), so shared arithmetic stays shared. Integer add/subtract by a
+  constant can also open with multiple uses in the address's block: the
+  memory access absorbs the displacement while other consumers retain the
+  original sum. Across blocks it stays intact, avoiding extra overlapping
+  lifetimes for the index and its increment that can prevent coalescing
+  and increase register pressure. This applies
+  to a constant on either side of add and to `or disjoint`; subtraction keeps
+  its existing comparison/flags-sharing restriction. Width checks precede
+  folding, so wrapping i32 arithmetic cannot become i64 address arithmetic,
+  and an unencodable signed-32-bit displacement stays in a register.
+  Two kinds of `PtrAdd`
   open whatever their uses: a pointer plus a constant, which is a
   displacement in any address, and one that only loads and stores use as
   their address, `(%rbx,%r8,4)` in both, where no instruction needs the
@@ -922,7 +932,12 @@ instruction selection itself no longer forms INC/DEC.
 Late combining also turns `movl $0, %r` into MOV32r0, the pseudo LLVM uses
 for zeroing, where EFLAGS is dead; emission writes it as `xorl %r, %r`, which
 is shorter and which the CPU handles at register renaming. Where the flags are
-live, between a compare and its branch for instance, the `movl` stays.
+live, between a compare and its branch for instance, the pass first searches
+backward for a point before their local definition. It moves the constant there
+only if no crossed instruction reads, writes, or clobbers its allocated register,
+including overlapping subregisters. The search stays within the block and checks
+at most 32 preceding instructions. Incoming live flags and register conflicts
+leave the `movl` in place. This does not move the compare or any side effect.
 
 One `RegisterLivenessQuery` tracks EFLAGS for the whole pass. LEA and zero-move
 matchers call `live_after(operation)` themselves once the other match conditions
@@ -930,6 +945,7 @@ hold. Its backward cursor scans only as far as each query needs, killing writes
 and clobbers before adding reads. Queries follow the pass's reverse schedule
 order; changing blocks automatically resets the cursor. The cursor reads the
 current instruction list so it sees replacements when advancing past them.
+Moving a zero resets the local cursor; it preserves block-boundary liveness.
 
 Block-exit seeds search successors to the first read, definition or clobber,
 include outgoing edge operands, and cache summaries and reachability proofs

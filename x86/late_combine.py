@@ -1,4 +1,4 @@
-"""Combine allocated x86 instructions without rescheduling or reallocating.
+"""Combine allocated x86 instructions with bounded local zero-move hoisting.
 
 Run after register allocation and before frame layout. Coalesced 32/64-bit
 LEAs become ADD/SUB, or INC/DEC when policy permits, a scaled index alone
@@ -6,6 +6,8 @@ becomes SHL, and `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
+Zero moves can move before a local flags definition when their assigned
+register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
 Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
 prove the added local lifetime safe, retaining SETCC+MOVZX otherwise.
@@ -19,8 +21,12 @@ from __future__ import annotations
 from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
-from mir.mioperation import MIOperationName, RegisterClassResult
-from mir.registers import assigned_register
+from mir.mioperation import (
+    MIOperationName,
+    RegisterClassResult,
+    clobbered_register_units,
+)
+from mir.registers import assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen.instructions import (
@@ -192,13 +198,38 @@ def _match_zero(
     """`movl $0, %r`, which MOV32r0 (`xorl %r, %r`) does in fewer bytes."""
     if operation.name is not I_MOV32ri or operation.properties.src != 0:
         return None
-    if flags_liveness.live_after(operation):
-        return None
+    live = flags_liveness.live_after(operation)
+    if live:
+        register = assigned_register(operation.results[0])
+        assert register is not None
+        operations = operation.block.operations
+        end = operations.index(operation)
+        # Moving the constant extends its physical-register lifetime. No
+        # crossed instruction may read, write, or clobber that register.
+        # Stop at the nearest point with dead incoming flags, within a
+        # bounded local window; flags live into the block cannot be erased.
+        for index in range(end - 1, max(-1, end - 33), -1):
+            previous = operations[index]
+            touched = clobbered_register_units(previous)
+            for value in (*previous.results, *(o.value for o in previous.operands)):
+                assigned = assigned_register(value)
+                if assigned is not None:
+                    touched |= assigned.register_units
+            if touched & register.register_units:
+                return None
+            live = step_backward(previous, live) & R_EFLAGS.register_units
+            if not live:
+                operations.pop(end)
+                operations.insert(index, operation)
+                flags_liveness.reset_cursor()
+                break
+        else:
+            return None
     return I_MOV32r0, (), None
 
 
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
-    """Simplify allocated arithmetic, preserving schedule and register assignments.
+    """Simplify allocated arithmetic, preserving dependencies and assignments.
 
     `policy` defaults to the function's own (function_policy()).
     """

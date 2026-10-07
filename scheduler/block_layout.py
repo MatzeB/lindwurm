@@ -41,7 +41,8 @@ both are guaranteed.
 
 How the order is chosen — libfirm's greedy block scheduler, with loop
 rotation and a preference for fall-through loop exits — and why, is in
-doc/block_layout.md.
+doc/block_layout.md. Forward joins require a strong bias before outlining
+their arms; loop chains are compacted from inner scopes outward.
 """
 
 from __future__ import annotations
@@ -90,6 +91,87 @@ class _Edge:
     exit_penalty: float = 0.0
     # Whether this is the most frequent edge into `target`.
     hottest_in: bool = False
+
+
+def _diamond_constraints(
+    edges: list[_Edge],
+    incoming: dict[Block, list[_Edge]],
+    loops: LoopInfo[Block],
+) -> tuple[set[tuple[Block, Block]], set[tuple[Block, Block]]]:
+    """Keep simple diamond arms inline with the likely arm next to the join.
+
+    Either arm needs one jump over its sibling. Give that jump to the
+    less frequent arm, using the original not-taken arm on a frequency tie
+    as the likely one. A strongly biased diamond keeps the outlining rule.
+    """
+    outgoing: dict[Block, list[_Edge]] = {}
+    for edge in edges:
+        outgoing.setdefault(edge.source, []).append(edge)
+    preferred: set[tuple[Block, Block]] = set()
+    rejected: set[tuple[Block, Block]] = set()
+    for source, branches in outgoing.items():
+        if len(branches) != 2:
+            continue
+        first, second = branches
+        arms = [outgoing.get(edge.target, []) for edge in branches]
+        if any(len(arm) != 1 for arm in arms):
+            continue
+        join = arms[0][0].target
+        if (
+            arms[1][0].target is not join
+            or len({source, first.target, second.target, join}) != 4
+            or len(incoming[join]) != 2
+            or any(len(edge.target.outs) != 1 for edge in branches)
+            or any(len(incoming[edge.target]) != 1 for edge in branches)
+            or any(
+                loops.node2loop[block] is not loops.node2loop[source]
+                for block in (first.target, second.target, join)
+            )
+        ):
+            continue
+        likely, other = (
+            (first, second) if first.frequency > second.frequency else (second, first)
+        )
+        if likely.frequency > 4 * other.frequency:
+            continue
+        preferred.add((likely.target, join))
+        rejected.add((other.target, join))
+        rejected.add((source, likely.target))
+    return preferred, rejected
+
+
+def _preserves_join_order(
+    edge: _Edge,
+    incoming: dict[Block, list[_Edge]],
+    position: dict[Block, int],
+    loops: LoopInfo[Block],
+) -> bool:
+    """Keep forward join predecessors inline absent a strong frequency bias.
+
+    Outlining an ordinary triangle arm introduces a jump back to the join.
+    Like LLVM's static placement rule, require a candidate to carry more
+    than four times a competing edge before breaking the CFG order. Loop
+    backedges and exits keep the separate rotation/exit policy.
+    """
+    # An unconditional predecessor cannot bypass a conditional arm itself.
+    # Preserve its greedy fall-through choice for complex diamonds; imposing
+    # RPO on their sibling arms can put the jump on the more frequent path.
+    if len(edge.source.outs) == 1:
+        return True
+    loop = loops.node2loop[edge.source]
+    if loops.node2loop[edge.target] is not loop:
+        return True
+    start, end = position[edge.source], position[edge.target]
+    if len(incoming[edge.target]) > 1000:
+        return True  # Bound predecessor scans for unusually large joins.
+    for other in incoming[edge.target]:
+        if (
+            start < position[other.source] < end
+            and loops.node2loop[other.source] is loop
+            and edge.frequency <= 4 * other.frequency
+        ):
+            return False
+    return True
 
 
 def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
@@ -209,6 +291,84 @@ def _align_loop_blocks(
             set_block_alignment(block, alignment)
 
 
+def _compact_loops(
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> list[Block]:
+    """Keep each loop contiguous, treating an inner loop as one outer member.
+
+    Preserve the greedy cyclic order within every scope. When a completed inner
+    loop can fall through to a remaining member, put that member next.
+    Building scopes inside out prevents early exits from splitting a loop
+    into several distant chains.
+    """
+    greedy_next = dict(pairwise(placed))
+    members: dict[Loop[Block], dict[Block | Loop[Block], None]] = {}
+    for block in placed:
+        scope = loops.node2loop[block]
+        member: Block | Loop[Block] = block
+        while True:
+            members.setdefault(scope, {})[member] = None
+            if scope.parent is None:
+                break
+            member, scope = scope, scope.parent
+    orders: dict[Loop[Block], list[Block]] = {}
+    for scope in sorted(members, key=lambda loop: -loop.depth):
+        pending = members[scope].copy()
+        heads = {
+            orders[member][0] if isinstance(member, Loop) else member: member
+            for member in pending
+        }
+        result: list[Block] = []
+        boundaries: list[int] = []
+        chosen: Block | Loop[Block] | None = None
+        while pending:
+            member = chosen if chosen is not None else next(iter(pending))
+            del pending[member]
+            chosen = None
+            if isinstance(member, Block):
+                result.append(member)
+                boundaries.append(len(result))
+                continue
+            result.extend(orders[member])
+            boundaries.append(len(result))
+            tail = result[-1]
+            best_frequency = -1.0
+            for index, edge in enumerate(tail.outs):
+                candidate = heads.get(forward.get(edge.dest, edge.dest))
+                frequency = frequencies.edge_frequency(tail, index)
+                if (
+                    candidate in pending
+                    and _can_fall_through(tail, index)
+                    and frequency > best_frequency
+                ):
+                    chosen, best_frequency = candidate, frequency
+        if scope.parent is not None and placed[0] not in result:
+            # Compaction can put an outlined arm after the selected exit.
+            # Rotate whole members to restore the greedy fall-through exit
+            # at the end, without cutting an inner loop's contiguous order.
+            inside = set(result)
+            cut, best_frequency = len(result), -1.0
+            for boundary in boundaries:
+                tail = result[boundary - 1]
+                following = greedy_next.get(tail)
+                if following is None or following in inside:
+                    continue
+                for index, edge in enumerate(tail.outs):
+                    frequency = frequencies.edge_frequency(tail, index)
+                    if (
+                        forward.get(edge.dest, edge.dest) is following
+                        and _can_fall_through(tail, index)
+                        and frequency > best_frequency
+                    ):
+                        cut, best_frequency = boundary, frequency
+            result = result[cut:] + result[:cut]
+        orders[scope] = result
+    return orders[loops.root]
+
+
 def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -270,11 +430,30 @@ def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
 
     hottest: dict[Block, _Edge] = {}
     for edge in edges:
+        # Build loop chains before attaching their preheaders. An entry
+        # edge must not steal a header's fall-through from its own latch,
+        # even when many heuristic loop exits make the latch look colder.
+        if loops.node2loop[edge.source].depth < loops.node2loop[edge.target].depth:
+            continue
         best = hottest.get(edge.target)
         if best is None or edge.frequency > best.frequency:
             hottest[edge.target] = edge
     for edge in hottest.values():
         edge.hottest_in = True
+
+    incoming: dict[Block, list[_Edge]] = {}
+    for edge in edges:
+        incoming.setdefault(edge.target, []).append(edge)
+    preferred, rejected = _diamond_constraints(edges, incoming, loops)
+    edges = [
+        edge
+        for edge in edges
+        if (edge.source, edge.target) not in rejected
+        and (
+            (edge.source, edge.target) in preferred
+            or _preserves_join_order(edge, incoming, position, loops)
+        )
+    ]
 
     # Most frequent first. On a tie, the edge from the earlier block, and of a
     # conditional branch the later edge, which is the one not taken: a branch
@@ -389,6 +568,7 @@ def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
                 break
 
     assert len(placed) == len(blocks), "placement missed a block"
+    placed = _compact_loops(placed, loops, forward, frequencies)
     _rewrite_forwarded_edges(function, forward)
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])
