@@ -35,6 +35,26 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: needless sign and zero extensions
+
+On `claude_2` against main `8cb015b`: narrow signed division by its own
+magic number, extensions taking their loads (`extend_loads`) and folding
+into each other, and small switches compared cluster by cluster on a
+zero-extended selector. Callgrind instruction counts (main / branch / llc):
+siod 13.1G / 12.8G (0.98) / 13.1G, bc 2.35G / 2.33G (0.99) / 2.29G, spiff
+11.0G / 10.9G / 10.9G, bison 7.21M / 7.20M / 7.12M, sqlite3 15.8G both
+(llc 15.2G), simple_types_constant_folding 3.31G / 3.30G (llc's AVX code
+does not run under valgrind).
+
+Static sign/zero extensions (`movs*`, `movslq` / `movz*`; main / branch /
+llc): sqlite3 2316/4261, 2171/4349, 2447/3079; simple_types 1561/4241,
+1118/4229, 609/159; siod 390/493, 129/726, 146/422; spiff 202/84, 189/84,
+105/73; bison 981/1190, 975/1173, 681/413; bc 567/1056, 551/1052,
+435/215. siod's selectors now zero-extend as they load. Outside vectorized
+functions, which the scalar vector fallback expands lane by lane, the
+programs' extension counts are about llc's; the remaining excess of
+simple_types, bison and bc is in such functions.
+
 ## 2026-10-06: conditional block layout and shared address displacements
 
 Baseline `efd7c8a` versus this commit's code. Keep ordinary triangle arms
