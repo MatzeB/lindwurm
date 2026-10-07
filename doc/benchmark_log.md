@@ -85,6 +85,19 @@ uv run python scripts/bench.py \
   --json build/layout-address/comparison-final.json
 ```
 
+## 2026-10-06: demanded low bits of products, result extensions, tail calls
+
+On `claude_2` against main `efd7c8a`, callgrind instruction counts:
+McCat/12-IOtest 1.05G, branch 1.04G (0.99), llc 973M; the default set
+375G on both (every program 1.00). In iotest's `initarray` the loop goes
+from 50 to 40 instructions (llc 35); llc also shares the quotients of
+`(i+1..4) % 255` with that of `i % 255` through SCEV in LSR. `array()`
+loads with `movzbl`. The fix for `tail call` arguments adds the two
+`movsbl` the signext arguments of iotest's `add`/`min`/`max` calls need.
+Most of iotest's remaining gap is `stepaddB`, `stepmaxB` and `stepminB`
+(80.5M instructions each against 69.8M), which keep their argument in a
+stack slot across the calls where llc uses a callee-saved register.
+
 ## 2026-10-06: group parallel tests by file
 
 Baseline `94ebdaf`; this commit sets pytest's default distribution to `loadfile`.
