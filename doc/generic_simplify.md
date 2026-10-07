@@ -11,7 +11,8 @@ each rule function names the rule families it implements.
 ## Interface
 
 ```python
-simplify(ctx, name, operands, result_type, properties) -> Value | Constant | None
+simplify(ctx, name, operands, result_type, properties, block=None)
+    -> Value | Constant | None
 ```
 
 The simplifier works on an operation that is about to be built, not on a
@@ -26,6 +27,9 @@ result is
   materializes with `materialize_constant()` (see below), or
 - `None`: nothing simplified, build the operation.
 
+`block` is where the operation goes. Rules that use dominating conditions
+(`sub.dominating-equality`) need it and do not apply without it.
+
 Places that construct generic operations can therefore ask first and skip
 building an operation that would only be replaced again. No such place calls
 it yet. `simplify_generic_mir()` applies the rules to every pure operation
@@ -36,8 +40,22 @@ dead code removal.
 layout, which constant folding needs for sizes, pointer widths and
 endianness; whether the function has `null_pointer_is_valid`
 (`null_pointer_is_valid()` reads it from the LLVM function), which a rule
-must not assume away; and once scalar operations are legalized the
-`ScalarLegalizationPolicy` that did it.
+must not assume away; the rule table; once scalar operations are legalized
+the `ScalarLegalizationPolicy` that did it; and the state of the current
+query (recursion budget, block). `simplify_context()` makes one with
+`SIMPLIFY_RULES`.
+
+## Modules
+
+`isel/generic_simplify.py` holds the rule table, the entry points,
+materialization and the function pass. The rules live in `isel/simplify/`,
+one module per combinespec specification -- `casts.py`, `add_sub.py`,
+`bitops.py` -- next to what they share: `context.py` (the context, `query()`,
+reading operands, flags and constants), `binary.py` (folding integer
+constants, commuting constants to the right, LLVM's
+simplifyAssociativeBinOp) and `known_bits.py`. The submodules reach the
+table only through the context, so they need not import
+`generic_simplify`.
 
 ## Constants
 
@@ -95,6 +113,31 @@ fold of the whole operation was possible. When folding fails (an operand is
 not a constant, or the fold is not implemented for it), the rule goes on
 with the patterns that return existing values.
 
+### Recursive queries and terms
+
+Many rules ask whether a simpler operation that does not exist would
+simplify: `(X + Y) - Z` is `X + (Y - Z)` if `Y - Z` simplifies to some V and
+`X + V` simplifies too. `query(ctx, name, operands, typ, recurse)` runs the
+rule for `name` on operands that are not attached to any operation, without
+flags, as LLVM's simplifyBinOp does. As in LLVM a public entry point allows
+three levels (`RECURSION_LIMIT`); a rule reads what is left from
+`ctx.recurse` and passes one less down. A query hides the block: dominating
+conditions are only consulted at the top level.
+
+A query may return a constant, which then becomes an operand of the next
+query, so rules see `Term`s: MIR values or LLVM constants. The helpers of
+`context.py` take both -- `as_constant()`, `term_type()`, `producer()` for
+the operation of a given opcode defining a term, `binary_operands()`,
+`not_operand()`, `splat()`, `is_zero()` -- and `same()` compares terms the
+way LLVM compares pointers: identical values, or constants with the same
+contents, because our constants are not uniqued.
+
+### Known bits
+
+`known_bits()` (`known_bits.py`) is a small computeKnownBits: constants,
+`and`, `or`, `xor`, extensions, truncation and shifts by a constant, to
+depth 6. `sub.negation` needs it; it grows as rules need more.
+
 ### Types
 
 A rule sees the logical LLVM type of the result (`logical_type()`: the
@@ -108,7 +151,9 @@ replacement always has the root's exact type.
 
 ## Implemented rules
 
-All of `casts.md`:
+### casts.md
+
+All of it:
 
 | Family | Rule |
 |---|---|
@@ -133,6 +178,33 @@ never becomes a constant expression -- LLVM folds `addrspacecast` of null
 to `addrspacecast (ptr null to ptr addrspace(1))` -- because x86 selection
 does not take constant expressions in code.
 
+### add_sub.md
+
+All of it, in the order of LLVM 23's simplifyAddInst and simplifySubInst:
+
+| Family | Rule |
+|---|---|
+| `add_sub.constant` | Folds `add` and `sub` of integer constants lane by lane; poison propagates, undef gives undef (`binary.fold_int_binary()`). |
+| `add_sub.basic` | Poison or undef operand, `X + 0`, `X - 0`, `X - X`. A constant `add` operand is commuted to the right first. |
+| `add.negation` | `X + (0 - X)` and `(A - B) + (B - A)` are 0. |
+| `add.cancel` | `X + (Y - X)` is Y, in either operand order. |
+| `add.complement` | `X + ~X` is all ones. |
+| `add.signmask` | `add nsw/nuw (xor X, SignMask), SignMask` is X. |
+| `add.nuw-ones` | `add nuw X, AllOne` is all ones. |
+| `sub.negation` | `sub nuw 0, X` is 0; `0 - X` is X if only its sign bit may be set, 0 with `nsw`. |
+| `add_sub.boolean` | An `i1` `add` or `sub` is what the XOR of its operands simplifies to. |
+| `add.reassociate` | LLVM's simplifyAssociativeBinOp (`binary.simplify_associative()`). |
+| `sub.reassociate` | `(X + Y) - Z`, `X - (Y + Z)` and `Z - (X - Y)` regrouped if both queries simplify. |
+| `sub.trunc` | `trunc X - trunc Y` is the truncation of `X - Y` if both simplify. |
+| `sub.pointer-difference` | `ptrtoint P0 - ptrtoint P1` (or `ptrtoaddr`) of pointers at constant offsets from one base is the difference of the offsets. The offsets are stripped through GEPs with constant (or splat) indices, also of pointer vectors, ptradds and pointer casts. |
+| `sub.dominating-equality` | `X - Y` is 0 in a block whose only predecessor branches there on `X == Y` (or away on `X != Y`). |
+| `sub.masked-xor` | `sub nuw C, (xor X, C)` is X for a low-bit mask C. |
+
+### bitops.md
+
+Only XOR so far, as far as `add_sub.boolean` needs it: `bitops.constant`,
+the XOR rows of `bitops.basic`, `bitops.xor.logic` and `bitops.reassociate`.
+
 ## Checking against combinespec
 
 `simplify_test.py` prints the simplified generic MIR of the functions in a
@@ -150,7 +222,8 @@ Each example pairs an input `f` with the expected `f.simplified`. Both are
 transferred to generic MIR and the input is simplified. Both sides then
 share equal constants (`cse_constants`; the parser does not unique them),
 lose their dead code and all value names but those of function arguments
-and block labels; a pair passes if both print alike. Only pairs whose input contains an
+and block labels, and order their constant definitions in the entry block
+by content; a pair passes if both print alike. Only pairs whose input contains an
 operation with a rule are checked unless `--all` is given, so the run
 reports how far the implemented rules get without the noise of rules not
 written yet. Such a pair can still fail on a rule of another operation
@@ -163,7 +236,7 @@ ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 
 ## What is left
 
-- The other specifications of combinespec.
+- The other specifications of combinespec, and the rest of bitops.md.
 - Calling `simplify()` where generic operations are built, starting with
   `RewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
   in the pipeline `simplify_generic_mir()` runs.

@@ -9,7 +9,8 @@ examples. Each example module pairs an input function `f` with
 `f.simplified`, the result LLVM's instsimplify should give. Both are
 transferred to generic MIR; the input is simplified and both lose their dead
 code, duplicate constants and the names of their values other than function
-arguments and block labels. A pair passes if the two print alike. Without
+arguments and block labels, and their constants are put in one order. A
+pair passes if the two print alike. Without
 file arguments this mode checks all of `<combinespec>/examples/*.ll`, or
 those of the specifications named by `--spec` (`--spec casts` for
 `doc/combine/casts.md`). Only pairs whose input has an operation with a
@@ -29,12 +30,14 @@ import sys
 from io import StringIO
 from pathlib import Path
 
+from ir.ir import Operation
+from isel import generic_ops as ops
 from isel.cse import cse_constants
-from isel.generic_print import print_context
+from isel.generic_print import print_attributes, print_context
 from isel.generic_simplify import (
     SIMPLIFY_RULES,
-    SimplifyContext,
     null_pointer_is_valid,
+    simplify_context,
     simplify_generic_mir,
 )
 from isel.llvm2mir import llvm2mir
@@ -46,6 +49,16 @@ from mir.mifunction import MIFunction
 from mir.print import print_function
 
 SUFFIX = ".simplified"
+CONSTANT_NAMES = frozenset(
+    (
+        ops.I_Constant,
+        ops.I_IntConstant,
+        ops.I_FloatConstant,
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+        ops.I_Global,
+    )
+)
 # Pairs where generic MIR deliberately simplifies differently than LLVM.
 KNOWN_DIFFERENCES = {
     "addrspacecast.nonnull.null.ll:valid_null": "LLVM folds to a constant "
@@ -75,15 +88,26 @@ def _print_text(function: MIFunction) -> str:
 
 
 def _canonical_text(function: MIFunction) -> str:
-    # The parser does not unique constants: share equal ones on both sides.
+    # The parser does not unique constants: share equal ones on both sides,
+    # and order their definitions, which have no position of their own yet.
     cse_constants(function)
     remove_dead_code(function)
+    entry = function.entry()
+    entry.operations.sort(key=_constant_order)
     kept = {id(argument) for argument in function.entry().arguments[1:]}
     kept.update(id(block) for block in function.blocks)
     names = function.value_names
     for key in [key for key in names if key not in kept]:
         del names[key]
     return _print_text(function)
+
+
+def _constant_order(operation: Operation) -> tuple[int, str]:
+    if operation.operands or operation.name not in CONSTANT_NAMES:
+        return 1, ""
+    out = StringIO()
+    print_attributes(print_context(out), operation)
+    return 0, operation.name.name + out.getvalue()
 
 
 def _has_rule(function: MIFunction) -> bool:
@@ -127,7 +151,7 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 if verbose:
                     print(f"SKIP {label}")
                 continue
-            context = SimplifyContext(layout, null_pointer_is_valid(function))
+            context = simplify_context(layout, null_pointer_is_valid(function))
             simplify_generic_mir(actual, context)
             actual_text = _canonical_text(actual)
             expected_text = _canonical_text(_transfer(expected_function, name))
@@ -176,7 +200,7 @@ def _simplify_module(text: str, label: str) -> int:
         if not function.basic_blocks:
             continue
         mir = llvm2mir(function)
-        context = SimplifyContext(layout, null_pointer_is_valid(function))
+        context = simplify_context(layout, null_pointer_is_valid(function))
         simplify_generic_mir(mir, context)
         remove_dead_code(mir)
         sys.stdout.write(_print_text(mir))

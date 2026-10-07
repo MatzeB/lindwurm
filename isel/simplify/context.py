@@ -1,0 +1,365 @@
+"""What every simplification rule shares: the context, recursive queries,
+and reading operands, flags and constants.
+
+A rule gets `Term`s: MIR values, or LLVM constants a recursive query
+returned for an operation that was never built. Helpers here accept both,
+so rules need not care which they have. LLVM constants are not uniqued, so
+`same()` compares constants by content where LLVM compares pointers.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+
+from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Type as IRType
+from isel.generic_ops import (
+    FloatConstant,
+    GeneratedSource,
+    GenericAttributes,
+    I_Constant,
+    I_FloatConstant,
+    I_IntConstant,
+    I_PoisonValue,
+    I_UndefValue,
+    I_Xor,
+    IntConstant,
+    LegalizedScalarType,
+    LLVMSource,
+    LLVMValueType,
+)
+from isel.legalize import ScalarLegalizationPolicy
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantFP,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantVector,
+    PoisonValue,
+    UndefValue,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import IntegerType, PointerType, VectorType
+from llvm_ir.types import Type as LLVMType
+from mir.arbitrary import ARBITRARY
+
+# How deep LLVM's InstructionSimplify recurses from a public entry point.
+RECURSION_LIMIT = 3
+
+type Term = Value | Constant
+type Simplified = Term
+type SimplifyRule = Callable[
+    [SimplifyContext, Sequence[Term], LLVMType, object], Simplified | None
+]
+
+
+@dataclass(slots=True)
+class SimplifyContext:
+    layout: DataLayout
+    # The function's `null_pointer_is_valid`: null may then be dereferenced.
+    null_pointer_is_valid: bool
+    # The rule table; `query()` dispatches through it.
+    rules: Mapping[OperationName, SimplifyRule]
+    # Set once scalar operations are legalized: new constants then take the
+    # forms the policy gives them (I_IntConstant, I_FloatConstant, ARBITRARY).
+    legalization: ScalarLegalizationPolicy | None = None
+    # LLVM's MaxRecurse: how many more levels of queries a rule may start.
+    recurse: int = RECURSION_LIMIT
+    # The block of the operation simplified at the top level, for rules that
+    # use dominating conditions; None in recursive queries, as in LLVM.
+    block: Block | None = None
+
+
+def query(
+    ctx: SimplifyContext,
+    name: OperationName,
+    operands: Sequence[Term],
+    typ: LLVMType,
+    recurse: int,
+) -> Simplified | None:
+    """Simplify an unflagged operation that does not exist, with `recurse`
+    levels left below it (LLVM's simplifyBinOp and simplifyCastInst)."""
+    rule = ctx.rules.get(name)
+    if rule is None:
+        return None
+    saved = ctx.recurse, ctx.block
+    ctx.recurse, ctx.block = recurse, None
+    try:
+        return rule(ctx, operands, typ, None)
+    finally:
+        ctx.recurse, ctx.block = saved
+
+
+def logical_type(typ: IRType) -> LLVMType | None:
+    """The LLVM type of a generic MIR value type, legalized or not."""
+    if isinstance(typ, LLVMValueType):
+        return typ.llvm_type
+    if isinstance(typ, LegalizedScalarType):
+        return typ.source_type
+    return None
+
+
+def term_type(term: Term) -> LLVMType | None:
+    return term.type if isinstance(term, Constant) else logical_type(term.type)
+
+
+def constant_value(value: Value) -> Constant | None:
+    """The constant a generic MIR value is, or None if it is not one."""
+    operation = value.owner
+    name = operation.name
+    if name is I_Constant:
+        assert isinstance(operation, Operation)
+        assert isinstance(operation.properties, LLVMSource)
+        constant = operation.properties.value
+        assert isinstance(constant, Constant)
+        return constant
+    if name is I_IntConstant:
+        assert isinstance(operation, Operation)
+        assert isinstance(operation.properties, IntConstant)
+        integer = operation.properties.value
+        typ = logical_type(value.type)
+        if isinstance(typ, PointerType):
+            return ConstantPointerNull(type=typ) if integer == 0 else None
+        if not isinstance(typ, IntegerType):
+            return None
+        return ConstantInt(type=typ, value=integer)
+    if name is I_FloatConstant:
+        assert isinstance(operation, Operation)
+        assert isinstance(operation.properties, FloatConstant)
+        typ = logical_type(value.type)
+        assert typ is not None
+        return ConstantFP(type=typ, bits=operation.properties.bits)
+    # ARBITRARY is legalized undef and poison: no use may rely on its bits.
+    if name is I_PoisonValue or name is I_UndefValue or name is ARBITRARY:
+        typ = logical_type(value.type)
+        if typ is None:
+            return None
+        return PoisonValue(type=typ) if name is I_PoisonValue else UndefValue(type=typ)
+    return None
+
+
+def as_constant(term: Term) -> Constant | None:
+    return term if isinstance(term, Constant) else constant_value(term)
+
+
+def producer(term: Term, name: OperationName) -> Operation | None:
+    """The `name` operation defining `term`, if one does."""
+    if isinstance(term, Constant):
+        return None
+    owner = term.owner
+    if owner.name is not name:
+        return None
+    assert isinstance(owner, Operation)
+    return owner
+
+
+def property_flags(properties: object) -> int:
+    """The instruction flags (`FLAG_NUW`, ...) in an operation's properties."""
+    while isinstance(properties, GenericAttributes):
+        if "flags" in properties.attributes:
+            return properties.attributes["flags"]
+        properties = properties.source
+    if isinstance(properties, GeneratedSource):
+        return properties.flags
+    if isinstance(properties, LLVMSource):
+        return getattr(properties.value, "flags", 0)
+    return 0
+
+
+def property_predicate(properties: object) -> Predicate | None:
+    """The comparison predicate in an operation's properties."""
+    while isinstance(properties, GenericAttributes):
+        for key in ("pred", "predicate"):
+            if key in properties.attributes:
+                return properties.attributes[key]
+        properties = properties.source
+    if isinstance(properties, GeneratedSource):
+        return properties.predicate
+    if isinstance(properties, LLVMSource):
+        return getattr(properties.value, "pred", None)
+    return None
+
+
+def scalar(typ: LLVMType) -> LLVMType:
+    return typ.element_type if isinstance(typ, VectorType) else typ
+
+
+def signed(value: int, bits: int) -> int:
+    """`value` modulo 2**bits as the constant of an iN holds it: signed,
+    except that an i1 holds 0 or 1."""
+    value &= (1 << bits) - 1
+    if bits > 1 and value >= 1 << (bits - 1):
+        value -= 1 << bits
+    return value
+
+
+# An integer lane: its value modulo 2**bits, or the undef or poison it is.
+type IntLane = int | UndefValue
+
+
+def int_lanes(constant: Constant) -> list[IntLane] | None:
+    """The lanes of an integer or fixed integer vector constant; a scalar is
+    one lane. None for other constants, also for undef and poison as a
+    whole."""
+    typ = constant.type
+    element = scalar(typ)
+    if not isinstance(element, IntegerType):
+        return None
+    mask = (1 << element.bits) - 1
+    if isinstance(constant, ConstantInt):
+        return [constant.value & mask]
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return None
+    if isinstance(constant, ConstantAggregateZero):
+        return [0] * typ.num_elements
+    if not isinstance(constant, ConstantVector):
+        return None
+    lanes: list[IntLane] = []
+    for lane in constant.operands:
+        if isinstance(lane, UndefValue):
+            lanes.append(lane)
+        elif isinstance(lane, ConstantInt):
+            lanes.append(lane.value & mask)
+        else:
+            return None
+    return lanes
+
+
+def int_constant(lanes: Sequence[IntLane], typ: LLVMType) -> Constant:
+    """The constant of integer or integer vector type `typ` with these lanes,
+    in the form LLVM's uniquing would give it."""
+    element = scalar(typ)
+    assert isinstance(element, IntegerType)
+    if not isinstance(typ, VectorType):
+        (lane,) = lanes
+        if isinstance(lane, UndefValue):
+            return (PoisonValue if isinstance(lane, PoisonValue) else UndefValue)(
+                type=typ
+            )
+        return ConstantInt(type=typ, value=signed(lane, element.bits))
+    if all(isinstance(lane, PoisonValue) for lane in lanes):
+        return PoisonValue(type=typ)
+    if all(isinstance(lane, UndefValue) for lane in lanes):
+        return UndefValue(type=typ)
+    if all(lane == 0 for lane in lanes):
+        return ConstantAggregateZero(type=typ)
+    return ConstantVector(
+        typ,
+        [
+            lane
+            if isinstance(lane, UndefValue)
+            else ConstantInt(type=element, value=signed(lane, element.bits))
+            for lane in lanes
+        ],
+    )
+
+
+def splat(term: Term) -> int | None:
+    """The value modulo 2**bits of every lane of an integer constant, poison
+    lanes aside, as LLVM's constant matchers see it."""
+    constant = as_constant(term)
+    if constant is None:
+        return None
+    lanes = int_lanes(constant)
+    if lanes is None:
+        return None
+    defined = {lane for lane in lanes if not isinstance(lane, PoisonValue)}
+    if len(defined) != 1:
+        return None
+    (value,) = defined
+    return value if isinstance(value, int) else None
+
+
+def is_zero(term: Term) -> bool:
+    return splat(term) == 0
+
+
+def is_all_ones(term: Term) -> bool:
+    value = splat(term)
+    element = scalar(term_type(term) or IntegerType(1))
+    return (
+        value is not None
+        and isinstance(element, IntegerType)
+        and value == (1 << element.bits) - 1
+    )
+
+
+def is_poison(term: Term) -> bool:
+    return isinstance(as_constant(term), PoisonValue)
+
+
+def is_undef(term: Term) -> bool:
+    """Undef or poison: both are undefined values LLVM may refine."""
+    return isinstance(as_constant(term), UndefValue)
+
+
+def zero(typ: LLVMType) -> Constant:
+    lanes = typ.num_elements if isinstance(typ, VectorType) else 1
+    return int_constant([0] * lanes, typ)
+
+
+def all_ones(typ: LLVMType) -> Constant:
+    element = scalar(typ)
+    assert isinstance(element, IntegerType)
+    lanes = typ.num_elements if isinstance(typ, VectorType) else 1
+    return int_constant([(1 << element.bits) - 1] * lanes, typ)
+
+
+def _constant_key(constant: Constant) -> object:
+    lanes = int_lanes(constant)
+    if lanes is not None:
+        return (
+            constant.type,
+            tuple(
+                type(lane) if isinstance(lane, UndefValue) else lane for lane in lanes
+            ),
+        )
+    if isinstance(constant, ConstantFP):
+        return constant.type, constant.bits
+    if isinstance(constant, (ConstantPointerNull, UndefValue)):
+        return constant.type, type(constant)
+    return constant
+
+
+def same(first: Term, second: Term) -> bool:
+    """Whether two terms are the same value, as LLVM's uniqued constants
+    make equal constants the same."""
+    if first is second:
+        return True
+    left, right = as_constant(first), as_constant(second)
+    return (
+        left is not None
+        and right is not None
+        and _constant_key(left) == _constant_key(right)
+    )
+
+
+def not_operand(term: Term, *, complete: bool = False) -> Term | None:
+    """X if `term` is `xor X, AllOne`, in either operand order. Poison lanes
+    may stand in for all ones unless the mask must be `complete`."""
+    xor = producer(term, I_Xor)
+    if xor is None:
+        return None
+    first, second = (operand.value for operand in xor.operands)
+    for mask, other in ((second, first), (first, second)):
+        if is_all_ones(mask) and (not complete or _complete(mask)):
+            return other
+    return None
+
+
+def _complete(term: Term) -> bool:
+    constant = as_constant(term)
+    lanes = None if constant is None else int_lanes(constant)
+    return lanes is not None and not any(isinstance(lane, UndefValue) for lane in lanes)
+
+
+def binary_operands(term: Term, name: OperationName) -> tuple[Value, Value] | None:
+    """The operands of the binary `name` operation defining `term`."""
+    operation = producer(term, name)
+    if operation is None:
+        return None
+    first, second = operation.operands
+    return first.value, second.value
