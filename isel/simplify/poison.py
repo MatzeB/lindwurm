@@ -8,7 +8,10 @@ from isel.generic_ops import (
     I_Alloca,
     I_AShr,
     I_Call,
+    I_ExtractValue,
+    I_Freeze,
     I_ICmp,
+    I_Load,
     I_LShr,
     I_SDiv,
     I_Select,
@@ -20,6 +23,7 @@ from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    PoisonValue,
     UndefValue,
 )
 from llvm_ir.globals import GlobalValue
@@ -42,24 +46,45 @@ from .context import Term, as_constant, constant_elements, property_flags, same
 POISON_FLAGS = FLAG_NUW | FLAG_NSW | FLAG_EXACT | FLAG_DISJOINT | FLAG_NNEG
 
 
-def guaranteed_not_poison(term: Term) -> bool:
-    """LLVM's isGuaranteedNotToBePoison as far as constants and `noundef`
-    arguments go (the function's `defined_values`)."""
+def guaranteed_not_poison(term: Term, depth: int = 0) -> bool:
+    """LLVM's isGuaranteedNotToBePoison: fully defined constants, `noundef`
+    arguments (the function's `defined_values`), `freeze`, and operations
+    that cannot create poison of operands that are not poison."""
     constant = as_constant(term)
-    if constant is None:
-        if isinstance(term, Constant):
-            return False
-        function = value_block(term).parent
-        return isinstance(function, MIFunction) and term in function.defined_values
-    if isinstance(constant, UndefValue):
+    if constant is not None:
+        # Undef is not poison.
+        if isinstance(constant, UndefValue):
+            return not isinstance(constant, PoisonValue)
+        lanes = constant_elements(constant)
+        return lanes is not None and all(
+            isinstance(lane, _DEFINED)
+            or (isinstance(lane, UndefValue) and not isinstance(lane, PoisonValue))
+            for lane in lanes
+        )
+    if isinstance(term, Constant):
         return False
-    lanes = constant_elements(constant)
-    if lanes is None:
+    function = value_block(term).parent
+    if isinstance(function, MIFunction) and term in function.defined_values:
+        return True
+    if depth >= 6:
+        return False
+    owner = term.owner
+    if owner.name is I_Freeze:
+        return True
+    if not isinstance(owner, Operation) or owner.name in _OPAQUE:
+        return False
+    if can_create_poison(owner):
         return False
     return all(
-        isinstance(lane, ConstantInt | ConstantPointerNull | ConstantFP | GlobalValue)
-        for lane in lanes
+        guaranteed_not_poison(operand.value, depth + 1)
+        for operand in owner.operands
+        if operand.value.type is not type_state
     )
+
+
+_DEFINED = (ConstantInt, ConstantPointerNull, ConstantFP, GlobalValue)
+# What may hold poison without creating it: memory, calls, block arguments.
+_OPAQUE = frozenset((I_Call, I_Load, I_Alloca, I_ExtractValue))
 
 
 def _propagating_operands(operation: Operation) -> list[Value]:

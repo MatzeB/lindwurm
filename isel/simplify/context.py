@@ -499,7 +499,10 @@ def phi_block(term: Term) -> Block | None:
     if block.name is not BLOCK or term.number == 0:
         return None
     assert isinstance(block, Block)
-    return block if block.ins else None
+    function = block.parent
+    if not block.ins or (isinstance(function, MIFunction) and block is function.exit()):
+        return None
+    return block
 
 
 def incoming(argument: Term) -> list[tuple[Block, Value]]:

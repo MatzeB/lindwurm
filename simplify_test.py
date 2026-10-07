@@ -219,10 +219,15 @@ def _constant_order(operation: Operation) -> tuple[int, str]:
 
 
 def _has_rule(function: MIFunction) -> bool:
+    """Whether some operation of `function` has a rule, or it has a PHI."""
+    exit_block = function.exit()
     return any(
         operation.name in SIMPLIFY_RULES
         for block in function
         for operation in block.operations
+    ) or any(
+        len(block.arguments) > 1 and block.ins and block is not exit_block
+        for block in function
     )
 
 

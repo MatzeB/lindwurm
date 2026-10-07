@@ -178,11 +178,22 @@ def _fold(
         return false_value
     if isinstance(false_value, PoisonValue):
         return true_value
-    if isinstance(true_value, UndefValue) and guaranteed_not_poison(false_value):
+    if isinstance(true_value, UndefValue) and _not_poison(false_value):
         return false_value
-    if isinstance(false_value, UndefValue) and guaranteed_not_poison(true_value):
+    if isinstance(false_value, UndefValue) and _not_poison(true_value):
         return true_value
     return None
+
+
+def _not_poison(constant: Constant) -> bool:
+    """The NotPoison of ConstantFoldSelectInstruction: no poison lane, and
+    not undef as a whole."""
+    if isinstance(constant, UndefValue):
+        return False
+    lanes = constant_elements(constant)
+    return lanes is not None and not any(
+        isinstance(lane, PoisonValue) for lane in lanes
+    )
 
 
 def _boolean_rules(

@@ -27,11 +27,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from llvm_ir.constants import Constant, UndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from mir.mifunction import MIFunction
+from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
@@ -77,6 +77,7 @@ from .simplify.context import (
     SimplifyRule,
     logical_type,
 )
+from .simplify.phi import simplify_phi
 
 SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # casts.md
@@ -244,14 +245,49 @@ def null_pointer_is_valid(function: Function) -> bool:
     )
 
 
+def _simplify_phis(ctx: SimplifyContext, function: MIFunction, block: Block) -> bool:
+    """Replace the PHIs (data arguments fed by edges) of `block` that
+    simplify, and remove them."""
+    # The arguments of the exit block are the function's results, those of a
+    # landing pad come from the unwinder.
+    properties = block.properties
+    if (
+        not block.ins
+        or block is function.exit()
+        or (isinstance(properties, MIBlockProperties) and properties.landing_pad)
+    ):
+        return False
+    changed = False
+    for argument in list(block.arguments[1:]):
+        result_type = argument.type
+        if not isinstance(result_type, RegisterValueType):
+            continue
+        ctx.recurse, ctx.block, ctx.use_undef = RECURSION_LIMIT, block, True
+        simplified = simplify_phi(ctx, argument)
+        ctx.block = None
+        if simplified is None:
+            continue
+        if isinstance(simplified, Constant):
+            simplified = materialize_constant(ctx, function, simplified, result_type)
+        elif simplified.type != result_type:
+            continue
+        replace_uses_with(argument, simplified)
+        remove_block_argument(argument)
+        changed = True
+    return changed
+
+
 def simplify_generic_mir(function: MIFunction, ctx: SimplifyContext) -> bool:
-    """Simplify every pure operation of `function` until nothing changes;
-    return whether anything did. What becomes unused stays in place."""
+    """Simplify every PHI and every operation with one data result of
+    `function` until nothing changes; return whether anything did. What
+    becomes unused stays in place."""
     changed = False
     again = True
     while again:
         again = False
         for block in function:
+            if _simplify_phis(ctx, function, block):
+                changed = again = True
             for operation in list(block.operations):
                 if _simplify_operation(ctx, function, operation):
                     changed = again = True

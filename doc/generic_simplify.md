@@ -58,8 +58,8 @@ assumption in its block precedes it; and the state of the current query
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py` -- next
-to what they share: `context.py` (the context, `query()`,
+`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`
+-- next to what they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
@@ -293,6 +293,17 @@ pointers only where canReplacePointersIfEqual allows), the floating-point
 equivalences and `nsz`, dominating conditions and identical loop PHIs.
 Two equivalence examples need constant folding of intrinsic calls
 (integer_builtins.md) and one the GEP rules (get_element_pointer.md).
+
+### phi.md
+
+All of it, after LLVM 23's simplifyPHINode: `simplify_phi()` takes a PHI,
+a data argument of a block with predecessors (not the exit block, whose
+arguments are the function's results, nor a landing pad), and finds the
+common incoming value ignoring the PHI itself, poison and undef; with
+poison or undef inputs it must dominate the PHI, and with undef not be
+poison (isGuaranteedNotToBePoison: also `freeze` and operations that
+cannot create poison of such operands). `simplify_generic_mir()` replaces
+a simplified PHI and removes it with its edge operands.
 
 ### mul_div_mod.md
 
