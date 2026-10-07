@@ -197,7 +197,9 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
                     not _supported_attributes(_call_argument_attributes(call, index))
                     for index in range(len(g.call_arguments(call)))
                 )
-                or g.attr(call, "tail_kind") is not TailCallKind.NONE
+                # `tail` and `notail` are hints; a musttail call needs its
+                # own lowering.
+                or g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL
                 or g.attr(call, "calling_convention") != 0
                 or not _scalar_type(g.attr(call, "function_type").return_type)
                 or not all(

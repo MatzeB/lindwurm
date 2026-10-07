@@ -377,10 +377,11 @@ their semantic types. Call argument operands carry fixed-register operand
 constraints; exit block arguments constrain the values on return edges. The
 original SSA values and call state operands/results stay in place. Selection
 copies these constraints to machine MIR, where allocation handles any required
-moves at constrained uses. Stack arguments, variadics, invokes, tail calls,
+moves at constrained uses. Stack arguments, variadics, invokes, `musttail` calls,
 aggregates, and special calling conventions stay generic. The call operation
 is not yet a selected x86 instruction; its ABI plan retains clobbers for later
-selection.
+selection. A `tail` or `notail` marker is a hint and changes
+nothing here: such a call extends its arguments like any other.
 
 ABI planning also records parameter, call, and return `signext`/`zeroext`
 requirements. Materialization inserts required extensions before outgoing call
