@@ -85,6 +85,12 @@ CONSTANT_NAMES = frozenset(
 KNOWN_DIFFERENCES = {
     "addrspacecast.nonnull.null.ll:valid_null": "LLVM folds to a constant "
     "expression, which x86 selection does not take in code",
+    **{
+        f"{family}.ll:{name}": "LLVM does not check that the byte difference "
+        "is a multiple of the element size (get_element_pointer.md)"
+        for family in ("gep.pointer-difference-shift", "gep.pointer-difference-div")
+        for name in ("ptrtoint_unaligned", "ptrtoaddr_unaligned")
+    },
 }
 _RULE = re.compile(r"^; Rule: doc/combine/([^/]+)\.md,", re.MULTILINE)
 _MISSING = re.compile(

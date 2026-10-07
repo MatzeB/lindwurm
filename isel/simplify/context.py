@@ -168,7 +168,7 @@ def constant_value(value: Value) -> Constant | None:
     """The constant a generic MIR value is, or None if it is not one."""
     operation = value.owner
     name = operation.name
-    if name is I_Constant:
+    if name is I_Constant or name is I_Global:
         assert isinstance(operation, Operation)
         assert isinstance(operation.properties, LLVMSource)
         constant = operation.properties.value

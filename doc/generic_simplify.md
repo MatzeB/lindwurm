@@ -58,8 +58,8 @@ assumption in its block precedes it; and the state of the current query
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`
--- next to what they share: `context.py` (the context, `query()`,
+`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
+`get_element_pointer.py` -- next to what they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
@@ -304,6 +304,21 @@ poison or undef inputs it must dominate the PHI, and with undef not be
 poison (isGuaranteedNotToBePoison: also `freeze` and operations that
 cannot create poison of such operands). `simplify_generic_mir()` replaces
 a simplified PHI and removes it with its edge operands.
+
+### get_element_pointer.md
+
+All of it, after LLVM 23's simplifyGEPInst, for `I_GetElementPtr` and
+`I_PtrAdd` (a GEP over `i8`): no or zero indices, poison and undef,
+zero-size elements, pointer differences, cancelled base addresses and
+constant folding. Constant results may be constant expressions, as LLVM's:
+`inttoptr (C)` for offsets from null or integers and a byte GEP of a
+global with the flags its range allows; x86 selection takes both. Unlike
+LLVM, the scaled pointer-difference folds (`ashr` and `sdiv` by the element
+size) require the byte difference to be a multiple of the size, which
+get_element_pointer.md records LLVM as not checking: it must be the offset
+of a byte GEP of the base whose known bits or few possible values show it.
+The cancelled base-address folds keep LLVM's behaviour, whose provenance
+Alive2 disputes as it does for the pointer round trip of casts.md.
 
 ### mul_div_mod.md
 

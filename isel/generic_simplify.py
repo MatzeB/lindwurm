@@ -45,11 +45,13 @@ from .generic_ops import (
     I_FPToSI,
     I_FPToUI,
     I_FPTrunc,
+    I_GetElementPtr,
     I_ICmp,
     I_IntToPtr,
     I_LShr,
     I_Mul,
     I_Or,
+    I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
     I_SDiv,
@@ -69,7 +71,16 @@ from .generic_ops import (
     constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
-from .simplify import add_sub, bitops, bitshifts, casts, icmp, mul_div_mod, select
+from .simplify import (
+    add_sub,
+    bitops,
+    bitshifts,
+    casts,
+    get_element_pointer,
+    icmp,
+    mul_div_mod,
+    select,
+)
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -116,6 +127,9 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_ICmp: icmp.simplify_icmp,
     # select.md
     I_Select: select.simplify_select,
+    # get_element_pointer.md
+    I_GetElementPtr: get_element_pointer.simplify_gep,
+    I_PtrAdd: get_element_pointer.simplify_ptradd,
 }
 
 
