@@ -189,11 +189,17 @@ def widen_setcc(function: MIFunction) -> bool:
                 or any(_reads_flags(o) for o in producer.operands)
                 or _fixed_registers(producer)
                 or any(_fixed_use(use) for use in extension.results[0].uses)
+                or any(
+                    not isinstance(use, OpOperand) or use.owner.block is not block
+                    for use in extension.results[0].uses
+                )
             ):
                 # A register fixed at the comparison or for the result, such
                 # as the return value's, often is the one the comparison
-                # reads: the zero would go elsewhere and cost a copy. The late
-                # fixup takes these where a register turns out free.
+                # reads: the zero would go elsewhere and cost a copy. So does
+                # a result that leaves the block, which allocation tends to
+                # assign for its users there rather than for the zero. The
+                # late fixup takes these where a register turns out free.
                 continue
             zero = Operation(I_MOV32r0, INVALID_BLOCK, I_MOV32r0.properties_type())
             zero_result = add_reg_res(zero, I_MOV32r0.RES_dst)
