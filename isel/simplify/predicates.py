@@ -3,6 +3,7 @@ comparing integers by a predicate."""
 
 from __future__ import annotations
 
+from isel.demanded_bits import signed_low_bits
 from llvm_ir.instructions import Predicate
 
 SIGNED = frozenset((Predicate.SLT, Predicate.SGT, Predicate.SLE, Predicate.SGE))
@@ -104,17 +105,12 @@ def true_when_equal(predicate: Predicate) -> bool:
     )
 
 
-def _signed(value: int, bits: int) -> int:
-    value &= (1 << bits) - 1
-    return value - (1 << bits) if value >> (bits - 1) else value
-
-
 def compare(predicate: Predicate, left: int, right: int, bits: int) -> bool:
     """`left predicate right` of two `bits`-wide integers, given modulo
     2**bits or signed."""
     mask = (1 << bits) - 1
     if predicate in SIGNED:
-        left, right = _signed(left, bits), _signed(right, bits)
+        left, right = signed_low_bits(left, bits), signed_low_bits(right, bits)
     else:
         left, right = left & mask, right & mask
     if predicate is Predicate.EQ:

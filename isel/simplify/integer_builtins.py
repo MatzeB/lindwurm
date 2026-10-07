@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import I_AShr, I_ICmp, I_LShr, I_Shl
 from llvm_ir.constants import (
     Constant,
@@ -22,7 +23,6 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 
-from .binary import signed_value
 from .context import (
     RECURSION_LIMIT,
     QueryProperties,
@@ -165,7 +165,7 @@ def _fold_lane(name: str, lanes: list[int], bits: int, extra: list[int]) -> int 
     mask = (1 << bits) - 1
     a = lanes[0]
     b = lanes[1] if len(lanes) > 1 else 0
-    sa, sb = signed_value(a, bits), signed_value(b, bits)
+    sa, sb = signed_low_bits(a, bits), signed_low_bits(b, bits)
     if name == "llvm.ctpop":
         return a.bit_count()
     if name == "llvm.ctlz" or name == "llvm.cttz":
@@ -223,7 +223,7 @@ def _fold_lane(name: str, lanes: list[int], bits: int, extra: list[int]) -> int 
 
 def _overflow(name: str, a: int, b: int, bits: int) -> tuple[int, int]:
     mask = (1 << bits) - 1
-    sa, sb = signed_value(a, bits), signed_value(b, bits)
+    sa, sb = signed_low_bits(a, bits), signed_low_bits(b, bits)
     low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     if name == "llvm.uadd.with.overflow":
         total = a + b
@@ -313,7 +313,7 @@ def fold_intrinsic(
         if name in ("llvm.scmp", "llvm.ucmp"):
             a, b = lanes
             if name == "llvm.scmp":
-                a, b = signed_value(a, bits), signed_value(b, bits)
+                a, b = signed_low_bits(a, bits), signed_low_bits(b, bits)
             value = 0 if a == b else (1 if a > b else -1)
             results.append(value & ((1 << result_element.bits) - 1))
             continue

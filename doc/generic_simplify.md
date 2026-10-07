@@ -185,6 +185,12 @@ ComputeNumSignBits for constants, extensions, truncation, shifts by a
 constant, bitwise operations, selects and PHIs, and otherwise what the
 known bits show. Both grow as rules need more.
 
+Both look at how a value is computed. `isel/demanded_bits.py` is the other
+direction, which bits a value's users read (a narrow SimplifyDemandedBits),
+for rewrites that may change what a value computes as long as its users
+cannot tell. InstSimplify never does that, so no rule here asks for it;
+the simplifier only shares its `signed_low_bits()`.
+
 ### Types
 
 A rule sees the logical LLVM type of the result (`logical_type()`: the

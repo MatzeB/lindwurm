@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import OperationName
+from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -32,7 +33,6 @@ from .binary import (
     expand_commutative,
     fold_or_commute,
     is_known_negation,
-    signed_value,
     simplify_associative,
     thread_over_phi,
     thread_over_select,
@@ -165,7 +165,7 @@ def _icmp_true(
 def _signed_constant(term: Term, typ: LLVMType) -> int | None:
     """The signed value of a scalar or splat constant."""
     value = splat(term)
-    return None if value is None else signed_value(value, _bits(typ))
+    return None if value is None else signed_low_bits(value, _bits(typ))
 
 
 def _constant_of(value: int, typ: LLVMType) -> Term:
@@ -367,11 +367,11 @@ def _all_multiples(lanes: list[IntLane], divisor: int, bits: int, signed: bool) 
     if divisor == 0:
         return False
     if signed:
-        divisor = abs(signed_value(divisor, bits))
+        divisor = abs(signed_low_bits(divisor, bits))
     defined = [lane for lane in lanes if not isinstance(lane, PoisonValue)]
     return bool(defined) and all(
         isinstance(lane, int)
-        and (abs(signed_value(lane, bits)) if signed else lane) % divisor == 0
+        and (abs(signed_low_bits(lane, bits)) if signed else lane) % divisor == 0
         for lane in defined
     )
 

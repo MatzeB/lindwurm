@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, Value
+from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -100,7 +101,7 @@ def _fold_lane(
             return left // right
         if name is I_URem:
             return left % right
-        dividend, divisor = signed_value(left, bits), signed_value(right, bits)
+        dividend, divisor = signed_low_bits(left, bits), signed_low_bits(right, bits)
         if dividend == -(1 << (bits - 1)) and divisor == -1:
             return PoisonValue(type=IntegerType(bits))
         quotient = abs(dividend) // abs(divisor)
@@ -169,11 +170,6 @@ def fold_int_binary(
         for lane, other in zip(lefts, rights, strict=True)
     ]
     return int_constant(lanes, typ)
-
-
-def signed_value(lane: int, bits: int) -> int:
-    """A lane, modulo 2**bits, as a signed number; an i1 1 is -1."""
-    return lane - (1 << bits) if lane >> (bits - 1) else lane
 
 
 def fold_or_commute(

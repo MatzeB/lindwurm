@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, OpOperand, Value
+from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -47,7 +48,6 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.types import IntegerType, PointerType, VectorType
 from llvm_ir.types import Type as LLVMType
 
-from .binary import signed_value
 from .casts import fold_cast
 from .conditions import (
     comparison,
@@ -423,8 +423,8 @@ def _with_constant(
         if factor:
             if flags & FLAG_NUW and value % factor:
                 return boolean(typ, predicate is Predicate.NE)
-            dividend = signed_value(value, bits)
-            divisor = signed_value(factor, bits)
+            dividend = signed_low_bits(value, bits)
+            divisor = signed_low_bits(factor, bits)
             if flags & FLAG_NSW and abs(dividend) % abs(divisor):
                 return boolean(typ, predicate is Predicate.NE)
     return None
@@ -611,7 +611,7 @@ def _adds_cancel(predicate: Predicate, left: Operation, right: Operation) -> boo
         bits = _bits(c1)
         if constant1 is None or constant2 is None or bits is None or not same(x1, x2):
             continue
-        a, b = signed_value(constant1, bits), signed_value(constant2, bits)
+        a, b = signed_low_bits(constant1, bits), signed_low_bits(constant2, bits)
         if 0 <= a <= b or b <= a <= 0:
             return True
     return False
@@ -851,7 +851,7 @@ def _with_binop(
             and constant is not None
             and bits is not None
         ):
-            value = signed_value(constant, bits)
+            value = signed_low_bits(constant, bits)
             if value > 0:
                 if predicate in (Predicate.SLT, Predicate.NE):
                     return boolean(typ, True)
@@ -1242,7 +1242,7 @@ def _pointer_compare(
             object_size(ctx, right_base),
         )
         if left_size and right_size:
-            distance = signed_value(
+            distance = signed_low_bits(
                 (left_offset - right_offset) & ((1 << index_bits) - 1), index_bits
             )
             if (distance >= 0 and distance < left_size) or (

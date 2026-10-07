@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import OperationName
+from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -34,7 +35,6 @@ from llvm_ir.types import Type as LLVMType
 from .binary import (
     expand_commutative,
     fold_or_commute,
-    signed_value,
     simplify_associative,
     simplify_with_replaced,
     thread_over_phi,
@@ -373,7 +373,7 @@ def _add_bound(first: Term, second: Term, conjunction: bool) -> Simplified | Non
     flags = property_flags(addition.properties)
     nsw, nuw = bool(flags & FLAG_NSW), bool(flags & FLAG_NUW)
     delta = (c1 - c0) & ((1 << bits) - 1)
-    positive = signed_value(c0, bits) > 0
+    positive = signed_low_bits(c0, bits) > 0
     p0, p1 = left[0], right[0]
     if conjunction:
         if positive:
