@@ -59,26 +59,21 @@
   .p2align\t4, 0x90 (esc)
   .type\tnarrow,@function (esc)
   narrow:
-  \tmovsbl\t%dil, %edi (esc)
-  \tcmpl\t$4294967293, %edi (esc)
-  \tjl\t.LBB2_4 (esc)
+  \tmovzbl\t%dil, %edi (esc)
+  \tleal\t-253(%rdi), %eax (esc)
+  \tcmpl\t$1, %eax (esc)
+  \tjbe\t.LBB2_4 (esc)
+  \tcmpl\t$128, %edi (esc)
+  \tje\t.LBB2_5 (esc)
   \tcmpl\t$100, %edi (esc)
-  \tjl\t.LBB2_6 (esc)
-  \tcmpl\t$100, %edi (esc)
-  \tjne\t.LBB2_5 (esc)
-  \tjmp\tc@PLT (esc)
-  .LBB2_4:
-  \tcmpl\t$4294967168, %edi (esc)
-  \tje\t.LBB2_8 (esc)
-  .LBB2_5:
+  \tje\t.LBB2_6 (esc)
   \tretq (esc)
-  .LBB2_6:
-  \taddl\t$3, %edi (esc)
-  \tcmpl\t$1, %edi (esc)
-  \tja\t.LBB2_5 (esc)
+  .LBB2_4:
   \tjmp\tb@PLT (esc)
-  .LBB2_8:
+  .LBB2_5:
   \tjmp\ta@PLT (esc)
+  .LBB2_6:
+  \tjmp\tc@PLT (esc)
   .Lfunc_end2:
   .size\tnarrow, .Lfunc_end2-narrow (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

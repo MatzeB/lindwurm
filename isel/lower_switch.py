@@ -58,6 +58,9 @@ class SwitchContext:
     selector: Value = field(repr=False)
     width: int
     names: set[str]
+    # The selector's width where it was zero-extended to `width`: case values
+    # are then its unsigned values. Zero for a sign-extended selector.
+    zero_extended_bits: int = 0
 
 
 def _emit(
@@ -104,10 +107,42 @@ def _binary(
     ).results[0]
 
 
+def _case_value(ctx: SwitchContext, value: int) -> int:
+    """A signed case value as the extended selector holds it."""
+    bits = ctx.zero_extended_bits
+    return value & ((1 << bits) - 1) if bits else value
+
+
 def _index(ctx: SwitchContext, block: Block, index: Index) -> Value:
     if not index.base:
         return ctx.selector
-    return _binary(ctx, block, ops.I_Sub, ctx.selector, index.base)
+    return _binary(ctx, block, ops.I_Sub, ctx.selector, _case_value(ctx, index.base))
+
+
+def _zero_extends(node: Strategy) -> bool:
+    """Whether a plan works on the zero-extended selector: it orders no
+    values (`LessThan` is signed) and no range or table runs from negative
+    to non-negative values, which zero extension pulls apart. SelectionDAG
+    zero-extends the selector of its range checks and tables the same way,
+    and a load then extends as it is: `movzwl` rather than `movswl`."""
+    pending: list[Strategy] = [node]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, If):
+            if isinstance(node.test, LessThan):
+                return False
+            if isinstance(node.test, InRange) and not _same_sign(node.test.index):
+                return False
+            pending.extend((node.yes, node.no))
+        elif isinstance(node, (JumpTable, BitTests, ComputeValues)):
+            if not _same_sign(node.index):
+                return False
+            pending.append(node.miss)
+    return True
+
+
+def _same_sign(index: Index) -> bool:
+    return (index.base < 0) == (index.base + index.size - 1 < 0)
 
 
 def _compare(
@@ -252,7 +287,7 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
                 ctx,
                 block,
                 ctx.selector,
-                test.value,
+                _case_value(ctx, test.value),
                 Predicate.EQ if isinstance(test, Equal) else Predicate.SLT,
             )
         else:
@@ -366,8 +401,12 @@ def lower_switches(
             remove_edge(edge)
         invalidate_operation(switch)
         if plan.bits < ctx.width:
+            extension = ops.I_SExt
+            if _zero_extends(plan.root):
+                extension = ops.I_ZExt
+                ctx.zero_extended_bits = plan.bits
             ctx.selector = _emit(
-                ctx, block, ops.I_SExt, IntegerType(ctx.width), (ctx.selector,)
+                ctx, block, extension, IntegerType(ctx.width), (ctx.selector,)
             ).results[0]
         _materialize(ctx, block, plan.root)
     if switches:

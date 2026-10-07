@@ -101,6 +101,24 @@ inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
   also retain separate comparisons for now.
   Comparisons of narrow values are narrow (`cmpb`, `testw`), since the high
   bits are garbage.
+- **Extensions compared with LLVM.** Outside vectorized functions, which
+  the scalar vector fallback expands lane by lane (doc/x86_vectors.md),
+  we and llc emit about as many `movsx`/`movzx`; the excess is in a few
+  shapes, handled in this order:
+  1. a load with an extension and other users loads unextended and then
+     extends: the generic rewrite lets the extension take it
+     (`extend_loads`, doc/isel.md);
+  2. signed `i8`/`i16` division by a constant extended, widened to 64 bits
+     and multiplied by a 32-bit magic number: the dividend's extension now
+     loads, and the magic number of the value's width goes into a 32-bit
+     `imul` (Arithmetic, below);
+  3. switch selectors were always sign-extended for the ordered comparisons
+     of a split: small switches now compare one cluster after another and
+     zero-extend (doc/switch_lowering.md);
+  4. extensions of extensions fold (doc/isel.md).
+  Left: narrow comparisons that extend a value once per use instead of
+  reusing one extension, and `movzbl` after `setcc` where the value is
+  read as more than a byte.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
 

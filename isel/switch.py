@@ -84,6 +84,9 @@ class SwitchLoweringPolicy:
     max_peel_cases: int = 2
     max_search_states: int = 256
     max_split_candidates: int = 4
+    # Clusters compared one after another rather than split by an ordered
+    # comparison, as SelectionDAGBuilder::visitSwitch does up to three.
+    max_chain_clusters: int = 3
     branch_cost: float = 1.0
     jump_table_cost: float = 2.0
     bit_test_cost: float = 0.5
@@ -547,6 +550,47 @@ class _Planner:
             self.mass(cases, domain),
         )
 
+    def runs(self, cases: tuple[_Case, ...]) -> list[tuple[_Case, ...]]:
+        """The cases of each cluster: runs of consecutive values that share
+        an action."""
+        result = []
+        start = 0
+        for end in range(1, len(cases) + 1):
+            if (
+                end == len(cases)
+                or cases[end].action != cases[start].action
+                or cases[end].value != cases[end - 1].value + 1
+            ):
+                result.append(cases[start:end])
+                start = end
+        return result
+
+    def chain(self, runs: list[tuple[_Case, ...]], domain: _Domain) -> _Choice:
+        """Each cluster tested in turn, the heaviest first, as LLVM lowers a
+        work item of at most three clusters: an equality for a single value,
+        a range check for a run, and no ordered comparison of the selector,
+        so it needs no sign extension."""
+        ordered = sorted(runs, key=lambda run: -sum(c.weight for c in run))
+        choice = _Choice(self.default)
+        for position in range(len(ordered) - 1, -1, -1):
+            run = ordered[position]
+            index = Index(self.bits, run[0].value, len(run))
+            test = Equal(index.base) if len(run) == 1 else InRange(index)
+            remaining = tuple(
+                sorted(
+                    (c for later in ordered[position:] for c in later),
+                    key=lambda c: c.value,
+                )
+            )
+            choice = self.branch(
+                test,
+                _Choice(run[0].action),
+                choice,
+                sum(c.weight for c in run),
+                self.mass(remaining, domain),
+            )
+        return choice
+
     def clusters(self, cases: tuple[_Case, ...]) -> list[tuple[Action, int]]:
         """LLVM's case clusters: runs of consecutive values that share an
         action, each with the comparisons it takes, one for a single value
@@ -873,7 +917,12 @@ class _Planner:
         return choices
 
     def solve(
-        self, cases: tuple[_Case, ...], domain: _Domain, *, peel: bool
+        self,
+        cases: tuple[_Case, ...],
+        domain: _Domain,
+        *,
+        peel: bool,
+        root: bool = False,
     ) -> _Choice:
         key = tuple(c.value for c in cases), domain, peel
         cached = self.cache.get(key)
@@ -883,6 +932,18 @@ class _Planner:
         if not cases or not self.remaining:
             return best
         self.remaining -= 1
+        runs = self.runs(cases)
+        if root and 1 < len(runs) <= self.policy.max_chain_clusters:
+            # LLVM splits a switch only above three clusters; fewer are
+            # compared one after another. Parts of a larger switch keep the
+            # search, as LLVM's clustering into tables comes first.
+            choices = [
+                self.chain(runs, domain),
+                *self.indexed_candidates(cases, domain),
+            ]
+            best = min(choices, key=lambda choice: choice.score(self.policy))
+            self.cache[key] = best
+            return best
         choices = [best, *self.indexed_candidates(cases, domain)]
         if peel and self.policy.max_peel_cases:
             choices.extend(self.peeled(cases, domain))
@@ -1005,7 +1066,7 @@ def plan_switch(
             domain.size() - len(ordered),
             policy.max_search_states,
         )
-        root = planner.solve(ordered, domain, peel=True).node
+        root = planner.solve(ordered, domain, peel=True, root=True).node
     return SwitchPlan(selector, bits, root)
 
 

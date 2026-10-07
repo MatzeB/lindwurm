@@ -878,3 +878,37 @@ def test_signed_and_unsigned_weight_spellings_agree() -> None:
             layout=DataLayout(),
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("cases", "chained"),
+    [
+        # Two clusters, as siod's tag switches: no ordered comparison.
+        ("i16 3, label %a i16 1, label %b", True),
+        # A run and two values: three clusters.
+        (
+            "i16 3, label %a i16 4, label %a i16 5, label %a i16 9, label %b "
+            "i16 21, label %b",
+            True,
+        ),
+        # Four clusters may split.
+        ("i16 1, label %a i16 3, label %b i16 5, label %a i16 7, label %b", False),
+    ],
+)
+def test_up_to_three_clusters_are_compared_in_turn(cases: str, chained: bool) -> None:
+    switch = _parse(f"""
+        define i32 @test(i16 %x) {{
+        entry:
+          switch i16 %x, label %default [ {cases} ]
+        a: ret i32 1
+        b: ret i32 2
+        default: ret i32 3
+        }}
+    """)
+    plan = _check(switch, replace(POLICY, allow_bit_tests=False))
+    ordered = [
+        node
+        for node in _nodes(plan.root)
+        if isinstance(node, If) and isinstance(node.test, LessThan)
+    ]
+    assert not ordered if chained else True

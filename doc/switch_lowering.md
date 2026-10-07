@@ -190,7 +190,13 @@ constants are not uniqued in our LLVM model.
    computations. Include default holes when evaluating legality and cost.
    Compare a long single-destination range against one range test, not one
    comparison per original case.
-5. Use memoized, bounded recursive search to compare splitting these regions
+5. A whole switch of at most three clusters (`max_chain_clusters`) is no
+   split: its clusters are compared one after another, the heaviest first,
+   an equality for a single value and a range check for a run, as
+   `SelectionDAGBuilder::visitSwitch` lowers such a work item; tables and
+   bit tests still compete. Parts of a larger switch keep the search below,
+   since LLVM forms its table clusters before that rule applies.
+6. Use memoized, bounded recursive search to compare splitting these regions
    against indexed strategies and the peeling alternatives from step 3.
    Score estimated execution cost plus policy-weighted code/data size and
    dispatch overhead. A jump table counts only its dispatch instructions:
@@ -381,6 +387,17 @@ share the normalized index and guards while using different result encodings.
 Reject unsupported constants, including poison/undef results initially, and
 keep their original control flow. Later constant folding should have its own
 clearly stated legality rules.
+
+## Selector extension
+
+`isel/lower_switch.py` extends a selector narrower than its 32 or 64-bit
+register before testing it. A plan that orders no values (no `LessThan`)
+and has no range or table running from negative to non-negative values
+works on the zero-extended selector, as SelectionDAG's range checks and
+jump tables do; equality constants and index bases are then the unsigned
+values of the cases (`_case_value()`). A loaded selector then extends as
+the load does by itself, `movzwl`. Otherwise the selector is
+sign-extended, which the ordered comparisons of a split need.
 
 ## Integration with our selector and MIR
 
