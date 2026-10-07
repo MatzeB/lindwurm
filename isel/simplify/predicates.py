@@ -163,3 +163,46 @@ _IMPLIES: dict[Predicate, frozenset[Predicate]] = {
 
 def _implies_true(premise: Predicate, conclusion: Predicate) -> bool:
     return conclusion in _IMPLIES.get(premise, frozenset())
+
+
+# Floating predicates as LLVM encodes them: a set of the outcomes equal (1),
+# greater (2), less (4) and unordered (8) for which they hold.
+FP_MASK = {
+    Predicate.FCMP_FALSE: 0,
+    Predicate.OEQ: 1,
+    Predicate.OGT: 2,
+    Predicate.OGE: 3,
+    Predicate.OLT: 4,
+    Predicate.OLE: 5,
+    Predicate.ONE: 6,
+    Predicate.ORD: 7,
+    Predicate.UNO: 8,
+    Predicate.UEQ: 9,
+    Predicate.UGT: 10,
+    Predicate.UGE: 11,
+    Predicate.ULT: 12,
+    Predicate.ULE: 13,
+    Predicate.UNE: 14,
+    Predicate.FCMP_TRUE: 15,
+}
+_FP_PREDICATE = {mask: predicate for predicate, mask in FP_MASK.items()}
+FP_EQUAL, FP_GREATER, FP_LESS, FP_UNORDERED = 1, 2, 4, 8
+
+
+def fp_predicate(mask: int) -> Predicate:
+    return _FP_PREDICATE[mask]
+
+
+def fp_inverse(predicate: Predicate) -> Predicate:
+    return _FP_PREDICATE[FP_MASK[predicate] ^ 15]
+
+
+def fp_swapped(predicate: Predicate) -> Predicate:
+    mask = FP_MASK[predicate]
+    swapped_mask = mask & 9 | (mask & FP_GREATER) << 1 | (mask & FP_LESS) >> 1
+    return _FP_PREDICATE[swapped_mask]
+
+
+def fp_unordered(predicate: Predicate) -> bool:
+    """CmpInst::isUnordered: the unordered predicates but `true`."""
+    return predicate is not Predicate.FCMP_TRUE and bool(FP_MASK[predicate] & 8)

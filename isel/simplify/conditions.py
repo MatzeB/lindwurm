@@ -12,7 +12,7 @@ None if neither. `dominating_condition()` is getDomPredecessorCondition,
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -86,9 +86,12 @@ def dominating_equal(ctx: SimplifyContext, left: Term, right: Term) -> bool:
     return implied_by_dominating_condition(ctx, Predicate.EQ, left, right) is True
 
 
-def comparison(term: Term) -> tuple[Predicate, Value, Value] | None:
-    """The predicate and operands of an `icmp`."""
-    operation = producer(term, I_ICmp)
+def comparison(
+    term: Term, name: OperationName = I_ICmp
+) -> tuple[Predicate, Value, Value] | None:
+    """The predicate and operands of an `icmp` (or of the comparison
+    `name`)."""
+    operation = producer(term, name)
     if operation is None:
         return None
     predicate = property_predicate(operation.properties)

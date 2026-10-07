@@ -43,9 +43,11 @@ from llvm_ir.types import IntegerType, VectorType
 from llvm_ir.types import Type as LLVMType
 
 from .context import (
+    SimplifyContext,
     Term,
     as_constant,
     constant_elements,
+    entry_argument,
     intrinsic,
     property_flags,
     scalar,
@@ -381,27 +383,128 @@ def is_fp_one(term: Term) -> bool:
 
 # Classes
 
+# LLVM's FPClassTest bits.
+FC_SNAN = 1 << 0
+FC_QNAN = 1 << 1
+FC_NEG_INF = 1 << 2
+FC_NEG_NORMAL = 1 << 3
+FC_NEG_SUBNORMAL = 1 << 4
+FC_NEG_ZERO = 1 << 5
+FC_POS_ZERO = 1 << 6
+FC_POS_SUBNORMAL = 1 << 7
+FC_POS_NORMAL = 1 << 8
+FC_POS_INF = 1 << 9
+FC_ALL = (1 << 10) - 1
+FC_NAN = FC_SNAN | FC_QNAN
+FC_INF = FC_NEG_INF | FC_POS_INF
+FC_ZERO = FC_NEG_ZERO | FC_POS_ZERO
+FC_SUBNORMAL = FC_NEG_SUBNORMAL | FC_POS_SUBNORMAL
+FC_NORMAL = FC_NEG_NORMAL | FC_POS_NORMAL
+FC_NEGATIVE = FC_NEG_INF | FC_NEG_NORMAL | FC_NEG_SUBNORMAL | FC_NEG_ZERO
+FC_POSITIVE = FC_POS_INF | FC_POS_NORMAL | FC_POS_SUBNORMAL | FC_POS_ZERO
+# KnownFPClass::OrderedLessThanZeroMask
+FC_ORDERED_LESS_THAN_ZERO = FC_NEG_INF | FC_NEG_NORMAL | FC_NEG_SUBNORMAL
+
+# The names of `nofpclass`.
+_CLASS_NAMES = {
+    "all": FC_ALL,
+    "nan": FC_NAN,
+    "snan": FC_SNAN,
+    "qnan": FC_QNAN,
+    "inf": FC_INF,
+    "ninf": FC_NEG_INF,
+    "pinf": FC_POS_INF,
+    "norm": FC_NORMAL,
+    "nnorm": FC_NEG_NORMAL,
+    "pnorm": FC_POS_NORMAL,
+    "sub": FC_SUBNORMAL,
+    "nsub": FC_NEG_SUBNORMAL,
+    "psub": FC_POS_SUBNORMAL,
+    "zero": FC_ZERO,
+    "nzero": FC_NEG_ZERO,
+    "pzero": FC_POS_ZERO,
+}
+
+
+def class_names(text: str) -> int:
+    """The classes a `nofpclass` argument names."""
+    mask = 0
+    for word in text.split():
+        mask |= _CLASS_NAMES.get(word, int(word) if word.isdigit() else 0)
+    return mask
+
+
+def _negate_classes(mask: int) -> int:
+    """The classes with their signs flipped (fneg)."""
+    result = mask & FC_NAN
+    for bit in range(2, 10):
+        if mask >> bit & 1:
+            result |= 1 << (11 - bit)
+    return result
+
+
+def _fabs_classes(mask: int) -> int:
+    return mask & (FC_NAN | FC_POSITIVE) | _negate_classes(mask & FC_NEGATIVE)
+
+
+def value_class(fmt: FloatFormat, bits: int) -> int:
+    """The class of an encoding."""
+    value = decode(fmt, bits)
+    if value.float_class is FloatClass.NAN:
+        return FC_SNAN if value.signaling else FC_QNAN
+    if value.float_class is FloatClass.INFINITY:
+        positive = FC_POS_INF
+    elif value.magnitude == 0:
+        positive = FC_POS_ZERO
+    elif value.magnitude < Fraction(2) ** (1 - fmt.bias):
+        positive = FC_POS_SUBNORMAL
+    else:
+        positive = FC_POS_NORMAL
+    return _negate_classes(positive) if value.negative else positive
+
 
 @dataclass(frozen=True, slots=True)
 class FPClass:
-    """What a floating value may be (KnownFPClass): NaN, infinite, a
-    negative zero; `sign` is its sign bit if known."""
+    """KnownFPClass: the classes a floating value may be in, and its sign
+    bit if known."""
 
-    nan: bool = True
-    inf: bool = True
-    negative_zero: bool = True
+    classes: int = FC_ALL
     sign: bool | None = None
+
+    @property
+    def nan(self) -> bool:
+        return bool(self.classes & FC_NAN)
+
+    @property
+    def inf(self) -> bool:
+        return bool(self.classes & FC_INF)
+
+    @property
+    def negative_zero(self) -> bool:
+        return bool(self.classes & FC_NEG_ZERO)
+
+    def never(self, mask: int) -> bool:
+        return not self.classes & mask
+
+    def always_nan(self) -> bool:
+        return not self.classes & ~FC_NAN
+
+    def cannot_be_ordered_less_than_zero(self) -> bool:
+        return self.never(FC_ORDERED_LESS_THAN_ZERO)
+
+    def without(self, mask: int) -> FPClass:
+        return FPClass(self.classes & ~mask, self.sign)
 
     def negated(self) -> FPClass:
         sign = None if self.sign is None else not self.sign
-        # A positive zero, possible unless the sign is set, becomes negative.
-        return FPClass(self.nan, self.inf, self.sign is not True, sign)
+        return FPClass(_negate_classes(self.classes), sign)
+
+    def absolute(self) -> FPClass:
+        return FPClass(_fabs_classes(self.classes), False)
 
     def union(self, other: FPClass) -> FPClass:
         return FPClass(
-            self.nan or other.nan,
-            self.inf or other.inf,
-            self.negative_zero or other.negative_zero,
+            self.classes | other.classes,
             self.sign if self.sign == other.sign else None,
         )
 
@@ -419,9 +522,8 @@ def _constant_class(constant: Constant, fmt: FloatFormat) -> FPClass:
             continue
         if not isinstance(lane, ConstantFP):
             return _UNKNOWN
-        value = decode(fmt, lane.bits)
         lane_class = FPClass(
-            _is_nan(value), _is_inf(value), _is_negative_zero(value), value.negative
+            value_class(fmt, lane.bits), bool(lane.bits & sign_bit(fmt))
         )
         result = lane_class if result is None else result.union(lane_class)
     return _UNKNOWN if result is None else result
@@ -432,19 +534,35 @@ def _fits(source: IntegerType, fmt: FloatFormat, signed: bool) -> bool:
     return fmt.bias >= source.bits - int(signed)
 
 
-def fp_class(term: Term, flags: int = 0, depth: int = 0) -> FPClass:
-    """computeKnownFPClass for constants, fneg, fabs, integer conversions,
-    fpext, select and the nnan/ninf flags of the operation and of the
-    query (`flags`)."""
-    result = _fp_class(term, depth)
+def fp_class(
+    term: Term,
+    flags: int = 0,
+    depth: int = 0,
+    ctx: SimplifyContext | None = None,
+) -> FPClass:
+    """computeKnownFPClass for constants, `nofpclass` arguments (with
+    `ctx`), fneg, fabs, copysign, integer conversions, fpext, select and
+    the nnan/ninf flags of the operation and of the query (`flags`)."""
+    result = _fp_class(term, depth, ctx)
     if flags & FLAG_NNAN:
-        result = replace(result, nan=False)
+        result = result.without(FC_NAN)
     if flags & FLAG_NINF:
-        result = replace(result, inf=False)
+        result = result.without(FC_INF)
     return result
 
 
-def _fp_class(term: Term, depth: int) -> FPClass:
+def _argument_class(ctx: SimplifyContext | None, term: Term) -> FPClass:
+    argument = None if ctx is None else entry_argument(ctx, term)
+    if argument is None:
+        return _UNKNOWN
+    excluded = 0
+    for attribute in argument.attributes:
+        if attribute.name == "nofpclass" and isinstance(attribute.argument, str):
+            excluded |= class_names(attribute.argument)
+    return FPClass(FC_ALL & ~excluded)
+
+
+def _fp_class(term: Term, depth: int, ctx: SimplifyContext | None) -> FPClass:
     typ = term_type(term)
     fmt = float_format(typ)
     if fmt is None:
@@ -456,34 +574,58 @@ def _fp_class(term: Term, depth: int) -> FPClass:
         return _UNKNOWN
     operation = term.owner
     if not isinstance(operation, Operation):
-        return _UNKNOWN
+        return _argument_class(ctx, term)
     name = operation.name
     own = property_flags(operation.properties)
     result = _UNKNOWN
     if name is I_FNeg:
-        result = fp_class(operation.operands[0].value, 0, depth + 1).negated()
+        result = fp_class(operation.operands[0].value, 0, depth + 1, ctx).negated()
     elif name is I_FPExt:
-        result = fp_class(operation.operands[0].value, 0, depth + 1)
+        inner = fp_class(operation.operands[0].value, 0, depth + 1, ctx)
+        # A subnormal of the narrower format may be normal in the wider one.
+        widened = inner.classes | (inner.classes & FC_POS_SUBNORMAL) << 1
+        widened |= (inner.classes & FC_NEG_SUBNORMAL) >> 1
+        result = FPClass(widened, inner.sign)
     elif name is I_UIToFP or name is I_SIToFP:
         source = term_type(operation.operands[0].value)
         signed = name is I_SIToFP
         element = None if source is None else scalar(source)
-        fits = isinstance(element, IntegerType) and _fits(element, fmt, signed)
-        result = FPClass(False, not fits, False, None if signed else False)
+        classes = FC_ALL & ~(FC_NAN | FC_SUBNORMAL | FC_NEG_ZERO)
+        if not (isinstance(element, IntegerType) and not _fits(element, fmt, signed)):
+            classes &= ~FC_INF
+        if signed:
+            result = FPClass(classes)
+        else:
+            result = FPClass(classes & (FC_POSITIVE | FC_NAN), False)
     elif name is I_Select:
-        result = fp_class(operation.operands[1].value, 0, depth + 1).union(
-            fp_class(operation.operands[2].value, 0, depth + 1)
+        result = fp_class(operation.operands[1].value, 0, depth + 1, ctx).union(
+            fp_class(operation.operands[2].value, 0, depth + 1, ctx)
         )
     else:
-        found = intrinsic(term)
-        if found is not None and found[0] == "llvm.fabs":
-            inner = fp_class(found[1][0], 0, depth + 1)
-            result = FPClass(inner.nan, inner.inf, False, False)
+        result = _intrinsic_class(term, depth, ctx)
     if own & FLAG_NNAN:
-        result = replace(result, nan=False)
+        result = result.without(FC_NAN)
     if own & FLAG_NINF:
-        result = replace(result, inf=False)
+        result = result.without(FC_INF)
     return result
+
+
+def _intrinsic_class(term: Term, depth: int, ctx: SimplifyContext | None) -> FPClass:
+    found = intrinsic(term)
+    if found is None:
+        return _UNKNOWN
+    name, arguments = found[0], found[1]
+    if name == "llvm.fabs" and arguments:
+        return fp_class(arguments[0], 0, depth + 1, ctx).absolute()
+    if name == "llvm.copysign" and len(arguments) == 2:
+        magnitude = fp_class(arguments[0], 0, depth + 1, ctx).absolute()
+        sign = fp_class(arguments[1], 0, depth + 1, ctx).sign
+        if sign is True:
+            return magnitude.negated()
+        if sign is False:
+            return magnitude
+        return magnitude.union(magnitude.negated())
+    return _UNKNOWN
 
 
 def cannot_be_negative_zero(term: Term, flags: int = 0) -> bool:

@@ -44,6 +44,7 @@ from .generic_ops import (
     I_Call,
     I_ExtractValue,
     I_FAdd,
+    I_FCmp,
     I_FDiv,
     I_FMul,
     I_FNeg,
@@ -87,6 +88,7 @@ from .simplify import (
     bitshifts,
     calls,
     casts,
+    fcmp,
     fp_arithmetic,
     get_element_pointer,
     icmp,
@@ -149,6 +151,8 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # insert_extract_value.md
     I_InsertValue: insert_extract_value.simplify_insertvalue,
     I_ExtractValue: insert_extract_value.simplify_extractvalue,
+    # fcmp.md
+    I_FCmp: fcmp.simplify_fcmp,
     # fp_arithmetic.md
     I_FNeg: fp_arithmetic.simplify_fneg,
     I_FAdd: fp_arithmetic.simplify_fadd,

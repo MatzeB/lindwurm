@@ -60,7 +60,7 @@ materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
 `get_element_pointer.py`, `load.py`, `insert_extract_value.py`,
-`integer_builtins.py`, `fp_arithmetic.py` -- next to what
+`integer_builtins.py`, `fp_arithmetic.py`, `fcmp.py` -- next to what
 they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
@@ -413,6 +413,33 @@ value may be NaN, infinite or a negative zero, and its sign bit -- from
 constants, `fneg`, `fabs`, integer conversions (finite where the integer
 range fits the exponent range), `fpext`, `select` and the `nnan`/`ninf`
 flags of the operation and of the query.
+
+### fcmp.md
+
+All of it, after LLVM 23's simplifyFCmpInst, as `I_FCmp` rule: constant
+folding (an undef lane is a NaN, poison stays), the trivial predicates,
+poison, undef, self comparisons, ord/uno of operands known never or always
+NaN, dominating conditions, class tests against a scalar or splat constant,
+NaN, negative and zero bounds, numeric min/max against a bound, and
+threading over selects and PHIs -- `icmp.thread_over_select()` and
+`thread_over_phi()` take the comparison opcode. Floating predicates use
+LLVM's encoding as sets of the outcomes equal, greater, less and unordered
+(`predicates.FP_MASK`); inverting is the complement and implication between
+comparisons of the same operands is inclusion (isImpliedCondFCmps, without
+its constant ranges).
+
+`floating.fp_class()` tracks LLVM's ten FP classes (KnownFPClass), from
+constants, `nofpclass` arguments, `fneg`, `fabs`, `copysign`, integer
+conversions, `fpext`, `select` and the nnan/ninf flags. A class test is
+fcmpToClassTest without looking through `fabs`, as InstSimplify calls it,
+for comparisons with zero, an infinity or NaN in the IEEE denormal mode.
+
+The floating comparisons of bitops.md are `fcmp.and_or_of_fcmps()`,
+simplifyAndOrOfFCmps: the NaN tests against +0.0 (also of `fabs`), and the
+constant regions. LLVM's exact regions (makeExactFCmpRegion, which has none
+for `one`/`une` of a number) are compared at the points where comparisons
+with the two constants can differ: the constants, their neighbouring
+encodings, the infinities and NaN.
 
 ## Checking against combinespec
 

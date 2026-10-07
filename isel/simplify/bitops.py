@@ -66,6 +66,7 @@ from .context import (
     undef,
     zero,
 )
+from .fcmp import and_or_of_fcmps
 from .icmp import boolean
 from .known_bits import known_bits
 from .predicates import is_unsigned, swapped
@@ -451,13 +452,12 @@ def _and_or_of_comparisons(
             cast = name
             left, right = first.operands[0].value, second.operands[0].value
             break
-    if comparison(left) is None or comparison(right) is None:
+    result = and_or_of_fcmps(left, right, conjunction)
+    if result is None and (comparison(left) is None or comparison(right) is None):
         return None
-    result = None
     for first, second in ((left, right), (right, left)):
-        result = _unsigned_range_check(ctx, first, second, conjunction)
-        if result is not None:
-            break
+        if result is None:
+            result = _unsigned_range_check(ctx, first, second, conjunction)
     if result is None:
         result = _constant_regions(left, right, conjunction)
     for first, second in ((left, right), (right, left)):

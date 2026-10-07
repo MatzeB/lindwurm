@@ -149,11 +149,13 @@ def compare(
     right: Term,
     typ: LLVMType,
     recurse: int,
+    name: OperationName = I_ICmp,
 ) -> Simplified | None:
-    """Simplify `icmp predicate left, right`, which does not exist, with
-    `recurse` levels below it (LLVM's simplifyICmpInst)."""
+    """Simplify `icmp predicate left, right` (or the `name` comparison),
+    which does not exist, with `recurse` levels below it (LLVM's
+    simplifyCmpInst)."""
     return query(
-        ctx, I_ICmp, (left, right), typ, recurse, QueryProperties(predicate=predicate)
+        ctx, name, (left, right), typ, recurse, QueryProperties(predicate=predicate)
     )
 
 
@@ -1279,13 +1281,14 @@ def _select_case(
     typ: LLVMType,
     recurse: int,
     outcome: bool,
+    name: OperationName,
 ) -> Simplified | None:
     """LLVM's simplifyCmpSelCase."""
-    result = compare(ctx, predicate, value, other, typ, recurse)
+    result = compare(ctx, predicate, value, other, typ, recurse, name)
     if result is not None and same(result, condition):
         return boolean(typ, outcome)
     if result is None:
-        found = comparison(condition)
+        found = comparison(condition, name)
         if found is not None:
             found_predicate, x, y = found
             if (found_predicate is predicate and same(x, value) and same(y, other)) or (
@@ -1297,14 +1300,16 @@ def _select_case(
     return result
 
 
-def _thread_over_select(
+def thread_over_select(
     ctx: SimplifyContext,
     predicate: Predicate,
     left: Term,
     right: Term,
     typ: LLVMType,
+    name: OperationName = I_ICmp,
 ) -> Simplified | None:
-    """icmp.select: LLVM's threadCmpOverSelect."""
+    """icmp.select and fcmp.select: LLVM's threadCmpOverSelect for the
+    comparison `name`."""
     if not ctx.recurse:
         return None
     recurse = ctx.recurse - 1
@@ -1316,12 +1321,12 @@ def _thread_over_select(
         return None
     condition, true_value, false_value = (o.value for o in select.operands)
     true_result = _select_case(
-        ctx, predicate, true_value, right, condition, typ, recurse, True
+        ctx, predicate, true_value, right, condition, typ, recurse, True, name
     )
     if true_result is None:
         return None
     false_result = _select_case(
-        ctx, predicate, false_value, right, condition, typ, recurse, False
+        ctx, predicate, false_value, right, condition, typ, recurse, False, name
     )
     if false_result is None:
         return None
@@ -1345,14 +1350,16 @@ def _thread_over_select(
     return None
 
 
-def _thread_over_phi(
+def thread_over_phi(
     ctx: SimplifyContext,
     predicate: Predicate,
     left: Term,
     right: Term,
     typ: LLVMType,
+    name: OperationName = I_ICmp,
 ) -> Simplified | None:
-    """icmp.phi: LLVM's threadCmpOverPHI."""
+    """icmp.phi and fcmp.phi: LLVM's threadCmpOverPHI for the comparison
+    `name`."""
     if not ctx.recurse:
         return None
     recurse = ctx.recurse - 1
@@ -1370,7 +1377,7 @@ def _thread_over_phi(
             continue
         result = query(
             ctx,
-            I_ICmp,
+            name,
             (value, right),
             typ,
             recurse,
@@ -1470,9 +1477,9 @@ def simplify_icmp(
             if result is not None:
                 return result
     if producer(left, I_Select) is not None or producer(right, I_Select) is not None:
-        result = _thread_over_select(ctx, predicate, left, right, typ)
+        result = thread_over_select(ctx, predicate, left, right, typ)
         if result is not None:
             return result
     if phi_block(left) is not None or phi_block(right) is not None:
-        return _thread_over_phi(ctx, predicate, left, right, typ)
+        return thread_over_phi(ctx, predicate, left, right, typ)
     return None
