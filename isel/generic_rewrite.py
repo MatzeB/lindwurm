@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
@@ -58,6 +58,9 @@ class RewriteContext:
     cheap_factors: tuple[int, ...] = ()
     # Whether selects of two constants become arithmetic on the condition.
     fold_constant_selects: bool = False
+    # Whether a load with an extension among its users becomes the
+    # extension's alone, the other users truncating it, which is free.
+    extend_loads: bool = False
 
     def emit(
         self,
@@ -597,6 +600,104 @@ def _fold_negation(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> bool:
+    """A `sext` or `zext` of a plain load that has other users takes the load
+    for itself, and those users read the extension truncated, as LLVM's
+    DAGCombiner (ExtendUsesToFormExtLoad) makes an extending load: the target
+    folds the load into the extension (`movslq (mem)` instead of `movl` and
+    `movslq`), and the truncation costs nothing. Only an extension in the
+    load's own block, which so dominates the load's other users."""
+    if not ctx.extend_loads or operation.name not in (ops.I_SExt, ops.I_ZExt):
+        return False
+    loaded = operation.operands[0].value
+    load = g.defining_op(loaded)
+    narrow = g.value_type(loaded)
+    wide = g.value_type(operation.results[0])
+    if (
+        load is None
+        or load.name is not ops.I_Load
+        or load.block is not operation.block
+        or len(loaded.uses) < 2
+        or not isinstance(narrow, IntegerType)
+        or not isinstance(wide, IntegerType)
+        or narrow.bits not in (8, 16, 32)
+        or wide.bits > 64
+        or g.attr(load, "volatile")
+        or g.attr(load, "ordering") is not None
+        # A 32-bit load zero-extends to 64 bits by itself.
+        or (operation.name is ops.I_ZExt and narrow.bits == 32)
+    ):
+        return False
+    users = [
+        use
+        for use in loaded.uses
+        if not (isinstance(use, OpOperand) and use.owner is operation)
+    ]
+    if any(
+        isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt)
+        for use in users
+    ):
+        # Several extensions: leave the choice to selection.
+        return False
+    truncated = ctx.emit(
+        operation, ops.I_Trunc, (operation.results[0],), LLVMValueType(narrow)
+    )
+    # Emitted in front of the extension it reads; it belongs behind it.
+    truncation = g.operation(truncated)
+    block = operation.block
+    block.operations.remove(truncation)
+    block.operations.insert(block.operations.index(operation) + 1, truncation)
+    for use in users:
+        use.set(truncated)
+    return True
+
+
+def _fold_extension_chain(ctx: RewriteContext, operation: Operation) -> bool:
+    """An extension of an extension is one extension: `sext(sext x)` and
+    `zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
+    is `x`, its narrower extension, or its truncation. DAGCombiner folds
+    these; expansions and legalization make them (`movsbl` and `movslq`
+    where `movsbq` does)."""
+    if operation.name not in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
+        return False
+    inner = operation.operands[0].value
+    if not g.matches(inner, ops.I_SExt, ops.I_ZExt):
+        return False
+    inner_operation = g.operation(inner)
+    source = inner_operation.operands[0].value
+    source_type = g.value_type(source)
+    result_type = g.value_type(operation.results[0])
+    if not isinstance(source_type, IntegerType) or not isinstance(
+        result_type, IntegerType
+    ):
+        return False
+    if operation.name is ops.I_Trunc:
+        if len(inner.uses) > 1:
+            # The extension stays for its other users, which may be why it
+            # took a load (_extend_load_for_its_users()): nothing to gain.
+            return False
+        if result_type.bits == source_type.bits:
+            replacement = source
+        elif result_type.bits > source_type.bits:
+            replacement = ctx.emit(
+                operation, inner_operation.name, (source,), LLVMValueType(result_type)
+            )
+        else:
+            replacement = ctx.emit(
+                operation, ops.I_Trunc, (source,), LLVMValueType(result_type)
+            )
+    else:
+        name = ops.I_ZExt if inner_operation.name is ops.I_ZExt else operation.name
+        if operation.name is ops.I_ZExt and inner_operation.name is ops.I_SExt:
+            # zext(sext x) keeps the sign bits only up to the inner width.
+            return False
+        replacement = ctx.emit(operation, name, (source,), LLVMValueType(result_type))
+    ctx.replace(operation, replacement)
+    if not inner.uses:
+        invalidate_operation(inner_operation)
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -769,6 +870,8 @@ REWRITE_RULES = (
     _fold_constant_select,
     _narrow_demanded_multiply,
     _fold_negation,
+    _extend_load_for_its_users,
+    _fold_extension_chain,
     _split_multiply,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
@@ -785,6 +888,7 @@ def rewrite_generic_mir(
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
     fold_constant_selects: bool = False,
+    extend_loads: bool = False,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
@@ -794,13 +898,19 @@ def rewrite_generic_mir(
     the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
     LEA); larger products of them and powers of two split into those.
     `fold_constant_selects` turns selects of two constants into arithmetic
-    on the condition (isel/constant_selects.py).
+    on the condition (isel/constant_selects.py). `extend_loads` lets an
+    extension take a load its other users then read truncated.
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
     ctx = RewriteContext(
-        function, layout, free_narrow_bits, cheap_factors, fold_constant_selects
+        function,
+        layout,
+        free_narrow_bits,
+        cheap_factors,
+        fold_constant_selects,
+        extend_loads,
     )
     changed = False
     again = True

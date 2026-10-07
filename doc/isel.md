@@ -150,6 +150,16 @@ since they spoke of the bits above. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
+Two rules remove extensions, as DAGCombiner does. With `extend_loads` (on
+for x86), a `sext` or `zext` of a plain load with other users in the same
+block takes the load for itself, and those users read it truncated, which
+is free (LLVM's ExtendUsesToFormExtLoad): the target folds the load into
+the extension, `movslq (mem)` rather than `movl` and `movslq`. An extension
+of an extension is one: `sext(sext x)` and `zext(zext x)` of the inner
+kind, `sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension
+or a truncation, unless the extension has other users, which it may have
+taken a load for.
+
 Two rules look at masked right shifts, which GEP expansion turns into scaled
 table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
 

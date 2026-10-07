@@ -316,6 +316,7 @@ def cg_function(
             free_narrow_bits=32,
             cheap_factors=(3, 5, 9),
             fold_constant_selects=True,
+            extend_loads=True,
         )
         run_pass(ctx.pass_context, lower_x86_selects, function, policy)
         run_pass(ctx.pass_context, split_x86_conditions, function)

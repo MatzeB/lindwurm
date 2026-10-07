@@ -282,6 +282,7 @@ def _rewritten(
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
     fold_constant_selects: bool = False,
+    extend_loads: bool = False,
 ) -> list[str]:
     module = parse(StringIO(source))
     assert module is not None
@@ -292,6 +293,7 @@ def _rewritten(
         free_narrow_bits=free_narrow_bits,
         cheap_factors=cheap_factors,
         fold_constant_selects=fold_constant_selects,
+        extend_loads=extend_loads,
     )
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -534,3 +536,56 @@ def test_negations_fold_into_their_sum() -> None:
           ret i32 %m
         }
     """) == ["I_Sub", "I_Sub 0"]
+
+
+@pytest.mark.parametrize("extend_loads", [False, True])
+def test_extension_takes_a_load_with_other_users(extend_loads: bool) -> None:
+    operations = _rewritten(
+        """
+        define i32 @f(ptr %p, i32 %k) {
+          %v = load i32, ptr %p
+          %i = sext i32 %v to i64
+          %t = trunc i64 %i to i16
+          %w = zext i16 %t to i32
+          %r = add i32 %v, %w
+          ret i32 %r
+        }
+    """,
+        extend_loads=extend_loads,
+    )
+    if extend_loads:
+        # The add reads the extension truncated; trunc(sext) stays, since
+        # the extension has another user.
+        assert operations[:3] == ["I_Load", "I_SExt", "I_Trunc"]
+    else:
+        # Only the truncation reads the extension: it truncates the load.
+        assert operations[:2] == ["I_Load", "I_Trunc"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ("sext i8 %x to i32", "sext i32 %a to i64", ["I_SExt"]),
+        ("zext i8 %x to i32", "zext i32 %a to i64", ["I_ZExt"]),
+        ("zext i8 %x to i32", "sext i32 %a to i64", ["I_ZExt"]),
+        ("sext i8 %x to i32", "zext i32 %a to i64", ["I_SExt", "I_ZExt"]),
+        ("sext i8 %x to i64", "trunc i64 %a to i64", ["I_SExt"]),
+    ],
+)
+def test_extensions_of_extensions_fold(
+    first: str, second: str, expected: list[str]
+) -> None:
+    if second.startswith("trunc"):
+        second = "trunc i64 %a to i32"
+        result = "i32"
+        expected = ["I_SExt"]
+    else:
+        result = "i64"
+    operations = _rewritten(f"""
+        define {result} @f(i8 %x) {{
+          %a = {first}
+          %b = {second}
+          ret {result} %b
+        }}
+    """)
+    assert operations == expected
