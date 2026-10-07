@@ -71,7 +71,8 @@ inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
   and GR8 constraints of the instruction specs into GR64 with a subregister
   index, and FR32/FR64 into VR128.
 - **Consequences.** `trunc` is free (`Forward`). Narrow loads zero-extend
-  (`movzbl`, `movzwl`) so that the whole register is written. Where the high
+  (`movzbl`, `movzwl`) so that the whole register is written, or
+  sign-extend where more of their users sign-extend them. Where the high
   bits matter, selection extends explicitly (`_isel_extended()`):
   `sext`/`zext`, narrow `inttoptr`, division and remainder, right shifts
   (zero-extending for `lshr`, sign-extending for `ashr`) and `llvm.abs`.
@@ -116,9 +117,13 @@ inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
      of a split: small switches now compare one cluster after another and
      zero-extend (doc/switch_lowering.md);
   4. extensions of extensions fold (doc/isel.md).
-  Left: narrow comparisons that extend a value once per use instead of
-  reusing one extension, and `movzbl` after `setcc` where the value is
-  read as more than a byte.
+  5. a narrow load that its users sign-extend more often than they
+     zero-extend loads with `movsx` (`_sign_extended_by_users()`, after
+     LLVM's ExtendUsesToFormExtLoad), so a comparison in a loop reads it
+     as it is instead of extending it every iteration;
+  6. a comparison result read as more than a byte goes into a register
+     zeroed in front of the comparison before allocation
+     (doc/x86_flags.md), instead of `setcc` and `movzbl`.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
 

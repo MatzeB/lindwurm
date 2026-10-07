@@ -240,8 +240,8 @@
   .p2align\t4, 0x90 (esc)
   .type\tvalue_oeq,@function (esc)
   value_oeq:
-  \txorl\t%ecx, %ecx (esc)
   \txorl\t%eax, %eax (esc)
+  \txorl\t%ecx, %ecx (esc)
   \tucomisd\t%xmm1, %xmm0 (esc)
   \tsete\t%al (esc)
   \tsetnp\t%cl (esc)
@@ -254,8 +254,8 @@
   .p2align\t4, 0x90 (esc)
   .type\tvalue_une,@function (esc)
   value_une:
-  \txorl\t%ecx, %ecx (esc)
   \txorl\t%eax, %eax (esc)
+  \txorl\t%ecx, %ecx (esc)
   \tucomisd\t%xmm1, %xmm0 (esc)
   \tsetne\t%al (esc)
   \tsetp\t%cl (esc)

@@ -8,11 +8,12 @@ flag lifetime crosses an existing flags consumer. See doc/x86_flags.md.
 
 from __future__ import annotations
 
-from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
+    FixedRegisterResult,
     ReadRegister,
     RegisterClassOperand,
     RegisterClassResult,
@@ -156,3 +157,96 @@ def fixup_setcc(function: MIFunction) -> None:
         for operation in reversed(block.operations.copy()):
             if operation.name is I_MOVZX32rr8:
                 _fixup(operation, liveness)
+
+
+def widen_setcc(function: MIFunction) -> bool:
+    """After scheduling and before allocation, let each SETCC whose byte is
+    only zero-extended write a register zeroed for it instead, as LLVM's
+    X86FixupSetCC does before allocation: the `xor` goes right in front of
+    the comparison, where EFLAGS is dead since flag lifetimes do not overlap,
+    and allocation picks a register that is free across the comparison where
+    `fixup_setcc` finds none after the fact. Placement and CSE have run, so
+    no zero is shared or hoisted, which would cost a copy for the tie."""
+    changed = False
+    for block in function:
+        for extension in tuple(block.operations):
+            if extension.name is not I_MOVZX32rr8:
+                continue
+            byte = extension.operands[0].value
+            setcc = byte.owner
+            if (
+                not isinstance(setcc, Operation)
+                or setcc.name is not I_SETCCr
+                or setcc.block is not block
+                or len(byte.uses) != 1
+            ):
+                continue
+            flags = setcc.operands[0].value
+            producer = flags.owner
+            if (
+                not isinstance(producer, Operation)
+                or producer.block is not block
+                or any(_reads_flags(o) for o in producer.operands)
+                or _fixed_registers(producer)
+                or any(_fixed_use(use) for use in extension.results[0].uses)
+            ):
+                # A register fixed at the comparison or for the result, such
+                # as the return value's, often is the one the comparison
+                # reads: the zero would go elsewhere and cost a copy. The late
+                # fixup takes these where a register turns out free.
+                continue
+            zero = Operation(I_MOV32r0, INVALID_BLOCK, I_MOV32r0.properties_type())
+            zero_result = add_reg_res(zero, I_MOV32r0.RES_dst)
+            add_reg_res(zero, I_MOV32r0.RES_EFLAGS)
+            insert_before(producer, zero)
+            wide = Operation(
+                I_SETCC32r, INVALID_BLOCK, SETCCrProperties(cond=setcc.properties.cond)
+            )
+            add_reg_op(wide, I_SETCC32r.OP_zero, zero_result)
+            add_reg_op(wide, I_SETCC32r.OP_EFLAGS, flags)
+            wide_result = add_reg_res(wide, I_SETCC32r.RES_dst)
+            insert_before(setcc, wide)
+            replace_uses_with(extension.results[0], wide_result)
+            invalidate_operation(extension)
+            invalidate_operation(setcc)
+            changed = True
+    return changed
+
+
+def _fixed_registers(operation: Operation) -> bool:
+    """Whether an operation reads or writes a fixed register besides flags,
+    as `mul` and `div` do."""
+    for constraint in operand_constraints(operation):
+        if (
+            isinstance(constraint, FixedRegisterOperand)
+            and constraint.expected_register is not R_EFLAGS
+        ):
+            return True
+    return any(
+        isinstance(result.type, FixedRegisterResult)
+        and result.type.register is not R_EFLAGS
+        for result in operation.results
+    )
+
+
+def _fixed_use(use: object) -> bool:
+    """Whether a use wants its value in a fixed register: an operand so
+    constrained, or an edge to such a block argument (a return value)."""
+    if isinstance(use, OpOperand):
+        return isinstance(
+            operand_constraints(use.owner)[use.number], FixedRegisterOperand
+        )
+    if isinstance(use, BlockEdgeOperand):
+        argument = use.owner.dest.arguments[use.number]
+        return isinstance(argument.type, FixedRegisterResult)
+    return False
+
+
+def _reads_flags(operand: OpOperand) -> bool:
+    """Whether an operand is a flags value: the producer must not read the
+    flags the zeroing clobbers."""
+    constraint = operand_constraints(operand.owner)[operand.number]
+    return (
+        isinstance(constraint, FixedRegisterOperand)
+        and constraint.expected_register is R_EFLAGS
+    )

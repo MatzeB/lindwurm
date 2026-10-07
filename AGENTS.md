@@ -85,7 +85,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
 `split_critical_edges` → `place_operations` → `x86_convert_cmovs` →
-`schedule_function` →
+`schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
 `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`

@@ -69,18 +69,18 @@
   \tjmp\t.LBB3_2 (esc)
   \t.p2align\t4 (esc)
   .LBB3_1:
-  \tmovq\t%rdx, %rcx (esc)
+  \tmovq\t%r8, %rcx (esc)
   .LBB3_2:
   \tmovslq\t%eax, %rdx (esc)
   \tmovl\t(%rdi,%rdx,4), %edx (esc)
+  \txorl\t%r8d, %r8d (esc)
   \tcmpl\t$7, %edx (esc)
   \tleal\t1(%rax), %eax (esc)
-  \tsete\t%dl (esc)
-  \tmovzbl\t%dl, %edx (esc)
+  \tsete\t%r8b (esc)
   \tcmpl\t%esi, %eax (esc)
   \tjl\t.LBB3_1 (esc)
   \ttestb\t%cl, %cl (esc)
-  \tmovq\t%rdx, %rcx (esc)
+  \tmovq\t%r8, %rcx (esc)
   \tjne\t.LBB3_2 (esc)
   \tretq (esc)
   .Lfunc_end3:

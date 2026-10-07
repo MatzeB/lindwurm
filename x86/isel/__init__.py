@@ -4304,9 +4304,12 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     elif bits == 16:
         # A narrow value only means something in its low bits, so the load is
         # free to zero the rest. Writing the whole register instead of ax or al
-        # keeps it from depending on what the register held before.
-        op = I_MOVZX32rm16
-    elif bits in (1, 8):
+        # keeps it from depending on what the register held before. Where its
+        # users sign-extend it, it sign-extends instead, and they need not.
+        op = I_MOVSX32rm16 if _sign_extended_by_users(llvm_load) else I_MOVZX32rm16
+    elif bits == 8:
+        op = I_MOVSX32rm8 if _sign_extended_by_users(llvm_load) else I_MOVZX32rm8
+    elif bits == 1:
         op = I_MOVZX32rm8
     else:
         raise Exception("TODO: Load other bit sizes")
@@ -4321,6 +4324,23 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     result_value = add_reg_res(operation, op.RES_dst)
     isel_map_value(ctx, llvm_load, result_value)
     return (result_state, result_value)
+
+
+def _sign_extended_by_users(llvm_load: Operation) -> bool:
+    """Whether more users of a narrow load sign-extend it than zero-extend
+    it, as LLVM's DAGCombiner makes the load extending for all its users
+    (ExtendUsesToFormExtLoad): a comparison that legalization extends in a
+    loop then reads the register as it is, every iteration. The other users
+    read the low bits, which either extension leaves alone."""
+    signed = 0
+    for use in llvm_load.results[0].uses:
+        if not isinstance(use, OpOperand):
+            continue
+        if use.owner.name is generic_ops.I_SExt:
+            signed += 1
+        elif use.owner.name is generic_ops.I_ZExt:
+            signed -= 1
+    return signed > 0
 
 
 def _isel_load_state(ctx: X86ISel, llvm_load: Operation) -> Value:

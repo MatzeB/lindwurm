@@ -87,6 +87,7 @@ from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
+from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
 
@@ -352,6 +353,7 @@ def cg_function(
             policy,
             ctx.count_clobbers,
         )
+        run_pass(run_ctx, widen_setcc, function)
         run_pass(
             run_ctx,
             x86_allocate_registers,

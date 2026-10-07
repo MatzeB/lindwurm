@@ -10,14 +10,29 @@ lifetimes are kept apart in `doc/scheduling.md`.
 ## Widening condition results
 
 Selection initially represents a widened boolean as `SETCCr` followed by
-`MOVZX32rr8`. `x86/setcc.py`, called at the start of late combining, can replace
-this with `MOV32r0` before the local flags definition and `SETCC32r` afterward.
+`MOVZX32rr8`. `x86/setcc.py` replaces this with `MOV32r0` before the local
+flags definition and `SETCC32r` afterward, at two points.
+
+`widen_setcc()` runs after scheduling and before allocation, as LLVM's
+`X86FixupSetCC` does: it puts the zero right in front of the flags
+producer, where EFLAGS is dead because flag lifetimes do not overlap after
+scheduling, and allocation then finds a register free across the
+comparison. Earlier, placement's CSE and hoisting would share the zeros,
+and every tied `SETCC32r` would need a copy; the scheduler, for its part,
+could put the zero between a comparison it cannot recompute and its user.
+It leaves a pair whose producer reads or writes a fixed register other
+than EFLAGS (`mul`, `div`), or whose result goes to a fixed register (a
+return value): there the compared value and the result usually share a
+register, so the zero would land elsewhere and need a copy.
+
+`fixup_setcc()`, called at the start of late combining, rewrites the pairs
+left after allocation where a register turns out free.
 The zero emits `xor reg32, reg32`; the tied pseudo reads that zero, consumes
 the comparison flags, defines a full zero-extended result, and emits a write
 to the destination's low byte. Stores and other users can read the full result
 directly. The zero's dead EFLAGS result is still modeled and verified.
 
-The rewrite requires a single byte-result use, a flags definition in the same
+The late rewrite requires a single byte-result use, a flags definition in the same
 block, and a producer that does not read EFLAGS. In particular, inserting a
 zero immediately before ADC/SBB would destroy their carry input. It first
 tries the already allocated destination, rejecting any intervening read,
