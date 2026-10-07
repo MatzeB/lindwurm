@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.constants import Constant, UndefValue
 from llvm_ir.data_layout import DataLayout
@@ -38,6 +38,7 @@ from mir.mistate import type_state
 from .generic_ops import (
     I_Add,
     I_AddrSpaceCast,
+    I_And,
     I_AShr,
     I_BitCast,
     I_FPExt,
@@ -46,21 +47,27 @@ from .generic_ops import (
     I_FPTrunc,
     I_IntToPtr,
     I_LShr,
+    I_Mul,
+    I_Or,
     I_PtrToAddr,
     I_PtrToInt,
+    I_SDiv,
     I_SExt,
     I_Shl,
     I_SIToFP,
+    I_SRem,
     I_Sub,
     I_Trunc,
+    I_UDiv,
     I_UIToFP,
+    I_URem,
     I_Xor,
     I_ZExt,
     LLVMSource,
     constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
-from .simplify import add_sub, bitops, bitshifts, casts
+from .simplify import add_sub, bitops, bitshifts, casts, mul_div_mod
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -88,12 +95,20 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # add_sub.md
     I_Add: add_sub.simplify_add,
     I_Sub: add_sub.simplify_sub,
-    # bitops.md, as far as add_sub.md queries it
+    # bitops.md
+    I_And: bitops.simplify_and,
+    I_Or: bitops.simplify_or,
     I_Xor: bitops.simplify_xor,
     # bitshifts.md
     I_Shl: bitshifts.simplify_shl,
     I_LShr: bitshifts.simplify_lshr,
     I_AShr: bitshifts.simplify_ashr,
+    # mul_div_mod.md
+    I_Mul: mul_div_mod.simplify_mul,
+    I_UDiv: mul_div_mod.simplify_udiv,
+    I_SDiv: mul_div_mod.simplify_sdiv,
+    I_URem: mul_div_mod.simplify_urem,
+    I_SRem: mul_div_mod.simplify_srem,
 }
 
 
@@ -176,13 +191,19 @@ def materialize_constant(
 def _simplify_operation(
     ctx: SimplifyContext, function: MIFunction, operation: Operation
 ) -> bool:
-    if len(operation.results) != 1:
+    """Simplify an operation with one data result. If it threads state, as
+    a division that may trap or a load does, its state result becomes its
+    state input: rules only replace operations whose effects may go."""
+    data = [result for result in operation.results if result.type is not type_state]
+    if len(data) != 1 or operation.has_trait(TERMINATOR):
         return False
-    result_type = operation.results[0].type
-    if result_type is type_state or not isinstance(result_type, RegisterValueType):
+    (result,) = data
+    result_type = result.type
+    if not isinstance(result_type, RegisterValueType):
         return False
     operands = [operand.value for operand in operation.operands]
-    if any(value.type is type_state for value in operands):
+    states = [value for value in operands if value.type is type_state]
+    if len(states) > 1 or (len(operation.results) > 1 and not states):
         return False
     simplified = simplify(
         ctx,
@@ -196,7 +217,8 @@ def _simplify_operation(
         return False
     if isinstance(simplified, Constant):
         simplified = materialize_constant(ctx, function, simplified, result_type)
-    replace_uses_with(operation.results[0], simplified)
+    for old in operation.results:
+        replace_uses_with(old, states[0] if old.type is type_state else simplified)
     invalidate_operation(operation)
     return True
 

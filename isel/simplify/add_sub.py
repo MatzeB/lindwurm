@@ -16,9 +16,7 @@ from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
     I_BitCast,
-    I_Br,
     I_GetElementPtr,
-    I_ICmp,
     I_PtrAdd,
     I_PtrToAddr,
     I_PtrToInt,
@@ -30,11 +28,12 @@ from isel.generic_ops import (
 from llvm_ir.constants import Constant
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.gep import signed_index
-from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, GetElementPtr, Predicate
+from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, GetElementPtr
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 
-from .binary import fold_or_commute, simplify_associative
+from .binary import fold_or_commute, is_known_negation, simplify_associative
+from .conditions import dominating_equal
 from .context import (
     Simplified,
     SimplifyContext,
@@ -44,47 +43,22 @@ from .context import (
     int_constant,
     is_all_ones,
     is_poison,
-    is_undef,
     is_zero,
     not_operand,
     producer,
     property_flags,
-    property_predicate,
     query,
     same,
     scalar,
     signed,
     splat,
     term_type,
+    undef,
     zero,
 )
 from .known_bits import known_bits
 
 _STRIPPED = frozenset((I_GetElementPtr, I_PtrAdd, I_AddrSpaceCast, I_BitCast))
-
-
-def _negated(term: Term) -> Term | None:
-    """X if `term` is `sub 0, X`; poison lanes may stand in for zero."""
-    operands = binary_operands(term, I_Sub)
-    if operands is None or not is_zero(operands[0]):
-        return None
-    return operands[1]
-
-
-def _is_known_negation(left: Term, right: Term) -> bool:
-    """add.negation: LLVM's isKnownNegation without requiring nsw."""
-    left_negated, right_negated = _negated(left), _negated(right)
-    if (left_negated is not None and same(left_negated, right)) or (
-        right_negated is not None and same(right_negated, left)
-    ):
-        return True
-    left_sub, right_sub = binary_operands(left, I_Sub), binary_operands(right, I_Sub)
-    return (
-        left_sub is not None
-        and right_sub is not None
-        and same(left_sub[0], right_sub[1])
-        and same(left_sub[1], right_sub[0])
-    )
 
 
 def _is_sign_mask(term: Term, typ: LLVMType) -> bool:
@@ -116,11 +90,11 @@ def simplify_add(
     if folded is not None:
         return folded
     # add_sub.basic: X + poison, X + undef, X + 0
-    if is_poison(right) or is_undef(right):
+    if is_poison(right) or undef(ctx, right):
         return right
     if is_zero(right):
         return left
-    if _is_known_negation(left, right):
+    if is_known_negation(left, right):
         return zero(typ)
     # add.cancel: X + (Y - X) -> Y, (Y - X) + X -> Y
     for difference, other in ((right, left), (left, right)):
@@ -146,35 +120,6 @@ def simplify_add(
     if result is not None:
         return result
     return simplify_associative(ctx, I_Add, left, right, typ)
-
-
-def _dominating_equal(ctx: SimplifyContext, left: Term, right: Term) -> bool:
-    """sub.dominating-equality: whether the only way into the operation's
-    block is a branch on `left == right` that found them equal, as LLVM's
-    isImpliedByDomCondition sees the single predecessor."""
-    block = ctx.block
-    if block is None or len(block.ins) != 1:
-        return False
-    edge = block.ins[0]
-    branch = edge.source.terminator()
-    if branch.name is not I_Br or len(edge.source.outs) != 2:
-        return False
-    true_edge, false_edge = edge.source.outs
-    if true_edge.dest is false_edge.dest:
-        return False
-    compare = producer(branch.operands[0].value, I_ICmp)
-    if compare is None:
-        return False
-    first, second = (operand.value for operand in compare.operands)
-    if not (
-        (same(first, left) and same(second, right))
-        or (same(first, right) and same(second, left))
-    ):
-        return False
-    predicate = property_predicate(compare.properties)
-    if edge is true_edge:
-        return predicate is Predicate.EQ
-    return predicate is Predicate.NE
 
 
 def _constant_gep_offset(gep: GetElementPtr, layout: DataLayout) -> int | None:
@@ -285,13 +230,13 @@ def simplify_sub(
     # add_sub.basic: poison and undef on either side, X - 0, X - X
     if is_poison(left) or is_poison(right):
         return left if is_poison(left) else right
-    if is_undef(left) or is_undef(right):
-        return left if is_undef(left) else right
+    if undef(ctx, left) or undef(ctx, right):
+        return left if undef(ctx, left) else right
     if is_zero(right):
         return left
     if same(left, right):
         return zero(typ)
-    if _dominating_equal(ctx, left, right):
+    if dominating_equal(ctx, left, right):
         return zero(typ)
     flags = property_flags(properties)
     # sub.negation: 0 - X

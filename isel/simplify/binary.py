@@ -11,10 +11,15 @@ from isel.generic_ops import (
     I_And,
     I_AShr,
     I_LShr,
+    I_Mul,
     I_Or,
+    I_SDiv,
     I_Select,
     I_Shl,
+    I_SRem,
     I_Sub,
+    I_UDiv,
+    I_URem,
     I_Xor,
 )
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
@@ -39,7 +44,7 @@ from .context import (
     incoming,
     int_constant,
     int_lanes,
-    is_undef,
+    is_zero,
     phi_block,
     producer,
     property_flags,
@@ -47,9 +52,11 @@ from .context import (
     same,
     scalar,
     signed,
+    undef,
 )
 
-COMMUTATIVE = frozenset((I_Add, I_And, I_Or, I_Xor))
+COMMUTATIVE = frozenset((I_Add, I_And, I_Or, I_Xor, I_Mul))
+DIVISIONS = frozenset((I_UDiv, I_SDiv, I_URem, I_SRem))
 SHIFTS = frozenset((I_Shl, I_LShr, I_AShr))
 # The flags that make an operation poison on some inputs (LLVM's
 # hasPoisonGeneratingFlags): a value carrying them is not a replacement for
@@ -80,6 +87,37 @@ def _fold_lane(
         if name is I_LShr:
             return left >> right
         return (signed(left, bits) >> right) & mask if bits > 1 else left
+    if name in DIVISIONS:
+        # A zero or undefined divisor is poison, an undefined dividend 0.
+        if isinstance(right, UndefValue) or right == 0:
+            return PoisonValue(type=IntegerType(bits))
+        if isinstance(left, UndefValue):
+            return 0
+        if name is I_UDiv:
+            return left // right
+        if name is I_URem:
+            return left % right
+        dividend, divisor = signed_value(left, bits), signed_value(right, bits)
+        if dividend == -(1 << (bits - 1)) and divisor == -1:
+            return PoisonValue(type=IntegerType(bits))
+        quotient = abs(dividend) // abs(divisor)
+        if (dividend < 0) != (divisor < 0):
+            quotient = -quotient
+        if name is I_SDiv:
+            return quotient & mask
+        return (dividend - quotient * divisor) & mask
+    if name is I_Mul and (
+        isinstance(left, UndefValue) or isinstance(right, UndefValue)
+    ):
+        # undef * undef is undef, undef times an odd constant undef, else 0.
+        if isinstance(left, UndefValue) and isinstance(right, UndefValue):
+            return left
+        other = right if isinstance(left, UndefValue) else left
+        assert isinstance(other, int)
+        return (left if isinstance(left, UndefValue) else right) if other & 1 else 0
+    if name is I_Mul:
+        assert isinstance(left, int) and isinstance(right, int)
+        return (left * right) & mask
     if isinstance(left, UndefValue) or isinstance(right, UndefValue):
         both = isinstance(left, UndefValue) and isinstance(right, UndefValue)
         undef = left if isinstance(left, UndefValue) else right
@@ -128,6 +166,11 @@ def fold_int_binary(
         for lane, other in zip(lefts, rights, strict=True)
     ]
     return int_constant(lanes, typ)
+
+
+def signed_value(lane: int, bits: int) -> int:
+    """A lane, modulo 2**bits, as a signed number; an i1 1 is -1."""
+    return lane - (1 << bits) if lane >> (bits - 1) else lane
 
 
 def fold_or_commute(
@@ -243,9 +286,9 @@ def thread_over_select(
         and same(true_result, false_result)
     ):
         return true_result
-    if true_result is not None and is_undef(true_result):
+    if true_result is not None and undef(ctx, true_result):
         return false_result
-    if false_result is not None and is_undef(false_result):
+    if false_result is not None and undef(ctx, false_result):
         return true_result
     if (
         true_result is not None
@@ -296,12 +339,94 @@ def thread_over_phi(
     if not dominates_phi(ctx, other, phi):
         return None
     common: Simplified | None = None
-    for _source, value in incoming(phi):
+    for source, value in incoming(phi):
         if value is phi:
             continue
         operands = (value, other) if on_left else (other, value)
-        result = query(ctx, name, operands, typ, recurse)
+        # The incoming block's terminator is the context of its query.
+        result = query(ctx, name, operands, typ, recurse, block=source)
         if result is None or (common is not None and not same(result, common)):
             return None
         common = result
     return common
+
+
+def _expand(
+    ctx: SimplifyContext,
+    name: OperationName,
+    term: Term,
+    other: Term,
+    inner: OperationName,
+    typ: LLVMType,
+    recurse: int,
+) -> Simplified | None:
+    """LLVM's expandBinOp: `(B0 inner B1) name other` as `(B0 name other)
+    inner (B1 name other)` if both halves simplify, without relying on
+    undef, and their combination is B or simplifies too."""
+    operands = binary_operands(term, inner)
+    if operands is None:
+        return None
+    first, second = operands
+    left = query(ctx, name, (first, other), typ, recurse, use_undef=False)
+    if left is None:
+        return None
+    right = query(ctx, name, (second, other), typ, recurse, use_undef=False)
+    if right is None:
+        return None
+    if (same(left, first) and same(right, second)) or (
+        inner in COMMUTATIVE and same(left, second) and same(right, first)
+    ):
+        return term
+    return query(ctx, inner, (left, right), typ, recurse)
+
+
+def expand_commutative(
+    ctx: SimplifyContext,
+    name: OperationName,
+    left: Term,
+    right: Term,
+    inner: OperationName,
+    typ: LLVMType,
+) -> Simplified | None:
+    """LLVM's expandCommutativeBinOp: distribute `name` over an `inner`
+    operand on either side."""
+    if not ctx.recurse:
+        return None
+    recurse = ctx.recurse - 1
+    result = _expand(ctx, name, left, right, inner, typ, recurse)
+    if result is None:
+        result = _expand(ctx, name, right, left, inner, typ, recurse)
+    return result
+
+
+def _negated(term: Term, need_nsw: bool) -> Term | None:
+    """X if `term` is `sub 0, X` (with nsw if needed); poison lanes may
+    stand in for zero."""
+    operation = producer(term, I_Sub)
+    if operation is None or not is_zero(operation.operands[0].value):
+        return None
+    if need_nsw and not property_flags(operation.properties) & FLAG_NSW:
+        return None
+    return operation.operands[1].value
+
+
+def is_known_negation(left: Term, right: Term, *, need_nsw: bool = False) -> bool:
+    """LLVM's isKnownNegation: one is `0 - other`, or they are `A - B` and
+    `B - A`; with `need_nsw` the subtractions must not wrap."""
+    left_negated, right_negated = _negated(left, need_nsw), _negated(right, need_nsw)
+    if (left_negated is not None and same(left_negated, right)) or (
+        right_negated is not None and same(right_negated, left)
+    ):
+        return True
+    left_sub, right_sub = producer(left, I_Sub), producer(right, I_Sub)
+    if left_sub is None or right_sub is None:
+        return False
+    if need_nsw and not (
+        property_flags(left_sub.properties)
+        & property_flags(right_sub.properties)
+        & FLAG_NSW
+    ):
+        return False
+    a, b = (operand.value for operand in left_sub.operands)
+    c, d = (operand.value for operand in right_sub.operands)
+    return same(a, d) and same(b, c)

@@ -78,9 +78,13 @@ class SimplifyContext:
     legalization: ScalarLegalizationPolicy | None = None
     # LLVM's MaxRecurse: how many more levels of queries a rule may start.
     recurse: int = RECURSION_LIMIT
-    # The block of the operation simplified at the top level, for rules that
-    # use dominating conditions; None in recursive queries, as in LLVM.
+    # The block of the operation simplified, for rules that use dominating
+    # conditions (LLVM's context instruction). Queries keep it; threading
+    # over a PHI moves it to the incoming block.
     block: Block | None = None
+    # Whether undef may be refined (LLVM's CanUseUndef); queries that must
+    # not rely on undef turn it off for everything below them.
+    use_undef: bool = True
     # The function simplified in, for dominance; without it, rules that need
     # dominance do not apply.
     function: MIFunction | None = None
@@ -113,19 +117,26 @@ def query(
     typ: LLVMType,
     recurse: int,
     properties: QueryProperties | None = None,
+    *,
+    block: Block | None = None,
+    use_undef: bool = True,
 ) -> Simplified | None:
     """Simplify an operation that does not exist, unflagged unless
     `properties` say otherwise, with `recurse` levels left below it (LLVM's
-    simplifyBinOp, simplifyCmpInst and simplifyCastInst)."""
+    simplifyBinOp, simplifyCmpInst and simplifyCastInst). `block` replaces
+    the context block; `use_undef=False` forbids undef refinement below."""
     rule = ctx.rules.get(name)
     if rule is None:
         return None
-    saved = ctx.recurse, ctx.block
-    ctx.recurse, ctx.block = recurse, None
+    saved = ctx.recurse, ctx.block, ctx.use_undef
+    ctx.recurse = recurse
+    if block is not None:
+        ctx.block = block
+    ctx.use_undef = ctx.use_undef and use_undef
     try:
         return rule(ctx, operands, typ, properties)
     finally:
-        ctx.recurse, ctx.block = saved
+        ctx.recurse, ctx.block, ctx.use_undef = saved
 
 
 def logical_type(typ: IRType) -> LLVMType | None:
@@ -331,6 +342,11 @@ def is_undef(term: Term) -> bool:
     return isinstance(as_constant(term), UndefValue)
 
 
+def undef(ctx: SimplifyContext, term: Term) -> bool:
+    """LLVM's Q.isUndefValue: undef or poison, if undef may be refined."""
+    return ctx.use_undef and is_undef(term)
+
+
 def zero(typ: LLVMType) -> Constant:
     lanes = typ.num_elements if isinstance(typ, VectorType) else 1
     return int_constant([0] * lanes, typ)
@@ -436,6 +452,11 @@ def dominates_phi(ctx: SimplifyContext, term: Term, phi: Value) -> bool:
     if tree is None or not tree.is_reachable(block) or not tree.is_reachable(phi_owner):
         return False
     return tree.dominates(block, phi_owner)
+
+
+def one(typ: LLVMType) -> Constant:
+    lanes = typ.num_elements if isinstance(typ, VectorType) else 1
+    return int_constant([1] * lanes, typ)
 
 
 def binary_operands(term: Term, name: OperationName) -> tuple[Value, Value] | None:

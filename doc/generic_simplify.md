@@ -32,9 +32,12 @@ result is
 
 Places that construct generic operations can therefore ask first and skip
 building an operation that would only be replaced again. No such place calls
-it yet. `simplify_generic_mir()` applies the rules to every pure operation
-of a function in place until nothing changes; it leaves what became dead for
-dead code removal.
+it yet. `simplify_generic_mir()` applies the rules to every operation with
+one data result in place until nothing changes; it leaves what became dead
+for dead code removal. An operation may also thread state -- a division
+that may trap does -- in which case its state result is replaced by its
+state input: a rule only replaces such an operation where its effect may go,
+as LLVM may delete a division whose trap would be undefined.
 
 `SimplifyContext` carries what rules need beyond the operation: the data
 layout, which constant folding needs for sizes, pointer widths and
@@ -51,11 +54,12 @@ budget, block). `simplify_context()` makes one with `SIMPLIFY_RULES`.
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py`, `bitshifts.py` -- next to what they share: `context.py` (the context, `query()`,
+`bitops.py`, `bitshifts.py`, `mul_div_mod.py` -- next to what they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
-simplifyAssociativeBinOp, threadBinOpOverSelect and threadBinOpOverPHI)
-and `known_bits.py`. The submodules reach the
+simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
+threadBinOpOverSelect and threadBinOpOverPHI), `conditions.py` (what
+dominating branches imply) and `known_bits.py`. The submodules reach the
 table only through the context, so they need not import
 `generic_simplify`.
 
@@ -124,8 +128,13 @@ rule for `name` on operands that are not attached to any operation, without
 flags unless it is given `QueryProperties` (flags, a predicate), as LLVM's
 simplifyBinOp and simplifyCmpInst do. As in LLVM a public entry point allows
 three levels (`RECURSION_LIMIT`); a rule reads what is left from
-`ctx.recurse` and passes one less down. A query hides the block: dominating
-conditions are only consulted at the top level.
+`ctx.recurse` and passes one less down. Queries keep the context block, as
+LLVM keeps its context instruction, except that threading over a PHI asks
+with the incoming block. Dominating equality (LLVM's simplifyByDomEq) only
+applies with the full budget, at the top level. A query can forbid undef
+refinement below it (`use_undef=False`, LLVM's getWithoutUndef), as
+distribution does; rules ask `undef(ctx, term)` rather than looking at the
+constant themselves.
 
 A query may return a constant, which then becomes an operand of the next
 query, so rules see `Term`s: MIR values or LLVM constants. The helpers of
@@ -243,8 +252,25 @@ the three shift entry points:
 
 ### bitops.md
 
-Only XOR so far, as far as `add_sub.boolean` needs it: `bitops.constant`,
-the XOR rows of `bitops.basic`, `bitops.xor.logic` and `bitops.reassociate`.
+So far the rules that need no comparison reasoning or new analyses:
+`bitops.constant`, `bitops.basic`, `bitops.and.logic`, `bitops.or.logic`,
+`bitops.or.logical-complement`, `bitops.xor.logic`,
+`bitops.addsub-complement`, `bitops.or.masked-add`, `bitops.xor.masked-sub`,
+`bitops.reassociate`, `bitops.distribute`, `bitops.select-absorb`, the
+select and PHI threading and `bitops.dominating-equality`.
+
+### mul_div_mod.md
+
+All of it, after LLVM 23's simplifyMulInst, simplifyDiv, simplifyRem,
+simplifyDivRem and isDivZero: constant folding (a zero or undefined divisor
+and signed overflow give poison), `mul.basic`, `mul.exact-div`,
+`mul.boolean` (an `i1` multiplication is AND), reassociation and
+distribution over `add`, the division and remainder identities, unit and
+known-zero divisors, cancelled multiplications, small dividends (comparisons
+asked of the `icmp` rules, LLVM's isICmpTrue), exact divisions, remainders
+of shifted and multiplied values, the signed negation patterns, dominating
+equality and threading. `mul.negation` is a proposal LLVM does not
+implement; its examples are marked missing.
 
 ## Checking against combinespec
 
@@ -262,7 +288,9 @@ The checkout is `--combinespec-dir`, `$COMBINESPEC` or `~/dev/combinespec`.
 Each example pairs an input `f` with the expected `f.simplified`. Both are
 transferred to generic MIR and the input is simplified. Both sides then
 share equal constants (`cse_constants`; the parser does not unique them),
-lose their dead code and all value names (and the record of used names) but
+lose their dead code -- including divisions whose result nothing reads and
+`ARBITRARY` states nothing reads, which our state threading would keep -- and
+all value names (and the record of used names) but
 those of function arguments and block labels, and order their constant definitions in the entry block
 by content; a pair passes if both print alike. Only pairs whose input contains an
 operation with a rule are checked unless `--all` is given, so the run

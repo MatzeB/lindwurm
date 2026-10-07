@@ -27,7 +27,6 @@ from .context import (
     int_lanes,
     is_all_ones,
     is_poison,
-    is_undef,
     is_zero,
     phi_block,
     producer,
@@ -36,18 +35,19 @@ from .context import (
     scalar,
     splat,
     term_type,
+    undef,
     zero,
 )
 from .known_bits import KnownBits, known_bits, num_sign_bits, shift_known
 
 
-def _is_poison_shift(amount: Term, bits: int) -> bool:
+def _is_poison_shift(ctx: SimplifyContext, amount: Term, bits: int) -> bool:
     """LLVM's isPoisonShift: an undefined amount, one of at least the
     width, or a vector constant all of whose lanes are such."""
     constant = as_constant(amount)
     if constant is None:
         return False
-    if isinstance(constant, UndefValue):
+    if undef(ctx, constant):
         return True
     value = splat(constant)
     if value is not None:
@@ -55,7 +55,9 @@ def _is_poison_shift(amount: Term, bits: int) -> bool:
     if isinstance(constant, ConstantVector):
         lanes = int_lanes(constant)
         return lanes is not None and all(
-            isinstance(lane, UndefValue) or lane >= bits for lane in lanes
+            (isinstance(lane, UndefValue) and ctx.use_undef)
+            or (isinstance(lane, int) and lane >= bits)
+            for lane in lanes
         )
     return False
 
@@ -89,7 +91,7 @@ def _simplify_shift(
         if isinstance(source_element, IntegerType) and source_element.bits == 1:
             return value
     # shift.poison-amount
-    if _is_poison_shift(amount, bits):
+    if _is_poison_shift(ctx, amount, bits):
         return PoisonValue(type=typ)
     # shift.select-thread, shift.phi-thread
     result = thread_over_select(ctx, name, value, amount, typ)
@@ -136,7 +138,7 @@ def _simplify_right_shift(
     if same(value, amount):
         return zero(typ)
     # shift.undef-value
-    if is_undef(value):
+    if undef(ctx, value):
         return value if exact else zero(typ)
     # shift.exact-odd: an exact shift cannot drop a set low bit
     if exact:
@@ -161,7 +163,7 @@ def simplify_shl(
     if result is not None:
         return result
     # shift.undef-value: undef << X
-    if is_undef(value):
+    if undef(ctx, value):
         return value if nsw or nuw else zero(typ)
     # shift.reverse: (X >> A) << A with an exact right shift
     for right in (I_LShr, I_AShr):

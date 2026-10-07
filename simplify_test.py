@@ -31,6 +31,7 @@ from io import StringIO
 from pathlib import Path
 
 from ir.ir import Operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel.cse import cse_constants
 from isel.generic_print import print_attributes, print_context
@@ -44,11 +45,14 @@ from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
 from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction
+from mir.mistate import type_state
 from mir.print import print_function
 
 SUFFIX = ".simplified"
+DIVISIONS = frozenset((ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem))
 CONSTANT_NAMES = frozenset(
     (
         ops.I_Constant,
@@ -92,7 +96,13 @@ def _canonical_text(function: MIFunction) -> str:
     # and order their definitions, which have no position of their own yet.
     cse_constants(function)
     remove_dead_code(function)
+    _remove_dead_divisions(function)
+    remove_dead_code(function)
     entry = function.entry()
+    # An ARBITRARY state is kept even when nothing reads it any more.
+    for operation in list(entry.operations):
+        if operation.name is ARBITRARY and not operation.results[0].uses:
+            invalidate_operation(operation)
     entry.operations.sort(key=_constant_order)
     arguments = {id(argument) for argument in function.entry().arguments[1:]}
     kept = arguments | {id(block) for block in function.blocks}
@@ -101,6 +111,29 @@ def _canonical_text(function: MIFunction) -> str:
         del names[key]
     function.names = {name for key, name in names.items() if key in arguments}
     return _print_text(function)
+
+
+def _remove_dead_divisions(function: MIFunction) -> None:
+    """Divisions thread state, as they may trap, so dead code removal keeps
+    them; LLVM deletes an unused one, whose trap would be undefined."""
+    changed = True
+    while changed:
+        changed = False
+        for block in function:
+            for operation in list(block.operations):
+                if operation.name not in DIVISIONS:
+                    continue
+                data = [r for r in operation.results if r.type is not type_state]
+                if any(result.uses for result in data):
+                    continue
+                state = [
+                    o.value for o in operation.operands if o.value.type is type_state
+                ]
+                for result in operation.results:
+                    if result.type is type_state:
+                        replace_uses_with(result, state[0])
+                invalidate_operation(operation)
+                changed = True
 
 
 def _constant_order(operation: Operation) -> tuple[int, str]:
