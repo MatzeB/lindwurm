@@ -3957,6 +3957,24 @@ def _divide_by_constant(
                 return sub(x, and_constant(biased, -magnitude))
             quotient = shift_right(biased, k, arithmetic=True, at=width)
             return negate(quotient) if divisor < 0 else quotient
+        if bits <= 16:
+            # The magic number of the value's own width, as LLVM's BuildSDIV
+            # gets after promotion: the product of a sign-extended value of at
+            # most 16 bits with it fits a 32-bit `imul`, whose bits from
+            # `bits` up are the high half `mulhs` would give.
+            plan = signed_division(divisor, bits)
+            fix_up = (divisor > 0 and plan.magic < 0) or (
+                divisor < 0 and plan.magic > 0
+            )
+            product = binary(I_IMUL32rri, x, imm=plan.magic & 0xFFFFFFFF)[0]
+            if fix_up:
+                t = shift_right(product, bits, arithmetic=True, at=32)
+                t = add(t, x) if divisor > 0 else sub(t, x)
+                t = shift_right(t, plan.shift, arithmetic=True, at=32)
+            else:
+                t = shift_right(product, bits + plan.shift, arithmetic=True, at=32)
+            sign = shift_right(t, 31, arithmetic=False, at=32)
+            return finish(add(t, sign))
         plan = signed_division(divisor, width)
         fix_up = (divisor > 0 and plan.magic < 0) or (divisor < 0 and plan.magic > 0)
         if wide:
@@ -4042,6 +4060,22 @@ def _isel_divrem(
         # Normalize to the actual LLVM width before using a native divide.
         if bits in (32, 64):
             return value
+        if (
+            bits in (8, 16)
+            and (match := _match_load_address_operand(ctx, value)) is not None
+        ):
+            # The extension loads: `movsbl (mem)` rather than `movzbl` and
+            # `movsbl` of the register.
+            llvm_load, address = match
+            if signed:
+                op = I_MOVSX32rm8 if bits == 8 else I_MOVSX32rm16
+            else:
+                op = I_MOVZX32rm8 if bits == 8 else I_MOVZX32rm16
+            operation = new_mi_operation(op, block)
+            _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+            _isel_address_op(ctx, operation, op.OP_src, address)
+            isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+            return add_reg_res(operation, op.RES_dst)
         if signed:
             if bits in (8, 16):
                 op = I_MOVSX32rr8 if bits == 8 else I_MOVSX32rr16

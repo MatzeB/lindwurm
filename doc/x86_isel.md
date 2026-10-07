@@ -404,7 +404,12 @@ of narrow values take one of their own width.
   Signed products still use `imul`; overflow intrinsics still need `mul`'s
   flags. Powers of two are shifts, with a rounding bias for signed division;
   ±1 is the dividend or its
-  negation; the remainder is `x - q * d`. Where its users read only its
+  negation; the remainder is `x - q * d`. A signed dividend of at most 16
+  bits uses the magic number of its own width
+  (`signed_division(d, bits)`), whose product with the sign-extended value
+  fits a 32-bit `imul`: the bits from `bits` up are `mulhs`, so no 64-bit
+  product or `movslq` is needed, as LLVM's `BuildSDIV` after promotion; the
+  dividend's `movsx` takes its load (`movsbl (mem)`). Where its users read only its
   low `n` bits (`demanded_low_bits()`), `d` counts as its `n`-bit signed
   value when that is smaller: `x % 255` stored as a byte is `x + q`, as
   LLVM's demanded-bits simplification of its expanded remainder gets it. Nothing traps any more, so the
