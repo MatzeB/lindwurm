@@ -28,6 +28,7 @@ from .context import (
 )
 from .fp_arithmetic import FP_INTRINSICS, constrained_environment, simplify_fp_call
 from .integer_builtins import simplify_integer_call
+from .vectors import VECTOR_INTRINSICS, simplify_vector_call
 
 
 def called_intrinsic(term: Term) -> str | None:
@@ -61,6 +62,8 @@ def simplify_call(
     if name in FP_INTRINSICS:
         flags = property_flags(properties)
         return simplify_fp_call(ctx, name, arguments, typ, flags)
+    if name in VECTOR_INTRINSICS:
+        return simplify_vector_call(ctx, name, arguments, typ)
     return simplify_integer_call(ctx, name, arguments, typ)
 
 

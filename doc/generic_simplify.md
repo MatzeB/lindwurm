@@ -60,7 +60,8 @@ materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
 `get_element_pointer.py`, `load.py`, `insert_extract_value.py`,
-`integer_builtins.py`, `fp_arithmetic.py`, `fcmp.py` -- next to what
+`integer_builtins.py`, `fp_arithmetic.py`, `fcmp.py`, `vectors.py` -- next
+to what
 they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
@@ -272,8 +273,8 @@ the three shift entry points:
 
 ### bitops.md
 
-All of it but the floating-point comparison families (`bitops.fcmp.*`,
-which come with fcmp.md), in the order of LLVM 23's simplifyAndInst,
+All of it (the floating comparison families with fcmp.md), in the order
+of LLVM 23's simplifyAndInst,
 simplifyOrInst and simplifyXorInst: constant folding, the basic identities,
 the logic tables, power-of-two masks (isKnownToBeAPowerOfTwo), shifted
 masks, field extraction, rotated ones, funnel shifts, masked adds,
@@ -441,6 +442,31 @@ for `one`/`une` of a number) are compared at the points where comparisons
 with the two constants can differ: the constants, their neighbouring
 encodings, the infinities and NaN.
 
+### vectors.md
+
+All of it, after LLVM 23's simplifyInsertElementInst,
+simplifyExtractElementInst and simplifyShuffleVectorInst with their
+constant folding, getSplatValue, isSplatValue, findScalarElement and
+foldIdentityShuffles, and the vector intrinsic cases of simplifyIntrinsic
+(reverse, vp.reverse, subvector extract and insert, splice, interleave,
+active lane masks, which `calls.py` hands to `vectors.simplify_vector_call()`).
+A shuffle mask is the constant third operand; poison and undef lanes are
+-1. A scalable vector's `num_elements` is its minimum lane count, its lane
+count bounded by the function's `vscale_range`.
+
+Three of LLVM's folds lose defined lanes and are narrowed here (the
+examples are KNOWN in `simplify_test.py`):
+
+- An undef index is out of range, and the result poison, only if its type
+  holds a value past the last lane; an `i1` index of two lanes does not.
+  Without a `vscale_range` a scalable vector is taken to have fewer than
+  2**32 lanes.
+- A shuffle of a splat with an undef second operand is the splat only if
+  that operand is poison or the splat is not (also as a broadcast of a
+  scalar that is not poison, through a mask without poison lanes).
+- `vector.insert` of `vector.extract X, 0` into undef is X only if the
+  subvector covers X or X is not poison: the other lanes are undef.
+
 ## Checking against combinespec
 
 `simplify_test.py` prints the simplified generic MIR of the functions in a
@@ -478,7 +504,8 @@ ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 
 ## What is left
 
-- The other specifications of combinespec, and the rest of bitops.md.
+- The folds the combinespec examples mark `instsimplify-missing`, which
+  LLVM does not make either.
 - Calling `simplify()` where generic operations are built, starting with
   `RewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
   in the pipeline `simplify_generic_mir()` runs.

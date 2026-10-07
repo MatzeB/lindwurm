@@ -26,8 +26,7 @@ from llvm_ir.constants import (
     PoisonValue,
     UndefValue,
 )
-from llvm_ir.float_format import FORMATS
-from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
+from llvm_ir.types import ArrayType, IntegerType, StructType
 from llvm_ir.types import Type as LLVMType
 
 from .context import (
@@ -38,6 +37,7 @@ from .context import (
     constant_elements,
     intrinsic,
     is_poison,
+    null_of,
     producer,
     property_attribute,
     splat,
@@ -68,18 +68,6 @@ def _field_types(typ: LLVMType) -> list[LLVMType] | None:
     return None
 
 
-def _null_of(typ: LLVMType) -> Constant | None:
-    if isinstance(typ, StructType | ArrayType | VectorType):
-        return ConstantAggregateZero(type=typ)
-    if isinstance(typ, IntegerType):
-        return ConstantInt(type=typ, value=0)
-    if isinstance(typ, PointerType):
-        return ConstantPointerNull(type=typ)
-    if typ in FORMATS:
-        return ConstantFP(type=typ, bits=0)
-    return None
-
-
 def _fields(constant: Constant) -> list[Constant] | None:
     """The fields of a constant struct or array."""
     types = _field_types(constant.type)
@@ -91,7 +79,7 @@ def _fields(constant: Constant) -> list[Constant] | None:
     if isinstance(constant, ConstantAggregateZero):
         nulls: list[Constant] = []
         for typ in types:
-            null = _null_of(typ)
+            null = null_of(typ)
             if null is None:
                 return None
             nulls.append(null)

@@ -56,7 +56,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS
 from llvm_ir.function import Argument, Function
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, PointerType, VectorType
+from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
@@ -329,7 +329,10 @@ def int_constant(lanes: Sequence[IntLane], typ: LLVMType) -> Constant:
     )
 
 
-def _null_of(typ: LLVMType) -> Constant | None:
+def null_of(typ: LLVMType) -> Constant | None:
+    """Constant::getNullValue: zero, null, +0.0 or a zero aggregate."""
+    if isinstance(typ, VectorType | StructType | ArrayType):
+        return ConstantAggregateZero(type=typ)
     if isinstance(typ, IntegerType):
         return ConstantInt(type=typ, value=0)
     if isinstance(typ, PointerType):
@@ -352,7 +355,7 @@ def constant_elements(constant: Constant) -> list[Constant] | None:
         kind = PoisonValue if isinstance(constant, PoisonValue) else UndefValue
         return [kind(type=element) for _ in range(typ.num_elements)]
     if isinstance(constant, ConstantAggregateZero):
-        null = _null_of(element)
+        null = null_of(element)
         return None if null is None else [null] * typ.num_elements
     if isinstance(constant, ConstantVector):
         lanes = []

@@ -42,6 +42,7 @@ from .generic_ops import (
     I_AShr,
     I_BitCast,
     I_Call,
+    I_ExtractElement,
     I_ExtractValue,
     I_FAdd,
     I_FCmp,
@@ -56,6 +57,7 @@ from .generic_ops import (
     I_FSub,
     I_GetElementPtr,
     I_ICmp,
+    I_InsertElement,
     I_InsertValue,
     I_IntToPtr,
     I_Load,
@@ -69,6 +71,7 @@ from .generic_ops import (
     I_Select,
     I_SExt,
     I_Shl,
+    I_ShuffleVector,
     I_SIToFP,
     I_SRem,
     I_Sub,
@@ -96,6 +99,7 @@ from .simplify import (
     load,
     mul_div_mod,
     select,
+    vectors,
 )
 from .simplify.context import (
     RECURSION_LIMIT,
@@ -160,7 +164,11 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_FMul: fp_arithmetic.simplify_fmul,
     I_FDiv: fp_arithmetic.simplify_fdiv,
     I_FRem: fp_arithmetic.simplify_frem,
-    # integer_builtins.md, fp_arithmetic.md
+    # vectors.md
+    I_InsertElement: vectors.simplify_insertelement,
+    I_ExtractElement: vectors.simplify_extractelement,
+    I_ShuffleVector: vectors.simplify_shufflevector,
+    # integer_builtins.md, fp_arithmetic.md, vectors.md
     I_Call: calls.simplify_call,
 }
 

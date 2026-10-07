@@ -55,6 +55,7 @@ from .context import (
     all_ones,
     as_constant,
     constant_elements,
+    null_of,
     property_attribute,
     scalar,
     signed,
@@ -102,18 +103,6 @@ def _is_all_ones(constant: Constant) -> bool:
     return False
 
 
-def _null_of(typ: LLVMType) -> Constant | None:
-    if isinstance(typ, VectorType | StructType | ArrayType):
-        return ConstantAggregateZero(type=typ)
-    if isinstance(typ, IntegerType):
-        return ConstantInt(type=typ, value=0)
-    if isinstance(typ, PointerType):
-        return ConstantPointerNull(type=typ)
-    if typ in FORMATS:
-        return ConstantFP(type=typ, bits=0)
-    return None
-
-
 def _all_ones_of(typ: LLVMType) -> Constant | None:
     element = scalar(typ)
     if isinstance(element, IntegerType):
@@ -143,7 +132,7 @@ def _uniform(
     except LayoutError:
         return None
     if _is_null(initializer):
-        return _null_of(typ)
+        return null_of(typ)
     element = scalar(typ)
     if _is_all_ones(initializer) and (
         isinstance(element, IntegerType) or element in FORMATS
@@ -269,7 +258,7 @@ def _reinterpret(
         if loaded is None or isinstance(loaded, UndefValue):
             return loaded if loaded is None else type(loaded)(type=typ)
         if _is_null(loaded):
-            return _null_of(typ)
+            return null_of(typ)
         if isinstance(scalar(typ), PointerType):
             if isinstance(typ, VectorType):
                 return None

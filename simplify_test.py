@@ -91,6 +91,15 @@ KNOWN_DIFFERENCES = {
         for family in ("gep.pointer-difference-shift", "gep.pointer-difference-div")
         for name in ("ptrtoint_unaligned", "ptrtoaddr_unaligned")
     },
+    **{
+        f"{family}.invalid-index.ll:narrow_undef_index": "an undef i1 index "
+        "of two lanes cannot be out of range (vectors.md)"
+        for family in ("insertelt", "extractelt")
+    },
+    "shuffle.existing-splat.ll:undef_second_lane": "the splat may be poison "
+    "where the undef operand is selected (vectors.md)",
+    "vector.insert-roundtrip.ll:undef_base": "the lanes past the subvector "
+    "are undef, not the possibly poison lanes of the vector (vectors.md)",
 }
 _RULE = re.compile(r"^; Rule: doc/combine/([^/]+)\.md,", re.MULTILINE)
 _MISSING = re.compile(
