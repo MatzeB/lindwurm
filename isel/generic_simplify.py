@@ -41,12 +41,14 @@ from .generic_ops import (
     I_And,
     I_AShr,
     I_BitCast,
+    I_ExtractValue,
     I_FPExt,
     I_FPToSI,
     I_FPToUI,
     I_FPTrunc,
     I_GetElementPtr,
     I_ICmp,
+    I_InsertValue,
     I_IntToPtr,
     I_Load,
     I_LShr,
@@ -79,6 +81,7 @@ from .simplify import (
     casts,
     get_element_pointer,
     icmp,
+    insert_extract_value,
     load,
     mul_div_mod,
     select,
@@ -134,6 +137,9 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_PtrAdd: get_element_pointer.simplify_ptradd,
     # load.md
     I_Load: load.simplify_load,
+    # insert_extract_value.md
+    I_InsertValue: insert_extract_value.simplify_insertvalue,
+    I_ExtractValue: insert_extract_value.simplify_extractvalue,
 }
 
 

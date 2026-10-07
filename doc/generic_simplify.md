@@ -59,7 +59,8 @@ assumption in its block precedes it; and the state of the current query
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
-`get_element_pointer.py`, `load.py` -- next to what they share: `context.py` (the context, `query()`,
+`get_element_pointer.py`, `load.py`, `insert_extract_value.py` -- next to what
+they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
@@ -332,6 +333,15 @@ exactly at the offset, poison out of bounds, a uniform value, or its bytes
 in the layout's byte order, with undefined and zero bytes reading as zero
 and other types loaded as integers and bitcast. A load threads state; its
 state result becomes its state input.
+
+### insert_extract_value.md
+
+All of it, after LLVM 23's simplifyInsertValueInst and
+simplifyExtractValueInst: constant folding of struct and array constants
+(fields of zero, undef and poison aggregates are such values; results take
+LLVM's uniqued forms), inserting poison, or undef into what is not poison,
+inserting an extracted field back, extracting through chains of insertions
+of other fields, and the multiply-by-one overflow tuple.
 
 ### mul_div_mod.md
 
