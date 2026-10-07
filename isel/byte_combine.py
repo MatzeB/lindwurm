@@ -336,13 +336,15 @@ def combine_byte_accesses(
                 state = input_state(op)
                 while (
                     len(stores) < min(8, max_bytes)
-                    and isinstance(state.owner, Operation)
                     and state.owner.name is ops.I_Store
-                    and state.owner.block is block
                     and len(state.uses) == 1
                 ):
-                    stores.append(state.owner)
-                    state = input_state(state.owner)
+                    store = state.owner
+                    assert isinstance(store, Operation)
+                    if store.block is not block:
+                        break
+                    stores.append(store)
+                    state = input_state(store)
                 for count in (8, 4, 2):
                     if count <= len(stores) and _merge_stores(stores[:count], layout):
                         changed = True

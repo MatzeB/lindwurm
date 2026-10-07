@@ -175,10 +175,9 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
         if kind is ExtensionKind.ZERO:
             return 0 <= constant < 1 << bits
         return -(1 << (bits - 1)) <= constant < 1 << (bits - 1)
-    if not isinstance(value.owner, Operation):
-        return False
     owner = value.owner
     if kind is ExtensionKind.ZERO and owner.name is ops.I_And:
+        assert isinstance(owner, Operation)
         return any(
             (mask := g.int_constant(operand.value)) is not None
             and mask == (1 << bits) - 1

@@ -55,14 +55,13 @@ def join_states(
         if value in visited:
             continue
         visited.add(value)
-        if (
-            isinstance(value.owner, Operation)
-            and value.owner.name is STATE_JOIN
-            and value.owner.block is block
-        ):
-            pending.extend(operand.value for operand in reversed(value.owner.operands))
-        else:
-            inputs[value] = None
+        owner = value.owner
+        if owner.name is STATE_JOIN:
+            assert isinstance(owner, Operation)
+            if owner.block is block:
+                pending.extend(operand.value for operand in reversed(owner.operands))
+                continue
+        inputs[value] = None
     if not inputs:
         if fallback is None or not isinstance(fallback.type, StateType):
             raise ValueError("An empty state join requires a state fallback")

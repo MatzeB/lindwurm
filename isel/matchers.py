@@ -56,12 +56,11 @@ def matches(value: Value, *names: OperationName) -> bool:
 
 def payload(value: Value) -> object:
     """Unwrap an opaque constant/global definition; otherwise return the input."""
-    if isinstance(value.owner, Operation) and value.owner.name in (
-        ops.I_Constant,
-        ops.I_Global,
-    ):
-        assert isinstance(value.owner.properties, LLVMSource)
-        return value.owner.properties.value
+    owner = value.owner
+    if owner.name is ops.I_Constant or owner.name is ops.I_Global:
+        assert isinstance(owner, Operation)
+        assert isinstance(owner.properties, LLVMSource)
+        return owner.properties.value
     return value
 
 
@@ -74,10 +73,9 @@ def is_undef_or_poison(value: Value) -> bool:
 
 def int_constant(value: Value) -> int | None:
     """Read a native integer constant or an opaque LLVM integer payload."""
-    if not isinstance(value.owner, Operation):
-        return None
     operation = value.owner
     if operation.name is ops.I_IntConstant:
+        assert isinstance(operation, Operation)
         assert isinstance(operation.properties, ops.IntConstant)
         return operation.properties.value
     constant = payload(value)
@@ -86,10 +84,9 @@ def int_constant(value: Value) -> int | None:
 
 def float_constant_bits(value: Value) -> int | None:
     """Read exact floating-point bits from native or opaque constants."""
-    if not isinstance(value.owner, Operation):
-        return None
     operation = value.owner
     if operation.name is ops.I_FloatConstant:
+        assert isinstance(operation, Operation)
         assert isinstance(operation.properties, ops.FloatConstant)
         return operation.properties.bits
     constant = payload(value)

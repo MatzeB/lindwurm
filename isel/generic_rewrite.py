@@ -177,12 +177,9 @@ def _remove_unread(value: Value) -> None:
     """Remove the extension and arithmetic a peeled index leaves unread, so
     that the load it came from has its one user again and folds into the
     new extension (`movslq 8(%rdi), %rax`)."""
-    while (
-        isinstance(value.owner, Operation)
-        and not value.uses
-        and value.owner.name in (ops.I_SExt, ops.I_Add, ops.I_Sub)
-    ):
+    while not value.uses and value.owner.name in (ops.I_SExt, ops.I_Add, ops.I_Sub):
         operation = value.owner
+        assert isinstance(operation, Operation)
         value = operation.operands[0].value
         invalidate_operation(operation)
 
@@ -282,18 +279,20 @@ def _noundef(attributes: tuple[Attribute, ...]) -> bool:
 
 
 def _known_defined(operand: Value) -> bool:
-    if not isinstance(operand.owner, Operation):
-        return False
     producer = operand.owner
-    if producer.name in (
+    name = producer.name
+    if name in (
         ops.I_Freeze,
         ops.I_Global,
         ops.I_IntConstant,
         ops.I_FloatConstant,
     ):
         return True
+    if name is not ops.I_Constant and name is not ops.I_Call:
+        return False
+    assert isinstance(producer, Operation)
     source = producer.properties
-    if producer.name is ops.I_Constant and isinstance(source, LLVMSource):
+    if name is ops.I_Constant and isinstance(source, LLVMSource):
         return isinstance(
             source.value,
             (
@@ -305,16 +304,14 @@ def _known_defined(operand: Value) -> bool:
                 ConstantDataSequential,
             ),
         )
-    if producer.name is ops.I_Call and isinstance(source, LLVMSource):
+    if name is ops.I_Call and isinstance(source, LLVMSource):
         call = source.value
         if isinstance(call, Call):
-            target = producer.operands[Call.OP_target].value
-            declaration = (
-                target.owner.properties
-                if isinstance(target.owner, Operation)
-                and target.owner.name is ops.I_Global
-                else None
-            )
+            target = producer.operands[Call.OP_target].value.owner
+            declaration = None
+            if target.name is ops.I_Global:
+                assert isinstance(target, Operation)
+                declaration = target.properties
             return _noundef(call.return_attributes) or (
                 isinstance(declaration, LLVMSource)
                 and isinstance(declaration.value, Function)
