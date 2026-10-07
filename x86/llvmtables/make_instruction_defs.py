@@ -501,6 +501,8 @@ TRAITMAP: list[tuple[str, str]] = [
     ("mayLoad", "MAY_LOAD"),
     ("mayStore", "MAY_STORE"),
     ("clobbers", "MI_CLOBBERS"),
+    ("isReMaterializable", "REMATERIALIZABLE"),
+    ("isAsCheapAsAMove", "AS_CHEAP_AS_MOVE"),
 ]
 
 
@@ -565,7 +567,8 @@ from mir.mioperation import (
 )
 from ir.ir import TERMINATOR
 from target.registers import RegisterUnits
-from x86.traits import MAY_LOAD, MAY_STORE, HAS_SIDEEFFECTS
+from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE
+from x86.traits import HAS_SIDEEFFECTS, MAY_LOAD, MAY_STORE
 from x86.operands import (
     AddressOperand,
     AddressProperties,

@@ -39,6 +39,10 @@ from target.registers import RegisterClass
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
+    I_MOV32r0,
+    I_MOV32r1,
+    I_MOV32r_1,
+    I_MOV32ri,
     I_MOV64mr,
     I_MOV64rm,
     I_MOV64rr,
@@ -49,6 +53,7 @@ from .gen.instructions import (
     I_VMOVUPSmr,
     I_VMOVUPSrm,
     I_XCHG64rr,
+    MOV32riProperties,
 )
 from .gen.registers import CLS_GR64, CLS_VR128
 from .instruction_lists import (
@@ -298,15 +303,34 @@ def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] 
     return first_moved, second_moved
 
 
+# Constants materialized by instructions that clobber the flags, and their
+# values: a rematerialization uses `mov $imm` instead, as LLVM's
+# X86InstrInfo::reMaterialize() does, because the flags may be live where it
+# goes. Late combine turns `mov $0` back into `xor` where they are not.
+_FLAG_CLOBBERING_CONSTANTS = {I_MOV32r0: 0, I_MOV32r1: 1, I_MOV32r_1: -1}
+
+
 def rematerialize(before: Operation, value: Value) -> Value:
     """Clone the definition of `value` immediately before `before`: a pure
     instruction without operands, or a load from the constant pool, whose
     only operand is the ARBITRARY state and whose state result nobody reads.
-    The clone gets its own copy of any address."""
+    The clone gets its own copy of any address. A constant whose instruction
+    clobbers the flags comes back as `mov $imm`, without the clobber."""
     assert isinstance(value.owner, Operation)
     defining_operation = value.owner
     name = defining_operation.name
     assert isinstance(name, MIOperationName)
+
+    constant = _FLAG_CLOBBERING_CONSTANTS.get(name)
+    if constant is not None:
+        operation = Operation(
+            name=I_MOV32ri,
+            block=INVALID_BLOCK,
+            properties=MOV32riProperties(src=constant),
+        )
+        result = add_reg_res(operation, I_MOV32ri.RES_dst)
+        insert_before(before, operation)
+        return result
 
     properties = clone_properties(defining_operation)
     assert isinstance(properties, MIOperationProperties)
@@ -541,6 +565,17 @@ def classify_transfer(operation: Operation) -> Transfer | None:
         if slot is not None:
             return SlotLoad(slot, cast(WriteRegister, op.RES_dst).result_index)
     return None
+
+
+def recreated_constants(operation: Operation) -> tuple[OperationName, ...]:
+    """The flag-clobbering constants a `mov $imm` the allocator inserted may
+    stand in for, for regalloc/check.py; see rematerialize()."""
+    if operation.name is not I_MOV32ri:
+        return ()
+    src = cast(MOV32riProperties, operation.properties).src
+    return tuple(
+        name for name, value in _FLAG_CLOBBERING_CONSTANTS.items() if value == src
+    )
 
 
 def commutable_operands(operation: Operation) -> tuple[tuple[int, int], ...]:

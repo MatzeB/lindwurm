@@ -28,7 +28,7 @@ from mir.registers import assigned_register
 from target.registers import Register
 
 from .constraints import assign, locations
-from .regalloc import RegAllocContext
+from .regalloc import RegAllocContext, duplicate_value
 
 type Key = Hashable
 
@@ -74,7 +74,7 @@ def parallel_moves(
             None,
         )
         if ready is not None:
-            copied = ctx.make_copy(before, ready.source)
+            copied = duplicate_value(ctx, before, ready.source)
             assign(copied, ready.destination)
             result[ready.key] = copied
             pending.remove(ready)
@@ -101,7 +101,7 @@ def parallel_moves(
             None,
         )
         if scratch is not None:
-            saved = ctx.make_copy(before, first.source)
+            saved = duplicate_value(ctx, before, first.source)
             assign(saved, scratch)
             old = first.source
             for move in pending:

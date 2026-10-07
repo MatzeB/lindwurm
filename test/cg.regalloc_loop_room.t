@@ -29,7 +29,7 @@ outer loop's header to its back edge:
   \tmovl\t$128, %r9d (esc)
   \txorl\t%r10d, %r10d (esc)
   \tmovl\t$128, %r11d (esc)
-  \tmovq\t%r10, %rbx (esc)
+  \txorl\t%ebx, %ebx (esc)
   \tmovq\t%rsi, %r15 (esc)
   \tmovq\t%rax, %r14 (esc)
   \tmovq\t%rcx, %rsi (esc)

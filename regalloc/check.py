@@ -114,6 +114,12 @@ class ValueFlowHooks:
     replacement_operands: Callable[
         [OperationName, Operation], Sequence[tuple[OperandSource, ...]]
     ] = field(default=lambda *_: ())
+    # The names of other operations whose register results an inserted
+    # operation recreates, leaving out the rest: x86 recreates the
+    # flag-clobbering `xor` zeroing as `mov $0`.
+    recreates: Callable[[Operation], tuple[OperationName, ...]] = field(
+        default=lambda _: ()
+    )
 
 
 @dataclass(slots=True, frozen=True)
@@ -507,6 +513,8 @@ class _Checker:
                 if _same_properties(recipe.properties, operation.properties)
                 and len(recipe.results) == len(operation.results)
             ]
+            for name in self.hooks.recreates(operation):
+                candidates.extend(self.snapshot.invariant.get(name, ()))
         for number, result in enumerate(operation.results):
             if not _is_register_value(result):
                 continue

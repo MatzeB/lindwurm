@@ -355,6 +355,28 @@ allocator already tracks, and its last-use operands carry over. On x86,
 arithmetic and comparisons, and multiply-adds, which read the addend in the
 `213` or `231` form and a multiplicand in the `132` form.
 
+## Recomputing instead of copying
+
+A rematerializable value is executed again rather than reloaded, and where
+its definition is no dearer than a register move it is executed again
+rather than copied, too: every copy the allocator makes, for a tied or
+fixed operand, to preserve a displaced value, on an edge or in a parallel
+move, goes through `duplicate_value()`. The opcode trait `AS_CHEAP_AS_MOVE`
+says which definitions qualify; x86 takes it with `REMATERIALIZABLE` from
+LLVM's `isAsCheapAsAMove` and `isReMaterializable` flags. A recomputation
+reads no register, so the original need not stay in its register up to the
+copy, and nothing ties the two registers together. LLVM's register
+coalescer does the same in `reMaterializeTrivialDef()`, in place of joining
+a copy of such a definition.
+
+A definition is rematerializable with extra results only if nothing reads
+them, and, unless they are states, only if it has the `REMATERIALIZABLE`
+trait: the target's `rematerialize` hook must then leave them out, because
+they can be live where the clone goes. x86 recreates the flag-clobbering
+`xor` zeroing, `MOV32r0`, as `movl $0`, as LLVM's
+`X86InstrInfo::reMaterialize()` does when EFLAGS is live there; late
+combine makes it an `xor` again where the flags are dead.
+
 ## Preserving a displaced value
 
 Before spilling for a fixed-register input, result, or call clobber, the

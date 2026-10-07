@@ -45,7 +45,9 @@ allocated function or a spill slot.
 - Anything else the allocator inserted is a rematerialization when an
   original operation with the same name and properties, no register operands
   and no ordering exists (its state operands are ARBITRARY); it holds those
-  operations' results. Otherwise it holds nothing known.
+  operations' results. `ValueFlowHooks.recreates` names further operations
+  it may stand in for without their other results, as x86's `movl $0` does
+  for the flag-clobbering `xor` zeroing. Otherwise it holds nothing known.
 - An operation that replaced an original one, recognized by taking over its
   results, such as a memory form reading a folded reload, has its operands
   checked through `replacement_operands`, which says where it reads each of

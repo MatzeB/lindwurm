@@ -29,7 +29,7 @@ sign-extend it loads sign-extended (x86/isel).
   \tretq (esc)
   in_loop:
   \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %rcx (esc)
+  \txorl\t%ecx, %ecx (esc)
   \tmovslq\t%eax, %rdx (esc)
   \txorl\t%r8d, %r8d (esc)
   \tcmpl\t$5, (%rdi,%rdx,4) (esc)
@@ -43,7 +43,7 @@ sign-extend it loads sign-extended (x86/isel).
   count_below_wide:
   \tmovswl\t(%rsi), %esi (esc)
   \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %rcx (esc)
+  \txorl\t%ecx, %ecx (esc)
   \tmovslq\t%eax, %r8 (esc)
   \txorl\t%r9d, %r9d (esc)
   \tcmpl\t%esi, (%rdi,%r8,4) (esc)

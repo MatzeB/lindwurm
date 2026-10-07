@@ -52,7 +52,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.registers import assigned_register
-from mir.traits import UNSCHEDULED
+from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE, UNSCHEDULED
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
@@ -197,6 +197,10 @@ class RegAllocContext:
     unallocatable_modeled: set[Register]
 
     make_copy: Callable[[MIOperation, Value], Value]
+    # Recreate a value _is_rematerializable() accepts in front of an
+    # operation. It must not write the extra results of a REMATERIALIZABLE
+    # definition, which can be live there: x86 recreates the flag-clobbering
+    # `xor` zeroing as `mov $0`.
     rematerialize: Callable[[Operation, Value], Value]
     # The operand swaps an operation allows; the allocator takes the first that
     # suits a tied result.
@@ -316,8 +320,10 @@ def _is_rematerializable(value: Value) -> bool:
 
     Immediates and constant addresses are carried in operation properties, not
     register operands, so this recognizes them without naming target opcodes.
-    Requiring one register result, other results only states nobody reads,
-    and no operands but the ARBITRARY or frame-ready state excludes flags,
+    Requiring one register result, other results only states nobody reads or,
+    for a REMATERIALIZABLE definition, anything nobody reads, which the
+    target's rematerialize() leaves out, and no operands but the ARBITRARY or
+    frame-ready state excludes flags,
     memory/state dependencies, tied instructions, and every computation that
     reads a register. A load from the constant pool qualifies: nothing orders
     it; so does the address of a stack slot.
@@ -331,8 +337,11 @@ def _is_rematerializable(value: Value) -> bool:
         and all(
             result is value
             or (
-                isinstance(result.type, (StateType, AntiDependencyType))
-                and not result.uses
+                not result.uses
+                and (
+                    isinstance(result.type, (StateType, AntiDependencyType))
+                    or operation.name.has_trait(REMATERIALIZABLE)
+                )
             )
             for result in operation.results
         )
@@ -550,12 +559,30 @@ def _current_value(state: RegAllocState, value: Value) -> Value | None:
     return state.current.get(_origin(state.ctx, value))
 
 
+def duplicate_value(ctx: RegAllocContext, before: Operation, value: Value) -> Value:
+    """A new value with `value`'s contents in front of `before`: a copy, or
+    the definition executed again where that is no dearer than a move
+    (AS_CHEAP_AS_MOVE, LLVM's isAsCheapAsAMove). Recomputing does not read
+    the register the value is in, so that one need not survive until here,
+    and the zeroing `xor` a tied `setcc` result starts from turns into one
+    more `mov $0` rather than a `mov` from another register."""
+    original = _origin(ctx, value)
+    owner = original.owner
+    if (
+        isinstance(owner, Operation)
+        and owner.name.has_trait(AS_CHEAP_AS_MOVE)
+        and _is_rematerializable(original)
+    ):
+        return ctx.rematerialize(before, original)
+    return ctx.make_copy(before, value)
+
+
 def _copy_value(
     state: RegAllocState,
     value: Value,
     insert_before: MIOperation,
 ) -> Value:
-    copy = state.ctx.make_copy(insert_before, value)
+    copy = duplicate_value(state.ctx, insert_before, value)
     if DEBUG:
         print(
             f"  {get_value_name(copy)} = COPY "
@@ -1685,7 +1712,7 @@ def _emit_move(
     ctx: RegAllocContext, at: Operation, value: Value, register: Register
 ) -> Value:
     """Copy `value` into `register` as a new value."""
-    copy = ctx.make_copy(at, value)
+    copy = duplicate_value(ctx, at, value)
     copy_type = copy.type
     assert isinstance(copy_type, RegisterClassResult)
     assert register in copy_type.register_class

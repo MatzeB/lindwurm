@@ -14,7 +14,7 @@ in three enclosing loops.
   \tpushq\t%rbx (esc)
   \tsubq\t$8, %rsp (esc)
   \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %rcx (esc)
+  \txorl\t%ecx, %ecx (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tmovq\t%rax, %rdx (esc)

@@ -23,7 +23,11 @@ could put the zero between a comparison it cannot recompute and its user.
 It leaves a pair whose producer reads or writes a fixed register other
 than EFLAGS (`mul`, `div`), or whose result goes to a fixed register (a
 return value): there the compared value and the result usually share a
-register, so the zero would land elsewhere and need a copy.
+register, so the zero would land elsewhere and need a copy. It also leaves
+a result read in another block: allocation tends to pick its register for
+the users there rather than for the zero. Since the allocator recomputes a
+zero rather than copying it (doc/regalloc.md), such a mismatch costs a
+`movl $0` instead of a `mov`, but taking these pairs still gains nothing.
 
 `fixup_setcc()`, called at the start of late combining, rewrites the pairs
 left after allocation where a register turns out free.

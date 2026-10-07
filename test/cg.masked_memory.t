@@ -134,22 +134,22 @@ where the mask is not constant.
   \tmovsd\t24(%rsi), %xmm0 (esc)
   \tmovsd\t16(%rsi), %xmm2 (esc)
   \tmovsd\t8(%rsi), %xmm3 (esc)
-  \tmovaps\t%xmm1, %xmm4 (esc)
+  \txorps\t%xmm4, %xmm4 (esc)
   \tjbe\t.LBB2_2 (esc)
   \tmovsd\t(%rdi), %xmm4 (esc)
   .LBB2_2:
   \tucomisd\t%xmm1, %xmm3 (esc)
-  \tmovaps\t%xmm1, %xmm3 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \tjbe\t.LBB2_4 (esc)
   \tmovsd\t8(%rdi), %xmm3 (esc)
   .LBB2_4:
   \tucomisd\t%xmm1, %xmm2 (esc)
-  \tmovaps\t%xmm1, %xmm2 (esc)
+  \txorps\t%xmm2, %xmm2 (esc)
   \tjbe\t.LBB2_6 (esc)
   \tmovsd\t16(%rdi), %xmm2 (esc)
   .LBB2_6:
   \tucomisd\t%xmm1, %xmm0 (esc)
-  \tmovaps\t%xmm1, %xmm0 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
   \tjbe\t.LBB2_8 (esc)
   \tmovsd\t24(%rdi), %xmm0 (esc)
   .LBB2_8:

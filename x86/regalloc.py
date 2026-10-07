@@ -20,6 +20,7 @@ from .mutate import (
     make_copy,
     make_jump,
     make_spill_slot,
+    recreated_constants,
     reload,
     rematerialize,
     replacement_operands,
@@ -45,7 +46,10 @@ UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
 # For checking allocation's value flow (regalloc/check.py).
 VALUE_FLOW_HOOKS = ValueFlowHooks(
-    classify_transfer, commutable_operands, replacement_operands
+    classify_transfer,
+    commutable_operands,
+    replacement_operands,
+    recreated_constants,
 )
 
 

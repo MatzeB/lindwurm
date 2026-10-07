@@ -16,8 +16,7 @@
   \tmovq\t%rdi, %r15 (esc)
   \tmovups\t%xmm0, (%rsp) (esc)
   \tcallq\tclock@PLT (esc)
-  \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %r13 (esc)
+  \txorl\t%r13d, %r13d (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tmovq\t%r15, %rax (esc)
@@ -74,9 +73,8 @@
   \tmovq\t%rdi, %r15 (esc)
   \tmovups\t%xmm0, (%rsp) (esc)
   \tcallq\tclock@PLT (esc)
-  \txorl\t%eax, %eax (esc)
   \tmovq\t%rbx, %r13 (esc)
-  \tmovq\t%rax, %rbx (esc)
+  \txorl\t%ebx, %ebx (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tmovq\t%r15, %rax (esc)

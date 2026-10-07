@@ -20,9 +20,8 @@
   \tpopq\t%rbx (esc)
   \tretq (esc)
   .LBB0_3:
-  \tmovl\t$1, %ecx (esc)
   \tmovq\t%rbx, (%rsp) (esc)
-  \tmovq\t%rcx, %rbx (esc)
+  \tmovl\t$1, %ebx (esc)
   \tmovq\t%rax, %r14 (esc)
   .LBB0_4:
   \tmovq\t(%rsp), %rdi (esc)
@@ -33,8 +32,7 @@
   \tcallq\t_Unwind_Resume@PLT (esc)
   \tud2 (esc)
   .LBB0_5:
-  \tmovl\t$2, %ecx (esc)
-  \tmovq\t%rcx, %rbx (esc)
+  \tmovl\t$2, %ebx (esc)
   \tmovq\t%rax, %r14 (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:

@@ -40,7 +40,7 @@
   .type\tzero,@function (esc)
   zero:
   \txorps\t%xmm0, %xmm0 (esc)
-  \tmovaps\t%xmm0, %xmm1 (esc)
+  \txorps\t%xmm1, %xmm1 (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\tzero, .Lfunc_end3-zero (esc)

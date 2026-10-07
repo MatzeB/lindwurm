@@ -11,7 +11,7 @@
   \t.p2align\t4 (esc)
   .LBB0_1:
   \txorl\t%edi, %edi (esc)
-  \tmovq\t%rdi, %rsi (esc)
+  \txorl\t%esi, %esi (esc)
   \tcallq\t*%r15 (esc)
   \tjmp\t.LBB0_1 (esc)
   .LBB0_2:

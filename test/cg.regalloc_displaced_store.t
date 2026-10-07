@@ -13,8 +13,7 @@
   \tpushq\t%rbx (esc)
   \tsubq\t$8, %rsp (esc)
   \tleaq\t1(%rdi), %rbx (esc)
-  \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %r15 (esc)
+  \txorl\t%r15d, %r15d (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
   \tleaq\t-3(%rbx), %rdi (esc)
