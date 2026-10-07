@@ -26,7 +26,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ir.ir import Operation, OperationName, OpResult, Value
+from ir.ir import Operation, OperationName, Value
 from ir.ir import Type as IRType
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_ir.constants import (
@@ -96,9 +96,9 @@ def logical_type(typ: IRType) -> LLVMType | None:
 
 def constant_value(value: Value) -> Constant | None:
     """The constant a generic MIR value is, or None if it is not one."""
-    if not isinstance(value, OpResult):
-        return None
     operation = value.owner
+    if not isinstance(operation, Operation):
+        return None
     name = operation.name
     typ = logical_type(value.type)
     if typ is None:
@@ -294,8 +294,9 @@ def _simplify_bitcast(
     if logical_type(source.type) == typ:
         return source
     # cast.cancel: bitcast (bitcast X : T to U) to T -> X
-    if isinstance(source, OpResult) and source.owner.name is ops.I_BitCast:
-        inner = source.owner.operands[0].value
+    inner_cast = source.owner
+    if inner_cast.name is ops.I_BitCast and isinstance(inner_cast, Operation):
+        inner = inner_cast.operands[0].value
         if logical_type(inner.type) == typ:
             return inner
     return None
@@ -497,9 +498,9 @@ def _cancels(
 def _ptradd_parts(value: Value) -> tuple[Value, Value] | None:
     """The base and byte offset of a ptradd, which LLVM spells as a GEP
     over i8."""
-    if not isinstance(value, OpResult):
-        return None
     operation = value.owner
+    if not isinstance(operation, Operation):
+        return None
     if operation.name is ops.I_PtrAdd:
         return operation.operands[0].value, operation.operands[1].value
     if operation.name is not ops.I_GetElementPtr or len(operation.operands) != 2:
@@ -528,15 +529,17 @@ def _ptrtoaddr_roundtrip(
         not isinstance(typ, IntegerType)
         or space is None
         or ctx.layout.index_size_bits(space) != typ.bits
-        or not isinstance(offset, OpResult)
-        or offset.owner.name is not ops.I_Sub
     ):
         return None
-    x, address = (operand.value for operand in offset.owner.operands)
+    sub = offset.owner
+    if sub.name is not ops.I_Sub or not isinstance(sub, Operation):
+        return None
+    x, address = (operand.value for operand in sub.operands)
+    to_address = address.owner
     if (
-        isinstance(address, OpResult)
-        and address.owner.name in (ops.I_PtrToInt, ops.I_PtrToAddr)
-        and address.owner.operands[0].value is base
+        to_address.name in (ops.I_PtrToInt, ops.I_PtrToAddr)
+        and isinstance(to_address, Operation)
+        and to_address.operands[0].value is base
         and logical_type(x.type) == typ
     ):
         return x
@@ -575,9 +578,9 @@ def _simplify_cast(
         and logical_type(source.type) == typ
     ):
         return source
-    if not isinstance(source, OpResult):
-        return None
     inner = source.owner
+    if not isinstance(inner, Operation):
+        return None
     x = inner.operands[0].value if inner.operands else None
     # cast.cancel: cast2 (cast1 X : T to U) to T -> X
     if (

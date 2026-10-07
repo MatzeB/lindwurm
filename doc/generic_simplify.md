@@ -147,9 +147,10 @@ uv run python simplify_test.py --combinespec ~/dev/combinespec/examples/cast.*.l
 
 The checkout is `--combinespec-dir`, `$COMBINESPEC` or `~/dev/combinespec`.
 Each example pairs an input `f` with the expected `f.simplified`. Both are
-transferred to generic MIR, the input is simplified, dead code is removed
-from both and all value names but those of function arguments are dropped;
-a pair passes if both print alike. Only pairs whose input contains an
+transferred to generic MIR and the input is simplified. Both sides then
+share equal constants (`cse_constants`; the parser does not unique them),
+lose their dead code and all value names but those of function arguments
+and block labels; a pair passes if both print alike. Only pairs whose input contains an
 operation with a rule are checked unless `--all` is given, so the run
 reports how far the implemented rules get without the noise of rules not
 written yet. Such a pair can still fail on a rule of another operation

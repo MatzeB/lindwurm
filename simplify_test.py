@@ -8,14 +8,14 @@ transferred to generic MIR, simplified, freed of dead code and printed.
 examples. Each example module pairs an input function `f` with
 `f.simplified`, the result LLVM's instsimplify should give. Both are
 transferred to generic MIR; the input is simplified and both lose their dead
-code and the names of their values other than function arguments. A pair
-passes if the two print alike. Without file arguments this mode checks all
-of `<combinespec>/examples/*.ll`, or those of the specifications named by
-`--spec` (`--spec casts` for `doc/combine/casts.md`). Only pairs whose input
-has an operation with a simplification rule are checked; `--all` checks
-every pair. A pair
-marked `instsimplify-missing` that does not match is reported as MISSING
-rather than as a failure, and one in KNOWN_DIFFERENCES as KNOWN.
+code, duplicate constants and the names of their values other than function
+arguments and block labels. A pair passes if the two print alike. Without
+file arguments this mode checks all of `<combinespec>/examples/*.ll`, or
+those of the specifications named by `--spec` (`--spec casts` for
+`doc/combine/casts.md`). Only pairs whose input has an operation with a
+simplification rule are checked; `--all` checks every pair. A pair marked
+`instsimplify-missing` that does not match is reported as MISSING rather
+than as a failure, and one in KNOWN_DIFFERENCES as KNOWN.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import sys
 from io import StringIO
 from pathlib import Path
 
+from isel.cse import cse_constants
 from isel.generic_print import print_context
 from isel.generic_simplify import (
     SIMPLIFY_RULES,
@@ -74,10 +75,13 @@ def _print_text(function: MIFunction) -> str:
 
 
 def _canonical_text(function: MIFunction) -> str:
+    # The parser does not unique constants: share equal ones on both sides.
+    cse_constants(function)
     remove_dead_code(function)
-    arguments = {id(argument) for argument in function.entry().arguments[1:]}
+    kept = {id(argument) for argument in function.entry().arguments[1:]}
+    kept.update(id(block) for block in function.blocks)
     names = function.value_names
-    for key in [key for key in names if key not in arguments]:
+    for key in [key for key in names if key not in kept]:
         del names[key]
     return _print_text(function)
 
