@@ -38,15 +38,18 @@ from mir.mistate import type_state
 from .generic_ops import (
     I_Add,
     I_AddrSpaceCast,
+    I_AShr,
     I_BitCast,
     I_FPExt,
     I_FPToSI,
     I_FPToUI,
     I_FPTrunc,
     I_IntToPtr,
+    I_LShr,
     I_PtrToAddr,
     I_PtrToInt,
     I_SExt,
+    I_Shl,
     I_SIToFP,
     I_Sub,
     I_Trunc,
@@ -57,7 +60,7 @@ from .generic_ops import (
     constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
-from .simplify import add_sub, bitops, casts
+from .simplify import add_sub, bitops, bitshifts, casts
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -87,16 +90,27 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_Sub: add_sub.simplify_sub,
     # bitops.md, as far as add_sub.md queries it
     I_Xor: bitops.simplify_xor,
+    # bitshifts.md
+    I_Shl: bitshifts.simplify_shl,
+    I_LShr: bitshifts.simplify_lshr,
+    I_AShr: bitshifts.simplify_ashr,
 }
 
 
 def simplify_context(
+    function: MIFunction,
     layout: DataLayout,
     null_pointer_is_valid: bool,
     legalization: ScalarLegalizationPolicy | None = None,
 ) -> SimplifyContext:
-    """A context for simplifying in one function, with `SIMPLIFY_RULES`."""
-    return SimplifyContext(layout, null_pointer_is_valid, SIMPLIFY_RULES, legalization)
+    """A context for simplifying in `function`, with `SIMPLIFY_RULES`."""
+    return SimplifyContext(
+        layout,
+        null_pointer_is_valid,
+        SIMPLIFY_RULES,
+        legalization,
+        function=function,
+    )
 
 
 def simplify(

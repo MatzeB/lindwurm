@@ -5,9 +5,26 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import OperationName
-from isel.generic_ops import I_Add, I_And, I_Or, I_Sub, I_Xor
+from ir.ir import OperationName, Value
+from isel.generic_ops import (
+    I_Add,
+    I_And,
+    I_AShr,
+    I_LShr,
+    I_Or,
+    I_Select,
+    I_Shl,
+    I_Sub,
+    I_Xor,
+)
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
+from llvm_ir.instructions import (
+    FLAG_DISJOINT,
+    FLAG_EXACT,
+    FLAG_NNEG,
+    FLAG_NSW,
+    FLAG_NUW,
+)
 from llvm_ir.types import IntegerType, VectorType
 from llvm_ir.types import Type as LLVMType
 
@@ -18,14 +35,26 @@ from .context import (
     Term,
     as_constant,
     binary_operands,
+    dominates_phi,
+    incoming,
     int_constant,
     int_lanes,
+    is_undef,
+    phi_block,
+    producer,
+    property_flags,
     query,
     same,
     scalar,
+    signed,
 )
 
 COMMUTATIVE = frozenset((I_Add, I_And, I_Or, I_Xor))
+SHIFTS = frozenset((I_Shl, I_LShr, I_AShr))
+# The flags that make an operation poison on some inputs (LLVM's
+# hasPoisonGeneratingFlags): a value carrying them is not a replacement for
+# an operation without them.
+POISON_FLAGS = FLAG_NUW | FLAG_NSW | FLAG_EXACT | FLAG_DISJOINT | FLAG_NNEG
 
 
 def _fold_lane(
@@ -37,6 +66,20 @@ def _fold_lane(
     mask = (1 << bits) - 1
     if isinstance(left, PoisonValue) or isinstance(right, PoisonValue):
         return left if isinstance(left, PoisonValue) else right
+    if name in SHIFTS:
+        # An undefined amount may be too large: poison. An undefined value
+        # shifted is 0.
+        if isinstance(right, UndefValue):
+            return PoisonValue(type=IntegerType(bits))
+        if isinstance(left, UndefValue):
+            return 0
+        if right >= bits:
+            return PoisonValue(type=IntegerType(bits))
+        if name is I_Shl:
+            return (left << right) & mask
+        if name is I_LShr:
+            return left >> right
+        return (signed(left, bits) >> right) & mask if bits > 1 else left
     if isinstance(left, UndefValue) or isinstance(right, UndefValue):
         both = isinstance(left, UndefValue) and isinstance(right, UndefValue)
         undef = left if isinstance(left, UndefValue) else right
@@ -165,3 +208,100 @@ def simplify_associative(
             if result is not None:
                 return result
     return None
+
+
+def thread_over_select(
+    ctx: SimplifyContext,
+    name: OperationName,
+    left: Term,
+    right: Term,
+    typ: LLVMType,
+) -> Simplified | None:
+    """LLVM's threadBinOpOverSelect: `name` of a select operand (and the
+    other operand) simplifies if it does on both arms alike."""
+    if not ctx.recurse:
+        return None
+    recurse = ctx.recurse - 1
+    select = producer(left, I_Select)
+    on_left = select is not None
+    if select is None:
+        select = producer(right, I_Select)
+        if select is None:
+            return None
+    _condition, true_value, false_value = (operand.value for operand in select.operands)
+    if on_left:
+        true_result = query(ctx, name, (true_value, right), typ, recurse)
+        false_result = query(ctx, name, (false_value, right), typ, recurse)
+    else:
+        true_result = query(ctx, name, (left, true_value), typ, recurse)
+        false_result = query(ctx, name, (left, false_value), typ, recurse)
+    if true_result is None and false_result is None:
+        return None
+    if (
+        true_result is not None
+        and false_result is not None
+        and same(true_result, false_result)
+    ):
+        return true_result
+    if true_result is not None and is_undef(true_result):
+        return false_result
+    if false_result is not None and is_undef(false_result):
+        return true_result
+    if (
+        true_result is not None
+        and false_result is not None
+        and same(true_result, true_value)
+        and same(false_result, false_value)
+    ):
+        return left if on_left else right
+    # One arm simplified to `x name y`, the other is that operation.
+    if (true_result is None) == (false_result is None):
+        return None
+    simplified = true_result if false_result is None else false_result
+    assert simplified is not None
+    operation = producer(simplified, name)
+    if operation is None or property_flags(operation.properties) & POISON_FLAGS:
+        return None
+    unsimplified = false_value if false_result is None else true_value
+    other_left = unsimplified if on_left else left
+    other_right = right if on_left else unsimplified
+    first, second = (operand.value for operand in operation.operands)
+    if (same(first, other_left) and same(second, other_right)) or (
+        name in COMMUTATIVE and same(second, other_left) and same(first, other_right)
+    ):
+        return simplified
+    return None
+
+
+def thread_over_phi(
+    ctx: SimplifyContext,
+    name: OperationName,
+    left: Term,
+    right: Term,
+    typ: LLVMType,
+) -> Simplified | None:
+    """LLVM's threadBinOpOverPHI: `name` of a PHI operand and a value
+    dominating it simplifies if it does to one result for every incoming
+    value but the PHI itself."""
+    if not ctx.recurse:
+        return None
+    recurse = ctx.recurse - 1
+    if phi_block(left) is not None:
+        phi, other, on_left = left, right, True
+    elif phi_block(right) is not None:
+        phi, other, on_left = right, left, False
+    else:
+        return None
+    assert isinstance(phi, Value)
+    if not dominates_phi(ctx, other, phi):
+        return None
+    common: Simplified | None = None
+    for _source, value in incoming(phi):
+        if value is phi:
+            continue
+        operands = (value, other) if on_left else (other, value)
+        result = query(ctx, name, operands, typ, recurse)
+        if result is None or (common is not None and not same(result, common)):
+            return None
+        common = result
+    return common

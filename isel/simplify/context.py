@@ -10,9 +10,18 @@ so rules need not care which they have. LLVM constants are not uniqued, so
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName, Value
+from graph.dominance import DominatorTree, compute_dominator_tree
+from ir.ir import (
+    BLOCK,
+    Block,
+    Operation,
+    OperationName,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from ir.ir import Type as IRType
 from isel.generic_ops import (
     FloatConstant,
@@ -45,6 +54,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, VectorType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
+from mir.mifunction import MIFunction
 
 # How deep LLVM's InstructionSimplify recurses from a public entry point.
 RECURSION_LIMIT = 3
@@ -71,6 +81,29 @@ class SimplifyContext:
     # The block of the operation simplified at the top level, for rules that
     # use dominating conditions; None in recursive queries, as in LLVM.
     block: Block | None = None
+    # The function simplified in, for dominance; without it, rules that need
+    # dominance do not apply.
+    function: MIFunction | None = None
+    dominators: DominatorTree[Block] | None = field(default=None, repr=False)
+
+
+def dominator_tree(ctx: SimplifyContext) -> DominatorTree[Block] | None:
+    """The dominator tree of the context's function, computed once. The
+    simplifier never changes control flow, so it stays valid."""
+    if ctx.dominators is None and ctx.function is not None:
+        ctx.dominators = compute_dominator_tree(
+            ctx.function.entry(), predecessor_blocks, successor_blocks
+        )
+    return ctx.dominators
+
+
+@dataclass(slots=True, frozen=True)
+class QueryProperties:
+    """The properties of an operation a query asks about: what LLVM passes
+    to simplifyBinOp, simplifyICmpInst and the like besides operands."""
+
+    flags: int = 0
+    predicate: Predicate | None = None
 
 
 def query(
@@ -79,16 +112,18 @@ def query(
     operands: Sequence[Term],
     typ: LLVMType,
     recurse: int,
+    properties: QueryProperties | None = None,
 ) -> Simplified | None:
-    """Simplify an unflagged operation that does not exist, with `recurse`
-    levels left below it (LLVM's simplifyBinOp and simplifyCastInst)."""
+    """Simplify an operation that does not exist, unflagged unless
+    `properties` say otherwise, with `recurse` levels left below it (LLVM's
+    simplifyBinOp, simplifyCmpInst and simplifyCastInst)."""
     rule = ctx.rules.get(name)
     if rule is None:
         return None
     saved = ctx.recurse, ctx.block
     ctx.recurse, ctx.block = recurse, None
     try:
-        return rule(ctx, operands, typ, None)
+        return rule(ctx, operands, typ, properties)
     finally:
         ctx.recurse, ctx.block = saved
 
@@ -162,7 +197,7 @@ def property_flags(properties: object) -> int:
         if "flags" in properties.attributes:
             return properties.attributes["flags"]
         properties = properties.source
-    if isinstance(properties, GeneratedSource):
+    if isinstance(properties, (GeneratedSource, QueryProperties)):
         return properties.flags
     if isinstance(properties, LLVMSource):
         return getattr(properties.value, "flags", 0)
@@ -176,7 +211,7 @@ def property_predicate(properties: object) -> Predicate | None:
             if key in properties.attributes:
                 return properties.attributes[key]
         properties = properties.source
-    if isinstance(properties, GeneratedSource):
+    if isinstance(properties, (GeneratedSource, QueryProperties)):
         return properties.predicate
     if isinstance(properties, LLVMSource):
         return getattr(properties.value, "pred", None)
@@ -354,6 +389,53 @@ def _complete(term: Term) -> bool:
     constant = as_constant(term)
     lanes = None if constant is None else int_lanes(constant)
     return lanes is not None and not any(isinstance(lane, UndefValue) for lane in lanes)
+
+
+def phi_block(term: Term) -> Block | None:
+    """The block of which `term` is a data argument fed by edges, LLVM's
+    PHI; None for anything else, function arguments included."""
+    if isinstance(term, Constant):
+        return None
+    block = term.owner
+    if block.name is not BLOCK or term.number == 0:
+        return None
+    assert isinstance(block, Block)
+    return block if block.ins else None
+
+
+def incoming(argument: Term) -> list[tuple[Block, Value]]:
+    """The predecessors of a block argument and what each edge feeds it."""
+    assert isinstance(argument, Value)
+    block = argument.owner
+    assert isinstance(block, Block)
+    return [(edge.source, edge.operands[argument.number].value) for edge in block.ins]
+
+
+def dominates_phi(ctx: SimplifyContext, term: Term, phi: Value) -> bool:
+    """LLVM's valueDominatesPHI: constants and function arguments dominate
+    everything, other values if their block dominates the PHI's, or if they
+    are earlier arguments of the same block."""
+    if isinstance(term, Constant) or as_constant(term) is not None:
+        return True
+    phi_owner = phi.owner
+    assert isinstance(phi_owner, Block)
+    owner = term.owner
+    if owner.name is BLOCK:
+        assert isinstance(owner, Block)
+        if not owner.ins:
+            return True
+        if owner is phi_owner:
+            return term.number < phi.number
+        block = owner
+    else:
+        assert isinstance(owner, Operation)
+        block = owner.block
+        if block is phi_owner:
+            return False
+    tree = dominator_tree(ctx)
+    if tree is None or not tree.is_reachable(block) or not tree.is_reachable(phi_owner):
+        return False
+    return tree.dominates(block, phi_owner)
 
 
 def binary_operands(term: Term, name: OperationName) -> tuple[Value, Value] | None:

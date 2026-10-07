@@ -41,19 +41,21 @@ layout, which constant folding needs for sizes, pointer widths and
 endianness; whether the function has `null_pointer_is_valid`
 (`null_pointer_is_valid()` reads it from the LLVM function), which a rule
 must not assume away; the rule table; once scalar operations are legalized
-the `ScalarLegalizationPolicy` that did it; and the state of the current
-query (recursion budget, block). `simplify_context()` makes one with
-`SIMPLIFY_RULES`.
+the `ScalarLegalizationPolicy` that did it; the function, for its
+dominator tree, which is computed once on first use (the simplifier never
+changes control flow); and the state of the current query (recursion
+budget, block). `simplify_context()` makes one with `SIMPLIFY_RULES`.
 
 ## Modules
 
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py` -- next to what they share: `context.py` (the context, `query()`,
-reading operands, flags and constants), `binary.py` (folding integer
+`bitops.py`, `bitshifts.py` -- next to what they share: `context.py` (the context, `query()`,
+reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
-simplifyAssociativeBinOp) and `known_bits.py`. The submodules reach the
+simplifyAssociativeBinOp, threadBinOpOverSelect and threadBinOpOverPHI)
+and `known_bits.py`. The submodules reach the
 table only through the context, so they need not import
 `generic_simplify`.
 
@@ -119,7 +121,8 @@ Many rules ask whether a simpler operation that does not exist would
 simplify: `(X + Y) - Z` is `X + (Y - Z)` if `Y - Z` simplifies to some V and
 `X + V` simplifies too. `query(ctx, name, operands, typ, recurse)` runs the
 rule for `name` on operands that are not attached to any operation, without
-flags, as LLVM's simplifyBinOp does. As in LLVM a public entry point allows
+flags unless it is given `QueryProperties` (flags, a predicate), as LLVM's
+simplifyBinOp and simplifyCmpInst do. As in LLVM a public entry point allows
 three levels (`RECURSION_LIMIT`); a rule reads what is left from
 `ctx.recurse` and passes one less down. A query hides the block: dominating
 conditions are only consulted at the top level.
@@ -132,11 +135,25 @@ the operation of a given opcode defining a term, `binary_operands()`,
 way LLVM compares pointers: identical values, or constants with the same
 contents, because our constants are not uniqued.
 
-### Known bits
+### PHIs and threading
+
+A PHI is a block argument fed by edges (`phi_block()`, `incoming()`); the
+arguments of the entry block are the function's and dominate everything.
+`thread_over_select()` and `thread_over_phi()` are LLVM's threading of a
+binary operation over a select or PHI operand: the operation on every arm or
+incoming value is queried, and a common result, or the select itself if
+nothing changed, is returned. A PHI can only be threaded over with an
+operand that dominates it (`dominates_phi()`, LLVM's valueDominatesPHI).
+
+### Known bits and sign bits
 
 `known_bits()` (`known_bits.py`) is a small computeKnownBits: constants,
-`and`, `or`, `xor`, extensions, truncation and shifts by a constant, to
-depth 6. `sub.negation` needs it; it grows as rules need more.
+`and`, `or`, `xor`, `add`, `sub` (by LLVM's carry computation), extensions,
+truncation, shifts (with an unknown amount, what every possible amount
+agrees on), selects and PHIs, to depth 6. `num_sign_bits()` is
+ComputeNumSignBits for constants, extensions, truncation, shifts by a
+constant, bitwise operations, selects and PHIs, and otherwise what the
+known bits show. Both grow as rules need more.
 
 ### Types
 
@@ -200,6 +217,30 @@ All of it, in the order of LLVM 23's simplifyAddInst and simplifySubInst:
 | `sub.dominating-equality` | `X - Y` is 0 in a block whose only predecessor branches there on `X == Y` (or away on `X != Y`). |
 | `sub.masked-xor` | `sub nuw C, (xor X, C)` is X for a low-bit mask C. |
 
+### bitshifts.md
+
+All of it, in the order of LLVM 23's simplifyShift, simplifyRightShift and
+the three shift entry points:
+
+| Family | Rule |
+|---|---|
+| `shift.constant` | Lane by lane; an amount of at least the width or undef gives poison, an undef value 0. |
+| `shift.basic` | A poison value, a zero value, a zero amount. |
+| `shift.sext-bool` | Shifting by a sign-extended `i1` is shifting by 0. |
+| `shift.poison-amount` | LLVM's isPoisonShift: an undefined amount, one of at least the width, or a vector of such lanes. |
+| `shift.select-thread`, `shift.phi-thread` | Threading over a select or PHI operand. |
+| `shift.known-amount` | An amount known to be at least the width gives poison; one whose valid bits are all known zero gives the value. |
+| `shl.nsw-poison` | `shl nsw` whose known result bits conflict with the value's known sign. |
+| `shift.undef-value` | `undef` shifted is 0, or undef with nowrap or exact flags. |
+| `shift.right-self` | `X >> X` is 0. |
+| `shift.exact-odd` | An exact right shift of a value with its low bit set is the value. |
+| `shift.reverse` | `(X >> A) << A` with an exact inner shift, `(shl nuw X, A) >>u A`, `(shl nsw X, A) >>s A`. |
+| `shl.nuw-negative` | `shl nuw C, A` of a negative constant is C. |
+| `shl.maximum-nowrap` | `shl nuw nsw X, W - 1` is 0. |
+| `lshr.extract-field` | `((shl nuw X, C) \| Y) >> C` is X if Y fits in C bits. |
+| `ashr.allones` | `-1 >>s A` and `(-1 << A) >>s A` are all ones. |
+| `ashr.signbits` | An arithmetic shift of a value that is all sign bits is the value. |
+
 ### bitops.md
 
 Only XOR so far, as far as `add_sub.boolean` needs it: `bitops.constant`,
@@ -221,8 +262,8 @@ The checkout is `--combinespec-dir`, `$COMBINESPEC` or `~/dev/combinespec`.
 Each example pairs an input `f` with the expected `f.simplified`. Both are
 transferred to generic MIR and the input is simplified. Both sides then
 share equal constants (`cse_constants`; the parser does not unique them),
-lose their dead code and all value names but those of function arguments
-and block labels, and order their constant definitions in the entry block
+lose their dead code and all value names (and the record of used names) but
+those of function arguments and block labels, and order their constant definitions in the entry block
 by content; a pair passes if both print alike. Only pairs whose input contains an
 operation with a rule are checked unless `--all` is given, so the run
 reports how far the implemented rules get without the noise of rules not

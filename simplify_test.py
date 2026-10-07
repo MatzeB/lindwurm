@@ -94,11 +94,12 @@ def _canonical_text(function: MIFunction) -> str:
     remove_dead_code(function)
     entry = function.entry()
     entry.operations.sort(key=_constant_order)
-    kept = {id(argument) for argument in function.entry().arguments[1:]}
-    kept.update(id(block) for block in function.blocks)
+    arguments = {id(argument) for argument in function.entry().arguments[1:]}
+    kept = arguments | {id(block) for block in function.blocks}
     names = function.value_names
     for key in [key for key in names if key not in kept]:
         del names[key]
+    function.names = {name for key, name in names.items() if key in arguments}
     return _print_text(function)
 
 
@@ -151,7 +152,7 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 if verbose:
                     print(f"SKIP {label}")
                 continue
-            context = simplify_context(layout, null_pointer_is_valid(function))
+            context = simplify_context(actual, layout, null_pointer_is_valid(function))
             simplify_generic_mir(actual, context)
             actual_text = _canonical_text(actual)
             expected_text = _canonical_text(_transfer(expected_function, name))
@@ -200,7 +201,7 @@ def _simplify_module(text: str, label: str) -> int:
         if not function.basic_blocks:
             continue
         mir = llvm2mir(function)
-        context = simplify_context(layout, null_pointer_is_valid(function))
+        context = simplify_context(mir, layout, null_pointer_is_valid(function))
         simplify_generic_mir(mir, context)
         remove_dead_code(mir)
         sys.stdout.write(_print_text(mir))
