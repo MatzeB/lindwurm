@@ -63,11 +63,12 @@ share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
-threadBinOpOverSelect and threadBinOpOverPHI), `predicates.py` (comparison
+threadBinOpOverSelect, threadBinOpOverPHI and simplifyWithOpReplaced),
+`predicates.py` (comparison
 predicate algebra), `constant_range.py` (LLVM's ConstantRange and
 computeConstantRange, with range metadata and attributes),
 `value_tracking.py` (isKnownNonZero, isKnownNonEqual, impliesPoison,
-underlying objects and object sizes), `conditions.py` (isImpliedCondition,
+underlying objects, object sizes, isKnownToBeAPowerOfTwo), `conditions.py` (isImpliedCondition,
 dominating branch conditions and `llvm.assume`) and `known_bits.py`.
 Intrinsic calls are `I_Call`s of an `I_Global` function; `intrinsic()`
 gives the name without type suffixes and the data arguments. The submodules reach the
@@ -263,27 +264,17 @@ the three shift entry points:
 
 ### bitops.md
 
-So far the rules that need no comparison reasoning or new analyses:
-`bitops.constant`, `bitops.basic`, `bitops.and.logic`, `bitops.or.logic`,
-`bitops.or.logical-complement`, `bitops.xor.logic`,
-`bitops.addsub-complement`, `bitops.or.masked-add`, `bitops.xor.masked-sub`,
-`bitops.reassociate`, `bitops.distribute`, `bitops.select-absorb`, the
-select and PHI threading and `bitops.dominating-equality`.
-
-### icmp.md
-
-All of it, in the order of LLVM 23's simplifyICmpInst and its helpers:
-constant folding (integers lane by lane, null and global pointers), basic
-poison/undef/self identities, Boolean operands and implication, comparisons
-with zero (known bits, known nonzero), constant ranges (the exact region of
-`X p C` against computeConstantRange), unsigned conversions' sign, multiplied
-residues, annotated ranges, extensions and address casts, known inequality,
-cancelling adds, `or`/`and`/`urem` bounds, strict decreases, scaled bounds,
-odd subtractions, negated zero-extensions, power-of-two shifts, the same
-operation on both sides, min/max intrinsics, saturation, monotonic values,
-dominating `llvm.assume` calls, dominating branch conditions, pointer
-offsets, disjoint storage, noalias calls, non-escaping allocations (with
-LLVM's known caveat, issue 54002), and threading over selects and PHIs.
+All of it but the floating-point comparison families (`bitops.fcmp.*`,
+which come with fcmp.md), in the order of LLVM 23's simplifyAndInst,
+simplifyOrInst and simplifyXorInst: constant folding, the basic identities,
+the logic tables, power-of-two masks (isKnownToBeAPowerOfTwo), shifted
+masks, field extraction, rotated ones, funnel shifts, masked adds,
+add/sub complements, the multiplication overflow check, equality
+substitution (simplifyWithOpReplaced, without undef refinement), pairs of
+comparisons (simplifyAndOrOfCmps: unsigned range checks, constant regions,
+ctpop, add bounds, through equal casts only constant results),
+reassociation, distribution, select absorption, threading, Boolean
+implication and dominating equality.
 
 ### mul_div_mod.md
 

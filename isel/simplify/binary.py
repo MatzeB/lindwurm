@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import OperationName, Value
+from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
+    I_Freeze,
     I_LShr,
     I_Mul,
     I_Or,
@@ -32,6 +33,7 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.types import IntegerType, VectorType
 from llvm_ir.types import Type as LLVMType
+from mir.mistate import type_state
 
 from .context import (
     IntLane,
@@ -44,6 +46,7 @@ from .context import (
     incoming,
     int_constant,
     int_lanes,
+    is_undef,
     is_zero,
     phi_block,
     producer,
@@ -52,6 +55,7 @@ from .context import (
     same,
     scalar,
     signed,
+    term_type,
     undef,
 )
 
@@ -430,3 +434,40 @@ def is_known_negation(left: Term, right: Term, *, need_nsw: bool = False) -> boo
     a, b = (operand.value for operand in left_sub.operands)
     c, d = (operand.value for operand in right_sub.operands)
     return same(a, d) and same(b, c)
+
+
+def simplify_with_replaced(
+    ctx: SimplifyContext, term: Term, old: Term, new: Term, recurse: int
+) -> Simplified | None:
+    """LLVM's simplifyWithOpReplaced with refinement allowed: what `term`
+    simplifies to with `old` replaced by `new` in the operations it is
+    computed by, at most `recurse` deep; None unless that changes it."""
+    if same(term, old):
+        return new
+    if recurse <= 0 or as_constant(old) is not None or isinstance(term, Constant):
+        return None
+    recurse -= 1
+    operation = term.owner
+    if not isinstance(operation, Operation) or operation.name is I_Freeze:
+        return None
+    operands: list[Term] = []
+    replaced = False
+    for operand in operation.operands:
+        value = operand.value
+        if value.type is type_state:
+            operands.append(value)
+            continue
+        result = simplify_with_replaced(ctx, value, old, new, recurse)
+        if result is None:
+            result = value
+        else:
+            replaced = replaced or not same(result, value)
+        if not ctx.use_undef and is_undef(result):
+            return None
+        operands.append(result)
+    if not replaced:
+        return None
+    typ = term_type(term)
+    if typ is None:
+        return None
+    return query(ctx, operation.name, operands, typ, recurse, operation.properties)

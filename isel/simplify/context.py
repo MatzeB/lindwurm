@@ -126,13 +126,14 @@ def query(
     operands: Sequence[Term],
     typ: LLVMType,
     recurse: int,
-    properties: QueryProperties | None = None,
+    properties: object = None,
     *,
     block: Block | None = None,
     use_undef: bool = True,
 ) -> Simplified | None:
     """Simplify an operation that does not exist, unflagged unless
-    `properties` say otherwise, with `recurse` levels left below it (LLVM's
+    `properties` (`QueryProperties`, or those of an existing operation) say
+    otherwise, with `recurse` levels left below it (LLVM's
     simplifyBinOp, simplifyCmpInst and simplifyCastInst). `block` replaces
     the context block; `use_undef=False` forbids undef refinement below."""
     rule = ctx.rules.get(name)
@@ -223,6 +224,20 @@ def property_flags(properties: object) -> int:
     if isinstance(properties, LLVMSource):
         return getattr(properties.value, "flags", 0)
     return 0
+
+
+def property_attribute(properties: object, name: str, default: object = None) -> object:
+    """An attribute of an operation's properties: an override in
+    GenericAttributes, or the field of the LLVM instruction it came from."""
+    while isinstance(properties, GenericAttributes):
+        if name in properties.attributes:
+            return properties.attributes[name]
+        properties = properties.source
+    if isinstance(properties, GeneratedSource):
+        properties = LLVMSource(properties.origin)
+    if isinstance(properties, LLVMSource):
+        return getattr(properties.value, name, default)
+    return default
 
 
 def property_predicate(properties: object) -> Predicate | None:

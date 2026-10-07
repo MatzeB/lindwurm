@@ -15,6 +15,7 @@ from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
     I_Alloca,
+    I_And,
     I_AShr,
     I_BitCast,
     I_Call,
@@ -74,7 +75,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from mir.mistate import type_state
 
-from .binary import POISON_FLAGS
+from .binary import POISON_FLAGS, is_known_negation
 from .constant_range import annotated_range
 from .context import (
     SimplifyContext,
@@ -766,3 +767,102 @@ def strip_offsets(
                 return value, offset
             offset += signed(amount, step_type.bits)
         value = operation.operands[0].value
+
+
+def _constant_power_of_two(term: Term, or_zero: bool) -> bool:
+    constant = as_constant(term)
+    lanes = None if constant is None else int_lanes(constant)
+    if lanes is None:
+        return False
+    defined = [lane for lane in lanes if not isinstance(lane, PoisonValue)]
+    return bool(defined) and all(
+        isinstance(lane, int) and (lane & (lane - 1) == 0) and (lane != 0 or or_zero)
+        for lane in defined
+    )
+
+
+def is_known_power_of_two(
+    ctx: SimplifyContext, term: Term, or_zero: bool, depth: int = 0
+) -> bool:
+    """LLVM's isKnownToBeAPowerOfTwo (or zero, if `or_zero`)."""
+    if _constant_power_of_two(term, or_zero):
+        return True
+    if isinstance(term, Constant):
+        return False
+    # 1 << X and SignMask >> X: the bit shifted out would be poison.
+    shift = producer(term, I_Shl)
+    if shift is not None and splat(shift.operands[0].value) == 1:
+        return True
+    shift = producer(term, I_LShr)
+    bits = None
+    typ = term_type(term)
+    element = None if typ is None else scalar(typ)
+    if isinstance(element, IntegerType):
+        bits = element.bits
+    if (
+        shift is not None
+        and bits is not None
+        and splat(shift.operands[0].value) == 1 << (bits - 1)
+    ):
+        return True
+    if depth >= MAX_DEPTH:
+        return False
+    depth += 1
+    if phi_block(term) is not None:
+        values = [value for _source, value in incoming(term) if value is not term]
+        return bool(values) and all(
+            is_known_power_of_two(ctx, value, or_zero, MAX_DEPTH - 1)
+            for value in values
+        )
+    operation = term.owner
+    if not isinstance(operation, Operation):
+        return False
+    name = operation.name
+    operands = [o.value for o in operation.operands if o.value.type is not type_state]
+    flags = property_flags(operation.properties)
+    power = is_known_power_of_two
+    if name is I_ZExt:
+        return power(ctx, operands[0], or_zero, depth)
+    if name is I_Trunc:
+        return or_zero and power(ctx, operands[0], or_zero, depth)
+    if name is I_Shl:
+        if or_zero or flags & (FLAG_NUW | FLAG_NSW):
+            return power(ctx, operands[0], or_zero, depth)
+        return False
+    if name is I_LShr:
+        if or_zero or flags & FLAG_EXACT:
+            return power(ctx, operands[0], or_zero, depth)
+        return False
+    if name is I_UDiv:
+        return bool(flags & FLAG_EXACT) and power(ctx, operands[0], or_zero, depth)
+    if name is I_Mul:
+        return (
+            power(ctx, operands[1], or_zero, depth)
+            and power(ctx, operands[0], or_zero, depth)
+            and (or_zero or is_known_nonzero(ctx, term, depth))
+        )
+    if name is I_And:
+        if or_zero and (
+            power(ctx, operands[1], True, depth) or power(ctx, operands[0], True, depth)
+        ):
+            return True
+        if is_known_negation(operands[0], operands[1]):
+            return or_zero or is_known_nonzero(ctx, operands[0], depth)
+        return False
+    if name is I_Select:
+        return power(ctx, operands[1], or_zero, depth) and power(
+            ctx, operands[2], or_zero, depth
+        )
+    if name is I_Call:
+        found = intrinsic(term)
+        if found is None:
+            return False
+        base, arguments, _ = found
+        if base in ("llvm.umax", "llvm.umin", "llvm.smax", "llvm.smin"):
+            return power(ctx, arguments[0], or_zero, depth) and power(
+                ctx, arguments[1], or_zero, depth
+            )
+        if base in ("llvm.bitreverse", "llvm.bswap"):
+            return power(ctx, arguments[0], or_zero, depth)
+        return False
+    return False
