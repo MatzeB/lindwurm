@@ -58,13 +58,37 @@ from mir.mifunction import MIFunction
 from mir.mioperation import RegisterValueType
 from mir.mistate import type_state
 
-from . import generic_ops as ops
 from .generic_ops import (
+    FloatConstant,
     GeneratedSource,
     GenericAttributes,
+    I_AddrSpaceCast,
+    I_BitCast,
+    I_Constant,
+    I_FloatConstant,
+    I_FPExt,
+    I_FPToSI,
+    I_FPToUI,
+    I_FPTrunc,
+    I_GetElementPtr,
+    I_IntConstant,
+    I_IntToPtr,
+    I_PoisonValue,
+    I_PtrAdd,
+    I_PtrToAddr,
+    I_PtrToInt,
+    I_SExt,
+    I_SIToFP,
+    I_Sub,
+    I_Trunc,
+    I_UIToFP,
+    I_UndefValue,
+    I_ZExt,
+    IntConstant,
     LegalizedScalarType,
     LLVMSource,
     LLVMValueType,
+    constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 
@@ -97,35 +121,35 @@ def logical_type(typ: IRType) -> LLVMType | None:
 def constant_value(value: Value) -> Constant | None:
     """The constant a generic MIR value is, or None if it is not one."""
     operation = value.owner
-    if not isinstance(operation, Operation):
-        return None
     name = operation.name
-    typ = logical_type(value.type)
-    if typ is None:
-        return None
-    if name is ops.I_PoisonValue:
-        return PoisonValue(type=typ)
-    if name is ops.I_UndefValue:
-        return UndefValue(type=typ)
-    if name is ARBITRARY:
-        # Legalized undef and poison: no use may rely on its bits.
-        return UndefValue(type=typ)
-    if name is ops.I_IntConstant:
-        assert isinstance(operation.properties, ops.IntConstant)
-        value = operation.properties.value
-        if isinstance(typ, PointerType):
-            return ConstantPointerNull(type=typ) if value == 0 else None
-        if not isinstance(typ, IntegerType):
-            return None
-        return ConstantInt(type=typ, value=value)
-    if name is ops.I_FloatConstant:
-        assert isinstance(operation.properties, ops.FloatConstant)
-        return ConstantFP(type=typ, bits=operation.properties.bits)
-    if name is ops.I_Constant:
+    if name is I_Constant:
+        assert isinstance(operation, Operation)
         assert isinstance(operation.properties, LLVMSource)
         constant = operation.properties.value
         assert isinstance(constant, Constant)
         return constant
+    if name is I_IntConstant:
+        assert isinstance(operation, Operation)
+        assert isinstance(operation.properties, IntConstant)
+        integer = operation.properties.value
+        typ = logical_type(value.type)
+        if isinstance(typ, PointerType):
+            return ConstantPointerNull(type=typ) if integer == 0 else None
+        if not isinstance(typ, IntegerType):
+            return None
+        return ConstantInt(type=typ, value=integer)
+    if name is I_FloatConstant:
+        assert isinstance(operation, Operation)
+        assert isinstance(operation.properties, FloatConstant)
+        typ = logical_type(value.type)
+        assert typ is not None
+        return ConstantFP(type=typ, bits=operation.properties.bits)
+    # ARBITRARY is legalized undef and poison: no use may rely on its bits.
+    if name is I_PoisonValue or name is I_UndefValue or name is ARBITRARY:
+        typ = logical_type(value.type)
+        if typ is None:
+            return None
+        return PoisonValue(type=typ) if name is I_PoisonValue else UndefValue(type=typ)
     return None
 
 
@@ -295,7 +319,8 @@ def _simplify_bitcast(
         return source
     # cast.cancel: bitcast (bitcast X : T to U) to T -> X
     inner_cast = source.owner
-    if inner_cast.name is ops.I_BitCast and isinstance(inner_cast, Operation):
+    if inner_cast.name is I_BitCast:
+        assert isinstance(inner_cast, Operation)
         inner = inner_cast.operands[0].value
         if logical_type(inner.type) == typ:
             return inner
@@ -306,16 +331,19 @@ def _simplify_bitcast(
 # as outer -> inners: casts.md's cast.cancel table. The pointer pairs have
 # width conditions as well, see `_cancels()`.
 _CANCELLING: dict[OperationName, tuple[OperationName, ...]] = {
-    ops.I_Trunc: (ops.I_ZExt, ops.I_SExt),
-    ops.I_FPTrunc: (ops.I_FPExt,),
-    ops.I_IntToPtr: (ops.I_PtrToInt,),
-    ops.I_PtrToInt: (ops.I_IntToPtr,),
-    ops.I_PtrToAddr: (ops.I_IntToPtr,),
-    ops.I_AddrSpaceCast: (ops.I_AddrSpaceCast,),
+    I_Trunc: (I_ZExt, I_SExt),
+    I_FPTrunc: (I_FPExt,),
+    I_IntToPtr: (I_PtrToInt,),
+    I_PtrToInt: (I_IntToPtr,),
+    I_PtrToAddr: (I_IntToPtr,),
+    I_AddrSpaceCast: (I_AddrSpaceCast,),
 }
 
+# The flag of a truncation that an extension undoes (ext.trunc.nowrap).
+_NOWRAP_FLAGS: dict[OperationName, int] = {I_ZExt: FLAG_NUW, I_SExt: FLAG_NSW}
+
 # Casts of undef that LLVM folds to zero: their result is bounded.
-_UNDEF_TO_ZERO = frozenset((ops.I_ZExt, ops.I_SExt, ops.I_UIToFP, ops.I_SIToFP))
+_UNDEF_TO_ZERO = frozenset((I_ZExt, I_SExt, I_UIToFP, I_SIToFP))
 
 
 def property_flags(properties: object) -> int:
@@ -371,15 +399,15 @@ def _fold_scalar_cast(
         source = constant.type
         assert isinstance(source, IntegerType)
         unsigned = constant.value & ((1 << source.bits) - 1)
-        if name is ops.I_ZExt and isinstance(typ, IntegerType):
+        if name is I_ZExt and isinstance(typ, IntegerType):
             return ConstantInt(type=typ, value=_signed(unsigned, typ.bits))
-        if name in (ops.I_SExt, ops.I_Trunc) and isinstance(typ, IntegerType):
+        if name in (I_SExt, I_Trunc) and isinstance(typ, IntegerType):
             value = _signed(unsigned, source.bits) if source.bits > 1 else -unsigned
             return ConstantInt(type=typ, value=_signed(value, typ.bits))
         fmt = FORMATS.get(typ)
-        if name in (ops.I_UIToFP, ops.I_SIToFP) and fmt is not None:
+        if name in (I_UIToFP, I_SIToFP) and fmt is not None:
             value = unsigned
-            if name is ops.I_SIToFP:
+            if name is I_SIToFP:
                 value = _signed(unsigned, source.bits) if source.bits > 1 else -unsigned
             bits, _exact = encode(fmt, value < 0, Fraction(abs(value)))
             return ConstantFP(type=typ, bits=bits)
@@ -390,7 +418,7 @@ def _fold_scalar_cast(
     if fmt is None:
         return None
     value = decode(fmt, constant.bits)
-    if name in (ops.I_FPExt, ops.I_FPTrunc):
+    if name in (I_FPExt, I_FPTrunc):
         target = FORMATS.get(typ)
         if target is None:
             return None
@@ -403,14 +431,14 @@ def _fold_scalar_cast(
         else:
             bits, _exact = convert(constant.bits, fmt, target)
         return ConstantFP(type=typ, bits=bits)
-    if name in (ops.I_FPToSI, ops.I_FPToUI) and isinstance(typ, IntegerType):
+    if name in (I_FPToSI, I_FPToUI) and isinstance(typ, IntegerType):
         if value.float_class is not FloatClass.FINITE:
             return PoisonValue(type=typ)
         # Rounds toward zero; a result out of range is poison.
         integer = int(value.magnitude)
         if value.negative:
             integer = -integer
-        if name is ops.I_FPToSI:
+        if name is I_FPToSI:
             low, high = -(1 << (typ.bits - 1)), (1 << (typ.bits - 1)) - 1
             if typ.bits == 1:
                 low, high = -1, 0
@@ -433,7 +461,7 @@ def _fold_cast(
         return PoisonValue(type=typ)
     if isinstance(constant, UndefValue):
         return _null(typ) if name in _UNDEF_TO_ZERO else UndefValue(type=typ)
-    if name is ops.I_AddrSpaceCast:
+    if name is I_AddrSpaceCast:
         return None
     if _is_null(constant):
         return _null(typ)
@@ -478,18 +506,18 @@ def _cancels(
     if middle is None:
         return False
     layout = ctx.layout
-    if outer is ops.I_IntToPtr:
+    if outer is I_IntToPtr:
         bits, space = _integer_bits(middle), _address_space(typ)
         return (
             bits is not None
             and space is not None
             and bits >= layout.pointer_size_bits(space)
         )
-    if outer in (ops.I_PtrToInt, ops.I_PtrToAddr):
+    if outer in (I_PtrToInt, I_PtrToAddr):
         bits, space = _integer_bits(typ), _address_space(middle)
         if bits is None or space is None:
             return False
-        if outer is ops.I_PtrToInt:
+        if outer is I_PtrToInt:
             return layout.pointer_size_bits(space) >= bits
         return layout.index_size_bits(space) >= bits
     return True
@@ -499,20 +527,19 @@ def _ptradd_parts(value: Value) -> tuple[Value, Value] | None:
     """The base and byte offset of a ptradd, which LLVM spells as a GEP
     over i8."""
     operation = value.owner
-    if not isinstance(operation, Operation):
+    name = operation.name
+    if name is not I_PtrAdd and name is not I_GetElementPtr:
         return None
-    if operation.name is ops.I_PtrAdd:
-        return operation.operands[0].value, operation.operands[1].value
-    if operation.name is not ops.I_GetElementPtr or len(operation.operands) != 2:
-        return None
-    source = operation.properties
-    if not isinstance(source, LLVMSource) or not isinstance(
-        source.value, GetElementPtr
-    ):
-        return None
-    if source.value.source_element_type != IntegerType(8):
-        return None
-    return operation.operands[0].value, operation.operands[1].value
+    assert isinstance(operation, Operation)
+    operands = operation.operands
+    if name is I_GetElementPtr:
+        source = operation.properties
+        assert isinstance(source, LLVMSource)
+        gep = source.value
+        assert isinstance(gep, GetElementPtr)
+        if len(operands) != 2 or gep.source_element_type != IntegerType(8):
+            return None
+    return operands[0].value, operands[1].value
 
 
 def _ptrtoaddr_roundtrip(
@@ -532,16 +559,15 @@ def _ptrtoaddr_roundtrip(
     ):
         return None
     sub = offset.owner
-    if sub.name is not ops.I_Sub or not isinstance(sub, Operation):
+    if sub.name is not I_Sub:
         return None
+    assert isinstance(sub, Operation)
     x, address = (operand.value for operand in sub.operands)
     to_address = address.owner
-    if (
-        to_address.name in (ops.I_PtrToInt, ops.I_PtrToAddr)
-        and isinstance(to_address, Operation)
-        and to_address.operands[0].value is base
-        and logical_type(x.type) == typ
-    ):
+    if to_address.name is not I_PtrToInt and to_address.name is not I_PtrToAddr:
+        return None
+    assert isinstance(to_address, Operation)
+    if to_address.operands[0].value is base and logical_type(x.type) == typ:
         return x
     return None
 
@@ -565,7 +591,7 @@ def _simplify_cast(
             return folded
         # addrspacecast.nonnull.null: a null operand breaks the promise.
         if (
-            name is ops.I_AddrSpaceCast
+            name is I_AddrSpaceCast
             and isinstance(constant, ConstantPointerNull)
             and _address_space(constant.type) == 0
             and not ctx.null_pointer_is_valid
@@ -573,29 +599,23 @@ def _simplify_cast(
         ):
             return PoisonValue(type=typ)
     # cast.identity: zext, sext, trunc X : T to T -> X; MIR may build them.
-    if (
-        name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc)
-        and logical_type(source.type) == typ
-    ):
+    if name in (I_ZExt, I_SExt, I_Trunc) and logical_type(source.type) == typ:
         return source
     inner = source.owner
-    if not isinstance(inner, Operation):
-        return None
-    x = inner.operands[0].value if inner.operands else None
+    inner_name = inner.name
     # cast.cancel: cast2 (cast1 X : T to U) to T -> X
-    if (
-        x is not None
-        and inner.name in _CANCELLING.get(name, ())
-        and logical_type(x.type) == typ
-        and _cancels(ctx, name, inner, typ)
-    ):
-        return x
-    # ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X
-    if x is not None and inner.name is ops.I_Trunc and logical_type(x.type) == typ:
-        required = {ops.I_ZExt: FLAG_NUW, ops.I_SExt: FLAG_NSW}.get(name, 0)
-        if required and property_flags(inner.properties) & required:
+    if inner_name in _CANCELLING.get(name, ()):
+        assert isinstance(inner, Operation)
+        x = inner.operands[0].value
+        if logical_type(x.type) == typ and _cancels(ctx, name, inner, typ):
             return x
-    if name is ops.I_PtrToAddr:
+    # ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X
+    elif inner_name is I_Trunc and (required := _NOWRAP_FLAGS.get(name, 0)):
+        assert isinstance(inner, Operation)
+        x = inner.operands[0].value
+        if logical_type(x.type) == typ and property_flags(inner.properties) & required:
+            return x
+    if name is I_PtrToAddr:
         return _ptrtoaddr_roundtrip(ctx, source, typ)
     return None
 
@@ -603,96 +623,96 @@ def _simplify_cast(
 def _simplify_trunc(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_Trunc, operands, typ, properties)
+    return _simplify_cast(ctx, I_Trunc, operands, typ, properties)
 
 
 def _simplify_zext(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_ZExt, operands, typ, properties)
+    return _simplify_cast(ctx, I_ZExt, operands, typ, properties)
 
 
 def _simplify_sext(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_SExt, operands, typ, properties)
+    return _simplify_cast(ctx, I_SExt, operands, typ, properties)
 
 
 def _simplify_fptrunc(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_FPTrunc, operands, typ, properties)
+    return _simplify_cast(ctx, I_FPTrunc, operands, typ, properties)
 
 
 def _simplify_fpext(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_FPExt, operands, typ, properties)
+    return _simplify_cast(ctx, I_FPExt, operands, typ, properties)
 
 
 def _simplify_uitofp(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_UIToFP, operands, typ, properties)
+    return _simplify_cast(ctx, I_UIToFP, operands, typ, properties)
 
 
 def _simplify_sitofp(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_SIToFP, operands, typ, properties)
+    return _simplify_cast(ctx, I_SIToFP, operands, typ, properties)
 
 
 def _simplify_fptoui(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_FPToUI, operands, typ, properties)
+    return _simplify_cast(ctx, I_FPToUI, operands, typ, properties)
 
 
 def _simplify_fptosi(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_FPToSI, operands, typ, properties)
+    return _simplify_cast(ctx, I_FPToSI, operands, typ, properties)
 
 
 def _simplify_inttoptr(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_IntToPtr, operands, typ, properties)
+    return _simplify_cast(ctx, I_IntToPtr, operands, typ, properties)
 
 
 def _simplify_ptrtoint(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_PtrToInt, operands, typ, properties)
+    return _simplify_cast(ctx, I_PtrToInt, operands, typ, properties)
 
 
 def _simplify_ptrtoaddr(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_PtrToAddr, operands, typ, properties)
+    return _simplify_cast(ctx, I_PtrToAddr, operands, typ, properties)
 
 
 def _simplify_addrspacecast(
     ctx: SimplifyContext, operands: Sequence[Value], typ: LLVMType, properties: object
 ) -> Simplified | None:
-    return _simplify_cast(ctx, ops.I_AddrSpaceCast, operands, typ, properties)
+    return _simplify_cast(ctx, I_AddrSpaceCast, operands, typ, properties)
 
 
 SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
-    ops.I_BitCast: _simplify_bitcast,
-    ops.I_Trunc: _simplify_trunc,
-    ops.I_ZExt: _simplify_zext,
-    ops.I_SExt: _simplify_sext,
-    ops.I_FPTrunc: _simplify_fptrunc,
-    ops.I_FPExt: _simplify_fpext,
-    ops.I_UIToFP: _simplify_uitofp,
-    ops.I_SIToFP: _simplify_sitofp,
-    ops.I_FPToUI: _simplify_fptoui,
-    ops.I_FPToSI: _simplify_fptosi,
-    ops.I_IntToPtr: _simplify_inttoptr,
-    ops.I_PtrToInt: _simplify_ptrtoint,
-    ops.I_PtrToAddr: _simplify_ptrtoaddr,
-    ops.I_AddrSpaceCast: _simplify_addrspacecast,
+    I_BitCast: _simplify_bitcast,
+    I_Trunc: _simplify_trunc,
+    I_ZExt: _simplify_zext,
+    I_SExt: _simplify_sext,
+    I_FPTrunc: _simplify_fptrunc,
+    I_FPExt: _simplify_fpext,
+    I_UIToFP: _simplify_uitofp,
+    I_SIToFP: _simplify_sitofp,
+    I_FPToUI: _simplify_fptoui,
+    I_FPToSI: _simplify_fptosi,
+    I_IntToPtr: _simplify_inttoptr,
+    I_PtrToInt: _simplify_ptrtoint,
+    I_PtrToAddr: _simplify_ptrtoaddr,
+    I_AddrSpaceCast: _simplify_addrspacecast,
 }
 
 
@@ -740,7 +760,7 @@ def materialize_constant(
     Legalization turns it into the form a legalized constant has."""
     entry = function.entry()
     operation = Operation(
-        ops.constant_operation_name(constant),
+        constant_operation_name(constant),
         entry,
         None if isinstance(constant, UndefValue) else LLVMSource(constant),
     )
