@@ -467,8 +467,20 @@ def is_known_non_equal(
     return False
 
 
+# Intrinsics that return their pointer argument (getArgumentAliasingToReturnedPointer).
+POINTER_PRESERVING = ("llvm.launder.invariant.group", "llvm.strip.invariant.group")
+
+
+def _returned_argument(term: Term) -> Term | None:
+    found = intrinsic(term)
+    if found is not None and found[0] in POINTER_PRESERVING and found[1]:
+        return found[1][0]
+    return None
+
+
 def underlying_object(term: Term) -> Term:
-    """LLVM's getUnderlyingObject: through GEPs, ptradds and pointer casts."""
+    """LLVM's getUnderlyingObject: through GEPs, ptradds, pointer casts and
+    the invariant-group intrinsics."""
     for _ in range(MAX_DEPTH):
         stepped = False
         for name in (I_GetElementPtr, I_PtrAdd, I_BitCast, I_AddrSpaceCast):
@@ -478,7 +490,10 @@ def underlying_object(term: Term) -> Term:
                 stepped = True
                 break
         if not stepped:
-            return term
+            returned = _returned_argument(term)
+            if returned is None:
+                return term
+            term = returned
     return term
 
 
@@ -665,24 +680,33 @@ def _constant_gep_offset(gep: GetElementPtr, layout: DataLayout) -> int | None:
 
 
 def strip_offsets(
-    ctx: SimplifyContext, value: Value, *, inbounds_only: bool = False
+    ctx: SimplifyContext,
+    value: Value,
+    *,
+    inbounds_only: bool = False,
+    invariant_group: bool = False,
 ) -> tuple[Value, int]:
     """The base of `value` and its constant byte offset, through GEPs and
     ptradds with constant offsets and through pointer casts, as LLVM's
     stripAndAccumulateConstantOffsets; `inbounds_only` stops at a GEP that
-    is not inbounds."""
+    is not inbounds, `invariant_group` looks through the invariant-group
+    intrinsics."""
     offset = 0
     while True:
         operation = value.owner
         name = operation.name
         if name not in _STRIPPED:
-            return value, offset
+            returned = _returned_argument(value) if invariant_group else None
+            if returned is None or isinstance(returned, Constant):
+                return value, offset
+            value = returned
+            continue
         assert isinstance(operation, Operation)
         if name is I_GetElementPtr:
             source = operation.properties
-            assert isinstance(source, LLVMSource)
-            gep = source.value
-            assert isinstance(gep, GetElementPtr)
+            gep = source.value if isinstance(source, LLVMSource) else None
+            if not isinstance(gep, GetElementPtr):
+                return value, offset
             if inbounds_only and not gep.inbounds:
                 return value, offset
             constant = _constant_gep_offset(gep, ctx.layout)

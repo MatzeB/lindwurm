@@ -59,7 +59,7 @@ assumption in its block precedes it; and the state of the current query
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
-`get_element_pointer.py` -- next to what they share: `context.py` (the context, `query()`,
+`get_element_pointer.py`, `load.py` -- next to what they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
@@ -320,6 +320,19 @@ of a byte GEP of the base whose known bits or few possible values show it.
 The cancelled base-address folds keep LLVM's behaviour, whose provenance
 Alive2 disputes as it does for the pointer round trip of casts.md.
 
+### load.md
+
+All of it, after LLVM 23's simplifyLoadInst: non-volatile loads (atomic
+ones too, as LLVM) from a constant global with a definitive initializer,
+through a constant pointer (ConstantFoldLoadFromConstPtr), a uniform
+initializer whatever the offset, or a constant offset stripped through
+GEPs, ptradds and the invariant-group intrinsics. The initializer is read
+as LLVM's ConstantFoldLoadFromConst does: an element of the loaded type
+exactly at the offset, poison out of bounds, a uniform value, or its bytes
+in the layout's byte order, with undefined and zero bytes reading as zero
+and other types loaded as integers and bitcast. A load threads state; its
+state result becomes its state input.
+
 ### mul_div_mod.md
 
 All of it, after LLVM 23's simplifyMulInst, simplifyDiv, simplifyRem,
@@ -349,7 +362,8 @@ The checkout is `--combinespec-dir`, `$COMBINESPEC` or `~/dev/combinespec`.
 Each example pairs an input `f` with the expected `f.simplified`. Both are
 transferred to generic MIR and the input is simplified. Both sides then
 share equal constants (`cse_constants`; the parser does not unique them),
-lose their dead code -- including what LLVM deletes when unused although our
+lose their dead code, removed until nothing more goes -- including what LLVM
+deletes when unused although our
 state threading keeps it: divisions, non-volatile loads, calls of
 allocation functions and of intrinsics without effects (the examples
 declare intrinsics without the attributes LLVM gives them), `ARBITRARY`

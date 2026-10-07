@@ -48,6 +48,7 @@ from .generic_ops import (
     I_GetElementPtr,
     I_ICmp,
     I_IntToPtr,
+    I_Load,
     I_LShr,
     I_Mul,
     I_Or,
@@ -78,6 +79,7 @@ from .simplify import (
     casts,
     get_element_pointer,
     icmp,
+    load,
     mul_div_mod,
     select,
 )
@@ -130,6 +132,8 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # get_element_pointer.md
     I_GetElementPtr: get_element_pointer.simplify_gep,
     I_PtrAdd: get_element_pointer.simplify_ptradd,
+    # load.md
+    I_Load: load.simplify_load,
 }
 
 

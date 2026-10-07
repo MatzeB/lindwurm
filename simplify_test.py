@@ -120,9 +120,9 @@ def _canonical_text(function: MIFunction) -> str:
     # and order their definitions, which have no position of their own yet.
     cse_constants(function)
     remove_dead_code(function)
-    _remove_dead_divisions(function)
-    _fold_state_joins(function)
-    remove_dead_code(function)
+    while _remove_dead_divisions(function):
+        _fold_state_joins(function)
+        remove_dead_code(function)
     entry = function.entry()
     # An ARBITRARY state is kept even when nothing reads it any more.
     for operation in list(entry.operations):
@@ -194,8 +194,10 @@ def _fold_state_joins(function: MIFunction) -> None:
                 invalidate_operation(operation)
 
 
-def _remove_dead_divisions(function: MIFunction) -> None:
-    """Remove what `_removable()` allows once nothing reads its data."""
+def _remove_dead_divisions(function: MIFunction) -> bool:
+    """Remove what `_removable()` allows once nothing reads its data;
+    return whether anything went."""
+    removed = False
     changed = True
     while changed:
         changed = False
@@ -213,7 +215,8 @@ def _remove_dead_divisions(function: MIFunction) -> None:
                     if result.type is type_state:
                         replace_uses_with(result, state[0])
                 invalidate_operation(operation)
-                changed = True
+                changed = removed = True
+    return removed
 
 
 def _constant_order(operation: Operation) -> tuple[int, str]:

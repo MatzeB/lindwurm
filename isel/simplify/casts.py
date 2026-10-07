@@ -2,7 +2,7 @@
 
 Every cast is pure: its only operand is the source, and it takes no state.
 Bitcasts keep bits and fold vectors by lanes in memory order
-(`_fold_bitcast()`); the other casts share `_simplify_cast()`, which takes
+(`fold_bitcast()`); the other casts share `_simplify_cast()`, which takes
 the operation name, behind one small function per cast for the rule table.
 """
 
@@ -171,7 +171,7 @@ def _vector_constant(lanes: list[Lane], typ: VectorType) -> Constant:
     return ConstantVector(typ, [_scalar_constant(lane, element) for lane in lanes])
 
 
-def _fold_bitcast(
+def fold_bitcast(
     layout: DataLayout, constant: Constant, typ: LLVMType
 ) -> Constant | None:
     """`cast.constant` for bitcasts: the same bits as a constant of `typ`.
@@ -227,7 +227,7 @@ def simplify_bitcast(
     # cast.constant
     constant = as_constant(source)
     if constant is not None:
-        folded = _fold_bitcast(ctx.layout, constant, typ)
+        folded = fold_bitcast(ctx.layout, constant, typ)
         if folded is not None:
             return folded
     # cast.identity: bitcast X : T to T -> X
