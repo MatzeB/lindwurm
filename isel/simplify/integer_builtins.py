@@ -12,17 +12,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from isel.generic_ops import I_AShr, I_Global, I_ICmp, I_LShr, I_Shl, LLVMSource
+from isel.generic_ops import I_AShr, I_ICmp, I_LShr, I_Shl
 from llvm_ir.constants import (
     Constant,
     PoisonValue,
     UndefValue,
 )
-from llvm_ir.function import Function
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
-from mir.mistate import type_state
 
 from .binary import signed_value
 from .context import (
@@ -37,12 +35,10 @@ from .context import (
     int_constant,
     int_lanes,
     intrinsic,
-    intrinsic_base,
     is_all_ones,
     is_poison,
     is_zero,
     one,
-    producer,
     query,
     same,
     scalar,
@@ -601,35 +597,14 @@ def _fixed_point(
     return None
 
 
-def _callee_name(term: Term) -> str | None:
-    """The base name of the intrinsic a call's callee operand names."""
-    target = producer(term, I_Global)
-    if target is None:
-        return None
-    source = target.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
-        return None
-    name = source.value.name
-    return intrinsic_base(name) if name.startswith("llvm.") else None
-
-
-def simplify_call(
+def simplify_integer_call(
     ctx: SimplifyContext,
-    operands: Sequence[Term],
+    name: str,
+    arguments: Sequence[Term],
     typ: LLVMType,
-    _properties: object,
 ) -> Simplified | None:
-    """integer_builtins.md for calls of integer intrinsics."""
-    if not operands or typ is None:
-        return None
-    name = _callee_name(operands[0])
-    if name is None:
-        return None
-    arguments = [
-        operand
-        for operand in operands[1:]
-        if isinstance(operand, Constant) or operand.type is not type_state
-    ]
+    """integer_builtins.md for a call of the intrinsic `name` (without type
+    suffixes) on its data arguments."""
     constants = [as_constant(argument) for argument in arguments]
     defined = [constant for constant in constants if constant is not None]
     if arguments and len(defined) == len(arguments):

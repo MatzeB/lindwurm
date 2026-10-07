@@ -60,7 +60,7 @@ materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
 `get_element_pointer.py`, `load.py`, `insert_extract_value.py`,
-`integer_builtins.py` -- next to what
+`integer_builtins.py`, `fp_arithmetic.py` -- next to what
 they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
@@ -74,7 +74,10 @@ computeConstantRange, with range metadata and attributes),
 object sizes, isKnownToBeAPowerOfTwo), `poison.py` (impliesPoison,
 canCreatePoison, isGuaranteedNotToBePoison for constants and `noundef`
 arguments), `conditions.py` (isImpliedCondition,
-dominating branch conditions and `llvm.assume`) and `known_bits.py`.
+dominating branch conditions and `llvm.assume`), `floating.py` (APFloat
+arithmetic, floating constant folding and matchers, a computeKnownFPClass)
+and `known_bits.py`. `calls.py` is the `I_Call` rule: it hands intrinsic
+calls to the module of their specification.
 Intrinsic calls are `I_Call`s of an `I_Global` function; `intrinsic()`
 gives the name without type suffixes and the data arguments. The submodules reach the
 table only through the context, so they need not import
@@ -382,6 +385,34 @@ that is not poison, and those whose poison argument (`ctlz`, `cttz`,
 `abs`) is clear. Without `consider_flags` that argument is left out, as
 LLVM's simplifyWithOpsReplaced does for intrinsics: `x == -1 ? 1 :
 abs(x, true)` is `abs(x, true)`.
+
+### fp_arithmetic.md
+
+All of it, after LLVM 23's simplifyFNegInst, simplifyFAddInst,
+simplifyFSubInst, simplifyFMulInst, simplifyFDivInst and simplifyFRemInst,
+their simplifyFPOp, and the `fma`, `fmuladd` and constrained cases of
+simplifyIntrinsic. `floating.py` computes as APFloat does, on exact
+rationals rounded to nearest even by `llvm_ir.float_format`: the first NaN
+operand quieted, a canonical positive NaN for invalid operations, a
+negative zero sum only of two negative zeros, `frem` truncating the
+quotient. The constant folder's lane rules come first: identities (`-0.0`
+for `fadd`, `1.0` for `fmul`, and on the right `+0.0` for `fsub`, `1.0`
+for `fdiv`) return the other operand even if undef, then poison, then undef
+with a defined operand is a NaN. The constant matchers skip poison lanes
+and reject undef lanes; `m_FPOne` wants a fully specified splat.
+
+An `FPEnvironment` holds the rounding and exception behaviour: the default
+for instructions, the metadata strings of a constrained call. Outside the
+default environment only simplifyFPOp and, where SNaNs may be ignored, the
+zero identities of `fadd` and `fsub` apply. A replaced constrained call
+with strict exceptions stays for its effects (`calls.keeps_operation()`);
+only its result is replaced.
+
+`fp_class()` is computeKnownFPClass for what the rules ask -- whether a
+value may be NaN, infinite or a negative zero, and its sign bit -- from
+constants, `fneg`, `fabs`, integer conversions (finite where the integer
+range fits the exponent range), `fpext`, `select` and the `nnan`/`ninf`
+flags of the operation and of the query.
 
 ## Checking against combinespec
 

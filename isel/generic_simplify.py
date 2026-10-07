@@ -43,10 +43,16 @@ from .generic_ops import (
     I_BitCast,
     I_Call,
     I_ExtractValue,
+    I_FAdd,
+    I_FDiv,
+    I_FMul,
+    I_FNeg,
     I_FPExt,
     I_FPToSI,
     I_FPToUI,
     I_FPTrunc,
+    I_FRem,
+    I_FSub,
     I_GetElementPtr,
     I_ICmp,
     I_InsertValue,
@@ -79,11 +85,12 @@ from .simplify import (
     add_sub,
     bitops,
     bitshifts,
+    calls,
     casts,
+    fp_arithmetic,
     get_element_pointer,
     icmp,
     insert_extract_value,
-    integer_builtins,
     load,
     mul_div_mod,
     select,
@@ -142,8 +149,15 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # insert_extract_value.md
     I_InsertValue: insert_extract_value.simplify_insertvalue,
     I_ExtractValue: insert_extract_value.simplify_extractvalue,
-    # integer_builtins.md
-    I_Call: integer_builtins.simplify_call,
+    # fp_arithmetic.md
+    I_FNeg: fp_arithmetic.simplify_fneg,
+    I_FAdd: fp_arithmetic.simplify_fadd,
+    I_FSub: fp_arithmetic.simplify_fsub,
+    I_FMul: fp_arithmetic.simplify_fmul,
+    I_FDiv: fp_arithmetic.simplify_fdiv,
+    I_FRem: fp_arithmetic.simplify_frem,
+    # integer_builtins.md, fp_arithmetic.md
+    I_Call: calls.simplify_call,
 }
 
 
@@ -235,6 +249,9 @@ def _simplify_operation(
     if len(data) != 1 or operation.has_trait(TERMINATOR):
         return False
     (result,) = data
+    # A call kept for its effects once its result was replaced.
+    if not result.uses:
+        return False
     result_type = result.type
     if not isinstance(result_type, RegisterValueType):
         return False
@@ -256,6 +273,9 @@ def _simplify_operation(
         return False
     if isinstance(simplified, Constant):
         simplified = materialize_constant(ctx, function, simplified, result_type)
+    if calls.keeps_operation(operation):
+        replace_uses_with(result, simplified)
+        return True
     for old in operation.results:
         replace_uses_with(old, states[0] if old.type is type_state else simplified)
     invalidate_operation(operation)
