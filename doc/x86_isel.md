@@ -404,7 +404,10 @@ of narrow values take one of their own width.
   Signed products still use `imul`; overflow intrinsics still need `mul`'s
   flags. Powers of two are shifts, with a rounding bias for signed division;
   ±1 is the dividend or its
-  negation; the remainder is `x - q * d`. Nothing traps any more, so the
+  negation; the remainder is `x - q * d`. Where its users read only its
+  low `n` bits (`demanded_low_bits()`), `d` counts as its `n`-bit signed
+  value when that is smaller: `x % 255` stored as a byte is `x + q`, as
+  LLVM's demanded-bits simplification of its expanded remainder gets it. Nothing traps any more, so the
   operation passes its state on. A divisor of zero keeps the `div`.
   An unsigned dividend with a known upper bound (`llvm_analysis/bounds.py`:
   a remainder, a mask, a shift, arithmetic that cannot wrap) takes the

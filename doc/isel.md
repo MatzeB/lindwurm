@@ -141,6 +141,15 @@ has one, but lowering makes them: a call to `memset` passes its `i8` fill
 byte as an `int`, and `zext i8 -1` would otherwise cost a `movzbl` of a
 materialized -1 instead of `movl $255`.
 
+A multiplication by a constant whose product is read only in its low `n`
+bits (`isel/demanded_bits.py`: users that pass on low bits alone, up to a
+truncation, a mask or a left shift) multiplies by the constant's `n`-bit
+signed value where that is smaller, as LLVM's SimplifyDemandedBits shrinks
+constants: `trunc(x - q * 255) to i8` multiplies by -1. The wrap flags go,
+since they spoke of the bits above. `x * -1` then becomes `0 - x` and
+`x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
+`a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
+
 Two rules look at masked right shifts, which GEP expansion turns into scaled
 table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
 

@@ -20,6 +20,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops
 from isel import matchers as g
 from isel.branch_conditions import logical_parts
+from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.isel import (
@@ -3542,60 +3543,11 @@ def _isel_ext_impl(
     return result
 
 
-# How far _demanded_low_bits() follows a value's users.
-_DEMAND_DEPTH = 4
-
-# Operations whose low result bits depend on the low bits of their operands
-# alone.
-_LOW_BITS_OPERATIONS = frozenset(
-    (
-        generic_ops.I_Add,
-        generic_ops.I_Sub,
-        generic_ops.I_Mul,
-        generic_ops.I_And,
-        generic_ops.I_Or,
-        generic_ops.I_Xor,
-    )
-)
-
-
-def _demanded_low_bits(value: Value, depth: int = _DEMAND_DEPTH) -> int:
-    """How many low bits of integer `value` its users can tell apart, at
-    most its width: following them through arithmetic and logic that only
-    passes low bits on to its result, up to a mask, a truncation or a left
-    shift by a constant that drops the rest. Any other user reads them all.
-
-    An extension whose result is read no further than its source's width
-    leaves the register as it is (`_isel_zext()`): CRC32's
-    `(crc ^ zext(c)) & 255` needs no `mov %eax, %eax`.
-    """
-    width = _gpr_bits(value)
-    demanded = 0
-    for use in value.uses:
-        if depth == 0 or not isinstance(use, OpOperand):
-            return width
-        user = use.owner
-        name = user.name
-        if name is generic_ops.I_Trunc:
-            read = _gpr_bits(user.results[0])
-        elif name in _LOW_BITS_OPERATIONS:
-            read = _demanded_low_bits(user.results[0], depth - 1)
-            if name is generic_ops.I_And:
-                first, second = g.data_inputs(user)
-                mask = _match_immediate_simple(second if first is value else first)
-                if mask is not None:
-                    read = min(read, (mask & ((1 << width) - 1)).bit_length())
-        elif name is generic_ops.I_Shl and use.number == 0:
-            count = _match_immediate_simple(g.data_inputs(user)[1])
-            if count is None or not 0 <= count < width:
-                return width
-            read = max(0, _demanded_low_bits(user.results[0], depth - 1) - count)
-        else:
-            return width
-        demanded = max(demanded, read)
-        if demanded >= width:
-            return width
-    return demanded
+def _demanded_low_bits(value: Value) -> int:
+    """`demanded_low_bits()`. An extension whose result is read no further
+    than its source's width leaves the register as it is (`_isel_zext()`):
+    CRC32's `(crc ^ zext(c)) & 255` needs no `mov %eax, %eax`."""
+    return demanded_low_bits(value)
 
 
 def _already_extended(
@@ -3879,6 +3831,7 @@ def _divide_by_constant(
     signed: bool,
     remainder: bool,
     largest: int | None = None,
+    demanded: int | None = None,
 ) -> Value:
     """`x / divisor` or `x % divisor` for a non-zero constant, without a
     division (`isel/magic_division.py`, `doc/x86_isel.md`). `largest`, where
@@ -3971,7 +3924,18 @@ def _divide_by_constant(
     def finish(quotient: Value) -> Value:
         if not remainder:
             return quotient
-        return sub(x, multiply_constant(quotient, divisor))
+        # Users that read only the low `demanded` bits see the divisor as
+        # that many bits, signed: `x % 255` stored as a byte is `x + q`.
+        factor = divisor
+        if demanded is not None and demanded < width:
+            low = signed_low_bits(divisor, demanded)
+            if abs(low) < abs(divisor):
+                factor = low
+        if factor == -1:
+            return add(x, quotient)
+        if factor == 1:
+            return sub(x, quotient)
+        return sub(x, multiply_constant(quotient, factor))
 
     if signed:
         if divisor == 1:
@@ -4135,6 +4099,7 @@ def _isel_divrem(
             divisor,
             signed=signed,
             remainder=instruction.name in (generic_ops.I_SRem, generic_ops.I_URem),
+            demanded=_demanded_low_bits(g.result_value(instruction)),
             largest=None
             if signed
             else min(unsigned_upper_bound(instruction.operands[0].value), mask),

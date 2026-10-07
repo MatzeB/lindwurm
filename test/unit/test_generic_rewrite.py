@@ -495,3 +495,42 @@ def test_bounds_by_zero_or_one_lose_their_select(
         fold_constant_selects=True,
     )
     assert operations == expected
+
+
+@pytest.mark.parametrize(
+    ("factor", "width", "expected"),
+    [
+        # 255 is -1 in 8 bits: x - q * 255 is x + q.
+        (255, "i8", ["I_Add", "I_Trunc"]),
+        # 254 is -2: x + q * 254 is x - (q << 1).
+        (254, "i8", ["I_Shl 1", "I_Sub", "I_Trunc"]),
+        # All 16 bits are read: 255 stays.
+        (255, "i16", ["I_Mul 255", "I_Sub", "I_Trunc"]),
+        # 3 is no smaller as 8 bits.
+        (3, "i8", ["I_Mul 3", "I_Sub", "I_Trunc"]),
+    ],
+)
+def test_products_read_in_low_bits_multiply_by_less(
+    factor: int, width: str, expected: list[str]
+) -> None:
+    operation = "add" if factor == 254 else "sub"
+    operations = _rewritten(f"""
+        define {width} @f(i32 %x, i32 %q) {{
+          %m = mul nuw i32 %q, {factor}
+          %s = {operation} i32 %x, %m
+          %t = trunc i32 %s to {width}
+          ret {width} %t
+        }}
+    """)
+    assert operations == expected
+
+
+def test_negations_fold_into_their_sum() -> None:
+    assert _rewritten("""
+        define i32 @f(i32 %x, i32 %y) {
+          %n = sub i32 0, %y
+          %s = add i32 %x, %n
+          %m = mul i32 %s, -1
+          ret i32 %m
+        }
+    """) == ["I_Sub", "I_Sub 0"]

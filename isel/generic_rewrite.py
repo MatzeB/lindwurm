@@ -40,6 +40,7 @@ from . import generic_ops as ops
 from . import matchers as g
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
+from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewrite import source_origin
@@ -519,6 +520,86 @@ def _fold_constant_select(ctx: RewriteContext, operation: Operation) -> bool:
     )
 
 
+def _narrow_demanded_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+    """A multiplication by a constant whose product is read only in its low
+    n bits multiplies by the constant's n-bit signed value where that is
+    smaller: `trunc(x * 255) to i8` is `trunc(x * -1)`, as LLVM's
+    SimplifyDemandedBits shrinks constants. The wrap flags go: they spoke
+    of the product above those bits."""
+    if operation.name is not ops.I_Mul:
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits > 64:
+        return False
+    value, amount = g.data_inputs(operation)
+    constant = g.int_constant(amount)
+    if constant is None:
+        value, amount = amount, value
+        constant = g.int_constant(amount)
+    if constant is None:
+        return False
+    demanded = demanded_low_bits(operation.results[0])
+    if demanded == 0 or demanded >= typ.bits:
+        return False
+    narrow = signed_low_bits(constant, demanded)
+    if abs(narrow) >= abs(signed_low_bits(constant, typ.bits)):
+        return False
+    product = ctx.emit(
+        operation,
+        ops.I_Mul,
+        (value, ctx.constant(operation, typ, narrow)),
+        LLVMValueType(typ),
+    )
+    ctx.replace(operation, product)
+    return True
+
+
+def _negation_operand(value: Value) -> Value | None:
+    """`x` if `value` is `0 - x` that nothing else reads."""
+    if not g.matches(value, ops.I_Sub) or len(value.uses) != 1:
+        return None
+    zero, negated = g.data_inputs(g.operation(value))
+    return negated if g.int_constant(zero) == 0 else None
+
+
+def _fold_negation(ctx: RewriteContext, operation: Operation) -> bool:
+    """`x * -1` is `0 - x` and `x * -2**k` is `0 - (x << k)`; `a - (0 - b)`
+    is `a + b` and `a + (0 - b)` is `a - b`, as DAGCombiner folds them."""
+    if operation.name not in (ops.I_Mul, ops.I_Sub, ops.I_Add):
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType):
+        return False
+    result_type = LLVMValueType(typ)
+    lhs, rhs = g.data_inputs(operation)
+    if operation.name is ops.I_Mul:
+        if g.int_constant(lhs) is not None:
+            lhs, rhs = rhs, lhs
+        factor = g.int_constant(rhs)
+        if factor is None or typ.bits > 64:
+            return False
+        magnitude = -signed_low_bits(factor, typ.bits)
+        if magnitude <= 0 or magnitude & (magnitude - 1):
+            return False
+        if magnitude > 1:
+            amount = ctx.constant(operation, typ, magnitude.bit_length() - 1)
+            lhs = ctx.emit(operation, ops.I_Shl, (lhs, amount), result_type)
+        zero = ctx.constant(operation, typ, 0)
+        negation = ctx.emit(operation, ops.I_Sub, (zero, lhs), result_type)
+        ctx.replace(operation, negation)
+        return True
+    if operation.name is ops.I_Add and _negation_operand(rhs) is None:
+        lhs, rhs = rhs, lhs
+    negated = _negation_operand(rhs)
+    if negated is None:
+        return False
+    name = ops.I_Add if operation.name is ops.I_Sub else ops.I_Sub
+    ctx.replace(operation, ctx.emit(operation, name, (lhs, negated), result_type))
+    if not rhs.uses:
+        invalidate_operation(g.operation(rhs))
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -689,6 +770,8 @@ REWRITE_RULES = (
     _fold_shifted_mask_scale,
     _narrow_masked_shift,
     _fold_constant_select,
+    _narrow_demanded_multiply,
+    _fold_negation,
     _split_multiply,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
