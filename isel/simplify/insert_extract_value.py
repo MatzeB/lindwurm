@@ -125,7 +125,7 @@ def _is_null(constant: Constant) -> bool:
     return False
 
 
-def _aggregate(fields: list[Constant], typ: LLVMType) -> Constant:
+def aggregate_constant(fields: list[Constant], typ: LLVMType) -> Constant:
     """The struct or array constant of `fields`, as LLVM's uniquing would
     give it: whole poison, undef or zero where all fields are."""
     if fields and all(isinstance(f, PoisonValue) for f in fields):
@@ -163,7 +163,7 @@ def _insert(
     if inner is None:
         return None
     fields[index] = inner
-    return _aggregate(fields, aggregate.type)
+    return aggregate_constant(fields, aggregate.type)
 
 
 def _recognized_undef(ctx: SimplifyContext, term: Term) -> bool:

@@ -59,7 +59,8 @@ assumption in its block precedes it; and the state of the current query
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
 `bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py`, `select.py`, `phi.py`,
-`get_element_pointer.py`, `load.py`, `insert_extract_value.py` -- next to what
+`get_element_pointer.py`, `load.py`, `insert_extract_value.py`,
+`integer_builtins.py` -- next to what
 they share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
@@ -355,6 +356,32 @@ asked of the `icmp` rules, LLVM's isICmpTrue), exact divisions, remainders
 of shifted and multiplied values, the signed negation patterns, dominating
 equality and threading. `mul.negation` is a proposal LLVM does not
 implement; its examples are marked missing.
+
+### integer_builtins.md
+
+All of it, after LLVM 23's simplifyCall for the integer intrinsics, as the
+`I_Call` rule; calls of other functions are left alone. Constant folding
+comes first (ConstantFoldCall): bit counts, byte and bit reversal, `abs`,
+min/max, saturating arithmetic, `pdep`/`pext`, funnel shifts, `smul.fix`,
+three-way comparisons and the overflow tuples, lane by lane for fixed
+vectors. Undef lanes do not fold; a zero `ctlz`/`cttz` or the minimum of
+`abs` with the poison flag set give poison lanes. Struct results take the
+uniqued forms of insert_extract_value.md. Then a poison argument of an
+intrinsic LLVM marks as propagating poison gives poison -- `pdep` is not
+one, so a zero mask still gives zero. Then simplifyUnaryIntrinsic (inverse
+pairs, `ctpop` of a power of two or of a value of at most the lowest bit),
+simplifyBinaryIntrinsic (nested `abs`, `cttz` of `1 << x`, `ctlz` of
+shifts of a negative constant, min/max saturation points, nested
+constants, shared operands and known order -- asked of the `icmp` rules
+without undef -- the three-way comparisons, overflow tuples of undef or
+equal operands, saturating identities, the `pdep`/`pext` identities) and
+the funnel-shift and fixed-point cases of simplifyIntrinsic.
+
+`can_create_poison()` knows the intrinsics that are defined on every input
+that is not poison, and those whose poison argument (`ctlz`, `cttz`,
+`abs`) is clear. Without `consider_flags` that argument is left out, as
+LLVM's simplifyWithOpsReplaced does for intrinsics: `x == -1 ? 1 :
+abs(x, true)` is `abs(x, true)`.
 
 ## Checking against combinespec
 

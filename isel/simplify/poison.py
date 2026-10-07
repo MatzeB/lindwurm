@@ -38,7 +38,15 @@ from llvm_ir.instructions import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
-from .context import Term, as_constant, constant_elements, property_flags, same
+from .context import (
+    Term,
+    as_constant,
+    constant_elements,
+    intrinsic,
+    is_zero,
+    property_flags,
+    same,
+)
 
 # The flags that make an operation poison on some inputs (LLVM's
 # hasPoisonGeneratingFlags): a value carrying them is not a replacement for
@@ -112,14 +120,59 @@ def directly_implies_poison(assumed: Term, term: Term, depth: int = 0) -> bool:
     )
 
 
-def can_create_poison(operation: Operation) -> bool:
+def can_create_poison(operation: Operation, *, consider_flags: bool = True) -> bool:
+    """LLVM's canCreatePoison; without `consider_flags` the poison flags of
+    an operation and the poison arguments of ctlz, cttz and abs are left
+    out."""
     name = operation.name
     flags = property_flags(operation.properties)
     if name is I_ICmp:
         return bool(flags & FLAG_SAMESIGN)
-    if name in (I_Shl, I_LShr, I_AShr, I_Call, I_UDiv, I_SDiv):
+    if name is I_Call:
+        return _call_can_create_poison(operation, consider_flags)
+    if name in (I_Shl, I_LShr, I_AShr, I_UDiv, I_SDiv):
         return True
     return bool(flags & POISON_FLAGS)
+
+
+# Intrinsics defined on every input that is not poison (canCreatePoison).
+_TOTAL_INTRINSICS = frozenset(
+    (
+        "llvm.ctpop",
+        "llvm.bswap",
+        "llvm.bitreverse",
+        "llvm.fshl",
+        "llvm.fshr",
+        "llvm.smax",
+        "llvm.smin",
+        "llvm.umax",
+        "llvm.umin",
+        "llvm.scmp",
+        "llvm.ucmp",
+        "llvm.sadd.with.overflow",
+        "llvm.uadd.with.overflow",
+        "llvm.ssub.with.overflow",
+        "llvm.usub.with.overflow",
+        "llvm.smul.with.overflow",
+        "llvm.umul.with.overflow",
+        "llvm.sadd.sat",
+        "llvm.uadd.sat",
+        "llvm.ssub.sat",
+        "llvm.usub.sat",
+    )
+)
+
+
+def _call_can_create_poison(call: Operation, consider_flags: bool) -> bool:
+    found = intrinsic(call.results[0]) if call.results else None
+    if found is None:
+        return True
+    name, arguments = found[0], found[1]
+    if name in ("llvm.ctlz", "llvm.cttz", "llvm.abs"):
+        if not consider_flags:
+            return False
+        return len(arguments) < 2 or not is_zero(arguments[1])
+    return name not in _TOTAL_INTRINSICS
 
 
 def implies_poison(assumed: Term, term: Term, depth: int = 0) -> bool:

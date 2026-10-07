@@ -619,6 +619,7 @@ def simplify_with_replaced(
         if not (isinstance(operand, Value) and operand.type is type_state)
     ):
         return None
-    if can_create_poison(operation):
+    # Intrinsics are taken without their poison arguments, as LLVM does.
+    if can_create_poison(operation, consider_flags=operation.name is not I_Call):
         return None
     return query(ctx, operation.name, operands, typ, recurse, operation.properties)

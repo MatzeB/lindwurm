@@ -41,6 +41,7 @@ from .generic_ops import (
     I_And,
     I_AShr,
     I_BitCast,
+    I_Call,
     I_ExtractValue,
     I_FPExt,
     I_FPToSI,
@@ -82,6 +83,7 @@ from .simplify import (
     get_element_pointer,
     icmp,
     insert_extract_value,
+    integer_builtins,
     load,
     mul_div_mod,
     select,
@@ -140,6 +142,8 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     # insert_extract_value.md
     I_InsertValue: insert_extract_value.simplify_insertvalue,
     I_ExtractValue: insert_extract_value.simplify_extractvalue,
+    # integer_builtins.md
+    I_Call: integer_builtins.simplify_call,
 }
 
 
