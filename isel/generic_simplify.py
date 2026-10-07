@@ -45,6 +45,7 @@ from .generic_ops import (
     I_FPToSI,
     I_FPToUI,
     I_FPTrunc,
+    I_ICmp,
     I_IntToPtr,
     I_LShr,
     I_Mul,
@@ -67,7 +68,7 @@ from .generic_ops import (
     constant_operation_name,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
-from .simplify import add_sub, bitops, bitshifts, casts, mul_div_mod
+from .simplify import add_sub, bitops, bitshifts, casts, icmp, mul_div_mod
 from .simplify.context import (
     RECURSION_LIMIT,
     Simplified,
@@ -109,22 +110,26 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_SDiv: mul_div_mod.simplify_sdiv,
     I_URem: mul_div_mod.simplify_urem,
     I_SRem: mul_div_mod.simplify_srem,
+    # icmp.md
+    I_ICmp: icmp.simplify_icmp,
 }
 
 
 def simplify_context(
     function: MIFunction,
     layout: DataLayout,
-    null_pointer_is_valid: bool,
+    source: Function | None = None,
     legalization: ScalarLegalizationPolicy | None = None,
 ) -> SimplifyContext:
-    """A context for simplifying in `function`, with `SIMPLIFY_RULES`."""
+    """A context for simplifying in `function`, with `SIMPLIFY_RULES`.
+    `source` is the LLVM function it came from, for its attributes."""
     return SimplifyContext(
         layout,
-        null_pointer_is_valid,
+        source is not None and null_pointer_is_valid(source),
         SIMPLIFY_RULES,
         legalization,
         function=function,
+        source=source,
     )
 
 
@@ -150,7 +155,7 @@ def simplify(
     typ = logical_type(result_type)
     if typ is None:
         return None
-    ctx.recurse, ctx.block = RECURSION_LIMIT, block
+    ctx.recurse, ctx.block, ctx.use_undef = RECURSION_LIMIT, block, True
     result = rule(ctx, operands, typ, properties)
     ctx.block = None
     if isinstance(result, Value):
@@ -205,6 +210,7 @@ def _simplify_operation(
     states = [value for value in operands if value.type is type_state]
     if len(states) > 1 or (len(operation.results) > 1 and not states):
         return False
+    ctx.position = operation
     simplified = simplify(
         ctx,
         operation.name,
@@ -213,6 +219,7 @@ def _simplify_operation(
         operation.properties,
         operation.block,
     )
+    ctx.position = None
     if simplified is None:
         return False
     if isinstance(simplified, Constant):

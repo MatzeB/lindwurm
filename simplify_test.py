@@ -37,7 +37,6 @@ from isel.cse import cse_constants
 from isel.generic_print import print_attributes, print_context
 from isel.generic_simplify import (
     SIMPLIFY_RULES,
-    null_pointer_is_valid,
     simplify_context,
     simplify_generic_mir,
 )
@@ -50,9 +49,28 @@ from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.print import print_function
+from mir.state_join import STATE_JOIN
 
 SUFFIX = ".simplified"
 DIVISIONS = frozenset((ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem))
+# Functions LLVM knows to allocate, deleting an unused call.
+ALLOCATION_FUNCTIONS = frozenset(("malloc", "calloc", "_Znwm", "_Znam"))
+# Intrinsics LLVM keeps although unused.
+EFFECTFUL_INTRINSICS = (
+    "llvm.assume",
+    "llvm.experimental.constrained.",
+    "llvm.mem",
+    "llvm.lifetime.",
+    "llvm.dbg.",
+    "llvm.stack",
+    "llvm.trap",
+    "llvm.debugtrap",
+    "llvm.va_",
+    "llvm.sideeffect",
+    "llvm.prefetch",
+    "llvm.experimental.guard",
+    "llvm.experimental.deopt",
+)
 CONSTANT_NAMES = frozenset(
     (
         ops.I_Constant,
@@ -97,6 +115,7 @@ def _canonical_text(function: MIFunction) -> str:
     cse_constants(function)
     remove_dead_code(function)
     _remove_dead_divisions(function)
+    _fold_state_joins(function)
     remove_dead_code(function)
     entry = function.entry()
     # An ARBITRARY state is kept even when nothing reads it any more.
@@ -113,15 +132,70 @@ def _canonical_text(function: MIFunction) -> str:
     return _print_text(function)
 
 
+def _removable(operation: Operation) -> bool:
+    """Whether LLVM deletes the operation once it is unused, though it
+    threads state here: a division, whose trap would be undefined, or a call
+    of an intrinsic without effects, as the examples declare them without
+    the attributes LLVM gives intrinsics."""
+    if operation.name in DIVISIONS:
+        return True
+    if operation.name is ops.I_Load:
+        source = operation.properties
+        load = source.value if isinstance(source, ops.LLVMSource) else None
+        return (
+            load is not None
+            and not getattr(load, "volatile", False)
+            and getattr(load, "ordering", None) is None
+        )
+    if operation.name is not ops.I_Call:
+        return False
+    callee = operation.operands[0].value.owner
+    if callee.name is not ops.I_Global:
+        return False
+    assert isinstance(callee, Operation)
+    source = callee.properties
+    if not isinstance(source, ops.LLVMSource) or not isinstance(source.value, Function):
+        return False
+    function = source.value
+    name = function.name
+    if name in ALLOCATION_FUNCTIONS or _allocates(function):
+        return True
+    return name.startswith("llvm.") and not name.startswith(EFFECTFUL_INTRINSICS)
+
+
+def _allocates(function: Function) -> bool:
+    attributes = list(function.attributes) + [
+        a for group in function.attribute_groups for a in group.attributes
+    ]
+    return any(
+        a.name == "allockind"
+        and isinstance(a.argument, str)
+        and "alloc" in a.argument.strip('"').split(",")
+        for a in attributes
+    )
+
+
+def _fold_state_joins(function: MIFunction) -> None:
+    """A state join left with one distinct input is that input."""
+    for block in function:
+        for operation in list(block.operations):
+            if operation.name is not STATE_JOIN:
+                continue
+            inputs = {id(o.value): o.value for o in operation.operands}
+            if len(inputs) == 1:
+                (state,) = inputs.values()
+                replace_uses_with(operation.results[0], state)
+                invalidate_operation(operation)
+
+
 def _remove_dead_divisions(function: MIFunction) -> None:
-    """Divisions thread state, as they may trap, so dead code removal keeps
-    them; LLVM deletes an unused one, whose trap would be undefined."""
+    """Remove what `_removable()` allows once nothing reads its data."""
     changed = True
     while changed:
         changed = False
         for block in function:
             for operation in list(block.operations):
-                if operation.name not in DIVISIONS:
+                if not _removable(operation):
                     continue
                 data = [r for r in operation.results if r.type is not type_state]
                 if any(result.uses for result in data):
@@ -185,7 +259,7 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 if verbose:
                     print(f"SKIP {label}")
                 continue
-            context = simplify_context(actual, layout, null_pointer_is_valid(function))
+            context = simplify_context(actual, layout, function)
             simplify_generic_mir(actual, context)
             actual_text = _canonical_text(actual)
             expected_text = _canonical_text(_transfer(expected_function, name))
@@ -234,7 +308,7 @@ def _simplify_module(text: str, label: str) -> int:
         if not function.basic_blocks:
             continue
         mir = llvm2mir(function)
-        context = simplify_context(mir, layout, null_pointer_is_valid(function))
+        context = simplify_context(mir, layout, function)
         simplify_generic_mir(mir, context)
         remove_dead_code(mir)
         sys.stdout.write(_print_text(mir))

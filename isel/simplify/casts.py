@@ -340,7 +340,7 @@ def _fold_scalar_cast(
     return None
 
 
-def _fold_cast(
+def fold_cast(
     name: OperationName, constant: Constant, typ: LLVMType
 ) -> Constant | None:
     """`cast.constant` for casts other than bitcast, after LLVM's
@@ -362,7 +362,7 @@ def _fold_cast(
         for lane in constant.operands:
             if not isinstance(lane, Constant):
                 return None
-            folded = _fold_cast(name, lane, typ.element_type)
+            folded = fold_cast(name, lane, typ.element_type)
             if folded is None:
                 return None
             lanes.append(folded)
@@ -476,7 +476,7 @@ def _simplify_cast(
     source = operands[0]
     constant = as_constant(source)
     if constant is not None:
-        folded = _fold_cast(name, constant, typ)
+        folded = fold_cast(name, constant, typ)
         if folded is not None:
             return folded
         # addrspacecast.nonnull.null: a null operand breaks the promise.

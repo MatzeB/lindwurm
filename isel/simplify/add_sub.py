@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import Operation, Value
 from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -23,13 +22,10 @@ from isel.generic_ops import (
     I_Sub,
     I_Trunc,
     I_Xor,
-    LLVMSource,
 )
 from llvm_ir.constants import Constant
-from llvm_ir.data_layout import DataLayout, LayoutError
-from llvm_ir.gep import signed_index
-from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, GetElementPtr
-from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
+from llvm_ir.instructions import FLAG_NSW, FLAG_NUW
+from llvm_ir.types import IntegerType, PointerType, VectorType
 from llvm_ir.types import Type as LLVMType
 
 from .binary import fold_or_commute, is_known_negation, simplify_associative
@@ -50,13 +46,13 @@ from .context import (
     query,
     same,
     scalar,
-    signed,
     splat,
     term_type,
     undef,
     zero,
 )
 from .known_bits import known_bits
+from .value_tracking import strip_offsets
 
 _STRIPPED = frozenset((I_GetElementPtr, I_PtrAdd, I_AddrSpaceCast, I_BitCast))
 
@@ -122,65 +118,6 @@ def simplify_add(
     return simplify_associative(ctx, I_Add, left, right, typ)
 
 
-def _constant_gep_offset(gep: GetElementPtr, layout: DataLayout) -> int | None:
-    """The byte offset of a GEP whose indices are all constant, scalar or
-    splat, also of vectors of pointers; None for any other."""
-    indices = gep.operands[1:]
-    typ: LLVMType = gep.source_element_type
-    offset = 0
-    try:
-        for position, index in enumerate(indices):
-            amount = splat(index) if isinstance(index, Constant) else None
-            index_type = scalar(index.type)
-            if amount is None or not isinstance(index_type, IntegerType):
-                return None
-            amount = signed_index(amount, index_type.bits)
-            if position == 0:
-                offset += amount * layout.alloc_size(typ)
-            elif isinstance(typ, StructType):
-                offset += layout.struct_layout(typ).field_offsets[amount]
-                typ = typ.element_types[amount]
-            elif isinstance(typ, (ArrayType, VectorType)):
-                typ = typ.element_type
-                offset += amount * layout.alloc_size(typ)
-            else:
-                return None
-    except (LayoutError, IndexError):
-        return None
-    return offset
-
-
-def _strip_offsets(ctx: SimplifyContext, value: Value) -> tuple[Value, int]:
-    """The base of `value` and its constant byte offset, through GEPs and
-    ptradds with constant offsets and through pointer casts, as LLVM's
-    stripAndAccumulateConstantOffsets with non-inbounds GEPs allowed."""
-    offset = 0
-    while True:
-        operation = value.owner
-        name = operation.name
-        if name not in _STRIPPED:
-            return value, offset
-        assert isinstance(operation, Operation)
-        if name is I_GetElementPtr:
-            source = operation.properties
-            assert isinstance(source, LLVMSource)
-            gep = source.value
-            assert isinstance(gep, GetElementPtr)
-            constant = _constant_gep_offset(gep, ctx.layout)
-            if constant is None:
-                return value, offset
-            offset += constant
-        elif name is I_PtrAdd:
-            step = operation.operands[1].value
-            amount, step_type = splat(step), term_type(step)
-            if step_type is not None:
-                step_type = scalar(step_type)
-            if amount is None or not isinstance(step_type, IntegerType):
-                return value, offset
-            offset += signed(amount, step_type.bits)
-        value = operation.operands[0].value
-
-
 def _pointer_difference(
     ctx: SimplifyContext, left: Term, right: Term, typ: LLVMType
 ) -> Constant | None:
@@ -193,8 +130,8 @@ def _pointer_difference(
         if cast is None:
             return None
         pointers.append(cast.operands[0].value)
-    left_base, left_offset = _strip_offsets(ctx, pointers[0])
-    right_base, right_offset = _strip_offsets(ctx, pointers[1])
+    left_base, left_offset = strip_offsets(ctx, pointers[0])
+    right_base, right_offset = strip_offsets(ctx, pointers[1])
     if left_base is not right_base:
         return None
     pointer = scalar(term_type(pointers[0]) or typ)

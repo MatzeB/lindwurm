@@ -46,20 +46,31 @@ endianness; whether the function has `null_pointer_is_valid`
 must not assume away; the rule table; once scalar operations are legalized
 the `ScalarLegalizationPolicy` that did it; the function, for its
 dominator tree, which is computed once on first use (the simplifier never
-changes control flow); and the state of the current query (recursion
-budget, block). `simplify_context()` makes one with `SIMPLIFY_RULES`.
+changes control flow); the LLVM function it came from, for argument
+attributes (`nonnull`, `dereferenceable`, `byval`, `range`); the operation
+being simplified if it exists, whose position decides whether an
+assumption in its block precedes it; and the state of the current query
+(recursion budget, block, whether undef may be refined).
+`simplify_context()` makes one with `SIMPLIFY_RULES`.
 
 ## Modules
 
 `isel/generic_simplify.py` holds the rule table, the entry points,
 materialization and the function pass. The rules live in `isel/simplify/`,
 one module per combinespec specification -- `casts.py`, `add_sub.py`,
-`bitops.py`, `bitshifts.py`, `mul_div_mod.py` -- next to what they share: `context.py` (the context, `query()`,
+`bitops.py`, `bitshifts.py`, `mul_div_mod.py`, `icmp.py` -- next to what they
+share: `context.py` (the context, `query()`,
 reading operands, flags, constants and PHIs), `binary.py` (folding integer
 constants, commuting constants to the right, LLVM's
 simplifyAssociativeBinOp, expandCommutativeBinOp, isKnownNegation,
-threadBinOpOverSelect and threadBinOpOverPHI), `conditions.py` (what
-dominating branches imply) and `known_bits.py`. The submodules reach the
+threadBinOpOverSelect and threadBinOpOverPHI), `predicates.py` (comparison
+predicate algebra), `constant_range.py` (LLVM's ConstantRange and
+computeConstantRange, with range metadata and attributes),
+`value_tracking.py` (isKnownNonZero, isKnownNonEqual, impliesPoison,
+underlying objects and object sizes), `conditions.py` (isImpliedCondition,
+dominating branch conditions and `llvm.assume`) and `known_bits.py`.
+Intrinsic calls are `I_Call`s of an `I_Global` function; `intrinsic()`
+gives the name without type suffixes and the data arguments. The submodules reach the
 table only through the context, so they need not import
 `generic_simplify`.
 
@@ -259,6 +270,21 @@ So far the rules that need no comparison reasoning or new analyses:
 `bitops.reassociate`, `bitops.distribute`, `bitops.select-absorb`, the
 select and PHI threading and `bitops.dominating-equality`.
 
+### icmp.md
+
+All of it, in the order of LLVM 23's simplifyICmpInst and its helpers:
+constant folding (integers lane by lane, null and global pointers), basic
+poison/undef/self identities, Boolean operands and implication, comparisons
+with zero (known bits, known nonzero), constant ranges (the exact region of
+`X p C` against computeConstantRange), unsigned conversions' sign, multiplied
+residues, annotated ranges, extensions and address casts, known inequality,
+cancelling adds, `or`/`and`/`urem` bounds, strict decreases, scaled bounds,
+odd subtractions, negated zero-extensions, power-of-two shifts, the same
+operation on both sides, min/max intrinsics, saturation, monotonic values,
+dominating `llvm.assume` calls, dominating branch conditions, pointer
+offsets, disjoint storage, noalias calls, non-escaping allocations (with
+LLVM's known caveat, issue 54002), and threading over selects and PHIs.
+
 ### mul_div_mod.md
 
 All of it, after LLVM 23's simplifyMulInst, simplifyDiv, simplifyRem,
@@ -288,8 +314,11 @@ The checkout is `--combinespec-dir`, `$COMBINESPEC` or `~/dev/combinespec`.
 Each example pairs an input `f` with the expected `f.simplified`. Both are
 transferred to generic MIR and the input is simplified. Both sides then
 share equal constants (`cse_constants`; the parser does not unique them),
-lose their dead code -- including divisions whose result nothing reads and
-`ARBITRARY` states nothing reads, which our state threading would keep -- and
+lose their dead code -- including what LLVM deletes when unused although our
+state threading keeps it: divisions, non-volatile loads, calls of
+allocation functions and of intrinsics without effects (the examples
+declare intrinsics without the attributes LLVM gives them), `ARBITRARY`
+states and state joins of a single state -- and
 all value names (and the record of used names) but
 those of function arguments and block labels, and order their constant definitions in the entry block
 by content; a pair passes if both print alike. Only pairs whose input contains an

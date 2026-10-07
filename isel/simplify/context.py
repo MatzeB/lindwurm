@@ -9,6 +9,7 @@ so rules need not care which they have. LLVM constants are not uniqued, so
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -27,8 +28,10 @@ from isel.generic_ops import (
     FloatConstant,
     GeneratedSource,
     GenericAttributes,
+    I_Call,
     I_Constant,
     I_FloatConstant,
+    I_Global,
     I_IntConstant,
     I_PoisonValue,
     I_UndefValue,
@@ -50,11 +53,13 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Argument, Function
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, VectorType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
+from mir.mistate import type_state
 
 # How deep LLVM's InstructionSimplify recurses from a public entry point.
 RECURSION_LIMIT = 3
@@ -88,6 +93,11 @@ class SimplifyContext:
     # The function simplified in, for dominance; without it, rules that need
     # dominance do not apply.
     function: MIFunction | None = None
+    # The LLVM function the MIR came from, for argument attributes.
+    source: Function | None = field(default=None, repr=False)
+    # The operation simplified, if it exists: where in its block it is, for
+    # assumptions that must come before it.
+    position: Operation | None = field(default=None, repr=False)
     dominators: DominatorTree[Block] | None = field(default=None, repr=False)
 
 
@@ -459,10 +469,64 @@ def one(typ: LLVMType) -> Constant:
     return int_constant([1] * lanes, typ)
 
 
+# Type suffixes of overloaded intrinsics: i8, v4i32, nxv2f64, p0, f16 ...
+_TYPE_SUFFIX = re.compile(r"(nx)?(v\d+)?(i\d+|f\d+|bf16|p\d+|ppcf128)")
+
+
+def intrinsic_base(name: str) -> str:
+    """The name of an intrinsic without its type suffixes."""
+    parts = name.split(".")
+    while len(parts) > 2 and _TYPE_SUFFIX.fullmatch(parts[-1]):
+        parts.pop()
+    return ".".join(parts)
+
+
+def callee(operation: Operation) -> Function | None:
+    """The function a call calls directly."""
+    if operation.name is not I_Call or not operation.operands:
+        return None
+    target = operation.operands[0].value.owner
+    if target.name is not I_Global:
+        return None
+    assert isinstance(target, Operation)
+    source = target.properties
+    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
+        return None
+    return source.value
+
+
+def intrinsic(term: Term) -> tuple[str, list[Value], Function] | None:
+    """The base name, data arguments and callee of an intrinsic call."""
+    call = producer(term, I_Call)
+    if call is None:
+        return None
+    function = callee(call)
+    if function is None or not function.name.startswith("llvm."):
+        return None
+    arguments = [
+        operand.value
+        for operand in call.operands[1:]
+        if operand.value.type is not type_state
+    ]
+    return intrinsic_base(function.name), arguments, function
+
+
+def entry_argument(ctx: SimplifyContext, term: Term) -> Argument | None:
+    """The LLVM argument a function argument of the MIR comes from."""
+    if isinstance(term, Constant) or ctx.source is None or ctx.function is None:
+        return None
+    if term.owner is not ctx.function.entry() or term.number == 0:
+        return None
+    arguments = ctx.source.arguments
+    index = term.number - 1
+    return arguments[index] if index < len(arguments) else None
+
+
 def binary_operands(term: Term, name: OperationName) -> tuple[Value, Value] | None:
     """The operands of the binary `name` operation defining `term`."""
     operation = producer(term, name)
     if operation is None:
         return None
-    first, second = operation.operands
-    return first.value, second.value
+    # A division that may trap takes state after its two operands.
+    operands = operation.operands
+    return operands[0].value, operands[1].value
