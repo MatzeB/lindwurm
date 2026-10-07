@@ -35,6 +35,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: widened conditions, recomputed zeros
+
+On `claude_2` (`452752a` to `4b04093`) against main `dd4e4e1`, static counts
+and callgrind instruction counts. Widening `setcc` results before
+allocation (`452752a`) left sqlite3 91 instructions and the default set 31
+instructions larger: the allocator copied the zero to the register of the
+tied result. Recomputing values as cheap as a move instead of copying them
+turns that around:
+
+- **Default set**: 343717 instructions against 344703 (-986), smaller in 106
+  of 132 programs and larger in none; 11 fewer stack accesses. Callgrind
+  total unchanged; `Shootout/fib2` and `Shootout-C++/fibo` 0.97.
+- **MultiSource** (instructions, main to now; callgrind ratio):
+
+  | program | main | now | Ir |
+  |---|---|---|---|
+  | sqlite3 | 151974 | 151225 | 0.99 |
+  | Adobe simple_types_constant_folding | 110233 | 109962 | 1.00 |
+  | siod | 35303 | 35172 | 1.00 |
+  | spiff | 6217 | 6196 | 1.00 |
+  | bison | 28059 | 27942 | 1.00 |
+  | bc | 17426 | 17388 | 1.00 |
+
+- Widening also results read in other blocks came out within one
+  instruction on the default set and 10 instructions larger on these six,
+  so `widen_setcc()` keeps to results read in their own block.
+
 ## 2026-10-07: needless sign and zero extensions
 
 On `claude_2` against main `8cb015b`: narrow signed division by its own
