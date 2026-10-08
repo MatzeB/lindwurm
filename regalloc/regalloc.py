@@ -12,6 +12,7 @@ import math
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
+from itertools import groupby
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -64,6 +65,7 @@ from .liveness import (
     print_liveness,
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
+from .nextuse import LOOP_EXIT_PENALTY
 
 DEBUG = False
 
@@ -294,8 +296,8 @@ class RegAllocContext:
     # Header arguments standing in for a value throughout a loop. They hold
     # its bits, so they share its stack slot.
     carried: dict[Value, CarriedValue] = field(default_factory=dict, repr=False)
-    # Carried arguments whose shared slot was filled before their loop: the
-    # store of the value they stand in for serves them too.
+    # Arguments defined in memory by incoming transfers, or carried arguments
+    # whose shared slot was filled before the loop. No definition store needed.
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
 
 
@@ -2189,6 +2191,9 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
         )
     remove_block_argument(argument)
     ctx.demoted_arguments.append(argument)
+    # Incoming transfers define this value in memory. A later boundary may
+    # drop a reloaded register copy, but must not store from the removed phi.
+    ctx.filled_on_entry.add(argument)
 
 
 def _entry_state(
@@ -2202,8 +2207,9 @@ def _entry_state(
     memory requirements, using their own actual representatives.
 
     With an unallocated predecessor, rank arguments and live-through values
-    together by next use within a shared loop-pressure budget. Body preferences
-    take priority over entry-edge locations. Ordinary blocks keep inherited
+    together by next use. The pressure budget limits only values needed after
+    the loop. Body preferences take priority over entry-edge locations.
+    Ordinary blocks keep inherited
     locations until pressure or an instruction constraint requires a change.
     """
     state = AllocState()
@@ -2269,13 +2275,23 @@ def _entry_state(
     arguments = _block_arguments(ctx, block)
     assigned_units = state.assigned_units() | ctx.unallocatable_units
     entries = [*arguments, *live_ins] if loop_entry else arguments
-    budgets = _loop_entry_budgets(ctx, block, entries) if loop_entry else {}
-    entries.sort(
-        key=lambda value: _loop_entry_priority(ctx, next_uses, assigned_units, value)
-        if loop_entry
-        else (_next_use_distance(next_uses, value), False, ctx.value_order[value])
+    budgets = (
+        _loop_entry_budgets(ctx, block, entries) if loop_entry else LoopEntryBudget({})
     )
-    for argument in entries:
+    ordered = (
+        _loop_entry_order(ctx, state, next_uses, entries)
+        if loop_entry
+        else iter(
+            sorted(
+                entries,
+                key=lambda value: (
+                    _next_use_distance(next_uses, value),
+                    ctx.value_order[value],
+                ),
+            )
+        )
+    )
+    for argument in ordered:
         if loop_entry and argument.owner is not block:
             _place_loop_live_in(
                 ctx, block, state, argument, allocated, next_uses, budgets
@@ -2304,7 +2320,7 @@ def _entry_state(
             continue
         assert isinstance(argument_type, RegisterClassResult)
         banks = [bank for bank in ctx.pressure_banks if bank.domain(argument.type)]
-        if loop_entry and any(budgets[bank.name] <= 0 for bank in banks):
+        if loop_entry and not budgets.fits(banks, next_uses, argument):
             _demote_argument(ctx, block, argument)
             state.in_memory.add(argument)
             continue
@@ -2348,8 +2364,7 @@ def _entry_state(
         state.register[argument] = register
         assigned_units |= register.register_units
         if loop_entry:
-            for bank in banks:
-                budgets[bank.name] -= 1
+            budgets.consume(banks)
     return state
 
 
@@ -2420,14 +2435,53 @@ def _loop_entry_priority(
     return _next_use_distance(next_uses, value), not preferred, ctx.value_order[value]
 
 
+def _loop_entry_order(
+    ctx: RegAllocContext,
+    state: AllocState,
+    next_uses: FlowCursor,
+    values: list[Value],
+) -> Iterator[Value]:
+    """Reevaluate register preferences as each equally urgent value is placed."""
+    values.sort(key=lambda value: _next_use_distance(next_uses, value))
+    for _, group in groupby(
+        values, key=lambda value: _next_use_distance(next_uses, value)
+    ):
+        pending = list(group)
+        while pending:
+            assigned = state.assigned_units() | ctx.unallocatable_units
+            index = min(
+                range(len(pending)),
+                key=lambda i: _loop_entry_priority(
+                    ctx, next_uses, assigned, pending[i]
+                ),
+            )
+            yield pending.pop(index)
+
+
+@dataclass(slots=True)
+class LoopEntryBudget:
+    remaining: dict[str, int]
+
+    def fits(
+        self, banks: list[PressureBank], next_uses: FlowCursor, value: Value
+    ) -> bool:
+        return _next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY or all(
+            self.remaining[bank.name] > 0 for bank in banks
+        )
+
+    def consume(self, banks: list[PressureBank]) -> None:
+        for bank in banks:
+            self.remaining[bank.name] -= 1
+
+
 def _loop_entry_budgets(
     ctx: RegAllocContext, block: Block, entries: list[Value]
-) -> dict[str, int]:
-    """Reserve space for the loop's internal register demand in each bank."""
+) -> LoopEntryBudget:
+    """Reserve loop demand before admitting values only needed after the loop."""
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
     peak = ctx.loop_pressure.get(loop, {})
-    budgets: dict[str, int] = {}
+    budgets = LoopEntryBudget({})
     for bank in ctx.pressure_banks:
         incoming = sum(
             1
@@ -2438,7 +2492,7 @@ def _loop_entry_budgets(
             )
         )
         internal = max(0, peak.get(bank.name, 0) - incoming)
-        budgets[bank.name] = max(0, len(bank.registers) - internal)
+        budgets.remaining[bank.name] = max(0, len(bank.registers) - internal)
     return budgets
 
 
@@ -2449,7 +2503,7 @@ def _place_loop_live_in(
     value: Value,
     allocated: list[Block],
     next_uses: FlowCursor,
-    budgets: dict[str, int],
+    budgets: LoopEntryBudget,
 ) -> None:
     """Place one live-through value in the shared loop-entry priority order."""
     assert ctx.flow is not None
@@ -2465,7 +2519,7 @@ def _place_loop_live_in(
         # constant there costs no more, without reserving a loop register.
         return
     banks = [bank for bank in ctx.pressure_banks if bank.domain(value.type)]
-    if any(budgets[bank.name] <= 0 for bank in banks):
+    if not budgets.fits(banks, next_uses, value):
         if value not in state.in_memory:
             _yield_register(ctx, state, value)
         return
@@ -2499,8 +2553,7 @@ def _place_loop_live_in(
             _yield_register(ctx, state, value)
         return
     state.register[value] = register
-    for bank in banks:
-        budgets[bank.name] -= 1
+    budgets.consume(banks)
 
 
 def _loop_entry_register(

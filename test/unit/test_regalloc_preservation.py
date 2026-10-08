@@ -117,13 +117,19 @@ def _allocate(
     def reload(before: Operation, _slot: StackObject) -> Value:
         return insert(before, LOAD).add_result(RegisterClassResult(CLS))
 
+    def rematerialize(before: Operation, value: Value) -> Value:
+        assert isinstance(value.owner, Operation)
+        assert not value.owner.operands
+        assert isinstance(value.owner.name, MIOperationName)
+        return insert(before, value.owner.name).add_result(RegisterClassResult(CLS))
+
     function.blocks.append(Block(parent=function))  # the empty ABI exit
     context = RegAllocContext(
         liveness=compute_liveness(set(), function),
         unallocatable_units=reserved,
         unallocatable_modeled=set(),
         make_copy=copy,
-        rematerialize=copy,
+        rematerialize=rematerialize,
         can_commute=lambda _: (),
         make_spill_slot=lambda _: StackObject(8, 8),
         spill=spill,
@@ -472,31 +478,39 @@ def test_loop_entry_ranks_phi_and_live_through_by_next_use(phi_first: bool) -> N
 
 
 @pytest.mark.parametrize("phi_first", [False, True])
-def test_loop_entry_pressure_budget_is_shared_with_phis(phi_first: bool) -> None:
+@pytest.mark.parametrize("use_in_header", [False, True])
+def test_loop_entry_used_values_bypass_pressure_budget(
+    phi_first: bool, use_in_header: bool
+) -> None:
     function, entry, through = _function()
     loop, done = (Block(parent=function) for _ in range(2))
     function.blocks.extend((loop, done))
     argument = loop.add_argument(RegisterClassResult(CLS))
     _op(entry, JUMP)
     entry.add_successor(loop).add_operand(through)
+    body = loop
+    if not use_in_header:
+        body = Block(parent=function)
+        function.blocks.insert(function.blocks.index(done), body)
+        _op(loop, JUMP)
+        loop.add_successor(body)
     temporaries = [
-        _op(loop, LOAD).add_result(RegisterClassResult(CLS)) for _ in range(3)
+        _op(body, LOAD).add_result(RegisterClassResult(CLS)) for _ in range(3)
     ]
     first, second = (argument, through) if phi_first else (through, argument)
-    _input(_op(loop), first)
-    use = _op(loop)
+    _input(_op(body), first)
+    use = _op(body)
     for value in temporaries:
         _input(use, value)
-    _input(_op(loop), second)
-    _op(loop, BRANCH)
-    loop.add_successor(loop).add_operand(argument)
-    loop.add_successor(done)
+    _input(_op(body), second)
+    _op(body, BRANCH)
+    body.add_successor(loop).add_operand(argument)
+    body.add_successor(done)
     _op(done, END)
     context = _allocate(function, pressure_banks=(PressureBank("test", REGS),))
-    # Peak demand is two entry values plus three temporaries: only one of
-    # the entry values fits, regardless of whether it is a phi.
+    # Both values have uses inside the loop, despite its high peak pressure.
     assert first in context.entry_states[loop].register
-    assert second not in context.entry_states[loop].register
+    assert second in context.entry_states[loop].register
 
 
 def test_loop_phi_prefers_next_use_over_preheader_assignment() -> None:
@@ -571,11 +585,11 @@ def test_loop_live_through_budget_leaves_room_for_internal_pressure() -> None:
     use = _op(loop)
     for value in (argument, *temporaries):
         _input(use, value)
-    for value in values:
-        _input(_op(loop), value)
     _op(loop, BRANCH)
     loop.add_successor(loop).add_operand(argument)
     loop.add_successor(done)
+    for value in values:
+        _input(_op(done), value)
     _op(done, END)
     context = _allocate(function, pressure_banks=(PressureBank("test", REGS),))
     entry_state = context.entry_states[loop]
@@ -586,7 +600,10 @@ def test_loop_live_through_budget_leaves_room_for_internal_pressure() -> None:
     assert len(entry_state.in_memory & set(values)) == 3
 
 
-def test_loop_live_through_ties_satisfy_available_use_preferences_first() -> None:
+@pytest.mark.parametrize("fixed_use", [False, True])
+def test_loop_live_through_ties_satisfy_available_use_preferences_first(
+    fixed_use: bool,
+) -> None:
     function, entry, first = _function()
     values = [first, *(entry.add_argument(FixedRegisterResult(r)) for r in REGS[1:])]
     loop, done = (Block(parent=function) for _ in range(2))
@@ -594,7 +611,7 @@ def test_loop_live_through_ties_satisfy_available_use_preferences_first() -> Non
     argument = loop.add_argument(RegisterClassResult(CLS))
     _op(entry, JUMP)
     entry.add_successor(loop).add_operand(first)
-    _input(_op(loop), argument, REGS[0])
+    _input(_op(loop), argument, REGS[0] if fixed_use else None)
     _op(loop, BRANCH)
     loop.add_successor(loop).add_operand(argument)
     loop.add_successor(done)

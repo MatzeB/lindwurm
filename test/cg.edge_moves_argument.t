@@ -9,6 +9,7 @@
   \tsubq\t$56, %rsp (esc)
   \tmovq\t%rbp, 48(%rsp) (esc)
   \tleaq\t48(%rsp), %rbp (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
   \tmovq\t%rbx, -48(%rbp) (esc)
   \txorl\t%ebx, %ebx (esc)
   \tmovq\t%r14, -40(%rbp) (esc)
@@ -24,17 +25,17 @@
   \t.p2align\t4 (esc)
   .LBB0_1:
   \ttestb\t%bl, %bl (esc)
-  \tje\t.LBB0_3 (esc)
+  \tje\t.LBB0_4 (esc)
   .LBB0_2:
   \tmovsd\t8(%r14), %xmm1 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \tcallq\t*%rbx (esc)
   \ttestq\t%r15, %r15 (esc)
   \tjg\t.LBB0_2 (esc)
-  .LBB0_3:
-  \tmovsd\t8(%r14), %xmm0 (esc)
-  \tmovsd\t%xmm0, (%r14,%r15,8) (esc)
   \txorps\t%xmm0, %xmm0 (esc)
+  .LBB0_4:
+  \tmovsd\t8(%r14), %xmm1 (esc)
+  \tmovsd\t%xmm1, (%r14,%r15,8) (esc)
   \tmovsd\t%xmm0, (%r14,%r12,8) (esc)
   \ttestb\t%bl, %bl (esc)
   \tje\t.LBB0_1 (esc)

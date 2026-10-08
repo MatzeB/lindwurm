@@ -33,9 +33,12 @@ from regalloc.regalloc import (
     AllocState,
     Transfer,
     _coalesce_spill_slots,
+    _demote_argument,
+    _emit_deferred_spills,
     _evict_register,
     _seed_state,
     _stack_object,
+    _yield_register,
     reconcile_edge,
 )
 from regalloc_test import R0 as TRACE_R0
@@ -137,6 +140,23 @@ def _argument(block: Block, register_class: RegisterClass = CLS) -> Value:
 def _flow(function: MIFunction) -> FlowInfo:
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     return compute_flow(function, compute_liveness(set(), function), loops)
+
+
+def test_displaced_demoted_phi_is_filled_by_its_incoming_transfers() -> None:
+    function, blocks = _function({"entry": ("join",), "join": ()})
+    source = _argument(blocks["entry"])
+    argument = _argument(blocks["join"])
+    edge = blocks["entry"].outs[0]
+    edge.add_operand(source)
+    trace = Trace()
+    context = _context(trace)
+    context.value_order[argument] = 0
+    _demote_argument(context, blocks["join"], argument)
+    assert context.pending_transfers[edge][0].target is argument
+    # A later boundary drops a register copy of this memory-defined value.
+    _yield_register(context, AllocState(), argument)
+    _emit_deferred_spills(context, function)
+    assert not trace.emitted  # In particular, no store from the removed phi.
 
 
 def test_fixed_value_lookahead_includes_clobbers_of_its_copy_registers() -> None:

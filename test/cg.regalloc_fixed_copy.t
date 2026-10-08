@@ -7,7 +7,8 @@
   .type\tinit_array,@function (esc)
   init_array:
   \tpushq\t%r15 (esc)
-  \tsubq\t$16, %rsp (esc)
+  \tpushq\t%rbx (esc)
+  \tsubq\t$24, %rsp (esc)
   \tmovsd\t.Lconst.init_array.f64.7ff8000000000000(%rip), %xmm0 (esc)
   \txorl\t%r10d, %r10d (esc)
   \tmovq\t%r9, (%rsp) (esc)
@@ -21,8 +22,6 @@
   \tjne\t.LBB0_5 (esc)
   \tleal\t(%rcx,%rcx), %r11d (esc)
   \timulq\t$560, %rcx, %rcx (esc)
-  \tmovq\t%r14, %r15 (esc)
-  \tmovq\t%rbx, %r14 (esc)
   \tmovq\t%r9, %rbx (esc)
   \tmovq\t%rsi, %r9 (esc)
   \tmovq\t%rcx, %rsi (esc)
@@ -38,8 +37,6 @@
   \tjne\t.LBB0_3 (esc)
   \tmovq\t%r9, %rsi (esc)
   \tmovq\t%rbx, %r9 (esc)
-  \tmovq\t%r14, %rbx (esc)
-  \tmovq\t%r15, %r14 (esc)
   \txorl\t%r10d, %r10d (esc)
   .LBB0_5:
   \txorl\t%ecx, %ecx (esc)
@@ -55,7 +52,8 @@
   \tmovq\t%rcx, %rax (esc)
   \tcltd (esc)
   \tidivl\t%esi (esc)
-  \taddq\t$16, %rsp (esc)
+  \taddq\t$24, %rsp (esc)
+  \tpopq\t%rbx (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
   .LBB0_9:
@@ -93,7 +91,8 @@
   \tleal\t1(%rcx), %eax (esc)
   \txorl\t%edx, %edx (esc)
   \tdivl\t%r9d (esc)
-  \taddq\t$16, %rsp (esc)
+  \taddq\t$24, %rsp (esc)
+  \tpopq\t%rbx (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
   .Lfunc_end0:

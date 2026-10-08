@@ -581,9 +581,18 @@ The allocator ranks original block arguments and live-through values together
 by next-use distance. Neither kind has intrinsic priority. Among equal next-use
 distances, values with an available surviving use preference go first: an
 arbitrary choice for one value must not take the register another equally
-urgent value specifically needs. Both kinds consume the same pressure budget.
+urgent value specifically needs.
+Within each equal-distance group, availability is reevaluated after every
+assignment. A value whose preferred register was just taken must not displace
+another equally urgent value's still-available preference through an arbitrary
+fallback choice.
 Arguments that do not fit are demoted to memory; the ordinary join's rare-use
 demotion heuristic does not run here.
+
+Incoming transfers fill a demoted argument's slot. It is therefore marked as
+defined in memory, just like a carried argument whose shared slot is already
+filled. If a later boundary drops a reloaded copy, deferred spilling must not
+try to store from the removed argument definition.
 
 A rematerializable invariant whose loop uses all require a fixed-register,
 tied, or phi copy does not reserve a register. Recreating it at those uses costs
@@ -591,12 +600,16 @@ no more than the copy. Invariants with an in-place use remain eligible, as do
 unused values carried through an inner loop to a later use, within the budget.
 
 Before allocation, `_measure_loop_pressure()` records each loop's peak demand
-per bank, including nested loops. Subtracting the original header arguments
-and live-ins defined outside the loop estimates internal temporary demand.
-Bank capacity minus internal demand is the shared budget for entry values.
-The budget and compatible free registers both limit selection. Values beyond
-that limit enter in memory, or are rematerialized at their uses. Without
-pressure banks, only the physical register limit applies. Bank-wide demand
+per bank, including nested loops. Values whose next-use distance is below the
+loop-exit penalty compete for compatible free registers without a pressure cap.
+Subtracting incoming values from peak demand estimates the space needed by
+internal temporaries. Bank capacity minus that demand gives an entry budget.
+Every selected value consumes this budget, but only values whose next use is
+at or beyond the loop-exit penalty are rejected when it is exhausted. This
+keeps dormant values out of registers needed by the loop without capping
+values used within it.
+Values beyond either limit enter in memory, or are rematerialized at their uses.
+Without pressure banks, only the physical register limit applies. Bank-wide demand
 is an estimate: register subclasses and fixed constraints can still cause
 spills in the body.
 

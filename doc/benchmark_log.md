@@ -35,6 +35,79 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: shared loop-entry ranking and a dormant-value pressure cap
+
+Measured `93c8408` (before amending this report) against main `7ba9823`,
+with the earlier `7239e14` measurement (`f12ad09` after its report amendment)
+as the previous work-branch checkpoint. This includes the shared PHI/live-in
+ordering and frequent incoming-edge preference from `d946b03`. Loop-entry
+values below the loop-exit next-use penalty bypass the pressure cap; values
+needed later must fit the budget remaining after earlier selections.
+Equal-distance register preferences are reevaluated after each assignment.
+
+The first checkpoint, `d946b03`, was not usable: SQLite failed compilation
+because deferred spilling tried to store a removed, demoted argument, and
+Ackermann gained 31.25% instructions from equal-distance register shuffles.
+Incoming transfers now mark demoted arguments as already defined in memory,
+and dynamic tie-breaking fixes the shuffles. A hard pressure cap for all
+entry values also gave SQLite's dispatch header no GPR budget because its
+whole-loop peak was 92; the final cutoff avoids applying that cap to values
+used inside the loop.
+
+All three programs pass reference-output checks in both configurations.
+These are Callgrind instruction counts, not cycle or elapsed-time results.
+IR hashes match the previous measurement. The extracted dispatcher also
+passes `--check-regalloc`.
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+.venv/bin/python scripts/bench.py \
+  MultiSource/Applications/sqlite3 CoyoteBench/huffbench Shootout/ackermann@12 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name shared-loop-entry-refined \
+  --callgrind -e '' --offsets 1 -j 4 \
+  --json build/regalloc-insights/shared-loop-entry-refined.json \
+  --html build/regalloc-insights/shared-loop-entry-refined.html
+```
+
+| Benchmark | Main Ir | Previous WIP Ir | New Ir | vs previous | vs main |
+|---|---:|---:|---:|---:|---:|
+| MultiSource/Applications/sqlite3 | 15,511,218,256 | 16,301,166,203 | 16,087,046,139 | -1.31% | +3.71% |
+| CoyoteBench/huffbench | 76,919,342,717 | 78,006,856,734 | 77,106,856,553 | -1.15% | +0.24% |
+| Shootout/ackermann@12 | 5,725,473,691 | 5,725,473,677 | 5,725,473,677 | unchanged | unchanged |
+
+SQLite improves despite growing from 149,397 to 151,782 instruction lines
+in the emitted assembly (before assembler alignment padding).
+Aggregating recursive Callgrind contexts, `sqlite3VdbeExec` drops from
+5,099,345,071 to 4,831,655,828 exclusive instructions (-5.25%), though main
+still needs only 4,383,850,031. `balance_nonroot` improves by 54,500,401.
+The smaller `columnType` example drops from 458,980 to 396,496 (-13.61%);
+main needs 365,152. Its assembly shrinks from 220 to 200 instructions, with
+fewer callee-save register shuffles. `sqlite3SelectDelete` remains at 524,956
+and the original cursor target at 37,895,752. Ackermann's assembly is identical
+to the previous checkpoint.
+
+The remaining losses include `sqlite3VdbeRecordCompare` (+45,109,435 versus
+the previous checkpoint), `patternCompare` (+28,265,350), and
+`sqlite3VdbeMemGrow` (+21,166,582). The last is a compact follow-up example:
+its body shrinks from 145 to 141 static instructions, but its exclusive count
+rises from 56,430,650 to 77,597,232 (+37.51%; main: 76,214,399). Two pushes
+and a stack adjustment move from the slow path to function entry, with
+matching teardown on the fast return. An ad-hoc compile of the extracted
+function, overriding only ordinary join inheritance to use the first
+allocated predecessor again, restores the slow-path frame setup while
+retaining the new loop policy. This isolates that loss to the frequent-edge
+join choice; it is not evidence against the loop-exit cutoff itself.
+
+The selected quality gate still fails against main. Integration and the
+full-suite benchmark remain on hold. Artifacts are
+`build/regalloc-insights/shared-loop-entry-refined.{json,html}`, the matching
+work directory under `build/shrink-wrap/bench-sqlite/`, and
+`build/regalloc-insights/shared-loop-entry-refined-function-counts.json`.
+The extracted `sqlite3VdbeMemGrow.ll` and its ordinary/first-edge assembly
+are saved beside the earlier small-function examples.
+
 ## 2026-10-07: evicting a surviving register at a preservation conflict
 
 Measured implementation `7239e14` (before amending this report) against main
