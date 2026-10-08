@@ -10,8 +10,7 @@ where the mask is not constant.
   .p2align\t4, 0x90 (esc)
   .type\tload_first_v8i32,@function (esc)
   load_first_v8i32:
-  \tpushq\t%rbx (esc)
-  \tsubq\t$16, %rsp (esc)
+  \tsubq\t$24, %rsp (esc)
   \tmovq\t$-1, %rax (esc)
   \ttestl\t%esi, %esi (esc)
   \tjbe\t.LBB0_2 (esc)
@@ -44,9 +43,11 @@ where the mask is not constant.
   .LBB0_12:
   \tcmpl\t$6, %esi (esc)
   \tjbe\t.LBB0_14 (esc)
+  \tmovq\t%rbx, 8(%rsp) (esc)
   \tmovl\t24(%rdi), %ebx (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t%rbx, %rdi (esc)
+  \tmovq\t8(%rsp), %rbx (esc)
   \tjmp\t.LBB0_15 (esc)
   .LBB0_14:
   \tmovq\t%rdi, (%rsp) (esc)
@@ -66,8 +67,7 @@ where the mask is not constant.
   \tmovl\t%r11d, 20(%rdx) (esc)
   \tmovl\t%edi, 24(%rdx) (esc)
   \tmovl\t%esi, 28(%rdx) (esc)
-  \taddq\t$16, %rsp (esc)
-  \tpopq\t%rbx (esc)
+  \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tload_first_v8i32, .Lfunc_end0-load_first_v8i32 (esc)

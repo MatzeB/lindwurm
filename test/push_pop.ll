@@ -100,3 +100,23 @@ out:
   %r = phi i64 [ %a, %entry ], [ %b, %first ], [ %i1, %loop ]
   ret i64 %r
 }
+
+; The frame is needed at entry, but the loop is entered on only half the
+; paths. Its localized callee saves must not become unconditional pushes.
+define i64 @half(i64 %n) {
+entry:
+  %a = call i64 @source()
+  %p = icmp slt i64 %a, 0
+  br i1 %p, label %loop, label %out
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %x = call i64 @g(i64 %a)
+  %i1 = add i64 %i, %x
+  %c = icmp ult i64 %i1, %n
+  br i1 %c, label %loop, label %out
+
+out:
+  %r = phi i64 [ %a, %entry ], [ %i1, %loop ]
+  ret i64 %r
+}

@@ -262,10 +262,9 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
     """The callee-saved registers the prologue pushes, in push order.
 
     Those whose slot only ever holds the caller's value, as long as the
-    allocator stored it on enough of the paths through the block the frame is
-    set up in. A push costs about what the store it replaces costs and a pop
-    what a reload costs, so pushing where the allocator only saved on a path
-    taken less than half the time would add more than it saves.
+    allocator's stores run at least as often as frame setup. A push costs
+    about what the store it replaces costs: smaller encodings alone do not
+    justify executing saves on additional paths.
     """
     if policy.has_frame_pointer or function.has_property(DYNAMIC_STACK):
         return []
@@ -281,8 +280,7 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
     return [
         save
         for save in saves
-        if 2
-        * sum(
+        if sum(
             frequencies.bounded_weight(store.block) for store in slots[save.slot].stores
         )
         >= setup_weight

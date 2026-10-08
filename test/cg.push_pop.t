@@ -143,4 +143,36 @@
   \tjmp\t.LBB4_3 (esc)
   .Lfunc_end4:
   .size\tcold, .Lfunc_end4-cold (esc)
+  .text
+  .globl\thalf (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\thalf,@function (esc)
+  half:
+  \tsubq\t$40, %rsp (esc)
+  \tmovq\t%rdi, (%rsp) (esc)
+  \tcallq\tsource@PLT (esc)
+  \ttestq\t%rax, %rax (esc)
+  \tjns\t.LBB5_4 (esc)
+  \tmovq\t%r15, 8(%rsp) (esc)
+  \tmovq\t%r14, 16(%rsp) (esc)
+  \tmovq\t%rbx, 24(%rsp) (esc)
+  \txorl\t%r14d, %r14d (esc)
+  \tmovq\t%rax, %rbx (esc)
+  \tmovq\t(%rsp), %r15 (esc)
+  \t.p2align\t4 (esc)
+  .LBB5_2:
+  \tmovq\t%rbx, %rdi (esc)
+  \tcallq\tg@PLT (esc)
+  \taddq\t%rax, %r14 (esc)
+  \tcmpq\t%r15, %r14 (esc)
+  \tjb\t.LBB5_2 (esc)
+  \tmovq\t%r14, %rax (esc)
+  \tmovq\t24(%rsp), %rbx (esc)
+  \tmovq\t16(%rsp), %r14 (esc)
+  \tmovq\t8(%rsp), %r15 (esc)
+  .LBB5_4:
+  \taddq\t$40, %rsp (esc)
+  \tretq (esc)
+  .Lfunc_end5:
+  .size\thalf, .Lfunc_end5-half (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

@@ -6,13 +6,13 @@
   .p2align\t4, 0x90 (esc)
   .type\tresult_spill,@function (esc)
   result_spill:
-  \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
-  \tsubq\t$8, %rsp (esc)
+  \tsubq\t$16, %rsp (esc)
   \tmovq\t%rdi, %rax (esc)
   \txorl\t%edi, %edi (esc)
   \tmovq\t%rsi, %rbx (esc)
   \tcallq\t*%rax (esc)
+  \tmovq\t%r14, (%rsp) (esc)
   \tmovq\t%rax, %r14 (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
@@ -21,14 +21,13 @@
   \tje\t.LBB0_2 (esc)
   \tmovq\t%r14, %rdi (esc)
   \tcallq\t*%rbx (esc)
-  \taddq\t$8, %rsp (esc)
+  \tmovq\t(%rsp), %r14 (esc)
+  \taddq\t$16, %rsp (esc)
   \tpopq\t%rbx (esc)
-  \tpopq\t%r14 (esc)
   \tretq (esc)
   .LBB0_4:
-  \taddq\t$8, %rsp (esc)
+  \taddq\t$16, %rsp (esc)
   \tpopq\t%rbx (esc)
-  \tpopq\t%r14 (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tresult_spill, .Lfunc_end0-result_spill (esc)

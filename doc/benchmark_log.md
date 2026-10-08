@@ -35,6 +35,69 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: require equal frequency for callee-save push conversion
+
+Measured `73748c6` (before amending this report) against main `7ba9823`,
+and compared with `93c8408` (`7f6b8c3` after its report amendment). The only
+backend change raises the push-conversion threshold from half the frame-setup
+frequency to the full frequency. Allocation, eviction, and join policies are
+unchanged. This retains ordinary stores/reloads for conditional callee saves.
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+.venv/bin/python scripts/bench.py MultiSource/Applications/sqlite3 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name push-threshold-one \
+  --callgrind -e '' --offsets 1 -j 4 \
+  --json build/regalloc-insights/push-threshold-one.json \
+  --html build/regalloc-insights/push-threshold-one.html
+```
+
+Both builds pass the reference-output check; the input IR hash matches the
+previous run. SQLite's Callgrind Ir falls from 16,087,046,139 to 16,057,334,892:
+29,711,247 fewer instructions (-0.185%). Main needs 15,511,218,206, so the
+remaining work-branch regression is 3.52%. These are instruction counts,
+not timing measurements; the fresh main count differs by only 50 instructions
+from the previous run.
+
+| Function | Before Ir | After Ir | Main Ir |
+|---|---:|---:|---:|
+| sqlite3BtreeDataFetch | 150,525,888 | 137,982,064 | 137,982,064 |
+| sqlite3VdbeMemGrow | 77,597,232 | 71,786,824 | 76,214,399 |
+| sqlite3GenerateRowIndexDelete | 4,709,508 | 4,701,444 | 3,960,522 |
+| sqlite3BtreeDataSize | 231,785,744 | 231,785,744 | 200,551,184 |
+
+DataFetch's R14 spill and reload already bracketed the call after allocation.
+Push conversion broadened that save to the frame's region. Keeping it local
+removes exactly two instructions on each of 6,271,912 no-call visits, accounting
+for all 12,543,824 instructions saved. The eviction decision is unchanged.
+Other gains include sqlite3PutVarint (-5,299,756) and clearCell (-2,041,824).
+The largest increases are sqlite3RunParser (+511,344), sqlite3WhereBegin
+(+393,506), and dropCell (+238,392); the stricter heuristic is not a universal
+improvement. The large sqlite3VdbeExec count is unchanged.
+
+The next small regression to inspect is sqlite3GenerateRowIndexDelete:
+138 instruction lines in emitted assembly and 18.71% more exclusive Ir than
+main. Its latch join inherits a memory-backed state from an estimated hotter
+call-side predecessor. Four stores execute on the skip edge (75,000 visits),
+and three reloads execute on the backedge (50,002 visits). The skip path is
+75% of measured loop visits, despite its lower estimated edge frequency.
+The earlier first-predecessor diagnostic removes this skip-path traffic while
+retaining the loop-entry cutoff. This provides a focused join-reconciliation
+case without changing the preservation heuristic.
+
+Reports are `build/regalloc-insights/push-threshold-one.{json,html}`;
+per-function counts are in `push-threshold-one-function-counts.json` beside
+them. Full annotated assembly is under
+`build/shrink-wrap/bench-sqlite/push-threshold-one/{main,wip}/MultiSource_Applications_sqlite3/`.
+Explicit `.before.asm` and `.after.asm` excerpts are saved in
+`build/regalloc-insights/push-threshold-one-functions/`. The allocator trace
+and MIR for the next case are `small-regressions/RowIndexDelete.join-choices.txt`
+and `small-regressions/RowIndexDelete.regalloc.mir` under that insights directory.
+The full-suite benchmark and integration remain on hold while the work branch
+still regresses against main.
+
 ## 2026-10-07: shared loop-entry ranking and a dormant-value pressure cap
 
 Measured `93c8408` (before amending this report) against main `7ba9823`,

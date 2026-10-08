@@ -1102,11 +1102,13 @@ nothing but an odd number of pushes needs no SUB/ADD at all.
 The push goes where the frame is set up, so it saves the register on paths
 where the allocator did not, and the pop restores it on every path leaving
 the frame. Frame layout therefore only pushes a register if the blocks the
-allocator stored it in run at least half as often as the block the frame is
-set up in: a push costs about what a store does and a pop what a reload
-does. A function that needs its frame at the entry but a callee-saved
-register only on a rare path keeps its spills (`cold` in
-`test/push_pop.ll`).
+allocator stored it in run at least as often, in total, as the block the
+frame is set up in. A push costs about what a store does and a pop what a
+reload does; smaller encodings alone do not justify increasing execution
+frequency. This test does not credit possible SUB/ADD elimination in advance.
+A function that needs its frame at entry but borrows a callee-saved register
+only on a conditional path keeps that register's spills (`cold` and `half`
+in `test/push_pop.ll`).
 
 The prologue pushes the value holding the caller's value in the register
 itself, at the entry the entry argument. Each epilogue pops in reverse order

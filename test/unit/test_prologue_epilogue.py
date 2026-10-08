@@ -362,8 +362,9 @@ def test_pushed_slots_roundtrip_through_mir() -> None:
     assert "pushq" in original.getvalue()
 
 
-def test_callee_saves_spilled_on_a_cold_path_stay_spills() -> None:
-    function = _laid_out(_PUSH_POP, "cold")
+@pytest.mark.parametrize("name", ["cold", "half"])
+def test_callee_saves_spilled_on_a_conditional_path_stay_spills(name: str) -> None:
+    function = _laid_out(_PUSH_POP, name)
     # The incoming argument now survives the mandatory entry call in a
     # callee-saved register. Registers borrowed only by the cold loop must
     # still use conditional stores and reloads instead of entry pushes.
