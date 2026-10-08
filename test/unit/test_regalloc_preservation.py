@@ -567,6 +567,28 @@ def test_loop_phi_prefers_next_use_over_preheader_assignment() -> None:
     assert not any(operation.name is COPY for operation in loop)
 
 
+@pytest.mark.parametrize("resident", (False, True))
+def test_loop_entry_does_not_reload_values_only_used_after_exit(resident: bool) -> None:
+    function, entry, value = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    if not resident:
+        _clobber(entry, sum(register.register_units for register in REGS))
+    _op(entry, JUMP)
+    entry.add_successor(loop)
+    _op(loop, BRANCH)
+    loop.add_successor(loop)
+    loop.add_successor(done)
+    _input(_op(done), value)
+    _op(done, END)
+    context = _allocate(function)
+    state = context.entry_states[loop]
+    assert (value in state.register) is resident
+    if not resident:
+        assert value in state.in_memory
+        assert not any(operation.name is LOAD for operation in loop)
+
+
 @pytest.mark.parametrize("phi", (False, True))
 @pytest.mark.parametrize("clobber_in_loop", (False, True))
 def test_loop_entry_ignores_clobbers_after_its_exit(

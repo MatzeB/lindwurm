@@ -160,7 +160,12 @@ def test_loop_preserves_gpr_and_restores_xmm_with_serializable_ssa() -> None:
     # later replaces those restores with pops. No GPR reload feeds loop work.
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     assert all(
-        isinstance(use, OpOperand) and loops.node2loop[use.owner.block].depth == 0
+        (isinstance(use, OpOperand) and loops.node2loop[use.owner.block].depth == 0)
+        or (
+            isinstance(use, BlockEdgeOperand)
+            and loops.node2loop[use.owner.source].depth == 0
+            and loops.node2loop[use.owner.dest].depth == 0
+        )
         for op in restores
         if op.name is I_MOV64rm
         for result in op.results

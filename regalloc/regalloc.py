@@ -2572,6 +2572,12 @@ def _place_loop_live_in(
     reserved_units: RegisterUnits,
 ) -> None:
     """Place one live-through value in the shared loop-entry priority order."""
+    # Spare registers can carry an existing value through a loop, but filling
+    # them for a value only needed afterwards creates entry/backedge work.
+    if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY and not any(
+        value in ctx.exit_states[predecessor].register for predecessor in allocated
+    ):
+        return
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
     assigned = state.assigned_units() | ctx.unallocatable_units

@@ -638,6 +638,13 @@ ordering equally urgent values by available surviving hints. It is a coarse
 filter: if a register is clobbered both inside and outside the loop, the mask
 cannot distinguish which occurrence affects the value.
 
+For a live-through value only needed after the loop, spare capacity is a
+reason to retain an incoming register, not to fill one. If no allocated
+predecessor holds the value in a register, leave its stack copy or
+rematerialization recipe alone until it is needed. Otherwise unused spare
+capacity can create repeated restores or constant materializations and
+shuffle other live-through values on every entry to an inner loop.
+
 A selected live-through value can arrive in memory or a different register.
 Edge reconciliation restores or copies it to the selected register and passes
 the actual definition through a synthetic block argument. This does not change
