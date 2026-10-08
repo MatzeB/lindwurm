@@ -2351,6 +2351,8 @@ def _entry_state(
             next_uses.lookahead(argument).affinity_clobbers
             | _carried_preferences(ctx, block, argument, allocated)[0]
         )
+        if loop_entry:
+            avoid_units = _loop_entry_clobbers(ctx, block, avoid_units)
         if register is None or _clobbered(avoid_units, register):
             displaced = _displaced_live_in(
                 ctx,
@@ -2444,6 +2446,15 @@ def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool
     return in_memory > in_register
 
 
+def _loop_entry_clobbers(
+    ctx: RegAllocContext, block: Block, clobbers: RegisterUnits
+) -> RegisterUnits:
+    """Prefer survival across hazards in the loop, not after its exits."""
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[block]
+    return clobbers & ctx.loop_clobbers[loop]
+
+
 def _loop_entry_priority(
     ctx: RegAllocContext,
     next_uses: FlowCursor,
@@ -2453,7 +2464,10 @@ def _loop_entry_priority(
     ahead = next_uses.lookahead(value)
     preferred = any(
         _available(assigned, hint.register)
-        and not _clobbered(ahead.may_clobber, hint.register)
+        and not _clobbered(
+            _loop_entry_clobbers(ctx, next_uses.block.block, ahead.may_clobber),
+            hint.register,
+        )
         for hint in ahead.hints
     )
     # Among equally urgent values, satisfy available use preferences before
@@ -2600,7 +2614,11 @@ def _place_loop_live_in(
         if register is not None:
             incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
     register = _loop_entry_register(
-        candidates, ahead.may_clobber, votes, incoming, reserved_units
+        candidates,
+        _loop_entry_clobbers(ctx, block, ahead.may_clobber),
+        votes,
+        incoming,
+        reserved_units,
     )
     if register is None:
         if value not in state.in_memory:
@@ -2819,7 +2837,11 @@ def _argument_register(
             if _available(assigned_units, register)
         ]
         return _loop_entry_register(
-            candidates, avoid_units, votes, incoming, reserved_units
+            candidates,
+            _loop_entry_clobbers(ctx, block, avoid_units),
+            votes,
+            incoming,
+            reserved_units,
         )
     for register, weight in incoming.items():
         votes[register] = votes.get(register, 0.0) + weight

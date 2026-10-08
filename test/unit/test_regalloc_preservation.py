@@ -567,6 +567,36 @@ def test_loop_phi_prefers_next_use_over_preheader_assignment() -> None:
     assert not any(operation.name is COPY for operation in loop)
 
 
+@pytest.mark.parametrize("phi", (False, True))
+@pytest.mark.parametrize("clobber_in_loop", (False, True))
+def test_loop_entry_ignores_clobbers_after_its_exit(
+    phi: bool, clobber_in_loop: bool
+) -> None:
+    function, entry, initial = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    value = loop.add_argument(RegisterClassResult(CLS)) if phi else initial
+    _op(entry, JUMP)
+    edge = entry.add_successor(loop)
+    if phi:
+        edge.add_operand(initial)
+    _input(_op(loop), value)
+    if clobber_in_loop:
+        _clobber(loop, REGS[0].register_units)
+        _input(_op(loop), value)
+    _op(loop, BRANCH)
+    edge = loop.add_successor(loop)
+    if phi:
+        edge.add_operand(value)
+    loop.add_successor(done)
+    _clobber(done, REGS[0].register_units)
+    _input(_op(done), value)
+    _op(done, END)
+    context = _allocate(function)
+    register = context.entry_states[loop].register[value]
+    assert (register is REGS[0]) is not clobber_in_loop
+
+
 def test_loop_entry_prefers_survival_over_a_fixed_use_hint() -> None:
     function, entry, initial = _function()
     loop, done = (Block(parent=function) for _ in range(2))

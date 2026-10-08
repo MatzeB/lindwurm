@@ -62,11 +62,13 @@
   \t.p2align\t4 (esc)
   .LBB0_10:
   \txorl\t%r11d, %r11d (esc)
+  \txorl\t%eax, %eax (esc)
   \ttestb\t%r10b, %r10b (esc)
   \tjne\t.LBB0_13 (esc)
   .LBB0_11:
-  \ttestb\t%r10b, %r10b (esc)
+  \ttestb\t%al, %al (esc)
   \tje\t.LBB0_11 (esc)
+  \txorl\t%r10d, %r10d (esc)
   \txorl\t%r11d, %r11d (esc)
   \tmovq\t(%rsp), %rdi (esc)
   \tmovq\t8(%rsp), %rcx (esc)

@@ -630,7 +630,13 @@ Thus a preheader assignment cannot outweigh a body preference, and a call's
 argument hint does not put a value surviving that call in a clobbered register
 when a surviving register is available. The policy does not require a register
 to survive every clobber anywhere in the loop; later instructions preserve or
-spill values when necessary.
+spill values when necessary. Intersect each value's lookahead clobber mask
+with the loop's clobbers before ranking registers or displacing a live-in.
+Calls after the loop must not force entry copies into surviving registers:
+their preservation is one-time exit work. This filtering also applies when
+ordering equally urgent values by available surviving hints. It is a coarse
+filter: if a register is clobbered both inside and outside the loop, the mask
+cannot distinguish which occurrence affects the value.
 
 A selected live-through value can arrive in memory or a different register.
 Edge reconciliation restores or copies it to the selected register and passes
