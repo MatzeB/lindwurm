@@ -426,7 +426,32 @@ def test_original_phi_keeps_its_own_identity_after_preservation() -> None:
     assert value is not argument
 
 
-def test_loop_entry_places_phi_before_inherited_live_through_register() -> None:
+def test_join_inherits_the_more_frequent_incoming_edge() -> None:
+    function, entry, value = _function()
+    route, cold, hot, skip, join = (Block(parent=function) for _ in range(5))
+    function.blocks.extend((route, cold, hot, skip, join))
+    _op(entry, BRANCH)
+    entry.add_successor(route)
+    entry.add_successor(hot)
+    _op(route, BRANCH)
+    route.add_successor(cold)
+    route.add_successor(skip)
+    _clobber(cold, REGS[0].register_units)
+    _op(cold, JUMP)
+    cold.add_successor(join)  # First incoming edge, but only half as frequent.
+    _op(hot, JUMP)
+    hot.add_successor(join)
+    _op(skip, END)
+    _input(_op(join), value)
+    _op(join, END)
+    context = _allocate(function)
+    assert context.exit_states[cold].register[value] is not REGS[0]
+    assert context.exit_states[hot].register[value] is REGS[0]
+    assert context.entry_states[join].register[value] is REGS[0]
+
+
+@pytest.mark.parametrize("phi_first", [False, True])
+def test_loop_entry_ranks_phi_and_live_through_by_next_use(phi_first: bool) -> None:
     function, entry, through = _function()
     initial = entry.add_argument(FixedRegisterResult(REGS[1]))
     loop, done = (Block(parent=function) for _ in range(2))
@@ -434,15 +459,44 @@ def test_loop_entry_places_phi_before_inherited_live_through_register() -> None:
     argument = loop.add_argument(RegisterClassResult(CLS))
     _op(entry, JUMP)
     entry.add_successor(loop).add_operand(initial)
-    _input(_op(loop), argument, REGS[0])
-    _input(_op(loop), through)
+    first, second = (argument, through) if phi_first else (through, argument)
+    _input(_op(loop), first, REGS[0])
+    _input(_op(loop), second)
     _op(loop, BRANCH)
     loop.add_successor(loop).add_operand(argument)
     loop.add_successor(done)
     _op(done, END)
     context = _allocate(function)
-    assert context.entry_states[loop].register[argument] is REGS[0]
-    assert context.entry_states[loop].register[through] is not REGS[0]
+    assert context.entry_states[loop].register[first] is REGS[0]
+    assert context.entry_states[loop].register[second] is not REGS[0]
+
+
+@pytest.mark.parametrize("phi_first", [False, True])
+def test_loop_entry_pressure_budget_is_shared_with_phis(phi_first: bool) -> None:
+    function, entry, through = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(through)
+    temporaries = [
+        _op(loop, LOAD).add_result(RegisterClassResult(CLS)) for _ in range(3)
+    ]
+    first, second = (argument, through) if phi_first else (through, argument)
+    _input(_op(loop), first)
+    use = _op(loop)
+    for value in temporaries:
+        _input(use, value)
+    _input(_op(loop), second)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function, pressure_banks=(PressureBank("test", REGS),))
+    # Peak demand is two entry values plus three temporaries: only one of
+    # the entry values fits, regardless of whether it is a phi.
+    assert first in context.entry_states[loop].register
+    assert second not in context.entry_states[loop].register
 
 
 def test_loop_phi_prefers_next_use_over_preheader_assignment() -> None:

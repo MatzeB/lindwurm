@@ -222,11 +222,12 @@ is a coalescing preference, not a guarantee of fewer spills throughout the
 function.
 
 At an ordinary block, a live-in keeps the register it has at the end of the
-first allocated predecessor, and the other predecessors are made to match. Not so a
-rematerializable one whose register the block clobbers before its next use,
-such as a constant zero before a call: it is rebuilt at that use anyway, and
-carrying it in would only make the other predecessors set a register that is
-lost unread.
+allocated predecessor with the highest incoming-edge frequency, and the other
+predecessors are made to match. Edge frequency includes branch probability, so
+a busy predecessor does not win merely because its other successor is hot.
+A rematerializable value whose register is clobbered before its next use, such
+as a constant zero before a call, is rebuilt at that use instead. Carrying it
+in would make other predecessors set a register that is lost unread.
 
 The lookahead weighs a value's next use by the hottest of the first uses on
 the paths ahead, not by the nearest: losing the register costs a restore
@@ -443,8 +444,8 @@ reconciliation translates each incoming source to its destination argument.
 
 Both local and boundary states retain the original-to-register and
 original-to-representative maps. A relocated value can therefore leave a block
-in its new register. An ordinary successor inherits the first allocated
-predecessor's locations; other incoming edges reconcile to those choices.
+in its new register. An ordinary successor inherits the locations on the
+hottest allocated incoming edge; other edges reconcile to those choices.
 This is a deterministic heuristic, not a frequency-optimal join decision.
 
 Live-through values receive synthetic entry arguments with the selected
@@ -572,18 +573,17 @@ local restores can use it before deferred edge transfers fill it.
 A block with any predecessor not allocated yet is treated as a loop entry.
 The backedge will execute repeatedly, but its exit assignments are not known.
 Assignments from the allocated predecessors describe the entry work, so they
-must not reserve registers before the loop's own arguments are considered.
+must not reserve registers ahead of the loop's next-use ordering.
 Memory validity is still inherited: a value with a valid stack copy does not
 need another store when it loses its register.
 
-The allocator places original block arguments first, in next-use order.
-Arguments are demoted only when no compatible register is available; the
-ordinary join's rare-use demotion heuristic does not run here. Then
-`_place_loop_live_ins()` selects live-through values in next-use order from
-whatever registers remain. Among equal next-use distances, values with an
-available surviving use preference go first: an arbitrary choice for one value
-must not take the register another equally urgent value specifically needs.
-It does not evict an argument to keep a live-through value.
+The allocator ranks original block arguments and live-through values together
+by next-use distance. Neither kind has intrinsic priority. Among equal next-use
+distances, values with an available surviving use preference go first: an
+arbitrary choice for one value must not take the register another equally
+urgent value specifically needs. Both kinds consume the same pressure budget.
+Arguments that do not fit are demoted to memory; the ordinary join's rare-use
+demotion heuristic does not run here.
 
 A rematerializable invariant whose loop uses all require a fixed-register,
 tied, or phi copy does not reserve a register. Recreating it at those uses costs
@@ -591,13 +591,14 @@ no more than the copy. Invariants with an in-place use remain eligible, as do
 unused values carried through an inner loop to a later use, within the budget.
 
 Before allocation, `_measure_loop_pressure()` records each loop's peak demand
-per bank, including nested loops. Subtracting the live-ins defined outside the
-loop estimates internal demand. Bank capacity minus internal demand is the
-budget for live-through registers. The budget and the actual registers left
-after argument placement both limit selection. Values beyond that limit enter
-in memory, or are rematerialized at their uses. Without pressure banks, only
-the physical register limit applies. Bank-wide demand is an estimate: register
-subclasses and fixed constraints can still cause spills in the body.
+per bank, including nested loops. Subtracting the original header arguments
+and live-ins defined outside the loop estimates internal temporary demand.
+Bank capacity minus internal demand is the shared budget for entry values.
+The budget and compatible free registers both limit selection. Values beyond
+that limit enter in memory, or are rematerialized at their uses. Without
+pressure banks, only the physical register limit applies. Bank-wide demand
+is an estimate: register subclasses and fixed constraints can still cause
+spills in the body.
 
 For both arguments and selected live-through values, first prefer compatible
 registers surviving the lookahead's clobbers. Among those, next-use or

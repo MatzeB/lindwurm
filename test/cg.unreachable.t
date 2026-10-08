@@ -32,28 +32,28 @@ value across the call in front of it and does not tear down the frame.
   .p2align\t4, 0x90 (esc)
   .type\tpressure,@function (esc)
   pressure:
+  \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
-  \tsubq\t$8, %rsp (esc)
   \tmovq\t%rsi, %rbx (esc)
   \tmovq\t%rdx, %r14 (esc)
   \tcallq\tnext@PLT (esc)
-  \tmovq\t%rax, %rdi (esc)
   \ttestl\t%eax, %eax (esc)
-  \tje\t.LBB2_3 (esc)
+  \tje\t.LBB2_4 (esc)
+  \tmovq\t%rax, %rdi (esc)
   \t.p2align\t4 (esc)
-  .LBB2_1:
+  .LBB2_2:
   \tcallq\tnext@PLT (esc)
   \tleal\t(%rax,%rbx), %ecx (esc)
-  \tmovq\t%rax, %rdi (esc)
   \tcmpl\t%r14d, %ecx (esc)
-  \tjne\t.LBB2_1 (esc)
+  \tmovq\t%rax, %rdi (esc)
+  \tjne\t.LBB2_2 (esc)
   \tmovq\t%rcx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
+  \tpopq\t%r15 (esc)
   \tretq (esc)
-  .LBB2_3:
+  .LBB2_4:
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end2:
