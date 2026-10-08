@@ -2363,6 +2363,23 @@ def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool
     return in_memory > in_register
 
 
+def _loop_live_in_priority(
+    ctx: RegAllocContext,
+    next_uses: FlowCursor,
+    assigned: RegisterUnits,
+    value: Value,
+) -> tuple[int, bool, int]:
+    ahead = next_uses.lookahead(value)
+    preferred = any(
+        _available(assigned, hint.register)
+        and not _clobbered(ahead.may_clobber, hint.register)
+        for hint in ahead.hints
+    )
+    # Among equally urgent values, satisfy available use preferences before
+    # letting an unpreferred choice consume one of those registers.
+    return _next_use_distance(next_uses, value), not preferred, ctx.value_order[value]
+
+
 def _place_loop_live_ins(
     ctx: RegAllocContext,
     block: Block,
@@ -2388,11 +2405,17 @@ def _place_loop_live_ins(
     assigned = state.assigned_units() | ctx.unallocatable_units
     for value in sorted(
         live_ins,
-        key=lambda value: (
-            _next_use_distance(next_uses, value),
-            ctx.value_order[value],
-        ),
+        key=lambda value: _loop_live_in_priority(ctx, next_uses, assigned, value),
     ):
+        if (
+            _is_rematerializable(value)
+            and value in ctx.loop_uses[loop]
+            and value_block(value) not in ctx.loop_members[loop]
+            and loop not in ctx.loop_rematerialization.get(value, {})
+        ):
+            # Fixed, tied, and phi uses need a copy anyway. Recreating a cheap
+            # constant there costs no more, without reserving a loop register.
+            continue
         banks = [bank for bank in ctx.pressure_banks if bank.domain(value.type)]
         if any(budgets[bank.name] <= 0 for bank in banks):
             if value not in state.in_memory:
@@ -3205,7 +3228,9 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         )
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
-    ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
+    ctx.flow = compute_flow(
+        function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
+    )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)
     _measure_loop_pressure(ctx, function)

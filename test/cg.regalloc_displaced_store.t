@@ -9,9 +9,9 @@
   \tmovl\t$1, %eax (esc)
   \tcmpq\t$2, %rdi (esc)
   \tjb\t.LBB0_4 (esc)
-  \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
+  \tsubq\t$8, %rsp (esc)
   \tleaq\t1(%rdi), %rbx (esc)
   \txorl\t%r14d, %r14d (esc)
   \t.p2align\t4 (esc)
@@ -23,9 +23,9 @@
   \tcmpq\t$3, %rbx (esc)
   \tjae\t.LBB0_2 (esc)
   \tleaq\t1(%r14), %rax (esc)
+  \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
-  \tpopq\t%r15 (esc)
   .LBB0_4:
   \tretq (esc)
   .Lfunc_end0:

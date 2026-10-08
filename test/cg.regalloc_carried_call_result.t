@@ -13,10 +13,7 @@ edge, and the rare edge's constant stays out of the loop header.
   \tmovq\t%rsi, %rax (esc)
   \ttestl\t%edi, %edi (esc)
   \tje\t.LBB0_7 (esc)
-  \tpushq\t%r15 (esc)
-  \tpushq\t%r14 (esc)
-  \tsubq\t$8, %rsp (esc)
-  \tmovq\t%rbx, %rcx (esc)
+  \tpushq\t%rbx (esc)
   \tmovq\t%rdi, %rbx (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
@@ -28,16 +25,11 @@ edge, and the rare edge's constant stays out of the loop header.
   .LBB0_4:
   \tleal\t-1(%rax), %esi (esc)
   \tmovq\t%rbx, %rdi (esc)
-  \tmovq\t%rcx, %r15 (esc)
   \tcallq\tAck@PLT (esc)
-  \tmovq\t%r15, %rcx (esc)
   .LBB0_5:
   \tdecl\t%ebx (esc)
   \tjne\t.LBB0_2 (esc)
-  \tmovq\t%rcx, %rbx (esc)
-  \taddq\t$8, %rsp (esc)
-  \tpopq\t%r14 (esc)
-  \tpopq\t%r15 (esc)
+  \tpopq\t%rbx (esc)
   .LBB0_7:
   \tincl\t%eax (esc)
   \tretq (esc)

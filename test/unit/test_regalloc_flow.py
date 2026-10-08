@@ -139,6 +139,26 @@ def _flow(function: MIFunction) -> FlowInfo:
     return compute_flow(function, compute_liveness(set(), function), loops)
 
 
+def test_fixed_value_lookahead_includes_clobbers_of_its_copy_registers() -> None:
+    function, blocks = _function({"entry": ()})
+    block = blocks["entry"]
+    value = block.add_argument(FixedRegisterResult(R0))
+    _call(block, R1, R2)
+    _use(block, value, fixed=R0)
+    loops = compute_loopinfo(block, predecessor_blocks, successor_blocks)
+    liveness = compute_liveness(set(), function)
+    pinned = compute_flow(function, liveness, loops).cursor(block).lookahead(value)
+    movable = (
+        compute_flow(function, liveness, loops, copy_register_class=lambda _: CLS)
+        .cursor(block)
+        .lookahead(value)
+    )
+    assert pinned.may_clobber == 0
+    assert movable.may_clobber == R1.register_units | R2.register_units
+    assert movable.local_before_use == movable.may_clobber
+    assert movable.desired_register is R0
+
+
 def test_cursor_passes_old_uses_and_ignores_inserted_operations() -> None:
     fn, blocks = _function({"entry": ()})
     block = blocks["entry"]

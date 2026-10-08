@@ -515,6 +515,31 @@ def test_loop_live_through_budget_leaves_room_for_internal_pressure() -> None:
     assert len(entry_state.in_memory & set(values)) == 3
 
 
+def test_loop_live_through_ties_satisfy_available_use_preferences_first() -> None:
+    function, entry, first = _function()
+    values = [first, *(entry.add_argument(FixedRegisterResult(r)) for r in REGS[1:])]
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(first)
+    _input(_op(loop), argument, REGS[0])
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    use = _op(done)
+    for value, register in zip(values, REGS, strict=True):
+        _input(use, value, register)
+    _op(done, END)
+    context = _allocate(function, pressure_banks=(PressureBank("test", REGS),))
+    state = context.entry_states[loop]
+    assert state.register[argument] is REGS[0]
+    assert first not in state.register
+    assert first in state.in_memory
+    for value, register in zip(values[1:], REGS[1:], strict=True):
+        assert state.register[value] is register
+
+
 def test_sibling_edges_share_a_restored_live_through_definition() -> None:
     function, entry, value = _function()
     loop, body, after, left, right = (Block(parent=function) for _ in range(5))

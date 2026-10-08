@@ -35,6 +35,83 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: SSA representatives and PHI-first loop entries
+
+Measured implementation `771b848` (before amending this report) against main
+`7ba9823`. This includes cross-block SSA representative propagation from
+`d89b928`, the loop-entry policy in `e076bda`, and the copy-domain and
+live-through selection refinements in `771b848`. It measures their combined
+effect; it does not isolate the loop policy from the boundary changes.
+
+Both configurations compile identical IR and all nine programs pass their
+reference-output checks. The comparison uses Callgrind `Ir`, with
+`--callgrind -e '' --offsets 1 -j 4`; there are no cycle or wall-time claims
+while other work is running. Main remained at `7ba9823` throughout.
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+uv run python scripts/bench.py \
+  MultiSource/Applications/sqlite3 Olden/treeadd Shootout/fib2 \
+  Shootout/sieve BitBench/drop3 CoyoteBench/huffbench \
+  Shootout/ackermann@12 BenchmarkGame/n-body Misc-C++/stepanov_v1p2 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name loop-policy-refined \
+  --callgrind -e '' --offsets 1 -j 4 \
+  --json build/shrink-wrap/loop-policy-refined.json \
+  --html build/shrink-wrap/loop-policy-refined.html
+```
+
+| Benchmark | Main Ir | Changed Ir | Change |
+|---|---:|---:|---:|
+| SQLite | 15,511,219,047 | 16,201,841,427 | +4.45% |
+| Olden/treeadd | 1,145,328,787 | 1,141,134,533 | -0.37% |
+| Shootout/fib2 | 9,693,456,309 | 9,693,456,309 | +0.00% |
+| Shootout/sieve | 19,071,507,092 | 19,073,037,109 | +0.01% |
+| BitBench/drop3 | 2,095,214,302 | 2,095,214,302 | +0.00% |
+| CoyoteBench/huffbench | 76,919,343,970 | 78,306,856,143 | +1.80% |
+| Shootout/ackermann@12 | 5,725,474,510 | 5,725,474,510 | +0.00% |
+| BenchmarkGame/n-body | 2,220,229,810 | 2,220,229,815 | +0.00% |
+| Misc-C++/stepanov_v1p2 | 24,718,822,780 | 24,738,572,721 | +0.08% |
+
+The selected set fails the quality gate: SQLite regresses by 4.45% and
+huffbench by 1.80%. The full suite was therefore not started, and these
+changes are held on the work branch rather than sent for integration.
+
+SQLite's largest increase is `sqlite3VdbeExec`: exclusive Ir rises from
+4,383,840,107 to 5,095,413,052, an increase of 711,572,945 (+16.23%). Annotated
+assembly shows much more move and stack traffic around its dispatch loop;
+executed RSP-relative memory instructions, excluding LEA and NOP, rise from
+approximately 723 million to 1,168 million. This is an instruction-count
+classification, not a hardware memory-access counter. `balance_nonroot` adds
+another 61,023,029 instructions. Other functions improve, notably
+`sqlite3VdbeRecordCompare` (-92,095,132), which partly offsets the increase.
+The original fast-path target, `sqlite3VdbeCursorMoveto`, stays at 37,895,752
+exclusive instructions in both configurations.
+
+The next investigation is the dispatch loop's selected values and edge
+transfers under pressure, including whether strict PHI priority retains
+rarely used arguments at the expense of frequently read live-through values.
+The profile identifies where the regression occurs; it does not yet prove
+which selection decision causes it.
+
+An earlier checkpoint, `e076bda`, increased `Shootout/ackermann@12` from
+5,725,474,524 to 8,945,815,538 instructions (+56.25%). Its fixed-register
+values did not see clobbers of other registers they could move into, and
+equally urgent values could consume another value's useful register.
+Refining those choices and omitting cheap constants whose uses already need
+copies removes that regression: Ackermann now has the same instruction
+count and the same 38 static instructions as main. An earlier SQLite build
+of `d89b928` also exposed duplicate sibling-edge reload definitions;
+`e076bda` fixes that verifier failure by sharing their actual representative.
+
+Artifacts are in `build/shrink-wrap/loop-policy-refined.{json,html}` and
+`build/shrink-wrap/bench-sqlite/loop-policy-refined/{main,wip}` in this
+worktree. The latter contains each assembly file and its Callgrind profile
+and annotated disassembly. The initial selection run is recorded in
+`build/shrink-wrap/loop-policy-picked.{json,html}`, and its timed Ackermann
+check in `build/regalloc-boundaries/ack-loop-entry.json`.
+
 ## 2026-10-07: preservation copies below frame-free prefixes
 
 Measured `2da58c2` (the implementation before amending this report) against

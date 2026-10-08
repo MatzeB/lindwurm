@@ -10,6 +10,8 @@ computes every local suffix, including tied-result preferences, without
 recursion. Cursors use the original operation identities and binary searches
 in immutable event lists; inserted copies do not change their positions.
 Dependency-only NO_CODE operations occupy zero distance.
+Pass the target's copy-register-class hook when fixed results can move: their
+clobber summaries must cover every legal representative, not just the definition.
 
 Clobbers reachable on any path are preferences, never correctness proofs.
 Only clobbers in the current block before its next use are reported as local
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 
@@ -38,7 +41,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.traits import NO_CODE
-from target.registers import Register, RegisterUnits
+from target.registers import Register, RegisterClass, RegisterUnits
 
 from .liveness import LivenessInfo
 from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
@@ -147,11 +150,17 @@ class _Event:
     tied: Value | None = field(default=None, repr=False)
 
 
-def _units(value: Value) -> RegisterUnits:
+def _units(
+    value: Value, copy_register_class: Callable[[Value], RegisterClass | None] | None
+) -> RegisterUnits:
     constraint = value.type
     if isinstance(constraint, RegisterClassResult):
         return constraint.register_class.register_units
     if isinstance(constraint, FixedRegisterResult):
+        if copy_register_class is not None:
+            register_class = copy_register_class(value)
+            if register_class is not None:
+                return register_class.register_units
         return constraint.register.register_units
     return 0
 
@@ -172,13 +181,15 @@ class _BlockFlow:
     at_exit: dict[Value, Summary] = field(default_factory=dict, repr=False)
 
 
-def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
+def _events(
+    block: Block, liveness: LivenessInfo, possible_units: dict[Value, RegisterUnits]
+) -> _BlockFlow:
     events: list[_Event] = []
     # Group live values by possible units to avoid walking GPRs for EFLAGS writes.
     live: dict[RegisterUnits, set[Value]] = {}
 
     def add(value: Value) -> None:
-        units = _units(value)
+        units = possible_units.get(value, 0)
         if units:
             live.setdefault(units, set()).add(value)
 
@@ -205,7 +216,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
     for operation in reversed(block.operations):
         position = positions[operation]
         for result in operation.results:
-            units = _units(result)
+            units = possible_units.get(result, 0)
             if units:
                 live.get(units, set()).discard(result)
                 events.append(_Event(result, position + 3, _Kind.DEFINE))
@@ -215,7 +226,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
             operation.operands, operand_constraints(operation), strict=True
         ):
             value = operand.value
-            if not _units(value) or is_arbitrary(value):
+            if not possible_units.get(value) or is_arbitrary(value):
                 # A read of an ARBITRARY value is not a use: it is never live
                 # (mir/arbitrary.py).
                 continue
@@ -246,7 +257,7 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
                 for operand, argument in zip(
                     edge.operands, edge.dest.arguments, strict=True
                 )
-                if _units(argument) and not is_arbitrary(operand.value)
+                if possible_units.get(argument) and not is_arbitrary(operand.value)
             ),
         )
         for edge in block.outs
@@ -257,8 +268,8 @@ def _events(block: Block, liveness: LivenessInfo) -> _BlockFlow:
         events,
         end,
         outgoing,
-        tuple(value for value in liveness[block].live_in if _units(value)),
-        tuple(argument for argument in block.arguments if _units(argument)),
+        tuple(value for value in liveness[block].live_in if possible_units.get(value)),
+        tuple(argument for argument in block.arguments if possible_units.get(argument)),
     )
 
 
@@ -404,9 +415,22 @@ def compute_flow(
     liveness: LivenessInfo,
     loops: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block] | None = None,
+    copy_register_class: Callable[[Value], RegisterClass | None] | None = None,
 ) -> FlowInfo:
+    # A fixed result fixes its definition, not every later representative.
+    # Include the registers a preservation copy may use, so its original
+    # identity sees their clobbers too. Compute each domain once, before the
+    # reverse block walks and their liveness groups.
+    possible_units = {
+        value: _units(value, copy_register_class)
+        for block in function.blocks
+        for value in (
+            *block.arguments,
+            *(result for operation in block for result in operation.results),
+        )
+    }
     flow = FlowInfo(
-        {block: _events(block, liveness) for block in function.blocks},
+        {block: _events(block, liveness, possible_units) for block in function.blocks},
         {block: {} for block in function.blocks},
         loops,
         frequencies,

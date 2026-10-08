@@ -49,6 +49,14 @@ its later clobbers do not constrain the incoming register. Fixed-register exit
 arguments remain ABI reads at the edge. All hard constraints, operand pinning,
 register-unit conflicts and clobber repair remain authoritative.
 
+A fixed-register result constrains its definition, not every later copy.
+`compute_flow()` takes the target's copy-register-class hook and groups values
+by that class's possible units when collecting clobbers. An incoming RBX value
+that can move to RCX must see calls that clobber RCX, even though they preserve
+RBX. The original identity keeps this wider summary after relocation. The
+domains are computed once before the reverse walks; without the hook, a fixed
+value retains its single-register domain.
+
 ## Sparse SSA liveness
 
 `regalloc/liveness.py` computes block live-in/out sets with a use-driven
@@ -557,8 +565,15 @@ The allocator places original block arguments first, in next-use order.
 Arguments are demoted only when no compatible register is available; the
 ordinary join's rare-use demotion heuristic does not run here. Then
 `_place_loop_live_ins()` selects live-through values in next-use order from
-whatever registers remain. It does not evict an argument to keep a live-through
-value.
+whatever registers remain. Among equal next-use distances, values with an
+available surviving use preference go first: an arbitrary choice for one value
+must not take the register another equally urgent value specifically needs.
+It does not evict an argument to keep a live-through value.
+
+A rematerializable invariant whose loop uses all require a fixed-register,
+tied, or phi copy does not reserve a register. Recreating it at those uses costs
+no more than the copy. Invariants with an in-place use remain eligible, as do
+unused values carried through an inner loop to a later use, within the budget.
 
 Before allocation, `_measure_loop_pressure()` records each loop's peak demand
 per bank, including nested loops. Subtracting the live-ins defined outside the

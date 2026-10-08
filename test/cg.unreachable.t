@@ -32,10 +32,9 @@ value across the call in front of it and does not tear down the frame.
   .p2align\t4, 0x90 (esc)
   .type\tpressure,@function (esc)
   pressure:
-  \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
-  \tsubq\t$16, %rsp (esc)
+  \tsubq\t$24, %rsp (esc)
   \tmovq\t%rdx, (%rsp) (esc)
   \tmovq\t%rsi, 8(%rsp) (esc)
   \tcallq\tnext@PLT (esc)
@@ -52,10 +51,9 @@ value across the call in front of it and does not tear down the frame.
   \tcmpl\t%r14d, %ecx (esc)
   \tjne\t.LBB2_2 (esc)
   \tmovq\t%rcx, %rax (esc)
-  \taddq\t$16, %rsp (esc)
+  \taddq\t$24, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
-  \tpopq\t%r15 (esc)
   \tretq (esc)
   .LBB2_4:
   \tcallq\tabort@PLT (esc)
