@@ -1131,6 +1131,16 @@ information will need (TODO.md, "Unwind information").
 
 ### Shrink-wrapping
 
+Register allocation must first leave the frame-free paths free of preservation
+copies. Copying an incoming argument to a callee-saved register at entry forces
+an entry spill and a restore at a shared return, even if only a guarded slow
+path needs the argument across a call. The allocator places that flexible
+lifetime below prefix reads when all clobbers and later uses permit it
+(`doc/regalloc.md`). Its edge reconciliation then keeps the caller's register
+value on the fast path and restores it on the slow path before their join.
+The existing frame-user analysis can consequently move both the callee-save
+push and allocation of local stack objects together.
+
 The frame is only needed on the paths that use it (`save_point()` in
 `x86/frame.py`): the blocks taking
 `FrameSetup`'s state, which stack accesses and calls do, and those
@@ -1160,6 +1170,19 @@ since the moved SUB or ADD could clobber it on the way.
 Split edge blocks can forward state without having a state argument. In that
 case setup retains its original readiness input, while its block anchors its
 execution. Teardown edges must carry state so the restored state can be threaded.
+
+LLVM's [ShrinkWrap](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/ShrinkWrap.cpp)
+likewise treats uses and definitions of callee-saved registers, frame indices,
+and relevant stack accesses as requiring a frame. Its save point dominates
+these instructions and its restore point postdominates them, subject to loop
+and frequency constraints. It can split a shared restore block to separate
+paths that need a frame from paths that do not.
+[PrologEpilogInserter](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/PrologEpilogInserter.cpp)
+uses those points for callee-save spills/restores and prologue/epilogue insertion.
+Here callee-saved values are explicit SSA inputs; allocation first places
+their stores and reloads, and frame lowering can restore on multiple region
+exits. Neither scheme can ignore an argument copy that already overwrites a
+callee-saved register at entry.
 
 Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted

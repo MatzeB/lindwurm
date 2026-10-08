@@ -47,6 +47,13 @@ JUMP = mioperation_name(
     (TERMINATOR,),
     control_flow=ControlFlowShape.JUMP,
 )
+BRANCH = mioperation_name(
+    "branch",
+    "branch",
+    MIOperationProperties,
+    (TERMINATOR,),
+    control_flow=ControlFlowShape.CONDITIONAL,
+)
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -58,7 +65,7 @@ CLOBBER = mioperation_name("clobber", "clobber", ClobberProperties, (MI_CLOBBERS
 
 
 def _op(block: Block, opcode: MIOperationName = USE) -> Operation:
-    assert opcode in (USE, COPY, STORE, LOAD, END, JUMP, CLOBBER)
+    assert opcode in (USE, COPY, STORE, LOAD, END, JUMP, BRANCH, CLOBBER)
     operation = Operation(opcode, block, opcode.properties_type())
     block.operations.append(operation)
     return operation
@@ -232,6 +239,84 @@ def test_fixed_live_out_value_gets_a_flexible_surviving_location() -> None:
     copies = [operation for operation in block.operations if operation.name is COPY]
     assert len(copies) == 1
     assert copies[0].operands[0].value is value
+
+
+@pytest.mark.parametrize("early_clobber", [False, True])
+@pytest.mark.parametrize("shared_use", [False, True])
+def test_fixed_copy_sinks_only_below_prefix_reads(
+    early_clobber: bool, shared_use: bool
+) -> None:
+    function, entry, value = _function()
+    slow, fast, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((slow, fast, join))
+    prefix = _op(entry)
+    _input(prefix, value)
+    if early_clobber:
+        _clobber(entry, 1)
+    _op(entry, BRANCH)
+    entry.add_successor(slow)
+    entry.add_successor(fast)
+    _clobber(slow, 1)
+    use = _op(slow)
+    _input(use, value)
+    _op(slow, JUMP)
+    slow.add_successor(join)
+    _op(fast, JUMP)
+    fast.add_successor(join)
+    if shared_use:
+        _input(_op(join), value)
+    _op(join, END)
+    context = _allocate(function)
+    assert not context.spill_infos
+    copies = [op for block in function.blocks for op in block if op.name is COPY]
+    assert len(copies) == 1
+    assert copies[0].block is (entry if early_clobber or shared_use else slow)
+    if not early_clobber and not shared_use:
+        assert prefix.operands[0].value is value
+
+
+def test_fixed_copy_stays_outside_a_new_loop() -> None:
+    function, entry, value = _function()
+    before, loop, done = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((before, loop, done))
+    _input(_op(entry), value)
+    _op(entry, JUMP)
+    entry.add_successor(before)
+    _op(before, JUMP)
+    before.add_successor(loop)
+    _clobber(loop, 1)
+    _input(_op(loop), value)
+    _op(loop, BRANCH)
+    loop.add_successor(loop)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    assert not context.spill_infos
+    copies = [op for block in function.blocks for op in block if op.name is COPY]
+    assert len(copies) == 1
+    assert copies[0].block is before
+
+
+def test_delayed_copy_keeps_rare_clobber_eligibility() -> None:
+    function, entry, value = _function()
+    body, call, use_block, fast, skip = (Block(parent=function) for _ in range(5))
+    function.blocks.extend((body, call, use_block, fast, skip))
+    _input(_op(entry), value)
+    _op(entry, BRANCH)
+    entry.add_successor(body)
+    entry.add_successor(fast)
+    _op(body, BRANCH)
+    body.add_successor(call)
+    body.add_successor(skip)
+    _clobber(call, 1)
+    _op(call, JUMP)
+    call.add_successor(use_block)
+    _input(_op(use_block), value)
+    for block in (use_block, fast, skip):
+        _op(block, END)
+    context = _allocate(function)
+    assert value in context.spill_infos
+    assert not any(op.name is COPY for block in function.blocks for op in block)
 
 
 @pytest.mark.parametrize("from_call", [False, True])

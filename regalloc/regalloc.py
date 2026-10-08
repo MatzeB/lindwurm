@@ -3214,8 +3214,43 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             forget(block, value)
 
 
+def _fixed_split_block(
+    ctx: RegAllocContext,
+    dominators: DominatorTree[Block],
+    value: Value,
+    clobbered_blocks: set[Block],
+) -> Block:
+    """Keep prefix reads fixed; dominate every clobber and later-block use."""
+    definition = value_block(value)
+    split = next(iter(clobbered_blocks))
+    for site in clobbered_blocks:
+        split = dominators.nearest_common_dominator(split, site)
+    for use in value.uses:
+        if isinstance(use, OpOperand):
+            site = use.owner.block
+        else:
+            assert isinstance(use, BlockEdgeOperand)
+            site = use.owner.source
+        if site is not definition:
+            split = dominators.nearest_common_dominator(split, site)
+    assert ctx.flow is not None
+    loops = ctx.flow.loops
+    defining_loop = loops.node2loop[definition]
+    loop = loops.node2loop[split]
+    # A copy inside a new loop would need the original fixed value on every
+    # backedge, keeping it live across exactly the clobbers we want to avoid.
+    while loop.parent is not None and loop is not defining_loop:
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        parent = dominators.immediate_dominator(header)
+        assert parent is not None
+        split = parent
+        loop = loops.node2loop[split]
+    return split
+
+
 def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) -> bool:
-    """Let ABI-pinned values choose a surviving register after their definition."""
+    """Give ABI-pinned values a flexible lifetime where preservation is needed."""
     assert ctx.flow is not None
     candidates = [
         value
@@ -3230,7 +3265,12 @@ def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) ->
         and value.type.subregister_index is None
         and value.type.register not in ctx.unallocatable_modeled
     ]
-    weights = ctx.flow.clobber_weights()
+    clobber_blocks = ctx.flow.clobber_blocks(set(candidates))
+    if not clobber_blocks:
+        return False
+    dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
     replacements: dict[Value, Value] = {}
     for value in candidates:
         block = value_block(value)
@@ -3238,9 +3278,14 @@ def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) ->
         # Only cross-block values need a new, flexible boundary identity.
         if value not in ctx.liveness[block].live_out:
             continue
-        # Do not turn a rare path's spill into an unconditional preservation
-        # copy and callee-save eviction at the definition.
-        if 2 * weights.get(value, 0.0) < _weight(ctx, block):
+        clobbered_blocks = clobber_blocks.get(value)
+        if not clobbered_blocks:
+            continue
+        # Keep the existing eligibility rule: a rare clobber should not make
+        # borrowing a callee-saved register attractive on more frequent paths.
+        if 2 * max(_weight(ctx, site) for site in clobbered_blocks) < _weight(
+            ctx, block
+        ):
             continue
         if isinstance(value.owner, Operation) and value.owner.has_trait(TERMINATOR):
             continue
@@ -3257,8 +3302,17 @@ def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) ->
             for register in register_class
         ):
             continue
-        uses = list(value.uses)
-        replacement = ctx.make_copy(_after_definition(value), value)
+        split = _fixed_split_block(ctx, dominators, value, clobbered_blocks)
+        uses = [
+            use
+            for use in value.uses
+            if split is block
+            or (isinstance(use, OpOperand) and use.owner.block is not block)
+            or (isinstance(use, BlockEdgeOperand) and use.owner.source is not block)
+        ]
+        replacement = ctx.make_copy(
+            _after_definition(value) if split is block else _top_of(split), value
+        )
         for use in uses:
             use.set(replacement)
         replacements[value] = replacement

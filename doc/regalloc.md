@@ -444,19 +444,30 @@ require additional memory dependencies.
 
 Before assigning registers, fixed-register definitions whose lifetime crosses
 a clobber of their ABI register and leaves their defining block receive a
-flexible copy immediately after the definition. This applies to entry
+flexible copy before preservation becomes necessary. This applies to entry
 arguments and ordinary call results. Local-only lifetimes retain the existing
-local preservation mechanism. Uses of the original value become uses of the
-copy, allowing it to choose a surviving register throughout its cross-block
+local preservation mechanism. Later uses become uses of the copy,
+allowing it to choose a surviving register throughout its cross-block
 lifetime. Without this split, local preservation cannot change the fixed
 value's boundary location, and calls force stores and reloads even when a
 callee-saved register could be borrowed.
 
+The copy goes at the nearest common dominator of the clobber blocks and all
+uses outside the defining block. Reads in the defining block retain the
+original fixed value if the copy can move below them. When the common
+dominator is the defining block, the copy goes immediately after the
+definition and replaces all uses as before. Copies move out of loops entered
+after the definition, so a backedge does not keep the original fixed value
+live across the clobbers. This lets a guarded slow path borrow a callee-saved
+register without also spilling its incoming value on the fast path. Ordinary
+edge reconciliation restores it before the slow path rejoins the fast path,
+which in turn permits frame shrink-wrapping.
+
 The split requires a compatible allocatable register that avoids the known
 clobbers. The hottest actual clobber must execute at least half as often as
-the definition; rare-path spills should not become unconditional preservation
-copies and callee-save evictions. Immutable clobber events provide those
-weights in one linear scan. It skips reserved registers, subregister
+the definition; rare-path spills should not become more frequent
+preservation copies and callee-save evictions. Immutable clobber events provide
+the relevant blocks in one linear scan. It skips reserved registers, subregister
 definitions, and terminator results, whose unwind-edge semantics need separate
 handling. Values with no surviving register, such as SysV XMM values across
 calls, retain their existing spill behavior. Liveness and immutable lookahead

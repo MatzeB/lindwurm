@@ -372,15 +372,14 @@ class FlowInfo:
             entry[value] = _shift(summary, anchor)
         return entry
 
-    def clobber_weights(self) -> dict[Value, float]:
-        """Frequency of the hottest actual clobber in each value's lifetime."""
-        weights: dict[Value, float] = {}
+    def clobber_blocks(self, values: set[Value]) -> dict[Value, set[Block]]:
+        """Blocks with actual clobbers in the requested values' lifetimes."""
+        blocks: dict[Value, set[Block]] = {}
         for block in self.blocks.values():
-            weight = self.weight(block.block)
             for event in block.events:
-                if event.kind is _Kind.CLOBBER:
-                    weights[event.value] = max(weights.get(event.value, 0.0), weight)
-        return weights
+                if event.kind is _Kind.CLOBBER and event.value in values:
+                    blocks.setdefault(event.value, set()).add(block.block)
+        return blocks
 
     def cursor(self, block: Block) -> FlowCursor:
         return FlowCursor(self.blocks[block])

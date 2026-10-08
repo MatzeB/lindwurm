@@ -35,6 +35,73 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: preservation copies below frame-free prefixes
+
+Measured `2da58c2` (the implementation before amending this report) against
+main `d48af04`, using separate worktree configurations and Callgrind `Ir`.
+Both checkouts compile the same IR. Runs use `--callgrind -e '' --offsets 1`;
+no cycle claims are made while other agents are active. Artifacts are under
+`build/shrink-wrap/bench{,-sqlite}/final` in the `llparse_codex_2` worktree.
+
+The driver command is `uv run python scripts/bench.py <benchmarks>
+-c main=llpc:/home/matze/dev/llparse
+-c wip=llpc:/home/matze/dev/llparse_codex_2 --callgrind -e '' --offsets 1`,
+with a local `--state` and `--json`. SQLite's generated inputs require Tcl;
+its successful run adds the installed Tcl `bin` directory to `PATH`.
+
+| Benchmark | Main Ir | Changed Ir | Change |
+|---|---:|---:|---:|
+| SQLite | 15,610,934,325 | 15,511,219,089 | -0.64% |
+| Olden/treeadd | 1,170,494,626 | 1,145,328,787 | -2.15% |
+| Shootout/fib2 | 9,693,456,326 | 9,693,456,326 | unchanged |
+| Shootout/sieve | 19,071,507,109 | 19,071,507,123 | +14 (library variation) |
+| BitBench/drop3 | 2,095,214,280 | 2,095,214,280 | unchanged |
+
+All five benchmarks pass their reference-output checks. SQLite's static
+instruction count grows from 151,225 to 151,664, while stack accesses fall
+from 25,600 to 25,404. Treeadd falls from 98 to 97 static instructions and
+from five to two stack accesses.
+
+`sqlite3VdbeCursorMoveto` executes only its fast path in this workload, for
+9,473,938 calls. Its fast path falls from nine instructions to four: XOR,
+CMP, branch, RET. Its exclusive Ir falls from 85,265,442 to 37,895,752,
+saving exactly 47,369,690 instructions. `sqlite3BtreeParseCellPtr` also
+improves, from 843,341,440 to 800,393,013 Ir. Some allocation tradeoffs remain:
+`sqlite3VdbeRecordCompare` adds 5,228,164 Ir and `moveToChild` adds 5,180,295;
+SQLite's net reduction is 99,715,236 Ir. Treeadd's net reduction is
+25,165,839 Ir; `TreeAdd` itself saves 20,971,520, and `TreeAlloc` accounts
+for nearly all of the remainder.
+
+The sieve assembly is byte-identical and the annotated executable
+instruction totals agree. The fourteen-instruction difference is outside
+the executable, in runtime/library code.
+
+The final change retains the original frequency threshold for which fixed
+values qualify for preservation; only copy placement changes. An initial
+variant also priced eligibility at the delayed copy block. That enabled new
+rare-clobber cases and regressed `sqlite3BtreeDataFetch` and `patternCompare`;
+retaining the original threshold restores their baseline assembly.
+
+The cursor reproducer previously copied the incoming pointer from RDI to RBX
+at entry. Saving the caller's RBX there and reloading it at the shared return
+made those blocks frame users, pinning both the push and the local stack
+allocation. Delaying the flexible copy until the slow block moves its spill
+and reload to that region; existing frame shrink-wrapping then suffices.
+
+A scan of the suite's annotated assembly also found the same entry-copy
+shape in Olden/treeadd's `TreeAdd`. In SQLite, `sqlite3_malloc` now rejects
+nonpositive sizes before setting up a frame. Remaining hot entry pushes have
+other constraints: `sqlite3PagerUnref` loads a new value into RBX before its
+first branch; `sqlite3VdbeMemDynamicify` has argument uses after paths rejoin.
+These need more general lifetime splitting/placement than one flexible copy.
+
+The slow-path `movl` plus `testl` is a separate missed fold: two generic
+comparisons initially use the loaded value, preventing single-use load
+folding. Later flag sharing merges them into one TEST, without revisiting
+memory folding. This change leaves that opportunity alone. The zero return
+value still materializes before the entry comparison, which has the same
+fast-path instruction count as materializing it on the return edge.
+
 ## 2026-10-07: widened conditions, recomputed zeros
 
 On `claude_2` (`452752a` to `4b04093`) against main `dd4e4e1`, static counts
