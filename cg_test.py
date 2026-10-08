@@ -424,6 +424,12 @@ def _main() -> None:
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
     parser.add_argument(
+        "--function",
+        metavar="NAME",
+        action="append",
+        help="compile only this LLVM function name (without @); repeat to select more",
+    )
+    parser.add_argument(
         "--object-format",
         choices=("auto", *(format.value for format in ObjectFormat)),
         default="auto",
@@ -591,6 +597,15 @@ def _main() -> None:
         if llvm_module is None:
             sys.exit(1)
 
+    selected_functions = set(args.function) if args.function is not None else None
+    if selected_functions is not None:
+        definitions = {f.name for f in llvm_module.functions if f}
+        missing = selected_functions - definitions
+        if missing:
+            parser.error(
+                "function definitions not found: " + ", ".join(sorted(missing))
+            )
+
     if args.output == "-":
         asm_out = sys.stdout
     else:
@@ -659,7 +674,8 @@ def _main() -> None:
         for llvm_function in llvm_module.functions:
             if not llvm_function:
                 continue
-            cg_function(cg_context, llvm_function, function_number)
+            if selected_functions is None or llvm_function.name in selected_functions:
+                cg_function(cg_context, llvm_function, function_number)
             function_number += 1
         if args.stop_after is None and args.stop_before is None:
             x86_emit_globals(

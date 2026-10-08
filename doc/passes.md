@@ -4,6 +4,16 @@
 and stop points. It does not own the pipeline or depend on a particular IR or
 target. The caller decides which passes run and handles early termination.
 
+For debugging a function in a large module, `cg_test.py --function=NAME`
+runs the backend only for that definition. Names are exact LLVM names without
+the leading `@`; repeat the option to select multiple functions. Missing names
+and declarations without definitions are errors. Parsing still reads the whole
+module, and assembly output still includes module globals, so references and
+attributes retain their original context. Unselected function bodies are omitted;
+the output is intended for debugging and may not link on its own. Function
+numbering stays the same as in a full compile. The filter also applies to pass
+printing, stop points, and cost reports.
+
 `run_pass(ctx, function, arg)` is for in-place passes. It ignores the return
 value, which may be a change flag or preservation information, and uses the
 mutated input for after-hooks, printing, and stopping. It returns `None`.
