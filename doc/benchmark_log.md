@@ -35,6 +35,103 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: isolate remaining SQLite register-allocation regressions
+
+Analysed current `75c043d` (same compiler code as `90c9541`) against main
+`7ba9823`. Reused the pending-loop-locations Callgrind profiles and extracted
+individual functions from the exact SQLite input IR with `llvm-extract`.
+Diagnostic compiles use `--check-regalloc`; no production allocator code
+changed. The experiments distinguish branch-wide effects from the latest
+soft-reservation tweak, which did not change most functions below.
+
+For a dynamic check, replaced only four function bodies in the saved current
+SQLite assembly, giving each replacement unique local labels. The remaining
+functions and shell translation unit are unchanged. The resulting executable
+passes the suite reference-output check. One fresh Callgrind run measures
+exclusive instructions, including unchanged controls:
+
+| Function | Main Ir | Current Ir | Diagnostic Ir | Diagnostic change |
+|---|---:|---:|---:|---:|
+| reparentPage | 96,027,204 | 113,226,820 | 97,276,784 | -15,950,036 |
+| allocateSpace | 24,550,679 | 28,825,569 | 26,272,655 | -2,552,914 |
+| sqlite3BtreeKeySize | 9,451,769 | 10,486,164 | 9,451,769 | -1,034,395 |
+| findTerm | 14,720,976 | 15,496,019 | 16,086,063 | +590,044 |
+| countFinalize (unchanged control) | 114,268 | 119,468 | 119,468 | 0 |
+| sqlite3ExprListDelete (unchanged control) | 4,978,458 | 5,148,900 | 5,148,900 | 0 |
+
+The first four rows use different diagnostic policies as described below;
+this is not a benchmark of one proposed general allocator change. Whole-run
+Ir is 16,032,903,276 versus current's 16,051,850,624. No runtime claim follows
+from this instruction-count experiment.
+
+**Loop-exit clobbers influence loop-entry locations: reparentPage.**
+The first search loop (`bb6`, `bb7`, and its split backedge) has no calls.
+Nevertheless, three values move from RDI/RSI/RDX into R15/R14/R12 before
+entering it, displacing the incoming callee-save values into other registers
+and subsequently memory. The flow summary's clobber masks include calls
+beyond loop exits; the loop-exit distance penalty does not discount these
+boolean masks. Survival ranks ahead of incoming locations, so one-time
+post-loop needs override otherwise usable loop registers. The diagnostic
+intersects the avoid mask passed to `_loop_entry_register` with that loop's
+clobber mask. It removes 92.73% of the function's regression. All three loops
+in this function lack calls. This supports distinguishing in-loop hazards
+from later hazards; it does not justify removing survival preferences in
+loops containing calls, nor prove this mask alone is the best general fix.
+
+**A join inherits the wrong path's spill state: allocateSpace.**
+At `bb17`, estimated incoming weights are 0.157738 from the slow `bb16` path
+and 0.032738 from the direct `bb10_bb17` edge. The allocator inherits the slow
+path's register locations and memory requirements. In the profile the direct
+edge executes 372,926 times, while the selected slow edge never executes.
+The direct path consequently stores incoming R13/RBP and the saved R12 value,
+shuffles pointer registers, and then restores the callee-save values at the
+join. Selecting the first allocated predecessor instead puts reconciliation
+on the unused slow path and saves 2.55M instructions. Remaining costs include
+loop-entry register choices. The same first-edge experiment worsens findTerm
+by 590,044 instructions, so predecessor order is not a general solution.
+A useful next experiment would cost reconciliation per value and distinguish
+required memory availability from an incidental cached stack copy.
+
+**Preserving into an occupied register can add copies without removing memory
+traffic: sqlite3BtreeKeySize.** Main stores two pointers around
+sqlite3BtreeParseCellPtr and reloads them. Current instead saves incoming RBX
+and R14, moves the pointers into those registers, copies them back after the
+call, and restores RBX/R14. It retains four memory accesses and adds five
+copies, one of which first gets the RSI pointer out of an argument register.
+The call executes 206,879 times: five extra instructions account exactly for
+1,034,395 extra Ir. Suppressing only the occupied-register eviction in
+`_try_preserve` restores the main count. This repeats the DataSize pattern;
+next-use distance alone does not capture the total save/copy/restore cost.
+The experiment does not change the previously deferred eviction policy.
+
+**Delayed preservation can miss local coalescing: countFinalize.** Main has
+`mov rdi,rbx; lea 16(rbx),rdi; call`. Current has
+`lea 16(rdi),rax; mov rdi,rbx; mov rax,rdi; call`. Waiting until the call's
+fixed-register conflict leaves RDI occupied when allocating the LEA result.
+One extra copy on each of 5,200 calls explains the complete regression.
+This points to a narrow local opportunity to move an already-needed
+preservation copy before the LEA, without reinstating the removed global
+fixed-value splitting prepass. That local rewrite has not been implemented.
+
+**The stricter push threshold has a small cost here: sqlite3ExprListDelete.**
+Historical profiles locate its entire 170,442-instruction regression in the
+push-threshold change, not the latest loop tie-breaker. Saving R15 locally
+replaces its entry push/exit pop with a stack store/reload, but stack alignment
+still requires `sub rsp,8` / `add rsp,8`. Thus the function retains the same
+number of frame-adjustment instructions and adds two instructions on each of
+85,221 non-null calls. Every such call enters the loop in this workload.
+This is a concrete cost of the conservative threshold on this input; the
+threshold change still improved SQLite overall in the earlier measurement.
+
+Artifacts are in `build/regalloc-insights/more-regressions/`: each function
+has `.main.asm`, `.wip.asm`, and `.diagnostic.asm` annotated excerpts, plus
+extracted IR and diagnostic compiler outputs. `compile_diagnostic.py` holds
+the monkeypatches; `profile_diagnostics.py` builds/checks/profiles the four-body
+hybrid; `summarize.py` produces `function-counts.json` and the annotations.
+Full diagnostic assembly is `hybrid.callgrind.asm`; the allocation traces are
+`reparentPage.trace.txt` and `allocateSpace.trace.txt`. Production integration
+remains on hold.
+
 ## 2026-10-08: avoid displacing pending loop-entry values on register ties
 
 Measured `90c9541` (before amending this report) against main `7ba9823`.
