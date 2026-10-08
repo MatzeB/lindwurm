@@ -60,10 +60,10 @@
   \tjne\t.LBB0_17 (esc)
   \tmovl\t$68, %edi (esc)
   \txorl\t%esi, %esi (esc)
-  \tmovq\t%r14, (%rsp) (esc)
-  \tmovq\t%rax, %r14 (esc)
+  \tmovq\t%rax, 8(%rsp) (esc)
   \tcallq\temit@PLT (esc)
   \tmovq\t104(%rsp), %rax (esc)
+  \tmovq\t8(%rsp), %r14 (esc)
   \t.p2align\t4 (esc)
   .LBB0_9:
   \txorl\t%edi, %edi (esc)
@@ -86,7 +86,6 @@
   .LBB0_11:
   \tcmpl\t$115, %r14d (esc)
   \tjl\t.LBB0_3 (esc)
-  \tmovq\t%r14, (%rsp) (esc)
   \tmovq\t0, %r14 (esc)
   \txorl\t%edi, %edi (esc)
   \tmovq\t%rax, 8(%rsp) (esc)
@@ -98,6 +97,7 @@
   \tmovq\t(%rsp), %r14 (esc)
   \tmovq\t8(%rsp), %rax (esc)
   .LBB0_13:
+  \tmovq\t%r14, (%rsp) (esc)
   \tcmpl\t$77, %r14d (esc)
   \tjl\t.LBB0_4 (esc)
   \tcmpl\t$116, %r14d (esc)

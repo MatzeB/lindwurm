@@ -407,23 +407,12 @@ A copy costs one block-frequency-weighted instruction and must be cheaper
 than the estimated store and restore. This comparison includes the cost of an
 imminent clobber, although eviction ranking discounts that same cost when
 choosing which value to evict early. Rematerializable values keep their usual
-fallback. Prefer a free surviving register. When none is available, consider
-spilling an occupant whose next use is farther away. Compare its estimated
-store/restore cost per instruction until its next use with the threatened
-value's, subtracting the preservation copy from the latter's budget. This
-measures how urgently each value needs a register; a value needed only at
-return can yield to one used immediately after a call. Count only one restore:
-a reload may acquire a better register, so later calls do not imply a reload
-at every use. Victims retain the ordinary eviction ranking among affordable
-choices. This can save an incoming callee-saved value once to keep a working
-value in its register across calls. It does not recursively relocate the
-victim. If no affordable victim exists, retain the free-register fallback or
-spill the threatened value.
-
-This distance-based affordability test is experimental: it does not charge
-for later copies back into fixed or boundary registers. Borrowing a register
-can therefore exchange one spill/reload pair for another and add copies.
-Next-use distance alone is not evidence that total instruction cost falls.
+fallback. Prefer a free surviving register. Preservation does not evict an
+occupied register: otherwise it can exchange a spill/restore of the threatened
+value for a spill/restore of the occupant and add copies into and out of the
+borrowed register. A distant next use does not make that extra memory traffic
+free. If no compatible register is free, spill the threatened value; ordinary
+register allocation can still evict values when an instruction needs room.
 
 The first preservation point records both its position and the SSA definition
 whose register held the value there. No slot or store is required yet. If

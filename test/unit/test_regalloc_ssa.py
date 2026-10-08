@@ -142,7 +142,7 @@ exit:
 """
 
 
-def test_loop_preserves_gpr_and_restores_xmm_with_serializable_ssa() -> None:
+def test_loop_restores_have_serializable_ssa() -> None:
     function = _allocate(_LOOP_RESTORE)
     assert not _errors(function)
     restores = [
@@ -155,23 +155,10 @@ def test_loop_preserves_gpr_and_restores_xmm_with_serializable_ssa() -> None:
     vector_restores = [op for op in restores if op.name is I_MOVUPSrm]
     assert len(vector_restores) == 1
     assert vector_restores[0].block is function.entry()
-    # GPR inputs now survive the call in borrowed callee-saved registers.
-    # Their incoming values reload only for the ABI return; frame lowering
-    # later replaces those restores with pops. No GPR reload feeds loop work.
+    # Restores happen before entering the loop, not on each iteration. Their
+    # results feed explicit edge arguments and remain valid after printing.
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    assert all(
-        (isinstance(use, OpOperand) and loops.node2loop[use.owner.block].depth == 0)
-        or (
-            isinstance(use, BlockEdgeOperand)
-            and loops.node2loop[use.owner.source].depth == 0
-            and loops.node2loop[use.owner.dest].depth == 0
-        )
-        for op in restores
-        if op.name is I_MOV64rm
-        for result in op.results
-        if assigned_register(result) is not None
-        for use in result.uses
-    )
+    assert all(loops.node2loop[op.block].depth == 0 for op in restores)
     out = StringIO()
     print_function(print_context(out), function)
     parsed = list(parse_mir(StringIO(out.getvalue())))

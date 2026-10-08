@@ -204,7 +204,7 @@ def test_dead_input_unused_result_and_reserved_alias_are_not_scratch() -> None:
 
 
 @pytest.mark.parametrize("victim_used_first", [False, True])
-def test_preservation_can_spill_a_later_used_surviving_value(
+def test_preservation_does_not_evict_a_live_surviving_value(
     victim_used_first: bool,
 ) -> None:
     function, block, value = _function()
@@ -217,7 +217,7 @@ def test_preservation_can_spill_a_later_used_surviving_value(
     _input(_op(block), second)
     _op(block, END)
     context = _allocate(function, REGS[1].register_units | REGS[2].register_units)
-    assert set(context.spill_infos) == {value if victim_used_first else saved}
+    assert set(context.spill_infos) == {value}
 
 
 def test_fixed_input_permutation_uses_a_free_scratch_register() -> None:

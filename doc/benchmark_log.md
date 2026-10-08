@@ -35,6 +35,155 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: loop-entry refinements and partial policy reverts
+
+Starting point: `ff0c596` (compiler code from `90c9541`), compared with the
+same main `7ba9823` and saved input IR as the preceding SQLite investigations.
+Kept patches are `a84c90c` (loop-local survival), `9156493` (do not fill spare
+loop registers with dormant values), and `37fa0e1` (preservation without
+occupied-register eviction, before amending this report). These are successive
+patches: the first alone regresses Huffbench and needs the second refinement.
+No change has been integrated into main.
+
+### Initial experiment matrix
+
+All configurations below include loop-local survival (`a84c90c`). The
+additional variants use diagnostic monkeypatches, compile the entire program
+with `--check-regalloc`, and pass the suite reference-output check before
+Callgrind. No function-body substitution is used in this matrix.
+
+| Configuration | SQLite Ir | Change vs starting branch | Huffbench Ir | Change vs starting branch |
+|---|---:|---:|---:|---:|
+| Starting branch | 16,051,850,624 | -- | 77,106,855,756 | -- |
+| Loop-local survival | 15,891,438,147 | -0.999% | 78,306,857,193 | +1.556% |
+| Plus first-predecessor join inheritance | 15,982,604,687 | -0.431% | 78,306,857,193 | +1.556% |
+| Plus no occupied-register preservation eviction | 15,707,255,453 | -2.147% | 78,306,857,314 | +1.556% |
+| Plus an absolute preservation-eviction cost cap | 15,805,040,850 | -1.538% | 78,306,857,194 | +1.556% |
+
+Ackermann@12 is assembly-identical to the starting branch in all variants
+(5,725,473,677 Ir; the count is reused after exact assembly comparison).
+The cost-cap variant retains the existing distance bound, but additionally
+requires the victim's estimated eviction cost to fit the threatened value's
+spill/restore cost minus one preservation copy. It avoids treating a distant
+next use as sufficient evidence of profitability. The cap helps SQLite, but
+less than disabling this preservation-eviction policy entirely.
+
+Reverting join inheritance improves selected individual functions but makes
+SQLite 91.17M instructions worse than loop-local survival alone. Keep the
+higher-frequency predecessor policy for now; neither predecessor order nor
+static frequency is a universally good proxy for reconciliation cost.
+
+### Follow-up: do not fill registers for dormant values
+
+Huffbench's regression was four extra instructions on 300M entries to an
+inner loop: move its outer counter away and back, and materialize constants
+for values unused by the inner loop. Spare capacity was being filled with
+values having no incoming register, forcing other dormant values to move.
+These loops have no need for those newly loaded or recreated values.
+
+A diagnostic protecting dormant pending registers against other dormant
+values reduced the regression but did not remove it. The smaller kept patch
+instead declines to place a dormant live-through value when no allocated
+predecessor has it in a register. Existing resident values can still stay,
+subject to pressure; memory copies and rematerialization recipes remain
+available for the actual later use. Active loop values are unaffected.
+Quick hardware-instruction measurements guided this refinement; the final
+numbers below are fresh full-program Callgrind measurements.
+
+| Configuration | SQLite Ir | Huffbench Ir | Ackermann@12 Ir |
+|---|---:|---:|---:|
+| Main | 15,511,218,242 | 76,919,342,703 | 5,725,473,691 |
+| Starting branch | 16,051,850,624 | 77,106,855,756 | 5,725,473,677 |
+| Both loop refinements (`9156493`) | 15,871,978,561 | 76,619,350,677 | unchanged |
+| Plus preservation partial revert (`37fa0e1`) | 15,759,295,802 | 76,619,354,998 | unchanged |
+
+The final configuration reduces SQLite Ir by 1.823% and Huffbench by 0.632%
+versus the starting branch. Against main, SQLite remains +1.599%, Huffbench
+is -0.390%, and Ackermann is unchanged. The preservation partial revert saves
+another 112,682,759 SQLite instructions after the two loop refinements, with
+essentially unchanged Huffbench cost. Preservation still copies into free
+registers; ordinary allocation can still evict when an instruction needs a
+register. Only eviction performed to enable a preservation copy is removed.
+
+This is a measured tradeoff, not a general dominance result. In particular:
+
+- Skipping dormant entry fills adds 52.04M SQLite instructions relative to
+  loop-local survival plus the preservation revert alone, while recovering
+  Huffbench's regression. sqlite3VdbeExec contributes +46.17M and
+  patternCompare +33.90M; other functions offset some of that increase.
+- The four-call `visit` regression test shows an opportunity lost by disabling
+  preservation eviction: its pointer is reloaded for successive calls instead
+  of being kept in a borrowed callee-saved register. The final sequence adds
+  three instructions. Distance alone had admitted many unprofitable cases,
+  but a better profitability model could retain this profitable case.
+- Compared with main, sqlite3VdbeExec still adds 381,583,122 instructions
+  (+8.704%), exceeding SQLite's entire net regression because other functions
+  improve. This remains the clearest follow-up target. allocateSpace still
+  regresses by 3,556,556 (+14.487%); the known join-state issue is not fixed.
+
+### SQLite runtime
+
+Measured main, the starting branch, and final saved assembly with the same
+interleaved driver as the preceding timing experiment: four offsets
+(0/16/32/48 bytes), six runs each, every permutation of configuration order,
+72 timed executions in total, pinned to performance CPU 7. Each of the twelve
+linked executables passes the reference-output check. There was no competing
+compilation or Callgrind run during timing; maximum observed sibling activity
+was 2.29%. Values average the four per-offset medians.
+
+| Build | Elapsed seconds | User cycles |
+|---|---:|---:|
+| Main | 1.2781 | 4,785,776,407 |
+| Starting branch | 1.3004 | 4,863,184,107 |
+| Final patches | 1.2806 | 4,787,378,328 |
+
+Final versus starting branch: -1.52% elapsed time and -1.56% cycles. Final
+versus main: +0.20% elapsed and +0.03% cycles, effectively a wash in this
+measurement. The extra 1.60% instructions versus main are therefore not a
+comparable runtime regression on this input. This is a selected-program
+result, not a whole-suite quality assessment; integration remains on hold.
+
+### Validation and artifacts
+
+Each patch ran lint and the full test suite, followed by targeted reruns of
+regenerated assembly expectations. The final full run had 6,509 passing tests,
+14 skips, and ten intended assembly-output differences; after regenerating
+those, all 66 affected tests and allocation/SSA unit tests passed. The new
+post-loop hazard tests fail without their filter, and the memory-only dormant
+value test fails without the entry-fill restriction. Actual patch output
+matches the measured diagnostic assembly for Huffbench, Ackermann, and three
+extracted SQLite functions. An additional `scripts/bench.py` comparison of
+main and the final checkout passes both Huffbench and Ackermann reference
+checks (`--no-run`); SQLite is checked in every full-program matrix build.
+
+Reproduction/artifacts under `build/regalloc-insights/`:
+
+- `policy-experiments/`: first matrix (`a84c90c` compiler plus diagnostic
+  overrides), `run.py`, `run_floor.py`, `compile.py`, exact assembly, profiles,
+  per-program JSON, and `results.json` / `cost-floor-results.json`.
+- `policy-refined/`: second matrix (`9156493` plus the no-eviction override),
+  `run.py`, `compile.py`, `results.json`, and `function-counts.json`. The
+  `functions/` subdirectory contains main/before/after annotated excerpts.
+- `policy-runtime/`: `measure.py`, assembly hashes and all 72 raw samples in
+  `samples.json`, with the per-position medians in `summary.json`.
+
+The matrix drivers use `scripts/bench.py` for benchmark definitions, linking,
+reference checks, Callgrind collection, and disassembly annotation. They reuse
+IR from the earlier benchmark state and apply overrides in separate compiler
+processes. Reproduce a matrix at its stated base commit: the later production
+partial revert naturally makes the no-eviction override redundant. The final
+reference-check command is:
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+.venv/bin/python scripts/bench.py CoyoteBench/huffbench Shootout/ackermann@12 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name policy-followups \
+  --no-run -j 4 \
+  --json build/regalloc-insights/policy-refined/reference-checks.json
+```
+
 ## 2026-10-08: isolate remaining SQLite register-allocation regressions
 
 Analysed current `75c043d` (same compiler code as `90c9541`) against main
