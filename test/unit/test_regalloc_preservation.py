@@ -457,6 +457,40 @@ def test_join_inherits_the_more_frequent_incoming_edge() -> None:
 
 
 @pytest.mark.parametrize("phi_first", [False, True])
+@pytest.mark.parametrize("fixed_hint", [False, True])
+def test_loop_entry_preserves_pending_incoming_locations(
+    phi_first: bool, fixed_hint: bool
+) -> None:
+    function, entry, early = _function()
+    late = entry.add_argument(FixedRegisterResult(REGS[1]))
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    loop_input = early if phi_first else late
+    entry.add_successor(loop).add_operand(loop_input)
+    first, second = (argument, late) if phi_first else (early, argument)
+    _clobber(loop, REGS[0].register_units)
+    _input(_op(loop), first, REGS[1] if fixed_hint else None)
+    _input(_op(loop), second)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    state = context.entry_states[loop]
+    if fixed_hint:
+        # The reservation must not outweigh a surviving body-use preference.
+        assert state.register[first] is REGS[1]
+        assert state.register[second] is not REGS[1]
+    else:
+        # r2 is just as suitable for the first value as r1, without moving
+        # the later value out of its incoming r1 location.
+        assert state.register[first] is REGS[2]
+        assert state.register[second] is REGS[1]
+
+
+@pytest.mark.parametrize("phi_first", [False, True])
 def test_loop_entry_ranks_phi_and_live_through_by_next_use(phi_first: bool) -> None:
     function, entry, through = _function()
     initial = entry.add_argument(FixedRegisterResult(REGS[1]))

@@ -35,6 +35,106 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: avoid displacing pending loop-entry values on register ties
+
+Measured `90c9541` (before amending this report) against main `7ba9823`.
+The change adds soft reservations for the incoming register units of active
+loop-entry values still awaiting assignment. Survival, use hints, and the
+current value's incoming preference take precedence; otherwise the allocator
+prefers a register that does not force another pending value to move.
+Dormant values needed only after the loop do not reserve their registers.
+
+SQLite's previous work-branch baseline is `73748c6` (`3dcf1b9` after the
+report amendment). Huffbench and Ackermann use the previous measurement of
+`93c8408` (`7f6b8c3` after amendment): their assembly was unchanged by the
+intervening push/pop fix. An extracted huffbench compile with the old register
+choice confirmed the same assembly as that measured baseline.
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+.venv/bin/python scripts/bench.py \
+  MultiSource/Applications/sqlite3 CoyoteBench/huffbench Shootout/ackermann@12 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name pending-loop-locations \
+  --callgrind -e '' --offsets 1 -j 4 \
+  --json build/regalloc-insights/pending-loop-locations.json \
+  --html build/regalloc-insights/pending-loop-locations.html
+```
+
+All three programs pass reference-output checks in both configurations, with
+input IR hashes matching their previous measurements. These are Callgrind Ir
+counts, not timing results.
+
+| Benchmark | Main Ir | Before Ir | After Ir | vs before | vs main |
+|---|---:|---:|---:|---:|---:|
+| MultiSource/Applications/sqlite3 | 15,511,218,242 | 16,057,334,892 | 16,051,850,624 | -0.034% | +3.485% |
+| CoyoteBench/huffbench | 76,919,342,703 | 77,106,856,553 | 77,106,855,756 | unchanged | +0.244% |
+| Shootout/ackermann@12 | 5,725,473,691 | 5,725,473,677 | 5,725,473,677 | unchanged | unchanged |
+
+SQLite's net gain is 5,484,268 instructions. sqlite3VdbeExec saves 6,330,143
+and sqlite3VdbeRecordCompare saves 5,067,371; patternCompare adds 10,114,870.
+The remaining branch-wide regression against main keeps integration and the
+full-suite benchmark on hold.
+
+The motivating sqlite3GenerateRowIndexDelete remains at 4,701,444 exclusive
+instructions, versus main's 3,960,522. Its preheader still has seven register
+copies: preserving all incoming locations is impossible with the current
+survival preferences and value ordering. The soft reservations change the
+chosen registers but leave the common skip-path stores and backedge reloads.
+This tweak therefore does not solve that function's join-reconciliation issue.
+
+Smaller regression tests show the intended effect: regalloc_swap removes two
+entry XCHGs, regalloc_fixed_copy removes three copies, and lsr_nested_base
+removes two copies while retaining a loop counter in its register. Focused
+allocation tests cover both PHI/live-through orders and verify that stronger
+fixed-use hints still win. The no-hint cases fail without the new tie-breaker.
+
+Reports are `build/regalloc-insights/pending-loop-locations.{json,html}`;
+function counts are in `pending-loop-locations-function-counts.json` beside
+them. Full annotated assembly is under the matching work directory in
+`build/shrink-wrap/bench-sqlite/`. Before/after excerpts for the motivating
+function and the largest SQLite changes are in
+`build/regalloc-insights/pending-loop-locations-functions/`.
+
+### SQLite runtime follow-up
+
+Measured the saved assembly for main `7ba9823`, previous `3dcf1b9`
+(assembly measured as `73748c6`), and current `2aef2b0` (assembly measured
+as `90c9541`). Reused the exact two translation units from the Callgrind
+comparisons above, linked fresh at 0, 16, 32, and 48 bytes of code padding.
+All twelve executables pass the suite's reference-output check.
+
+Used `scripts/bench.py`'s linking, input, reference-checking, and perf-parsing
+helpers, with an ad-hoc driver that interleaves configurations. Six runs per
+position visit every permutation of the three configurations once, giving
+72 timed executions. Each run uses `perf stat` pinned to performance CPU 7;
+cycles, instructions, and branch misses count user space, `duration_time`
+measures elapsed time. The table averages the four per-position medians.
+Maximum sibling-thread activity was 2.24%, below the driver's 5% warning
+threshold. No compilation ran during timing.
+
+| Build | Elapsed seconds | Cycles | Instructions | Branch misses |
+|---|---:|---:|---:|---:|
+| Main | 1.2808 | 4,792,198,986 | 15,509,392,498 | 16,984,387 |
+| Previous | 1.2961 | 4,845,894,105 | 16,055,394,943 | 16,975,805 |
+| Current | 1.3017 | 4,869,923,178 | 16,049,910,647 | 17,200,052 |
+
+Current is 1.64% slower in elapsed time and uses 1.62% more cycles than
+main, compared with 3.49% more retired instructions. Thus the instruction
+regression overstates the observed runtime penalty, but these measurements
+do not show a speedup. Against the previous checkpoint, current takes 0.44%
+more time and 0.50% more cycles despite 0.034% fewer instructions. That small
+difference needs caution: code position matters, and current/main elapsed
+ratios range from 0.994 to 1.037 across the four positions. This experiment
+does not isolate the cost of copies versus spills/reloads from other code
+changes or layout effects. Integration remains on hold.
+
+The reproducible local driver, assembly hashes, all raw samples, and the
+summary are under `build/regalloc-insights/sqlite-runtime/` as `measure.py`,
+`samples.json`, and `summary.json`. Run with
+`.venv/bin/python build/regalloc-insights/sqlite-runtime/measure.py`.
+
 ## 2026-10-08: require equal frequency for callee-save push conversion
 
 Measured `73748c6` (before amending this report) against main `7ba9823`,

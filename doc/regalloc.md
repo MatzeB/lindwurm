@@ -618,6 +618,14 @@ registers surviving the lookahead's clobbers. Among those, next-use or
 backedge-definition hints take priority, with frequency-weighted incoming
 assignments used only when there is no body preference. If no free compatible
 register survives, use the same hint order among the remaining registers.
+When those preferences tie, avoid incoming register units belonging to other
+loop-used values still awaiting assignment. These are soft reservations,
+removed as each value is considered; survival, body hints, and the current
+value's own incoming location remain more important. Dormant values needed
+only after the loop do not reserve their incoming registers. This prevents
+arbitrary free-register choices from starting unnecessary shuffle chains,
+but does not preserve every incoming location under register pressure.
+
 Thus a preheader assignment cannot outweigh a body preference, and a call's
 argument hint does not put a value surviving that call in a clobbered register
 when a surviving register is available. The policy does not require a register

@@ -2278,6 +2278,9 @@ def _entry_state(
     budgets = (
         _loop_entry_budgets(ctx, block, entries) if loop_entry else LoopEntryBudget({})
     )
+    pending_locations = (
+        _loop_entry_locations(ctx, block, entries, next_uses) if loop_entry else {}
+    )
     ordered = (
         _loop_entry_order(ctx, state, next_uses, entries)
         if loop_entry
@@ -2292,9 +2295,20 @@ def _entry_state(
         )
     )
     for argument in ordered:
+        pending_locations.pop(argument, None)
+        reserved_units = 0
+        for units in pending_locations.values():
+            reserved_units |= units
         if loop_entry and argument.owner is not block:
             _place_loop_live_in(
-                ctx, block, state, argument, allocated, next_uses, budgets
+                ctx,
+                block,
+                state,
+                argument,
+                allocated,
+                next_uses,
+                budgets,
+                reserved_units,
             )
             assigned_units = state.assigned_units() | ctx.unallocatable_units
             continue
@@ -2325,7 +2339,13 @@ def _entry_state(
             state.in_memory.add(argument)
             continue
         register = _argument_register(
-            ctx, block, argument, argument_type, assigned_units, allocated
+            ctx,
+            block,
+            argument,
+            argument_type,
+            assigned_units,
+            allocated,
+            reserved_units,
         )
         avoid_units = (
             next_uses.lookahead(argument).affinity_clobbers
@@ -2347,7 +2367,13 @@ def _entry_state(
                 _yield_register(ctx, state, value)
                 assigned_units &= ~freed.register_units
                 register = _argument_register(
-                    ctx, block, argument, argument_type, assigned_units, allocated
+                    ctx,
+                    block,
+                    argument,
+                    argument_type,
+                    assigned_units,
+                    allocated,
+                    reserved_units,
                 )
         if register is None or (
             not loop_entry
@@ -2435,6 +2461,31 @@ def _loop_entry_priority(
     return _next_use_distance(next_uses, value), not preferred, ctx.value_order[value]
 
 
+def _loop_entry_locations(
+    ctx: RegAllocContext, block: Block, entries: list[Value], next_uses: FlowCursor
+) -> dict[Value, RegisterUnits]:
+    """Soft reservations for incoming locations of pending loop-used values."""
+    locations: dict[Value, RegisterUnits] = {}
+    for value in entries:
+        # Dormant values may use spare registers, but should not redirect the
+        # loop's working values just to preserve an incoming callee-save value.
+        if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
+            continue
+        units = 0
+        for edge in block.ins:
+            state = ctx.exit_states.get(edge.source)
+            if state is None:
+                continue
+            incoming = (
+                edge.operands[value.number].value if value.owner is block else value
+            )
+            register = state.register.get(incoming)
+            if register is not None:
+                units |= register.register_units
+        locations[value] = units
+    return locations
+
+
 def _loop_entry_order(
     ctx: RegAllocContext,
     state: AllocState,
@@ -2504,6 +2555,7 @@ def _place_loop_live_in(
     allocated: list[Block],
     next_uses: FlowCursor,
     budgets: LoopEntryBudget,
+    reserved_units: RegisterUnits,
 ) -> None:
     """Place one live-through value in the shared loop-entry priority order."""
     assert ctx.flow is not None
@@ -2547,7 +2599,9 @@ def _place_loop_live_in(
         register = ctx.exit_states[edge.source].register.get(value)
         if register is not None:
             incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
-    register = _loop_entry_register(candidates, ahead.may_clobber, votes, incoming)
+    register = _loop_entry_register(
+        candidates, ahead.may_clobber, votes, incoming, reserved_units
+    )
     if register is None:
         if value not in state.in_memory:
             _yield_register(ctx, state, value)
@@ -2561,8 +2615,9 @@ def _loop_entry_register(
     avoid_units: RegisterUnits,
     uses: dict[Register, float],
     incoming: dict[Register, float],
+    reserved_units: RegisterUnits = 0,
 ) -> Register | None:
-    """Prefer surviving registers, then body uses, then entry locations."""
+    """Prefer survival, body uses, and entry locations before avoiding shuffles."""
     if not candidates:
         return None
     surviving = [
@@ -2571,8 +2626,15 @@ def _loop_entry_register(
     candidates = surviving or candidates
     preferred = [register for register in candidates if uses.get(register, 0.0) > 0]
     if preferred:
-        return max(preferred, key=lambda register: uses[register])
-    return max(candidates, key=lambda register: incoming.get(register, 0.0))
+        best_weight = max(uses[register] for register in preferred)
+        candidates = [r for r in preferred if uses[r] == best_weight]
+    return max(
+        candidates,
+        key=lambda register: (
+            incoming.get(register, 0.0),
+            not _clobbered(reserved_units, register),
+        ),
+    )
 
 
 def _displaced_live_in(
@@ -2721,6 +2783,7 @@ def _argument_register(
     argument_type: RegisterClassResult,
     assigned_units: RegisterUnits,
     allocated: list[Block],
+    reserved_units: RegisterUnits = 0,
 ) -> Register | None:
     """The register a block argument gets, or None to put it in memory.
 
@@ -2755,7 +2818,9 @@ def _argument_register(
             for register in argument_type.register_class
             if _available(assigned_units, register)
         ]
-        return _loop_entry_register(candidates, avoid_units, votes, incoming)
+        return _loop_entry_register(
+            candidates, avoid_units, votes, incoming, reserved_units
+        )
     for register, weight in incoming.items():
         votes[register] = votes.get(register, 0.0) + weight
     candidates = [
