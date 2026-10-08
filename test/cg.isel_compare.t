@@ -66,7 +66,7 @@ width, since the instruction takes the count modulo that width itself.
   \tcmovgl\t%edi, %eax (esc)
   _flags_dec:
   \tmovq\t%rdi, %rax (esc)
-  \tdecl\t%eax (esc)
+  \tdecl\t%edi (esc)
   \tjne\t.LBB15_1 (esc)
   _flags_and_signed:
   \tandl\t%esi, %edi (esc)
@@ -123,8 +123,8 @@ still form DEC for the counter without reusing its flags.
   \tmovq\t%rdi, %rax (esc)
   \t.p2align\t4 (esc)
   .LBB15_1:
-  \tdecl\t%eax (esc)
-  \ttestl\t%eax, %eax (esc)
+  \tdecl\t%edi (esc)
+  \ttestl\t%edi, %edi (esc)
   \tjne\t.LBB15_1 (esc)
   --
   _flags_sub_equal:

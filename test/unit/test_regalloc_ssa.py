@@ -250,11 +250,15 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
     module = parse(StringIO(source))
     assert module is not None
     out = StringIO()
-    function = next(f for f in module.functions if f)
-    cg_function(CGContext(out, {}), function, 0)
+    for number, function in enumerate(module.functions):
+        if function:
+            cg_function(CGContext(out, {}), function, number)
     out.write(
         "\n.text\n.globl boundary_clobber\nboundary_clobber:\n"
-        "pxor %xmm0, %xmm0\npxor %xmm1, %xmm1\nret\n"
+        "pxor %xmm0, %xmm0\npxor %xmm1, %xmm1\n"
+        "xor %edi, %edi\nxor %esi, %esi\nxor %edx, %edx\nret\n"
+        ".globl take_left\ntake_left:\nleaq 1(%rdi), %rax\nret\n"
+        ".globl take_right\ntake_right:\nleaq -1(%rdi), %rax\nret\n"
         ".comm observed,8,8\n"
     )
     assembly, library = tmp_path / "boundary.s", tmp_path / "boundary.so"
@@ -264,9 +268,17 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
         check=True,
         capture_output=True,
     )
-    compiled = ctypes.CDLL(str(library)).boundary_join
+    loaded = ctypes.CDLL(str(library))
+    compiled = loaded.boundary_join
     compiled.argtypes = [ctypes.c_double, ctypes.c_bool]
     compiled.restype = ctypes.c_double
     for value in (-11.25, 0.0, 3.5):
         assert compiled(value, False) == value + 2.0
         assert compiled(value, True) == value + 5.0
+    sibling = loaded.sibling_restores
+    sibling.argtypes = [ctypes.c_int64, ctypes.c_uint32, ctypes.c_bool]
+    sibling.restype = ctypes.c_int64
+    for value in (-19, 0, 123):
+        for rounds in (0, 1, 4, 9):
+            assert sibling(value, rounds, True) == value + 1
+            assert sibling(value, rounds, False) == value - 1

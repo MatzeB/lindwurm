@@ -177,21 +177,27 @@ changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 
-Block arguments combine frequency-weighted incoming-register votes with
-lookahead preferences. Results can also prefer an already allocated phi's
-register. Edges not allocated yet, the back edges of a loop header, cannot
-vote; instead the value each will carry lends the argument its lookahead
+At ordinary joins, block arguments combine frequency-weighted
+incoming-register votes with lookahead preferences. At a block with an
+unallocated predecessor, body preferences take priority and incoming registers
+are only a fallback (below, "Choosing loop-entry values"). Results can also
+prefer an already allocated phi's register. Edges not allocated yet, the back
+edges of a loop header, cannot vote; instead the value each will carry lends
+the argument its lookahead
 (`_carried_preferences()`): the clobbers it has to survive and its hints. So
 a counter that the loop updates first thing still avoids the registers a call
 later in the loop clobbers, because its updated value lives across that call,
 and argument and updated value can share one register with no copy on the
 back edge. The register the carried value is defined in votes as well, as often
 as the back edge runs (`_defined_registers()`): a call's fixed result
-register, or the ones that feed a block argument the edge passes on.
+register, or the ones that feed a block argument the edge passes on. This
+excludes already allocated definitions and incoming edges: a self-carried
+argument must not disguise its preheader assignment as a body preference.
 Ackermann's inner loop carries the recursive call's result as its next `y`;
 the entry edge alone voted for RSI, where the parameter arrives, and the
-back edge copied RAX into RSI on every call. Preferences cannot arbitrarily evict another useful live value just
-to save a copy. Next-use queries advance past earlier uses within a block.
+back edge copied RAX into RSI on every call. Preferences cannot arbitrarily
+evict another useful live value just to save a copy. Next-use queries advance
+past earlier uses within a block.
 
 Instruction results use the same cross-phi clobber preferences as block
 arguments. A load feeding a phi whose later uses cross a call should start in
@@ -207,8 +213,8 @@ of a surviving register earlier can increase pressure on other values; this
 is a coalescing preference, not a guarantee of fewer spills throughout the
 function.
 
-A live-in keeps the register it has at the end of the first allocated
-predecessor, and the other predecessors are made to match. Not so a
+At an ordinary block, a live-in keeps the register it has at the end of the
+first allocated predecessor, and the other predecessors are made to match. Not so a
 rematerializable one whose register the block clobbers before its next use,
 such as a constant zero before a call: it is rebuilt at that use anyway, and
 carrying it in would only make the other predecessors set a register that is
@@ -221,8 +227,8 @@ every round by the loop's header is hot; weighed by the nearest use,
 SQLite's interpreter gave up `db`'s callee-saved register to a value the
 dispatch needs for one call and reloaded `db` on every back edge.
 
-Inside a loop, a value whose next use runs less than a quarter as often as
-its block enters in memory instead (`_lost_before_use()`), an argument by
+At an ordinary block inside a loop, a value whose next use runs less than a
+quarter as often as its block enters in memory instead (`_lost_before_use()`), an argument by
 demotion, a live-in by yielding its register, when keeping the register
 would not last:
 
@@ -260,13 +266,9 @@ when the next instruction use is conditional. Only a loop that reads the
 constant where it could use its register as it is creates that obligation.
 A read in a fixed register, a tied read the instruction overwrites, and an
 edge operand feeding a block argument need a copy anyway; recreating the
-constant there costs no more. Such a loop's header does not even take the
-constant's register over from the preheader, or the back edges would rebuild
-it for nothing: ackermann's `1` only feeds a phi, and was kept in a
-callee-saved register across the recursive call, which cost a save, a restore
-and a copy per call. A loop that does not read the constant at all is the
-exception where it has room to leave it be (below, "Values a loop does not
-read"). Their estimated recreation cost
+constant there costs no more. Loop-entry pressure budgets limit how many
+constants can remain in registers alongside the other live-through values.
+Their estimated recreation cost
 includes the header frequency. When it exceeds four times their definition
 frequency (the initial store/reload cost scale), they prefer registers that
 survive clobbers. At their definition, victim selection considers the loop
@@ -435,11 +437,10 @@ contains all value flow without depending on the allocator's identity map.
 There is no fixed-register copy prepass. Ordinary preservation happens at the
 instruction requiring it, even when the preserved value remains live in
 successor blocks. A rare clobber can therefore use a free surviving register
-without moving an earlier fast-path read. A loop header is the deliberate
-exception: for values read in the loop, it can choose a register that survives
-the loop's clobbers, evicting a less urgently needed live-in if necessary.
-Reconciliation copies on entry instead of preserving and copying back every
-iteration. Subsequent pressure can still evict that value.
+without moving an earlier fast-path read. A loop entry deliberately chooses
+fresh locations around its PHIs and body uses instead of inheriting the
+preheader's choices. Reconciliation supplies those locations on entry and
+backedges. Subsequent pressure can still evict a selected value.
 
 ## Frame setup and spill ordering
 
@@ -503,7 +504,11 @@ uses a private temporary. This rule also applies to register cycles after
 the stack copies finish, when an ordinary spill slot may already hold a new
 phi value. Early loads keep their destination registers protected for the
 rest of reconciliation. Restored live-through values feed SSA reconstruction
-just like final loads.
+just like final loads. When sibling edges need the same live-through restore
+before their shared branch, the first restore updates the predecessor's
+register and representative maps. The next edge reuses that definition; two
+independent reload definitions in the same register would overlap. Registers
+needed by a previously reconciled sibling remain reserved.
 
 ## Keeping unused loop values in memory
 
@@ -539,53 +544,47 @@ loops contribute their memberships separately. There is no allocation retry
 or unbounded search. Demoted arguments acquire their stack slot immediately, so
 local restores can use it before deferred edge transfers fill it.
 
-## Values a loop does not read
+## Choosing loop-entry values
 
-Before the allocation walk starts, the allocator measures each loop's peak
-register demand per bank (`_measure_loop_pressure()`): the highest of
-`analysis/register_pressure.py`'s block peaks over its blocks, those of
-nested loops included, as libfirm's `beloopana` does. A loop header uses it
-to decide which rematerializable live-ins that the loop does not read keep
-their registers through it (`_delayed_kept()`), after libfirm's Belady
-spiller deciding its start workset (`decide_start_workset()` in
-`bespillbelady.c`, its "delayed" values).
+A block with any predecessor not allocated yet is treated as a loop entry.
+The backedge will execute repeatedly, but its exit assignments are not known.
+Assignments from the allocated predecessors describe the entry work, so they
+must not reserve registers before the loop's own arguments are considered.
+Memory validity is still inherited: a value with a valid stack copy does not
+need another store when it loses its register.
 
-Every live-in the loop does not read is live at every point of the loop,
-so the peak less their number is what the loop computes itself; the bank's
-capacity less that, or less the number of values the loop reads and
-defines at its header if that is more, is the room left for them. The
-other such values, callee-saved entry values among them, keep the register
-they arrive in regardless (below), so they take their share of the room
-first, and the rematerializable ones needed soonest get what is left. One
-whose register the loop clobbers gets none: a live-in has only the register
-it arrives in.
+The allocator places original block arguments first, in next-use order.
+Arguments are demoted only when no compatible register is available; the
+ordinary join's rare-use demotion heuristic does not run here. Then
+`_place_loop_live_ins()` selects live-through values in next-use order from
+whatever registers remain. It does not evict an argument to keep a live-through
+value.
 
-Without this, a header whose loop has no read in place drops such a value
-(above). A constant that an enclosing loop needs on every round was then
-rebuilt there, although the inner loop left its register alone: huffbench's
-decoder clones its `128` in front of the outer bit loop, which has room for
-it (below, "Carrying invariants through loops"), and the inner loop that
-searches the code table dropped it again. Taking the room from what is left
-matters: in n-body, giving a zero the room that values kept anyway had
-already filled made the loop evict something else.
+Before allocation, `_measure_loop_pressure()` records each loop's peak demand
+per bank, including nested loops. Subtracting the live-ins defined outside the
+loop estimates internal demand. Bank capacity minus internal demand is the
+budget for live-through registers. The budget and the actual registers left
+after argument placement both limit selection. Values beyond that limit enter
+in memory, or are rematerialized at their uses. Without pressure banks, only
+the physical register limit applies. Bank-wide demand is an estimate: register
+subclasses and fixed constraints can still cause spills in the body.
 
-Room alone does not make keeping a constant worthwhile. It has to be read in
-place on every round of an enclosing loop it is invariant in, as huffbench's
-`128` is, and its register must survive to that read; a loop with a call
-keeps none, as the carry pass carries none through one. Without the first
-condition, a short loop in Shootout-C++/lists kept a list head's address
-for a single store after it, and the sentinel address of the next loop,
-which has calls, lost the callee-saved register it had lived in and was
-rebuilt on every round. Without the second, a row of loops in llubenchmark
-kept a zero vector whose register a call clobbered later anyway, some
-loops kept it and others did not, and every exit rebuilt it for the join
-after it.
+For both arguments and selected live-through values, first prefer compatible
+registers surviving the lookahead's clobbers. Among those, next-use or
+backedge-definition hints take priority, with frequency-weighted incoming
+assignments used only when there is no body preference. If no free compatible
+register survives, use the same hint order among the remaining registers.
+Thus a preheader assignment cannot outweigh a body preference, and a call's
+argument hint does not put a value surviving that call in a clobbered register
+when a surviving register is available. The policy does not require a register
+to survive every clobber anywhere in the loop; later instructions preserve or
+spill values when necessary.
 
-libfirm decides the other values the same way, sending the ones that miss
-out to memory at the header. Here they keep their register and lose it
-where the loop runs out of registers, after which the loop forgets them
-(above). Choosing them by next use and room would decide which stay; it is
-not done yet.
+A selected live-through value can arrive in memory or a different register.
+Edge reconciliation restores or copies it to the selected register and passes
+the actual definition through a synthetic block argument. This does not change
+its logical identity. The same machinery reconciles the backedges after their
+assignments become known.
 
 ## Shared phi spill slots
 
@@ -611,34 +610,6 @@ points; ordinary phi transfers store into the destination's slot before any
 register moves. A shared slot needs no store only when the incoming state
 already guarantees its contents.
 
-## Restoring a loop invariant
-
-At a hot single-entry loop header, a value arriving in memory may reclaim its
-original register, or another compatible surviving register, after placing
-the block arguments. It must be read in the loop,
-its definition must be outside the loop, its next use hotter than the entry,
-and nothing in the loop may clobber the chosen register. A less urgently
-needed live-in may yield its register. Rematerializable values are
-also eligible. Demoted arguments are excluded.
-
-A clobber after the loop does not count: the value keeps its stack slot, so a
-call in an enclosing loop only ends the register copy there, and the next use
-restores it as it would without this. Stepanov's inner loops read their end
-pointer this way, which lives across a rarely executed `printf` of the outer
-loop; lookahead over the whole lifetime ruled the restore out and left a
-reload in every iteration.
-
-The entry must supply a valid stack copy or rematerialization recipe. Existing
-edge reconciliation inserts the restore, while successors inherit the header's
-register choice. Final SSA reconstruction threads the restored definition
-through block arguments, including backedges. The serialized MIR therefore
-contains the complete dataflow. This works for both GPRs and XMMs.
-
-This is conservative placement, not general region allocation. It skips
-multiple-entry loops and does not reserve a register against subsequent
-pressure. Hard constraints and later evictions can require additional
-restores.
-
 ## Carrying invariants through loops
 
 `regalloc/loop_invariants.py` runs right before allocation and splits chosen
@@ -652,8 +623,8 @@ argument is an ordinary loop phi. It places it in whichever register suits,
 restores it once on the entry edge if the value arrives in memory, and keeps
 it there around the loop. This preprocessing also makes pressure-based
 choices about which invariants to carry; it is no longer necessary solely
-to give a live-in a different register. Where the value arrives in a register,
-the argument takes that register over and nothing moves.
+to give a live-in a different register. The argument participates in the same body-first register selection as other
+loop arguments; matching its incoming register is only a fallback preference.
 
 Renaming only the reads inside the loop is not enough: a value also read
 after the loop would stay live through it next to its copy, taking a second

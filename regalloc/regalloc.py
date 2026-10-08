@@ -282,7 +282,7 @@ class RegAllocContext:
     )
     # Banks to measure a loop's pressure in, to carry invariants through loops
     # (regalloc/loop_invariants.py) and to choose what lives through a loop
-    # in a register (_delayed_kept()). Empty leaves both as they were.
+    # in a register (_place_loop_live_ins()). Empty disables the pressure cap.
     pressure_banks: tuple[PressureBank, ...] = ()
     # Whether to split invariants at their loop headers at all.
     carry_loop_invariants: bool = True
@@ -789,122 +789,6 @@ def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
             )
             for bank in ctx.pressure_banks
         }
-
-
-def _delayed_kept(
-    ctx: RegAllocContext,
-    block: Block,
-    model: AllocState,
-    live_ins: list[Value],
-    next_uses: FlowCursor,
-) -> ValueSet:
-    """The rematerializable live-ins of loop header `block` that the loop
-    does not read and that keep their registers through it, after libfirm's
-    Belady spiller deciding its start workset (`decide_start_workset()`).
-
-    Every live-in the loop does not read is live at every point of it, so
-    the loop's peak less their number is what the loop computes itself, and
-    the bank's capacity less that, or less what the loop reads and defines
-    at its header if that is more, is the room left for them. The others
-    among them keep the register they arrive in regardless, callee-saved
-    entry values included, and take their share of it first; what is left
-    goes to the rematerializable ones needed soonest. One whose register the
-    loop clobbers gets none: a live-in has only the register it arrives in.
-    Nor does one whose register something may clobber before its next use,
-    which rebuilds it anyway (llubenchmark's zero vector, which otherwise
-    some of a row of loops kept and the others dropped, and their exits
-    rebuilt for the joins after them).
-
-    Only values an enclosing loop reads in place on every round qualify:
-    otherwise the register saves one rebuild after the loop and may cost
-    what a later loop needs (Shootout-C++/lists, whose sentinel address
-    lost its callee-saved register to a value read once after a short
-    loop). Loops with a call keep none, as carry_loop_invariants() carries
-    none through them: only a callee-saved register would survive, which
-    values the loop does read need across its calls more.
-    """
-    assert ctx.flow is not None
-    loop = ctx.flow.loops.node2loop.get(block)
-    if (
-        loop is None
-        or loop.depth == 0
-        or loop.members[0] is not block
-        or loop not in ctx.loop_pressure
-    ):
-        return set()
-    members = ctx.loop_members[loop]
-    if any(
-        operation.has_trait(MI_CLOBBERS)
-        for member in members
-        for operation in member.operations
-    ):
-        return set()
-    reads = ctx.loop_uses[loop]
-    arguments = _block_arguments(ctx, block)
-    clobbers = ctx.loop_clobbers[loop]
-    kept: ValueSet = set()
-    for bank in ctx.pressure_banks:
-        delayed = [
-            value
-            for value in live_ins
-            if value not in reads and bank.domain(value.type)
-        ]
-        starters = sum(
-            1 for value in (*live_ins, *arguments) if bank.domain(value.type)
-        ) - len(delayed)
-        own = ctx.loop_pressure[loop][bank.name] - len(delayed)
-        room = len(bank.registers) - max(starters, own)
-        candidates: list[Value] = []
-        for value in delayed:
-            register = model.register.get(value)
-            if register is None:
-                continue
-            if not _is_rematerializable(value):
-                room -= 1
-            elif (
-                not _clobbered(clobbers, register)
-                and not _clobbered(next_uses.lookahead(value).may_clobber, register)
-                and _read_around(ctx, loop, value)
-            ):
-                candidates.append(value)
-        if room <= 0:
-            continue
-        candidates.sort(
-            key=lambda value: (
-                _next_use_distance(next_uses, value),
-                ctx.value_order[value],
-            )
-        )
-        kept.update(candidates[:room])
-    return kept
-
-
-def _read_around(ctx: RegAllocContext, loop: Loop[Block], value: Value) -> bool:
-    """Whether a loop enclosing `loop` that `value` is invariant in reads it
-    where it could use its register as it is."""
-    reading = ctx.loop_rematerialization.get(value, {})
-    definition = value_block(value)
-    enclosing = loop.parent
-    while (
-        enclosing is not None
-        and enclosing.depth > 0
-        and definition not in ctx.loop_members[enclosing]
-    ):
-        if enclosing in reading:
-            return True
-        enclosing = enclosing.parent
-    return False
-
-
-def _loop_without_reads(ctx: RegAllocContext, block: Block, value: Value) -> bool:
-    """Whether `block` heads a loop `value` enters with no read in place."""
-    assert ctx.flow is not None
-    loop = ctx.flow.loops.node2loop.get(block)
-    if loop is None or loop.depth == 0 or loop.members[0] is not block:
-        return False
-    if value_block(value) in ctx.loop_members[loop]:
-        return False
-    return loop not in ctx.loop_rematerialization.get(value, {})
 
 
 def _reads_in_place(value: Value, members: set[Block]) -> bool:
@@ -2232,14 +2116,26 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
     predecessor, block = edge.source, edge.dest
     if DEBUG:
         print(f"Reconcile {get_value_name(predecessor)} -> {get_value_name(block)}")
+    source = ctx.exit_states[predecessor]
     reconcile_edge(
         ctx,
-        ctx.exit_states[predecessor],
+        source,
         ctx.entry_states[block],
         _edge_transfers(ctx, edge),
         predecessor.terminator(),
         _reserved_registers(ctx, edge),
     )
+
+    # Transfers execute before the shared branch, so a live-through restore
+    # for one successor is also available to its siblings. Reuse that SSA
+    # definition instead of defining the same register twice before the branch.
+    # _reserved_registers() then protects it while reconciling later edges.
+    if len(predecessor.outs) > 1:
+        for value, parameter in ctx.boundary_parameters.get(block, {}).items():
+            register = ctx.entry_states[block].register.get(value)
+            if register is not None and value not in source.register:
+                source.register[value] = register
+                source.current[value] = edge.operands[parameter.number].value
 
 
 def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:
@@ -2282,9 +2178,10 @@ def _entry_state(
     may evict a live-in needed later. Other edges reconcile both register and
     memory requirements, using their own actual representatives.
 
-    Loop headers may choose a surviving register before repeated clobbers, or
-    restore a spilled invariant once at entry. Ordinary blocks keep inherited
-    locations until pressure or an instruction constraint requires a change.
+    With an unallocated predecessor, place arguments first, then budget
+    live-through registers using loop pressure. Body preferences take priority
+    over entry-edge locations. Ordinary blocks keep inherited locations until
+    pressure or an instruction constraint requires a change.
     """
     state = AllocState()
     predecessors = predecessor_blocks(block)
@@ -2305,7 +2202,7 @@ def _entry_state(
     )
     model = ctx.exit_states[allocated[0]]
     live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
-    kept = _delayed_kept(ctx, block, model, live_ins, next_uses)
+    loop_entry = len(allocated) < len(predecessors)
     for value in live_ins:
         assert (
             value in model.register
@@ -2318,6 +2215,9 @@ def _entry_state(
         )
         if value in model.in_memory:
             state.in_memory.add(value)
+
+        if loop_entry:
+            continue
 
         # Reserved before any argument is placed, so an argument only ever takes
         # a register that is free -- or takes one deliberately, below.
@@ -2334,11 +2234,6 @@ def _entry_state(
                 # Rebuilt at its use anyway: carrying it in would only make
                 # the other predecessors set a register that is lost unread.
                 _clobbered(next_uses.lookahead(value).local_before_use, inherited)
-                # Or a loop it enters has no read that could use the register
-                # as it is: the back edges would rebuild it for nothing --
-                # unless the loop does not read it at all and has room to
-                # leave it be.
-                or (_loop_without_reads(ctx, block, value) and value not in kept)
             )
         ):
             state.register[value] = inherited
@@ -2400,7 +2295,8 @@ def _entry_state(
                     ctx, block, argument, argument_type, assigned_units, allocated
                 )
         if register is None or (
-            carried is None
+            not loop_entry
+            and carried is None
             and _lost_before_use(
                 ctx, block, argument, register, next_uses.lookahead(argument)
             )
@@ -2412,7 +2308,8 @@ def _entry_state(
             continue
         state.register[argument] = register
         assigned_units |= register.register_units
-    _restore_loop_live_ins(ctx, block, state, next_uses)
+    if loop_entry:
+        _place_loop_live_ins(ctx, block, state, live_ins, allocated, next_uses)
     return state
 
 
@@ -2466,89 +2363,99 @@ def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool
     return in_memory > in_register
 
 
-def _restore_loop_live_ins(
-    ctx: RegAllocContext, block: Block, state: AllocState, next_uses: FlowCursor
+def _place_loop_live_ins(
+    ctx: RegAllocContext,
+    block: Block,
+    state: AllocState,
+    live_ins: list[Value],
+    allocated: list[Block],
+    next_uses: FlowCursor,
 ) -> None:
-    """Choose stable registers at a hot, single-entry loop header.
-
-    Restore spilled invariants or relocate values whose incoming register the
-    loop clobbers. Reconciliation supplies the copy once on entry; backedges
-    retain the new location. Prefer free registers, then a live-in needed later.
-    This does not reserve registers against pressure inside the loop.
-    """
+    """Fill the pressure-budgeted space left after placing loop-entry phis."""
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
-    if loop.depth == 0 or loop.members[0] is not block:
-        return
-    members = ctx.loop_members[loop]
-    entries = [
-        edge for member in members for edge in member.ins if edge.source not in members
-    ]
-    if len(entries) != 1 or entries[0].dest is not block:
-        return
-    entry = entries[0]
-    if entry.source not in ctx.allocated_blocks:
-        return
-    entry_weight = _weight(ctx, entry.source)
-    if _weight(ctx, block) <= entry_weight:
-        return
+    peak = ctx.loop_pressure.get(loop, {})
+    budgets: dict[str, int] = {}
+    for bank in ctx.pressure_banks:
+        through = sum(
+            1
+            for value in live_ins
+            if bank.domain(value.type)
+            and value_block(value) not in ctx.loop_members[loop]
+        )
+        internal = max(0, peak.get(bank.name, 0) - through)
+        budgets[bank.name] = max(0, len(bank.registers) - internal)
     assigned = state.assigned_units() | ctx.unallocatable_units
-    candidates = sorted(
-        ctx.liveness[block].live_in,
-        key=lambda value: (next_uses.lookahead(value).distance, ctx.value_order[value]),
-    )
-    clobbers = ctx.loop_clobbers[loop]
-    for value in candidates:
-        if not _tracked(ctx, value) or value in ctx.demoted_arguments:
+    for value in sorted(
+        live_ins,
+        key=lambda value: (
+            _next_use_distance(next_uses, value),
+            ctx.value_order[value],
+        ),
+    ):
+        banks = [bank for bank in ctx.pressure_banks if bank.domain(value.type)]
+        if any(budgets[bank.name] <= 0 for bank in banks):
+            if value not in state.in_memory:
+                _yield_register(ctx, state, value)
             continue
-        if _is_rematerializable(value) and loop not in ctx.loop_rematerialization.get(
-            value, {}
-        ):
-            # Fixed inputs, tied inputs, and phi transfers need a move anyway;
-            # retaining their constants must not consume a surviving register.
-            continue
-        old = state.register.get(value)
-        if old is not None and not _clobbered(clobbers, old):
-            continue
-        if (
-            old is None
-            and value not in state.in_memory
-            and not _is_rematerializable(value)
-        ):
-            continue
-        if value_block(value) in members or value not in ctx.loop_uses[loop]:
-            continue
+        constraint = value.type
+        register_class = (
+            constraint.register_class
+            if isinstance(constraint, RegisterClassResult)
+            else ctx.copy_register_class(value)
+        )
+        if register_class is None:
+            assert isinstance(constraint, FixedRegisterResult)
+            candidates = (
+                [constraint.register]
+                if _available(assigned, constraint.register)
+                else []
+            )
+        else:
+            candidates = [
+                register
+                for register in register_class
+                if _available(assigned, register)
+            ]
         ahead = next_uses.lookahead(value)
-        if ahead.use_weight <= entry_weight:
-            continue
-        register = get_register(value) if old is None else old
-        if not _available(assigned | clobbers, register):
-            register_class = ctx.copy_register_class(value)
-            if register_class is None:
+        votes = {hint.register: hint.weight for hint in ahead.hints}
+        incoming: dict[Register, float] = {}
+        for edge in block.ins:
+            if edge.source not in allocated:
                 continue
-            register = _available_from_class(assigned | clobbers, register_class, 0)
-            if register is None:
-                if _is_rematerializable(value):
-                    continue
-                victim = _displaced_live_in(
-                    ctx,
-                    state,
-                    next_uses,
-                    register_class,
-                    assigned,
-                    clobbers,
-                    ahead.distance,
+            register = ctx.exit_states[edge.source].register.get(value)
+            if register is not None:
+                incoming[register] = incoming.get(register, 0.0) + _edge_weight(
+                    ctx, edge
                 )
-                if victim is None:
-                    continue
-                evicted, register = victim
-                del state.register[evicted]
-                _yield_register(ctx, state, evicted)
-                assigned &= ~register.register_units
+        register = _loop_entry_register(candidates, ahead.may_clobber, votes, incoming)
+        if register is None:
+            if value not in state.in_memory:
+                _yield_register(ctx, state, value)
+            continue
         state.register[value] = register
-        if old is not None:
-            assigned &= ~old.register_units
         assigned |= register.register_units
+        for bank in banks:
+            budgets[bank.name] -= 1
+
+
+def _loop_entry_register(
+    candidates: list[Register],
+    avoid_units: RegisterUnits,
+    uses: dict[Register, float],
+    incoming: dict[Register, float],
+) -> Register | None:
+    """Prefer surviving registers, then body uses, then entry locations."""
+    if not candidates:
+        return None
+    surviving = [
+        register for register in candidates if not _clobbered(avoid_units, register)
+    ]
+    candidates = surviving or candidates
+    preferred = [register for register in candidates if uses.get(register, 0.0) > 0]
+    if preferred:
+        return max(preferred, key=lambda register: uses[register])
+    return max(candidates, key=lambda register: incoming.get(register, 0.0))
 
 
 def _displaced_live_in(
@@ -2635,7 +2542,7 @@ def _carried_preferences(
             continue
         value = edge.operands[argument.number].value
         weight = _edge_weight(ctx, edge)
-        for register, share in _defined_registers(value):
+        for register, share in _defined_registers(value, ctx.allocated_blocks):
             hints.append(Hint(register, 0, weight * share))
         if not isinstance(value.owner, Operation):
             continue
@@ -2659,12 +2566,18 @@ def _edge_weight(ctx: RegAllocContext, edge: BlockEdge) -> float:
     return weight
 
 
-def _defined_registers(value: Value) -> list[tuple[Register, float]]:
+def _defined_registers(
+    value: Value, allocated: set[Block]
+) -> list[tuple[Register, float]]:
     """The fixed registers `value` is defined in, each with the share of
     `value` it defines: one for a call's result; for a block argument, the
     fixed results its edges pass it, by how often each edge runs among
-    them. Static branch probabilities are not at hand here, so the edges
-    count alike."""
+    them. Already allocated definitions are entry preferences, not evidence
+    about the unknown backedge. Static branch probabilities are not at hand
+    here, so the remaining edges count alike.
+    """
+    if value_block(value) in allocated:
+        return []
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
         return [(value_type.register, 1.0)]
@@ -2675,7 +2588,7 @@ def _defined_registers(value: Value) -> list[tuple[Register, float]]:
     arguments = value.owner.arguments
     if not (0 <= value.number < len(arguments) and arguments[value.number] is value):
         return []
-    edges = value.owner.ins
+    edges = [edge for edge in value.owner.ins if edge.source not in allocated]
     found: list[tuple[Register, float]] = []
     for edge in edges:
         incoming = edge.operands[value.number].value.type
@@ -2694,9 +2607,9 @@ def _argument_register(
 ) -> Register | None:
     """The register a block argument gets, or None to put it in memory.
 
-    An incoming value's own register is worth taking: that predecessor's edge
-    then needs nothing at all. A value that stays live across a call cannot use
-    a caller-saved register and is worth a copy in the predecessors instead.
+    Ordinary joins combine incoming locations with lookahead votes. With an
+    unknown backedge, body preferences decide first and already allocated
+    predecessors only break otherwise unpreferred choices.
     """
     assert ctx.flow is not None
     ahead = ctx.flow.cursor(block).lookahead(argument)
@@ -2705,6 +2618,7 @@ def _argument_register(
     votes: dict[Register, float] = {}
     for hint in carried_hints:
         votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
+    incoming: dict[Register, float] = {}
     for edge in block.ins:
         predecessor = edge.source
         if predecessor not in allocated:
@@ -2715,9 +2629,18 @@ def _argument_register(
         register = ctx.exit_states[predecessor].register.get(operand_value)
         if register is None:
             continue
-        votes[register] = votes.get(register, 0.0) + _edge_weight(ctx, edge)
+        incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
     for hint in ahead.hints:
         votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
+    if any(edge.source not in ctx.allocated_blocks for edge in block.ins):
+        candidates = [
+            register
+            for register in argument_type.register_class
+            if _available(assigned_units, register)
+        ]
+        return _loop_entry_register(candidates, avoid_units, votes, incoming)
+    for register, weight in incoming.items():
+        votes[register] = votes.get(register, 0.0) + weight
     candidates = [
         register
         for register in argument_type.register_class
@@ -2865,7 +2788,11 @@ def _seed_state(
     for value, register in entry.register.items():
         current = value
         if value_block(value) is not block:
-            register_class = ctx.copy_register_class(value)
+            register_class = (
+                value.type.register_class
+                if isinstance(value.type, RegisterClassResult)
+                else ctx.copy_register_class(value)
+            )
             constraint = (
                 RegisterClassResult(register_class)
                 if register_class is not None

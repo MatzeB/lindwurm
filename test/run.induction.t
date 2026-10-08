@@ -22,6 +22,6 @@ top, and the preheader falls into it.
   .LBB0_2:
   \tleaq\t-3(%rbx), %rdi (esc)
   \tcallq\tfib@PLT (esc)
-  \taddq\t%rax, %r15 (esc)
+  \taddq\t%rax, %r14 (esc)
   \tdecq\t%rbx (esc)
   \tcmpq\t$3, %rbx (esc)

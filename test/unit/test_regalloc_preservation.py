@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from analysis.register_pressure import PressureBank
 from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -92,7 +93,11 @@ def _function() -> tuple[MIFunction, Block, Value]:
     return function, block, block.add_argument(FixedRegisterResult(REGS[0]))
 
 
-def _allocate(function: MIFunction, reserved: int = 0) -> RegAllocContext:
+def _allocate(
+    function: MIFunction,
+    reserved: int = 0,
+    pressure_banks: tuple[PressureBank, ...] = (),
+) -> RegAllocContext:
     def insert(before: Operation, opcode: MIOperationName) -> Operation:
         operation = _op(before.block, opcode)
         before.block.operations.remove(operation)
@@ -124,6 +129,8 @@ def _allocate(function: MIFunction, reserved: int = 0) -> RegAllocContext:
         spill=spill,
         reload=reload,
         copy_register_class=lambda _: CLS,
+        pressure_banks=pressure_banks,
+        carry_loop_invariants=False,
     )
     function.add_property(SCHEDULED)
     allocate_registers(context, function)
@@ -400,3 +407,139 @@ def test_original_phi_keeps_its_own_identity_after_preservation() -> None:
     assert argument not in context.origin
     assert context.origin.get(use.operands[0].value, use.operands[0].value) is argument
     assert value is not argument
+
+
+def test_loop_entry_places_phi_before_inherited_live_through_register() -> None:
+    function, entry, through = _function()
+    initial = entry.add_argument(FixedRegisterResult(REGS[1]))
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(initial)
+    _input(_op(loop), argument, REGS[0])
+    _input(_op(loop), through)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    assert context.entry_states[loop].register[argument] is REGS[0]
+    assert context.entry_states[loop].register[through] is not REGS[0]
+
+
+def test_loop_phi_prefers_next_use_over_preheader_assignment() -> None:
+    function, entry, initial = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(initial)
+    use = _op(loop)
+    _input(use, argument, REGS[2])
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    assert get_register(initial) is REGS[0]
+    assert context.entry_states[loop].register[argument] is REGS[2]
+    assert use.operands[0].value is argument
+    assert not any(operation.name is COPY for operation in loop)
+
+
+def test_loop_entry_prefers_survival_over_a_fixed_use_hint() -> None:
+    function, entry, initial = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(initial)
+    _input(_op(loop), argument, REGS[0])
+    _clobber(loop, REGS[0].register_units)
+    _input(_op(loop), argument)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    assert context.entry_states[loop].register[argument] is not REGS[0]
+
+
+@pytest.mark.parametrize("self_carried", (False, True))
+def test_loop_backedge_does_not_turn_entry_assignment_into_body_hint(
+    self_carried: bool,
+) -> None:
+    function, entry, initial = _function()
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(initial)
+    _clobber(loop, REGS[0].register_units)
+    _input(_op(loop), argument)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument if self_carried else initial)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function)
+    assert context.entry_states[loop].register[argument] is not REGS[0]
+
+
+def test_loop_live_through_budget_leaves_room_for_internal_pressure() -> None:
+    function, entry, first = _function()
+    values = [first, *(entry.add_argument(FixedRegisterResult(r)) for r in REGS[1:])]
+    loop, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((loop, done))
+    argument = loop.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(loop).add_operand(first)
+    temporaries = [
+        _op(loop, LOAD).add_result(RegisterClassResult(CLS)) for _ in range(2)
+    ]
+    use = _op(loop)
+    for value in (argument, *temporaries):
+        _input(use, value)
+    for value in values:
+        _input(_op(loop), value)
+    _op(loop, BRANCH)
+    loop.add_successor(loop).add_operand(argument)
+    loop.add_successor(done)
+    _op(done, END)
+    context = _allocate(function, pressure_banks=(PressureBank("test", REGS),))
+    entry_state = context.entry_states[loop]
+    assert argument in entry_state.register
+    # Four live-through values plus a phi and two temporaries produce a peak
+    # of seven. Internal demand is three, leaving only one invariant register.
+    assert len(entry_state.register.keys() & set(values)) == 1
+    assert len(entry_state.in_memory & set(values)) == 3
+
+
+def test_sibling_edges_share_a_restored_live_through_definition() -> None:
+    function, entry, value = _function()
+    loop, body, after, left, right = (Block(parent=function) for _ in range(5))
+    function.blocks.extend((loop, body, after, left, right))
+    _op(entry, JUMP)
+    entry.add_successor(loop)
+    _op(loop, BRANCH)
+    loop.add_successor(body)
+    loop.add_successor(after)
+    _clobber(body, 15)
+    _op(body, JUMP)
+    body.add_successor(loop)
+    _op(after, BRANCH)
+    after.add_successor(left)
+    after.add_successor(right)
+    uses = []
+    for block in (left, right):
+        use = _op(block)
+        _input(use, value, REGS[0])
+        uses.append(use)
+        _op(block, END)
+    _allocate(function)
+    # Loop cleanup makes the value arrive in memory at the shared branch.
+    # Both outgoing edges want r0; two distinct reload definitions there would
+    # overlap even though they read the same slot and have identical bits.
+    restores = [operation for operation in after if operation.name is LOAD]
+    assert len(restores) == 1
+    assert uses[0].operands[0].value is uses[1].operands[0].value
