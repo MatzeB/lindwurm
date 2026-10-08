@@ -11,11 +11,10 @@
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rdi, %rax (esc)
   \txorl\t%edi, %edi (esc)
-  \tmovq\t%rsi, (%rsp) (esc)
+  \tmovq\t%rsi, %rbx (esc)
   \tcallq\t*%rax (esc)
   \tmovq\t%r14, %r15 (esc)
   \tmovq\t%rax, %r14 (esc)
-  \tmovq\t(%rsp), %rbx (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
   \tcallq\t*%rbx (esc)

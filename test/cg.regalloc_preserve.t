@@ -1,5 +1,5 @@
 Local preservation avoids frames for fixed incoming registers and permutations.
-A later forced spill stores before the first move, without unused move chains.
+A borrowed callee-saved register preserves the value across the later call.
 
   $ PATH=${TESTDIR}/..:$PATH
   $ cg_test.py -o - ${TESTDIR}/regalloc_preserve.ll
@@ -57,16 +57,15 @@ A later forced spill stores before the first move, without unused move chains.
   .p2align\t4, 0x90 (esc)
   .type\tpreserve_then_spill,@function (esc)
   preserve_then_spill:
-  \tsubq\t$8, %rsp (esc)
-  \tmovq\t%rcx, (%rsp) (esc)
+  \tpushq\t%rbx (esc)
+  \tmovq\t%rcx, %rbx (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tshlq\t%cl, %rdi (esc)
   \tmovl\t$2, %esi (esc)
   \tmovl\t$3, %edx (esc)
   \tcallq\tmix@PLT (esc)
-  \tmovq\t(%rsp), %rcx (esc)
-  \taddq\t%rcx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \taddq\t%rbx, %rax (esc)
+  \tpopq\t%rbx (esc)
   \tretq (esc)
   .Lfunc_end4:
   .size\tpreserve_then_spill, .Lfunc_end4-preserve_then_spill (esc)

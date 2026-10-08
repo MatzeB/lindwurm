@@ -6,7 +6,7 @@ through state contraction, including for an indexed virtual-method slot.
 
   $ cg_test.py -o indirect_call.s ${TESTDIR}/isel_indirect_call.ll
   $ rg '^\tcallq\t(\*%|\*\(|\*8\()' indirect_call.s
-  \tcallq\t*%rax (esc)
+  \tcallq\t*%rbx (esc)
   \tcallq\t*(%rax) (esc)
   \tcallq\t*8(%rax) (esc)
 

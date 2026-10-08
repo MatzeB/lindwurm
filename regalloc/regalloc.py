@@ -855,6 +855,7 @@ def _evict_register(
     avoid_units: RegisterUnits = 0,
     farther_than: int = -1,
     loop: Loop[Block] | None = None,
+    max_cost_per_distance: float = math.inf,
 ) -> Register | None:
     """Free a register in `register_class` by spilling whoever holds it.
 
@@ -865,6 +866,8 @@ def _evict_register(
     `farther_than` narrows that to values used further away than the one asking,
     for callers that would rather not evict at all than evict something needed
     sooner than what they are placing.
+    `max_cost_per_distance` bounds the eviction cost divided by next-use
+    distance plus one, for preservation that must pay for its extra copy.
     """
     victim: Value | None = None
     victim_register: Register | None = None
@@ -879,6 +882,9 @@ def _evict_register(
             continue
         distance = _next_use_distance(state.next_uses, occupant)
         doomed = _doomed(state, occupant)
+        cost = _eviction_cost(state, occupant)
+        if cost / (distance + 1) > max_cost_per_distance:
+            continue
         if not doomed and distance <= farther_than:
             continue
         dormant = (
@@ -888,7 +894,7 @@ def _evict_register(
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
-        key = (doomed, dormant, -_eviction_cost(state, occupant), distance)
+        key = (doomed, dormant, -cost, distance)
         if victim_key is None or key > victim_key:
             victim = occupant
             victim_register = register
@@ -948,7 +954,7 @@ def _take_register(
 
 
 def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> bool:
-    """Move a live value to a free, surviving register at an actual conflict.
+    """Move a live value to a surviving register at an actual conflict.
 
     No recursive eviction. The new representative can cross block boundaries.
     Operand locations remain intact for this instruction; future uses remap
@@ -964,7 +970,7 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
         state, original
     ):
         return False
-    forbidden = state.assigned_units | clobbered_register_units(before)
+    forbidden = ctx.unallocatable_units | clobbered_register_units(before)
     for constraint in operand_constraints(before):
         if isinstance(constraint, FixedRegisterOperand):
             forbidden |= constraint.expected_register.register_units
@@ -973,8 +979,25 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
         if register is not None:
             forbidden |= register.register_units
     register = _available_from_class(
-        forbidden, register_class, _avoid_units(state, original)
+        forbidden | state.assigned_units, register_class, _avoid_units(state, original)
     )
+    if register is None or _clobbered(_avoid_units(state, original), register):
+        # Compare one store/restore, amortized over the distance to next use.
+        # Later calls do not necessarily require additional reloads: a reload
+        # can get a better register. Charge the preservation copy up front.
+        distance = _next_use_distance(state.next_uses, original)
+        budget = _spill_restore_cost(state, original) - _weight(ctx, state.block)
+        evicted = _evict_register(
+            state,
+            register_class,
+            before,
+            {original},
+            forbidden | _avoid_units(state, original),
+            farther_than=distance,
+            max_cost_per_distance=budget / (distance + 1),
+        )
+        if evicted is not None:
+            register = evicted
     if register is None:
         return False
     # Later stores must not read the original register after it has been reused.

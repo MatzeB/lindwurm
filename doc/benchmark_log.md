@@ -35,6 +35,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-07: evicting a surviving register at a preservation conflict
+
+Measured implementation `7239e14` (before amending this report) against main
+`7ba9823`, and compared it with the previous work-branch measurement of
+`771b848` (the same code as `90c5009`). The change lets reactive preservation
+spill a farther-used occupant of a surviving register. It compares one
+store/restore estimate per next-use distance and charges for the copy;
+it does not assume that each later use requires another reload.
+
+All three programs pass their reference-output checks in both configurations.
+Their IR hashes match the earlier measurement. These are Callgrind `Ir`
+counts, not cycle or wall-time measurements. The fresh baseline counts differ
+from the previous run by fewer than 1,300 instructions per program;
+its emitted assembly is unchanged for these three programs.
+
+```bash
+PATH=/nix/store/biz055ybc5x1vxar1dqlrjsw7w9axgc2-tcl-8.6.16/bin:$PATH \
+.venv/bin/python scripts/bench.py \
+  MultiSource/Applications/sqlite3 CoyoteBench/huffbench Shootout/ackermann@12 \
+  -c main=llpc:/home/matze/dev/llparse \
+  -c wip=llpc:/home/matze/dev/llparse_codex_2 \
+  --state build/shrink-wrap/bench-sqlite --work-name preservation-eviction \
+  --callgrind -e '' --offsets 1 -j 4 \
+  --json build/regalloc-insights/preservation-eviction.json \
+  --html build/regalloc-insights/preservation-eviction.html
+```
+
+| Benchmark | Fresh main Ir | Previous WIP Ir | New Ir | vs previous | vs main |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 15,511,218,256 | 16,201,841,427 | 16,301,166,203 | +0.61% | +5.09% |
+| CoyoteBench/huffbench | 76,919,342,730 | 78,306,856,143 | 78,006,856,734 | -0.38% | +1.41% |
+| Shootout/ackermann@12 | 5,725,473,691 | 5,725,474,510 | 5,725,473,677 | unchanged | unchanged |
+
+The small motivating function, `sqlite3SelectDelete`, improves from 571,819
+to 524,956 exclusive instructions (-8.20%). Main needs 519,749, leaving a
+1.00% regression rather than the previous 10.02%. These function counts
+aggregate Callgrind's recursive contexts. Its emitted body drops from 40 to
+31 instructions, versus main's 30, and replaces ten stack accesses with
+keeping the pointer in RBX. The reduced null-check-and-four-calls case in
+`test/regalloc_preserve_eviction.ll` drops from 18 to 15 instructions on the
+non-null path; main needs 14. The remaining extra move comes from handling
+the conflict reactively after the first load.
+
+The largest new SQLite loss is `sqlite3BtreeDataSize`: 200,551,184 becomes
+231,785,744 exclusive instructions. Its hot `sqlite3BtreeParseCellPtr` call
+sequence runs 6,246,912 times and gains five instructions, accounting for the
+entire 31,234,560 increase. Previously it spilled two working pointers and
+reloaded them after the call. Now it saves incoming RBX and R14, copies the
+pointers into those registers, copies them back afterward, and restores the
+incoming values. It still performs the same four memory accesses, plus
+register copies. One pointer also gets an intermediate copy before the call.
+Amortizing eviction cost over next-use distance admits a choice whose actual
+save/copy/restore work is higher. Distance should not by itself justify that
+extra work; this remains an experimental policy, not an integration candidate.
+
+Other new increases include `sqlite3BtreeMoveto` (+14,517,304) and
+`sqlite3BtreeDataFetch` (+12,543,824). `columnType` remains at 458,980 and the
+original cursor target remains at 37,895,752 exclusive instructions. Thus
+fixing the small preservation example does not resolve the separate join and
+loop-entry regressions. The full-suite gate still fails, and integration and
+the full suite remain on hold.
+
+Artifacts are `build/regalloc-insights/preservation-eviction.{json,html}` and
+`build/shrink-wrap/bench-sqlite/preservation-eviction/{main,wip}`. Extracted
+`sqlite3BtreeDataSize` IR, old/new assembly, and annotated profiles are in
+`build/regalloc-insights/`; `preservation-function-counts.json` records the
+per-function comparison with recursive contexts aggregated.
+
 ## 2026-10-07: SSA representatives and PHI-first loop entries
 
 Measured implementation `771b848` (before amending this report) against main

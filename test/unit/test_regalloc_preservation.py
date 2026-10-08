@@ -197,6 +197,23 @@ def test_dead_input_unused_result_and_reserved_alias_are_not_scratch() -> None:
     assert all(operation.name is not COPY for operation in block.operations)
 
 
+@pytest.mark.parametrize("victim_used_first", [False, True])
+def test_preservation_can_spill_a_later_used_surviving_value(
+    victim_used_first: bool,
+) -> None:
+    function, block, value = _function()
+    saved = block.add_argument(FixedRegisterResult(REGS[3]))
+    _clobber(block, REGS[0].register_units)
+    first, second = (saved, value) if victim_used_first else (value, saved)
+    _input(_op(block), first)
+    _clobber(block, REGS[0].register_units)
+    _input(_op(block), value)
+    _input(_op(block), second)
+    _op(block, END)
+    context = _allocate(function, REGS[1].register_units | REGS[2].register_units)
+    assert set(context.spill_infos) == {value if victim_used_first else saved}
+
+
 def test_fixed_input_permutation_uses_a_free_scratch_register() -> None:
     function, block, a = _function()
     b = block.add_argument(FixedRegisterResult(REGS[1]))

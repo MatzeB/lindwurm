@@ -34,28 +34,26 @@ value across the call in front of it and does not tear down the frame.
   pressure:
   \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
-  \tsubq\t$24, %rsp (esc)
-  \tmovq\t%rdx, (%rsp) (esc)
-  \tmovq\t%rsi, 8(%rsp) (esc)
+  \tsubq\t$8, %rsp (esc)
+  \tmovq\t%rsi, %rbx (esc)
+  \tmovq\t%rdx, %r14 (esc)
   \tcallq\tnext@PLT (esc)
-  \ttestl\t%eax, %eax (esc)
-  \tje\t.LBB2_4 (esc)
   \tmovq\t%rax, %rdi (esc)
-  \tmovq\t8(%rsp), %rbx (esc)
-  \tmovq\t(%rsp), %r14 (esc)
+  \ttestl\t%eax, %eax (esc)
+  \tje\t.LBB2_3 (esc)
   \t.p2align\t4 (esc)
-  .LBB2_2:
+  .LBB2_1:
   \tcallq\tnext@PLT (esc)
   \tleal\t(%rax,%rbx), %ecx (esc)
   \tmovq\t%rax, %rdi (esc)
   \tcmpl\t%r14d, %ecx (esc)
-  \tjne\t.LBB2_2 (esc)
+  \tjne\t.LBB2_1 (esc)
   \tmovq\t%rcx, %rax (esc)
-  \taddq\t$24, %rsp (esc)
+  \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
   \tretq (esc)
-  .LBB2_4:
+  .LBB2_3:
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end2:
