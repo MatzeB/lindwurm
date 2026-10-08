@@ -2,8 +2,8 @@
 
 Requires split critical edges and repaired unspillable register lifetimes.
 Target hooks create copies and stack operations. An optional copy-register
-class hook enables local preservation before spilling; final edge-restore
-repair makes every register transfer explicit in SSA. See doc/regalloc.md.
+class hook enables preservation before spilling; boundary arguments and
+edge reconciliation make every register transfer explicit in SSA. See doc/regalloc.md.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
-    TERMINATOR,
     Block,
     BlockEdge,
     BlockEdgeOperand,
@@ -34,7 +33,7 @@ from ir.ir import (
     successor_blocks,
     value_block,
 )
-from ir.mutate import remove_block_argument
+from ir.mutate import remove_block_argument, replace_uses_with
 from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.dead_code import remove_dead_code
 from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
@@ -79,20 +78,21 @@ def _cfg_rpo(entry: Block) -> list[Block]:
 
 @dataclass(slots=True)
 class AllocState:
-    """Where each value is at a block boundary.
+    """Locations and SSA representatives keyed by pre-allocation identity.
 
-    A value's bits live in its own register, in its stack slot, or in both. A
-    rematerializable value may be in neither because its definition is its
-    recipe. Registers are keyed by the pre-regalloc value, which is also the
-    value the instructions on the other side of the edge refer to, so a boundary
-    register is always the one that value was assigned at its definition.
-    Copies, reloads and rematerializations made inside a block are block-local.
-    At entry, both locations are promises: every predecessor must supply the
-    stack copy as well as the register when both are present.
+    `register` names the physical location; `current` names the definition
+    holding those bits there. Copies, reloads, and allocator-added parameters
+    retain the original identity used by liveness and spill-slot bookkeeping.
+    `in_memory` independently promises a valid stack copy. Every incoming edge
+    must satisfy both promises, even when its register already matches.
     """
 
     register: dict[Value, Register] = field(default_factory=dict)
     in_memory: ValueSet = field(default_factory=set)
+    current: dict[Value, Value] = field(default_factory=dict, repr=False)
+
+    def representative(self, value: Value) -> Value:
+        return self.current.get(value, value)
 
     def assigned_units(self) -> RegisterUnits:
         units: RegisterUnits = 0
@@ -115,10 +115,9 @@ class AllocState:
 class RegAllocState:
     """The allocator's view while walking one block.
 
-    `register`/`in_memory` track the same thing `AllocState` does, plus
-    `current`: the value naming a register right now, which inside a block may
-    be a reload, rematerialization or copy rather than the pre-regalloc value
-    itself.
+    Like `AllocState`, locations are keyed by original identity and `current`
+    names the actual definition to read. Register occupancy uses original
+    identities too, so a change of representative does not change liveness.
     """
 
     ctx: RegAllocContext
@@ -130,7 +129,7 @@ class RegAllocState:
     current: dict[Value, Value] = field(default_factory=dict)
     in_memory: ValueSet = field(default_factory=set)
     instructions_inserted: bool = False
-    # Last safe position in the original register, before its first local move.
+    # Safe source and position before the first local preservation move.
     # Only used if this value subsequently needs a stack copy.
     preservation_points: dict[Value, SpillPoint] = field(
         default_factory=dict, repr=False
@@ -146,11 +145,13 @@ class SpillPoint:
     that operation too, and the store has to stay ahead of all of them: the
     eviction freed a register, so one of those inserts may be a copy that takes
     it over, and a store placed behind that would read the wrong value. `after`
-    is None when the eviction sat at the top of the block.
+    is None when the eviction sat at the top of the block. `value` is the
+    actual SSA representative whose register is still valid at that position.
     """
 
     block: Block
     after: Operation | None
+    value: Value = field(repr=False)
 
     def insertion_point(self) -> Operation:
         operations = self.block.operations
@@ -180,9 +181,9 @@ class Transfer:
     source holding the edge's operand value and the target the argument.
     For everything that lives straight through, `source` and `target` are the
     same value. `operand` is the edge operand to repoint at whatever ends
-    up in the target's register; it is None for straight-through values, which
-    the successor still refers to by name, and for a demoted argument, whose
-    operand is already gone.
+    up in the target's register, including allocator-added arguments for
+    straight-through values. It is None for a demoted argument, whose operand
+    is already gone, or a caller that needs only physical reconciliation.
     """
 
     source: Value
@@ -275,9 +276,10 @@ class RegAllocContext:
     # compared by identity and hash by address, so anything ordered out of a set
     # of them would come out differently from one run to the next.
     value_order: dict[Value, int] = field(default_factory=dict)
-    # Reconciliation can restore a live-through value without a PHI operand to
-    # repoint. Retain its new definition until final SSA links are rebuilt.
-    edge_restores: dict[tuple[Operation, Value], Value] = field(default_factory=dict)
+    # Synthetic arguments name live-through representatives at block entry.
+    boundary_parameters: dict[Block, dict[Value, Value]] = field(
+        default_factory=dict, repr=False
+    )
     # Banks to measure a loop's pressure in, to carry invariants through loops
     # (regalloc/loop_invariants.py) and to choose what lives through a loop
     # in a register (_delayed_kept()). Empty leaves both as they were.
@@ -620,10 +622,10 @@ def _spill_value(
     and any eviction, and _emit_deferred_spills() places the store once the
     whole function is allocated and every point that needs it is on record.
 
-    Only an eviction that finds the slot still empty is recorded, which is what
-    makes a recorded point usable as a placement: the value is in its own
-    register there. If preservation copies have moved it since, use the first
-    preservation point, where that original register was still valid. A slot
+    Only an eviction that finds the slot still empty is recorded. Each point
+    retains the actual SSA representative in a register there. If local
+    preservation copies have moved it since, use the first preservation point,
+    whose representative was still valid before those copies. A slot
     filled earlier still holds the right bits, and a rematerializable value
     needs no slot at all.
     """
@@ -634,17 +636,15 @@ def _spill_value(
     if not rematerializable:
         if original not in state.in_memory:
             point = state.preservation_points.get(original)
-            assert value is original or point is not None, (
-                f"{get_value_name(original)} is not in its own register but has "
-                f"no slot filled either"
-            )
             stack_object = _stack_object(ctx, original)
             operations = before.block.operations
             index = operations.index(before)
             ctx.spill_points.setdefault(original, []).append(
                 point
                 if point is not None
-                else SpillPoint(before.block, operations[index - 1] if index else None)
+                else SpillPoint(
+                    before.block, operations[index - 1] if index else None, value
+                )
             )
             if DEBUG:
                 print(f"  Spilled {get_value_name(original)} to {stack_object}")
@@ -1064,15 +1064,15 @@ def _take_register(
 
 
 def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> bool:
-    """Move a local live value to a genuinely free, surviving register.
+    """Move a live value to a free, surviving register at an actual conflict.
 
-    No recursive eviction, and no copy locations crossing block boundaries.
+    No recursive eviction. The new representative can cross block boundaries.
     Operand locations remain intact for this instruction; future uses remap
     through `current`. Include dead inputs and unused outputs in the exclusion
     mask: they can have been freed in the allocation state already.
     """
     ctx = state.ctx
-    if original in ctx.liveness[state.block].live_out or _is_rematerializable(original):
+    if _is_rematerializable(original):
         return False
     current = state.current[original]
     register_class = ctx.copy_register_class(current)
@@ -1095,11 +1095,12 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
         return False
     # Later stores must not read the original register after it has been reused.
     # Remember the point before inserting the copy, without yet requiring a slot.
-    if current is original and original not in state.in_memory:
+    if original not in state.in_memory:
         operations = before.block.operations
         index = operations.index(before)
         state.preservation_points.setdefault(
-            original, SpillPoint(before.block, operations[index - 1] if index else None)
+            original,
+            SpillPoint(before.block, operations[index - 1] if index else None, current),
         )
     saved = _copy_value(state, current, before)
     assert isinstance(saved.owner, Operation)
@@ -1797,7 +1798,11 @@ def reconcile_edge(
                 operations = at.block.operations
                 index = operations.index(at)
                 ctx.displaced_edges.setdefault(transfer.source, []).append(
-                    SpillPoint(at.block, operations[index - 1] if index else None)
+                    SpillPoint(
+                        at.block,
+                        operations[index - 1] if index else None,
+                        source.representative(transfer.source),
+                    )
                 )
             return
         if source_register is not None:
@@ -1814,13 +1819,17 @@ def reconcile_edge(
             # The registers must already agree; nothing emitted in front of the
             # terminator can fix a mismatch.
             assert source_register is target_register and target_register is not None
+            if transfer.operand is not None:
+                transfer.operand.set(source.representative(transfer.source))
             continue
         if target_register is None or transfer.target in target.in_memory:
             transfer_memory(transfer, source_register)
         if target_register is None:
             continue
         if source_register is target_register:
-            # Already in place, and a block argument keeps the operand it has.
+            # Matching registers still need the actual incoming SSA definition.
+            if transfer.operand is not None:
+                transfer.operand.set(source.representative(transfer.source))
             in_place[target_register] = transfer
             continue
         assert not _clobbered(reserved_units, target_register), (
@@ -1856,8 +1865,6 @@ def reconcile_edge(
         loaded = restore(transfer.source, register)
         if transfer.operand is not None:
             transfer.operand.set(loaded)
-        elif transfer.source is transfer.target:
-            ctx.edge_restores[at, transfer.target] = loaded
 
     def park(value: Value) -> None:
         """Preserve a register source without overwriting another edge value."""
@@ -1869,7 +1876,7 @@ def reconcile_edge(
         # A private slot also avoids corrupting an already completed stack
         # destination when a later register cycle needs to park a source.
         slot = ctx.make_spill_slot(value)
-        ctx.spill(at, value, slot)
+        ctx.spill(at, source.representative(value), slot)
         parked[value] = slot
 
     def blocked_registers() -> RegisterUnits:
@@ -1907,7 +1914,11 @@ def reconcile_edge(
         )
         if source_register is None or occupant is None:
             return False
-        swapped = ctx.swap(at, transfer.source, occupant[1].source)
+        swapped = ctx.swap(
+            at,
+            source.representative(transfer.source),
+            source.representative(occupant[1].source),
+        )
         if swapped is None:
             return False
         arrived, displaced = swapped
@@ -2038,7 +2049,9 @@ def reconcile_edge(
         )
         if ready_store is not None:
             transfer = stores.pop(ready_store)
-            _emit_store(ctx, at, transfer.source, transfer.target)
+            _emit_store(
+                ctx, at, source.representative(transfer.source), transfer.target
+            )
             continue
         ready_memory = next(
             (
@@ -2103,7 +2116,9 @@ def reconcile_edge(
             transfer = moves[target_register]
             scratch = cycle_register(transfer)
             if scratch is not None:
-                copy = _emit_move(ctx, at, transfer.source, scratch)
+                copy = _emit_move(
+                    ctx, at, source.representative(transfer.source), scratch
+                )
                 copied[copy] = scratch
                 moves[target_register] = Transfer(
                     copy, transfer.target, transfer.operand
@@ -2115,7 +2130,9 @@ def reconcile_edge(
             continue
         for target_register in ready:
             transfer = moves.pop(target_register)
-            moved = _emit_move(ctx, at, transfer.source, target_register)
+            moved = _emit_move(
+                ctx, at, source.representative(transfer.source), target_register
+            )
             arrived_units |= target_register.register_units
             if transfer.operand is not None:
                 transfer.operand.set(moved)
@@ -2145,7 +2162,11 @@ def _block_arguments(ctx: RegAllocContext, block: Block) -> list[Value]:
     Read `argument.number` rather than the position in this list to find the
     operand feeding one: demoting an argument renumbers the rest.
     """
-    return [argument for argument in block.arguments if _tracked(ctx, argument)]
+    return [
+        argument
+        for argument in block.arguments
+        if _tracked(ctx, argument) and argument not in ctx.origin
+    ]
 
 
 def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
@@ -2159,7 +2180,9 @@ def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
     transfers = list(ctx.pending_transfers.get(edge, ()))
     for value in ctx.liveness[block].live_in:
         if _tracked(ctx, value):
-            transfers.append(Transfer(value, value))
+            parameter = ctx.boundary_parameters.get(block, {}).get(value)
+            operand = edge.operands[parameter.number] if parameter is not None else None
+            transfers.append(Transfer(value, value, operand))
     for argument in _block_arguments(ctx, block):
         operand = edge.operands[argument.number]
         operand_value = operand.value
@@ -2254,23 +2277,14 @@ def _entry_state(
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
-    Live-ins keep what the predecessor gave them; a live-in has only one register
-    it can be in, the one its definition gave it, so its choice is that register
-    or memory. Block arguments are then placed on top, nearest next use first,
-    and one that finds nothing left may take a register off a live-in that is
-    needed later than it is. Whatever misses out goes to memory, which always
-    fits.
+    Live-ins inherit the first allocated predecessor's current registers.
+    Block arguments are placed on top, nearest next use first; an argument
+    may evict a live-in needed later. Other edges reconcile both register and
+    memory requirements, using their own actual representatives.
 
-    Distances include successor uses and loop-exit penalties. Registers may
-    still differ across boundaries; reconciliation supplies the required moves
-    and restores. A hot loop can deliberately restore a spilled invariant at
-    its entry when the original register is free.
-
-    Predecessors can disagree about register versus memory but never about which
-    register: _snapshot() keeps block-local reloads and rematerializations off
-    the boundary, so a value crosses an edge in its own register or not at all.
-    That is what lets one predecessor stand in for all of them here, with
-    reconcile_edge() making up the difference on the edges that differ.
+    Loop headers may choose a surviving register before repeated clobbers, or
+    restore a spilled invariant once at entry. Ordinary blocks keep inherited
+    locations until pressure or an instruction constraint requires a change.
     """
     state = AllocState()
     predecessors = predecessor_blocks(block)
@@ -2455,16 +2469,12 @@ def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool
 def _restore_loop_live_ins(
     ctx: RegAllocContext, block: Block, state: AllocState, next_uses: FlowCursor
 ) -> None:
-    """Plan one entry restore for a hot, single-entry loop with a free register.
+    """Choose stable registers at a hot, single-entry loop header.
 
-    Keep the value's original register so existing boundary and SSA repair
-    remain applicable. Reconciliation supplies the entry restore, and loop
-    successors inherit the header's register assignment. Hard constraints can
-    still evict it; this is a placement preference, not register reservation.
-
-    Only a clobber inside the loop rules the register out. The value keeps its
-    stack slot, so one after the loop, a call in an enclosing loop say, only
-    ends the register copy there, and the next use restores it as before.
+    Restore spilled invariants or relocate values whose incoming register the
+    loop clobbers. Reconciliation supplies the copy once on entry; backedges
+    retain the new location. Prefer free registers, then a live-in needed later.
+    This does not reserve registers against pressure inside the loop.
     """
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
@@ -2487,26 +2497,57 @@ def _restore_loop_live_ins(
         ctx.liveness[block].live_in,
         key=lambda value: (next_uses.lookahead(value).distance, ctx.value_order[value]),
     )
+    clobbers = ctx.loop_clobbers[loop]
     for value in candidates:
+        if not _tracked(ctx, value) or value in ctx.demoted_arguments:
+            continue
+        if _is_rematerializable(value) and loop not in ctx.loop_rematerialization.get(
+            value, {}
+        ):
+            # Fixed inputs, tied inputs, and phi transfers need a move anyway;
+            # retaining their constants must not consume a surviving register.
+            continue
+        old = state.register.get(value)
+        if old is not None and not _clobbered(clobbers, old):
+            continue
         if (
-            not _tracked(ctx, value)
-            or value in state.register
-            or value in ctx.demoted_arguments
+            old is None
+            and value not in state.in_memory
+            and not _is_rematerializable(value)
         ):
             continue
-        if value not in state.in_memory and not _is_rematerializable(value):
-            continue
-        if value_block(value) in members:
+        if value_block(value) in members or value not in ctx.loop_uses[loop]:
             continue
         ahead = next_uses.lookahead(value)
-        register = get_register(value)
-        if (
-            ahead.use_weight <= entry_weight
-            or _clobbered(ctx.loop_clobbers[loop], register)
-            or not _available(assigned, register)
-        ):
+        if ahead.use_weight <= entry_weight:
             continue
+        register = get_register(value) if old is None else old
+        if not _available(assigned | clobbers, register):
+            register_class = ctx.copy_register_class(value)
+            if register_class is None:
+                continue
+            register = _available_from_class(assigned | clobbers, register_class, 0)
+            if register is None:
+                if _is_rematerializable(value):
+                    continue
+                victim = _displaced_live_in(
+                    ctx,
+                    state,
+                    next_uses,
+                    register_class,
+                    assigned,
+                    clobbers,
+                    ahead.distance,
+                )
+                if victim is None:
+                    continue
+                evicted, register = victim
+                del state.register[evicted]
+                _yield_register(ctx, state, evicted)
+                assigned &= ~register.register_units
         state.register[value] = register
+        if old is not None:
+            assigned &= ~old.register_units
         assigned |= register.register_units
 
 
@@ -2533,7 +2574,7 @@ def _displaced_live_in(
         if _clobbered(avoid_units, register):
             continue
         value = occupants.get(register)
-        if value is None:
+        if value is None or value_block(value) is next_uses.block.block:
             continue
         if not _available(assigned_units & ~register.register_units, register):
             # An aliasing register still holds something else.
@@ -2822,7 +2863,21 @@ def _seed_state(
         in_memory=set(entry.in_memory),
     )
     for value, register in entry.register.items():
-        _assign_register(state, value, register, " (live-in)")
+        current = value
+        if value_block(value) is not block:
+            register_class = ctx.copy_register_class(value)
+            constraint = (
+                RegisterClassResult(register_class)
+                if register_class is not None
+                else copy(value.type)
+            )
+            current = block.add_argument(constraint)
+            for edge in block.ins:
+                edge.add_operand()
+            ctx.origin[current] = value
+            ctx.boundary_parameters.setdefault(block, {})[value] = current
+        entry.current[value] = current
+        _assign_register(state, current, register, " (live-in)")
     return state
 
 
@@ -2858,7 +2913,7 @@ def _dominating_top(
     dominators: DominatorTree[Block],
     value: Value,
     needs: list[SpillPoint],
-) -> tuple[Operation, float] | None:
+) -> tuple[Operation, float, Value] | None:
     """The least frequent block top that serves every point in `needs`.
 
     Such a block dominates all of them, lies below the definition, and has
@@ -2872,7 +2927,7 @@ def _dominating_top(
     block = needs[0].block
     for need in needs[1:]:
         block = dominators.nearest_common_dominator(block, need.block)
-    best: tuple[Operation, float] | None = None
+    best: tuple[Operation, float, Value] | None = None
     while block is not definition:
         state = ctx.entry_states.get(block)
         if (
@@ -2881,7 +2936,7 @@ def _dominating_top(
             and value not in state.in_memory
             and (best is None or _weight(ctx, block) < best[1])
         ):
-            best = (_top_of(block), _weight(ctx, block))
+            best = (_top_of(block), _weight(ctx, block), state.representative(value))
         parent = dominators.immediate_dominator(block)
         if parent is None:
             break
@@ -2892,9 +2947,10 @@ def _dominating_top(
 def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     """Fill the slot of every value that was evicted, now that all points known.
 
-    The definition and recorded eviction point both still hold the original
-    physical value. Arbitrary intervening positions need a separate proof of
-    register availability, even though the SSA definition dominates them.
+    The definition and recorded eviction points each retain a valid SSA
+    representative and its physical location. Arbitrary intervening positions need
+    a separate proof of register availability, even though the SSA definition
+    dominates them.
     Whatever point it takes, the store has to come before every eviction
     point and before every edge that displaced the value at a boundary while
     it was still in its register: those are all the places its slot is first
@@ -2934,26 +2990,36 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     )
     for value in [*ctx.spill_points, *displaced_only]:
         points = ctx.spill_points.get(value, [])
+        available_points = all(
+            point.value not in ctx.origin
+            or not isinstance(point.value.owner, Block)
+            or value in ctx.entry_states[point.value.owner].register
+            for point in points
+        )
         edges = ctx.displaced_edges.get(value, []) if value in ctx.displaced else []
         definition = _weight(ctx, value_block(value))
         # Candidates as (weight, preference, insertion points); later
         # positions prefer lower numbers.
-        choices: list[tuple[float, int, list[Operation]]] = [
-            (definition, 3, [_after_definition(value)])
+        choices: list[tuple[float, int, list[tuple[Operation, Value]]]] = [
+            (definition, 3, [(_after_definition(value), value)])
         ]
-        if len(points) == 1 and value not in ctx.displaced:
+        if available_points and len(points) == 1 and value not in ctx.displaced:
             choices.append(
-                (_weight(ctx, points[0].block), 0, [points[0].insertion_point()])
+                (
+                    _weight(ctx, points[0].block),
+                    0,
+                    [(points[0].insertion_point(), points[0].value)],
+                )
             )
         if not points and edges:
             choices.append(
                 (
                     sum(_weight(ctx, edge.block) for edge in edges),
                     1,
-                    [edge.insertion_point() for edge in edges],
+                    [(edge.insertion_point(), edge.value) for edge in edges],
                 )
             )
-        elif len(points) > 1 and not edges:
+        elif available_points and len(points) > 1 and not edges:
             # A store where each need arises: the cases of a dispatch that
             # evict a value only some of them need otherwise pay for a store
             # in the dispatch, every round.
@@ -2961,7 +3027,7 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
                 (
                     sum(_weight(ctx, point.block) for point in points),
                     1,
-                    [point.insertion_point() for point in points],
+                    [(point.insertion_point(), point.value) for point in points],
                 )
             )
         # Complete: a slot is first expected full after an eviction, or at a
@@ -2971,27 +3037,19 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
         if needs:
             top = _dominating_top(ctx, dominators, value, needs)
             if top is not None:
-                choices.append((top[1], 2, [top[0]]))
+                choices.append((top[1], 2, [(top[0], top[2])]))
         _, _, positions = min(choices, key=lambda choice: choice[:2])
-        for at in positions:
-            ctx.spill(at, value, ctx.spill_infos[value])
+        for at, representative in positions:
+            ctx.spill(at, representative, ctx.spill_infos[value])
 
 
 def _snapshot(state: RegAllocState) -> AllocState:
-    """The state as an edge sees it.
-
-    Only a pre-regalloc value crosses an edge in a register: the instructions on
-    the other side name it, and it emits as the register it was given at its
-    definition. A value that currently lives in a reload or rematerialization
-    made inside this block travels through its stack slot or defining recipe
-    instead.
-    """
-    register = {
-        value: value_register
-        for value, value_register in state.register.items()
-        if state.current[value] is value
-    }
-    return AllocState(register=register, in_memory=set(state.in_memory))
+    """Retain both logical identities and their current SSA definitions."""
+    return AllocState(
+        register=dict(state.register),
+        in_memory=set(state.in_memory),
+        current=dict(state.current),
+    )
 
 
 def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
@@ -3078,55 +3136,37 @@ def _value_order(function: MIFunction) -> dict[Value, int]:
     return order
 
 
-def _materialize_edge_restores(ctx: RegAllocContext, function: MIFunction) -> None:
-    """Express restored live-through values with explicit block arguments.
-
-    Edge reconciliation used to reload/rematerialize a register but leave the
-    successor's uses pointing at the old SSA definition. The machine code was
-    connected through that register; the MIR was not. For each such value, add
-    parameters at the boundaries where it arrives in a register and thread the
-    actual definitions through the edges. This emits no machine instructions.
-
-    Do this after deferred stores so their uses are rewritten as well. All
-    information needed by subsequent passes and verification then lives in the
-    ordinary MIR operand/argument links, without the allocator's context.
-    """
-    restored = {value for _, value in ctx.edge_restores}
-    for value in sorted(restored, key=ctx.value_order.__getitem__):
-        parameters: dict[Block, Value] = {}
-        definition_block = value_block(value)
-        for block in function.blocks:
-            state = ctx.entry_states.get(block)
-            if (
-                block is definition_block
-                or state is None
-                or value not in state.register
-            ):
-                continue
-            constraint = copy(value.type)
-            assert isinstance(constraint, (FixedRegisterResult, RegisterClassResult))
-            if isinstance(constraint, RegisterClassResult):
-                constraint.tied_to = None
-            parameters[block] = block.add_argument(constraint)
-
-        for use in list(value.uses):
+def _simplify_boundary_parameters(ctx: RegAllocContext) -> None:
+    """Remove trivial allocator arguments after all incoming edges are wired."""
+    pending = [
+        parameter
+        for block, values in ctx.boundary_parameters.items()
+        for value, parameter in values.items()
+        if value in ctx.entry_states[block].register
+    ]
+    parameters = set(pending)
+    while pending:
+        parameter = pending.pop()
+        if parameter not in parameters:
+            continue
+        block = parameter.owner
+        assert isinstance(block, Block)
+        incoming = {
+            edge.operands[parameter.number].value
+            for edge in block.ins
+            if edge.operands[parameter.number].value is not parameter
+        }
+        if len(incoming) != 1:
+            continue
+        replacement = next(iter(incoming))
+        for use in parameter.uses:
             if isinstance(use, BlockEdgeOperand):
-                use_block = use.owner.source
-            else:
-                assert isinstance(use, OpOperand)
-                use_block = use.owner.block
-            parameter = parameters.get(use_block)
-            if parameter is not None:
-                use.set(parameter)
-
-        for block, parameter in parameters.items():
-            for edge in block.ins:
-                terminator = edge.source.terminator()
-                incoming = ctx.edge_restores.get(
-                    (terminator, value), parameters.get(edge.source, value)
-                )
-                assert len(edge.operands) == parameter.number
-                edge.add_operand(incoming)
+                other = use.owner.dest.arguments[use.number]
+                if other in parameters:
+                    pending.append(other)
+        replace_uses_with(parameter, replacement)
+        remove_block_argument(parameter)
+        parameters.remove(parameter)
 
 
 def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
@@ -3214,113 +3254,6 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             forget(block, value)
 
 
-def _fixed_split_block(
-    ctx: RegAllocContext,
-    dominators: DominatorTree[Block],
-    value: Value,
-    clobbered_blocks: set[Block],
-) -> Block:
-    """Keep prefix reads fixed; dominate every clobber and later-block use."""
-    definition = value_block(value)
-    split = next(iter(clobbered_blocks))
-    for site in clobbered_blocks:
-        split = dominators.nearest_common_dominator(split, site)
-    for use in value.uses:
-        if isinstance(use, OpOperand):
-            site = use.owner.block
-        else:
-            assert isinstance(use, BlockEdgeOperand)
-            site = use.owner.source
-        if site is not definition:
-            split = dominators.nearest_common_dominator(split, site)
-    assert ctx.flow is not None
-    loops = ctx.flow.loops
-    defining_loop = loops.node2loop[definition]
-    loop = loops.node2loop[split]
-    # A copy inside a new loop would need the original fixed value on every
-    # backedge, keeping it live across exactly the clobbers we want to avoid.
-    while loop.parent is not None and loop is not defining_loop:
-        header = loop.members[0]
-        assert isinstance(header, Block)
-        parent = dominators.immediate_dominator(header)
-        assert parent is not None
-        split = parent
-        loop = loops.node2loop[split]
-    return split
-
-
-def _split_fixed_clobbered_values(ctx: RegAllocContext, function: MIFunction) -> bool:
-    """Give ABI-pinned values a flexible lifetime where preservation is needed."""
-    assert ctx.flow is not None
-    candidates = [
-        value
-        for block in function.blocks
-        if block.operations
-        for value in (
-            *block.arguments,
-            *(r for op in block.operations for r in op.results),
-        )
-        if isinstance(value.type, FixedRegisterResult)
-        and ctx.copy_register_class(value) is not None
-        and value.type.subregister_index is None
-        and value.type.register not in ctx.unallocatable_modeled
-    ]
-    clobber_blocks = ctx.flow.clobber_blocks(set(candidates))
-    if not clobber_blocks:
-        return False
-    dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
-    replacements: dict[Value, Value] = {}
-    for value in candidates:
-        block = value_block(value)
-        # Local preservation already handles a value confined to one block.
-        # Only cross-block values need a new, flexible boundary identity.
-        if value not in ctx.liveness[block].live_out:
-            continue
-        clobbered_blocks = clobber_blocks.get(value)
-        if not clobbered_blocks:
-            continue
-        # Keep the existing eligibility rule: a rare clobber should not make
-        # borrowing a callee-saved register attractive on more frequent paths.
-        if 2 * max(_weight(ctx, site) for site in clobbered_blocks) < _weight(
-            ctx, block
-        ):
-            continue
-        if isinstance(value.owner, Operation) and value.owner.has_trait(TERMINATOR):
-            continue
-        cursor = ctx.flow.cursor(block)
-        if isinstance(value.owner, Operation):
-            cursor.move(value.owner)
-        constraint = value.type
-        assert isinstance(constraint, FixedRegisterResult)
-        clobbers = cursor.lookahead(value).may_clobber
-        register_class = ctx.copy_register_class(value)
-        assert register_class is not None
-        if not _clobbered(clobbers, constraint.register) or not any(
-            not _clobbered(clobbers | ctx.unallocatable_units, register)
-            for register in register_class
-        ):
-            continue
-        split = _fixed_split_block(ctx, dominators, value, clobbered_blocks)
-        uses = [
-            use
-            for use in value.uses
-            if split is block
-            or (isinstance(use, OpOperand) and use.owner.block is not block)
-            or (isinstance(use, BlockEdgeOperand) and use.owner.source is not block)
-        ]
-        replacement = ctx.make_copy(
-            _after_definition(value) if split is block else _top_of(split), value
-        )
-        for use in uses:
-            use.set(replacement)
-        replacements[value] = replacement
-    for carried in ctx.carried.values():
-        carried.value = replacements.get(carried.value, carried.value)
-    return bool(replacements)
-
-
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -3346,9 +3279,6 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
     ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
-    if _split_fixed_clobbered_values(ctx, function):
-        ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
-        ctx.flow = compute_flow(function, ctx.liveness, loop_info, ctx.frequencies)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)
     _measure_loop_pressure(ctx, function)
@@ -3388,7 +3318,12 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     # have to reach them are placed.
     _emit_deferred_spills(ctx, function)
     _check_demoted_arguments(ctx)
-    _materialize_edge_restores(ctx, function)
+    for block, parameters in ctx.boundary_parameters.items():
+        for value, parameter in parameters.items():
+            if value not in ctx.entry_states[block].register:
+                assert not parameter.uses
+                remove_block_argument(parameter)
+    _simplify_boundary_parameters(ctx)
     # Allocation leaves values nobody reads: a preservation chain a later
     # spill made unnecessary, a definition every use of which got its own
     # rematerialization, and block arguments that SSA reconstruction for

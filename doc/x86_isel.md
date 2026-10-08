@@ -1134,9 +1134,9 @@ information will need (TODO.md, "Unwind information").
 Register allocation must first leave the frame-free paths free of preservation
 copies. Copying an incoming argument to a callee-saved register at entry forces
 an entry spill and a restore at a shared return, even if only a guarded slow
-path needs the argument across a call. The allocator places that flexible
-lifetime below prefix reads when all clobbers and later uses permit it
-(`doc/regalloc.md`). Its edge reconciliation then keeps the caller's register
+path needs the argument across a call. The allocator preserves values at
+actual register conflicts and carries their current SSA representatives
+across blocks (`doc/regalloc.md`). Its edge reconciliation keeps the caller's register
 value on the fast path and restores it on the slow path before their join.
 The existing frame-user analysis can consequently move both the callee-save
 push and allocation of local stack objects together.

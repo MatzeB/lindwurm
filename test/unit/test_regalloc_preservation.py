@@ -243,7 +243,7 @@ def test_fixed_live_out_value_gets_a_flexible_surviving_location() -> None:
 
 @pytest.mark.parametrize("early_clobber", [False, True])
 @pytest.mark.parametrize("shared_use", [False, True])
-def test_fixed_copy_sinks_only_below_prefix_reads(
+def test_preservation_waits_for_clobber_and_reconciles_join(
     early_clobber: bool, shared_use: bool
 ) -> None:
     function, entry, value = _function()
@@ -269,10 +269,22 @@ def test_fixed_copy_sinks_only_below_prefix_reads(
     context = _allocate(function)
     assert not context.spill_infos
     copies = [op for block in function.blocks for op in block if op.name is COPY]
-    assert len(copies) == 1
-    assert copies[0].block is (entry if early_clobber or shared_use else slow)
-    if not early_clobber and not shared_use:
-        assert prefix.operands[0].value is value
+    assert prefix.operands[0].value is value
+    if early_clobber:
+        assert len(copies) == 1
+        assert copies[0].block is entry
+        assert entry.operations.index(copies[0]) > entry.operations.index(prefix)
+    else:
+        assert len(copies) == (2 if shared_use else 1)
+        assert copies[0].block is slow
+        if shared_use:
+            # The slow predecessor chooses r1 at the join. The fast edge
+            # supplies the same register without moving the prefix read.
+            assert copies[1].block is fast
+            assert copies[1].operands[0].value is value
+            assert get_register(copies[1].results[0]) is get_register(
+                copies[0].results[0]
+            )
 
 
 def test_fixed_copy_stays_outside_a_new_loop() -> None:
@@ -297,7 +309,7 @@ def test_fixed_copy_stays_outside_a_new_loop() -> None:
     assert copies[0].block is before
 
 
-def test_delayed_copy_keeps_rare_clobber_eligibility() -> None:
+def test_rare_clobber_preserves_only_on_the_path_needing_it() -> None:
     function, entry, value = _function()
     body, call, use_block, fast, skip = (Block(parent=function) for _ in range(5))
     function.blocks.extend((body, call, use_block, fast, skip))
@@ -315,8 +327,11 @@ def test_delayed_copy_keeps_rare_clobber_eligibility() -> None:
     for block in (use_block, fast, skip):
         _op(block, END)
     context = _allocate(function)
-    assert value in context.spill_infos
-    assert not any(op.name is COPY for block in function.blocks for op in block)
+    assert not context.spill_infos
+    copies = [op for block in function.blocks for op in block if op.name is COPY]
+    assert len(copies) == 1
+    assert copies[0].block is call
+    assert use_block.operations[0].operands[0].value is copies[0].results[0]
 
 
 @pytest.mark.parametrize("from_call", [False, True])
@@ -345,3 +360,43 @@ def test_fixed_value_crosses_call_and_block_boundary(
         copies = [op for op in block.operations if op.name is COPY]
         assert len(copies) == 1
         assert block.operations.index(copies[0]) < block.operations.index(call)
+
+
+def test_deferred_spill_reads_the_representative_inherited_from_predecessor() -> None:
+    function, entry, value = _function()
+    _clobber(entry, 1)
+    _op(entry, JUMP)
+    second = Block(parent=function)
+    function.blocks.append(second)
+    entry.add_successor(second)
+    _clobber(second, 15)
+    _input(_op(second), value)
+    _op(second, END)
+    context = _allocate(function)
+    saved = next(op.results[0] for op in entry if op.name is COPY)
+    stores = [op for op in second if op.name is STORE]
+    assert len(stores) == 1
+    assert stores[0].operands[0].value is saved
+    assert context.origin[saved] is value
+    assert set(context.spill_infos) == {value}
+
+
+def test_original_phi_keeps_its_own_identity_after_preservation() -> None:
+    function, entry, value = _function()
+    _op(entry, JUMP)
+    join, done = (Block(parent=function) for _ in range(2))
+    function.blocks.extend((join, done))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    entry.add_successor(join).add_operand(value)
+    # A fixed use makes the phi arrive in r0; the subsequent clobber moves it.
+    _input(_op(join), argument, REGS[0])
+    _clobber(join, 1)
+    _op(join, JUMP)
+    join.add_successor(done)
+    use = _op(done)
+    _input(use, argument)
+    _op(done, END)
+    context = _allocate(function)
+    assert argument not in context.origin
+    assert context.origin.get(use.operands[0].value, use.operands[0].value) is argument
+    assert value is not argument

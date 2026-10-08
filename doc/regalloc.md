@@ -399,22 +399,47 @@ choosing which value to evict early. Rematerializable values keep their usual
 fallback. Preservation does not evict another value to open a register, so it
 does not introduce additional saves of incoming callee-saved registers.
 
-The first preservation point is recorded as the latest safe spill point for
-the original physical definition. No slot or store is required yet. If later
-pressure forces a spill, deferred store placement uses that earlier point
-instead of reading the now-overwritten original register at the eviction.
-After stores are emitted, a reverse walk deletes preservation copies with no
-remaining uses, including whole chains. A copy read before a later spill stays.
-Removing copies does not replay allocation, so their temporary occupancy may
-still have influenced other register choices.
+The first preservation point records both its position and the SSA definition
+whose register held the value there. No slot or store is required yet. If
+later pressure forces a spill, deferred placement can store that representative
+before the copy. A value inherited from another block may already be a copy
+or reload; the store must read that definition, not its original register.
+Dead-code elimination removes unused preservation chains after stores are
+placed. There is no recursive relocation search or cascading eviction.
 
-For now this applies only to values that are not live out of the block.
-Boundary snapshots export original register locations, not arbitrary local
-copies; supporting preservation across edges needs that representation and
-edge reconciliation to carry the relocated values. The existing spill path
-handles those values. Each attempt scans the instruction's operands/results
-and the compatible register class; there is no relocation search or cascading
-eviction.
+## Original identities and current representatives
+
+Allocation keeps two identities separate. The original pre-allocation value
+keys immutable liveness, lookahead, and spill-slot bookkeeping. Its current
+representative names the SSA definition holding its bits in the chosen
+register. Copies, reloads, and synthetic boundary arguments map back to that
+original value. Original IR block arguments remain independent identities;
+reconciliation translates each incoming source to its destination argument.
+
+Both local and boundary states retain the original-to-register and
+original-to-representative maps. A relocated value can therefore leave a block
+in its new register. An ordinary successor inherits the first allocated
+predecessor's locations; other incoming edges reconcile to those choices.
+This is a deterministic heuristic, not a frequency-optimal join decision.
+
+Live-through values receive synthetic entry arguments with the selected
+register. Uses inside the block read these representatives. Edge reconciliation
+fills their operands from the actual predecessor definition, including when
+no instruction is needed because the registers already agree. Parallel copies,
+swaps, and reloads likewise wire their resulting definitions into the edge.
+Loops can be allocated before their backedges are known: those operands are
+filled after every block has an exit state. Trivial synthetic arguments are
+then removed, and dead-code elimination removes unused cycles. Serialized MIR
+contains all value flow without depending on the allocator's identity map.
+
+There is no fixed-register copy prepass. Ordinary preservation happens at the
+instruction requiring it, even when the preserved value remains live in
+successor blocks. A rare clobber can therefore use a free surviving register
+without moving an earlier fast-path read. A loop header is the deliberate
+exception: for values read in the loop, it can choose a register that survives
+the loop's clobbers, evicting a less urgently needed live-in if necessary.
+Reconciliation copies on entry instead of preserving and copying back every
+iteration. Subsequent pressure can still evict that value.
 
 ## Frame setup and spill ordering
 
@@ -442,39 +467,7 @@ chain stores to their reloads. Allocation runs after scheduling and its
 insertion points preserve that order, so rescheduling after allocation would
 require additional memory dependencies.
 
-Before assigning registers, fixed-register definitions whose lifetime crosses
-a clobber of their ABI register and leaves their defining block receive a
-flexible copy before preservation becomes necessary. This applies to entry
-arguments and ordinary call results. Local-only lifetimes retain the existing
-local preservation mechanism. Later uses become uses of the copy,
-allowing it to choose a surviving register throughout its cross-block
-lifetime. Without this split, local preservation cannot change the fixed
-value's boundary location, and calls force stores and reloads even when a
-callee-saved register could be borrowed.
-
-The copy goes at the nearest common dominator of the clobber blocks and all
-uses outside the defining block. Reads in the defining block retain the
-original fixed value if the copy can move below them. When the common
-dominator is the defining block, the copy goes immediately after the
-definition and replaces all uses as before. Copies move out of loops entered
-after the definition, so a backedge does not keep the original fixed value
-live across the clobbers. This lets a guarded slow path borrow a callee-saved
-register without also spilling its incoming value on the fast path. Ordinary
-edge reconciliation restores it before the slow path rejoins the fast path,
-which in turn permits frame shrink-wrapping.
-
-The split requires a compatible allocatable register that avoids the known
-clobbers. The hottest actual clobber must execute at least half as often as
-the definition; rare-path spills should not become more frequent
-preservation copies and callee-save evictions. Immutable clobber events provide
-the relevant blocks in one linear scan. It skips reserved registers, subregister
-definitions, and terminator results, whose unwind-edge semantics need separate
-handling. Values with no surviving register, such as SysV XMM values across
-calls, retain their existing spill behavior. Liveness and immutable lookahead
-are rebuilt after insertion; normal allocation prices any callee-save eviction
-and reconciles all edges. Loop-invariant records follow the flexible
-replacements as well. Target late combining can remove a copy that ends up in
-its input register when the opcode guarantees no other effects.
+## Edge reconciliation
 
 Block-argument placement also uses a separate clobber preference propagated
 through phi transfers. A value passed unchanged through several arguments
@@ -621,9 +614,11 @@ already guarantees its contents.
 ## Restoring a loop invariant
 
 At a hot single-entry loop header, a value arriving in memory may reclaim its
-original register if that register is free after placing the block arguments,
-its definition is outside the loop, its next use is hotter than the entry,
-and nothing in the loop clobbers that register. Rematerializable values are
+original register, or another compatible surviving register, after placing
+the block arguments. It must be read in the loop,
+its definition must be outside the loop, its next use hotter than the entry,
+and nothing in the loop may clobber the chosen register. A less urgently
+needed live-in may yield its register. Rematerializable values are
 also eligible. Demoted arguments are excluded.
 
 A clobber after the loop does not count: the value keeps its stack slot, so a
@@ -640,12 +635,8 @@ through block arguments, including backedges. The serialized MIR therefore
 contains the complete dataflow. This works for both GPRs and XMMs.
 
 This is conservative placement, not general region allocation. It skips
-multiple-entry loops, does not choose a different register when the original
-one is taken at the header, and does not reserve the register against
-subsequent pressure. A value keeps one register for its whole life, and a
-block's entry state names original values only, so a different register
-needs a new definition, which the next section provides before allocation
-starts. Hard constraints and later evictions can still require additional
+multiple-entry loops and does not reserve a register against subsequent
+pressure. Hard constraints and later evictions can require additional
 restores.
 
 ## Carrying invariants through loops
@@ -659,9 +650,10 @@ joined with the value by a new argument where a path around the loop meets
 it. The value therefore dies on the edge into the loop. To the allocator the
 argument is an ordinary loop phi. It places it in whichever register suits,
 restores it once on the entry edge if the value arrives in memory, and keeps
-it there around the loop, where a live-in could only have its original
-register back. Where the value arrives in a register, the argument takes
-that register over and nothing moves.
+it there around the loop. This preprocessing also makes pressure-based
+choices about which invariants to carry; it is no longer necessary solely
+to give a live-in a different register. Where the value arrives in a register,
+the argument takes that register over and nothing moves.
 
 Renaming only the reads inside the loop is not enough: a value also read
 after the loop would stay live through it next to its copy, taking a second

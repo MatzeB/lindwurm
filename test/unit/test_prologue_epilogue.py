@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -406,7 +407,10 @@ def test_rare_call_does_not_force_unconditional_fixed_value_preservation() -> No
 def test_values_carried_round_loops_are_recognized_and_removed() -> None:
     """binarytrees' main carries the caller's R15 through block arguments
     round its loops, which feed each other on the back edges."""
-    function = _laid_out(_BINARYTREES, "main")
+    # Keep redundant allocator arguments so this tests the callee-save
+    # recognizer's cyclic dataflow independently of trivial-phi cleanup.
+    with patch("regalloc.regalloc._simplify_boundary_parameters"):
+        function = _laid_out(_BINARYTREES, "main")
     saves = callee_saves(function, spill_slots(function))
     save = next(save for save in saves if save.register is R_R15)
     fixed = (function.entry(), function.exit())

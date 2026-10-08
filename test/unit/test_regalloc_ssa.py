@@ -155,11 +155,10 @@ def test_loop_restores_gpr_and_xmm_once_with_serializable_ssa() -> None:
     vector_restores = [op for op in restores if op.name is I_MOVUPSrm]
     assert len(vector_restores) == 1
     assert vector_restores[0].block is function.entry()
-    # The GPR inputs survive in callee-saved registers; their callers' values
-    # are restored only on the return path, never in the repeated loop.
-    for operation in restores:
-        if operation.name is I_MOV64rm:
-            assert any(edge.dest is function.exit() for edge in operation.block.outs)
+    # Reloaded GPR inputs remain in their new registers across the edge and
+    # throughout the loop, without another reload on its backedge.
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    assert all(loops.node2loop[op.block].depth == 0 for op in restores)
     out = StringIO()
     print_function(print_context(out), function)
     parsed = list(parse_mir(StringIO(out.getvalue())))
@@ -234,3 +233,40 @@ def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -
     print_function(print_context(out), function)
     parsed = list(parse_mir(StringIO(out.getvalue())))
     assert not _errors(parsed[0])
+
+
+def test_reloaded_and_original_values_join_independently_of_original_phi(
+    tmp_path: Path,
+) -> None:
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C toolchain")
+    source = (Path(__file__).parents[1] / "regalloc_boundary_values.ll").read_text()
+    allocated = _allocate(source)
+    assert not _errors(allocated)
+    text = StringIO()
+    print_function(print_context(text), allocated)
+    assert not _errors(next(iter(parse_mir(StringIO(text.getvalue())))))
+    module = parse(StringIO(source))
+    assert module is not None
+    out = StringIO()
+    function = next(f for f in module.functions if f)
+    cg_function(CGContext(out, {}), function, 0)
+    out.write(
+        "\n.text\n.globl boundary_clobber\nboundary_clobber:\n"
+        "pxor %xmm0, %xmm0\npxor %xmm1, %xmm1\nret\n"
+        ".comm observed,8,8\n"
+    )
+    assembly, library = tmp_path / "boundary.s", tmp_path / "boundary.so"
+    assembly.write_text(out.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    compiled = ctypes.CDLL(str(library)).boundary_join
+    compiled.argtypes = [ctypes.c_double, ctypes.c_bool]
+    compiled.restype = ctypes.c_double
+    for value in (-11.25, 0.0, 3.5):
+        assert compiled(value, False) == value + 2.0
+        assert compiled(value, True) == value + 5.0

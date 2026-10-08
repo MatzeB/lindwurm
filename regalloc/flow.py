@@ -372,15 +372,6 @@ class FlowInfo:
             entry[value] = _shift(summary, anchor)
         return entry
 
-    def clobber_blocks(self, values: set[Value]) -> dict[Value, set[Block]]:
-        """Blocks with actual clobbers in the requested values' lifetimes."""
-        blocks: dict[Value, set[Block]] = {}
-        for block in self.blocks.values():
-            for event in block.events:
-                if event.kind is _Kind.CLOBBER and event.value in values:
-                    blocks.setdefault(event.value, set()).add(block.block)
-        return blocks
-
     def cursor(self, block: Block) -> FlowCursor:
         return FlowCursor(self.blocks[block])
 

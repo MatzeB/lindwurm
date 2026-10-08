@@ -83,6 +83,9 @@ class Machine:
             {register: value for value, register in source.register.items()}
         )
         self.definitions.update({t.source: t.source for t in transfers})
+        self.definitions.update(
+            {current: original for original, current in source.current.items()}
+        )
         preserved = {
             r: self.registers[r] for r in reserved or () if r in self.registers
         }
@@ -167,9 +170,12 @@ def test_demoted_phi_slot_swap(registers: int) -> None:
     )
 
 
+@pytest.mark.parametrize("relocated", [False, True])
 @pytest.mark.parametrize("seed", range(100))
 @pytest.mark.parametrize("registers", [1, 2, 4])
-def test_parallel_register_and_slot_transfers(seed: int, registers: int) -> None:
+def test_parallel_register_and_slot_transfers(
+    seed: int, registers: int, relocated: bool
+) -> None:
     rng = random.Random(seed)  # noqa: S311 -- deterministic parallel copies
     machine = _machine(registers)
     ctx = machine.context()
@@ -180,6 +186,13 @@ def test_parallel_register_and_slot_transfers(seed: int, registers: int) -> None
         value = machine.value(register)
         values.append(value)
         source.register[value] = register
+        if relocated:
+            # The old definition is deliberately unassigned: every physical
+            # read must go through the current representative instead.
+            current = machine.value(register)
+            source.current[value] = current
+            assert isinstance(value.type, RegisterClassResult)
+            value.type._register = None
         if rng.randrange(2):
             source.in_memory.add(value)
             slot_owners[_slot(machine, ctx, value)] = value
@@ -236,15 +249,20 @@ def test_parked_live_through_register_gets_a_new_ssa_definition() -> None:
     stored, moved = machine.value(), machine.value()
     ctx.spill_infos[stored] = slot
     ctx.spill_leader[stored] = a
+    operand = Block().add_successor(Block()).add_operand(a)
     machine.check(
         ctx,
         AllocState(register={a: r0, b: r1}, in_memory={a, memory}),
         AllocState(register={a: r0, b: r1}, in_memory={stored, moved}),
-        [Transfer(a, a), Transfer(b, b), Transfer(b, stored), Transfer(memory, moved)],
+        [
+            Transfer(a, a, operand),
+            Transfer(b, b),
+            Transfer(b, stored),
+            Transfer(memory, moved),
+        ],
     )
-    assert any(value is a for _, value in ctx.edge_restores)
-    for (_, original), restored in ctx.edge_restores.items():
-        assert machine.definitions[restored] is original
+    assert operand.value is not a
+    assert machine.definitions[operand.value] is a
 
 
 def test_scratch_eviction_respects_reserved_register_aliases() -> None:
