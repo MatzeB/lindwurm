@@ -185,8 +185,10 @@ changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 
-At ordinary joins, block arguments combine frequency-weighted
-incoming-register votes with lookahead preferences. At a block with an
+At ordinary joins, block arguments choose existing incoming registers by
+incoming-edge frequency. A value held only in memory on every predecessor
+stays in memory until an instruction needs it. Future-use hints and clobbers
+do not change ordinary entry locations. At a block with an
 unallocated predecessor, body preferences take priority and incoming registers
 are only a fallback (below, "Choosing loop-entry values"). Results can also
 prefer an already allocated phi's register. Edges not allocated yet, the back
@@ -225,9 +227,16 @@ At an ordinary block, a live-in keeps the register it has at the end of the
 allocated predecessor with the highest incoming-edge frequency, and the other
 predecessors are made to match. Edge frequency includes branch probability, so
 a busy predecessor does not win merely because its other successor is hot.
-A rematerializable value whose register is clobbered before its next use, such
-as a constant zero before a call, is rebuilt at that use instead. Carrying it
-in would make other predecessors set a register that is lost unread.
+A single-predecessor block preserves its predecessor's locations, translating
+edge inputs to the identities of its block arguments. Future clobbers or
+infrequent uses do not cause early eviction at the boundary. Actual instruction
+constraints and pressure decide when a value must move or spill.
+
+Block arguments cannot evict inherited live-ins merely to obtain a preferred
+register. If existing incoming registers conflict, a free compatible register
+can hold the necessary copy; otherwise the argument is demoted to memory.
+Fixed-register arguments still enforce ABI constraints. These decisions keep
+ordinary entry selection limited to values already resident on incoming edges.
 
 The lookahead weighs a value's next use by the hottest of the first uses on
 the paths ahead, not by the nearest: losing the register costs a restore
@@ -235,25 +244,6 @@ before each of them. A loop invariant read right away by a rare case and on
 every round by the loop's header is hot; weighed by the nearest use,
 SQLite's interpreter gave up `db`'s callee-saved register to a value the
 dispatch needs for one call and reloaded `db` on every back edge.
-
-At an ordinary block inside a loop, a value whose next use runs less than a
-quarter as often as its block enters in memory instead (`_lost_before_use()`), an argument by
-demotion, a live-in by yielding its register, when keeping the register
-would not last:
-
-- something on some path clobbers the register before that use, so the
-  value would be stored where the clobber evicts it, inside the loop, and
-  its register or slot refilled on every back edge; or
-- most of it arrives in memory anyway, weighed by how often each allocated
-  predecessor runs (`_arrives_in_memory()`): a join where the paths through
-  a loop meet with the unchanged value of a demoted loop argument would
-  reload it only to store it again on the back edge.
-
-In memory, the value is stored only where it changes and reloaded only where
-it is used. SQLite's bytecode interpreter carries a handful of such values
-through its dispatch loop, each used by a few opcodes only: they used to be
-stored at the top of every round and permuted back into place on the back
-edge, and now stay in their slots.
 
 Victims that face an inevitable clobber are preferred. Within a loop, values
 defined outside it and never read in it yield before values the loop uses.

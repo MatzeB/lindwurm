@@ -35,6 +35,88 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: inherit residency at ordinary block entries
+
+Code measured: `41358b3`, on top of `e58a8ba`; this report is amended into
+that code commit. The policy preserves ordinary incoming registers until an
+instruction requires a change. PHIs choose available incoming locations;
+values spilled on every predecessor stay in memory. Future-use hints no
+longer move or evict values at ordinary entries. Loop-header selection is
+unchanged. This is an experimental branch checkpoint, **not ready for
+integration**: the selected SQLite benchmark regresses.
+
+Setup: the same saved optimized IR, suite inputs, reference outputs, and
+Callgrind instruction-count method as the preceding entry. All three programs
+were rebuilt with `--check-regalloc` and passed reference-output checks.
+`main` is `7ba9823`; the preceding branch is `e58a8ba`. The main counts are
+reused from the preceding measurement. `scripts/bench.py` additionally rebuilt
+and reference-checked main and `41358b3` for Huffbench and Ackermann using
+`--no-run`. These are generated-code instruction counts, not compiler or
+native runtime timings.
+
+| Program | Previous branch Ir | Inherited-entry Ir | Versus previous | Versus main |
+| --- | ---: | ---: | ---: | ---: |
+| MultiSource/Applications/sqlite3 | 15,759,295,802 | 16,164,102,573 | +2.569% | +4.209% |
+| CoyoteBench/huffbench | 76,619,354,998 | 76,619,354,996 | -0.000% | -0.390% |
+| Shootout/ackermann@12 | 5,725,473,677 | 5,725,473,685 | +0.000% | -0.000% |
+
+Huffbench and Ackermann are effectively unchanged. Ackermann's recursive
+function is byte-identical; its caller changes preservation placement.
+SQLite adds 404,806,771 instructions. The full benchmark suite was not run
+because this selected benchmark already shows a regression.
+
+### SQLite function investigation
+
+`sqlite3VdbeExec` accounts for 344,021,941 of the extra instructions:
+4,765,433,153 becomes 5,109,455,094 (+7.219%). Other notable changes include
+`sqlite3VdbeRecordCompare` +30,694,942, `sqlite3MemCompare` +18,967,394,
+`sqlite3VdbeMemGrow` -14,878,413, and `balance_nonroot` -7,742,673.
+
+Before this change, four loop-header pointer PHIs were reloaded on the
+backedge and immediately stored back to their slots at the header. The
+header admitted them as loop-used values, bypassing its zero dormant-value
+budget (GPR peak 92, 15 registers). At the first body block, the
+`_lost_before_use` heuristic discarded all four despite there being no
+immediate register demand; entry selection left six GPRs free. This mismatch
+cost 317,217,224 executed loads/stores.
+
+Two isolated diagnostics on `e58a8ba` replaced only `sqlite3VdbeExec` in the
+complete program. Both passed `--check-regalloc` and SQLite's reference check:
+
+| VdbeExec policy | Function Ir |
+| --- | ---: |
+| Main `7ba9823` | 4,383,850,031 |
+| Previous branch `e58a8ba` | 4,765,433,153 |
+| Apply `_lost_before_use` at loop headers as well | 4,448,205,747 |
+| Disable `_lost_before_use` throughout the function | 5,438,010,271 |
+| Inherit ordinary entries (`41358b3`) | 5,109,455,094 |
+
+The committed policy removes the immediate header round trips, but retaining
+values and reconciling the resulting join states causes more transfers
+elsewhere. Annotated assembly counts show 219,524,312 additional
+register-to-register copies (`mov` and vector move forms) and 130,069,245
+additional mov-family instructions addressing RSP. This is not a performance
+win, and blanket removal of the old heuristic alone was worse still.
+
+The related libfirm inspection points to a separate join-policy experiment:
+its spiller considers all values resident on any known predecessor, rejecting
+those resident nowhere. Mixed-availability values used within the current
+loop compete by next-use distance; selected values are reloaded on only the
+missing edges. It does not choose a hottest-predecessor live-in model or use
+frequency-weighted register votes at this spilling stage. Physical coloring
+happens later, so its residency policy is not a direct register-assignment
+algorithm.
+
+Artifacts, relative to this checkout:
+
+- `build/regalloc-insights/inherited-entries/`: measured assemblies,
+  `results.json`, `function-counts.json`, `function-deltas.txt`,
+  `sqlite3VdbeExec.asm`, and `reference-checks.json`.
+- `build/regalloc-insights/vdbeexec/`: header-policy diagnostic, allocator
+  traces (`entry.trace`, `pressure.trace`), and annotated function assembly.
+- `build/regalloc-insights/vdbeexec/no-early-drop/`: blanket-removal
+  diagnostic and its annotated function assembly.
+
 ## 2026-10-08: loop-entry refinements and partial policy reverts
 
 Starting point: `ff0c596` (compiler code from `90c9541`), compared with the

@@ -80,7 +80,6 @@
   .p2align\t4, 0x90 (esc)
   .type\twrapped,@function (esc)
   wrapped:
-  \tmovq\t%rdi, %rax (esc)
   \tcmpq\t$2, %rsi (esc)
   \tjl\t.LBB3_4 (esc)
   \tpushq\t%r15 (esc)
@@ -96,11 +95,12 @@
   \taddq\t%rax, %r14 (esc)
   \tcmpq\t%r15, %r14 (esc)
   \tjb\t.LBB3_2 (esc)
-  \tmovq\t%r14, %rax (esc)
+  \tmovq\t%r14, %rdi (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   .LBB3_4:
+  \tmovq\t%rdi, %rax (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\twrapped, .Lfunc_end3-wrapped (esc)

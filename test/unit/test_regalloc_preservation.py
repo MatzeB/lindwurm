@@ -742,3 +742,75 @@ def test_sibling_edges_share_a_restored_live_through_definition() -> None:
     restores = [operation for operation in after if operation.name is LOAD]
     assert len(restores) == 1
     assert uses[0].operands[0].value is uses[1].operands[0].value
+
+
+@pytest.mark.parametrize("phi", (False, True))
+def test_single_predecessor_does_not_follow_future_register_hints(phi: bool) -> None:
+    function, entry, initial = _function()
+    body = Block(parent=function)
+    function.blocks.append(body)
+    value = body.add_argument(RegisterClassResult(CLS)) if phi else initial
+    _op(entry, JUMP)
+    edge = entry.add_successor(body)
+    if phi:
+        edge.add_operand(initial)
+    _clobber(body, REGS[0].register_units)
+    _input(_op(body), value, REGS[2])
+    _op(body, END)
+    context = _allocate(function)
+    assert context.entry_states[body].register[value] is REGS[0]
+
+
+def test_join_does_not_reload_a_phi_spilled_on_every_predecessor() -> None:
+    function, entry, value = _function()
+    left, right, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((left, right, join))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    _op(entry, BRANCH)
+    entry.add_successor(left)
+    entry.add_successor(right)
+    for predecessor in (left, right):
+        _clobber(predecessor, 15)
+        _op(predecessor, JUMP)
+        predecessor.add_successor(join).add_operand(value)
+    _input(_op(join), argument)
+    _op(join, END)
+    context = _allocate(function)
+    assert argument not in context.entry_states[join].register
+    assert argument in context.entry_states[join].in_memory
+    assert argument in context.demoted_arguments
+
+
+def test_single_predecessor_keeps_a_value_with_a_rare_clobbered_use() -> None:
+    function, entry, initial = _function()
+    header, body, route1, route2, cold, latch, done = (
+        Block(parent=function) for _ in range(7)
+    )
+    skips = [Block(parent=function) for _ in range(3)]
+    function.blocks.extend((header, body, route1, route2, cold, *skips, latch, done))
+    value = header.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(header).add_operand(initial)
+    _op(header, BRANCH)
+    header.add_successor(body)
+    header.add_successor(done)
+    for predecessor, successor, skip in zip(
+        (body, route1, route2), (route1, route2, cold), skips, strict=True
+    ):
+        _op(predecessor, BRANCH)
+        predecessor.add_successor(successor)
+        predecessor.add_successor(skip)
+        _op(skip, JUMP)
+        skip.add_successor(latch)
+    _clobber(cold, 15)
+    _input(_op(cold), value)
+    _op(cold, JUMP)
+    cold.add_successor(latch)
+    _op(latch, JUMP)
+    latch.add_successor(header).add_operand(value)
+    _op(done, END)
+    context = _allocate(function)
+    assert (
+        context.entry_states[body].register[value]
+        is context.exit_states[header].register[value]
+    )

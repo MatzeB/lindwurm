@@ -18,10 +18,11 @@
   \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .LBB0_3:
-  \tmovl\t$1, %ebx (esc)
-  \tmovq\t%rax, %r14 (esc)
+  \tmovl\t$1, %ecx (esc)
   .LBB0_4:
   \tmovq\t(%rsp), %rdi (esc)
+  \tmovq\t%rcx, %rbx (esc)
+  \tmovq\t%rax, %r14 (esc)
   \tcallq\tdestroy@PLT (esc)
   \tmovq\t%rbx, %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
@@ -29,8 +30,7 @@
   \tcallq\t_Unwind_Resume@PLT (esc)
   \tud2 (esc)
   .LBB0_5:
-  \tmovl\t$2, %ebx (esc)
-  \tmovq\t%rax, %r14 (esc)
+  \tmovl\t$2, %ecx (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
   .size\tcleanup, .Lfunc_end0-cleanup (esc)

@@ -56,7 +56,7 @@ from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE, UNSCHEDULED
 from target.mutate import CommutationInfo
 from target.registers import Register, RegisterClass, RegisterUnits
 
-from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
+from .flow import FlowCursor, FlowInfo, Hint, compute_flow
 from .liveness import (
     LivenessInfo,
     LiveValues,
@@ -2180,9 +2180,10 @@ def _entry_state(
     """Where every live value is when `block` starts.
 
     Live-ins inherit the hottest allocated incoming edge's current registers.
-    Block arguments are placed on top, nearest next use first; an argument
-    may evict a live-in needed later. Other edges reconcile both register and
-    memory requirements, using their own actual representatives.
+    Block arguments inherit incoming registers where available, without
+    evicting live-ins or filling values that arrive only in memory. Other edges
+    reconcile both register and memory requirements using their own actual
+    representatives. Fixed-register arguments still enforce ABI constraints.
 
     With an unallocated predecessor, rank arguments and live-through values
     together by next use. The pressure budget limits only values needed after
@@ -2233,20 +2234,7 @@ def _entry_state(
         # Reserved before any argument is placed, so an argument only ever takes
         # a register that is free -- or takes one deliberately, below.
         inherited = model.register.get(value)
-        if inherited is not None and _lost_before_use(
-            ctx, block, value, inherited, next_uses.lookahead(value)
-        ):
-            # Into the loop in memory: rebuilt or reloaded where it is used.
-            if value not in state.in_memory:
-                _yield_register(ctx, state, value)
-        elif inherited is not None and not (
-            _is_rematerializable(value)
-            and (
-                # Rebuilt at its use anyway: carrying it in would only make
-                # the other predecessors set a register that is lost unread.
-                _clobbered(next_uses.lookahead(value).local_before_use, inherited)
-            )
-        ):
+        if inherited is not None:
             state.register[value] = inherited
 
     # Nearest next use first, so what ends up in memory is what we need last.
@@ -2325,13 +2313,15 @@ def _entry_state(
             allocated,
             reserved_units,
         )
-        avoid_units = (
-            next_uses.lookahead(argument).affinity_clobbers
-            | _carried_preferences(ctx, block, argument, allocated)[0]
-        )
+        avoid_units = 0
         if loop_entry:
-            avoid_units = _loop_entry_clobbers(ctx, block, avoid_units)
-        if register is None or _clobbered(avoid_units, register):
+            avoid_units = _loop_entry_clobbers(
+                ctx,
+                block,
+                next_uses.lookahead(argument).affinity_clobbers
+                | _carried_preferences(ctx, block, argument, allocated)[0],
+            )
+        if loop_entry and (register is None or _clobbered(avoid_units, register)):
             displaced = _displaced_live_in(
                 ctx,
                 state,
@@ -2355,13 +2345,7 @@ def _entry_state(
                     allocated,
                     reserved_units,
                 )
-        if register is None or (
-            not loop_entry
-            and carried is None
-            and _lost_before_use(
-                ctx, block, argument, register, next_uses.lookahead(argument)
-            )
-        ):
+        if register is None:
             _demote_argument(ctx, block, argument)
             # Every predecessor stores into the slot on its way here, so the
             # argument arrives in memory.
@@ -2372,56 +2356,6 @@ def _entry_state(
         if loop_entry:
             budgets.consume(banks)
     return state
-
-
-def _lost_before_use(
-    ctx: RegAllocContext, block: Block, value: Value, register: Register, ahead: Summary
-) -> bool:
-    """Whether a block in a loop had better take `value` in memory than in
-    `register`: its next use runs less than a quarter as often as the block,
-    and on the way the register is either clobbered on some path or only
-    stored, into the slot of an argument already demoted to memory.
-
-    In the register, the value would be stored where the clobber evicts it,
-    inside the loop, and its slot refilled or its register restored on the
-    back edges, every round, for a use that rarely comes; a join where the
-    paths through a loop meet would reload it only to store it again. In
-    memory, it is stored only where it changes and reloaded only where it is
-    used. A value the loop's own path reads soon stays: its use is hot.
-    """
-    assert ctx.flow is not None
-    loop = ctx.flow.loops.node2loop.get(block)
-    if (
-        loop is None
-        or loop.depth == 0
-        or not isinstance(value.type, RegisterClassResult)
-        or 4 * ahead.use_weight >= _weight(ctx, block)
-    ):
-        return False
-    return _clobbered(ahead.may_clobber, register) or _arrives_in_memory(
-        ctx, block, value
-    )
-
-
-def _arrives_in_memory(ctx: RegAllocContext, block: Block, value: Value) -> bool:
-    """Whether most of what flows into argument `value` of `block`, weighed by
-    how often each allocated predecessor runs, comes from memory: a join that
-    the paths through a loop reach mostly with the value of a demoted loop
-    argument, unchanged."""
-    if value.owner is not block:
-        return False
-    in_memory = in_register = 0.0
-    for edge in block.ins:
-        exit_state = ctx.exit_states.get(edge.source)
-        if exit_state is None:
-            continue
-        incoming = edge.operands[value.number].value
-        weight = _weight(ctx, edge.source)
-        if incoming in exit_state.register:
-            in_register += weight
-        elif incoming in exit_state.in_memory:
-            in_memory += weight
-    return in_memory > in_register
 
 
 def _loop_entry_clobbers(
@@ -2789,17 +2723,11 @@ def _argument_register(
 ) -> Register | None:
     """The register a block argument gets, or None to put it in memory.
 
-    Ordinary joins combine incoming locations with lookahead votes. With an
-    unknown backedge, body preferences decide first and already allocated
-    predecessors only break otherwise unpreferred choices.
+    Ordinary joins choose among existing incoming locations, weighted by edge
+    frequency. With an unknown backedge, body preferences decide first and
+    already allocated predecessors only break otherwise unpreferred choices.
     """
     assert ctx.flow is not None
-    ahead = ctx.flow.cursor(block).lookahead(argument)
-    carried_units, carried_hints = _carried_preferences(ctx, block, argument, allocated)
-    avoid_units = ahead.affinity_clobbers | carried_units
-    votes: dict[Register, float] = {}
-    for hint in carried_hints:
-        votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
     incoming: dict[Register, float] = {}
     for edge in block.ins:
         predecessor = edge.source
@@ -2812,9 +2740,17 @@ def _argument_register(
         if register is None:
             continue
         incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
-    for hint in ahead.hints:
-        votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
     if any(edge.source not in ctx.allocated_blocks for edge in block.ins):
+        ahead = ctx.flow.cursor(block).lookahead(argument)
+        carried_units, carried_hints = _carried_preferences(
+            ctx, block, argument, allocated
+        )
+        avoid_units = ahead.affinity_clobbers | carried_units
+        votes: dict[Register, float] = {}
+        for hint in carried_hints:
+            votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
+        for hint in ahead.hints:
+            votes[hint.register] = votes.get(hint.register, 0.0) + hint.weight
         candidates = [
             register
             for register in argument_type.register_class
@@ -2827,22 +2763,21 @@ def _argument_register(
             incoming,
             reserved_units,
         )
-    for register, weight in incoming.items():
-        votes[register] = votes.get(register, 0.0) + weight
+    # Ordinary boundaries reconcile existing residency; they do not reload a
+    # value merely because a future use would prefer it in a register.
+    if not incoming:
+        return None
     candidates = [
         register
         for register in argument_type.register_class
-        if _available(assigned_units, register)
-        and not _clobbered(avoid_units, register)
+        if register in incoming and _available(assigned_units, register)
     ]
     if candidates:
-        return max(candidates, key=lambda register: votes.get(register, 0.0))
-    available = _available_from_class(
-        assigned_units, argument_type.register_class, avoid_units
-    )
-    if available is None and avoid_units != 0:
-        available = _available_from_class(assigned_units, argument_type.register_class)
-    return available
+        return max(candidates, key=lambda register: incoming[register])
+    # Two distinct destination identities may share one incoming value, or
+    # different predecessors may use the same register for different values.
+    # Preserve residency with a copy if a compatible register remains free.
+    return _available_from_class(assigned_units, argument_type.register_class)
 
 
 def _check_demoted_arguments(ctx: RegAllocContext) -> None:
