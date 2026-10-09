@@ -525,7 +525,9 @@ continue to use that summary. If all surviving registers are occupied, the
 usual boundary victim selection and fallback still apply.
 
 Register cycles first borrow a free compatible register, excluding reserved
-registers, pending destinations, and values already in place. Ordinary copies
+registers, pending register-copy destinations, and values already in place.
+Destinations of deferred loads may serve as scratch: the loads execute after
+the register permutation, once its temporary is dead. Ordinary copies
 can benefit from hardware move elimination; x86's register `XCHG` executes
 several dependent micro-operations despite being one instruction. When no
 scratch register exists, target swaps still avoid a stack temporary.

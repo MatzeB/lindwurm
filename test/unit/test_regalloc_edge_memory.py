@@ -301,3 +301,28 @@ def test_register_cycle_prefers_scratch_to_target_swap() -> None:
     )
     assert len(machine.operations) == 3
     assert not machine.slots
+
+
+@pytest.mark.parametrize("cycle_size", [2, 3])
+def test_register_cycle_borrows_deferred_load_destination(cycle_size: int) -> None:
+    machine = _machine(cycle_size + 1)
+    ctx = machine.context()
+    ctx.swap = lambda *_: pytest.fail("deferred load destination is free scratch")
+    registers = ALL_REGISTERS[:cycle_size]
+    values = [machine.value(r) for r in registers]
+    targets = [machine.value() for _ in registers]
+    loaded, load_target = machine.value(), machine.value()
+    _slot(machine, ctx, loaded)
+    source = AllocState(
+        register=dict(zip(values, registers, strict=False)), in_memory={loaded}
+    )
+    target = AllocState(
+        register=dict(zip(targets, (*registers[1:], registers[0]), strict=False))
+    )
+    target.register[load_target] = ALL_REGISTERS[cycle_size]
+    transfers = list(map(Transfer, values, targets))
+    transfers.append(Transfer(loaded, load_target))
+    machine.check(ctx, source, target, transfers)
+    # One save, one move per cycle member, then the deferred reload. No spill.
+    assert len(machine.operations) == cycle_size + 2
+    assert len(machine.slots) == 1

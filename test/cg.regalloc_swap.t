@@ -32,7 +32,9 @@
   \t.p2align\t4 (esc)
   .LBB0_1:
   \tmovq\t%rbp, (%rsp) (esc)
-  \txchgq\t%rdi, %rax (esc)
+  \tmovq\t%rax, %rbp (esc)
+  \tmovq\t%rdi, %rax (esc)
+  \tmovq\t%rbp, %rdi (esc)
   \tmovq\t8(%rsp), %rbp (esc)
   .LBB0_2:
   \taddq\t%rax, %rsi (esc)

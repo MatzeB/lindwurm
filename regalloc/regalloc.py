@@ -1914,13 +1914,13 @@ def reconcile_edge(
 
     def cycle_register(transfer: Transfer) -> Register | None:
         """A register to take one value of a cycle out of the way: one that
-        no pending move or load writes either, so it stays free until the
-        value moves on."""
+        no pending register move writes either. Final loads run after the
+        permutation, so their destinations can be borrowed until then."""
         target_type = transfer.target.type
         if not isinstance(target_type, RegisterClassResult):
             return None
         busy = blocked_registers() | arrived_units
-        for register in (*moves, *(register for _, register in loads)):
+        for register in moves:
             busy |= register.register_units
         for register in target_type.register_class:
             if not _clobbered(ctx.unallocatable_units | busy, register):
