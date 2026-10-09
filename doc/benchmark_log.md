@@ -35,6 +35,36 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: compare and left-operand load folding, 256-byte memsets
+
+On `claude_2_isel` (`c889c85`, `40a852d`) against main `7ba9823`, Callgrind
+instruction counts on the MultiSource set of the earlier entries (sqlite3,
+Adobe simple_types_constant_folding, siod, spiff, bison, bc). The two
+changes come from comparing main with `llc -O2` on sqlite3: llc executes
+144M more ALU instructions with a memory operand and 163M fewer plain
+loads, and inlines every constant memset up to 508 bytes. The run below
+measured both commits together; separate runs follow.
+
+| Program | main Ir | branch Ir | change |
+| --- | ---: | ---: | ---: |
+| MultiSource/Applications/sqlite3 | 15,511,222,408 | 15,497,756,555 | -0.09% |
+| Adobe-C++/simple_types_constant_folding | 3,298,067,349 | 3,279,819,335 | -0.55% |
+| MultiSource/Applications/siod | 12,845,310,426 | 12,845,310,413 | -0.00% |
+| MultiSource/Applications/spiff | 10,878,729,000 | 10,878,727,335 | -0.00% |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | 7,191,235 | 7,193,800 | +0.04% |
+| MultiSource/Benchmarks/Ptrdist/bc | 2,328,946,721 | 2,329,243,005 | +0.01% |
+
+Total -0.07%. On sqlite3 libc's `__memset_avx2_unaligned_erms` executes
+31.6M instructions against 49.9M (67 of 457 memset calls are inlined, 13
+of 210 memcpy calls), `sqlite3_malloc` -3.1M, while `sqlite3VdbeMemGrow`
++3.2M, `sqlite3VdbeExec` +2.6M and `sqlite3BtreeCursor` +2.0M. Statically
+sqlite3 grows by 325 instructions from the inlined stores and gains only
+44 sites of an ALU instruction with a memory operand (819 to 863): the two
+shapes -- a comparison whose `setcc` consumes the flags, and `add`, `and`,
+`or`, `xor` with the load on the left -- are the ones a probe set showed,
+but they are not where the bulk of llc's folded loads come from. The
+remaining difference against llc there is open.
+
 ## 2026-10-09: loop-entry residency against main, factored and measured broadly
 
 On `claude_2_regalloc_v3` from `eabd188` (the "base" below), main `7ba9823`;
