@@ -41,6 +41,7 @@ from isel.isel import (
 )
 from isel.magic_division import (
     bounded_unsigned_division,
+    exact_division,
     is_power_of_two,
     signed_division,
     unsigned_division,
@@ -59,7 +60,7 @@ from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
-from llvm_ir.instructions import FLAG_DISJOINT, FLAG_NNEG
+from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -3845,11 +3846,13 @@ def _divide_by_constant(
     remainder: bool,
     largest: int | None = None,
     demanded: int | None = None,
+    exact: bool = False,
 ) -> Value:
     """`x / divisor` or `x % divisor` for a non-zero constant, without a
     division (`isel/magic_division.py`, `doc/x86_isel.md`). `largest`, where
     known, bounds an unsigned `x`: a magic number for dividends up to it may
-    fit an immediate, and the product a 64-bit register.
+    fit an immediate, and the product a 64-bit register. `exact` says that
+    `divisor` divides `x` (a quotient only).
 
     `x` is extended to its register: 32 bits for `bits <= 32`, 64 above,
     zero or sign-extended as `signed` says, so that the quotient of the
@@ -3950,6 +3953,18 @@ def _divide_by_constant(
             return sub(x, quotient)
         return sub(x, multiply_constant(quotient, factor))
 
+    if exact and not remainder:
+        # The odd part's inverse undoes its multiplication modulo 2^width;
+        # the shift drops the low zero bits that the divisor's factors of
+        # two leave, sign-extending for a signed quotient.
+        plan = exact_division(divisor, width)
+        shifted = shift_right(x, plan.shift, arithmetic=signed, at=width)
+        if plan.inverse == 1:
+            return shifted
+        if plan.inverse == (1 << width) - 1:
+            return negate(shifted)
+        return multiply_constant(shifted, plan.inverse)
+
     if signed:
         if divisor == 1:
             return finish(x)
@@ -3959,13 +3974,36 @@ def _divide_by_constant(
         if is_power_of_two(magnitude):
             k = magnitude.bit_length() - 1
             # Add 2^k - 1 to a negative dividend so the shift rounds towards
-            # zero: the sign bits, shifted down to k low ones.
+            # zero. For 2 that is the sign bit; above, a `cmov` of the biased
+            # dividend on the sign of a `test`, as LLVM's
+            # `buildSDIVPow2WithCMov`: two operations deep, where shifting
+            # the sign bits down to k low ones takes three. A bias beyond a
+            # LEA's displacement takes the shifts.
             if k == 1:
                 bias = shift_right(x, width - 1, arithmetic=False, at=width)
-            else:
+                biased = add(x, bias)
+            elif k >= 32:
                 sign = shift_right(x, width - 1, arithmetic=True, at=width)
                 bias = shift_right(sign, width - k, arithmetic=False, at=width)
-            biased = add(x, bias)
+                biased = add(x, bias)
+            else:
+                lea = I_LEA64r if wide else I_LEA64_32r
+                operation = new_mi_operation(lea, block)
+                add_address_op(
+                    operation,
+                    lea.OP_src,
+                    ConstantAddress(offset=magnitude - 1),
+                    x,
+                    None,
+                    0,
+                )
+                plus_bias = add_reg_res(operation, lea.RES_dst)
+                test_op = I_TEST64rr if wide else I_TEST32rr
+                test = new_mi_operation(test_op, block)
+                add_reg_op(test, test_op.OP_src1, x)
+                add_reg_op(test, test_op.OP_src2, x)
+                flags = add_reg_res(test, test_op.RES_EFLAGS)
+                biased = _cmov_value(block, width, CCODE.SIGN, flags, x, plus_bias)
             if remainder:
                 return sub(x, and_constant(biased, -magnitude))
             quotient = shift_right(biased, k, arithmetic=True, at=width)
@@ -3979,14 +4017,17 @@ def _divide_by_constant(
             fix_up = (divisor > 0 and plan.magic < 0) or (
                 divisor < 0 and plan.magic > 0
             )
+            # The quotient's sign is that of the value before its last
+            # arithmetic shift, so the sign bit need not wait for the shift.
             product = binary(I_IMUL32rri, x, imm=plan.magic & 0xFFFFFFFF)[0]
             if fix_up:
                 t = shift_right(product, bits, arithmetic=True, at=32)
                 t = add(t, x) if divisor > 0 else sub(t, x)
+                sign = shift_right(t, 31, arithmetic=False, at=32)
                 t = shift_right(t, plan.shift, arithmetic=True, at=32)
             else:
+                sign = shift_right(product, 31, arithmetic=False, at=32)
                 t = shift_right(product, bits + plan.shift, arithmetic=True, at=32)
-            sign = shift_right(t, 31, arithmetic=False, at=32)
             return finish(add(t, sign))
         plan = signed_division(divisor, width)
         fix_up = (divisor > 0 and plan.magic < 0) or (divisor < 0 and plan.magic > 0)
@@ -3994,16 +4035,19 @@ def _divide_by_constant(
             t = high_multiply(x, plan.magic, signed_multiply=True)
             if fix_up:
                 t = add(t, x) if divisor > 0 else sub(t, x)
+            sign = shift_right(t, 63, arithmetic=False, at=64)
             t = shift_right(t, plan.shift, arithmetic=True, at=64)
         else:
             product = binary(I_IMUL64rri32, extend_to_64(x), imm=plan.magic)[0]
             if fix_up:
                 t = shift_right(product, 32, arithmetic=True, at=64)
                 t = add(t, x) if divisor > 0 else sub(t, x)
+                sign = shift_right(t, 31, arithmetic=False, at=32)
                 t = shift_right(t, plan.shift, arithmetic=True, at=32)
             else:
+                # Bit 63 of the 64-bit product is the sign of its high half.
+                sign = shift_right(product, 63, arithmetic=False, at=64)
                 t = shift_right(product, 32 + plan.shift, arithmetic=True, at=64)
-        sign = shift_right(t, width - 1, arithmetic=False, at=width)
         return finish(add(t, sign))
 
     if divisor == 1:
@@ -4019,9 +4063,9 @@ def _divide_by_constant(
             operand = x if wide else extend_to_64(x)
             product = binary(I_IMUL64rri32, operand, imm=bounded.magic)[0]
             return finish(shift_right(product, bounded.shift, arithmetic=False, at=64))
-    plan = unsigned_division(divisor, width)
+    plan = unsigned_division(divisor, width, largest)
     if wide:
-        operand = x
+        operand = shift_right(x, plan.pre_shift, arithmetic=False, at=64)
         if plan.increment:
             # x + 1, saturating at the top: the carry of the add taken back
             # by the sbb. The largest dividend keeps its quotient either way.
@@ -4035,7 +4079,11 @@ def _divide_by_constant(
             add_reg_res(operation, I_SBB64ri32.RES_EFLAGS)
         high = high_multiply(operand, plan.magic, signed_multiply=False)
         return finish(shift_right(high, plan.shift, arithmetic=False, at=64))
-    operand = extend_to_64(x)
+    # A 32-bit shift zero-extends its result as any 32-bit write does.
+    if plan.pre_shift:
+        operand = shift_right(x, plan.pre_shift, arithmetic=False, at=32)
+    else:
+        operand = extend_to_64(x)
     if plan.increment:
         # No overflow: a 32-bit dividend plus one still fits 64 bits.
         increment = new_mi_operation(I_LEA64r, block)
@@ -4150,6 +4198,7 @@ def _isel_divrem(
             largest=None
             if signed
             else min(unsigned_upper_bound(instruction.operands[0].value), mask),
+            exact=bool(g.attr(instruction, "flags") & FLAG_EXACT),
         )
         # Nothing traps any more: the division leaves the state as it was.
         constant_state = _isel_builtin_state(ctx, instruction)

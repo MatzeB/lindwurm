@@ -436,7 +436,24 @@ of narrow values take one of their own width.
   repeats the destination in both output positions of `mulx`, as LLVM's
   `X86MCInstLower` does, retaining the high half without a scratch register.
   Signed products still use `imul`; overflow intrinsics still need `mul`'s
-  flags. Powers of two are shifts, with a rounding bias for signed division;
+  flags. An even divisor whose round-up magic number would need one bit more
+  shifts the dividend right by its trailing zero bits instead and divides by
+  the odd part, as LLVM's `BuildUDIV` does: `x / 10^9` is `shr $9`, a
+  multiplication by `0x44b82fa09b5a53` and `shr $11`, where the increment
+  would put `add $1; sbb $0` in front of the multiplication. On 32 bits the
+  pre-shift zero-extends the dividend as well. Only odd divisors increment.
+  Powers of two are shifts. A signed division by `±2^k` adds `2^k - 1` to a
+  negative dividend before the arithmetic shift: for 2 the sign bit, for
+  `k` up to 31 a `lea` of the biased dividend that a `cmov` on the sign of a
+  `test` picks, as LLVM's `buildSDIVPow2WithCMov` (two operations deep, where
+  the sign bits shifted down to `k` low ones take three); a larger bias
+  takes those shifts, since no displacement holds it. The remainder masks
+  the biased dividend. The sign bit that rounds a signed quotient towards
+  zero is read before the quotient's last arithmetic shift, which keeps the
+  sign, so the two shifts run side by side. A division with LLVM's `exact`
+  flag shifts out the divisor's factors of two (arithmetically when signed)
+  and multiplies by the inverse of its odd part modulo `2^width`
+  (`exact_division()`, LLVM's `BuildExactUDIV`/`BuildExactSDIV`).
   ±1 is the dividend or its
   negation; the remainder is `x - q * d`. A signed dividend of at most 16
   bits uses the magic number of its own width
@@ -454,7 +471,11 @@ of narrow values take one of their own width.
   (`bounded_unsigned_division()`), as LLVM's `BuildUDIV` uses known leading
   zeros. Where that fits an immediate and the product 64 bits, the quotient
   is one `imul` and a shift: Shootout/random's `(r * 3877 + 29573) % 139968`
-  multiplies by `0x1df75681` and shifts by 46, as llc does.
+  multiplies by `0x1df75681` and shifts by 46, as llc does. Otherwise the
+  bound still goes into the choice of the high-half magic number, which may
+  then need no pre-shift or increment.
+  Vector divisions by constants run this scalar expansion per lane.
+  `test/cg.division_by_constant.t` checks every form against llc's build.
 - **Shifts** take an immediate count modulo the width, or a variable count.
   Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,
   a general register for the count, and no EFLAGS clobber. Otherwise the

@@ -7,9 +7,12 @@ import random
 import pytest
 
 from isel.magic_division import (
+    UnsignedDivision,
     bounded_unsigned_division,
+    evaluate_exact,
     evaluate_signed,
     evaluate_unsigned,
+    exact_division,
     is_power_of_two,
     signed_division,
     unsigned_division,
@@ -67,6 +70,14 @@ def test_wide_divisors_at_boundary_dividends(width: int) -> None:
             for saturate in (False, True):
                 got = evaluate_unsigned(x, plan, width, saturate=saturate)
                 assert got == x // d, (d, x)
+        # A bound: the dividends that leave the remainder d - 1 are where the
+        # magic number goes wrong first.
+        largest = rng.randrange(d, top + 1)
+        plan = unsigned_division(d, width, largest)
+        k = largest - (largest + 1) % d
+        for x in (0, d - 1, largest, largest - largest % d, k, max(k - d, 0)):
+            got = evaluate_unsigned(x, plan, width, saturate=True)
+            assert got == x // d, (d, largest, x)
         s = rng.randrange(-(1 << (width - 1)), 1 << (width - 1))
         if abs(s) < 2 or is_power_of_two(abs(s)):
             continue
@@ -85,6 +96,76 @@ def test_known_constants() -> None:
     seven = unsigned_division(7, 32)
     assert seven.increment and seven.magic == 0x49249249
     assert signed_division(7, 32).magic == 0x92492493 - (1 << 32)
+    # 10^9 = 2^9 * 1953125 needs 65 bits rounding up; shifted right by 9
+    # first, the dividend has 9 leading zeros and llc's magic number works.
+    billion = unsigned_division(10**9, 64)
+    assert billion == UnsignedDivision(0x44B82FA09B5A53, 11, False, pre_shift=9)
+    assert unsigned_division(14, 32) == UnsignedDivision(0x92492493, 2, False, 1)
+    # A known bound can spare the pre-shift.
+    assert unsigned_division(14, 32, (1 << 31) - 1).pre_shift == 0
+
+
+def test_even_divisors_shift_instead_of_incrementing() -> None:
+    # Only odd divisors increment; a pre-shift comes without it.
+    for width in (8, 16, 32, 64):
+        for d in range(3, 3000):
+            if is_power_of_two(d) or d >= 1 << width:
+                continue
+            plan = unsigned_division(d, width)
+            assert not (plan.increment and plan.pre_shift)
+            if plan.increment:
+                assert d & 1
+            if plan.pre_shift:
+                assert d % (1 << plan.pre_shift) == 0
+                assert (d >> plan.pre_shift) & 1
+
+
+def test_every_8_bit_divisor_below_every_bound() -> None:
+    for d in range(2, 256):
+        if is_power_of_two(d):
+            continue
+        for largest in range(256):
+            plan = unsigned_division(d, 8, largest)
+            for x in range(largest + 1):
+                got = evaluate_unsigned(x, plan, 8, saturate=True)
+                assert got == x // d, (d, largest, x)
+
+
+def test_every_8_bit_exact_division() -> None:
+    for d in range(1, 256):
+        plan = exact_division(d, 8)
+        for x in range(0, 256, d):
+            assert evaluate_exact(x, plan, 8, signed=False) == x // d
+    for d in range(-128, 128):
+        if d == 0:
+            continue
+        plan = exact_division(d, 8)
+        for q in range(-128, 128):
+            x = q * d
+            if -128 <= x < 128 and -128 <= q < 128:
+                assert evaluate_exact(x, plan, 8, signed=True) == q, (d, x)
+
+
+@pytest.mark.parametrize("width", (32, 64))
+def test_wide_exact_division(width: int) -> None:
+    rng = random.Random(width + 1)  # noqa: S311
+    for _ in range(2000):
+        d = rng.randrange(1, 1 << rng.randrange(1, width))
+        unsigned = exact_division(d, width)
+        for q in (
+            0,
+            1,
+            ((1 << width) - 1) // d,
+            rng.randrange(((1 << width) - 1) // d),
+        ):
+            assert evaluate_exact(q * d, unsigned, width, signed=False) == q
+        for s in (d, -d):
+            signed = exact_division(s, width)
+            bound = (1 << (width - 1)) // d
+            for q in (0, 1, -1, bound - 1, -bound, rng.randrange(-bound, bound)):
+                x = q * s
+                if -(1 << (width - 1)) <= x < 1 << (width - 1):
+                    assert evaluate_exact(x, signed, width, signed=True) == q
 
 
 def test_bounded_divisions_below_every_bound() -> None:

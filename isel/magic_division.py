@@ -11,18 +11,21 @@ fixed registers or not).
 
 ## Interface
 
-- `unsigned_division(d, width)` returns an `UnsignedDivision` for an unsigned
-  divisor `2 <= d < 2^width` that is not a power of two. With `x` the dividend
+- `unsigned_division(d, width, largest)` returns an `UnsignedDivision` for
+  an unsigned divisor `2 <= d < 2^width` that is not a power of two, for
+  dividends up to `largest` (default `2^width - 1`). With `x` the dividend
   as `width` bits, the quotient is
 
       q = (x' * magic) >> (width + shift)
-      x' = x                              if not increment ("round-up")
+      x' = x >> pre_shift                 if not increment ("round-up")
       x' = x + 1                          if increment ("round-down")
 
   where `magic < 2^width` always: the high half of a `width`-bit
   multiplication, shifted. `x + 1` needs one more bit; a target without it
   may saturate instead (`x + 1` for every `x` but the largest, which stays),
-  which gives the same quotients.
+  which gives the same quotients. `pre_shift` is nonzero only for an even
+  divisor that would otherwise need the increment, and the two never come
+  together.
 - `signed_division(d, width)` returns a `SignedDivision` for a signed divisor
   with `|d| >= 2` that is not a power of two. With `x` signed and `mulhs` the
   signed high half:
@@ -43,8 +46,15 @@ fixed registers or not).
   Where the product fits the multiplier, that is a multiplication and a
   shift, without the high half of a wider product.
 - The remainder is `x - q * d` in every case.
-- `evaluate_unsigned()` and `evaluate_signed()` run a sequence in Python, for
-  tests and for anyone who wants to check a width exhaustively.
+- `exact_division(d, width)` returns an `ExactDivision` for a division known
+  to leave no remainder (LLVM's `exact` flag), any divisor but zero, signed
+  or unsigned: `q = (x >> shift) * inverse` modulo `2^width`, the shift
+  arithmetic for a signed division, and `inverse` the multiplicative inverse
+  of the odd part of `d` (Hacker's Delight, 10-16; LLVM's `BuildExactUDIV`
+  and `BuildExactSDIV`).
+- `evaluate_unsigned()`, `evaluate_signed()` and `evaluate_exact()` run a
+  sequence in Python, for tests and for anyone who wants to check a width
+  exhaustively.
 
 ## Choice of constants
 
@@ -59,8 +69,19 @@ III") always has a magic number of `width` bits where rounding up has none,
 so that fallback is never needed. Both are checked with the tight conditions
 of Lemire, Bartlett and Kaser, "Integer Division by Constants: Optimal
 Bounds" (Heliyon, 2021), theorems 1 and 3, which find the smallest shift that
-works rather than one a sufficient condition admits. Rounding up is
-preferred: it needs no increment.
+works rather than one a sufficient condition admits; both hold for any
+largest dividend, not only `2^width - 1`, so a known bound can only shrink
+the magic number. Rounding up is preferred: it needs no increment. Where it
+fails for an even divisor `d = 2^t * o`, the dividend is shifted right by
+`t` first and divided by `o`, as LLVM's `UnsignedDivisionByConstantInfo`
+does with `AllowEvenDivisorOptimization`: the shifted dividend has `t`
+leading zeros, and with `t >= 1` of them rounding up always finds a
+`width`-bit magic number for `o` (its error `e < o < 2^s` with
+`2^(s-1) < o` keeps `x * e` below `2^(width + s - 1)`). One shift in front
+of the multiplication is cheaper than the increment, which on a 64-bit
+target saturates in two instructions; only odd divisors are left for it.
+LLVM uses its add-back (NPQ) sequence there, four instructions after the
+multiplication where the increment is two before it.
 
 Signed: Hacker's Delight, figure 10-1, as LLVM's `BuildSDIV` uses it.
 """
@@ -76,6 +97,8 @@ class UnsignedDivision:
     shift: int
     # Multiply `x + 1` rather than `x` (the round-down method).
     increment: bool
+    # Shift the dividend right by this much first (an even divisor).
+    pre_shift: int = 0
 
 
 @dataclass(slots=True, frozen=True)
@@ -89,29 +112,50 @@ def is_power_of_two(value: int) -> bool:
     return value > 0 and value & (value - 1) == 0
 
 
-def unsigned_division(d: int, width: int) -> UnsignedDivision:
-    assert 2 <= d < 1 << width and not is_power_of_two(d)
-    largest = (1 << width) - 1
-    # Theorem 1: a magic number `c = ceil(m / d)` with `m = 2^(width + s)` is
-    # exact for every x up to `largest` iff `c / m < (1 + 1 / k) / d` with
-    # k = largest - (largest + 1) mod d.
-    k = largest - (largest + 1) % d
+def unsigned_division(
+    d: int, width: int, largest: int | None = None
+) -> UnsignedDivision:
+    top = (1 << width) - 1
+    if largest is None:
+        largest = top
+    assert 2 <= d <= top and not is_power_of_two(d) and 0 <= largest <= top
+    if (plan := _round_up(d, width, largest)) is not None:
+        return plan
+    if d & 1 == 0:
+        pre_shift = (d & -d).bit_length() - 1
+        plan = _round_up(d >> pre_shift, width, largest >> pre_shift)
+        assert plan is not None, (d, width, largest)
+        return UnsignedDivision(plan.magic, plan.shift, False, pre_shift)
     # Theorem 3: `c = floor(m / d)` with x + 1 is exact iff
     # `(1 - 1 / j) / d <= c / m`, j = largest - largest mod d + 1 (and
     # c / m < 1 / d, which holds since d is no power of two).
+    largest = max(largest, d)
     j = largest - largest % d + 1
-    limit = d.bit_length()
-    for shift in range(limit + 1):
-        m = 1 << (width + shift)
-        up = -(-m // d)
-        if up <= largest and up * d * k < m * (k + 1):
-            return UnsignedDivision(up, shift, increment=False)
-    for shift in range(limit + 1):
+    for shift in range(d.bit_length() + 1):
         m = 1 << (width + shift)
         down = m // d
-        if down <= largest and down * d * j >= m * (j - 1):
+        if down <= top and down * d * j >= m * (j - 1):
             return UnsignedDivision(down, shift, increment=True)
     raise AssertionError(f"no magic number for {d} in {width} bits")
+
+
+def _round_up(d: int, width: int, largest: int) -> UnsignedDivision | None:
+    """The smallest `ceil(2^(width + shift) / d)` below `2^width` that divides
+    every dividend up to `largest` (`d` an odd or any non-power of two)."""
+    if is_power_of_two(d):
+        return None
+    # Theorem 1: a magic number `c = ceil(m / d)` with `m = 2^(width + s)` is
+    # exact for every x up to `largest` iff `c / m < (1 + 1 / k) / d` with
+    # k = largest - (largest + 1) mod d, the largest such x that leaves the
+    # remainder d - 1. A smaller bound holds no such x: d - 1 stands in.
+    largest = max(largest, d - 1)
+    k = largest - (largest + 1) % d
+    for shift in range(d.bit_length() + 1):
+        m = 1 << (width + shift)
+        up = -(-m // d)
+        if up < 1 << width and up * d * k < m * (k + 1):
+            return UnsignedDivision(up, shift, increment=False)
+    return None
 
 
 @dataclass(slots=True, frozen=True)
@@ -170,6 +214,25 @@ def signed_division(d: int, width: int) -> SignedDivision:
     return SignedDivision(magic, p - width)
 
 
+@dataclass(slots=True, frozen=True)
+class ExactDivision:
+    """`q = (x >> shift) * inverse` modulo `2^width`, for an `x` that `d`
+    divides; `inverse` as an unsigned `width`-bit number."""
+
+    shift: int
+    inverse: int
+
+
+def exact_division(d: int, width: int) -> ExactDivision:
+    """The trailing zero bits of `d` and the inverse modulo `2^width` of what
+    is left, for unsigned and signed (`d < 0`) divisors alike."""
+    modulus = 1 << width
+    assert d % modulus != 0
+    shift = (d & -d).bit_length() - 1
+    odd = (d >> shift) % modulus
+    return ExactDivision(shift, pow(odd, -1, modulus))
+
+
 def _unsigned(value: int, width: int) -> int:
     return value & ((1 << width) - 1)
 
@@ -184,6 +247,7 @@ def evaluate_unsigned(
 ) -> int:
     """The quotient the sequence of `plan` computes for the unsigned `x`;
     `saturate` keeps `x + 1` within `width` bits the way a target may."""
+    x >>= plan.pre_shift
     if plan.increment:
         x = min(x + 1, (1 << width) - 1) if saturate else x + 1
     return (x * plan.magic) >> (width + plan.shift)
@@ -198,3 +262,11 @@ def evaluate_signed(x: int, plan: SignedDivision, d: int, width: int) -> int:
         t -= x
     t = _signed(t, width) >> plan.shift
     return _signed(t + (_unsigned(t, width) >> (width - 1)), width)
+
+
+def evaluate_exact(x: int, plan: ExactDivision, width: int, *, signed: bool) -> int:
+    """The quotient the sequence of `plan` computes for `x`, which the divisor
+    divides, as a signed or unsigned `width`-bit number."""
+    shifted = (_signed(x, width) if signed else _unsigned(x, width)) >> plan.shift
+    quotient = _unsigned(shifted * plan.inverse, width)
+    return _signed(quotient, width) if signed else quotient
