@@ -69,18 +69,18 @@
   \tmovq\t(%rsp), %rdi (esc)
   \tmovq\t8(%rsp), %rcx (esc)
   .LBB0_13:
-  \ttestb\t%al, %al (esc)
+  \ttestb\t%r10b, %r10b (esc)
   \tjne\t.LBB0_15 (esc)
+  \tmovq\t%rax, %r11 (esc)
+  \txorl\t%eax, %eax (esc)
   \txorl\t%edx, %edx (esc)
   \tdivl\t%ecx (esc)
   \timulq\t$400, %rsi, %rax (esc)
   \taddq\t%rdi, %rax (esc)
-  \tmovsd\t%xmm0, (%rax,%r10,8) (esc)
-  \txorl\t%eax, %eax (esc)
+  \tmovsd\t%xmm0, (%rax,%r11,8) (esc)
   .LBB0_15:
   \tincq\t%rsi (esc)
-  \txorl\t%r10d, %r10d (esc)
-  \ttestb\t%al, %al (esc)
+  \ttestb\t%r10b, %r10b (esc)
   \tje\t.LBB0_10 (esc)
   \tmovq\t%r8, %rcx (esc)
   .LBB0_17:

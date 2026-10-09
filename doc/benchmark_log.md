@@ -35,6 +35,133 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: isolate rare-use rejection and guard inherited joins
+
+This investigation separates `_lost_before_use()` from the other entry-policy
+changes. The controls are `e58a8ba` (the earlier policy), `647c40c`
+(inheritance without rare-use rejection), and `2d132ed` (the experimental
+libfirm-style joins with PHI-transfer next-use counting). No main checkout was
+modified. These are Callgrind instruction counts, not native runtime timings.
+
+For the single-function experiments, compile the same extracted
+`sqlite3VdbeExec.ll` with `--check-regalloc`, substitute only that function
+and its jump table into the saved `e58a8ba` SQLite assembly, link with the
+same shell assembly, verify the suite's reference output, and profile. Every
+variant passed both checks. Other compiled functions stay unchanged, so the
+function counts below isolate allocator changes in VdbeExec.
+
+| VdbeExec policy | Function Ir |
+| --- | ---: |
+| Main `7ba9823` (earlier profile) | 4,383,850,031 |
+| Earlier policy `e58a8ba` | 4,765,433,153 |
+| Inheritance, no rare-use rejection (`647c40c`) | 5,109,455,094 |
+| Inheritance + rejection at ordinary entries only | 4,763,072,755 |
+| Inheritance + rejection at headers only | 5,301,378,781 |
+| Inheritance + rejection at ordinary entries and headers | 4,445,856,347 |
+| Inheritance + rejection of PHIs only, including headers | 4,453,805,083 |
+| Inheritance + header rejection and ordinary live-in rejection, no ordinary PHI rejection | 5,130,741,091 |
+| Inheritance + rejection at joins and headers, preserving single-predecessor live-ins | 4,447,109,719 |
+| Inheritance + header rejection and memory-majority check at ordinary PHIs only | 4,453,805,083 |
+| Inheritance + header rejection and clobber check at ordinary PHIs only | 4,808,352,096 |
+| Libfirm-style joins + header rejection only | 5,644,869,812 |
+| Libfirm-style joins + rejection at joins and headers | 4,710,984,379 |
+
+The ordinary-entry-only toggle recovers nearly all of the inheritance
+regression. Header rejection alone makes inheritance worse; headers and
+subsequent joins must agree about which values should stay in memory.
+The two checks are complementary, not independent additive savings.
+
+The trace exposes the mechanism. At dispatch join `bb20`, four rarely read
+PHIs (`v.147` through `v.150`) are promoted into registers despite lacking a
+register copy on four to seven of the eight incoming edges. Their estimated
+read frequencies are only 0.5--3% of the join frequency. At latch `bb911`,
+`v.132` is resident on only one of 162 incoming predecessors, yet selects a
+register and creates incoming reload obligations. The latch then feeds a
+header that can put the value straight back in memory. These are distinct
+original PHI identities, so retaining one original SSA value is not enough
+to express the desired memory residency across the cycle.
+
+In the inheritance trace, the original four header pointers remain in
+registers through common dispatch preparation and consume scarce registers.
+The immediate header reload/store pairs disappear, but stores and copies
+move elsewhere. Restoring the PHI admission check addresses the main loss
+without discarding ordinary live-ins on single-predecessor edges.
+
+The PHI-only variant reaches exactly the same function count when ordinary
+PHI rejection uses only the incoming-memory-majority condition. Using only
+the possible-clobber condition at ordinary PHI joins is substantially worse.
+Thus the memory-availability check, rather than speculative early eviction
+on a straight-line edge, explains the main benefit in this example. This
+component experiment leaves the header check intact and does not reject
+ordinary live-ins.
+
+The final implementation uses the inheritance policy with rejection at joins
+and headers, explicitly excluding every single-predecessor boundary. It
+replaces the regressed libfirm-style candidate selection; those checkpoints
+remain in history. Both instruction-level eviction and loop pressure
+calculation are unchanged. New cases cover a hot header read followed by a
+rare clobbered read (the body must inherit), a rare header PHI (demote), and
+partly resident join PHIs with and without intervening clobbers, contrasted
+with an immediate join read.
+
+Whole-program checks rebuild all SQLite functions, Huffbench, and Ackermann
+from the same saved IR and run `--check-regalloc` plus reference-output
+checks. The independent old-policy fix changes only the header exception in
+`e58a8ba`'s `_entry_state`: apply `_lost_before_use()` to original header PHIs
+as well as ordinary PHIs. Huffbench and Ackermann are byte-identical to that
+base. The final code measured is `0118a66`; this report is amended into it.
+The main reference remains `7ba9823`.
+
+| Program | Main Ir | Isolated old-policy header fix Ir | Final guarded inheritance Ir | Final versus main |
+| --- | ---: | ---: | ---: | ---: |
+| MultiSource/Applications/sqlite3 | 15,511,218,242 | 15,441,992,039 | 15,494,187,927 | -0.110% |
+| CoyoteBench/huffbench | 76,919,342,703 | 76,619,354,998 | 76,619,354,639 | -0.390% |
+| Shootout/ackermann@12 | 5,725,473,691 | 5,725,473,677 | 5,725,474,140 | +0.000% |
+
+The isolated header fix reduces SQLite by **2.013%** against `e58a8ba` and
+**0.446%** against main. The final guarded inheritance policy reduces it by
+**4.144%** against inheritance-only (`647c40c`), **7.550%** against the
+preceding libfirm/PHI-use checkpoint (`2d132ed`), and **0.110%** against main.
+It is still **0.338% more instructions** than the isolated header fix on the
+older policy; do not confuse improving inheritance with beating that simpler
+alternative. Huffbench is about 0.390% below main and Ackermann is effectively
+unchanged. Sub-thousand-Ir differences across Huffbench/Ackermann variants
+are negligible next to their billion-instruction runs; the independently
+profiled variants also differ in library/startup work.
+
+In the final full-program build, `sqlite3VdbeExec` executes **4,447,119,843 Ir**:
+**-662,335,251 (-12.963%)** against inheritance-only, but still **+1.443%**
+against main. It accounts for almost all of the whole-program recovery.
+`sqlite3Parser` contributes another 6,039,440 fewer instructions relative to
+inheritance-only. Use these full-program counts for the final policy;
+the earlier substituted-function prototypes are separate measurements.
+
+The full tests reported 6,522 passes and four expected assembly-output
+changes. Those four goldens were regenerated by execution, reviewed, and
+passed the 99-case focused recheck, including the expanded allocator cases.
+Lint passed. `scripts/bench.py` additionally rebuilt and reference-checked
+main and `0118a66` for Huffbench and Ackermann using `--no-run`. The broader
+benchmark suite and native runtime remain unmeasured for this checkpoint;
+the change has not been integrated or sent to the coordinator.
+
+Artifacts, relative to the worktree:
+
+- `build/regalloc-insights/lost-independent/`: individual experiment
+  directories contain exact allocator source snapshots, compiled function
+  assembly, reference-checked hybrid programs, `result.json`, Callgrind
+  profiles and extracted `sqlite3VdbeExec.asm` files. `trace-inherit/` and
+  `trace-header/` contain per-entry original-identity residency traces.
+- `build/regalloc-insights/lost-header-full/`: whole-program isolated
+  old-policy header fix; exact source snapshots are saved with its assembly.
+- `build/regalloc-insights/inherit-lost-full/`: whole-program variant which
+  also rejects live-ins at single-predecessor entries. SQLite executes
+  15,487,898,796 Ir; this is a diagnostic, not the final policy.
+- `build/regalloc-insights/inherit-guarded-full/`: final whole-program
+  measurements, `function-counts.json`, `function-deltas.txt`, and extracted
+  `sqlite3VdbeExec.asm`. Complete annotated assembly is under
+  `old-header/MultiSource_Applications_sqlite3/0_sqlite3.callgrind.asm`;
+  `old-header` here is a reused driver label, not the older-policy variant.
+
 ## 2026-10-08: libfirm residency selection at ordinary joins
 
 Code measured: `72fe9c1` without PHI-edge next uses and `b12f529` with them;
