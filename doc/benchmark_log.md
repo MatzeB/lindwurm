@@ -344,6 +344,48 @@ the MultiSource set by 1.89%, the default set by 0.15% in total and 0.28%
 in the geometric mean; above main remain mandel 1.0103, functionobjects
 1.0055, nsieve-bits 1.0027 and bc 1.0056.
 
+### Claims on registers the loop clobbers, and arguments without preferences
+
+mandel's remaining 1% (25M) was the inner loop's entry: the resident
+coordinates left XMM0 and XMM1 for the arguments' hints -- their next
+values go to `hypot` in those registers every round -- which the call
+then clobbers, so the arguments could not keep them anyway. Three steps,
+each measured apart (main / previous / this; MultiSource then default
+set):
+
+- S11 (`01aba6b`): a loop value makes no claim on a register the loop
+  clobbers, and a carried value lends its argument no hint for one it
+  cannot keep to the back edge. MultiSource 44,023,204,380 to
+  44,021,608,803 (sqlite3 -1.62M); default set 374,303,756,534 to
+  374,303,751,247. Neutral: the entry copy mandel saves comes back as a
+  copy in the body, since the zero the loop carries for its comparisons
+  now takes XMM1 -- the first free register -- and the next coordinate
+  is computed elsewhere and copied into `hypot`'s argument register.
+- S12 (`c7aa99c`): an argument with no preference of its own leaves the
+  registers other loop values want every round, even the one it arrives
+  in. Default set 374,276,249,696 (0.9984, geometric mean 0.9969): mandel
+  -25.0M (2,421,276,085, exactly main), lists -3.0M, stepanov +0.5M.
+  MultiSource 44,042,327,268 (0.9811 to 0.9816): spiff +22.2M, all in
+  G_do_miller, which passes loop-carried values to a comparison in RDI,
+  RSI and RDX each round -- served from their callee-saved homes every
+  round whatever enters in those registers -- and paid a move on each of
+  its 22M inner-loop entries for freeing them; bc -4.5M (`execute`
+  -6.0M), sqlite3 +1.9M (BtreeMoveto).
+- S12b (`79caa22`): only what the next values' definitions want counts,
+  not an entering value's own use. MultiSource 44,022,745,468 (0.9811):
+  spiff back to S11's 10,838,948,562, bc 2,343,218,215 (+1.14M against
+  S11: `execute` keeps one of the moves S12 removed), sqlite3 -3K.
+  Default set 374,275,752,062 (0.9984, geometric mean 0.9969): mandel
+  and lists as with S12, stepanov back.
+
+With everything (`79caa22`) against main `7ba9823`: MultiSource
+44,869,467,139 to 44,022,745,468 (-1.89%; sqlite3 0.9917, Adobe 0.9545,
+siod 0.9577, spiff 0.9963, bison 0.9975, bc 1.0061); default set
+374,876,827,912 to 374,275,752,062 (-0.16%, geometric mean 0.9969; above
+main only functionobjects 1.0055 and nsieve-bits 1.0027; below: both
+heapsorts 0.9569, recursive 0.9725, flops 0.9854, C++ lists 0.9973,
+n-body 0.9977; mandel, pi and lists at main's count or within 0.1%).
+
 ### What still separates main from llc on sqlite3
 
 Main executes 2.20% more instructions than `llc -O2` on sqlite3
