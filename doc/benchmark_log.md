@@ -37,7 +37,8 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 ## 2026-10-09: loop-entry residency against main, factored and measured broadly
 
-On `claude_2_regalloc_final` from `eabd188` (the "base" below), main `7ba9823`.
+On `claude_2_regalloc_v3` from `eabd188` (the "base" below), main `7ba9823`;
+the candidate measured below is `d5e6f39`, the fourth commit of the branch.
 Callgrind instruction counts; the whole-program MultiSource set is the six
 programs of the earlier entries' `ext.toml` (sqlite3, Adobe
 simple_types_constant_folding, siod, spiff, bison, bc), built and
@@ -191,20 +192,97 @@ G_do_miller 236 / 272 / 242, envlookup 92 / 102 / 90, leval 1354 / 1457 /
 VdbeMemDynamicify 57 / 65 / 65 are untouched, their mechanism (preservation
 across calls) being open.
 
-Default set (`scripts/benchmarks.toml`, 43 programs run under Callgrind)
-against main: 375G main, 376G base, 376G candidate in total; geometric mean
-of the per-program ratios 1.005 for the base and 1.003 for the candidate.
-The candidate is more than 1% worse on `Misc/pi` (1.05, as the base) and
-`Shootout/lists` (1.03, as the base), better on `BenchmarkGame/recursive`
-(0.97), and was 1.04 on `Misc-C++/bigfib`, which the base was not: its
-BigInt constructor's loop counter was placed in RDX, which a `mulx` in the
-loop reads as a fixed operand, and moved out and back on every round
-(+130M). `_loop_entry_clobbers()` filtered the lookahead's clobbers by the
-loop's operation clobbers alone and so dropped fixed-register reads and
-writes; counting them (the fourth commit) puts the counter in RDI and the
-loop back to 17 instructions, 233 for the function against main's 238.
+The candidate's MultiSource set exactly, against main: sqlite3
+15,511,222,408 to 15,380,783,387 (-0.84%), Adobe 3,298,067,349 to
+3,148,095,338 (-4.55%), siod 12,845,310,426 to 12,382,001,450 (-3.61%),
+spiff 10,878,729,000 to 10,841,888,772 (-0.34%), bison 7,191,235 to
+7,177,529 (-0.19%), bc 2,328,946,721 to 2,342,433,402 (+0.58%); total
+44,869,467,139 to 44,102,379,878 (-1.71%).
+
+Default set (`scripts/benchmarks.toml`, 42 programs run under Callgrind)
+against main, exactly: 374,876,827,912 main, 375,755,514,257 base
+(+0.23%), 375,451,818,462 candidate (+0.15%) in total; geometric mean of
+the per-program ratios 1.0049 for the base and 1.0018 for the candidate.
+Neither aggregate stands in for the other: the MultiSource programs gain,
+the small ones do not. The candidate is more than 0.5% worse on `Misc/pi`
+(1.0513, as the base), `Shootout/lists` (1.0289; base 1.0311), `Misc/mandel`
+(1.0103; base 1.0310), `BenchmarkGame/n-body` (1.0068; base 1.0000) and
+`Adobe-C++/functionobjects` (1.0058; base 1.0182), and better on
+`BenchmarkGame/recursive` (0.9725), `McGill/queens` (1.0000; base 1.0551),
+`Shootout-C++/lists` (0.9973) and the two heapsorts (1.0027; base 1.0126).
+It was 1.04 on `Misc-C++/bigfib` before the fourth commit, which the base
+was not: its BigInt constructor's loop counter was placed in RDX, which a
+`mulx` in the loop reads as a fixed operand, and moved out and back on
+every round (+130M). `_loop_entry_clobbers()` filtered the lookahead's
+clobbers by the loop's operation clobbers alone and so dropped
+fixed-register reads and writes; counting them puts the counter in RDI and
+the loop back to 17 instructions, 233 for the function against main's 238
+(bigfib 0.9996 now; `test/regalloc_loop_fixed_read.ll` is the shape).
 Static instructions over the set: 343,750 main, 337,409 base, 334,463
 candidate; `(%rsp)` accesses 88,559, 92,347, 93,686.
+
+The remaining losses, attributed to IR blocks with real counts:
+
+- `Misc/pi` +40.0M, inherited from the base: one register move more in
+  the `main` loop body and one on its back edge, 20M rounds. The count,
+  updated by `sbb`, is read once after the loop by `printf` in RSI and
+  again after that call. The loop entry places the count's argument in
+  RSI -- the hint votes 2.0 and the survival test only counts clobbers
+  inside the loop (`_loop_entry_clobbers()`) -- while the definition of
+  its next value refuses RSI for that same call's clobber and takes RBX,
+  so the tied `sbb` copies into RBX and the back edge copies back. Main
+  kept both in R15. Across the fifteen commits since main the loop's
+  count went 66 (main, `d89b928`), 67 (`e076bda`), 69 (`90c5009` to
+  `d946b03`), 67 (`7f6b8c3` to `75c043d`), 68 (`a84c90c`, the filter, to
+  the base).
+- `Shootout/lists` +621M, inherited: +297M in each of the two list-walk
+  latches of `test_lists` (300M rounds each). The latch loads the next
+  node into the register of the header's `prev` argument, whose incoming
+  value `cur` is still live in the register the next node is headed for,
+  so the back edge is a swap of three moves instead of a shift of two.
+  The fallback register is simply the first free one; which it is wanders
+  across the series (12 moves main to `d89b928`, 13 to `75c043d`, 12 at
+  `a84c90c` and `9156493`, 14 from `e58a8ba` on).
+- `bc` `execute` +40.4M (+12.7%), the candidate against main: an
+  interpreter dispatch like VdbeExec. The dispatch header stores a value
+  every round (+5.4M) that main kept in R15 throughout, the switch block
+  stores another (+5.4M), the hot case reloads the first (+5.4M), and its
+  join into the back edge moves three registers where main moved one
+  (+10.8M); the rest are cases whose code moved into their edge blocks.
+  The same mechanism as VdbeExec's residue: the hot case is one of
+  ninety estimated equally likely, and the header's registers follow the
+  others' votes.
+- `BenchmarkGame/n-body` +25M, the candidate against the base: `advance`
+  reloads the loop bound after its inner loop on every outer round
+  (+25M) and rematerializes a zero on a new edge block (+10M), against
+  three moves fewer per middle-loop round (-15M) and two per inner
+  round (-10M). The inner loop's own values take the registers and the
+  dormant outer value, needed only at the exit join, goes to memory:
+  the admission side of the residency tradeoff below.
+
+### Two more loop-register rules
+
+The pi and lists mechanisms are not inherited from the loop-entry rules
+above but from the definition-time register choice, and are fixed in the
+two commits after the candidate (`8a4e3b2`, `85a3b7b`):
+
+- S9 `_loop_local_clobbers()`: a result defined inside a loop, or the
+  operand a tied result takes over, keeps its preferred register when
+  that register is only clobbered after the loop. The loop entry judges
+  survival the same way, so both sides now agree; the value is preserved
+  once at the exit instead of copied every round. pi's loop is back to
+  main's 66 instructions and the function at 81 against main's 82 (no
+  callee-saved register at all: the count is stored once before the
+  call). `test/cg.regalloc_loop_restore.t`'s two `sum` loops shed the same
+  two moves per round. `test/regalloc_loop_count_call.ll` is the shape.
+- S8 `_free_beside_arguments()`: when a result that feeds a block argument
+  cannot have that argument's register and no dying operand's register is
+  reused, the free register it takes is not another argument's of that
+  block. lists' latches are back to two moves; `test_lists` 703 static
+  instructions against main's 712. `test/regalloc_list_walk.ll` is the
+  shape. A preference among free registers only.
+
+Both are measured below once their runs complete.
 
 ### What still separates main from llc on sqlite3
 
