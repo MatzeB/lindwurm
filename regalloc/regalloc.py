@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
-from itertools import groupby
+from itertools import chain, groupby
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -2258,8 +2258,34 @@ def _entry_state(
     pending_locations = (
         _loop_entry_locations(ctx, block, entries, next_uses) if loop_entry else {}
     )
+    claims: dict[Value, RegisterUnits] = {}
+    if loop_entry:
+        # Values that arrive in a register are placed before the arguments
+        # and anything restored from memory: restoring a loop value into the
+        # register of an outer one costs a store and a restore of the outer
+        # value around the loop as well as the restore itself, and pays only
+        # with enough rounds. Arguments and memory values take what is left.
+        # A resident value keeps its register where it can: moving it for a
+        # preference of another value costs the move on every entry.
+        resident = [
+            value
+            for value in entries
+            if value.owner is not block
+            and any(
+                value in ctx.exit_states[predecessor].register
+                for predecessor in allocated
+            )
+        ]
+        others = [value for value in entries if value not in resident]
+        claims = _loop_entry_claims(ctx, block, entries, next_uses, allocated)
+        homes = {
+            value: _incoming_home(ctx, block, value, allocated) for value in resident
+        }
     ordered = (
-        _loop_entry_order(ctx, state, next_uses, entries)
+        chain(
+            _loop_entry_order(ctx, state, next_uses, resident),
+            _loop_entry_order(ctx, state, next_uses, others),
+        )
         if loop_entry
         else iter(
             sorted(
@@ -2277,6 +2303,16 @@ def _entry_state(
         for units in pending_locations.values():
             reserved_units |= units
         if loop_entry and argument.owner is not block:
+            claimed_units = 0
+            for other, units in claims.items():
+                if other is not argument:
+                    claimed_units |= units
+            # A resident value that cannot keep its own register does not
+            # take another resident value's: that would only move the cost.
+            reserved_homes = 0
+            for other, home in homes.items():
+                if other is not argument and home is not None:
+                    reserved_homes |= home.register_units
             _place_loop_live_in(
                 ctx,
                 block,
@@ -2286,6 +2322,8 @@ def _entry_state(
                 next_uses,
                 budgets,
                 reserved_units,
+                claimed_units,
+                reserved_homes,
             )
             assigned_units = state.assigned_units() | ctx.unallocatable_units
             continue
@@ -2341,6 +2379,7 @@ def _entry_state(
                 assigned_units,
                 avoid_units,
                 _next_use_distance(next_uses, argument),
+                _incoming_units(ctx, block, argument, allocated),
             )
             if displaced is not None:
                 value, freed = displaced
@@ -2540,6 +2579,65 @@ def _loop_entry_budgets(
     return budgets
 
 
+def _loop_entry_claims(
+    ctx: RegAllocContext,
+    block: Block,
+    entries: list[Value],
+    next_uses: FlowCursor,
+    allocated: list[Block],
+) -> dict[Value, RegisterUnits]:
+    """The registers each loop-used value wants on most rounds: those of its
+    fixed-register uses, and for an argument those its back edges carry the
+    next value in. A resident live-in leaves such a register to that value:
+    a copy there would recur every round, where its own costs once at entry."""
+    claims: dict[Value, RegisterUnits] = {}
+    threshold = 0.5 * _weight(ctx, block)
+    for value in entries:
+        if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
+            continue
+        hints = next_uses.lookahead(value).hints
+        if value.owner is block:
+            hints = (*hints, *_carried_preferences(ctx, block, value, allocated)[1])
+        units = 0
+        for hint in hints:
+            if hint.weight >= threshold:
+                units |= hint.register.register_units
+        if units:
+            claims[value] = units
+    return claims
+
+
+def _incoming_units(
+    ctx: RegAllocContext, block: Block, value: Value, allocated: list[Block]
+) -> RegisterUnits:
+    """The registers `value` arrives in on the allocated edges into `block`;
+    for an argument, those of the values the edges pass it."""
+    units = 0
+    for edge in block.ins:
+        if edge.source not in allocated:
+            continue
+        incoming = edge.operands[value.number].value if value.owner is block else value
+        register = ctx.exit_states[edge.source].register.get(incoming)
+        if register is not None:
+            units |= register.register_units
+    return units
+
+
+def _incoming_home(
+    ctx: RegAllocContext, block: Block, value: Value, allocated: list[Block]
+) -> Register | None:
+    """The register `value` arrives in on the most frequent allocated edge."""
+    weights: dict[Register, float] = {}
+    for edge in block.ins:
+        if edge.source not in allocated:
+            continue
+        register = ctx.exit_states[edge.source].register.get(value)
+        if register is not None:
+            weights[register] = weights.get(register, 0.0) + _edge_weight(ctx, edge)
+    home = max(weights.items(), key=lambda item: item[1], default=None)
+    return None if home is None else home[0]
+
+
 def _place_loop_live_in(
     ctx: RegAllocContext,
     block: Block,
@@ -2549,8 +2647,17 @@ def _place_loop_live_in(
     next_uses: FlowCursor,
     budgets: LoopEntryBudget,
     reserved_units: RegisterUnits,
+    claimed_units: RegisterUnits = 0,
+    reserved_homes: RegisterUnits = 0,
 ) -> None:
-    """Place one live-through value in the shared loop-entry priority order."""
+    """Place one live-through value in the shared loop-entry priority order.
+
+    A value keeps the register it arrives in when that one is free, survives
+    the loop's clobbers and no other loop value claims it; otherwise it
+    chooses like an argument among the unclaimed registers, leaving those
+    other resident values arrive in (`reserved_homes`) alone: with none
+    left, a resident value goes to memory rather than displacing another.
+    """
     # Spare registers can carry an existing value through a loop, but filling
     # them for a value only needed afterwards creates entry/backedge work.
     if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY and not any(
@@ -2599,13 +2706,30 @@ def _place_loop_live_in(
         register = ctx.exit_states[edge.source].register.get(value)
         if register is not None:
             incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
-    register = _loop_entry_register(
-        candidates,
-        _loop_entry_clobbers(ctx, block, ahead.may_clobber),
-        votes,
-        incoming,
-        reserved_units,
-    )
+    avoid_units = _loop_entry_clobbers(ctx, block, ahead.may_clobber)
+    home = max(incoming, key=lambda register: incoming[register], default=None)
+    if (
+        home is not None
+        and home in candidates
+        and not _clobbered(avoid_units, home)
+        and not _clobbered(claimed_units, home)
+    ):
+        register = home
+    else:
+        unclaimed = [
+            register
+            for register in candidates
+            if not _clobbered(claimed_units | reserved_homes, register)
+        ]
+        if not unclaimed and not reserved_homes:
+            unclaimed = candidates
+        register = (
+            _loop_entry_register(
+                unclaimed, avoid_units, votes, incoming, reserved_units
+            )
+            if unclaimed
+            else None
+        )
     if register is None:
         if value not in state.in_memory:
             _yield_register(ctx, state, value)
@@ -2649,17 +2773,21 @@ def _displaced_live_in(
     assigned_units: RegisterUnits,
     avoid_units: RegisterUnits,
     distance: int,
+    preferred_units: RegisterUnits = 0,
 ) -> tuple[Value, Register] | None:
     """A live-in worth turning out for something needed `distance` from here.
 
     Belady at the boundary: the value used furthest away yields, and only when
-    it is used further away than the one asking for its register. Registers are
-    walked in class order so which value is picked does not depend on the
-    iteration order of a set of values.
+    it is used further away than the one asking for its register. Among
+    values not needed before the loop is left, one in a register the asker
+    arrives in (`preferred_units`) yields first: that saves the asker a copy
+    at the entry, and any such victim costs the same store and reload.
+    Registers are walked in class order so which value is picked does not
+    depend on the iteration order of a set of values.
     """
     occupants = {register: value for value, register in state.register.items()}
     victim: tuple[Value, Register] | None = None
-    best: tuple[int, int] | None = None
+    best: tuple[bool, int, int] | None = None
     for register in register_class:
         if _clobbered(avoid_units, register):
             continue
@@ -2669,8 +2797,14 @@ def _displaced_live_in(
         if not _available(assigned_units & ~register.register_units, register):
             # An aliasing register still holds something else.
             continue
-        key = (_next_use_distance(next_uses, value), ctx.value_order[value])
-        if key[0] <= distance:
+        value_distance = _next_use_distance(next_uses, value)
+        key = (
+            value_distance >= LOOP_EXIT_PENALTY
+            and _clobbered(preferred_units, register),
+            value_distance,
+            ctx.value_order[value],
+        )
+        if value_distance <= distance:
             continue
         if best is None or key > best:
             best = key

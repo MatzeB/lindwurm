@@ -618,7 +618,36 @@ Without pressure banks, only the physical register limit applies. Bank-wide dema
 is an estimate: register subclasses and fixed constraints can still cause
 spills in the body.
 
-For both arguments and selected live-through values, first prefer compatible
+Live-through values that arrive in a register are placed before the
+arguments and before anything restored from memory, and each keeps the
+register it arrives in when that register is free, survives the loop's
+clobbers and no other loop value claims it. Admission by next use alone
+would restore a loop value into the register of an outer one whenever the
+loop value's use is nearer, which it always is: that costs a store and a
+restore of the outer value around the loop and the restore itself, and pays
+only with enough rounds, which the static estimate of ten assumes. spiff's
+`G_do_miller` enters an inner loop 22 million times for about three rounds
+each; the reloads it saved cost thirteen instructions per entry. So the
+resident values are admitted first, and a loop value that arrives in memory
+takes what is left or stays in memory, where the loop reads it in place.
+The order is a deliberate priority of coloring stability over admission by
+next use for one class of values, those already in a register; arguments
+and memory values keep the shared next-use order among themselves, and an
+argument may still turn out a resident value needed later than itself.
+
+A loop value claims a register it wants on most rounds: that of a
+fixed-register use at least half as frequent as the header, or one a back
+edge delivers its next value in (`_loop_entry_claims()`). A resident value
+whose own register is claimed chooses another, as an argument would, among
+the unclaimed registers, but never one another resident value arrives in --
+that would only move the cost to that value -- and goes to memory when none
+remains. An argument that finds no free surviving register turns out the
+resident value needed furthest away, preferring among the values needed
+only after the loop the one holding a register the argument arrives in:
+that saves the entry copy, and any such victim costs the same store and
+reload.
+
+For arguments and values restored from memory, first prefer compatible
 registers surviving the lookahead's clobbers. Among those, next-use or
 backedge-definition hints take priority, with frequency-weighted incoming
 assignments used only when there is no body preference. If no free compatible
