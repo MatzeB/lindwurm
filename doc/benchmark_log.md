@@ -35,6 +35,65 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: split shared branch conditions and fold dying self-tests
+
+Implementation `f1663df` with the profitability refinement `e3ef906`, against
+main `9fe9c2e`. The branch splitter accepts dominating comparisons without
+LLVM CodeGenPrepare's preparatory clones and excludes MIR-only state readers
+from dependency costs. Spilled `TEST x,x` inputs can become a memory comparison
+with zero when the value dies at the test.
+
+Compared with `scripts/bench.py -c main=llpc:/home/matze/dev/llparse
+-c wip=llpc:/home/matze/dev/llparse_codex_2 sqlite3 huffbench salsa20 drop3
+bigfib@th_75000`: exact counts used `--callgrind -e ""`; perf used
+`--offsets 4 --all-offsets -r 3 --cpu 3`. All five programs therefore use
+four positions for timing. Tcl was added to PATH for SQLite's generated
+inputs. Use `bigfib@th_75000` explicitly: the short `bigfib` alias selects
+only the untimed correctness case.
+
+| Program | Main Ir | Wip Ir | Ir change | Main cycles | Wip cycles | Cycle change |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 15,340,434,193 | 15,286,000,008 | -0.355% | 4,723,085,070.75 | 4,680,837,577.00 | -0.894% |
+| huffbench | 76,909,342,489 | 76,909,342,489 | unchanged | 25,955,011,627.50 | 25,893,304,673.75 | -0.238% |
+| salsa20 | 46,160,443,923 | 46,160,443,923 | unchanged | 11,585,035,870.75 | 11,585,035,870.75 | unchanged |
+| drop3 | 1,925,321,481 | 1,925,321,481 | unchanged | 423,498,439.75 | 423,498,439.75 | unchanged |
+| bigfib@th_75000 | 2,828,651,475 | 2,828,651,475 | unchanged | 1,050,885,357.50 | 1,050,885,357.50 | unchanged |
+
+SQLite removes 54,434,185 instructions overall. Its cycle reduction is
+modest relative to the offset spread: main spans 4.649-4.793G cycles and
+wip 4.624-4.784G. Huffbench's small timing difference is noise for identical
+code; salsa20, drop3, and bigfib reuse identical executable measurements.
+
+`patternCompare` itself executes 2,820,460,843 instructions instead of
+2,849,136,906: 28,676,063 fewer (-1.006%). The shared escaped-character
+comparison no longer needs a `setne` boolean, and its hot OR branch becomes
+two direct conditional branches. The early spilled-byte reload remains: it
+was allocated at a block boundary, outside the local folding opportunity.
+The final assembly is identical to main for huffbench, salsa20, drop3, and
+bigfib, so timing differences for those programs do not reflect code changes.
+Huffbench's complete executable disassembly was also compared and is identical;
+linker temporary-object names can differ without changing executable code.
+
+The initial `f1663df` allowed repeated-input folding while the value was still
+live on an outgoing edge. Huffbench slowed by 2.163% on CPU 3 and 2.468% on
+CPU 7, both with four offsets and three repetitions. The fold merely moved
+needed reloads into successors and changed residency and spill-slot sharing.
+`e3ef906` limits repeated-input folding to dying values, restoring huffbench's
+original code while preserving the branch-splitting improvement.
+
+The wider assembly scan found useful splits in siod's `eql` and `vload`,
+which also passed allocation checking. Some apparent misses are other LLVM
+optimizations: aha's `divide`, for example, keeps its condition combined but
+uses arithmetic and OR instead of materialized comparison booleans.
+
+Validation: 6,585 tests passed, 14 skipped; lint passed. Both SQLite translation
+units passed full `--check-regalloc` runs on the final implementation. All
+five benchmarks passed output checks. Reports are under
+`~/llparse_bench_state/reports/branch_conditions_final_2026-10-09_{ir,perf}.json`;
+assembly and annotated profiles are under `branch-final/{main,wip}/` in the
+same state directory. Initial measurements are retained as
+`branch_conditions_2026-10-09_{ir,perf,bigfib,huffcheck}.json`.
+
 ## 2026-10-09: division by even constants, exact divisions, signed powers of two
 
 Against main `25d1d05`, `286ae42`, which pre-shifts the dividend of an even
