@@ -35,6 +35,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: division by even constants, exact divisions, signed powers of two
+
+Against main `25d1d05`, `286ae42`, which pre-shifts the dividend of an even
+divisor whose magic number would need 65 bits, multiplies exact divisions
+by the inverse, biases signed divisions by `2^k` with a `cmov` and reads the
+sign bit of a signed quotient before its last shift. Misc-C++/bigfib spends
+75-80% of its time in the BigInt addition loop, which divides every limb sum
+by 10^9 and takes the remainder: the loop now has `shr $9; mulx; shr $11`
+where it had `mov; add $1; sbb $0; mulx; shr $29`, the sequence llc emits.
+
+Averaged over four positions, three runs each:
+
+| Program | main cycles | change | llc | main instructions | change | llc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Misc-C++/bigfib th 75000 | 1.12G | 0.94 | 0.94 | 1.28G | 0.95 | 0.95 |
+| CoyoteBench/huffbench | 25.8G | 1.00 | 1.05 | 76.9G | 1.00 | 0.96 |
+
+Exact Callgrind instruction counts of the whole program, for every one of
+the 67 timed programs whose count moved (geometric mean 0.99967; the other
+51 are unchanged):
+
+| Program | main | change | ratio |
+| --- | ---: | ---: | ---: |
+| Misc-C++/bigfib th 75000 | 2,894,147,385 | 2,828,655,027 | 0.97737 |
+| MultiSource/Applications/sqlite3 | 15,343,551,275 | 15,340,437,891 | 0.99980 |
+| CoyoteBench/huffbench | 76,919,346,103 | 76,909,346,089 | 0.99987 |
+| DOE-ProxyApps-C/Pathfinder | 11,546,725,171 | 11,546,354,431 | 0.99997 |
+| Ptrdist/yacr2 | 4,223,492,906 | 4,223,483,672 | 1.00000 |
+| Olden/bisort | 1,272,463,973 | 1,273,512,561 | 1.00082 |
+
+llc's bigfib executes 2,828,768,444. Eight more programs move by fewer
+than 100 instructions. Olden/bisort executes the same instructions in its
+own code; the `shrq $63` that takes the sign of a 64-bit product (as llc's
+does) is a byte longer than the `shrl $31` it replaces, and RandTree now
+runs through two alignment NOPs 524,287 times each.
+
 ## 2026-10-09: register preferences for if-hammock joins
 
 Implementation `5190335`, against main `526941a`. Ordinary small acyclic
