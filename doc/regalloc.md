@@ -603,10 +603,16 @@ per bank, including nested loops. Values whose next-use distance is below the
 loop-exit penalty compete for compatible free registers without a pressure cap.
 Subtracting incoming values from peak demand estimates the space needed by
 internal temporaries. Bank capacity minus that demand gives an entry budget.
-Every selected value consumes this budget, but only values whose next use is
-at or beyond the loop-exit penalty are rejected when it is exhausted. This
-keeps dormant values out of registers needed by the loop without capping
-values used within it.
+Every selected value consumes this budget, but only arguments whose next use
+is at or beyond the loop-exit penalty are rejected when it is exhausted. A
+live-through value that arrives in a register keeps one if any is free,
+whatever the budget says: the peak may be on a path the loop rarely takes,
+and turning the value out at the entry stores it on every entry and restores
+it on every exit -- siod's `leval` pushed and popped a register on every
+call that nothing in its hot path needed. Where pressure does arise,
+instruction-level eviction prefers dormant values and the deferred store
+goes where it is cheapest, on the rare path itself if that runs less often
+than the loop is entered (below, "Keeping unused loop values in memory").
 Values beyond either limit enter in memory, or are rematerialized at their uses.
 Without pressure banks, only the physical register limit applies. Bank-wide demand
 is an estimate: register subclasses and fixed constraints can still cause

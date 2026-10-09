@@ -2569,11 +2569,12 @@ def _place_loop_live_in(
         # Fixed, tied, and phi uses need a copy anyway. Recreating a cheap
         # constant there costs no more, without reserving a loop register.
         return
+    # A dormant value that arrives in a register keeps one if any is free, no
+    # matter the loop's peak demand: that peak may be on a cold path, and
+    # turning the value out here stores it on every entry and restores it on
+    # every exit. Where pressure does arise, instruction-level eviction
+    # prefers dormant values and places their store where it is cheapest.
     banks = [bank for bank in ctx.pressure_banks if bank.domain(value.type)]
-    if not budgets.fits(banks, next_uses, value):
-        if value not in state.in_memory:
-            _yield_register(ctx, state, value)
-        return
     constraint = value.type
     register_class = (
         constraint.register_class
