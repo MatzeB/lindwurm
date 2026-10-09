@@ -308,12 +308,14 @@ def test_preservation_waits_for_clobber_and_reconciles_join(
         assert len(copies) == (2 if shared_use else 1)
         assert copies[0].block is slow
         if shared_use:
-            # The slow predecessor chooses r1 at the join. The fast edge
-            # supplies the same register without moving the prefix read.
-            assert copies[1].block is fast
-            assert copies[1].operands[0].value is value
-            assert get_register(copies[1].results[0]) is get_register(
-                copies[0].results[0]
+            # Either incoming location can win a tied join; reconciliation
+            # stays on an incoming edge, without moving the prefix read.
+            assert copies[1].block in (slow, fast)
+            source = copies[1].operands[0].value
+            assert context.origin.get(source, source) is value
+            assert (
+                get_register(copies[1].results[0])
+                is context.entry_states[join].register[value]
             )
 
 
@@ -814,3 +816,100 @@ def test_single_predecessor_keeps_a_value_with_a_rare_clobbered_use() -> None:
         context.entry_states[body].register[value]
         is context.exit_states[header].register[value]
     )
+
+
+def test_join_admits_a_live_in_missing_from_one_predecessor() -> None:
+    function, entry, value = _function()
+    spilled, resident, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((spilled, resident, join))
+    _op(entry, BRANCH)
+    entry.add_successor(spilled)
+    entry.add_successor(resident)
+    _clobber(spilled, 15)
+    _op(spilled, JUMP)
+    spilled.add_successor(join)
+    _op(resident, JUMP)
+    resident.add_successor(join)
+    _input(_op(join), value)
+    _op(join, END)
+    context = _allocate(function)
+    assert value not in context.exit_states[spilled].register
+    assert value in context.exit_states[resident].register
+    assert value in context.entry_states[join].register
+    assert any(op.name is LOAD for op in spilled)
+    assert not any(op.name is LOAD for op in resident)
+    assert not any(op.name is LOAD for op in join)
+
+
+def test_join_phi_and_live_in_compete_by_next_use() -> None:
+    function, entry, value = _function()
+    left, right, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((left, right, join))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    _op(entry, BRANCH)
+    entry.add_successor(left)
+    entry.add_successor(right)
+    for predecessor in (left, right):
+        _op(predecessor, JUMP)
+        predecessor.add_successor(join).add_operand(value)
+    _input(_op(join), argument)
+    _input(_op(join), value)
+    _op(join, END)
+    context = _allocate(function, reserved=14)
+    assert argument in context.entry_states[join].register
+    assert value not in context.entry_states[join].register
+    assert value in context.entry_states[join].in_memory
+
+
+def test_partly_resident_join_phi_used_after_loop_obeys_peak_pressure() -> None:
+    function, entry, value = _function()
+    header, left, right, join, back, done = (Block(parent=function) for _ in range(6))
+    function.blocks.extend((header, left, right, join, back, done))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(header)
+    _input(_op(header), value)
+    _op(header, BRANCH)
+    header.add_successor(left)
+    header.add_successor(right)
+    _clobber(left, 15)
+    for predecessor in (left, right):
+        _op(predecessor, JUMP)
+        predecessor.add_successor(join).add_operand(value)
+    _op(join, BRANCH)
+    join.add_successor(back)
+    join.add_successor(done)
+    _op(back, JUMP)
+    back.add_successor(header)
+    _input(_op(done), argument)
+    _op(done, END)
+    context = _allocate(function, pressure_banks=(PressureBank("regs", REGS),))
+    assert value in context.exit_states[right].register
+    assert value not in context.exit_states[left].register
+    assert argument not in context.entry_states[join].register
+    assert argument in context.entry_states[join].in_memory
+
+
+def test_join_next_use_counts_an_outgoing_phi_transfer() -> None:
+    function, entry, value = _function()
+    left, right, join, next_block = (Block(parent=function) for _ in range(4))
+    function.blocks.extend((left, right, join, next_block))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    forwarded = next_block.add_argument(RegisterClassResult(CLS))
+    _op(entry, BRANCH)
+    entry.add_successor(left)
+    entry.add_successor(right)
+    for predecessor in (left, right):
+        _op(predecessor, JUMP)
+        predecessor.add_successor(join).add_operand(value)
+    _op(join, JUMP)
+    join.add_successor(next_block).add_operand(value)
+    _input(_op(next_block), argument)
+    _input(_op(next_block), forwarded)
+    _op(next_block, END)
+    context = _allocate(function, reserved=14)
+    # The original value reaches a PHI transfer before its later instruction
+    # read. Ignoring that transfer would select the other argument instead.
+    assert value in context.entry_states[join].register
+    assert argument not in context.entry_states[join].register
+    assert argument in context.entry_states[join].in_memory

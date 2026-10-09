@@ -185,10 +185,39 @@ changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 
-At ordinary joins, block arguments choose existing incoming registers by
-incoming-edge frequency. A value held only in memory on every predecessor
-stays in memory until an instruction needs it. Future-use hints and clobbers
-do not change ordinary entry locations. At a block with an
+Single-predecessor blocks inherit incoming locations. Ordinary joins select
+PHIs and live-ins together from the union of incoming resident values, as
+libfirm's Belady spiller does when all predecessors are known:
+
+- Values resident everywhere enter the candidate pool; values resident
+  nowhere stay in memory. Nonspillable values and ABI constraints are mandatory.
+- Partly resident values whose next use stays within the current loop compete
+  with the other candidates by next-use distance, without frequency weighting.
+- Partly resident values whose next use leaves the loop enter a delayed pool.
+  Its allowance is the lesser of remaining register capacity and bank capacity
+  minus the loop peak with all delayed values subtracted. A delayed non-PHI
+  is rejected if any predecessor lacks a register copy; delayed PHIs can fit.
+- Candidates share one next-use ranking, with original definition order as
+  the tie-break. Everywhere-resident values are eligible, not guaranteed a slot.
+
+Join next-use distance counts the first instruction use or PHI transfer,
+matching libfirm's `beuses`: a PHI input is a use at the end of its
+predecessor. The shared flow analysis also follows later instruction uses
+through PHIs; loop-header selection continues to use those instruction
+summaries. Loop-exit penalties distinguish delayed join candidates.
+
+Physical register selection still prefers frequency-weighted incoming locations
+among compatible free registers. This colors the selected working set; it does
+not use frequency to decide which values should reside in registers. Libfirm
+performs coloring separately. Fixed constraints and register subclasses can
+reduce our usable capacity below the bank-wide count.
+
+Selected values are restored on only the incoming edges that lack them.
+Existing spilled status is inherited from resident non-PHI copies; original
+PHIs have separate identities and begin unspilled. Rejected PHIs go to memory,
+and rejected live-ins use the existing deferred-spill placement.
+
+At a block with an
 unallocated predecessor, body preferences take priority and incoming registers
 are only a fallback (below, "Choosing loop-entry values"). Results can also
 prefer an already allocated phi's register. Edges not allocated yet, the back
@@ -223,20 +252,12 @@ of a surviving register earlier can increase pressure on other values; this
 is a coalescing preference, not a guarantee of fewer spills throughout the
 function.
 
-At an ordinary block, a live-in keeps the register it has at the end of the
-allocated predecessor with the highest incoming-edge frequency, and the other
-predecessors are made to match. Edge frequency includes branch probability, so
-a busy predecessor does not win merely because its other successor is hot.
-A single-predecessor block preserves its predecessor's locations, translating
-edge inputs to the identities of its block arguments. Future clobbers or
-infrequent uses do not cause early eviction at the boundary. Actual instruction
-constraints and pressure decide when a value must move or spill.
-
-Block arguments cannot evict inherited live-ins merely to obtain a preferred
-register. If existing incoming registers conflict, a free compatible register
-can hold the necessary copy; otherwise the argument is demoted to memory.
-Fixed-register arguments still enforce ABI constraints. These decisions keep
-ordinary entry selection limited to values already resident on incoming edges.
+At a single-predecessor block, a live-in keeps its incoming location. Edge
+inputs are translated to the identities of the block arguments. Future
+clobbers and infrequent uses do not cause early eviction there: actual
+instruction constraints and pressure decide when a value must move or spill.
+If distinct identities share an incoming register, a free compatible register
+can hold a necessary copy. Fixed-register arguments still enforce the ABI.
 
 The lookahead weighs a value's next use by the hottest of the first uses on
 the paths ahead, not by the nearest: losing the register costs a restore
@@ -423,8 +444,9 @@ reconciliation translates each incoming source to its destination argument.
 
 Both local and boundary states retain the original-to-register and
 original-to-representative maps. A relocated value can therefore leave a block
-in its new register. An ordinary successor inherits the locations on the
-hottest allocated incoming edge; other edges reconcile to those choices.
+in its new register. A single-predecessor successor inherits
+those locations; a join selects its resident values by incoming availability
+and next use. Each incoming edge reconciles its own locations to that selection.
 This is a deterministic heuristic, not a frequency-optimal join decision.
 
 Live-through values receive synthetic entry arguments with the selected

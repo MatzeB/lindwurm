@@ -412,7 +412,17 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
     round its loops, which feed each other on the back edges."""
     # Keep redundant allocator arguments so this tests the callee-save
     # recognizer's cyclic dataflow independently of trivial-phi cleanup.
-    with patch("regalloc.regalloc._simplify_boundary_parameters"):
+    # Explicitly select push conversion: whether this allocation makes it
+    # profitable is covered by the conditional-save tests, not this fixture.
+    with (
+        patch("regalloc.regalloc._simplify_boundary_parameters"),
+        patch(
+            "x86.frame._pushes",
+            side_effect=lambda function, _policy: callee_saves(
+                function, spill_slots(function)
+            ),
+        ),
+    ):
         function = _laid_out(_BINARYTREES, "main")
     saves = callee_saves(function, spill_slots(function))
     save = next(save for save in saves if save.register is R_R15)

@@ -35,6 +35,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-08: libfirm residency selection at ordinary joins
+
+Code measured: `72fe9c1` without PHI-edge next uses and `b12f529` with them;
+this report is amended into the latter code commit. Both are based on
+`647c40c`. They select ordinary-join candidates using libfirm's
+`bespillbelady.c` availability and next-use policy, while retaining our
+integrated physical-register assignment. Loop headers and single-predecessor
+blocks keep their preceding policy. This remains an experimental branch
+checkpoint, **not ready for integration**.
+
+The two variants differ only in the next-use distance used for ordinary-join
+selection: the first follows PHIs to real instruction reads; the second takes
+the earlier of an instruction read and a PHI transfer, matching libfirm's
+`beuses.c`. This is not a change to all next-use consumers: loop-header
+selection and local eviction keep their existing rules.
+
+Setup: the same saved optimized IR, suite inputs, reference outputs, and
+Callgrind instruction-count method as the preceding entry. Both variants
+compiled with `--check-regalloc` and passed reference-output checks. Main is
+`7ba9823`; its counts and the preceding inheritance-only branch counts are
+reused from earlier measurements. `scripts/bench.py` additionally rebuilt
+and reference-checked main and both variants for Huffbench and Ackermann
+using `--no-run`. These are generated-code instruction counts, not compiler
+or native runtime timings.
+
+| Program | Without PHI uses Ir | With PHI uses Ir | With versus without |
+| --- | ---: | ---: | ---: |
+| MultiSource/Applications/sqlite3 | 16,587,590,043 | 16,759,473,754 | +1.036% |
+| CoyoteBench/huffbench | 76,619,356,220 | 76,619,357,096 | +0.000% |
+| Shootout/ackermann@12 | 5,725,473,671 | 5,725,473,671 | +0.000% |
+
+Huffbench and Ackermann have byte-identical assembly between variants.
+Huffbench's compiled functions have identical dynamic counts too; its 876-Ir
+whole-process difference is in library/startup code, including 840 Ir in
+`memset`. Treat both programs as unchanged.
+
+SQLite without PHI uses is **+2.620%** versus the preceding inheritance-only
+policy (`647c40c`); with PHI uses it is **+3.683%**. Against main, they are
+**+6.939%** and **+8.047%**, respectively. Matching libfirm's residency policy
+has not repaired the branch's regression, and counting PHI transfers makes
+this selected case worse. No full-suite benchmark was launched after these
+selected regressions. No native runtime claim is made.
+
+| SQLite function | Without PHI uses Ir | With PHI uses Ir | Difference |
+| --- | ---: | ---: | ---: |
+| sqlite3VdbeExec | 5,391,094,599 | 5,579,488,839 | +188,394,240 (+3.495%) |
+| sqlite3BtreeParseCellPtr | 812,089,506 | 794,381,812 | -17,707,694 (-2.181%) |
+| sqlite3BtreeMoveto | 575,787,300 | 579,365,593 | +3,578,293 (+0.621%) |
+| sqlite3RunParser | 63,921,473 | 61,271,825 | -2,649,648 (-4.145%) |
+| lookupName | 24,714,713 | 22,810,574 | -1,904,139 (-7.704%) |
+
+`sqlite3VdbeExec` accounts for more than the whole-program increase from PHI
+uses; improvements elsewhere offset part of it. Its inheritance-only count
+was 5,109,455,094, and main's was 4,383,850,031. The next investigation should
+therefore explain which join admissions or register choices introduce its
+extra transfers, rather than assuming that the PHI-distance change is a win.
+
+Artifacts, relative to the worktree:
+
+- Without PHI uses: `build/regalloc-insights/libfirm-joins/`.
+- With PHI uses: `build/regalloc-insights/libfirm-phi-joins/`.
+- Each contains `results.json`, `function-counts.json`, and an extracted
+  `sqlite3VdbeExec.asm`. Complete annotated assembly is
+  `firm/MultiSource_Applications_sqlite3/0_sqlite3.callgrind.asm` within each.
+- The latter contains `comparison.txt` and `compare.py` for the direct
+  comparison. The production-code difference is
+  `git diff 72fe9c1 b12f529 -- regalloc/regalloc.py`.
+
 ## 2026-10-08: inherit residency at ordinary block entries
 
 Code measured: `41358b3`, on top of `e58a8ba`; this report is amended into

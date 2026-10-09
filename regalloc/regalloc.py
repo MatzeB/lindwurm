@@ -65,7 +65,7 @@ from .liveness import (
     print_liveness,
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
-from .nextuse import LOOP_EXIT_PENALTY
+from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
 
 DEBUG = False
 
@@ -2174,16 +2174,167 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
     ctx.filled_on_entry.add(argument)
 
 
+@dataclass(slots=True)
+class JoinCandidate:
+    """Incoming residency for one original SSA identity at an ordinary join."""
+
+    value: Value = field(repr=False)
+    incoming: dict[Register, float]
+    everywhere: bool
+    distance: int
+    mandatory: bool
+
+
+def _join_register(
+    ctx: RegAllocContext,
+    block: Block,
+    candidate: JoinCandidate,
+    assigned: RegisterUnits,
+) -> Register | None:
+    """Color a selected value, preferring copies already on incoming edges."""
+    value = candidate.value
+    constraint = value.type
+    if isinstance(constraint, FixedRegisterResult) and (
+        value.owner is block or ctx.copy_register_class(value) is None
+    ):
+        assert _available(assigned, constraint.register)
+        return constraint.register
+    register_class = (
+        constraint.register_class
+        if isinstance(constraint, RegisterClassResult)
+        else ctx.copy_register_class(value)
+    )
+    assert register_class is not None
+    registers = [reg for reg in register_class if _available(assigned, reg)]
+    return max(
+        registers, key=lambda reg: candidate.incoming.get(reg, 0.0), default=None
+    )
+
+
+def _join_entry_state(
+    ctx: RegAllocContext, block: Block, next_uses: FlowCursor
+) -> AllocState:
+    """Select residency like libfirm's Belady spiller with all edges known.
+
+    Resident-everywhere values enter the candidate pool; resident-nowhere
+    values do not. Partly resident values compete by next use within the
+    loop, or enter its pressure-limited delayed pool for a use beyond it.
+    Physical locations are chosen afterwards from incoming register votes.
+    """
+    assert ctx.flow is not None
+    state = AllocState()
+    values = [
+        *_block_arguments(ctx, block),
+        *(value for value in ctx.liveness[block].live_in if _tracked(ctx, value)),
+    ]
+    starters: list[JoinCandidate] = []
+    delayed: list[JoinCandidate] = []
+    loop = ctx.flow.loops.node2loop[block]
+    for value in values:
+        incoming: dict[Register, float] = {}
+        count = 0
+        for edge in block.ins:
+            source = (
+                edge.operands[value.number].value if value.owner is block else value
+            )
+            predecessor = ctx.exit_states[edge.source]
+            register = predecessor.register.get(source)
+            if register is not None:
+                count += 1
+                incoming[register] = incoming.get(register, 0.0) + _edge_weight(
+                    ctx, edge
+                )
+            # libfirm propagates the spilled flag from resident incoming
+            # copies. Reconciliation fills that stack copy on other paths.
+            # Original PHIs are distinct identities and start unspilled.
+            if (
+                value.owner is not block
+                and register is not None
+                and source in predecessor.in_memory
+            ):
+                state.in_memory.add(value)
+        mandatory = (
+            isinstance(value.type, FixedRegisterResult)
+            and (value.owner is block or ctx.copy_register_class(value) is None)
+        ) or (
+            isinstance(value.type, RegisterClassResult)
+            and not value.type.register_class.allocatable
+        )
+        # libfirm's beuses stops at a PHI input on the outgoing edge. The
+        # shared flow also follows its later instruction uses; join selection
+        # uses whichever obligation occurs first, in instruction units.
+        ahead = next_uses.lookahead(value)
+        distance = min(ahead.next_use, ahead.transfer) // 4
+        if not mandatory and (not incoming or distance >= NO_NEXT_USE):
+            continue
+        candidate = JoinCandidate(
+            value, incoming, count == len(block.ins), distance, mandatory
+        )
+        if (
+            not mandatory
+            and not candidate.everywhere
+            and loop.depth > 0
+            and distance >= LOOP_EXIT_PENALTY
+        ):
+            candidate.distance = NO_NEXT_USE - 1
+            delayed.append(candidate)
+        else:
+            starters.append(candidate)
+
+    # Reserve the loop's internal demand before carrying delayed values.
+    # Count all active candidates, before register capacity truncates them.
+    remaining: dict[str, int] = {}
+    for bank in ctx.pressure_banks:
+        active_count = sum(bool(bank.domain(c.value.type)) for c in starters)
+        delayed_count = sum(bool(bank.domain(c.value.type)) for c in delayed)
+        pressure = ctx.loop_pressure.get(loop, {}).get(bank.name, 0)
+        remaining[bank.name] = min(
+            len(bank.registers) - active_count,
+            len(bank.registers) - (pressure - delayed_count),
+        )
+    # libfirm assigns the same pending distance to all delayed candidates,
+    # then breaks ties by definition order.
+    for candidate in sorted(delayed, key=lambda c: ctx.value_order[c.value]):
+        if candidate.value.owner is not block and not candidate.everywhere:
+            continue
+        banks = [
+            bank for bank in ctx.pressure_banks if bank.domain(candidate.value.type)
+        ]
+        if any(remaining[bank.name] <= 0 for bank in banks):
+            continue
+        starters.append(candidate)
+        for bank in banks:
+            remaining[bank.name] -= 1
+
+    starters.sort(key=lambda c: (not c.mandatory, c.distance, ctx.value_order[c.value]))
+    assigned = ctx.unallocatable_units
+    for candidate in starters:
+        register = _join_register(ctx, block, candidate, assigned)
+        if register is None:
+            assert not candidate.mandatory
+            continue
+        state.register[candidate.value] = register
+        assigned |= register.register_units
+    for value in values:
+        if value in state.register:
+            continue
+        if value.owner is block:
+            _demote_argument(ctx, block, value)
+            state.in_memory.add(value)
+        elif value not in state.in_memory:
+            _yield_register(ctx, state, value)
+    return state
+
+
 def _entry_state(
     ctx: RegAllocContext, block: Block, next_uses: FlowCursor
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
-    Live-ins inherit the hottest allocated incoming edge's current registers.
-    Block arguments inherit incoming registers where available, without
-    evicting live-ins or filling values that arrive only in memory. Other edges
-    reconcile both register and memory requirements using their own actual
-    representatives. Fixed-register arguments still enforce ABI constraints.
+    Single-predecessor blocks inherit incoming locations. Ordinary joins
+    select PHIs and live-ins together from incoming resident values, ordered
+    by next use. Edges reconcile register and memory requirements using their
+    own actual representatives. Fixed-register arguments enforce the ABI.
 
     With an unallocated predecessor, rank arguments and live-through values
     together by next use. The pressure budget limits only values needed after
@@ -2208,6 +2359,8 @@ def _entry_state(
     assert allocated, (
         f"{get_value_name(block)} is allocated before any of its predecessors"
     )
+    if len(block.ins) > 1 and len(allocated) == len(predecessors):
+        return _join_entry_state(ctx, block, next_uses)
     model_edge = max(
         (edge for edge in block.ins if edge.source in ctx.allocated_blocks),
         key=lambda edge: _edge_weight(ctx, edge),
@@ -2723,9 +2876,10 @@ def _argument_register(
 ) -> Register | None:
     """The register a block argument gets, or None to put it in memory.
 
-    Ordinary joins choose among existing incoming locations, weighted by edge
-    frequency. With an unknown backedge, body preferences decide first and
-    already allocated predecessors only break otherwise unpreferred choices.
+    With one predecessor, inherit its input location. With an unknown
+    backedge, body preferences decide first and already allocated predecessors
+    only break otherwise unpreferred choices. Fully known joins use
+    _join_entry_state() instead.
     """
     assert ctx.flow is not None
     incoming: dict[Register, float] = {}
