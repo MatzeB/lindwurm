@@ -62,9 +62,12 @@ class X86Policy:
     function_alignment: int = 16
     loop_alignment: int = 16
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
-    # Zero keeps the libcall path for every size.
-    memory_inline_max_bytes: int = 64
-    # LLVM's x86 budgets count stores (a copy also needs one load per store).
+    # Zero keeps the libcall path for every size. The store budgets below are
+    # LLVM's for x86 (a copy also needs one load per store); with 16-byte
+    # vector accesses they cover a 128-byte copy and a 256-byte set, which
+    # this limit admits. llc inlines every constant memset up to that size in
+    # SQLite, where 64 bytes left 34 sites zeroing 119 bytes to libc.
+    memory_inline_max_bytes: int = 256
     memory_inline_max_stores: int = 8
     memset_inline_max_stores: int = 16
     # Turn expensive integer-conditioned FP selects into conditional work.
