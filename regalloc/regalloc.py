@@ -3470,10 +3470,29 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             continue
         members = ctx.loop_members[loop]
         used = set().union(*(reads[block] for block in members))
+        entry_weight = sum(
+            _edge_weight(ctx, edge)
+            for member in members
+            for edge in member.ins
+            if edge.source not in members
+        )
         for value in ctx.spill_infos:
             if value in used or value in demoted or value_block(value) in members:
                 continue
             if not any(value in ctx.exit_states[block].in_memory for block in members):
+                continue
+            points = [
+                point
+                for point in ctx.spill_points.get(value, [])
+                if point.block in members
+            ]
+            if (
+                points
+                and sum(_weight(ctx, point.block) for point in points) < entry_weight
+            ):
+                # Evicted only on paths rarer than the loop's entry: the store
+                # there and the restore on the way back to the header cost
+                # less than a store on every entry and a reload after the loop.
                 continue
             if value in ctx.carried and all(
                 value in ctx.entry_states[block].register

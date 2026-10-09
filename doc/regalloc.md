@@ -556,6 +556,14 @@ nothing has to be restored on the back edges, and forgetting the register
 would only add a reload after the loop. Its slot is also filled already when
 it entered in memory, so a boundary that displaces it stores nothing.
 
+A value evicted only on paths that together run less often than the loop is
+entered keeps its register obligation: the store on the rare path and the
+restore on its way back to the header cost less than a store on every entry
+and a reload after the loop. The entry weight is the sum over the loop's
+entry edges; the eviction weight the sum over the recorded eviction points
+inside the loop. A value a boundary displaced without an eviction point is
+still forgotten throughout.
+
 This cleanup does not replay allocation or recover registers that earlier
 decisions reserved unnecessarily. It only changes unused boundary obligations.
 Loop members and original uses are cached once per allocation and reused for
