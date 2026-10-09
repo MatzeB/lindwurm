@@ -702,9 +702,13 @@ def x86_emit_function(
     object_format: ObjectFormat = ObjectFormat.ELF,
     visibility: Visibility = Visibility.DEFAULT,
     avx: bool = False,
+    footer: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     `avx` says whether the function may use VEX encodings (`V_SET0`).
+    By default, include the object-format footer so standalone ELF assembly
+    declares a non-executable stack. Module writers may pass `footer=False`
+    and emit one footer after all functions and globals instead.
 
     Requires SCHEDULED, REGISTERS_ASSIGNED, and BLOCKS_LAYOUTED. Cost analysis
     belongs before emission; prologue/epilogue instructions must already be
@@ -753,3 +757,5 @@ def x86_emit_function(
             for slot in table.entries:
                 target = _block_label(ctx, dispatch.outs[slot].dest)
                 out.write(f"\t.long\t{target}-{label}\n")
+    if footer:
+        out.write(format.module_footer)

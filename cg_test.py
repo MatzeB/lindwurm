@@ -261,9 +261,16 @@ def after_block_layout(
 
 
 def cg_function(
-    ctx: CGContext, llvm_function: LLVMFunction, function_number: int
+    ctx: CGContext,
+    llvm_function: LLVMFunction,
+    function_number: int,
+    *,
+    footer: bool = True,
 ) -> None:
-    """Run the verified generic-to-machine pipeline for one function."""
+    """Run the verified generic-to-machine pipeline for one function.
+
+    Include the assembly footer unless the caller will emit it for the module.
+    """
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
@@ -398,6 +405,7 @@ def cg_function(
         object_format=ctx.object_format,
         visibility=llvm_function.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
+        footer=footer,
     )
     if constant_pool:
         x86_emit_globals(
@@ -675,7 +683,7 @@ def _main() -> None:
             if not llvm_function:
                 continue
             if selected_functions is None or llvm_function.name in selected_functions:
-                cg_function(cg_context, llvm_function, function_number)
+                cg_function(cg_context, llvm_function, function_number, footer=False)
             function_number += 1
         if args.stop_after is None and args.stop_before is None:
             x86_emit_globals(

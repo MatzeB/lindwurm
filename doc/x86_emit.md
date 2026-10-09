@@ -29,6 +29,15 @@ The descriptor names symbols and private labels and supplies format-specific
 sections, directives, relocation suffixes, and module trailers; the emission
 walk itself is object-format-neutral.
 
+`x86_emit_function()` and `cg_function()` include the format's footer by
+default, so standalone ELF function assembly declares a non-executable stack
+with `.note.GNU-stack`. Without that marker, linking can produce a shared
+library that requests an executable stack and cannot be loaded with `dlopen`.
+Module writers can pass `footer=False` and emit the footer once through
+`x86_emit_globals()` after all functions and globals, as the command-line
+compiler does. Repeated footers are safe when concatenating standalone
+functions; each function and global selects its own section.
+
 On Apple Silicon, `llpc` defaults clang to an x86-64 Apple target because the
 backend is x86-64-only. An explicit option such as
 `--target=x86_64-apple-macos11` overrides that default. The resulting LLVM
