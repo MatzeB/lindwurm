@@ -547,6 +547,56 @@ def _loop_local_clobbers(
     return clobbers & state.ctx.loop_clobbers[loop]
 
 
+def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
+    """The registers of the other arguments of blocks `result` feeds through
+    an edge whose entry state is known already: a loop header's, from its
+    back edge."""
+    units: RegisterUnits = 0
+    for use in result.uses:
+        if not isinstance(use, BlockEdgeOperand):
+            continue
+        dest = use.owner.dest
+        boundary = state.ctx.entry_states.get(dest)
+        if boundary is None:
+            continue
+        for number, argument in enumerate(dest.arguments):
+            if number == use.number:
+                continue
+            register = boundary.register.get(argument)
+            if register is not None:
+                units |= register.register_units
+    return units
+
+
+def _free_beside_arguments(
+    state: RegAllocState,
+    result: Value,
+    register_class: RegisterClass,
+    avoid_units: RegisterUnits,
+) -> Register | None:
+    """A free register that is no other argument's, for a value that feeds
+    a block argument but cannot have that argument's register.
+
+    The edge copies the arguments' registers in parallel. Defined in the
+    register of another argument, the value has to leave it before that
+    argument is written; when that argument's value is still live in the
+    register this one wants, the two form a cycle, and a swap of three moves
+    replaces two. Shootout/lists walks a list with the previous and the
+    current node as arguments and loads the next node into the previous
+    one's register. A preference among free registers only: None leaves the
+    choice to `_take_register()`.
+    """
+    units = _argument_units(state, result)
+    if units == 0:
+        return None
+    register = _available_from_class(
+        state.assigned_units, register_class, avoid_units | units
+    )
+    if register is None or _clobbered(avoid_units | units, register):
+        return None
+    return register
+
+
 def _clobbered(clobbered_units: RegisterUnits, register: Register) -> bool:
     register_units = register.register_units
     return (clobbered_units & register_units) != 0
@@ -1521,7 +1571,9 @@ def _assign_results(
             elif reuse is not None:
                 register = reuse
             else:
-                register = _take_register(
+                register = _free_beside_arguments(
+                    state, result, result_type.register_class, avoid_units
+                ) or _take_register(
                     state,
                     result_type.register_class,
                     operation,

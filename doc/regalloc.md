@@ -236,6 +236,16 @@ with `sbb` in a loop and hands the count to `printf` in RSI once
 afterwards: the count stays in one register and is stored once before the
 call.
 
+The fallback register, when the preferred one is taken, is not another
+argument's of the block the value feeds (`_free_beside_arguments()`). An
+edge copies its arguments' registers in parallel, and a value defined in
+one of them has to leave it before that argument is written; when that
+argument's value is still live in the register this one wanted, the copies
+form a cycle, and a swap of three moves replaces two. Shootout/lists walks
+a list carrying the previous and the current node and loads the next node
+where the previous one was. This is a preference among free registers; it
+evicts nothing.
+
 At an ordinary block, a live-in keeps the register it has at the end of the
 allocated predecessor with the highest incoming-edge frequency, and the other
 predecessors are made to match. Edge frequency includes branch probability, so
