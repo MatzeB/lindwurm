@@ -753,10 +753,19 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
             for edge in block.outs
             for operand in edge.operands
         }
+        # A register an instruction of the loop reads or writes as a fixed
+        # operand is as lost to a value living across it as one a call
+        # clobbers: the lookahead records both as clobbers of that value.
         clobbers = 0
         for block in members:
             for operation in block.operations:
                 clobbers |= clobbered_register_units(operation)
+                for constraint in operand_constraints(operation):
+                    if isinstance(constraint, FixedRegisterOperand):
+                        clobbers |= constraint.expected_register.register_units
+                for result in operation.results:
+                    if isinstance(result.type, FixedRegisterResult):
+                        clobbers |= result.type.register.register_units
         ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
