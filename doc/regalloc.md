@@ -211,6 +211,14 @@ back edge copied RAX into RSI on every call. Preferences cannot arbitrarily
 evict another useful live value just to save a copy. Next-use queries advance
 past earlier uses within a block.
 
+Once a block's entry registers are known, a reverse walk propagates result
+preferences through operands that die at a tied instruction. This updates
+copy preferences with header assignments made after immutable lookahead was
+built. The earlier definition can choose the header register before the tied
+instruction would otherwise need a copy. A live operand does not propagate
+the preference, since it and the result must coexist. Ordinary availability
+and clobber checks still apply, as does the existing eviction policy.
+
 Instruction results use the same cross-phi clobber preferences as block
 arguments. A load feeding a phi whose later uses cross a call should start in
 a surviving register, rather than follow the final call-argument register

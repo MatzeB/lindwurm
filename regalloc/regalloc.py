@@ -131,6 +131,9 @@ class RegAllocState:
     current: dict[Value, Value] = field(default_factory=dict)
     in_memory: ValueSet = field(default_factory=set)
     instructions_inserted: bool = False
+    tied_preferences: dict[Value, tuple[Register, float]] = field(
+        default_factory=dict, repr=False
+    )
     # Safe source and position before the first local preservation move.
     # Only used if this value subsequently needs a stack copy.
     preservation_points: dict[Value, SpillPoint] = field(
@@ -464,9 +467,41 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
             ),
             default=None,
         )
+        inherited = state.tied_preferences.get(result)
+        if inherited is not None and inherited[1] >= votes.get(register, 0.0):
+            return inherited
         if register is not None and register in constraint.register_class:
             return register, votes[register]
     return None, 0.0
+
+
+def _inherit_tied_preferences(state: RegAllocState, last_uses: set[OpOperand]) -> None:
+    """Pass known edge destinations backwards through dying tied operands.
+
+    Header registers become known after immutable lookahead was computed.
+    Propagate those preferences before choosing the inputs' definition
+    registers, when a free compatible register may still satisfy them.
+    A dying operand and its tied result can share a register; a still-live
+    operand cannot. The normal availability and eviction checks still apply.
+    """
+    weight = _weight(state.ctx, state.block)
+    for operation in reversed(state.block.operations):
+        for operand, constraint in zip(
+            operation.operands, operand_constraints(operation), strict=True
+        ):
+            if (
+                not isinstance(constraint, RegisterClassOperand)
+                or constraint.tied_to is None
+                or operand not in last_uses
+            ):
+                continue
+            value = operand.value
+            value_type = value.type
+            if not isinstance(value_type, RegisterClassResult):
+                continue
+            register, strength = _desire(state, operation.results[constraint.tied_to])
+            if register is not None and register in value_type.register_class:
+                state.tied_preferences[value] = register, min(strength, weight)
 
 
 def _tie_coalesces(
@@ -3192,6 +3227,7 @@ def _allocate_block(
 
     live_info = ctx.liveness[block]
     last_uses: set[OpOperand] = _compute_last_uses(block, live_info.live_out)
+    _inherit_tied_preferences(state, last_uses)
 
     # An argument nothing reads, such as an unused parameter or a landing
     # pad's selector, would hold its register to the end of the block and be
