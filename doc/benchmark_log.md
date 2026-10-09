@@ -35,6 +35,227 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: loop-entry residency against main, factored and measured broadly
+
+On `claude_2_regalloc_final` from `eabd188` (the "base" below), main `7ba9823`.
+Callgrind instruction counts; the whole-program MultiSource set is the six
+programs of the earlier entries' `ext.toml` (sqlite3, Adobe
+simple_types_constant_folding, siod, spiff, bison, bc), built and
+reference-checked by `scripts/bench.py`, each variant from its own worktree
+so that nothing is compiled from a checkout being edited.
+
+### Where the base stands
+
+The selected SQLite result of the preceding entry does not carry over. The
+base against main: sqlite3 -0.11%, Adobe -4.48%, siod +4.54%, spiff +1.82%,
+bison -0.06%, bc +0.96%; total +1.42%. Statically sqlite3 has 4% more
+instructions and 17% more `(%rsp)` accesses, siod 5% and 82%. By instruction
+category siod executes 373M more register moves and 162M more pushes and
+pops; spiff 139M more stack loads, 125M more stores and 106M more moves;
+sqlite3 157M more stack stores.
+
+Per function, attributed to IR blocks through the emitted block order
+(`build/regalloc-research/tools/realblocks.py`; the totals match
+`callgrind_annotate` exactly):
+
+- siod `leval` +336M: at its loop header all six incoming callee-saved
+  values are turned out because the loop's peak pressure, on a cold path,
+  exhausts the entry budget; RBP is pushed and popped on every call
+  (+160M) and never used. Another +154M are copies at joins whose live-in
+  registers come from the hottest *estimated* edge while the real hot path
+  arrives elsewhere.
+- siod `envlookup` +314M: the inner loop's argument takes the register of
+  its incoming value, which stays live, so three values rotate on every
+  entry and two move back on every exit.
+- spiff `G_do_miller` +417M (+28%): the inner loop, entered 22M times for
+  about three rounds each (the static estimate is ten), restores three
+  memory-resident values into registers at its entry, turning out outer
+  values that are needed only after it, and reverses that at its exit:
+  thirteen instructions per entry. Main leaves them in memory and folds
+  the reads. spiff `X_com` -136M is shrink-wrapping: only RBX is pushed,
+  R12 and R13 are stored on the path that needs them.
+- sqlite3 `sqlite3VdbeExec` +63M: stack stores +41M, register moves +26M,
+  jumps +21M (edge blocks with moves are not forwarded), against 20M
+  fewer ALU instructions and 10M fewer stack loads, spread over many
+  opcode cases. `sqlite3MemCompare` +19M, `sqlite3VdbeMemDynamicify`,
+  `sqlite3RunParser` +9%: values in caller-saved registers are stored
+  before and reloaded after every call, since preservation only uses free
+  registers; main's removed prepass gave such values a flexible copy that
+  allocation placed in a callee-saved register once.
+
+Under the allocator's own cost model (block-frequency-weighted stores,
+reloads and copies it inserts, `tools/measure.py`) the base's VdbeExec
+costs 37 weighted transfers against main's 47 -- 20% less -- while
+executing 1.4% more instructions. The static estimates behind the model
+(every switch case equally likely, a loop exit probability of 0.1) are
+what mislead it; main's structurally conservative rules measure better.
+The model remains the allocator's only guide, so this is a limitation to
+design around, not a constant to tune: the measured counts below are
+kept apart from the estimates throughout.
+
+### Join admission
+
+Replacing the incoming-memory-majority test for PHIs at joins by a
+frequency cost comparison (reloads on edges lacking a register against
+stores on register-only edges plus the reload at the use) gives nothing
+on VdbeExec: 4,459,769,979 with the plain comparison (+12.7M) and exactly
+the base's 4,447,109,719 with a factor of two. Choosing each live-in's
+register at a join by frequency-weighted votes over all edges instead of
+taking the hottest edge's state creates three-register rotations on edges
+(independent per-value choices form permutation cycles; leval 1400 to
+1428 static instructions) and was dropped. libfirm has no mechanism
+against a reload at a join followed by a spill at the next header either;
+its edge reloads do not even set the value's `spilled` flag. LLVM decides
+once per edge bundle by a frequency min-cut and charges a transparent
+block for any register-memory switch inside it.
+
+### Loop entries, factored
+
+The rules, each a commit of its own so they can be measured apart:
+
+- S1: a live-through value that arrives in a register keeps one if any is
+  free, without the peak-pressure budget (`_place_loop_live_in`).
+- S2b: live-through values that arrive in a register are placed before
+  the arguments and before values restored from memory.
+- S3: such a value keeps the register it arrives in unless that is
+  clobbered in the loop or claimed by a loop value's per-round use
+  (`_loop_entry_claims`); if it cannot, it takes no other resident value's
+  register and goes to memory instead; an argument that must turn out a
+  dormant value turns out the holder of its own incoming register first.
+- S5: the push threshold back to main's half-frequency rule (3dcf1b9).
+- S7: `_keep_unused_loop_values_in_memory` keeps the register of a value
+  evicted only on paths rarer than the loop's entry.
+- S6, diagnostic: main's prepass `_split_fixed_clobbered_values` ported.
+
+Whole-program MultiSource totals against main (sqlite3 / siod / spiff in
+brackets):
+
+| Variant | Total | sqlite3 | siod | spiff | bc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | +1.42% | -0.11% | +4.54% | +1.82% | +0.96% |
+| S1 | +1.20% | +0.31% | +1.69% | +3.66% | +1.03% |
+| S5 | +1.70% | +0.09% | +5.25% | +1.82% | +0.98% |
+| S2b | +0.48% | -0.16% | +1.48% | +1.66% | +0.72% |
+| S1+S2b | -0.12% | +0.33% | +0.28% | -0.13% | +0.74% |
+| S2b+S3 | +0.44% | -0.22% | +1.48% | +1.66% | +0.41% |
+| S1+S2b+S3 | -0.29% | +0.03% | +0.28% | -0.33% | +0.43% |
+| S1+S2b+S3+S5 | -0.07% | +0.25% | +0.82% | -0.34% | +0.42% |
+| S1+S5+S2b+S3+S6 | +1.02% | +0.87% | +1.69% | +2.14% | +0.82% |
+| S6 alone | +2.03% | +0.85% | +4.81% | +2.57% | +1.21% |
+| S1+S2b+S3+S7 | -1.39% | +0.04% | -3.55% | -0.33% | +0.43% |
+| candidate (S1+S2b+S3 refined+S7) | -1.70% | -0.84% | -3.60% | -0.34% | +0.58% |
+
+The rules interact: S1 alone moves leval's stores from the loop entry into
+prologue pushes and loses X_com's shrink-wrapping (+198M); with S2b the
+kept values are no longer displaced by restores and both siod and spiff
+recover. S5 trades X_com (+137M) for RunParser and is left out. S6 wins
+statically on every preservation reproducer (VdbeMemDynamicify 58
+instructions against main's 57) and loses dynamically everywhere
+(RecordCompare +50M, VdbeMemDynamicify +9M): proactive movement before a
+conflict is not the answer either; it stays a diagnostic. Preserving at
+the clobber by evicting a dormant occupant (main's half-frequency rule,
+E4) copies the value back at the next join on the interpreter's latch
+(VdbeExec +62M), and letting joins adopt the surviving register (E4b)
+makes that worse (+75M).
+
+`sqlite3VdbeExec` through the substitution harness (the function compiled
+alone and substituted into the saved program, as the preceding entries did):
+
+| Variant | VdbeExec Ir | vs main |
+| --- | ---: | ---: |
+| main | 4,383,840,107 | |
+| base | 4,447,109,719 | +1.44% |
+| S1 | 4,455,749,199 | +1.64% |
+| S2b | 4,467,736,178 | +1.91% |
+| S1+S2b+S3 | 4,464,114,842 | +1.83% |
+| S1+S2b+S3+S7 | 4,464,246,858 | +1.83% |
+| candidate | 4,397,643,206 | +0.31% |
+| S6 alone | 4,466,861,780 | +1.89% |
+| join cost rule, factor 1 / 2 | 4,459,769,979 / 4,447,109,713 | +1.73% / +1.44% |
+
+The candidate's refinement of S3 -- a resident value never takes another
+resident value's register, and an argument turns out the holder of its own
+incoming register first -- is what recovers VdbeExec: the earlier S3
+rotated the serial-type loop's counter out of its register. Against main
+the candidate's sqlite3 is 15,380,783,298 against 15,511,222,437
+instructions: RecordCompare -45M, VdbeMemGrow -20M, PagerAcquire -16M,
+ValueText -15M, BtreeNext -12M; MemCompare +19M and VdbeExec +14M remain.
+siod's leval is -314M and envlookup -80M against main; bc's `execute`, an
+interpreter loop like VdbeExec, is +40M (+12.7%) and the largest remaining
+loss on this set.
+
+Static counts of the extracted reproducers (main / base / candidate):
+G_do_miller 236 / 272 / 242, envlookup 92 / 102 / 90, leval 1354 / 1457 /
+1421, RunParser 284 / 359 / 345, sqlite3GenerateRowIndexDelete 130 / 138 /
+132, RecordCompare 475 / 554 / 531; MemCompare 148 / 149 / 149 and
+VdbeMemDynamicify 57 / 65 / 65 are untouched, their mechanism (preservation
+across calls) being open.
+
+Default set (`scripts/benchmarks.toml`, 43 programs run under Callgrind)
+against main: 375G main, 376G base, 376G candidate in total; geometric mean
+of the per-program ratios 1.005 for the base and 1.003 for the candidate.
+The candidate is more than 1% worse on `Misc/pi` (1.05, as the base) and
+`Shootout/lists` (1.03, as the base), better on `BenchmarkGame/recursive`
+(0.97), and was 1.04 on `Misc-C++/bigfib`, which the base was not: its
+BigInt constructor's loop counter was placed in RDX, which a `mulx` in the
+loop reads as a fixed operand, and moved out and back on every round
+(+130M). `_loop_entry_clobbers()` filtered the lookahead's clobbers by the
+loop's operation clobbers alone and so dropped fixed-register reads and
+writes; counting them (the fourth commit) puts the counter in RDI and the
+loop back to 17 instructions, 233 for the function against main's 238.
+Static instructions over the set: 343,750 main, 337,409 base, 334,463
+candidate; `(%rsp)` accesses 88,559, 92,347, 93,686.
+
+### What still separates main from llc on sqlite3
+
+Main executes 2.20% more instructions than `llc -O2` on sqlite3
+(15,511,222,502 against 15,177,354,113); sqlite3VdbeExec is +5.8%
+(4,383,850,031 against 4,143,937,153). By mnemonic, over the whole
+program (main minus llc): memory moves +649M (stack loads +236M, stack
+stores +206M, other loads +107M), `lea` +308M, `jmp` +113M, `xor` +94M,
+`sub` +76M, `mov $imm` +81M, `setcc` +34M; against that pushes and pops
+-515M, ALU operations with a memory operand -144M (`add mem,reg` 0.95M
+against 89.6M: llc folds a load into its single ALU use far more often),
+`inc` -173M, `movzbl` -60M. In VdbeExec the same: memory moves +301M,
+`lea` +108M, ALU with memory -73M, `jmp` +29M.
+
+So, apart from register allocation, the gap is made of: address and load
+folding (main computes an address with `lea` or loads into a register
+where llc uses the addressing mode or a memory operand; net about +330M);
+block layout (llc tail-duplicates small return blocks -- sqlite3GetVarint
+returns from each early exit in place where main jumps to shared exits with
+copies for their arguments: 78 against 87 instructions, 8 against 15
+jumps, +21% dynamically); constant materialization and `setcc`; and
+memset: llc inlines constant-size memsets up to 508 bytes as vector stores
+(only the 568- and 1008-byte calls remain), where `lower_memory_intrinsics`
+stops at `max_bytes = 64` and calls libc for 34 sites of 119 bytes alone,
+`__memset_avx2_unaligned_erms` executing 50M against 23M instructions. The
+callee-saved registers themselves are roughly a wash by count on main
+(spills +442M against pushes and pops -515M); llc's working values stay in
+registers across calls, main's are stored and reloaded around them
+(sqlite3BtreeInitPage 204 against 160 instructions with 19 stack accesses
+and no pushes). Pricing a pass-through callee-saved value at LLVM's 30% of a
+spill (E8, `CSR_COST_SCALE` in `_spill_restore_cost()`) on top of the
+candidate leaves VdbeExec unchanged and the MultiSource total at -1.61%
+against the candidate's -1.70%: sqlite3 -0.95% (patternCompare -26M,
+VdbeMakeReady +14M), bc +0.19%, but spiff +0.26%, X_com +63M losing its
+shrink-wrapping once more. It stays an experiment (branch
+`claude_2_regalloc_e8`); the callee-saved question needs the placement of
+the saves settled first. The folding, layout and memset items are outside
+the allocator and are taken up on `claude_2_isel` (next entry).
+
+Open: preservation across calls for values in caller-saved registers; the
+join inheritance copies on the real hot path (leval's bb8); the nested
+lookup reproducer (`test/regalloc_nested_lookup.ll`) where the inner
+loop's carried invariant still takes the outer record's register and both
+the base and the candidate pay three transfers per entry and exit where
+main pays one.
+
+Artifacts: `build/regalloc-research/` in the worktree holds the tools, the
+extracted functions with their assemblies, the VdbeExec harness outputs per
+variant and the notes; the variant worktrees were under the session's
+scratchpad.
+
 ## 2026-10-08: isolate rare-use rejection and guard inherited joins
 
 This investigation separates `_lost_before_use()` from the other entry-policy
