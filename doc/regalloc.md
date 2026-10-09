@@ -687,17 +687,23 @@ cannot keep until the back edge (`_carried_preferences()`): mandel's inner
 loop passes its next coordinates to `hypot` in XMM0 and XMM1 every round,
 which that call then clobbers, and the arguments followed those hints out
 of the registers the resident coordinates arrived in. Such a register is
-still wanted afresh on every round, though: an argument with no
-preference of its own leaves the registers other loop values want that
-way, even the one it arrives in (`_loop_entry_register()`), since its copy
-runs once at the entry and theirs would run every round. mandel's zero,
-carried for the loop's comparisons, arrived in XMM1 and kept the next
-coordinate from being computed straight into `hypot`'s argument register.
-A resident value
-whose own register is claimed chooses another, as an argument would, among
-the unclaimed registers, but never one another resident value arrives in --
-that would only move the cost to that value -- and goes to memory when none
-remains. An argument that finds no free surviving register turns out the
+still wanted afresh on every round, though, by the definition of the
+next value: an argument with no preference of its own leaves the
+registers other arguments' next values want at their definitions, even
+the one it arrives in (`_loop_entry_register()`), since its copy runs once
+at the entry and theirs would run every round. mandel's zero, carried for
+the loop's comparisons, arrived in XMM1 and kept the next coordinate from
+being computed straight into `hypot`'s argument register. A use of the
+entering value itself in a clobbered register does not count: it is
+served from wherever the value survives the clobber, every round alike,
+and G_do_miller paid a move on each of its 22M entries for freeing the
+registers its comparison reads.
+
+A resident value whose own register is claimed chooses another, as an
+argument would, among the unclaimed registers, but never one another
+resident value arrives in -- that would only move the cost to that value
+-- and goes to memory when none remains. An argument that finds no free
+surviving register turns out the
 resident value needed furthest away, preferring among the values needed
 only after the loop the one holding a register the argument arrives in:
 that saves the entry copy, and any such victim costs the same store and

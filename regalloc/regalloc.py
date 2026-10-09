@@ -2700,6 +2700,11 @@ def _loop_entry_claims(
         if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
             continue
         hints = next_uses.lookahead(value).hints
+        if clobbered_too:
+            # Only what the next value's definition wants: a use of the
+            # entering value itself in a clobbered register is served from
+            # wherever the value survives the clobber, every round alike.
+            hints = ()
         if value.owner is block:
             hints = (*hints, *_carried_preferences(ctx, block, value, allocated)[1])
         units = 0
