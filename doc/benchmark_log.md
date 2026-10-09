@@ -35,6 +35,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: register preferences for if-hammock joins
+
+Implementation `5190335`, against main `526941a`. Ordinary small acyclic
+if-hammock joins seed soft argument homes from their first allocated incoming
+path, including an empty bypass whose head is already allocated. Later
+non-tied definitions and dying tied chains can use that home under the usual
+availability checks. In BitBench/drop3, all six repeated updating LEAs now
+write the running buffer's register. Removing their edge copies exposes the
+triangles to the existing block-layout policy, which keeps the arms inline
+and branches over them. No block-layout code change was needed.
+
+Compared with `scripts/bench.py -c main=llpc:/home/matze/dev/llparse
+-c wip=llpc:/home/matze/dev/llparse_codex_2 drop3 sqlite3 huffbench salsa20`:
+Callgrind used `--callgrind -e ""`; perf used `--offsets 4 -r 3` on CPU 7.
+Tcl was added to PATH for SQLite's generated inputs. Drop3 was also measured
+with `--all-offsets --cpu 3`; the table uses that final four-position run.
+Salsa20 is not marked layout-sensitive and uses one position; its executable
+is identical, so both configurations reuse the same cached measurement.
+
+| Program | Main Ir | Wip Ir | Ir change | Main cycles | Wip cycles | Cycle change |
+|---|---:|---:|---:|---:|---:|---:|
+| drop3 | 2,043,715,372 | 1,925,321,478 | -5.793% | 449,634,262.5 | 422,558,707.25 | -6.022% |
+| sqlite3 | 15,362,724,345 | 15,343,547,562 | -0.125% | 4,815,538,125.5 | 4,783,302,908.5 | -0.669% |
+| huffbench | 76,919,343,293 | 76,919,343,279 | -14 instructions | 25,836,737,856 | 25,841,764,526.25 | +0.019% |
+| salsa20 | 46,160,443,901 | 46,160,443,901 | unchanged | 11,598,850,560 | 11,598,850,560 | unchanged |
+
+Huffbench's cycle difference is negligible against its roughly 5% spread
+across positions. Drop3's first CPU-7 result was -5.97%; a fresh CPU-7 repeat
+was -5.49%. Both flagged activity on the sibling hardware thread during the
+baseline. The final CPU-3 run produced no disturbance warning and confirms
+the improvement; its position range is 396.29M-485.42M baseline versus
+397.47M-448.70M with the change. These are shared-host measurements, not a
+claim that every individual code position improves.
+
+Static drop3 counts fall from 327 to 307 instructions and from seven to one
+unconditional jump. SQLite falls from 156,924 to 156,723 instructions and
+from 7,140 to 7,101 jumps. Huffbench removes one static move; salsa20's
+assembly is unchanged. All benchmark outputs matched. `--check-regalloc`
+passed for all of drop3 and both complete SQLite translation units: 626
+engine functions and 17 shell functions, including all 81 changed engine
+functions and three changed shell functions. The full suite passed with
+6,558 tests and 14 skips; lint passed.
+
+Reports are under `~/llparse_bench_state/reports/`:
+`join_preferences_ir_2026-10-09.json` combines the successful initial
+three-program counts with the SQLite retry; it records the source reports.
+The initial SQLite setup failed without Tcl, and the redundant huffbench
+recount in the retry was intentionally stopped after its original pair had
+completed. No partial counts are used. Cycle reports are
+`join_preferences_perf_2026-10-09.json`,
+`join_preferences_drop3_cpu7_repeat_2026-10-09.json`, and
+`join_preferences_drop3_cpu3_2026-10-09.json`.
+
 ## 2026-10-09: scratch registers for edge cycles and tied-result hints
 
 Against main `be1dd0e`, following the salsa20 regression exposed by load
