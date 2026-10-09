@@ -1940,7 +1940,9 @@ def _isel_bit_test(
     return add_reg_res(operation, op.RES_EFLAGS)
 
 
-def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
+def _isel_icmp_flags(
+    ctx: X86ISel, llvm_icmp: Operation, *, local_flags: bool = False
+) -> tuple[CCODE, Value]:
     """The flags of an integer comparison and the condition to test them for.
 
     The shape of the comparison decides the instruction, the first match
@@ -1953,10 +1955,11 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
        since `test` cannot take memory twice.
     4. Anything else: `cmp`.
 
-    A load is folded only when the comparison has a single user in its own
-    block. Its flags then need not reach another block, where the scheduler
-    would have to repeat the comparison, which it cannot do for one that
-    reads memory.
+    A load is folded only when the flags stay in the comparison's block:
+    when a `setcc` right there turns them into a value (`local_flags`), or
+    when the comparison's single user is an instruction of that block. Flags
+    that reach another block would have the scheduler repeat the comparison
+    there, which it cannot do for one that reads memory.
     """
     pred = g.attr(llvm_icmp, "pred")
     lhs, rhs = g.data_inputs(llvm_icmp)
@@ -1998,7 +2001,7 @@ def _isel_icmp_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[CCODE, Value]:
         compare_zero = True
 
     users = g.data_uses(llvm_icmp)
-    fold_loads = (
+    fold_loads = local_flags or (
         len(users) == 1
         and isinstance(users[0], OpOperand)
         and (g.value_block(users[0].owner) is g.value_block(llvm_icmp))
@@ -2997,6 +3000,11 @@ def _isel_bitwise(
     # of a narrow value.
     fold = imm is None and _gpr_bits(llvm_binop.results[0]) in (32, 64)
     match = _match_load_address_operand(ctx, rhs) if fold else None
+    if match is None and fold:
+        # These commute: either operand may be the one read from memory.
+        match = _match_load_address_operand(ctx, lhs)
+        if match is not None:
+            lhs, rhs = rhs, lhs
     if imm is not None:
         op = immediate
         operation = new_mi_operation(op, block, op.properties_type(src2=imm))
@@ -3256,6 +3264,11 @@ def _isel_add_sub(
     imm = _match_arithmetic_immediate(rhs)
     fold = imm is None and not narrow
     match = _match_load_address_operand(ctx, rhs) if fold else None
+    if match is None and fold and not subtract:
+        # An add reads either operand from memory; a LEA neither.
+        match = _match_load_address_operand(ctx, lhs)
+        if match is not None:
+            lhs, rhs = rhs, lhs
     if match is None and lea and not narrow:
         address = _isel_arithmetic_lea(ctx, llvm_binop)
         if address is not None:
@@ -4812,7 +4825,7 @@ def _value_icmp(ctx: X86ISel, value: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, value)) is not None:
         assert isinstance(result, Value)
         return result
-    condition, flags = _isel_icmp_flags(ctx, value)
+    condition, flags = _isel_icmp_flags(ctx, value, local_flags=True)
     if _byte_boolean(value.results[0]):
         return _setcc_byte(isel_parent(ctx, value), flags, condition)
     return _setcc(ctx, isel_parent(ctx, value), flags, condition)

@@ -6,8 +6,8 @@
   .p2align\t4, 0x90 (esc)
   .type\tfacts,@function (esc)
   facts:
-  \tmovl\t(%rdi), %edi (esc)
-  \tleal\t(%rdi,%rsi), %eax (esc)
+  \tmovq\t%rsi, %rax (esc)
+  \taddl\t(%rdi), %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tfacts, .Lfunc_end0-facts (esc)

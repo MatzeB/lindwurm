@@ -228,7 +228,7 @@ participate in address matching.
 - It sums constants into the displacement, keeps at most two registers and a
   scale of up to 8, and puts a `dso_local` global without an index in as a
   RIP-relative displacement.
-- It keeps an `add` whose right operand is a single-use load, so that the load
+- It keeps an `add` with a single-use load as either operand, so that the load
   folds into the `add` instead, and a `sub` that a comparison of the same
   operands sits next to (`sub_has_comparison()`), so that CSE can share their
   flags (`doc/x86_cse.md`).
@@ -287,8 +287,19 @@ both a separate ordered load and another constant read on every iteration.
 Noncommutative operations still fold only the right operand, and each
 family's legality checks (including legacy SSE vector alignment) still apply.
 
-Folding instructions: the right operand of `add`, `sub`, `and`, `or`, `xor`
-and the SSE arithmetic; the divisor of 32/64-bit `div`/`idiv`;
+A comparison folds a load when its flags stay in its block: when a `setcc`
+turns them into a value right there, or when its single user is an
+instruction of that block (a branch, a select). Flags that reached another
+block would have the scheduler repeat the comparison there, which it cannot
+do for one that reads memory. Before the `setcc` case was recognized, every
+comparison whose result was returned or stored loaded first and compared
+registers; llc's sqlite3 executes 144M more ALU instructions with a memory
+operand than ours did, `add mem, reg` alone 89.6M against 0.95M.
+
+Folding instructions: either operand of `add`, `and`, `or` and `xor`, which
+commute -- an add that reads its left operand from memory is an `add`, not a
+LEA -- and the right operand of `sub` and the SSE arithmetic; the divisor
+of 32/64-bit `div`/`idiv`;
 either factor of `imul`; the source of `movsx`/`movzx`;
 either side of `cmp` and `test`; an indirect call target (`call *mem`).
 

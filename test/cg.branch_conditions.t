@@ -72,8 +72,7 @@
   \tmovq\t%rdx, %rcx (esc)
   .LBB3_2:
   \tmovslq\t%eax, %rdx (esc)
-  \tmovl\t(%rdi,%rdx,4), %edx (esc)
-  \tcmpl\t$7, %edx (esc)
+  \tcmpl\t$7, (%rdi,%rdx,4) (esc)
   \tleal\t1(%rax), %eax (esc)
   \tsete\t%dl (esc)
   \tmovzbl\t%dl, %edx (esc)
