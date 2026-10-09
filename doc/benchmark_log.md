@@ -327,7 +327,22 @@ in a register (`_restore_at_entry()`, the eleventh commit, `f31bf9c`);
 heapsort's `main` has one reload of the slot and 221 instructions
 against 223. `test/regalloc_loop_exit_restore.ll` is the shape, and
 `cg.regalloc_boundary_values.t` moves the same reload behind its loop's
-back-edge branch. Measured below once its runs complete.
+back-edge branch.
+
+Measured on top of S9+S8 (main / s89 / s10 = `f31bf9c`). MultiSource:
+total 44,869,467,139 / 44,103,695,828 / 44,023,204,380 (0.9829 to
+0.9811): siod 12,381,999,209 to 12,302,158,369, all of it `envlookup`
+(-79.8M, the same shape at its loop exits), sqlite3 -0.65M (VdbeExec
+-0.55M), bison -62, the other three identical. Default set: total
+374,339,756,544 to 374,303,756,534 (0.9986 to 0.9985 against main),
+geometric mean 0.9975 to 0.9972; exactly three programs change: n-body
+2,235,233,062 to 2,215,233,048 (0.9977 against main, from 1.0068: the
+loop bound reloaded after its inner loop on every outer round, above, is
+the same flaw) and both heapsorts by -8.0M (0.9570). With the three
+definition-time and placement rules together, both sets are below main:
+the MultiSource set by 1.89%, the default set by 0.15% in total and 0.28%
+in the geometric mean; above main remain mandel 1.0103, functionobjects
+1.0055, nsieve-bits 1.0027 and bc 1.0056.
 
 ### What still separates main from llc on sqlite3
 
