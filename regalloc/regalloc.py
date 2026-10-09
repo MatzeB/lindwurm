@@ -2674,8 +2674,13 @@ def _loop_entry_claims(
     fixed-register uses, and for an argument those its back edges carry the
     next value in. A resident live-in leaves such a register to that value:
     a copy there would recur every round, where its own costs once at entry."""
+    assert ctx.flow is not None
     claims: dict[Value, RegisterUnits] = {}
     threshold = 0.5 * _weight(ctx, block)
+    # A register the loop clobbers serves a value's use in it on the first
+    # round only, so it is no claim: the value is placed there again on
+    # every round whatever register it enters in.
+    clobbered = ctx.loop_clobbers[ctx.flow.loops.node2loop[block]]
     for value in entries:
         if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
             continue
@@ -2684,7 +2689,7 @@ def _loop_entry_claims(
             hints = (*hints, *_carried_preferences(ctx, block, value, allocated)[1])
         units = 0
         for hint in hints:
-            if hint.weight >= threshold:
+            if hint.weight >= threshold and not _clobbered(clobbered, hint.register):
                 units |= hint.register.register_units
         if units:
             claims[value] = units
@@ -2954,7 +2959,15 @@ def _carried_preferences(
         cursor.move(definition)
         carried = cursor.lookahead(value)
         units |= carried.may_clobber
-        hints.extend(carried.hints)
+        # A register the carried value cannot keep until the back edge is
+        # no preference for the argument: the copy happens either way.
+        # mandel's inner loop passes its next coordinates to hypot in
+        # XMM0 and XMM1 on every round, which that call then clobbers.
+        hints.extend(
+            hint
+            for hint in carried.hints
+            if not _clobbered(carried.may_clobber, hint.register)
+        )
     return units, tuple(hints)
 
 

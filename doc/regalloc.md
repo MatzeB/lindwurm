@@ -679,7 +679,14 @@ argument may still turn out a resident value needed later than itself.
 
 A loop value claims a register it wants on most rounds: that of a
 fixed-register use at least half as frequent as the header, or one a back
-edge delivers its next value in (`_loop_entry_claims()`). A resident value
+edge delivers its next value in (`_loop_entry_claims()`). A register the
+loop clobbers is no claim: the value is placed in it afresh on every
+round whatever it enters in, so the entry serves the first round only.
+Nor does a carried value lend its argument a preference for a register it
+cannot keep until the back edge (`_carried_preferences()`): mandel's inner
+loop passes its next coordinates to `hypot` in XMM0 and XMM1 every round,
+which that call then clobbers, and the arguments followed those hints out
+of the registers the resident coordinates arrived in. A resident value
 whose own register is claimed chooses another, as an argument would, among
 the unclaimed registers, but never one another resident value arrives in --
 that would only move the cost to that value -- and goes to memory when none
