@@ -430,11 +430,14 @@ allocator already tracks, and its last-use operands carry over. On x86,
 `RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
 arithmetic and comparisons, and multiply-adds, which read the addend in the
 `213` or `231` form and a multiplicand in the `132` form. Repeated operands
-may fold together if the target consumes every occurrence in the replacement;
-folding only one and still reloading the others is declined by the target.
+may fold together when the value dies at this operation and the target
+consumes every occurrence in the replacement. The target declines folding
+only one occurrence and still reloading the others.
 For example, x86 can read a self-test's two identical inputs with one
-memory comparison against zero. This does not change boundary residency or
-sink an already allocated reload to its later user.
+memory comparison against zero. A value still live on an outgoing edge keeps
+its reload: folding would merely move the reload into a successor and can
+disturb residency and spill-slot sharing. This does not change boundary
+residency or sink an already allocated reload to its later user.
 
 ## Recomputing instead of copying
 

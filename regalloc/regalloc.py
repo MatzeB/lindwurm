@@ -3173,6 +3173,8 @@ def _fold_reload(
     not considered: a value back in a register there is reloaded there.
     Targets may fold repeated inputs together (such as TEST x,x); their
     fold hook must reject a partial fold that still needs the same reload.
+    Repeated inputs must die here: otherwise folding merely moves their
+    reload to a successor and can disturb boundary residency and spilling.
     """
     ctx = state.ctx
     if operation.name.has_trait(UNSCHEDULED) or operation.name is ARBITRARY:
@@ -3195,6 +3197,14 @@ def _fold_reload(
             or original not in state.in_memory
             or original not in ctx.spill_infos
             or _is_rematerializable(original)
+        ):
+            continue
+        same_value = [
+            operand for operand in operands if _origin(ctx, operand.value) is original
+        ]
+        if any(operand.value is not value for operand in same_value) or (
+            len(same_value) > 1
+            and not any(operand in last_uses for operand in same_value)
         ):
             continue
         if any(

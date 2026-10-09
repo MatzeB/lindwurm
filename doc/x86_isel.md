@@ -877,7 +877,7 @@ The integer OR and logical-select forms follow the same decision; shared
 logical subtrees stay materialized rather than being duplicated.
 
 Spill folding also recognizes `TEST x,x` at 8, 16, 32, or 64 bits when `x`
-is only in a private spill slot and has no later use in the block. It becomes
+is only in a private spill slot and dies at that instruction. It becomes
 a same-width memory `CMP` against zero, consuming both register inputs and
 preserving the modeled flags. The value-flow checker maps both old inputs
 to the slot. Ordinary folds still reject repeated inputs if another copy of

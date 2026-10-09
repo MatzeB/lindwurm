@@ -72,7 +72,8 @@ def test_distinct_test_operands_are_not_a_self_test() -> None:
     assert fold_reload(test, 1, function.stack_objects[0]) is None
 
 
-def test_allocator_folds_both_reads_of_a_spilled_byte() -> None:
+@pytest.mark.parametrize("live_out", [False, True])
+def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> None:
     clobbers = sum(r.register_units for r in CLS_GR64 if r is not R_RSP)
     (function,) = parse_mir(
         StringIO(f"""mi_function f scheduled {{
@@ -81,17 +82,17 @@ def test_allocator_folds_both_reads_of_a_spilled_byte() -> None:
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, x:GR64@sub_8bit
         result:GR64@sub_8bit = SETCCr EQUAL | flags:%EFLAGS
         RET64
-      exit: sc, result
+      exit: sc, result, {"x" if live_out else "result"}
       }}
-      exit(s2:state, ret:%RAX) {{ }}
+      exit(s2:state, ret:%RAX, extra:%RDX) {{ }}
     }}""")
     )
     snapshot = snapshot_value_flow(function, VALUE_FLOW_HOOKS)
     x86_allocate_registers(function)
     operations = [op.name.name for block in function for op in block]
-    assert "CMP8mi" in operations
-    assert "TEST8rr" not in operations
-    assert "MOV64rm" not in operations
+    assert ("CMP8mi" in operations) is not live_out
+    assert ("TEST8rr" in operations) is live_out
+    assert ("MOV64rm" in operations) is live_out
     context = MIVerifyContext()
     check_function(context, function)
     assert not context.errors, context.errors
