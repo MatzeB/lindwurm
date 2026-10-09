@@ -225,6 +225,17 @@ of a surviving register earlier can increase pressure on other values; this
 is a coalescing preference, not a guarantee of fewer spills throughout the
 function.
 
+A clobber after the loop does not disqualify the preferred register of a
+value defined inside it (`_loop_local_clobbers()`), neither for a result
+nor for the operand a tied result takes over. The loop entry already
+counts survival that way (`_loop_entry_clobbers()`, below), so the
+argument may sit in a register a call after the loop clobbers; had its
+definition refused that register, the two would have copied back and forth
+on every iteration to save one preservation at the exit. Misc/pi counts
+with `sbb` in a loop and hands the count to `printf` in RSI once
+afterwards: the count stays in one register and is stored once before the
+call.
+
 At an ordinary block, a live-in keeps the register it has at the end of the
 allocated predecessor with the highest incoming-edge frequency, and the other
 predecessors are made to match. Edge frequency includes branch probability, so
@@ -352,7 +363,9 @@ prefers another, unless that use runs at least as often as the operation:
 the copy that lands the result there runs every time the operation does.
 Misc/pi's loop counts with `sbb`, and `printf` reads the total once, in
 RSI, after the loop; copying the count into RSI and back on every round
-served that single read.
+served that single read. The same holds for a clobber: the operand's
+register is given up only for a clobber inside the loop being allocated
+(`_loop_local_clobbers()`, above), not for the call after it.
 
 ## Reading a spilled operand from its slot
 

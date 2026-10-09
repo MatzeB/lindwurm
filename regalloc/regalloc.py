@@ -525,6 +525,28 @@ def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     return ahead.may_clobber if rematerializable else ahead.affinity_clobbers
 
 
+def _loop_local_clobbers(
+    state: RegAllocState, clobbers: RegisterUnits
+) -> RegisterUnits:
+    """Of `clobbers`, those inside the loop being allocated.
+
+    A value defined in a loop may take a register that is only clobbered
+    after the loop is left: preserving it once at the exit costs less than
+    the copy every iteration would make when its loop-carried successor,
+    or the operand it is tied to, sits in that register. The loop entry
+    counts survival the same way (`_loop_entry_clobbers()`), so the two
+    choices agree on the register. Misc/pi counts in a loop with `sbb` and
+    hands the count to `printf` in RSI once afterwards.
+    """
+    flow = state.ctx.flow
+    if flow is None:
+        return clobbers
+    loop = flow.loops.node2loop.get(state.block)
+    if loop is None:
+        return clobbers
+    return clobbers & state.ctx.loop_clobbers[loop]
+
+
 def _clobbered(clobbered_units: RegisterUnits, register: Register) -> bool:
     register_units = register.register_units
     return (clobbered_units & register_units) != 0
@@ -1198,9 +1220,10 @@ def _pin_fixed_and_tied(
             # The tied result inherits this operand's register, so a result
             # living across a call constrains where the operand may sit too.
             tied_avoid_units = _avoid_units(state, tied_result)
+            local_avoid_units = _loop_local_clobbers(state, tied_avoid_units)
             desired_register, desired_weight = _desire(state, tied_result)
             if desired_register is not None and _clobbered(
-                tied_avoid_units, desired_register
+                local_avoid_units, desired_register
             ):
                 desired_register = None
             # Commute when the other operand's register suits the tied result
@@ -1235,7 +1258,7 @@ def _pin_fixed_and_tied(
                                 and _tie_coalesces(
                                     state,
                                     tied_constraint,
-                                    tied_avoid_units,
+                                    local_avoid_units,
                                     current_register,
                                     desired_register,
                                     desired_weight,
@@ -1244,7 +1267,7 @@ def _pin_fixed_and_tied(
                             and _tie_coalesces(
                                 state,
                                 tied_constraint,
-                                tied_avoid_units,
+                                local_avoid_units,
                                 other_register,
                                 desired_register,
                                 desired_weight,
@@ -1265,7 +1288,7 @@ def _pin_fixed_and_tied(
             if last_use and _tie_coalesces(
                 state,
                 tied_constraint,
-                tied_avoid_units,
+                local_avoid_units,
                 current_register,
                 desired_register,
                 desired_weight,
@@ -1472,7 +1495,7 @@ def _assign_results(
             avoid_units = _avoid_units(state, result)
             desired_register = _desired_register(state, result)
             can_use_desired = desired_register is not None and not _clobbered(
-                avoid_units, desired_register
+                _loop_local_clobbers(state, avoid_units), desired_register
             )
             if can_use_desired and not _available(
                 state.assigned_units, desired_register
