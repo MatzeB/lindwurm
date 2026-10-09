@@ -326,3 +326,10 @@ their own linking phase to encourage fall-through out of loops.
   CFGs checked for every block being placed exactly once.
 - `test/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
   emitted assembly.
+
+Join-register coalescing also affects the graph this pass sees. A split
+bypass containing an edge copy remains a real block and can hide the
+triangle from the forward-join rule. When allocation gives the incoming
+definition the join argument's register, the bypass becomes a forwarding
+block; layout sees the triangle and keeps its arm inline, emitting the
+inverted branch over it. This needs no separate target layout exception.

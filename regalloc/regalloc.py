@@ -3,7 +3,9 @@
 Requires split critical edges and repaired unspillable register lifetimes.
 Target hooks create copies and stack operations. An optional copy-register
 class hook enables preservation before spilling; boundary arguments and
-edge reconciliation make every register transfer explicit in SSA. See doc/regalloc.md.
+edge reconciliation make every register transfer explicit in SSA. Small if-hammock
+joins share soft register homes from the first allocated incoming path, including
+empty bypasses. See doc/regalloc.md.
 """
 
 from __future__ import annotations
@@ -40,9 +42,11 @@ from mir.dead_code import remove_dead_code
 from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
+    ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
+    MIOperationName,
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
@@ -262,6 +266,7 @@ class RegAllocContext:
     # reconciled from whichever end is allocated second.
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
     exit_states: dict[Block, AllocState] = field(default_factory=dict)
+    join_preferences: dict[Value, Register] = field(default_factory=dict, repr=False)
     # Values feeding a block argument that was demoted to memory, per edge. The
     # edge operand is gone by then, so the store is driven from here.
     pending_transfers: dict[BlockEdge, list[Transfer]] = field(default_factory=dict)
@@ -447,10 +452,12 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                 continue
             edge = use.owner
             boundary = state.ctx.entry_states.get(edge.dest)
-            if boundary is None:
-                continue
             target = edge.dest.arguments[use.number]
-            target_register = boundary.register.get(target)
+            target_register = (
+                boundary.register.get(target)
+                if boundary is not None
+                else state.ctx.join_preferences.get(target)
+            )
             if (
                 target_register is not None
                 and target_register in constraint.register_class
@@ -3734,6 +3741,80 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
             boundary.current[value] = reloaded
 
 
+def _hammock_joins(entry: Block) -> set[Block]:
+    """Small acyclic if regions whose only exit is their join.
+
+    Include nested conditionals and split edges, but do not speculate across
+    loop backedges, exits, or large control regions. RPO gives a cheap cycle
+    rejection and bounds the amount of graph inspected for each candidate.
+    """
+    order = _cfg_rpo(entry)
+    positions = {block: index for index, block in enumerate(order)}
+    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    joins: set[Block] = set()
+    for join in order:
+        if not 2 <= len(join.ins) <= 8:
+            continue
+        head = dominators.immediate_dominator(join)
+        if head is None or len(head.outs) != 2:
+            continue
+        pending = [head]
+        seen: set[Block] = set()
+        valid = True
+        while pending and valid:
+            block = pending.pop()
+            if block is join or block in seen:
+                continue
+            seen.add(block)
+            if len(seen) > 32 or not block.outs:
+                valid = False
+                break
+            for edge in block.outs:
+                if not positions[block] < positions[edge.dest] <= positions[join]:
+                    valid = False
+                    break
+                pending.append(edge.dest)
+        if valid:
+            joins.add(join)
+    return joins
+
+
+def _record_join_preferences(
+    ctx: RegAllocContext, block: Block, joins: set[Block]
+) -> None:
+    """The first allocated incoming edge establishes a shared soft home.
+
+    Later definitions consult this home before selecting their result registers,
+    including non-tied instructions whose inputs die at the definition. Entry
+    allocation remains authoritative if pressure prevents coalescing an edge.
+    """
+    boundary = ctx.exit_states[block]
+    for outgoing in block.outs:
+        edge = outgoing
+        # A split bypass edge need not be allocated before the other arm.
+        # Its jump changes no registers; consult the head's exit directly.
+        bypass = edge.dest
+        if (
+            bypass not in joins
+            and len(bypass.ins) == 1
+            and len(bypass.outs) == 1
+            and len(bypass.operations) == 1
+            and not bypass.terminator().results
+            and isinstance(name := bypass.terminator().name, MIOperationName)
+            and name.control_flow is ControlFlowShape.JUMP
+        ):
+            edge = bypass.outs[0]
+        if edge.dest not in joins:
+            continue
+        for operand, argument in zip(edge.operands, edge.dest.arguments, strict=True):
+            value = operand.value
+            if edge is not outgoing and value.owner is bypass:
+                value = outgoing.operands[value.number].value
+            register = boundary.register.get(_origin(ctx, value))
+            if register is not None:
+                ctx.join_preferences.setdefault(argument, register)
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -3768,6 +3849,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
 
     entry = function.entry()
     edges: list[BlockEdge] = []
+    joins = _hammock_joins(entry)
     for block in _cfg_rpo(entry):
         next_uses = ctx.flow.cursor(block)
 
@@ -3786,6 +3868,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
 
         exit_state = _snapshot(state)
         ctx.exit_states[block] = exit_state
+        _record_join_preferences(ctx, block, joins)
         if DEBUG:
             print(f"Exit state {get_value_name(block)}: {exit_state.describe()}")
         for edge in block.outs:

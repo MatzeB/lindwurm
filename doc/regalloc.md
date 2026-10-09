@@ -224,6 +224,26 @@ connected by weighted copy preferences, checks interference before merging
 groups, and recolors those groups. Such recoloring is outside this local
 preference update.
 
+Ordinary if-hammock joins acquire a shared soft register home before their
+entry is allocated. The first allocated incoming edge seeds each argument's
+home from its exit locations. An empty split bypass can seed it directly
+from the conditional head, so reversing the branch does not hide the old
+value's register until after the updating arm. Later definitions vote for
+that home, including non-tied forms such as LEA; dying inputs are released
+before result allocation, so their registers are available. Existing
+backwards propagation carries the vote through dying tied operands, and
+allocator copies retain their original value identity. No new interference
+or eviction exception is introduced: a live input still prevents reuse.
+
+The recognition is deliberately bounded to eight incoming edges and 32
+blocks between the immediate dominator and join. Every path must reach the
+join without a backedge or another exit. Nested ifs and split edges qualify;
+loop headers and regions with side exits retain the existing policy. The
+home is a preference, not a reservation: final entry allocation reconciles
+actual residency and pressure can still require edge transfers. Removing
+those transfers can expose empty split blocks to layout's forwarding pass,
+which then keeps conditional arms inline under its existing join policy.
+
 Instruction results use the same cross-phi clobber preferences as block
 arguments. A load feeding a phi whose later uses cross a call should start in
 a surviving register, rather than follow the final call-argument register

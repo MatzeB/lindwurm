@@ -897,3 +897,45 @@ def test_join_does_not_reload_a_partly_resident_phi_for_a_rare_use(
         assert argument not in context.entry_states[join].register
         assert argument in context.entry_states[join].in_memory
         assert argument in context.demoted_arguments
+
+
+@pytest.mark.parametrize("bypass_first", [False, True])
+@pytest.mark.parametrize("keep_old_live", [False, True])
+@pytest.mark.parametrize("tied_update", [False, True])
+def test_hammock_result_prefers_bypass_register(
+    bypass_first: bool, keep_old_live: bool, tied_update: bool
+) -> None:
+    function, entry, old = _function()
+    arm, bypass, join = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((arm, bypass, join))
+    argument = join.add_argument(RegisterClassResult(CLS))
+    _op(entry, BRANCH)
+    for block in (bypass, arm) if bypass_first else (arm, bypass):
+        entry.add_successor(block)
+    _op(bypass, JUMP)
+    bypass.add_successor(join).add_operand(old)
+    temporary = _op(arm).add_result(RegisterClassResult(CLS))
+    definition = _op(arm)
+    # Like LEA, both inputs may die and neither is tied to the result.
+    _input(definition, temporary)
+    _input(definition, old)
+    result = definition.add_result(RegisterClassResult(CLS))
+    if tied_update:
+        update = _op(arm)
+        add_mi_operand(update, RegisterClassOperand(CLS, tied_to=0), result)
+        result = update.add_result(RegisterClassResult(CLS, tied_to=0))
+    if keep_old_live:
+        _input(_op(arm), old)
+    _op(arm, JUMP)
+    arm.add_successor(join).add_operand(result)
+    _input(_op(join), argument)
+    _op(join, END)
+    _allocate(function)
+    if keep_old_live:
+        assert get_register(result) is not REGS[0]
+    else:
+        assert get_register(result) is REGS[0]
+        assert get_register(argument) is REGS[0]
+        assert not any(
+            op.name is COPY for block in function.blocks for op in block.operations
+        )
