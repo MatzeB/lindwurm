@@ -42,19 +42,24 @@ instruction counts on the MultiSource set of the earlier entries (sqlite3,
 Adobe simple_types_constant_folding, siod, spiff, bison, bc). The two
 changes come from comparing main with `llc -O2` on sqlite3: llc executes
 144M more ALU instructions with a memory operand and 163M fewer plain
-loads, and inlines every constant memset up to 508 bytes. The run below
-measured both commits together; separate runs follow.
+loads, and inlines every constant memset up to 508 bytes. Each change was
+measured on its own against the same main run (folding `9219821`, memset
+`285b8c5`, each main plus that one commit) and both together (`c78e55e`):
 
-| Program | main Ir | branch Ir | change |
-| --- | ---: | ---: | ---: |
-| MultiSource/Applications/sqlite3 | 15,511,222,408 | 15,497,756,555 | -0.09% |
-| Adobe-C++/simple_types_constant_folding | 3,298,067,349 | 3,279,819,335 | -0.55% |
-| MultiSource/Applications/siod | 12,845,310,426 | 12,845,310,413 | -0.00% |
-| MultiSource/Applications/spiff | 10,878,729,000 | 10,878,727,335 | -0.00% |
-| MultiSource/Benchmarks/Prolangs-C/bison/mybison | 7,191,235 | 7,193,800 | +0.04% |
-| MultiSource/Benchmarks/Ptrdist/bc | 2,328,946,721 | 2,329,243,005 | +0.01% |
+| Program | main Ir | folding | memset | both |
+| --- | ---: | ---: | ---: | ---: |
+| MultiSource/Applications/sqlite3 | 15,511,222,408 | -13,112 | -13,452,627 (-0.09%) | -13,465,853 (-0.09%) |
+| Adobe-C++/simple_types_constant_folding | 3,298,067,349 | -18,248,014 (-0.55%) | 0 | -18,248,014 (-0.55%) |
+| MultiSource/Applications/siod | 12,845,310,426 | 0 | +1,017 | -13 |
+| MultiSource/Applications/spiff | 10,878,729,000 | -24 | -1,711 | -1,665 |
+| MultiSource/Benchmarks/Prolangs-C/bison/mybison | 7,191,235 | +2,565 (+0.04%) | +26 | +2,565 (+0.04%) |
+| MultiSource/Benchmarks/Ptrdist/bc | 2,328,946,721 | -750,183 (-0.03%) | +1,046,453 (+0.04%) | +296,284 (+0.01%) |
 
-Total -0.07%. On sqlite3 libc's `__memset_avx2_unaligned_erms` executes
+Folding -19.0M in total, memset -12.4M, both -0.07%: the Adobe gain is
+the folding (its comparisons with `setcc`), the sqlite3 gain the memset
+limit, and they do not interact. bc's +1.0M under the memset limit is all
+in `get_array_num` (libc's memset is unchanged there); folding takes
+0.75M off `execute`. On sqlite3 libc's `__memset_avx2_unaligned_erms` executes
 31.6M instructions against 49.9M (67 of 457 memset calls are inlined, 13
 of 210 memcpy calls), `sqlite3_malloc` -3.1M, while `sqlite3VdbeMemGrow`
 +3.2M, `sqlite3VdbeExec` +2.6M and `sqlite3BtreeCursor` +2.0M. Statically
