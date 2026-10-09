@@ -14,7 +14,7 @@ and restores the callee-saved registers it borrows:
   \txorl\t%ecx, %ecx (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \tmovq\t(%rdi,%rax,8), %rdx (esc)
+  \tmovq\t(%rdi,%rcx,8), %rdx (esc)
   \tcmpq\t$12345, %rdx (esc)
   \tjne\t.LBB0_6 (esc)
   \tcmpq\t$1, (%rdi) (esc)
@@ -65,11 +65,10 @@ and restores the callee-saved registers it borrows:
   \tmovq\t16(%rsp), %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_6:
-  \taddq\t%rdx, %rcx (esc)
-  \tincq\t%rax (esc)
-  \tcmpq\t%rax, %rsi (esc)
+  \taddq\t%rdx, %rax (esc)
+  \tincq\t%rcx (esc)
+  \tcmpq\t%rcx, %rsi (esc)
   \tjne\t.LBB0_1 (esc)
-  \tmovq\t%rcx, %rax (esc)
   \taddq\t$72, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:

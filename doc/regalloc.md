@@ -686,7 +686,14 @@ Nor does a carried value lend its argument a preference for a register it
 cannot keep until the back edge (`_carried_preferences()`): mandel's inner
 loop passes its next coordinates to `hypot` in XMM0 and XMM1 every round,
 which that call then clobbers, and the arguments followed those hints out
-of the registers the resident coordinates arrived in. A resident value
+of the registers the resident coordinates arrived in. Such a register is
+still wanted afresh on every round, though: an argument with no
+preference of its own leaves the registers other loop values want that
+way, even the one it arrives in (`_loop_entry_register()`), since its copy
+runs once at the entry and theirs would run every round. mandel's zero,
+carried for the loop's comparisons, arrived in XMM1 and kept the next
+coordinate from being computed straight into `hypot`'s argument register.
+A resident value
 whose own register is claimed chooses another, as an argument would, among
 the unclaimed registers, but never one another resident value arrives in --
 that would only move the cost to that value -- and goes to memory when none

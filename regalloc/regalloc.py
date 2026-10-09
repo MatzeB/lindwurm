@@ -2362,6 +2362,9 @@ def _entry_state(
         ]
         others = [value for value in entries if value not in resident]
         claims = _loop_entry_claims(ctx, block, entries, next_uses, allocated)
+        wanted = _loop_entry_claims(
+            ctx, block, entries, next_uses, allocated, clobbered_too=True
+        )
         homes = {
             value: _incoming_home(ctx, block, value, allocated) for value in resident
         }
@@ -2386,6 +2389,10 @@ def _entry_state(
         reserved_units = 0
         for units in pending_locations.values():
             reserved_units |= units
+        if loop_entry and argument.owner is block:
+            for other, units in wanted.items():
+                if other is not argument:
+                    reserved_units |= units
         if loop_entry and argument.owner is not block:
             claimed_units = 0
             for other, units in claims.items():
@@ -2669,18 +2676,26 @@ def _loop_entry_claims(
     entries: list[Value],
     next_uses: FlowCursor,
     allocated: list[Block],
+    clobbered_too: bool = False,
 ) -> dict[Value, RegisterUnits]:
     """The registers each loop-used value wants on most rounds: those of its
     fixed-register uses, and for an argument those its back edges carry the
     next value in. A resident live-in leaves such a register to that value:
-    a copy there would recur every round, where its own costs once at entry."""
+    a copy there would recur every round, where its own costs once at entry.
+
+    A register the loop clobbers serves a value's use in it on the first
+    round only, so it is no claim against a resident value: that value is
+    placed there again on every round whatever register it enters in. It
+    still counts with `clobbered_too`, for an argument choosing among
+    registers it has no preference of its own for: one that is wanted
+    afresh every round is best left free, or the value wanting it copies
+    there every round."""
     assert ctx.flow is not None
     claims: dict[Value, RegisterUnits] = {}
     threshold = 0.5 * _weight(ctx, block)
-    # A register the loop clobbers serves a value's use in it on the first
-    # round only, so it is no claim: the value is placed there again on
-    # every round whatever register it enters in.
-    clobbered = ctx.loop_clobbers[ctx.flow.loops.node2loop[block]]
+    clobbered = (
+        0 if clobbered_too else ctx.loop_clobbers[ctx.flow.loops.node2loop[block]]
+    )
     for value in entries:
         if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
             continue
@@ -2845,6 +2860,12 @@ def _loop_entry_register(
     if preferred:
         best_weight = max(uses[register] for register in preferred)
         candidates = [r for r in preferred if uses[r] == best_weight]
+    else:
+        # Without a preference of its own, the value leaves the registers
+        # other loop values want every round, even the one it arrives in:
+        # that copy runs once at the entry, theirs would run every round.
+        unwanted = [r for r in candidates if not _clobbered(reserved_units, r)]
+        candidates = unwanted or candidates
     return max(
         candidates,
         key=lambda register: (

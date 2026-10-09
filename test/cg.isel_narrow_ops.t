@@ -75,8 +75,7 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   _zext_loop:
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
-  \taddq\t%rax, %rcx (esc)
-  \tmovq\t%rcx, %rax (esc)
+  \taddq\t%rcx, %rax (esc)
   _zext_argument:
   \tmovl\t%edi, %eax (esc)
 
