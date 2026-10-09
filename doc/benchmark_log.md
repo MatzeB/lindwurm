@@ -35,6 +35,90 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: scratch registers for edge cycles and tied-result hints
+
+Against main `be1dd0e`, following the salsa20 regression exposed by load
+folding in `917a6c4`. Two changes were measured independently and together:
+
+- `9de0218` (scratch): a deferred reload destination can hold an edge-cycle
+  temporary until the reload executes. Salsa20 already had a free RAX after
+  moving its previous contents to R15; excluding pending reload destinations
+  incorrectly rejected it. The six-register cycle now uses seven moves rather
+  than five `xchgq` instructions with a long dependency chain, without an extra spill/reload.
+- `96d76c9` (both): propagate an assigned header register backwards through
+  dying tied operands before allocating their definitions. The earlier rotate
+  can honor the preference that otherwise becomes visible only at the final
+  XOR. Removes three further back-edge copies in salsa20. A small rotate/XOR
+  reproducer loses both of its back-edge copies. This is a local preference,
+  not global recoloring: salsa20 still has a permutation, resolved with moves.
+
+Exact Callgrind instruction counts, including the complete program:
+
+| Program | main | scratch | both |
+| --- | ---: | ---: | ---: |
+| Misc/salsa20 | 46,463,023,608 | 47,068,183,050 | 46,160,443,887 |
+| MultiSource/Applications/sqlite3 | 15,369,049,567 | 15,369,049,567 | 15,362,724,328 |
+
+Both changes together reduce salsa20 Ir by 0.65% and sqlite3 by 0.041%.
+The scratch-only change deliberately increases salsa20's instruction count:
+register moves replace exchanges with more expensive execution dependencies.
+SQLite's extra reductions come from copies in `sqlite3BtreeMoveto`,
+`fillInCell`, `exprAnalyze`, and `exprTableUsage`.
+
+Huffbench, drop3, and nsieve-bits have byte-identical assembly for all three
+variants. Main/scratch Callgrind counts are respectively 76,919,343,302,
+2,043,715,414, and 2,528,357,870; the hint variant also measured identical
+counts for drop3 and nsieve-bits. The current drop3/nsieve-bits shuffles use
+moves rather than exchanges: their remaining register-home disagreements
+span several blocks and are not fixed by the local tied-operand preference.
+
+Native cycles are averages of per-offset medians, four offsets and three
+repetitions. The final confirmations were not flagged for sibling activity:
+
+| Program | CPU | main cycles | both cycles | ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Misc/salsa20 | 3 | 13,620,168,432.5 | 11,609,312,824.5 | 0.85236 |
+| sqlite3 | 4 | 4,815,009,182 | 4,813,770,694.75 | 0.99974 |
+
+Salsa20 uses 14.76% fewer cycles; sqlite3 is a wash. The factored salsa20
+run on CPU 3 measured 13.665G / 11.664G / 11.653G / 11.593G cycles for
+main / scratch / both / llc. Thus removing the exchange chain accounts for
+nearly all of the runtime gain; the additional copies removed by hints
+reduce Ir without a distinguishable extra timing improvement.
+
+The initial CPU-3 guard run measured sqlite3 at 4.858G / 4.846G / 4.844G
+cycles and huffbench at 25.902G / 25.898G / 25.723G, main / scratch / both.
+Some samples were flagged for 5-7% sibling activity. A second sqlite3 run
+on CPU 3 measured 4.897G / 4.903G for main / both and was also flagged;
+the unflagged CPU-4 confirmation above resolves this as a wash. Huffbench's
+assembly and linked `.text` are identical for all variants, and its small
+timing differences are within the offset spread. Do not interpret these
+as a huffbench speedup.
+
+All measured programs passed their reference-output checks. Lint and the full
+existing suite passed for both code changes (6,548 passed, 14 skipped), and the
+new `cg.regalloc_tied_edge_hint.t` passed separately with `--check-regalloc`.
+Salsa20, huffbench, drop3, nsieve-bits, and the changed sqlite3 functions were
+also compiled with the allocation value-flow checker.
+
+Artifacts in `/home/matze/dev/llparse_codex_2/build/salsa-research/`:
+`scratch-ir.json`, `hints-ir.json`, `sqlite-ir.json`, `salsa-perf.json`,
+`guards-perf.json`, `salsa-confirm.json`, `sqlite-confirm.json`,
+`sqlite-core4.json`, `sqlite-static-diff.txt`, and
+`NOTES.md`. The JSON files record commands, IR hashes, counters, and spreads.
+The first two reports contain failed sqlite3 setup rows from missing Tcl;
+`sqlite-ir.json` is the successful comparison with Tcl on PATH. Instruction
+counts used `scripts/bench.py --callgrind -e ""`; native runs used `--cpu 3
+--offsets 4 -r 3` (also `--all-offsets` for salsa20), with `--cpu 4` for the
+final sqlite3 confirmation. The private native state
+was `build/salsa-research/perf-state`; background instruction-count jobs were
+excluded from CPU 3 and its SMT sibling.
+
+Annotated salsa20 assembly, before/after, is at
+`~/llparse_bench_state/salsa-hints/{main,hints}/Misc_salsa20/Misc_salsa20.callgrind.asm`.
+SQLite annotations are at
+`~/llparse_bench_state/salsa-sqlite/{main,scratch,hints}/MultiSource_Applications_sqlite3/0_sqlite3.callgrind.asm`.
+
 ## 2026-10-09: compare and left-operand load folding, 256-byte memsets
 
 On `claude_2_isel` (`c889c85`, `40a852d`) against main `7ba9823`, Callgrind

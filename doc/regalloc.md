@@ -218,6 +218,11 @@ built. The earlier definition can choose the header register before the tied
 instruction would otherwise need a copy. A live operand does not propagate
 the preference, since it and the result must coexist. Ordinary availability
 and clobber checks still apply, as does the existing eviction policy.
+Already allocated ranges retain their registers, so a back-edge permutation
+can remain. Libfirm's `becopyheur4.c` copy optimization also groups values
+connected by weighted copy preferences, checks interference before merging
+groups, and recolors those groups. Such recoloring is outside this local
+preference update.
 
 Instruction results use the same cross-phi clobber preferences as block
 arguments. A load feeding a phi whose later uses cross a call should start in
