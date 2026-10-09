@@ -282,7 +282,52 @@ two commits after the candidate (`8a4e3b2`, `85a3b7b`):
   instructions against main's 712. `test/regalloc_list_walk.ll` is the
   shape. A preference among free registers only.
 
-Both are measured below once their runs complete.
+Measured apart (main / cand2 / s9 = S9 / s89 = S9+S8). MultiSource:
+total 44,869,467,139 / 44,102,379,878 / 44,103,694,872 / 44,103,695,828
+(0.9829 for all three); s89 against the candidate: sqlite3 +4.65M
+(patternCompare +2.73M, VdbeMakeReady +2.21M), spiff -2.97M
+(F_floatmul), bc -0.36M, bison and siod within 3K, Adobe unchanged. Default
+set: total 374,876,827,912 / 375,451,818,462 / 375,252,111,400 (1.0010) /
+374,339,756,544 (0.9986); geometric mean of the ratios 1.0018 / 1.0003 /
+0.9975. S9 changes two programs there: pi 820,236,549 to 780,236,563
+(1.0000 against main) and Misc/flops 10,760,849,351 to 10,603,567,318
+(0.9854; an edge block of two moves gone from a loop run 31M times and
+one move fewer in three loop bodies). S8 changes three: lists
+20,646,231,201 to 20,052,231,187 (0.9993) and both heapsorts by -159M
+(0.9592: the sift loop's body, run 168M times, loses the one move of a
+back-edge swap). What remains above main on the default set with s89:
+mandel 1.0103, n-body 1.0068, functionobjects 1.0055, nsieve-bits 1.0027;
+below: recursive 0.9725, heapsort 0.9591, flops 0.9854, C++ lists 0.9973.
+
+Where S9 loses, in sqlite3: patternCompare's bb10 (2.7M executions) gains
+a `movq %rbx, %r8` in front of a branch, because the loop header now
+expects the loaded byte in R8 -- a caller-saved register the loop itself
+does not clobber -- while at the definition R8 is taken and the load
+lands in RBX; before, header and definition agreed on RBX.
+VdbeMakeReady's copy of a value moves from a block run on every path
+(2.45M) onto one edge (2.33M), whose block then needs a jump. The
+preferred caller-saved register not being free at the definition is the
+shape: a copy on an edge instead of none.
+
+### A loop's unused value reloaded on its exit branch
+
+The default set's heapsort (+10M against main with the candidate, both
+versions) led to a placement flaw that is older than this branch: the
+pass that drops a loop's register obligations for a value the loop never
+reads (`_keep_unused_loop_values_in_memory`) left the value's register in
+the entry state of the one block that reads it after the loop, so edge
+reconciliation restored it on the exit edge -- and an edge from a
+conditional branch into a block with no other predecessor has no edge
+block, so the reload sat in front of the branch, inside the loop: the
+array length for the final `printf`, reloaded on each of the sort loop's
+8M rounds and on the way out of each inner loop (four reloads of the
+slot, one needed). The reading block now reloads at its top when it has
+one predecessor and a sibling edge of the branch does not want the value
+in a register (`_restore_at_entry()`, the eleventh commit, `f31bf9c`);
+heapsort's `main` has one reload of the slot and 221 instructions
+against 223. `test/regalloc_loop_exit_restore.ll` is the shape, and
+`cg.regalloc_boundary_values.t` moves the same reload behind its loop's
+back-edge branch. Measured below once its runs complete.
 
 ### What still separates main from llc on sqlite3
 
