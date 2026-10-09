@@ -866,6 +866,25 @@ approximates LLVM's TCK_Latency costs: 4 for a load, 3 for floating-point
 arithmetic and selects and integer multiplication, 0 for casts that need no
 instruction and for address arithmetic, 1 otherwise. See `doc/isel.md`.
 
+SQLite's `patternCompare` illustrates why cross-block comparison leaves
+matter. Its branch on `(%escaped != 0) | (%escape != %character)` reuses
+`%escaped != 0` from an earlier block. LLVM clones that comparison in
+CodeGenPrepare; the generic MIR splitter instead accepts the dominating
+comparison directly. Its bounded RHS dependency walk through the character
+phi already requests splitting, regardless of branch probabilities. This
+avoids carrying a `setne` boolean and combining it with another `setne`.
+The integer OR and logical-select forms follow the same decision; shared
+logical subtrees stay materialized rather than being duplicated.
+
+Spill folding also recognizes `TEST x,x` at 8, 16, 32, or 64 bits when `x`
+is only in a private spill slot and has no later use in the block. It becomes
+a same-width memory `CMP` against zero, consuming both register inputs and
+preserving the modeled flags. The value-flow checker maps both old inputs
+to the slot. Ordinary folds still reject repeated inputs if another copy of
+the input would need a reload. This only handles a reload at its use: a value
+already reloaded at a block boundary and held in a register is not folded by
+this hook.
+
 ## Calls
 
 - **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,

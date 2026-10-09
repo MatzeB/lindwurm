@@ -429,7 +429,12 @@ heuristic. The replacement keeps the operation's results, the values the
 allocator already tracks, and its last-use operands carry over. On x86,
 `RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
 arithmetic and comparisons, and multiply-adds, which read the addend in the
-`213` or `231` form and a multiplicand in the `132` form.
+`213` or `231` form and a multiplicand in the `132` form. Repeated operands
+may fold together if the target consumes every occurrence in the replacement;
+folding only one and still reloading the others is declined by the target.
+For example, x86 can read a self-test's two identical inputs with one
+memory comparison against zero. This does not change boundary residency or
+sink an already allocated reload to its later user.
 
 ## Recomputing instead of copying
 

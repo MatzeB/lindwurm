@@ -3171,6 +3171,8 @@ def _fold_reload(
     operation takes that instead, as libfirm's memory-operand walker does
     after spilling (`check_for_memory_operands()`). Reads in later blocks are
     not considered: a value back in a register there is reloaded there.
+    Targets may fold repeated inputs together (such as TEST x,x); their
+    fold hook must reject a partial fold that still needs the same reload.
     """
     ctx = state.ctx
     if operation.name.has_trait(UNSCHEDULED) or operation.name is ARBITRARY:
@@ -3196,9 +3198,6 @@ def _fold_reload(
         ):
             continue
         if any(
-            other is not operands[index] and _origin(ctx, other.value) is original
-            for other in operands
-        ) or any(
             _origin(ctx, other.value) is original
             for later_operation in later
             for other in later_operation.operands

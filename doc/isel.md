@@ -620,8 +620,14 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
   parts branch in order, each after the first in a new block: an `and`
   leaves for its false destination at the first false part, an `or` for its
   true destination at the first true one. A tree of one kind flattens into
-  all its parts; a part is a value of the block itself, an argument or an
-  operation of it, or a constant. A part that is a comparison nothing else
+  all its parts; a part is a value of the block itself, a function argument,
+  a constant, or a comparison defined in a dominating block. LLVM first
+  clones cross-block comparisons into their users in
+  `CodeGenPrepare::sinkCmpExpression()`, then requires local parts in
+  `FindMergedConditions()`. Our SSA selector can consume the comparison
+  directly and the scheduler repairs its flags locally. Applying LLVM's
+  same-block restriction without that preparation would leave shared
+  comparisons materialized as booleans. A part that is a comparison nothing else
   uses moves into the block that tests it; code placement sinks what only
   it needs after it. Each new block has a state argument of its own. The
   edge only the last part takes moves to the last new block; each new block
@@ -630,7 +636,9 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
   (`BranchSplitPolicy`) decides like LLVM's
   getJumpConditionMergingParams() and shouldKeepJumpConditionsTogether():
   - Whatever only the right-hand part needs, and nothing else uses, costs
-    its latency. Like LLVM, which walks phi operands, the walk continues
+    its latency. MIR-only state uses are not independent data uses: counting
+    them would incorrectly remove every state-threaded load from the cost.
+    Like LLVM, which walks phi operands, the walk continues
     from a block argument to its incoming values. Up to a budget, computing it is cheaper than a branch
     around it, and the combined condition stays.
   - Where the branch probably needs only the first part, it always

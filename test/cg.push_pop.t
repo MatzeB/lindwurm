@@ -115,10 +115,9 @@
   \tcallq\tsource@PLT (esc)
   \ttestq\t%rax, %rax (esc)
   \tjns\t.LBB4_3 (esc)
-  \tmovq\t8(%rsp), %rcx (esc)
-  \ttestq\t%rcx, %rcx (esc)
+  \tcmpq\t$0, 8(%rsp) (esc)
   \tjs\t.LBB4_4 (esc)
-  \tmovq\t%rcx, %rax (esc)
+  \tmovq\t8(%rsp), %rax (esc)
   .LBB4_3:
   \taddq\t$40, %rsp (esc)
   \tretq (esc)

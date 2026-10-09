@@ -204,11 +204,20 @@ def _inputs(node: _Node) -> list[Value]:
 
 
 def _users(node: _Node) -> list[_Node | None]:
-    """What reads `node`'s value; None for a use that is neither."""
+    """Data readers of `node`, excluding MIR-only state-chain uses.
+
+    LLVM loads have no state result. Counting its users here would make every
+    chained load look independently necessary and erase its latency cost.
+    """
     uses = (
         node.uses
         if isinstance(node, Value)
-        else [use for result in node.results for use in result.uses]
+        else [
+            use
+            for result in node.results
+            if result.type is not type_state
+            for use in result.uses
+        ]
     )
     users: list[_Node | None] = []
     for use in uses:
@@ -308,11 +317,26 @@ def _keep_together(
     return True
 
 
-def _in_block(value: Value, block: Block) -> bool:
+def _available_part(value: Value, block: Block) -> bool:
+    """A local part or a comparison whose inputs already dominate this use.
+
+    LLVM first clones cross-block comparisons in CodeGenPrepare. Our SSA
+    selector can branch directly on such a comparison and scheduling repairs
+    flags locally, so do not require that preparatory clone. Other external
+    computations retain the same-block restriction; shared logical subtrees
+    remain opaque leaves.
+    """
     if isinstance(value.owner, Block):
-        return value.owner is block
+        function = block.parent
+        return value.owner is block or (
+            isinstance(function, MIFunction) and value.owner is function.entry()
+        )
     operation = _operation_of(value)
-    return operation is None or operation.block is block
+    return (
+        operation is None
+        or operation.block is block
+        or operation.name in (ops.I_ICmp, ops.I_FCmp)
+    )
 
 
 def _leaves(value: Value, is_and: bool, block: Block, root: bool) -> list[Value] | None:
@@ -324,8 +348,8 @@ def _leaves(value: Value, is_and: bool, block: Block, root: bool) -> list[Value]
         or parts[0] is not is_and
         or g.value_block(value) is not block
         or (not root and not _single_use(value))
-        or not _in_block(parts[1], block)
-        or not _in_block(parts[2], block)
+        or not _available_part(parts[1], block)
+        or not _available_part(parts[2], block)
     ):
         return None
     result: list[Value] = []

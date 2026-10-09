@@ -39,6 +39,10 @@ from target.registers import RegisterClass
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
+    I_CMP8mi,
+    I_CMP16mi,
+    I_CMP32mi,
+    I_CMP64mi32,
     I_MOV32r0,
     I_MOV32r1,
     I_MOV32r_1,
@@ -49,6 +53,10 @@ from .gen.instructions import (
     I_MOVAPSrr,
     I_MOVUPSmr,
     I_MOVUPSrm,
+    I_TEST8rr,
+    I_TEST16rr,
+    I_TEST32rr,
+    I_TEST64rr,
     I_VMOVAPSrr,
     I_VMOVUPSmr,
     I_VMOVUPSrm,
@@ -405,6 +413,16 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     return result
 
 
+# TEST x,x and CMP x,0 produce the same modeled flags. Unlike an ordinary
+# register/memory fold this consumes both occurrences of the spilled value.
+_SELF_TEST_FOLDS = {
+    I_TEST8rr: I_CMP8mi,
+    I_TEST16rr: I_CMP16mi,
+    I_TEST32rr: I_CMP32mi,
+    I_TEST64rr: I_CMP64mi32,
+}
+
+
 def fold_reload(
     operation: Operation, index: int, stack_address: StackObject
 ) -> tuple[MIOperation, dict[int, int]] | None:
@@ -412,7 +430,9 @@ def fold_reload(
 
     Where RELOAD_FOLDS has a memory form for that operand, build it in place of
     `operation` and return it, with the new index of each of the other
-    operands. The results keep their identity, as values the allocator already
+    operands. A repeated input must be folded in all positions: TEST x,x
+    becomes a same-width CMP of the slot against zero. The results keep
+    their identity, as values the allocator already
     knows. The slot is read at the operation, as a reload in front of it would
     have; the load depends on frame setup only, as reload() explains.
     """
@@ -424,14 +444,27 @@ def fold_reload(
         if isinstance(spec, ReadRegister) and spec.name is not None
     }
     folded = next((key for key, at in registers.items() if at == index), None)
-    entry = None if folded is None else RELOAD_FOLDS.get((name, folded))
-    if entry is None:
-        return None
-    memory, renames = entry
+    value = operation.operands[index].value
+    repeated = sum(operand.value is value for operand in operation.operands) > 1
+    self_test = name in _SELF_TEST_FOLDS and repeated
+    if self_test:
+        memory, renames = _SELF_TEST_FOLDS[name], {}
+    else:
+        # Folding only one occurrence still needs a reload for the other.
+        if repeated:
+            return None
+        entry = None if folded is None else RELOAD_FOLDS.get((name, folded))
+        if entry is None:
+            return None
+        memory, renames = entry
     function = operation.block.parent
     assert isinstance(function, MIFunction)
     replacement: MIOperation = Operation(
-        name=memory, block=INVALID_BLOCK, properties=memory.properties_type()
+        name=memory,
+        block=INVALID_BLOCK,
+        properties=memory.properties_type(src2=0)
+        if self_test
+        else memory.properties_type(),
     )
     moved: dict[int, int] = {}
     old_results = [
@@ -614,6 +647,12 @@ def replacement_operands(
     slot = None if address is None else _spill_slot(operation, address)
     if slot is None:
         return []
+    if _SELF_TEST_FOLDS.get(original) is memory:
+        if getattr(operation.properties, "src2", None) != 0:
+            return []
+        # Both original TEST operands read the one spilled value; CMP's
+        # immediate zero is part of this target-certified replacement.
+        return [(SlotRead(slot), SlotRead(slot))]
     count = (
         max(
             (
