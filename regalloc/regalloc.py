@@ -3597,16 +3597,66 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
     # Continue through unused exit blocks so restores belong near the first
     # real use, not on the loop's conditional exit branch. Keep paths that
     # bypass the loop in registers if any predecessor still supplies one.
+    # The block that reads the value gets its reload at its top when it has
+    # one predecessor whose branch has another successor that does not want
+    # the value in a register: the edge from that predecessor has no block
+    # of its own, so the reload would otherwise sit in front of the branch,
+    # where every round of a loop exited there executes it. Siblings that
+    # all want it share the one reload in front of the branch as before.
     while propagated:
         block, value = propagated.pop()
-        if value in reads[block] or value_block(value) is block:
+        if value_block(value) is block:
             continue
-        if all(
+        if not all(
             value in ctx.exit_states[edge.source].in_memory
             and value not in ctx.exit_states[edge.source].register
             for edge in block.ins
         ):
-            forget(block, value)
+            continue
+        if value in reads[block]:
+            if len(block.ins) == 1 and _sibling_edge_lacks(ctx, block.ins[0], value):
+                _restore_at_entry(ctx, block, value)
+            continue
+        forget(block, value)
+
+
+def _sibling_edge_lacks(ctx: RegAllocContext, edge: BlockEdge, value: Value) -> bool:
+    """Whether another edge out of `edge.source` leads to a block that does
+    not expect `value` in a register."""
+    return any(
+        other is not edge and value not in ctx.entry_states[other.dest].register
+        for other in edge.source.outs
+        if other.dest in ctx.entry_states
+    )
+
+
+def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
+    """Reload `value` at the top of `block` rather than on its one incoming
+    edge, which holds it only in memory.
+
+    The block's reads were allocated against the parameter that carries the
+    value in from the edge; they read the reload instead, which takes the
+    parameter's register, and the parameter goes with the edge's register
+    obligation. Later blocks that inherited the parameter as the value's
+    representative read the reload too.
+    """
+    entry = ctx.entry_states[block]
+    register = entry.register.get(value)
+    parameter = ctx.boundary_parameters.get(block, {}).get(value)
+    if register is None or parameter is None:
+        return
+    reloaded = _emit_restore(ctx, _top_of(block), value, register)
+    ctx.origin[reloaded] = value
+    replace_uses_with(parameter, reloaded)
+    del entry.register[value]
+    entry.in_memory.add(value)
+    entry.current.pop(value, None)
+    for boundary in ctx.entry_states.values():
+        if boundary.current.get(value) is parameter:
+            boundary.current[value] = reloaded
+    for boundary in ctx.exit_states.values():
+        if boundary.current.get(value) is parameter:
+            boundary.current[value] = reloaded
 
 
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:

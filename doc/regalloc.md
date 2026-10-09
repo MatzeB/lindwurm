@@ -573,6 +573,17 @@ memory assignment propagates through unused exit blocks when all predecessors
 already supply memory, placing restores closer to that use. A path bypassing
 the loop can retain its original register assignment.
 
+The block that finally reads the value reloads it at its top
+(`_restore_at_entry()`) when it has one predecessor whose branch has another
+successor that does not want the value in a register. An edge from a branch
+into a block of its own has no edge block, so its code goes in front of the
+branch, and a restore there runs on every round of a loop the branch exits:
+heapsort's sort loop reloaded the array length for the final `printf` on
+each of its eight million rounds. The reload at the top of the exit block
+takes over the parameter that carried the value in, which goes with the
+edge's obligation. Siblings that all want the value keep sharing the one
+restore in front of the branch.
+
 A value carried through an enclosing loop (below) that keeps its register
 throughout a loop is left alone: its loop was chosen to have room for it,
 nothing has to be restored on the back edges, and forgetting the register

@@ -58,8 +58,8 @@
   \tcallq\tboundary_clobber@PLT (esc)
   .LBB1_2:
   \tcmpl\t%r14d, %r15d (esc)
-  \tmovq\t8(%rsp), %rdx (esc)
   \tjb\t.LBB1_1 (esc)
+  \tmovq\t8(%rsp), %rdx (esc)
   \ttestb\t%dl, %dl (esc)
   \tmovq\t(%rsp), %rdi (esc)
   \tjne\t.LBB1_5 (esc)
