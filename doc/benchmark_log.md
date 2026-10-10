@@ -35,6 +35,75 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-09: tail duplication of return blocks
+
+Against main `1ea7d6c`, `1b31588`: small blocks that return are copied into
+the predecessors that jump to them, joins of values before register
+allocation (up to 3 instructions, no calls) and anything of up to 2
+instructions with its epilogue after it (doc/tail_duplication.md).
+
+Exact Callgrind instruction counts of the whole program, every timed
+program that moved by more than 0.01% (67 timed; geometric mean 0.99844;
+no program executes more than 3,134 instructions more):
+
+| Program | main | change | ratio | static |
+| --- | ---: | ---: | ---: | ---: |
+| FreeBench/mason | 770,689,393 | 749,702,295 | 0.97277 | 551 -> 679 |
+| BenchmarkGame/recursive | 3,800,629,904 | 3,715,863,098 | 0.97770 | 166 -> 170 |
+| Applications/sqlite3 | 15,286,004,005 | 15,103,589,203 | 0.98807 | 156,407 -> 159,537 |
+| Misc/richards_benchmark | 3,948,816,150 | 3,906,246,689 | 0.98922 | 710 -> 716 |
+| Olden/bisort | 1,273,512,782 | 1,259,886,376 | 0.98930 | 594 -> 611 |
+| Olden/treeadd | 1,141,138,037 | 1,132,749,430 | 0.99265 | 98 -> 102 |
+| Fhourstones-3.1 | 4,137,990,896 | 4,112,194,697 | 0.99377 | 1,764 -> 1,789 |
+| DOE-ProxyApps-C/Pathfinder | 11,546,121,610 | 11,474,808,379 | 0.99382 | 7,126 -> 7,306 |
+| Olden/voronoi | 1,065,587,144 | 1,065,128,390 | 0.99957 | 2,530 -> 2,541 |
+| McCat/17-bintr | 143,936,509 | 143,891,517 | 0.99969 | 395 -> 407 |
+| Prolangs-C++/life | 5,245,164,919 | 5,243,766,186 | 0.99973 | 598 -> 605 |
+
+Static instructions over all programs: 1,045,663 -> 1,054,889 (+0.88%);
+unconditional jumps 27,344 -> 23,579.
+
+In sqlite3, by function: `sqlite3MemCompare` -34.3M, `sqlite3GetVarint`
+126.1M -> 103.9M (llc: 103,927,944, now the same count), `ParseCellPtr`
+-22.1M, `sqlite3VdbeSerialGet` -17.3M (its jump table cases each ended in
+`jmp` to a lone `ret`), `patternCompare` -13.1M, `VdbeMemDynamicify`
+-9.3M; the largest increase is `getToken` +0.5M.
+
+Cycles, averaged over four positions, three runs each:
+
+| Program | main | change | llc |
+| --- | ---: | ---: | ---: |
+| Applications/sqlite3 | 4.79G | 4.65G (0.97) | 4.39G (0.92) |
+| FreeBench/mason | 231M | 218M (0.94) | 427M (1.85) |
+| BenchmarkGame/recursive | 1.63G | 1.39G (0.85) | 1.73G (1.06) |
+| Misc/richards_benchmark | 1.53G | 1.51G (0.99) | 1.54G (1.01) |
+| CoyoteBench/huffbench | 25.9G | 25.8G (1.00) | 27.1G (1.05) |
+| Misc/salsa20 | 11.6G | 11.6G (1.00) | 11.5G (1.00) |
+| BitBench/drop3 | 422M | 421M (1.00) | 394M (0.93) |
+| Misc-C++/bigfib th 75000 | 1.06G | 1.06G (1.00) | 1.06G (1.00) |
+
+How much to copy in a function with calls, where each copy gets an
+epilogue, was measured on sqlite3 (Callgrind ratio to main `9fe9c2e`,
+static instruction growth):
+
+| Variant | Ir | static |
+| --- | ---: | ---: |
+| after allocation only | 0.99703 | +634 |
+| before allocation only | 0.98819 | +2,868 |
+| both (chosen) | 0.98815 | +3,119 |
+| late limit 4 | 0.98810 | +3,689 |
+| at most 4 copies with calls | 0.99180 | +1,209 |
+| no early copies with calls | 0.99509 | +683 |
+| hot predecessors (>= 0.1 per call) only | 0.99000 | +833 |
+| all predecessors hot (>= 0.1) or none | 0.99227 | +1,072 |
+| same, >= 0.02 | 0.99162 | +1,589 |
+
+Copying into the hot predecessors only cost mason 0.57% (`md`'s leftover
+join reloaded its spilled return constant); all-or-none at 0.1 saved suite
+size (+0.41% static, geometric mean 0.99892) but less time. sqlite3's
+cycles were 0.98 / 0.97 / 0.97 of main at 0.1 / 0.02 / no threshold, so
+the default copies everywhere.
+
 ## 2026-10-09: split shared branch conditions and fold dying self-tests
 
 Implementation `f1663df` with the profitability refinement `e3ef906`, against
