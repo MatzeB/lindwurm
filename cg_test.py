@@ -78,6 +78,7 @@ from x86.isel.memops import memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
 from x86.passes import (
+    x86_duplicate_return_blocks,
     x86_place_operations,
     x86_schedule,
     x86_split_critical_edges,
@@ -119,6 +120,9 @@ class CGContext:
     parallel_read_calls: bool = True
     select_diamonds: bool = True
     cmov_conversion: bool = True
+    early_tail_duplication: int | None = None
+    tail_duplication: int | None = None
+    early_tail_duplication_frame_frequency: float | None = None
     stack_coloring: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
@@ -279,6 +283,17 @@ def cg_function(
         policy = replace(policy, select_diamonds=False)
     if not ctx.cmov_conversion:
         policy = replace(policy, cmov_conversion=False)
+    if ctx.early_tail_duplication is not None:
+        policy = replace(policy, early_tail_duplication=ctx.early_tail_duplication)
+    if ctx.tail_duplication is not None:
+        policy = replace(policy, tail_duplication=ctx.tail_duplication)
+    if ctx.early_tail_duplication_frame_frequency is not None:
+        policy = replace(
+            policy,
+            early_tail_duplication_frame_frequency=(
+                ctx.early_tail_duplication_frame_frequency
+            ),
+        )
     try:
         layout = DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT)
         run_pass(run_ctx, x86_strength_reduce, llvm_function, layout, policy)
@@ -350,6 +365,13 @@ def cg_function(
         policy = function_policy(function)
         run_pass(run_ctx, x86_combine, function)
         run_pass(run_ctx, x86_split_critical_edges, function)
+        run_pass(
+            run_ctx,
+            x86_duplicate_return_blocks,
+            function,
+            policy.early_tail_duplication,
+            policy.early_tail_duplication_frame_frequency,
+        )
         run_pass(run_ctx, x86_place_operations, function, ctx.demand_placement)
         run_pass(run_ctx, x86_convert_cmovs, function, policy.cmov_conversion)
         run_pass(
@@ -380,6 +402,9 @@ def cg_function(
             stack_coloring=ctx.stack_coloring,
         )
         run_pass(run_ctx, x86_prologue_epilogue, function, policy)
+        run_pass(
+            run_ctx, x86_duplicate_return_blocks, function, policy.tail_duplication
+        )
         run_pass(run_ctx, layout_blocks, function, policy.loop_alignment)
         run_pass(run_ctx, x86_break_false_dependencies, function)
     except PassPipelineStopped as stopped:
@@ -563,6 +588,27 @@ def _main() -> None:
         help="keep every cmov instead of branching in hot loops",
     )
     parser.add_argument(
+        "--early-tail-duplication",
+        type=int,
+        metavar="N",
+        help="copy joins that return, of at most N instructions, into their "
+        "predecessors before register allocation (0: none)",
+    )
+    parser.add_argument(
+        "--tail-duplication",
+        type=int,
+        metavar="N",
+        help="copy blocks that return, of at most N instructions with the "
+        "epilogue, into the predecessors jumping there (0: none)",
+    )
+    parser.add_argument(
+        "--early-tail-duplication-frame-frequency",
+        type=float,
+        metavar="F",
+        help="in functions with calls, copy joins that return only into "
+        "predecessors running at least F times per call (0: all)",
+    )
+    parser.add_argument(
         "--regalloc-cost",
         action="store_true",
         help="report estimated instruction costs before/after regalloc to stderr",
@@ -646,6 +692,11 @@ def _main() -> None:
             parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
             cmov_conversion=args.cmov_conversion,
+            early_tail_duplication=args.early_tail_duplication,
+            tail_duplication=args.tail_duplication,
+            early_tail_duplication_frame_frequency=(
+                args.early_tail_duplication_frame_frequency
+            ),
             stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
                 print_out=sys.stderr,

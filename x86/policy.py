@@ -75,6 +75,17 @@ class X86Policy:
     # Turn CMOV groups of innermost loops into branches where that shortens
     # the loop's critical path (x86/cmov_conversion.py).
     cmov_conversion: bool = True
+    # Copy blocks that leave the function into the predecessors that jump
+    # there (scheduler/tail_duplication.py), counting the terminator: before
+    # register allocation joins of values, after it any such block, where the
+    # count includes the epilogue. 0 copies nothing.
+    early_tail_duplication: int = 3
+    tail_duplication: int = 2
+    # Before allocation, in a function with calls, where each copy gets an
+    # epilogue: copy a join only when every predecessor jumping to it runs at
+    # least this often per call of the function. 0 copies regardless, which
+    # measured fastest; a threshold trades some of that for code size.
+    early_tail_duplication_frame_frequency: float = 0.0
     jump_tables: bool = True
     # The share of a jump table's range that must be cases, as LLVM's
     # getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.

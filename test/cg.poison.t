@@ -15,12 +15,13 @@
   .type\tundef_on_an_edge,@function (esc)
   undef_on_an_edge:
   \ttestb\t%dil, %dil (esc)
-  \tje\t.LBB1_2 (esc)
+  \tjne\t.LBB1_2 (esc)
+  \tretq (esc)
+  .LBB1_2:
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tuse@PLT (esc)
   \taddq\t$8, %rsp (esc)
-  .LBB1_2:
   \tretq (esc)
   .Lfunc_end1:
   .size\tundef_on_an_edge, .Lfunc_end1-undef_on_an_edge (esc)

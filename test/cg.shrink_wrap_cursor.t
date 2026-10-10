@@ -10,7 +10,7 @@ allocates the out-parameter and spill slots; all its exits restore the frame.
   sqlite3VdbeCursorMoveto:
   \txorl\t%eax, %eax (esc)
   \tcmpb\t$0, 39(%rdi) (esc)
-  \tje\t.LBB0_7 (esc)
+  \tje\t.LBB0_3 (esc)
   \tsubq\t$24, %rsp (esc)
   \tmovq\t(%rdi), %r9 (esc)
   \tmovq\t48(%rdi), %rdx (esc)
@@ -21,7 +21,12 @@ allocates the out-parameter and spill slots; all its exits restore the frame.
   \txorl\t%ecx, %ecx (esc)
   \tcallq\tsqlite3BtreeMoveto@PLT (esc)
   \ttestl\t%eax, %eax (esc)
-  \tjne\t.LBB0_6 (esc)
+  \tje\t.LBB0_4 (esc)
+  \taddq\t$24, %rsp (esc)
+  \tretq (esc)
+  .LBB0_3:
+  \tretq (esc)
+  .LBB0_4:
   \tmovq\t8(%rsp), %rax (esc)
   \tmovq\t88(%rax), %rcx (esc)
   \tmovb\t$0, (%rcx) (esc)
@@ -30,20 +35,21 @@ allocates the out-parameter and spill slots; all its exits restore the frame.
   \tmovl\t(%rsp), %ecx (esc)
   \ttestl\t%ecx, %ecx (esc)
   \tsete\t33(%rax) (esc)
-  \tjns\t.LBB0_5 (esc)
+  \tjns\t.LBB0_8 (esc)
   \tmovq\t(%rax), %rdi (esc)
   \tleaq\t(%rsp), %rsi (esc)
   \tcallq\tsqlite3BtreeNext@PLT (esc)
   \ttestl\t%eax, %eax (esc)
-  \tjne\t.LBB0_6 (esc)
+  \tje\t.LBB0_7 (esc)
+  \taddq\t$24, %rsp (esc)
+  \tretq (esc)
+  .LBB0_7:
   \tmovq\t8(%rsp), %rax (esc)
-  .LBB0_5:
+  .LBB0_8:
   \tmovb\t$0, 39(%rax) (esc)
   \tmovl\t$0, 136(%rax) (esc)
   \txorl\t%eax, %eax (esc)
-  .LBB0_6:
   \taddq\t$24, %rsp (esc)
-  .LBB0_7:
   \tretq (esc)
   .Lfunc_end0:
   .size\tsqlite3VdbeCursorMoveto, .Lfunc_end0-sqlite3VdbeCursorMoveto (esc)

@@ -64,6 +64,7 @@ shaped the way they are, and what is left:
 | `doc/scheduling.md` | Instruction order within blocks: libfirm's normal scheduler, loop-carried values |
 | `doc/x86_cse.md` | The x86 policy: `cmp` sharing the flags of `sub`, recomputing flags |
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
+| `doc/tail_duplication.md` | Copying small return blocks into the predecessors that jump to them, before and after register allocation |
 | `doc/false_dependencies.md` | Zeroing registers an instruction only partly writes, after LLVM's BreakFalseDeps |
 | `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
 
@@ -84,11 +85,12 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`, then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
-`split_critical_edges` → `place_operations` → `x86_convert_cmovs` →
+`split_critical_edges` → `x86_duplicate_return_blocks` → `place_operations` →
+`x86_convert_cmovs` →
 `schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
-`layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
+`x86_duplicate_return_blocks` → `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
 checked by `check_function()` from `mir/verify.py`. Coverage is transitional;
@@ -140,6 +142,12 @@ The surrounding passes and callee-save value model make allocation tractable:
   `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
   removing the spills and reloads they replace. Their RSP, EFLAGS, and state
   values participate in normal MIR verification and costing.
+- **Tail duplication** (`scheduler/tail_duplication.py`, LLVM's
+  TailDuplicator) copies small blocks that return into the predecessors
+  that jump to them: right after critical edge splitting the joins of
+  values, so each path returns its own values without join copies, and
+  again after the epilogue is in place, any return of at most two
+  instructions.
 - **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
   runs after frame layout as an in-place pass. It reorders the function blocks,
   rewrites forwarding edges and their arguments, removes unreachable and safe

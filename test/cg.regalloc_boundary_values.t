@@ -1,6 +1,6 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-  $ cg_test.py --check-regalloc -o - ${TESTDIR}/regalloc_boundary_values.ll
+  $ cg_test.py --early-tail-duplication 0 --check-regalloc -o - ${TESTDIR}/regalloc_boundary_values.ll
   .text
   .globl\tboundary_join (esc)
   .p2align\t4, 0x90 (esc)

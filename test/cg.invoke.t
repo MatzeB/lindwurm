@@ -39,14 +39,15 @@
   .p2align\t4, 0x90 (esc)
   .type\tshared_normal,@function (esc)
   shared_normal:
-  \txorl\t%eax, %eax (esc)
   \ttestb\t%dil, %dil (esc)
-  \tje\t.LBB1_3 (esc)
+  \tjne\t.LBB1_2 (esc)
+  \txorl\t%eax, %eax (esc)
+  \tretq (esc)
+  .LBB1_2:
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
   \taddq\t$8, %rsp (esc)
-  .LBB1_3:
   \tretq (esc)
   .LBB1_4:
   \tmovq\t%rax, %rdi (esc)

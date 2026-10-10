@@ -28,6 +28,10 @@ same move, before anything writes its register, the hoisted one serves it
 too and its own goes (`_merge_duplicates()`): ackermann's early return and
 its loop both copy the parameter into RAX.
 
+Just before layout, `x86_duplicate_return_blocks()` copies return blocks of
+at most two instructions, epilogue included, into the blocks that jump to
+them (doc/tail_duplication.md), so layout has fewer jumps to arrange.
+
 ## Liveness for edge moves
 
 Hoisting an edge block must preserve the physical registers needed along the

@@ -21,11 +21,10 @@ the current node into the previous node's register with two moves:
   .LBB0_3:
   \tcmpl\t%edx, (%rax) (esc)
   \tjne\t.LBB0_1 (esc)
-  .LBB0_4:
   \tretq (esc)
   .LBB0_5:
   \tmovq\t%rdi, %rax (esc)
-  \tjmp\t.LBB0_4 (esc)
+  \tretq (esc)
   .Lfunc_end0:
   .size\tlist_walk, .Lfunc_end0-list_walk (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

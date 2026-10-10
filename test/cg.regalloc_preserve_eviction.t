@@ -23,6 +23,7 @@
   \tmovq\t24(%rax), %rdi (esc)
   \tcallq\tconsume@PLT (esc)
   \taddq\t$8, %rsp (esc)
+  \tretq (esc)
   .LBB0_2:
   \tretq (esc)
   .Lfunc_end0:

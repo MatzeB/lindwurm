@@ -6,7 +6,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tfib,@function (esc)
   fib:
-  \tmovl\t$1, %eax (esc)
   \tcmpq\t$2, %rdi (esc)
   \tjb\t.LBB0_4 (esc)
   \tpushq\t%r15 (esc)
@@ -26,7 +25,9 @@
   \taddq\t$8, %rsp (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r15 (esc)
+  \tretq (esc)
   .LBB0_4:
+  \tmovl\t$1, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tfib, .Lfunc_end0-fib (esc)

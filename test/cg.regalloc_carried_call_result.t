@@ -10,10 +10,10 @@ edge, and the rare edge's constant stays out of the loop header.
   .p2align\t4, 0x90 (esc)
   .type\tAck,@function (esc)
   Ack:
-  \tmovq\t%rsi, %rax (esc)
   \ttestl\t%edi, %edi (esc)
   \tje\t.LBB0_7 (esc)
   \tpushq\t%r15 (esc)
+  \tmovq\t%rsi, %rax (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_2:
@@ -29,9 +29,11 @@ edge, and the rare edge's constant stays out of the loop header.
   .LBB0_5:
   \tdecl\t%r15d (esc)
   \tjne\t.LBB0_2 (esc)
-  \tpopq\t%r15 (esc)
-  .LBB0_7:
   \tincl\t%eax (esc)
+  \tpopq\t%r15 (esc)
+  \tretq (esc)
+  .LBB0_7:
+  \tleal\t1(%rsi), %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tAck, .Lfunc_end0-Ack (esc)

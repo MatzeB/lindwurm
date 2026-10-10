@@ -6,10 +6,11 @@ from typing import Literal
 
 from ir_opt.placement import place_operations
 from mir.critical_edges import split_critical_edges, split_edge
-from mir.mifunction import MIFunction
-from mir.mioperation import ControlFlowShape, MIOperationName
+from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
 from scheduler.pressure import schedule_pressure
 from scheduler.schedule import schedule_function
+from scheduler.tail_duplication import duplicate_return_blocks
 from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.registers import R_RBP, R_RSP
@@ -39,6 +40,34 @@ def x86_split_critical_edges(function: MIFunction) -> None:
             blocks.append(split_edge(function, block.outs[0]))
     for block in blocks:
         make_jump(block)
+
+
+def x86_duplicate_return_blocks(
+    function: MIFunction, limit: int, frame_frequency: float = 0.0
+) -> None:
+    """Copy small blocks that leave the function into the predecessors that
+    jump to them: before register allocation only joins of values with
+    several such predecessors, whose copies need no join copies; after it
+    any, through the jump-only blocks that layout forwards."""
+    if function.has_property(REGISTERS_ASSIGNED):
+        duplicate_return_blocks(function, clone_properties, limit)
+        return
+    # A function with calls most likely saves registers, and each copy of
+    # a return gets its own epilogue then.
+    calls = any(
+        operation.name.has_trait(MI_CLOBBERS)
+        for block in function.blocks
+        for operation in block.operations
+    )
+    duplicate_return_blocks(
+        function,
+        clone_properties,
+        limit,
+        min_predecessors=2,
+        min_frequency=frame_frequency if calls else 0.0,
+        with_arguments=True,
+        calls=False,
+    )
 
 
 def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:

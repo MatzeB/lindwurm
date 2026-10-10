@@ -115,10 +115,12 @@ where the mask is not constant.
   \tmovl\t%ecx, 24(%rdi) (esc)
   .LBB1_14:
   \tcmpl\t$7, %esi (esc)
-  \tjbe\t.LBB1_16 (esc)
+  \tja\t.LBB1_16 (esc)
+  \taddq\t$8, %rsp (esc)
+  \tretq (esc)
+  .LBB1_16:
   \tmovq\t(%rsp), %rax (esc)
   \tmovl\t%eax, 28(%rdi) (esc)
-  .LBB1_16:
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end1:

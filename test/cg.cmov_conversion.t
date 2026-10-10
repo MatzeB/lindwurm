@@ -13,25 +13,25 @@ their comparisons are not far enough ahead of their values.
   sift:
   \tleaq\t2(%rdx,%rdx), %rax (esc)
   \tcmpq\t%rsi, %rax (esc)
+  \tjl\t.LBB0_2 (esc)
   \tmovq\t%rdx, %rax (esc)
-  \tjge\t.LBB0_4 (esc)
+  \tretq (esc)
   \t.p2align\t4 (esc)
-  .LBB0_1:
+  .LBB0_2:
   \tleaq\t(%rdx,%rdx), %rax (esc)
   \tmovsd\t16(%rdi,%rax,8), %xmm0 (esc)
   \tucomisd\t8(%rdi,%rax,8), %xmm0 (esc)
   \tleaq\t1(%rax), %rcx (esc)
   \tleaq\t2(%rax), %rax (esc)
-  \tja\t.LBB0_3 (esc)
+  \tja\t.LBB0_4 (esc)
   \tmovq\t%rcx, %rax (esc)
-  .LBB0_3:
+  .LBB0_4:
   \tmovsd\t(%rdi,%rax,8), %xmm0 (esc)
   \tmovsd\t%xmm0, (%rdi,%rdx,8) (esc)
   \tleaq\t2(%rax,%rax), %rcx (esc)
   \tmovq\t%rax, %rdx (esc)
   \tcmpq\t%rsi, %rcx (esc)
-  \tjl\t.LBB0_1 (esc)
-  .LBB0_4:
+  \tjl\t.LBB0_2 (esc)
   \tretq (esc)
   .Lfunc_end0:
   $ grep -cP '^\tcmov' cmov.s
@@ -44,15 +44,15 @@ branch, the CMOVs gone:
 
   $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^mi_function sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
       JCC_1 LESS | v.10:%EFLAGS
-      JCC_1 LESS | v.32:%EFLAGS
+      JCC_1 LESS | v.30:%EFLAGS
       > loop.cmov.true: 
       > loop.cmov.false: 
     loop.cmov.true {
-      > loop.cmov.end: v.33, v.31, v.27, v.30
+      > loop.cmov.end: v.31, v.29, v.25, v.28
     loop.cmov.false {
-      > loop.cmov.end: v.33, v.30, v.23, v.31
-    loop.cmov.end(v.34:state, v.20:GR64, v.35:GR64, v.36:GR64) {
-      JCC_1 LESS | v.37:%EFLAGS
+      > loop.cmov.end: v.31, v.28, v.21, v.29
+    loop.cmov.end(v.32:state, v.18:GR64, v.33:GR64, v.34:GR64) {
+      JCC_1 LESS | v.35:%EFLAGS
 
 The results agree with llc's build of the same functions:
 

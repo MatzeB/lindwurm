@@ -95,10 +95,11 @@
   \taddq\t%rax, %r14 (esc)
   \tcmpq\t%r13, %r14 (esc)
   \tjb\t.LBB3_2 (esc)
-  \tmovq\t%r14, %rdi (esc)
+  \tmovq\t%r14, %rax (esc)
   \tpopq\t%r13 (esc)
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
+  \tretq (esc)
   .LBB3_4:
   \tmovq\t%rdi, %rax (esc)
   \tretq (esc)
@@ -114,12 +115,14 @@
   \tmovq\t%rdi, 8(%rsp) (esc)
   \tcallq\tsource@PLT (esc)
   \ttestq\t%rax, %rax (esc)
-  \tjns\t.LBB4_3 (esc)
+  \tjs\t.LBB4_2 (esc)
+  \taddq\t$40, %rsp (esc)
+  \tretq (esc)
+  .LBB4_2:
   \tmovq\t8(%rsp), %rcx (esc)
   \ttestq\t%rcx, %rcx (esc)
   \tjs\t.LBB4_4 (esc)
   \tmovq\t%rcx, %rax (esc)
-  .LBB4_3:
   \taddq\t$40, %rsp (esc)
   \tretq (esc)
   .LBB4_4:
@@ -140,7 +143,8 @@
   \tmovq\t24(%rsp), %r13 (esc)
   \tmovq\t16(%rsp), %r14 (esc)
   \tmovq\t8(%rsp), %r15 (esc)
-  \tjmp\t.LBB4_3 (esc)
+  \taddq\t$40, %rsp (esc)
+  \tretq (esc)
   .Lfunc_end4:
   .size\tcold, .Lfunc_end4-cold (esc)
   .text
@@ -152,7 +156,10 @@
   \tmovq\t%rdi, (%rsp) (esc)
   \tcallq\tsource@PLT (esc)
   \ttestq\t%rax, %rax (esc)
-  \tjns\t.LBB5_4 (esc)
+  \tjs\t.LBB5_2 (esc)
+  \taddq\t$40, %rsp (esc)
+  \tretq (esc)
+  .LBB5_2:
   \tmovq\t%r15, 8(%rsp) (esc)
   \tmovq\t%r14, 16(%rsp) (esc)
   \tmovq\t%r13, 24(%rsp) (esc)
@@ -160,17 +167,16 @@
   \tmovq\t%rax, %r15 (esc)
   \tmovq\t(%rsp), %r13 (esc)
   \t.p2align\t4 (esc)
-  .LBB5_2:
+  .LBB5_3:
   \tmovq\t%r15, %rdi (esc)
   \tcallq\tg@PLT (esc)
   \taddq\t%rax, %r14 (esc)
   \tcmpq\t%r13, %r14 (esc)
-  \tjb\t.LBB5_2 (esc)
+  \tjb\t.LBB5_3 (esc)
   \tmovq\t%r14, %rax (esc)
   \tmovq\t24(%rsp), %r13 (esc)
   \tmovq\t16(%rsp), %r14 (esc)
   \tmovq\t8(%rsp), %r15 (esc)
-  .LBB5_4:
   \taddq\t$40, %rsp (esc)
   \tretq (esc)
   .Lfunc_end5:
