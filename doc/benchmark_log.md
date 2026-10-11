@@ -35,6 +35,83 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-11: packed vector code: wide vectors, masks, division, YMM
+
+Against main `2affbc4`, `444a561` (claude_2): vectors wider than 128 bits
+split into pieces instead of going lane by lane, `<N x i1>` masks become
+packed compares and blends, vector division by a constant multiplies, and
+with AVX2 graphs of lane-wise operations use YMM registers
+(doc/x86_vectors.md). The IR is the suite's, built with `-march=native`
+for this machine (AVX2, FMA).
+
+**Inventory.** On main, 598 functions of the benchmark IR had a vector
+graph on the scalar fallback. The leading reasons, by the excess Ir over
+llc of the functions they kept scalar (from profiles where there were
+any): shuffles and inserts of 256-bit vectors (splats, mostly), lane-wise
+intrinsics and arithmetic on 256-bit vectors, vector GEPs and masked
+gathers, and `uitofp` of 256-bit vectors; by count, adds, inserts and
+shuffles of 256-bit vectors, mask extracts and `<N x i1>` compares. After
+splitting and masks (at `4476d67`), 8,966 of 41,584 vector operations were
+still in scalar graphs, in 227 functions: mask extracts, inserts building
+wide vectors lane by lane, vector GEPs, masked gathers, `urem` and
+per-lane shifts, most of which the later commits pack. Of the 32,723
+operations in graphs with 256-bit vectors, 22,237 get YMM pieces at
+`935943a` (5,661 at `66435e5`, the first YMM commit).
+
+**Timed set.** Exact Callgrind instruction counts of the whole program,
+every one of the 67 timed programs that moved by more than 0.01%
+(geometric mean 0.99949):
+
+| Program | main | change | ratio | static |
+| --- | ---: | ---: | ---: | ---: |
+| Trimaran/enc-rc4 | 4,116,839,218 | 4,041,238,770 | 0.98164 | 1,525 -> 562 |
+| Applications/sqlite3 | 15,103,589,148 | 14,985,384,158 | 0.99217 | 159,537 -> 150,877 |
+| Rodinia/pathfinder | 2,590,170,216 | 2,578,170,338 | 0.99537 | 1,034 -> 908 |
+| VersaBench/ecbdes | 11,499,286,342 | 11,467,286,158 | 0.99722 | 1,717 -> 1,707 |
+| Prolangs-C++/life | 5,243,766,236 | 5,229,326,236 | 0.99725 | 605 -> 604 |
+| Ptrdist/yacr2 | 4,223,167,770 | 4,219,036,064 | 0.99902 | 10,468 -> 9,823 |
+| Olden/bisort | 1,259,886,412 | 1,259,362,111 | 0.99958 | 611 -> 611 |
+| McCat/17-bintr | 143,891,520 | 143,845,506 | 0.99968 | 407 -> 404 |
+| Misc-C++/bigfib th 75000 | 2,828,578,562 | 2,828,207,043 | 0.99987 | 2,219 -> 2,193 |
+| Misc/salsa20 | 46,160,447,880 | 46,194,067,821 | 1.00073 | 274 -> 266 |
+| Trimaran/enc-md5 | 6,928,801,725 | 6,936,806,198 | 1.00116 | 1,359 -> 1,337 |
+| Fhourstones-3.1 | 4,112,194,675 | 4,122,219,225 | 1.00244 | 1,789 -> 1,752 |
+
+The three that execute more run a `vzeroupper` before calls that follow
+YMM code: fhourstones' recursive `ab` 6.6 million times, where llc's `ab`
+has the same `vzeroupper` in front of the same call. sqlite3 executes
+fewer instructions than llc's build (15,177,354,241); averaged over four
+positions, three runs each, it takes 4.554G cycles to main's 4.535G (1.004,
+within the spread of 1%; llc 4.266G). sqlite3HexToBlob
+went from 1,716 instructions with 224 `cmov` to 561 without (llc 376),
+and sqlite3 from 1,200 `cmov` to 912 (llc 847).
+
+**Vector programs.** Programs the timed set checks but does not time,
+whose loops are vectorized, timed here with Callgrind:
+
+| Program | main | change | ratio | llc | change / llc | static main / change / llc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications/sgefa | 1,488,443,021 | 278,419,816 | 0.187 | 221,097,187 | 1.259 | 10,278 / 7,330 / 5,998 |
+| Polybench/gemm | 10,289,459,816 | 2,671,735,249 | 0.260 | 2,320,386,857 | 1.151 | 1,572 / 928 / 794 |
+| Misc/matmul_f64_4x4 | 7,650,265,969 | 3,100,265,969 | 0.405 | 2,400,265,980 | 1.292 | 232 / 141 / 137 |
+| Stanford/Oscar | 9,507,161 | 5,256,821 | 0.553 | 4,645,171 | 1.132 | 4,848 / 2,253 / 1,803 |
+| Misc/oourafft | 33,186,365,097 | 28,108,063,933 | 0.847 | 22,225,606,723 | 1.265 | 9,016 / 7,873 / 5,138 |
+| ASC_Sequoia/CrystalMk | 26,138,260,217 | 25,430,260,231 | 0.973 | 22,564,260,262 | 1.127 | 1,605 / 1,488 / 1,319 |
+| DOE-ProxyApps-C/XSBench | 11,375,193,707 | 11,093,053,147 | 0.975 | 10,784,457,675 | 1.029 | 3,773 / 3,230 / 2,879 |
+| Misc/himenobmtxpa | 1,574,710,504 | 1,563,201,313 | 0.993 | 1,516,206,213 | 1.031 | 3,732 / 1,620 / 1,455 |
+
+**Code size.** Over the 238 programs that build, 1,054,890 instructions
+became 827,970 (0.785); 121 programs shrank by more than 1%, most of all
+Stanford/IntMM (2,345 -> 839), enc-rc4, Shootout/ary3, BitBench/uuencode
+(2,758 -> 1,082), the Adobe-C++ simple_types programs (105,943 -> 45,846
+for constant folding; llc 41,353) and Misc/himenobmtxpa. Misc/ffbench grew
+by 3% (639 -> 659), from YMM conversions and `vzeroupper`.
+
+Found on the way and fixed: branches on a `trunc` to i1 tested the whole
+byte (main has this bug), which gave McCat/imp and sgefa wrong results once
+mask lanes came from `movmsk` bits; and the allocator could not evict a
+128-bit value for a 256-bit one, so mafft did not build.
+
 ## 2026-10-09: tail duplication of return blocks
 
 Against main `1ea7d6c`, `1b31588`: small blocks that return are copied into

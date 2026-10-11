@@ -430,7 +430,7 @@ vectors are split as their compares' operands are.
 ## What still takes the scalar fallback
 
 An inventory of the IR clang writes for the benchmark set with
-`-march=native` (doc/benchmark_log.md, 2026-10-10, has the counts) found the
+`-march=native` (doc/benchmark_log.md, 2026-10-11, has the counts) found the
 scalar fallback triggered, in this order of weight:
 
 1. Wide lane-wise arithmetic, conversions, shuffles and splats of 256- and
