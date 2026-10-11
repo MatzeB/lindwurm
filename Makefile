@@ -41,7 +41,7 @@ build/registers.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
 
 build/instructions.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
 	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter Instruction X86Inst Register RegisterClass SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
+	$(PYTHON) -m x86.llvmtables.filter Instruction X86Inst Register RegisterClass RegisterOperand SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
 build/features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile

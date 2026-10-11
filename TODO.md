@@ -44,10 +44,10 @@ the programs were checked to run correctly (doc/benchmark_log.md). Left from
 that inventory: `llvm.ucmp`/`llvm.scmp` (Applications/d), `indirectbr`
 (Misc/evalloop), `llvm.eh.typeid.for`, a vector return type
 (BenchmarkGame/partialsums), and the scheduler failing to restore the flags
-of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). The code these
-programs get is lane by lane wherever clang wrote 256-bit vectors: splitting
-them into 128-bit pieces, and testing masks with `movmsk`, would recover
-much of the 1.1x to 4.7x instructions they execute against llc.
+of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). Their 256-bit vectors
+now split into 128-bit pieces and their masks are packed compares tested
+with `movmsk` (doc/x86_vectors.md); what still goes lane by lane is listed
+there, under "What still takes the scalar fallback".
 
 Next improvements, with priorities to be checked against real inputs:
 

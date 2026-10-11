@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import Operation, OpOperand
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.vector_legalize import (
@@ -11,11 +11,22 @@ from isel.vector_legalize import (
     lane_intrinsic,
     legalize_vectors,
 )
+from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_i1,
+)
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
+from x86.gen.features import X86Feature
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
@@ -70,17 +81,96 @@ _PACKED_LANEWISE = frozenset(
 )
 
 
+def compare_width(operation: Operation, features: X86Feature) -> int | None:
+    """The lane width of the mask a packed compare makes from its operands,
+    None for one selection cannot make: integer lanes need SSE4.1 to compare
+    qwords for equality and SSE4.2 to order them."""
+    operand = g.value_type(operation.operands[0].value)
+    if not isinstance(operand, VectorType):
+        return None
+    element = operand.element_type
+    if isinstance(element, PointerType):
+        if element.address_space_id:
+            return None
+        bits = 64
+    elif element is typ_float:
+        bits = 32
+    elif element is typ_double:
+        bits = 64
+    elif isinstance(element, IntegerType) and element.bits in (8, 16, 32, 64):
+        bits = element.bits
+    else:
+        return None
+    if bits * operand.num_elements < 32:
+        return None
+    if operation.name is ops.I_ICmp and bits == 64:
+        equality = g.attr(operation, "pred") in (Predicate.EQ, Predicate.NE)
+        needed = X86Feature.FeatureSSE41 if equality else X86Feature.FeatureSSE42
+        if needed not in features:
+            return None
+    return bits
+
+
+class X86MaskTarget(MaskTarget):
+    __slots__ = ("features",)
+
+    def __init__(self, features: X86Feature) -> None:
+        self.features = features
+
+    def compare_width(self, compare: Operation) -> int | None:
+        return compare_width(compare, self.features)
+
+    def movmsk(self, width: int) -> tuple[str, VectorType] | None:
+        return {
+            8: ("llvm.x86.sse2.pmovmskb.128", VectorType(IntegerType(8), 16)),
+            32: ("llvm.x86.sse.movmsk.ps", VectorType(typ_float, 4)),
+            64: ("llvm.x86.sse2.movmsk.pd", VectorType(typ_double, 2)),
+        }.get(width)
+
+
+def _mask_compare(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` is a vector compare that only `sext` to its mask
+    width reads, which selection makes as one packed mask."""
+    if operation.name not in (ops.I_ICmp, ops.I_FCmp):
+        return False
+    width = compare_width(operation, features)
+    if width is None:
+        return False
+    result = operation.results[0]
+    return bool(result.uses) and all(
+        isinstance(use, OpOperand)
+        and use.owner.name is ops.I_SExt
+        and _lane_bits(use.owner) == width
+        for use in result.uses
+    )
+
+
+def _lane_bits(operation: Operation) -> int | None:
+    typ = g.value_type(operation.results[0])
+    return element_bits(typ) if isinstance(typ, VectorType) else None
+
+
 class X86VectorLegalization(VectorLegalizationPolicy):
     """Vectors of 32, 64 or 128 bits are legal, one XMM register. Wider ones
     split into 128-bit pieces and a final 32- or 64-bit one; a lane-wise
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ()
+    __slots__ = ("features",)
+
+    def __init__(self, features: X86Feature) -> None:
+        self.features = features
 
     def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
             return False
+        # A compare whose mask its sign extensions read, and those
+        # extensions: one packed compare (isel/vector_masks.py).
+        mask = _mask_compare(operation, self.features) or (
+            operation.name is ops.I_SExt
+            and isinstance(source := operation.operands[0].value.owner, Operation)
+            and _mask_compare(source, self.features)
+        )
         inputs = g.data_inputs(operation)
         if operation.name is ops.I_ShuffleVector:
             inputs = inputs[:2]  # The mask is an opaque constant, not vector data.
@@ -93,6 +183,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 continue
             if shape.scalable:
                 raise ValueError("X86 scalable vectors are not supported")
+            if mask and shape.element_type == typ_i1:
+                continue  # The mask has the lanes of the compare's operands.
             if isinstance(
                 shape.element_type, IntegerType
             ) and shape.element_type.bits not in (8, 16, 32, 64):
@@ -129,7 +221,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         typ = g.value_type(operation.results[0])
         if not isinstance(typ, VectorType):
             return False
-        if operation.name in (
+        if not mask and operation.name in (
             ops.I_ICmp,
             ops.I_FCmp,
             ops.I_Select,
@@ -140,7 +232,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             ops.I_SRem,
         ):
             return True
-        if element_bits(typ) * typ.num_elements < 32:
+        if typ.element_type != typ_i1 and element_bits(typ) * typ.num_elements < 32:
             return True
         if (
             operation.name is ops.I_InsertElement
@@ -151,7 +243,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             # per lane in pieces on SSE2; its lanes are better off scalar. An
             # insert into poison, the start of a splat, is one move.
             return True
-        if operation.name in _PACKED_LANEWISE or operation.name is ops.I_Call:
+        if operation.name in _PACKED_LANEWISE or operation.name is ops.I_Call or mask:
             lanes = chunk_lanes(self, layout, vectors)
             for shape in vectors:
                 chunk = element_bits(shape) * min(lanes, shape.num_elements)
@@ -188,6 +280,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         return operation.name is ops.I_Mul and element_bits(typ) == 8
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
+        if typ.element_type == typ_i1:
+            # A compare's mask, which only its extensions read: the pieces
+            # are those of the extension.
+            return (typ,)
         bits = element_bits(typ)
         if bits * typ.num_elements in (32, 64, 128):
             return (typ,)
@@ -201,9 +297,6 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         return parts
 
 
-X86_VECTOR_LEGALIZATION = X86VectorLegalization()
-
-
 def legalize_x86_vectors(
     function: MIFunction,
     layout: DataLayout,
@@ -211,8 +304,16 @@ def legalize_x86_vectors(
     *,
     parallel_loads: bool = True,
 ) -> bool:
-    """Check vector features before rewriting unsupported vector graphs."""
+    """Check vector features before rewriting unsupported vector graphs;
+    masks become integer lanes first."""
     require_vector_features(function, policy)
-    return legalize_vectors(
-        function, X86_VECTOR_LEGALIZATION, layout, parallel_loads=parallel_loads
+    changed = lower_vector_masks(function, layout, X86MaskTarget(policy.features))
+    return (
+        legalize_vectors(
+            function,
+            X86VectorLegalization(policy.features),
+            layout,
+            parallel_loads=parallel_loads,
+        )
+        or changed
     )

@@ -209,6 +209,8 @@ def adjust(data: dict[str, Instance]) -> None:
             for form in ("rr", "rm")
         ]
         + [
+            "CMPPSrri",
+            "CMPPDrri",
             "SQRTPSr",
             "SQRTPDr",
             "CVTDQ2PSrr",
@@ -299,6 +301,18 @@ SAME_CONSTRAINT = re.compile(
 )
 
 
+def _register_class(data: dict[str, Instance], value: Instance) -> Instance:
+    """A RegisterOperand (GR32orGR64, a GR32 with its own printing) stands
+    for its register class."""
+    if is_a(value, "RegisterOperand"):
+        regclass = value.get("RegClass")
+        if isinstance(regclass, dict):
+            inner = data.get(regclass.get("def", ""), {})
+            if is_a(inner, "RegisterClass"):
+                return inner
+    return value
+
+
 def process_operands(data: dict[str, Instance], instance: Instance) -> OperandInfo:
     operands_results: list[tuple[str, str]] = []
     properties: list[Property] = []
@@ -354,7 +368,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         assert isinstance(arg, dict)
         op_name = f"OP_{name}"
         arg_def = arg["def"]
-        arg_value = data.get(arg_def, {})
+        arg_value = _register_class(data, data.get(arg_def, {}))
         if is_a(arg_value, "RegisterClass"):
             opinit = (
                 f"ReadRegister({as_str(name)}, {operand_index}, "
@@ -413,7 +427,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
     assert out_ops["operator"]["def"] == "outs"
     for arg, name in out_ops["args"]:
         arg_def = arg["def"]
-        arg_value = data.get(arg_def, {})
+        arg_value = _register_class(data, data.get(arg_def, {}))
         same = same_constraints.get(name)
         tied_to = ""
         if same is not None:

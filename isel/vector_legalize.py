@@ -261,7 +261,17 @@ def _split(ctx: Context, value: Value) -> bool:
     return isinstance(typ, VectorType) and _piece_types(ctx, typ) != (typ,)
 
 
+def _mask_compare(operation: Operation) -> bool:
+    """A vector compare: its mask's users make its chunks (`_subvector()`)."""
+    if operation.name not in (ops.I_ICmp, ops.I_FCmp):
+        return False
+    typ = g.value_type(operation.results[0])
+    return isinstance(typ, VectorType)
+
+
 def _affected(ctx: Context, operation: Operation) -> bool:
+    if not ctx.scalar and _mask_compare(operation):
+        return False
     return operation.name not in _CONSTANTS and any(
         _split(ctx, v)
         for v in (
@@ -615,6 +625,24 @@ def _subvector(
         return _constant(anchor, ConstantAggregateZero(part))
     if isinstance(source, (UndefValue, PoisonValue)):
         return _constant(anchor, type(source)(part))
+    owner = value.owner
+    if isinstance(owner, Operation) and _mask_compare(owner):
+        # A compare's mask, made chunk by chunk where its extension reads it.
+        key = (value, -1 - start * 1024 - lanes)
+        if key not in ctx.cache:
+            a, b = g.data_inputs(owner)
+            ctx.cache[key] = _emit(
+                ctx,
+                anchor,
+                owner.name,
+                part,
+                [
+                    _subvector(ctx, anchor, a, start, lanes),
+                    _subvector(ctx, anchor, b, start, lanes),
+                ],
+                attributes={"pred": g.attr(owner, "pred")},
+            ).results[0]
+        return ctx.cache[key]
     piece, index = _lane(ctx, anchor, value, start)
     piece_type = g.value_type(piece)
     assert isinstance(piece_type, VectorType)
@@ -1234,9 +1262,21 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
                 fallback=_state_input(operation),
             )
             replace_uses_with(states[0], replacement)
-    # Disconnect the old graph before removing vector arguments and cycles.
+    # Disconnect the old graph before removing vector arguments and cycles,
+    # with the compares whose chunks their extensions made.
     for operation in affected:
         remove_operands(operation, 0, len(operation.operands))
+    compares = [
+        op
+        for op in component
+        if not ctx.scalar
+        and _mask_compare(op)
+        and not any(r.uses for r in op.results)
+        and any(_split(ctx, v) for v in g.data_inputs(op))
+    ]
+    for operation in compares:
+        remove_operands(operation, 0, len(operation.operands))
+        invalidate_operation(operation)
     for argument in arguments:
         remove_block_argument(argument)
     assert all(not argument.uses for argument in arguments)

@@ -245,6 +245,14 @@ and the legal packed pieces for wide memory. The x86 entry point is
 rewrites can remove vector operations. Both codegen drivers run this phase,
 and `--stop-after=legalize_x86_vectors` exposes its result.
 
+Before it, a target may give `<N x i1>` masks integer lanes
+(`isel/vector_masks.py:lower_vector_masks()`): each mask group becomes
+integer vectors of the width of the compare that makes it, all ones or
+zeros per lane, with blends for selects and the target's `movmsk` for
+bitcasts and reductions of masks (doc/x86_vectors.md, "Masks"). A compare
+whose only readers are the sign extensions that make its mask is then built
+chunk by chunk by those extensions when its operands split.
+
 Each connected vector graph is decided on its own (`_components()`):
 operations joined by the vector values they define or read, block arguments
 by the values their edges pass; constants join nothing, each user makes its

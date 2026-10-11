@@ -29,7 +29,7 @@ would miss these even though the useful computations fit XMM registers.
 | 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
 | 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | 128-bit pieces, below |
 | 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
-| 2 | Comparisons, masks, selects and remaining conversions | Scalar fallback; packed selection planned |
+| 2 | Comparisons, masks, selects and remaining conversions | Packed masks, below; conversions of other lanes scalar |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
 | 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
@@ -50,7 +50,8 @@ and before generic rewrites, scalar legalization and ABI materialization.
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.
 
-The scalar fallback covers short byte vectors, i1 masks, comparisons/selects,
+The scalar fallback covers short byte vectors, masks that only expanded
+masked memory reads lane by lane and those of unsupported operations,
 vector GEPs, per-lane shifts, 8-bit shifts and multiplies, 64-bit arithmetic
 shifts, integer division/remainder, and conversions with integer lanes other
 than i32. Min/max and multiply reductions and all-active masked gathers also
@@ -256,6 +257,48 @@ number of output lanes. Insertion into Python operation lists can still be
 quadratic for very large blocks; batching replacement lists is a possible
 later improvement.
 
+## Masks
+
+`isel/vector_masks.py` runs before the legalization above and gives each
+`<N x i1>` mask the integer lanes packed compares make: all ones where the
+compare holds, zeros where not, as wide as the compare's operands (`<8 x
+i32>` compares make `<8 x i32>` masks). Masks joined by mask operations form
+a group; a group is rewritten where everything that makes or reads one of
+its masks has an integer form, as LLVM promotes masks to the compare's
+result type:
+
+- The compare stays and is read only by a `sext` to its own width, which
+  selection takes as the compare itself (`select_mask()`): `pcmpeqb/w/d/q`
+  and `pcmpgtb/w/d/q`, operands swapped for less than and the result
+  inverted for the negated predicates (`pxor` with all ones from `pcmpeqd`
+  of a register with itself). Unsigned order flips the sign bit of each lane
+  of both operands first, a constant operand at compile time. Comparing
+  qwords needs SSE4.1 for equality and SSE4.2 for order; without them the
+  group takes the scalar fallback. Floating-point compares are `cmpps` and
+  `cmppd` with the eight SSE predicates, operands swapped for the other
+  orders, `ueq` and `one` from two compares.
+- `and`/`or`/`xor` of masks are the same on the integer masks; a `select`
+  of masks and a `select` of data are blends `(m & a) | (~m & b)`, `andps`,
+  `andnps` and `orps`, simpler where an operand is all zeros or all ones; a
+  mask of another width first changes width with integer `sext`/`trunc`,
+  which keep lanes all ones or zeros. Floating-point data blends as
+  integers of its width. A select under a constant mask takes the operand
+  where all lanes agree.
+- `zext` of a mask is `m & 1`, `sext` the mask; an `extractelement` the lane
+  truncated to `i1`; a `trunc` to a mask `0 - (x & 1)`.
+- A `bitcast` of a mask to `iN` and the `or`, `and` and `xor` reductions read
+  the lanes' sign bits: `movmskps` for 32-bit lanes, `movmskpd` for 64,
+  `pmovmskb` for bytes and for 16-bit lanes truncated to bytes, on each
+  128-bit chunk, put together with shifts and ors; `or` tests for any bit,
+  `and` for all, `xor` takes the parity of the count.
+
+Masks that are only extracted lane by lane, as masked loads and stores
+expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
+lane is cheaper than a packed one and a shift and move per lane. With SSE4.1
+a blend could be `pblendvb`/`blendvps` (`vpblendvb` under AVX) instead of
+three logical operations; the masks of split vectors are split as their
+compares' operands are.
+
 ## What still takes the scalar fallback
 
 An inventory of the IR clang writes for the benchmark set with
@@ -271,13 +314,7 @@ scalar fallback triggered, in this order of weight:
    to integer lanes, `extractelement` of a mask lane, and the mask operands
    of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
    WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
-   is what the fallback makes of each select. Planned: give each mask the
-   integer lane width of the compare that makes it (all ones or zeros, as
-   `pcmpeq`/`pcmpgt` and `cmpps` produce them), rewrite mask logic and
-   selects as integer operations on such masks (`pand`/`pandn`/`por`, or a
-   blend), and test masks with `movmsk`: a `bitcast` of a mask to `iN` and
-   `llvm.vector.reduce.or/and` of a mask become `movmskps/pd` or `pmovmskb`
-   and a compare.
+   was what the fallback made of each select. Packed now (below).
 3. Per-lane shift counts, 8-bit shifts and multiplies, 64-bit arithmetic
    shifts, and vector GEPs.
 4. Division of vectors (`URem` and `UDiv` by constants), which goes lane by

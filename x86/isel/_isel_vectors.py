@@ -21,6 +21,7 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.instructions import FLAG_NNEG
+from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -302,10 +303,161 @@ def _sign(ctx: X86ISel, block: Block, value: Value, *, absolute: bool) -> Value:
     )
 
 
+def _all_ones(ctx: X86ISel, block: Block) -> Value:
+    zero = _bits(ctx, 0)
+    return _binary(ctx, block, ins.I_PCMPEQDrr, zero, zero)
+
+
+def _not(ctx: X86ISel, block: Block, value: Value) -> Value:
+    return _binary(ctx, block, ins.I_XORPSrr, value, _all_ones(ctx, block))
+
+
+# The predicate of `cmpps`/`cmppd` for each fcmp predicate, and whether its
+# operands swap.
+_FLOAT_PREDICATES: dict[LLVMPredicate, tuple[int, bool]] = {
+    LLVMPredicate.OEQ: (0, False),
+    LLVMPredicate.OLT: (1, False),
+    LLVMPredicate.OLE: (2, False),
+    LLVMPredicate.UNO: (3, False),
+    LLVMPredicate.UNE: (4, False),
+    LLVMPredicate.UGE: (5, False),
+    LLVMPredicate.UGT: (6, False),
+    LLVMPredicate.ORD: (7, False),
+    LLVMPredicate.OGT: (1, True),
+    LLVMPredicate.OGE: (2, True),
+    LLVMPredicate.ULT: (6, True),
+    LLVMPredicate.ULE: (5, True),
+}
+
+
+def _float_compare(
+    ctx: X86ISel, block: Block, predicate: LLVMPredicate, a: Value, b: Value, width: int
+) -> Value:
+    op = ins.I_CMPPSrri if width == 32 else ins.I_CMPPDrri
+    if predicate is LLVMPredicate.FCMP_TRUE:
+        return _all_ones(ctx, block)
+    if predicate is LLVMPredicate.FCMP_FALSE:
+        return _bits(ctx, 0)
+    if predicate in (LLVMPredicate.UEQ, LLVMPredicate.ONE):
+        # Equal or unordered; ordered and unequal.
+        first = _float_compare(
+            ctx,
+            block,
+            LLVMPredicate.OEQ if predicate is LLVMPredicate.UEQ else LLVMPredicate.ORD,
+            a,
+            b,
+            width,
+        )
+        second = _float_compare(
+            ctx,
+            block,
+            LLVMPredicate.UNO if predicate is LLVMPredicate.UEQ else LLVMPredicate.UNE,
+            a,
+            b,
+            width,
+        )
+        combine = ins.I_ORPSrr if predicate is LLVMPredicate.UEQ else ins.I_ANDPSrr
+        return _binary(ctx, block, combine, first, second)
+    code, swap = _FLOAT_PREDICATES[predicate]
+    if swap:
+        a, b = b, a
+    operation = new_mi_operation(op, block, op.properties_type(cc=code))
+    for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
+        if g.is_selected(value, ctx.function):
+            add_reg_op(operation, spec, value)
+        else:
+            isel._isel_reg_op(ctx, operation, spec, value)
+    return add_reg_res(operation, op.RES_dst)
+
+
+def _flip_sign(
+    ctx: X86ISel, block: Block, value: Value, width: int, lanes: int
+) -> Value:
+    """`value` with each lane's sign bit flipped, so that a signed compare
+    orders it as unsigned; a constant flips at compile time."""
+    sign = 1 << (width - 1)
+    constant = g.payload(value)
+    if isinstance(constant, ConstantVector) and all(
+        isinstance(lane, ConstantInt) for lane in constant.operands
+    ):
+        bits = 0
+        for i, lane in enumerate(constant.operands):
+            assert isinstance(lane, ConstantInt)
+            bits |= ((lane.value ^ sign) & ((1 << width) - 1)) << (i * width)
+        return _bits(ctx, bits)
+    if isinstance(constant, ConstantAggregateZero):
+        return _bits(ctx, sum(sign << (i * width) for i in range(lanes)))
+    flip = _bits(ctx, sum(sign << (i * width) for i in range(lanes)))
+    return _binary(ctx, block, ins.I_XORPSrr, value, flip)
+
+
+def select_mask(ctx: X86ISel, compare: Operation) -> Value:
+    """The mask of vector `icmp`/`fcmp` `compare`: each lane all ones where
+    it holds, zeros where not, at the width of the operands' lanes."""
+    a, b = g.data_inputs(compare)
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    vector_bits(typ)
+    width = element_bits(typ)
+    block = isel_parent(ctx, compare)
+    predicate = g.attr(compare, "pred")
+    if compare.name is generic_ops.I_FCmp:
+        return _float_compare(ctx, block, predicate, a, b, width)
+    equal = {
+        8: ins.I_PCMPEQBrr,
+        16: ins.I_PCMPEQWrr,
+        32: ins.I_PCMPEQDrr,
+        64: ins.I_PCMPEQQrr,
+    }
+    greater = {
+        8: ins.I_PCMPGTBrr,
+        16: ins.I_PCMPGTWrr,
+        32: ins.I_PCMPGTDrr,
+        64: ins.I_PCMPGTQrr,
+    }
+    if predicate in (LLVMPredicate.EQ, LLVMPredicate.NE):
+        mask = _binary(ctx, block, equal[width], a, b)
+        return mask if predicate is LLVMPredicate.EQ else _not(ctx, block, mask)
+    unsigned = predicate in (
+        LLVMPredicate.UGT,
+        LLVMPredicate.UGE,
+        LLVMPredicate.ULT,
+        LLVMPredicate.ULE,
+    )
+    if unsigned:
+        a = _flip_sign(ctx, block, a, width, typ.num_elements)
+        b = _flip_sign(ctx, block, b, width, typ.num_elements)
+    # Greater than, the swapped operands for less than; the others negate.
+    swap, negate = {
+        LLVMPredicate.SGT: (False, False),
+        LLVMPredicate.UGT: (False, False),
+        LLVMPredicate.SLT: (True, False),
+        LLVMPredicate.ULT: (True, False),
+        LLVMPredicate.SGE: (True, True),
+        LLVMPredicate.UGE: (True, True),
+        LLVMPredicate.SLE: (False, True),
+        LLVMPredicate.ULE: (False, True),
+    }[predicate]
+    if swap:
+        a, b = b, a
+    mask = _binary(ctx, block, greater[width], a, b)
+    return _not(ctx, block, mask) if negate else mask
+
+
 def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     source = instruction.operands[0].value
     typ, source_type = (g.value_type(instruction.results[0]), g.value_type(source))
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
+    if source_type.element_type == IntegerType(1):
+        # A compare's mask, at the width of the compare's operands
+        # (isel/vector_masks.py).
+        compare = source.owner
+        assert isinstance(compare, Operation)
+        operand = g.value_type(compare.operands[0].value)
+        assert isinstance(operand, VectorType)
+        if element_bits(operand) != element_bits(typ):
+            raise ValueError("A vector mask extends to its compare's lane width")
+        return select_mask(ctx, compare)
     if (
         not isinstance(typ.element_type, IntegerType)
         or not isinstance(source_type.element_type, IntegerType)
@@ -511,7 +663,21 @@ def select_constant_divrem(
     return result
 
 
+_MOVMSK = {
+    "llvm.x86.sse2.pmovmskb.128": "I_PMOVMSKBrr",
+    "llvm.x86.sse.movmsk.ps": "I_MOVMSKPSrr",
+    "llvm.x86.sse2.movmsk.pd": "I_MOVMSKPDrr",
+}
+
+
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
+    if name in _MOVMSK:
+        # The sign bits of the lanes, in a 32-bit register.
+        (source,) = g.call_arguments(call)
+        op = getattr(ins, _MOVMSK[name])
+        operation = new_mi_operation(op, isel_parent(ctx, call))
+        isel._isel_reg_op(ctx, operation, op.OP_src, source)
+        return add_reg_res(operation, op.RES_dst)
     if any(
         name.startswith(f"llvm.vector.reduce.{op}.")
         for op in ("add", "xor", "and", "or")
@@ -752,6 +918,24 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
     return add_reg_res(operation, memory_form.RES_dst)
 
 
+def _complemented(value: Value) -> Value | None:
+    """`x` where `value` is `x ^ -1` of vector lanes."""
+    if not g.matches(value, generic_ops.I_Xor):
+        return None
+    for x, ones in (
+        g.data_inputs(g.operation(value)),
+        g.data_inputs(g.operation(value))[::-1],
+    ):
+        constant = g.payload(ones)
+        if isinstance(constant, ConstantVector) and all(
+            isinstance(lane, ConstantInt)
+            and lane.value & ((1 << lane.type.bits) - 1) == (1 << lane.type.bits) - 1  # ty: ignore[unresolved-attribute]
+            for lane in constant.operands
+        ):
+            return x
+    return None
+
+
 def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
     if value.name is generic_ops.I_BitCast and (
         isinstance(g.value_type(value.results[0]), VectorType)
@@ -855,6 +1039,15 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             raise ValueError(
                 f"Unsupported X86 vector arithmetic: {type(value).__name__}"
             )
+        if value.name is generic_ops.I_And:
+            # `~m & b`, as blends of masks have it, is one andnps.
+            a, b = g.data_inputs(value)
+            for negated, other in ((a, b), (b, a)):
+                inner = _complemented(negated)
+                if inner is not None:
+                    return _binary(
+                        ctx, isel_parent(ctx, value), ins.I_ANDNPSrr, inner, other
+                    )
         folded = _fold_load(ctx, value, op)
         if folded is not None:
             return folded
