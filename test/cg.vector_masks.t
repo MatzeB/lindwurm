@@ -96,6 +96,13 @@ Without SSE4.2 a compare of 64-bit lanes takes the scalar fallback:
   $ show icmp_sgt_v2i64 | grep -c cmp
   3
 
+Masks are decided per connected vector graph: one that stays `<N x i1>`
+takes the graph to the scalar fallback, so where another mask of the graph
+becomes integer lanes, a compare whose lanes are only extracted does too.
+
+  $ cg_test.py ${TESTDIR}/vector_mask_graphs.ll | grep -c cmppd
+  2
+
 Every function gives what llc's build gives for 200 pseudo-random inputs;
 the expected lines are the output of the program built with `llc -O2
 -mcpu=x86-64`. The haswell copy compares 64-bit lanes packed and gives the

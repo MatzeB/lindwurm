@@ -27,10 +27,11 @@ Masks of different widths meet through integer `sext`/`trunc` of the masks.
 `select` or `cmov` per lane beats an integer blend per lane.
 A select under a constant mask takes the operand where all lanes agree, else
 blends under the mask as an integer constant. Groups with anything else stay
-`<N x i1>` and take the scalar fallback, and so do compares whose lanes are
-only extracted, as those of expanded masked loads and stores: a scalar
-compare per lane is as cheap there. The
-pass returns whether it changed the function.
+`<N x i1>` and take the scalar fallback, and with them every group of their
+connected vector graph, which goes lane by lane all the same. So do compares
+whose lanes are only extracted, as those of expanded masked loads and stores,
+where a scalar compare per lane is as cheap, unless another group of their
+graph is rewritten. The pass returns whether it changed the function.
 
 The design follows LLVM's promotion of `<N x i1>` to the compare's result
 type (`getSetCCResultType()`) during type legalization; doc/x86_vectors.md
@@ -55,6 +56,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import as_value, insert_before
+from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -284,7 +286,10 @@ def _is_constant_op(operation: Operation) -> bool:
     return operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue)
 
 
-def _supported(ctx: _Context, group: list[Value]) -> bool:
+def _supported(ctx: _Context, group: list[Value]) -> bool | None:
+    """Whether every operation that makes or reads a mask of `group` has an
+    integer form; `None` where it has, but the group is only compares whose
+    lanes are read one by one."""
     members = set(group)
     lanes_only = True
     for value in group:
@@ -315,16 +320,51 @@ def _supported(ctx: _Context, group: list[Value]) -> bool:
                 return False
             if user.name is not ops.I_ExtractElement:
                 lanes_only = False
-    # A compare whose lanes are only read one by one, as expanded masked
-    # loads and stores read theirs, is better off as a scalar compare per
-    # lane; mask logic makes a packed group worth it.
-    return not (
-        lanes_only
-        and all(
-            isinstance(v.owner, Operation) and v.owner.name in (ops.I_ICmp, ops.I_FCmp)
-            for v in group
+    if lanes_only and all(
+        isinstance(v.owner, Operation) and v.owner.name in (ops.I_ICmp, ops.I_FCmp)
+        for v in group
+    ):
+        return None
+    return True
+
+
+def _lowered_groups(ctx: _Context, excluded: set[Value]) -> list[list[Value]]:
+    """The groups to rewrite, decided per connected vector graph
+    (`vector_components()`): a mask left `<N x i1>` takes its whole graph to
+    the scalar fallback, so a graph with a group that stays (excluded or
+    unsupported) keeps all of its groups. A compare whose lanes are only read
+    one by one, as expanded masked loads and stores read theirs, is better
+    off as a scalar compare per lane, and stays where nothing else in its
+    graph needs integer masks; mask logic makes a packed group worth it."""
+    graph: dict[Value, int] = {}
+    for index, (component, arguments) in enumerate(vector_components(ctx.function)):
+        for operation in component:
+            for result in operation.results:
+                graph[result] = index
+        for argument in arguments:
+            graph[argument] = index
+    decided: list[tuple[list[Value], bool | None, set[int]]] = []
+    stays: set[int] = set()
+    packed: set[int] = set()
+    for group in _groups(ctx):
+        graphs = {graph[value] for value in group if value in graph}
+        supported = (
+            False
+            if any(value in excluded for value in group)
+            else _supported(ctx, group)
         )
-    )
+        if supported is False:
+            stays |= graphs
+        elif supported:
+            packed |= graphs
+        decided.append((group, supported, graphs))
+    return [
+        group
+        for group, supported, graphs in decided
+        if supported is not False
+        and not graphs & stays
+        and (supported or graphs & packed)
+    ]
 
 
 def _widths(ctx: _Context, group: list[Value]) -> None:
@@ -818,11 +858,7 @@ def lower_vector_masks(
     excluded = exclude or set()
     ctx = _Context(function, layout, target)
     changed = _constant_selects(ctx, excluded)
-    groups = [
-        group
-        for group in _groups(ctx)
-        if not any(value in excluded for value in group) and _supported(ctx, group)
-    ]
+    groups = _lowered_groups(ctx, excluded)
     if not groups:
         return changed
     for group in groups:

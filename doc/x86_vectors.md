@@ -320,7 +320,11 @@ result type:
 
 Masks that are only extracted lane by lane, as masked loads and stores
 expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
-lane is cheaper than a packed one and a shift and move per lane. With SSE4.1
+lane is cheaper than a packed one and a shift and move per lane. That is
+decided for each connected vector graph: a mask that stays `<N x i1>` takes
+its graph to the scalar fallback, so where another mask of the graph becomes
+integer lanes, such a compare does too (otherwise the `movmsk` of the other
+would have to go lane by lane), and where one stays, all do. With SSE4.1
 selection makes a blend one `pblendvb`, whose mask goes in XMM0, and with
 AVX one `vpblendvb`, where it sees that the mask's lanes are all ones or all
 zeros (`_is_mask()`: compares, their logic and integer casts, constants of
