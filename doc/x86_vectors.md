@@ -293,7 +293,8 @@ multiply's unpacks and `packuswb`, the division sequences' `pshufd`, the
 compares and blends of masks. `_ymm_operation()` lists the operations whose
 selection is of that kind: lane-wise arithmetic, logic and shifts, constant
 division, loads and stores, mask compares and their extensions, bitcasts
-between vectors and the native lane-wise intrinsics, and splats of a scalar
+between vectors, conversions between `i32` and `float` lanes (`vcvtdq2ps`,
+`vcvttps2dq`), the native lane-wise intrinsics, and splats of a scalar
 (an insert into lane 0 of an undefined vector, shuffled into all lanes),
 which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
 the scalar is loaded. Integer add/and/or/xor reductions fold the upper half
@@ -320,7 +321,7 @@ is), and the pool and loads and stores have 256-bit forms.
 Operations that move data between the halves keep a graph on 128-bit
 pieces for now: other shuffles, inserts and extracts, casts that change the
 lane width (`vpmovzx`, packs across halves), other reductions, `movmsk` of
-masks wider than 128 bits and conversions; so do graphs that mix 256-bit vectors
+masks wider than 128 bits and conversions that change the lane width; so do graphs that mix 256-bit vectors
 with narrower ones. Their 256-bit selections (`vextracti128`, `vinserti128`,
 `vpermq`) are the next step.
 

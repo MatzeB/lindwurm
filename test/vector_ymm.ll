@@ -1,7 +1,7 @@
 ; YMM registers under AVX2 (doc/x86_vectors.md): broadcasts of scalars,
-; reductions, a loop carrying a 256-bit value, more live 256-bit values than
-; registers, which spill to 32-byte slots across a call, and one live across
-; a call. vector_ymm_check.ll runs them against llc's results.
+; reductions, conversions, a loop carrying a 256-bit value, more live 256-bit
+; values than registers, which spill to 32-byte slots across a call, and one
+; live across a call. vector_ymm_check.ll runs them against llc's results.
 
 define void @loop_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
 entry:
@@ -293,6 +293,29 @@ define void @reduce_and_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
   ret void
 }
 
+; Conversions between i32 and float lanes, which keep their width.
+define void @sitofp_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %f = sitofp <8 x i32> %a to <8 x float>
+  %g = fmul <8 x float> %f, splat (float 0.5)
+  store <8 x float> %g, ptr %out, align 4
+  ret void
+}
+define void @uitofp_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %f = uitofp <8 x i32> %a to <8 x float>
+  store <8 x float> %f, ptr %out, align 4
+  ret void
+}
+define void @fptosi_v8f32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %s = ashr <8 x i32> %a, splat (i32 8)
+  %f = sitofp <8 x i32> %s to <8 x float>
+  %h = fmul <8 x float> %f, splat (float 0.25)
+  %r = fptosi <8 x float> %h to <8 x i32>
+  store <8 x i32> %r, ptr %out, align 4
+  ret void
+}
 ; Twenty broadcasts live in a loop of tied multiply-adds: XMM and YMM values
 ; take registers from each other.
 define void @splat_pressure(ptr %in, ptr %in2, ptr %out) #0 {

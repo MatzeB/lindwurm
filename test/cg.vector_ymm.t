@@ -122,4 +122,7 @@ The results are llc's:
   reduce_or_v16i16 43105d5c4cfbe227
   reduce_add_v16i32 76bd5ca9e90ab5e1
   reduce_and_v8i32 b552deb52c41ea71
+  sitofp_v8i32 3e91e0630cccb83e
+  uitofp_v8i32 5d1cc78592069b49
+  fptosi_v8f32 97bf9ea77d00e10c
   splat_pressure 70a5c9fe51479a53

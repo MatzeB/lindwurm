@@ -196,6 +196,19 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     if name is ops.I_SExt:
         source = operation.operands[0].value.owner
         return isinstance(source, Operation) and _mask_compare(source, features)
+    if name in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI):
+        # Between i32 and float lanes, which keep their width: vcvtdq2ps,
+        # vcvttps2dq (unsigned in two halves of 16 bits).
+        source = g.value_type(operation.operands[0].value)
+        result = g.value_type(operation.results[0])
+        assert isinstance(source, VectorType) and isinstance(result, VectorType)
+        integer, floating = (
+            (source, result) if name is not ops.I_FPToSI else (result, source)
+        )
+        return (
+            integer.element_type == IntegerType(32)
+            and floating.element_type is typ_float
+        )
     if name is ops.I_BitCast:
         return all(
             isinstance(g.value_type(v), VectorType)

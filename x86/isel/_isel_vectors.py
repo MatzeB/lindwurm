@@ -1402,7 +1402,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             raise ValueError(
                 "X86 vector integer-to-float conversion requires i32 lanes"
             )
-        convert = ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr
+        convert = _form(ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr)
         if (
             instruction.name is generic_ops.I_SIToFP
             or g.attr(instruction, "flags") & FLAG_NNEG
@@ -1449,7 +1449,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
             )
         if instruction.name is generic_ops.I_FPToSI:
             op = ins.I_CVTTPS2DQrr if src is typ_float else ins.I_CVTTPD2DQrr
-            return isel._register_move(ctx, block, op, source)
+            return isel._register_move(ctx, block, _form(ctx, op), source)
         # A valid u32 result fits signed i64. SSE2 only has scalar conversion
         # to i64, so extract lanes and repack their low dwords. Mask even poison
         # results, whose high bits must not affect neighboring valid lanes.
