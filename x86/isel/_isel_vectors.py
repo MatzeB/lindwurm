@@ -60,11 +60,7 @@ def _unary(
 ) -> Value:
     properties = None if immediate is None else op.properties_type(src2=immediate)
     operation = new_mi_operation(op, block, properties)
-    spec = (
-        op.OP_src
-        if op in (ins.I_SQRTPSr, ins.I_SQRTPDr, ins.I_MOVDDUPrr)
-        else op.OP_src1
-    )
+    spec = op.OP_src if hasattr(op, "OP_src") else op.OP_src1
     if g.is_selected(value, ctx.function):
         add_reg_op(operation, spec, value)
     else:
@@ -293,6 +289,38 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             return _binary(
                 ctx, block, ins.I_SHUFPSrri, choices[0][0], choices[2][0], immediate
             )
+    # Interleaving the low or high halves of two sources: an unpack.
+    lanes = len(mask)
+    if result_bits == 128 and lanes == typ.num_elements and 2 * vector_bits(typ) == 256:
+        for high, unpacks in (
+            (
+                False,
+                (
+                    ins.I_PUNPCKLBWrr,
+                    ins.I_PUNPCKLWDrr,
+                    ins.I_PUNPCKLDQrr,
+                    ins.I_PUNPCKLQDQrr,
+                ),
+            ),
+            (
+                True,
+                (
+                    ins.I_PUNPCKHBWrr,
+                    ins.I_PUNPCKHWDrr,
+                    ins.I_PUNPCKHDQrr,
+                    ins.I_PUNPCKHQDQrr,
+                ),
+            ),
+        ):
+            base = lanes // 2 if high else 0
+            if all(
+                mask[i] is None or choices[i] == ((a, b)[i % 2], base + i // 2)
+                for i in range(lanes)
+            ):
+                unpack = unpacks[(8, 16, 32, 64).index(width)]
+                return _binary(ctx, block, unpack, a, b)
+    if X86Feature.FeatureSSSE3 in ctx.policy.features:
+        return _byte_shuffle(ctx, block, mask, choices, width, a, b)
     # Byte shifts and masks cover the remaining fixed permutations on SSE2.
     result = _bits(ctx, 0)
     mask_value = _bits(ctx, (1 << width) - 1)
@@ -304,6 +332,37 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         placed = _shift(ctx, block, low, i * width // 8, left=True)
         result = _binary(ctx, block, ins.I_ORPSrr, result, placed)
     return result
+
+
+def _byte_shuffle(
+    ctx: X86ISel,
+    block: Block,
+    mask: tuple[int | None, ...],
+    choices: list[tuple[Value, int]],
+    width: int,
+    a: Value,
+    b: Value,
+) -> Value:
+    """Any shuffle with SSSE3: a `pshufb` of each source with a constant
+    that picks its bytes and zeroes the others (bit 7), or-ed together."""
+    size = width // 8
+    picks: dict[Value, list[int]] = {a: [0x80] * 16, b: [0x80] * 16}
+    for i, (source, lane) in enumerate(choices):
+        if mask[i] is None:
+            continue
+        for k in range(size):
+            picks[source][i * size + k] = lane * size + k
+    result: Value | None = None
+    for source in dict.fromkeys((a, b)):
+        selection = picks[source]
+        if all(byte == 0x80 for byte in selection):
+            continue
+        constant = _bits(ctx, sum(byte << (8 * i) for i, byte in enumerate(selection)))
+        part = _binary(ctx, block, ins.I_PSHUFBrr, source, constant)
+        result = (
+            part if result is None else _binary(ctx, block, ins.I_ORPSrr, result, part)
+        )
+    return result if result is not None else _bits(ctx, 0)
 
 
 def _sign(ctx: X86ISel, block: Block, value: Value, *, absolute: bool) -> Value:
@@ -501,6 +560,12 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             result = _unary(ctx, block, sign, result, width // 2)
             result = _binary(ctx, block, pack, result, result)
         width //= 2
+    if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
+        # pmovsx/pmovzx extend the low lanes to any wider size at once.
+        stem = "PMOVSX" if instruction.name is generic_ops.I_SExt else "PMOVZX"
+        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
+        op = getattr(ins, f"I_{stem}{letter[width]}{letter[target_width]}rr")
+        return _unary(ctx, block, op, result)
     while width < target_width:
         zero = _bits(ctx, 0)
         high = zero
@@ -516,6 +581,10 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
 def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     a, b = g.data_inputs(instruction)
+    typ = g.value_type(instruction.results[0])
+    assert isinstance(typ, VectorType)
+    if element_bits(typ) == 32 and X86Feature.FeatureSSE41 in ctx.policy.features:
+        return _binary(ctx, block, ins.I_PMULLDrr, a, b)
     even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
     typ = g.value_type(instruction.results[0])
     assert isinstance(typ, VectorType)
@@ -976,6 +1045,92 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
     return add_reg_res(operation, memory_form.RES_dst)
 
 
+def _ones(lane: object) -> int | None:
+    """The bits of an integer constant lane, None for anything else."""
+    if not isinstance(lane, ConstantInt) or not isinstance(lane.type, IntegerType):
+        return None
+    return lane.value & ((1 << lane.type.bits) - 1)
+
+
+def _mask_lane(lane: object) -> bool:
+    bits = _ones(lane)
+    return bits is not None and (bits == 0 or bits == _ones_of(lane))
+
+
+def _ones_of(lane: object) -> int:
+    assert isinstance(lane, ConstantInt) and isinstance(lane.type, IntegerType)
+    return (1 << lane.type.bits) - 1
+
+
+def _is_mask(value: Value, depth: int = 0) -> bool:
+    """Whether every lane of `value` is all ones or all zeros: a compare's
+    mask (isel/vector_masks.py), logic and integer casts of masks, and
+    constants of such lanes."""
+    if depth > 8:
+        return False
+    constant = g.payload(value)
+    if isinstance(constant, ConstantAggregateZero):
+        return True
+    if isinstance(constant, ConstantVector):
+        return all(_mask_lane(lane) for lane in constant.operands)
+    if not isinstance(value.owner, Operation):
+        return False
+    owner = value.owner
+    if owner.name in (generic_ops.I_SExt, generic_ops.I_Trunc):
+        source = owner.operands[0].value
+        source_type = g.value_type(source)
+        if isinstance(
+            source_type, VectorType
+        ) and source_type.element_type == IntegerType(1):
+            return True
+        return _is_mask(source, depth + 1)
+    if owner.name is generic_ops.I_BitCast:
+        return False
+    if owner.name in (generic_ops.I_And, generic_ops.I_Or, generic_ops.I_Xor):
+        return all(_is_mask(v, depth + 1) for v in g.data_inputs(owner))
+    return False
+
+
+def _blend(ctx: X86ISel, value: Operation) -> Value | None:
+    """`(m & a) | (~m & b)` under a mask m as one blend: `pblendvb` with
+    SSE4.1, whose mask is XMM0, or `vpblendvb` with AVX."""
+    features = ctx.policy.features
+    if X86Feature.FeatureSSE41 not in features:
+        return None
+    x, y = g.data_inputs(value)
+    for taken, other in ((x, y), (y, x)):
+        if not (
+            g.matches(taken, generic_ops.I_And) and g.matches(other, generic_ops.I_And)
+        ):
+            continue
+        for m, a in (
+            g.data_inputs(g.operation(taken)),
+            g.data_inputs(g.operation(taken))[::-1],
+        ):
+            for not_m, b in (
+                g.data_inputs(g.operation(other)),
+                g.data_inputs(g.operation(other))[::-1],
+            ):
+                if _complemented(not_m) is m and _is_mask(m):
+                    block = isel_parent(ctx, value)
+                    if X86Feature.FeatureAVX in features:
+                        op = ins.I_VPBLENDVBrrr
+                        operation = new_mi_operation(op, block)
+                        for spec, v in (
+                            (op.OP_src1, b),
+                            (op.OP_src2, a),
+                            (op.OP_src3, m),
+                        ):
+                            isel._isel_reg_op(ctx, operation, spec, v)
+                        return add_reg_res(operation, op.RES_dst)
+                    op = ins.I_PBLENDVBrr0
+                    operation = new_mi_operation(op, block)
+                    for spec, v in ((op.OP_XMM0, m), (op.OP_src1, b), (op.OP_src2, a)):
+                        isel._isel_reg_op(ctx, operation, spec, v)
+                    return add_reg_res(operation, op.RES_dst)
+    return None
+
+
 def _complemented(value: Value) -> Value | None:
     """`x` where `value` is `x ^ -1` of vector lanes."""
     if not g.matches(value, generic_ops.I_Xor):
@@ -986,8 +1141,7 @@ def _complemented(value: Value) -> Value | None:
     ):
         constant = g.payload(ones)
         if isinstance(constant, ConstantVector) and all(
-            isinstance(lane, ConstantInt)
-            and lane.value & ((1 << lane.type.bits) - 1) == (1 << lane.type.bits) - 1  # ty: ignore[unresolved-attribute]
+            _ones(lane) is not None and _ones(lane) == _ones_of(lane)
             for lane in constant.operands
         ):
             return x
@@ -1097,6 +1251,10 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             raise ValueError(
                 f"Unsupported X86 vector arithmetic: {type(value).__name__}"
             )
+        if value.name is generic_ops.I_Or:
+            blended = _blend(ctx, value)
+            if blended is not None:
+                return blended
         if value.name is generic_ops.I_And:
             # `~m & b`, as blends of masks have it, is one andnps.
             a, b = g.data_inputs(value)

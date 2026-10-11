@@ -331,3 +331,12 @@ same.
   $ cc -w -o masks_avx masks_avx.s check.s 2> /dev/null
   $ ./masks_avx | diff - <(./masks) && echo same
   same
+
+For nehalem (SSE4.2 without AVX): blends are pblendvb, whose mask is XMM0.
+
+  $ cg_test.py -o masks_sse4.s ${TESTDIR}/vector_masks_sse4.ll
+  $ grep -c 'pblendvb' masks_sse4.s
+  283
+  $ cc -w -o masks_sse4 masks_sse4.s check.s 2> /dev/null
+  $ ./masks_sse4 | diff - <(./masks) && echo same
+  same

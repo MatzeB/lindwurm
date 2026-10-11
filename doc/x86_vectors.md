@@ -162,13 +162,14 @@ Implemented operations:
   multiply/add without, which its contract allows; `llvm.fma` is not treated
   as fmuladd.
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Low-32-bit
-  multiplication uses PMULUDQ separately for even and odd lanes, then shuffles
-  and interleaves their low dwords. Low-64-bit multiplication adds the low-low
+  multiplication is PMULLD with SSE4.1; without it PMULUDQ separately for
+  even and odd lanes, then shuffles interleaving their low dwords. Low-64-bit multiplication adds the low-low
   product to the two cross products shifted left by 32. Neither needs SSE4.1.
 - Integer truncation, zero extension, and sign extension between supported
   vector shapes. Truncation first sign-extends each lane's retained low bits,
   making signed saturation packs exact. Qword-to-dword truncation gathers the
-  low halves with PSHUFD. Extensions unpack with zero or replicated sign bits.
+  low halves with PSHUFD. Extensions unpack with zero or replicated sign
+  bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane.
 - Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,
   arithmetic-right for 16/32-bit lanes. Bytes shift as words, the bits that
   cross into a byte masked off; an arithmetic shift of bytes shifts
@@ -182,9 +183,15 @@ Implemented operations:
   divide is emitted, so selection forwards the original state chain. Variable
   divisors, zero divisors, and narrower lanes are diagnosed.
 - Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
-  use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible. The fallback
-  uses byte shifts, masks and ORs. This is complete for the supported widths but
-  can be expensive for byte/word permutations. An insert into undef or poison,
+  use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
+  contiguous lanes of one source shift down with PSRLDQ, two halves join with
+  PUNPCKLQDQ/PUNPCKLDQ, and interleaving the low or high halves of two
+  sources is one unpack. With SSSE3 any other shuffle is a PSHUFB of each
+  source with a constant that picks its bytes and zeroes the rest, or-ed
+  together. Without it the fallback uses byte shifts, masks and ORs per lane,
+  complete for the supported widths but expensive for byte/word
+  permutations. A shuffle of split vectors drawing a piece from more than two
+  pieces folds them in one at a time with two-source shuffles. An insert into undef or poison,
   the first half of a splat, needs no mask or blend: every other lane is
   undefined, so lane zero is the scalar's register as it is, and another lane
   the scalar shifted there or, for qwords, duplicated.
@@ -300,9 +307,11 @@ result type:
 Masks that are only extracted lane by lane, as masked loads and stores
 expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
 lane is cheaper than a packed one and a shift and move per lane. With SSE4.1
-a blend could be `pblendvb`/`blendvps` (`vpblendvb` under AVX) instead of
-three logical operations; the masks of split vectors are split as their
-compares' operands are.
+selection makes a blend one `pblendvb`, whose mask goes in XMM0, and with
+AVX one `vpblendvb`, where it sees that the mask's lanes are all ones or all
+zeros (`_is_mask()`: compares, their logic and integer casts, constants of
+such lanes); `pblendvb` reads only each byte's sign bit. The masks of split
+vectors are split as their compares' operands are.
 
 ## What still takes the scalar fallback
 

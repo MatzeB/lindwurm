@@ -1048,6 +1048,10 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             ConstantVector(VectorType(IntegerType(32), len(indices)), indices),
         )
         return _emit(ctx, anchor, ops.I_ShuffleVector, typ, [a, b, new_mask]).results[0]
+    if sources and all(g.value_type(v) == typ for v in sources):
+        # More sources of the result's own type: fold them in one at a time,
+        # each shuffle keeping what the previous ones placed.
+        return _fold_sources(ctx, anchor, selected, sources, typ)
     result = _constant(anchor, PoisonValue(typ))
     for number, item in enumerate(selected):
         if item is None:
@@ -1060,6 +1064,60 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             typ,
             [result, element, _integer(anchor, number)],
         ).results[0]
+    return result
+
+
+def _fold_sources(
+    ctx: Context,
+    anchor: Operation,
+    selected: list[tuple[Value, int] | None],
+    sources: list[Value],
+    typ: VectorType,
+) -> Value:
+    """A shuffle from more than two sources of type `typ`, as shuffles of
+    two: the lanes of the first two sources, then of each further one
+    together with those placed so far."""
+    lanes = typ.num_elements
+    index_type = IntegerType(32)
+
+    def mask(indices: list[int | None]) -> Value:
+        return _constant(
+            anchor,
+            ConstantVector(
+                VectorType(index_type, lanes),
+                [
+                    UndefValue(index_type) if i is None else ConstantInt(index_type, i)
+                    for i in indices
+                ],
+            ),
+        )
+
+    first, second = sources[0], sources[1]
+    indices: list[int | None] = []
+    for item in selected:
+        if item is None or item[0] not in (first, second):
+            indices.append(None)
+        else:
+            indices.append(item[1] + (lanes if item[0] is second else 0))
+    result = _emit(
+        ctx, anchor, ops.I_ShuffleVector, typ, [first, second, mask(indices)]
+    ).results[0]
+    placed = {first, second}
+    for source in sources[2:]:
+        indices = []
+        for number, item in enumerate(selected):
+            if item is None:
+                indices.append(None)
+            elif item[0] is source:
+                indices.append(lanes + item[1])
+            elif item[0] in placed:
+                indices.append(number)
+            else:
+                indices.append(None)
+        result = _emit(
+            ctx, anchor, ops.I_ShuffleVector, typ, [result, source, mask(indices)]
+        ).results[0]
+        placed.add(source)
     return result
 
 

@@ -237,3 +237,12 @@ multiply-add rounds once.
   same
   $ ./wide_avx | grep fmuladd
   fmuladd_v8float 5852771451209a33
+
+For nehalem (SSE4.2 without AVX): pshufb, pmovsx/pmovzx and pmulld.
+
+  $ cg_test.py -o wide_sse4.s ${TESTDIR}/vector_wide_sse4.ll
+  $ grep -cE 'pshufb|pmovsx|pmulld' wide_sse4.s
+  32
+  $ cc -w -o wide_sse4 wide_sse4.s check.s 2> /dev/null
+  $ ./wide_sse4 | diff - <(./wide) && echo same
+  same
