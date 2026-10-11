@@ -677,12 +677,10 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
             if isinstance(lane, ConstantInt)
         }
         if len(amounts) != 1:
-            raise ValueError(
-                "X86 packed shifts currently require a constant splat count"
-            )
+            return _lane_shift(ctx, instruction, source, constant, width)
         count = amounts.pop()
     else:
-        raise ValueError("X86 packed shifts currently require a constant splat count")
+        raise ValueError("X86 packed shifts currently require constant counts")
     ops: dict[OperationName, dict[int, MIOperationName]] = {
         generic_ops.I_Shl: {16: ins.I_PSLLWri, 32: ins.I_PSLLDri, 64: ins.I_PSLLQri},
         generic_ops.I_LShr: {16: ins.I_PSRLWri, 32: ins.I_PSRLDri, 64: ins.I_PSRLQri},
@@ -691,11 +689,52 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     if width == 8:
         return _byte_shift(ctx, block, instruction.name, source, min(count, 8))
+    if width == 64 and instruction.name is generic_ops.I_AShr:
+        # No psraq: shift logically, then move the sign down with
+        # (x ^ m) - m, m the shifted sign bit.
+        count = min(count, 63)
+        logical = _unary(ctx, block, ins.I_PSRLQri, source, count)
+        sign = _bits(ctx, sum((1 << (63 - count)) << (64 * i) for i in range(2)))
+        flipped = _binary(ctx, block, ins.I_XORPSrr, logical, sign)
+        return _binary(ctx, block, ins.I_PSUBQrr, flipped, sign)
     op = ops[instruction.name].get(width)
     if op is None:
         raise ValueError("Unsupported X86 packed shift lane width")
     # An oversized LLVM shift is poison; any concrete result is permissible.
     return _unary(ctx, block, op, source, min(count, width))
+
+
+def _lane_shift(
+    ctx: X86ISel,
+    instruction: Operation,
+    source: Value,
+    counts: ConstantVector,
+    width: int,
+) -> Value:
+    """Shifts by a constant count per lane: AVX2's vpsllv/vpsrlv/vpsrav with
+    the counts as a vector; without it two qword lanes shift each by its
+    count and shufpd takes one lane from each."""
+    block = isel_parent(ctx, instruction)
+    amounts = [
+        min(lane_index(lane), width)
+        for lane in counts.operands
+        if isinstance(lane, ConstantInt)
+    ]
+    variable = {
+        (generic_ops.I_Shl, 32): ins.I_VPSLLVDrr,
+        (generic_ops.I_Shl, 64): ins.I_VPSLLVQrr,
+        (generic_ops.I_LShr, 32): ins.I_VPSRLVDrr,
+        (generic_ops.I_LShr, 64): ins.I_VPSRLVQrr,
+        (generic_ops.I_AShr, 32): ins.I_VPSRAVDrr,
+    }.get((instruction.name, width))
+    if X86Feature.FeatureAVX2 in ctx.policy.features and variable is not None:
+        vector = _bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
+        return _binary(ctx, block, variable, source, vector)
+    assert width == 64 and instruction.name is not generic_ops.I_AShr
+    op = ins.I_PSLLQri if instruction.name is generic_ops.I_Shl else ins.I_PSRLQri
+    low = _unary(ctx, block, op, source, amounts[0])
+    high = _unary(ctx, block, op, source, amounts[1] if len(amounts) > 1 else 0)
+    return _binary(ctx, block, ins.I_SHUFPDrri, low, high, 2)
 
 
 def _byte_shift(

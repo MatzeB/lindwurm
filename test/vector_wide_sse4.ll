@@ -993,6 +993,48 @@ define void @mul_v8i8(ptr %in, ptr %in2, ptr %out) #0 {
   ret void
 }
 
+define void @lshr_lanes_v4i64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i64>, ptr %in, align 1
+  %r = lshr <4 x i64> %a, <i64 32, i64 40, i64 48, i64 56>
+  store <4 x i64> %r, ptr %out, align 1
+  ret void
+}
+
+define void @shl_lanes_v2i64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <2 x i64>, ptr %in, align 1
+  %r = shl <2 x i64> %a, <i64 5, i64 9>
+  store <2 x i64> %r, ptr %out, align 1
+  ret void
+}
+
+define void @lshr_lanes_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 1
+  %r = lshr <8 x i32> %a, <i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8>
+  store <8 x i32> %r, ptr %out, align 1
+  ret void
+}
+
+define void @ashr_lanes_v4i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i32>, ptr %in, align 1
+  %r = ashr <4 x i32> %a, <i32 31, i32 0, i32 7, i32 12>
+  store <4 x i32> %r, ptr %out, align 1
+  ret void
+}
+
+define void @ashr_v4i64_13(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i64>, ptr %in, align 1
+  %r = ashr <4 x i64> %a, <i64 13, i64 13, i64 13, i64 13>
+  store <4 x i64> %r, ptr %out, align 1
+  ret void
+}
+
+define void @ashr_v2i64_63(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <2 x i64>, ptr %in, align 1
+  %r = ashr <2 x i64> %a, <i64 63, i64 63>
+  store <2 x i64> %r, ptr %out, align 1
+  ret void
+}
+
 define void @fmuladd_v8float(ptr %in, ptr %in2, ptr %out) #0 {
   %a = load <8 x float>, ptr %in, align 1
   %b = load <8 x float>, ptr %in2, align 1

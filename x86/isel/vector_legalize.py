@@ -271,10 +271,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ) and typ.element_type != IntegerType(32):
             return True
         if operation.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
-            # SSE2 shifts words, dwords and qwords, arithmetically only the
-            # first two; bytes shift as words (`_packed_shift()`).
-            if operation.name is ops.I_AShr and element_bits(typ) == 64:
-                return True
+            # Constant counts (`_packed_shift()`): bytes shift as words,
+            # qwords arithmetically by flipping the sign down. Different
+            # counts per lane need AVX2 for dwords and qwords, or are two
+            # qword lanes.
             counts = g.payload(operation.operands[1].value)
             if not isinstance(counts, ConstantVector) or not all(
                 isinstance(v, ConstantInt) for v in counts.operands
@@ -284,7 +284,16 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 len({v.value for v in counts.operands if isinstance(v, ConstantInt)})
                 != 1
             ):
-                return True
+                bits = element_bits(typ)
+                avx2 = X86Feature.FeatureAVX2 in self.features and bits in (32, 64)
+                if not avx2 or (operation.name is ops.I_AShr and bits == 64):
+                    lanes = chunk_lanes(self, layout, vectors)
+                    if not (
+                        bits == 64
+                        and operation.name is not ops.I_AShr
+                        and min(lanes, typ.num_elements) == 2
+                    ):
+                        return True
         return False
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:

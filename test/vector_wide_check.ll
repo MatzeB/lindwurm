@@ -208,6 +208,18 @@ declare void @mul_v32i8(ptr, ptr, ptr)
 @name.mul_v32i8 = private constant [10 x i8] c"mul_v32i8\00"
 declare void @mul_v8i8(ptr, ptr, ptr)
 @name.mul_v8i8 = private constant [9 x i8] c"mul_v8i8\00"
+declare void @lshr_lanes_v4i64(ptr, ptr, ptr)
+@name.lshr_lanes_v4i64 = private constant [17 x i8] c"lshr_lanes_v4i64\00"
+declare void @shl_lanes_v2i64(ptr, ptr, ptr)
+@name.shl_lanes_v2i64 = private constant [16 x i8] c"shl_lanes_v2i64\00"
+declare void @lshr_lanes_v8i32(ptr, ptr, ptr)
+@name.lshr_lanes_v8i32 = private constant [17 x i8] c"lshr_lanes_v8i32\00"
+declare void @ashr_lanes_v4i32(ptr, ptr, ptr)
+@name.ashr_lanes_v4i32 = private constant [17 x i8] c"ashr_lanes_v4i32\00"
+declare void @ashr_v4i64_13(ptr, ptr, ptr)
+@name.ashr_v4i64_13 = private constant [14 x i8] c"ashr_v4i64_13\00"
+declare void @ashr_v2i64_63(ptr, ptr, ptr)
+@name.ashr_v2i64_63 = private constant [14 x i8] c"ashr_v2i64_63\00"
 declare void @fmuladd_v8float(ptr, ptr, ptr)
 @name.fmuladd_v8float = private constant [16 x i8] c"fmuladd_v8float\00"
 
@@ -374,6 +386,12 @@ define i32 @main() {
   call void @run(ptr @mul_v16i8, ptr @name.mul_v16i8)
   call void @run(ptr @mul_v32i8, ptr @name.mul_v32i8)
   call void @run(ptr @mul_v8i8, ptr @name.mul_v8i8)
+  call void @run(ptr @lshr_lanes_v4i64, ptr @name.lshr_lanes_v4i64)
+  call void @run(ptr @shl_lanes_v2i64, ptr @name.shl_lanes_v2i64)
+  call void @run(ptr @lshr_lanes_v8i32, ptr @name.lshr_lanes_v8i32)
+  call void @run(ptr @ashr_lanes_v4i32, ptr @name.ashr_lanes_v4i32)
+  call void @run(ptr @ashr_v4i64_13, ptr @name.ashr_v4i64_13)
+  call void @run(ptr @ashr_v2i64_63, ptr @name.ashr_v2i64_63)
   call void @run(ptr @fmuladd_v8float, ptr @name.fmuladd_v8float)
   ret i32 0
 }

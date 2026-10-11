@@ -52,7 +52,7 @@ It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 
 The scalar fallback covers short byte vectors, masks that only expanded
 masked memory reads lane by lane and those of unsupported operations,
-vector GEPs, per-lane shifts, 64-bit arithmetic shifts, integer division/remainder, and conversions with integer lanes other
+vector GEPs, variable shift counts and per-lane counts beyond those above, integer division/remainder, and conversions with integer lanes other
 than i32. Min/max and multiply reductions and all-active masked gathers also
 request it; integer add/and/or/xor reductions stay packed. Wider vectors of
 packed operations split into 128-bit pieces (below). The decision is made for
@@ -175,7 +175,11 @@ Implemented operations:
   arithmetic-right for 16/32-bit lanes. Bytes shift as words, the bits that
   cross into a byte masked off; an arithmetic shift of bytes shifts
   logically and moves the sign down with `(x ^ m) - m`, m the shifted sign
-  bit, as LLVM does. Other count patterns remain unsupported.
+  bit, as LLVM does, and so does an arithmetic shift of qwords, which has
+  no PSRAQ. Constant counts that differ per lane are one VPSLLV/VPSRLV/
+  VPSRAV with AVX2 (dword and qword lanes, arithmetic dwords only); without
+  it two qword lanes shift each by its count and SHUFPD takes one lane from
+  each. Other count patterns remain unsupported.
 - Integer add/xor/and/or reductions halve the lane count using byte shifts and
   packed operations, then extract the low scalar. Add wraps at the lane width.
 - Division/remainder of 32/64-bit integer lanes by nonzero constants reuses the
@@ -339,7 +343,9 @@ scalar fallback triggered, in this order of weight:
    of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
    WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
    was what the fallback made of each select. Packed now (below).
-3. Per-lane shift counts, 64-bit arithmetic shifts, and vector GEPs.
+3. Variable shift counts, and vector GEPs. Constant per-lane counts, which
+   take the bytes of words apart, and arithmetic shifts of qwords are
+   packed now.
    Shifts and multiplies of bytes, which uuencode's vectorized loop has,
    inserts building a vector lane by lane and casts over a factor of four
    are packed now.
