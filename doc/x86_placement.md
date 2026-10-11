@@ -18,3 +18,16 @@ The generic eligibility checks exclude live fixed-register results, including
 flags, and operations that thread state. Dead flags outputs may be copied
 along with an ordinary register result; the scheduler continues to order flags
 definitions and uses. Existing flag-rematerialization recovery is unchanged.
+
+## Constants folded into their reader
+
+Vector constants come from the constant pool, a load with the ARBITRARY
+state that placement moves like any free operation (doc/x86_vectors.md). A
+load that placement leaves in the block of its only reader becomes that
+reader's memory operand (`fold_constant_loads()` in x86/mutate.py, with the
+memory forms the allocator folds spill reloads into): `pmulhw
+.Lconst(%rip), %xmm0` in place of a `movups` to a register, as llc does. A
+constant that several instructions read, which CSE has made one load, or
+one that placement hoisted out of a loop stays in its register, as LLVM's
+MachineLICM keeps a hoisted constant in a register where the pressure
+allows.

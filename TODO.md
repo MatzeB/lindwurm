@@ -98,8 +98,7 @@ Next improvements, with priorities to be checked against real inputs:
    reduce scratch traffic and model sequence costs before tuning performance.
    Cheap integer-conditioned FP selects still use GPR CMOV; FCmp selects
    have XMM masks/blends and exact min/max patterns. Vector constants come
-   from the constant pool; folding them into their readers is left (below,
-   "Constant pool operands").
+   from the constant pool and fold into their only reader.
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
    inventory. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
@@ -207,9 +206,6 @@ constant (see doc/x86_isel.md). Not done yet:
   (`vextracti128`, `vinserti128`) that piece mode's shuffles take apart and
   put together; a 128-bit value read as the low half of a YMM operand needs
   the register model to express a super-register read.
-- **Constant pool operands**: vector constants are loaded into a register
-  (`movups .Lconst...`), where llc folds them into the instruction that
-  reads them (`pmulhw .LCPI(%rip)`).
 
 ## Code placement: what is left
 

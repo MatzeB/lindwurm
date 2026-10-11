@@ -14,7 +14,7 @@ from scheduler.tail_duplication import duplicate_return_blocks
 from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.registers import R_RBP, R_RSP
-from x86.mutate import make_jump
+from x86.mutate import fold_constant_loads, make_jump
 from x86.placement import clone_properties
 from x86.policy import X86Policy, function_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -71,6 +71,9 @@ def x86_duplicate_return_blocks(
 
 
 def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
+    """Place operations (ir_opt/placement.py), then fold the vector
+    constants that ended up next to their only user into it
+    (`fold_constant_loads()`, doc/x86_placement.md)."""
     place_operations(
         function,
         UNSPILLABLE_REGISTERS,
@@ -78,6 +81,7 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
         demand_placement=demand_placement,
         clone_properties=clone_properties,
     )
+    fold_constant_loads(function)
 
 
 def x86_schedule(

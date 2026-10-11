@@ -468,6 +468,24 @@ PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_PSUBDrr: ins.I_PSUBDrm,
     ins.I_PSUBQrr: ins.I_PSUBQrm,
     ins.I_PMULLWrr: ins.I_PMULLWrm,
+    # Read constants from the pool where placement leaves them next to their
+    # only reader (`fold_constant_loads()`).
+    ins.I_PMULHWrr: ins.I_PMULHWrm,
+    ins.I_PMULHUWrr: ins.I_PMULHUWrm,
+    ins.I_PMULUDQrr: ins.I_PMULUDQrm,
+    ins.I_PMULLDrr: ins.I_PMULLDrm,
+    ins.I_PMULDQrr: ins.I_PMULDQrm,
+    ins.I_PCMPEQBrr: ins.I_PCMPEQBrm,
+    ins.I_PCMPEQWrr: ins.I_PCMPEQWrm,
+    ins.I_PCMPEQDrr: ins.I_PCMPEQDrm,
+    ins.I_PCMPEQQrr: ins.I_PCMPEQQrm,
+    ins.I_PCMPGTBrr: ins.I_PCMPGTBrm,
+    ins.I_PCMPGTWrr: ins.I_PCMPGTWrm,
+    ins.I_PCMPGTDrr: ins.I_PCMPGTDrm,
+    ins.I_PCMPGTQrr: ins.I_PCMPGTQrm,
+    ins.I_ANDNPSrr: ins.I_ANDNPSrm,
+    ins.I_PSHUFBrr: ins.I_PSHUFBrm,
+    ins.I_PADDUSWrr: ins.I_PADDUSWrm,
 }
 
 # Multiply-add forms by precision and whether the product is negated
@@ -614,6 +632,12 @@ def _reload_folds() -> dict[
         for register, memory in pairs
         if register is not None and memory is not None
     ]
+    # The VEX and 256-bit forms of the packed ones, by name.
+    for register, memory in PACKED_MEMORY_FORMS.items():
+        pairs += [
+            (_named_form(register, wide), _named_form(memory, wide))
+            for wide in (False, True)
+        ]
     folds: dict[tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]]
     folds = {
         (register, "src2"): (memory, {})
@@ -623,13 +647,39 @@ def _reload_folds() -> dict[
     # Multiply-adds read their addend or a multiplicand from memory. The 213
     # form multiplies src1 and src2, the 231 form src2 and src3; the 132 form
     # multiplies src1 with memory and adds src2.
-    for register, addend, factor in FMA_FORMS.values():
+    fma = [
+        forms
+        for forms in FMA_FORMS.values()
+        for forms in (forms, tuple(_named_form(op, True) for op in forms))
+    ]
+    for register, addend, factor in fma:
+        if register is None or addend is None or factor is None:
+            continue
         folds[register, "src3"] = (addend, {})
         folds[register, "src2"] = (factor, {"src2": "src3"})
     for register, memory in _FMA_231_MEMORY_FORMS.items():
-        folds[register, "src3"] = (memory, {})
-        folds[register, "src2"] = (memory, {"src2": "src3"})
+        for reg, mem in (
+            (register, memory),
+            (_named_form(register, True), _named_form(memory, True)),
+        ):
+            if reg is not None and mem is not None:
+                folds[reg, "src3"] = (mem, {})
+                folds[reg, "src2"] = (mem, {"src2": "src3"})
     return folds
+
+
+def _named_form(op: MIOperationName | None, wide: bool) -> MIOperationName | None:
+    """The VEX form of a 128-bit instruction, or with `wide` its 256-bit form
+    (a `Y` before the operand kinds), where one exists."""
+    if op is None:
+        return None
+    name = op.name
+    stem = name.rstrip("rmi")
+    form = name[len(stem) :]
+    if not stem.startswith("V"):
+        stem = "V" + stem
+    found = getattr(ins, f"I_{stem}{'Y' if wide else ''}{form}", None)
+    return found if isinstance(found, MIOperationName) else None
 
 
 # Instructions whose register operand, by name, can read a stack slot instead

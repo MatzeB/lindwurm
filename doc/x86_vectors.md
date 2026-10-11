@@ -457,9 +457,11 @@ With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
 splatted that way is itself a `movddup` from memory (`splatted_load()`): its
 scalar users read lane 0, and the splat is the load.
 
-Next quality improvements are folding pool loads into the instructions
-that read them, shuffle recognition (unpacks and broadcasts), and preserving
-rematerialization information across vector construction.
+A pool constant that placement leaves next to its only reader is that
+reader's memory operand (doc/x86_placement.md, "Constants folded into their
+reader"). Next quality improvements are shuffles across the halves of YMM
+registers and preserving rematerialization information across vector
+construction.
 
 ## References
 

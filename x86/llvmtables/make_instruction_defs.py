@@ -285,6 +285,19 @@ def adjust(data: dict[str, Instance]) -> None:
     for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr", "VMOVUPSYmr"):
         data[name]["mayStore"] = 1
 
+    # Vector instructions whose memory form reads a whole 128- or 256-bit
+    # operand load it; LLVM knows from their patterns.
+    for name, instance in data.items():
+        args = instance.get("InOperandList", {}).get("args", ())
+        if not re.search(r"rm[i0r]?$", name) or instance.get("mayStore") == 1:
+            continue
+        if any(
+            isinstance(arg, dict)
+            and arg.get("def") in ("i128mem", "f128mem", "i256mem", "f256mem")
+            for arg, _ in args
+        ):
+            instance["mayLoad"] = 1
+
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
         instance = data[i]
         instance["mayLoad"] = 1

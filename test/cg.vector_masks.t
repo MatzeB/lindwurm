@@ -37,8 +37,7 @@ movmskps/movmskpd/pmovmskb.
   $ show fcmp_ueq_v4float
   fcmp_ueq_v4float:
   \tmovups\t(%rdi), %xmm0 (esc)
-  \tmovups\t.Lconst.fcmp_ueq_v4float.v128.c0ffffffc0ffffffc0ffffffc0ffffff(%rip), %xmm1 (esc)
-  \tandps\t%xmm1, %xmm0 (esc)
+  \tandps\t.Lconst.fcmp_ueq_v4float.v128.c0ffffffc0ffffffc0ffffffc0ffffff(%rip), %xmm0 (esc)
   \tmovups\t(%rsi), %xmm1 (esc)
   \tmovaps\t%xmm0, %xmm2 (esc)
   \tcmpps\t$0, %xmm1, %xmm2 (esc)
@@ -57,8 +56,7 @@ movmskps/movmskpd/pmovmskb.
   \tmovups\t(%rsi), %xmm1 (esc)
   \tmovaps\t%xmm0, %xmm2 (esc)
   \tpcmpgtb\t%xmm1, %xmm2 (esc)
-  \tmovups\t.Lconst.bits_v16i8.v128.80808080808080808080808080808080(%rip), %xmm1 (esc)
-  \txorps\t%xmm1, %xmm0 (esc)
+  \txorps\t.Lconst.bits_v16i8.v128.80808080808080808080808080808080(%rip), %xmm0 (esc)
   \tmovups\t.Lconst.bits_v16i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2(%rip), %xmm1 (esc)
   \tpcmpgtb\t%xmm0, %xmm1 (esc)
   \torps\t%xmm1, %xmm2 (esc)

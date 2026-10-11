@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from copy import copy
 from typing import Protocol, cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation
+from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
@@ -25,6 +27,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.stack_model import StackModel
+from mir.traits import UNSCHEDULED
 from regalloc.check import (
     Move,
     OperandSource,
@@ -446,6 +449,20 @@ def fold_reload(
     knows. The slot is read at the operation, as a reload in front of it would
     have; the load depends on frame setup only, as reload() explains.
     """
+    function = operation.block.parent
+    assert isinstance(function, MIFunction)
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.STACK_ADDRESS,
+        symbol_or_stackaddress=stack_address,
+    )
+    return _fold_operand(operation, index, address, frame_setup(function))
+
+
+def _fold_operand(
+    operation: Operation, index: int, address: ConstantAddress, state: Value
+) -> tuple[MIOperation, dict[int, int]] | None:
+    """`fold_reload()` for any constant address, read in `state`."""
     name = operation.name
     assert isinstance(name, MIOperationName)
     registers = {
@@ -467,8 +484,6 @@ def fold_reload(
         if entry is None:
             return None
         memory, renames = entry
-    function = operation.block.parent
-    assert isinstance(function, MIFunction)
     replacement: MIOperation = Operation(
         name=memory,
         block=INVALID_BLOCK,
@@ -484,19 +499,14 @@ def fold_reload(
     ]
     for spec in memory.operands_results:
         if isinstance(spec, ReadState):
-            add_state_op(replacement, spec, frame_setup(function))
+            add_state_op(replacement, spec, state)
         elif isinstance(spec, ReadRegister):
             assert spec.name is not None
             source = registers[renames.get(spec.name, spec.name)]
             add_reg_op(replacement, spec, operation.operands[source].value)
             moved[source] = spec.operand_index
         elif isinstance(spec, AddressOperand):
-            address = ConstantAddress(
-                offset=0,
-                relocation=RelocationType.STACK_ADDRESS,
-                symbol_or_stackaddress=stack_address,
-            )
-            add_address_op(replacement, spec, address, None, None, 1)
+            add_address_op(replacement, spec, copy(address), None, None, 1)
         elif isinstance(spec, (WriteState, AntiDependencyState)):
             add_state_res(replacement, spec)
         elif isinstance(spec, WriteRegister):
@@ -517,6 +527,58 @@ def fold_reload(
     operation.results.clear()
     invalidate_operation(operation)
     return replacement, moved
+
+
+# Loads of whole vectors from the constant pool.
+_POOL_LOADS = frozenset({I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+
+
+def fold_constant_loads(function: MIFunction) -> bool:
+    """Read a vector constant from the pool in the instruction that uses it,
+    where that is its only use and in its block: `paddd .Lconst(%rip)` in
+    place of a `movups` to a register, as llc does. A constant that placement
+    hoisted out of a loop, or that several instructions share, stays in its
+    register. The pool load and its readers take the ARBITRARY state, so the
+    fold moves nothing out of the state chain."""
+    changed = False
+    for block in function.blocks:
+        for load in list(block.operations):
+            if load.name not in _POOL_LOADS or len(load.operands) != 1:
+                continue
+            state = load.operands[0].value
+            if not is_arbitrary(state):
+                continue
+            name = load.name
+            assert isinstance(name, MIOperationName)
+            spec = name.OP_src
+            assert spec.name is not None
+            properties = getattr(load.properties, spec.name)
+            address = properties.address
+            if (
+                not isinstance(address, ConstantAddress)
+                or address.relocation is not RelocationType.RIPREL
+                or properties.base != -1
+                or properties.index != -1
+            ):
+                continue
+            result = load.results[cast(WriteRegister, name.RES_dst).result_index]
+            if len(result.uses) != 1 or any(
+                r.uses for r in load.results if r is not result
+            ):
+                continue
+            (use,) = result.uses
+            if not isinstance(use, OpOperand) or use.owner.block is not block:
+                continue
+            user = use.owner
+            if user.has_trait(UNSCHEDULED):
+                continue
+            if _fold_operand(user, use.number, address, state) is None:
+                continue
+            for operand in load.operands:
+                operand.clear()
+            invalidate_operation(load)
+            changed = True
+    return changed
 
 
 def reload(before: Operation, stack_address: StackObject) -> Value:
