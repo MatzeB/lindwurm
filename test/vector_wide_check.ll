@@ -178,6 +178,36 @@ declare void @reduce_add_v32i8(ptr, ptr, ptr)
 @name.reduce_add_v32i8 = private constant [17 x i8] c"reduce_add_v32i8\00"
 declare void @loop_v8i32(ptr, ptr, ptr)
 @name.loop_v8i32 = private constant [11 x i8] c"loop_v8i32\00"
+declare void @build_v4i64(ptr, ptr, ptr)
+@name.build_v4i64 = private constant [12 x i8] c"build_v4i64\00"
+declare void @build_v8i32(ptr, ptr, ptr)
+@name.build_v8i32 = private constant [12 x i8] c"build_v8i32\00"
+declare void @build_v16i16(ptr, ptr, ptr)
+@name.build_v16i16 = private constant [13 x i8] c"build_v16i16\00"
+declare void @build_v32i8(ptr, ptr, ptr)
+@name.build_v32i8 = private constant [12 x i8] c"build_v32i8\00"
+declare void @build_v4double(ptr, ptr, ptr)
+@name.build_v4double = private constant [15 x i8] c"build_v4double\00"
+declare void @build_v8float(ptr, ptr, ptr)
+@name.build_v8float = private constant [14 x i8] c"build_v8float\00"
+declare void @trunc_v8i64_i8(ptr, ptr, ptr)
+@name.trunc_v8i64_i8 = private constant [15 x i8] c"trunc_v8i64_i8\00"
+declare void @trunc_v16i64_i16(ptr, ptr, ptr)
+@name.trunc_v16i64_i16 = private constant [17 x i8] c"trunc_v16i64_i16\00"
+declare void @zext_v16i8_i64(ptr, ptr, ptr)
+@name.zext_v16i8_i64 = private constant [15 x i8] c"zext_v16i8_i64\00"
+declare void @sext_v8i8_i64(ptr, ptr, ptr)
+@name.sext_v8i8_i64 = private constant [14 x i8] c"sext_v8i8_i64\00"
+declare void @sext_v16i16_i64(ptr, ptr, ptr)
+@name.sext_v16i16_i64 = private constant [16 x i8] c"sext_v16i16_i64\00"
+declare void @trunc_v32i32_i8(ptr, ptr, ptr)
+@name.trunc_v32i32_i8 = private constant [16 x i8] c"trunc_v32i32_i8\00"
+declare void @mul_v16i8(ptr, ptr, ptr)
+@name.mul_v16i8 = private constant [10 x i8] c"mul_v16i8\00"
+declare void @mul_v32i8(ptr, ptr, ptr)
+@name.mul_v32i8 = private constant [10 x i8] c"mul_v32i8\00"
+declare void @mul_v8i8(ptr, ptr, ptr)
+@name.mul_v8i8 = private constant [9 x i8] c"mul_v8i8\00"
 declare void @fmuladd_v8float(ptr, ptr, ptr)
 @name.fmuladd_v8float = private constant [16 x i8] c"fmuladd_v8float\00"
 
@@ -329,6 +359,21 @@ define i32 @main() {
   call void @run(ptr @reduce_add_v16i32, ptr @name.reduce_add_v16i32)
   call void @run(ptr @reduce_add_v32i8, ptr @name.reduce_add_v32i8)
   call void @run(ptr @loop_v8i32, ptr @name.loop_v8i32)
+  call void @run(ptr @build_v4i64, ptr @name.build_v4i64)
+  call void @run(ptr @build_v8i32, ptr @name.build_v8i32)
+  call void @run(ptr @build_v16i16, ptr @name.build_v16i16)
+  call void @run(ptr @build_v32i8, ptr @name.build_v32i8)
+  call void @run(ptr @build_v4double, ptr @name.build_v4double)
+  call void @run(ptr @build_v8float, ptr @name.build_v8float)
+  call void @run(ptr @trunc_v8i64_i8, ptr @name.trunc_v8i64_i8)
+  call void @run(ptr @trunc_v16i64_i16, ptr @name.trunc_v16i64_i16)
+  call void @run(ptr @zext_v16i8_i64, ptr @name.zext_v16i8_i64)
+  call void @run(ptr @sext_v8i8_i64, ptr @name.sext_v8i8_i64)
+  call void @run(ptr @sext_v16i16_i64, ptr @name.sext_v16i16_i64)
+  call void @run(ptr @trunc_v32i32_i8, ptr @name.trunc_v32i32_i8)
+  call void @run(ptr @mul_v16i8, ptr @name.mul_v16i8)
+  call void @run(ptr @mul_v32i8, ptr @name.mul_v32i8)
+  call void @run(ptr @mul_v8i8, ptr @name.mul_v8i8)
   call void @run(ptr @fmuladd_v8float, ptr @name.fmuladd_v8float)
   ret i32 0
 }

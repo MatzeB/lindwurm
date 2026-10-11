@@ -229,6 +229,21 @@ multiply-add rounds once.
   reduce_add_v16i32 98fd79e777184a2a
   reduce_add_v32i8 684d7f2212a67701
   loop_v8i32 53f191fc506dd863
+  build_v4i64 f06f9aaff9772925
+  build_v8i32 ef56ef4cf9772925
+  build_v16i16 8aaecfc53e4a2925
+  build_v32i8 3121f39725e3b025
+  build_v4double bb4983fb97730407
+  build_v8float a9e56ffb6520e548
+  trunc_v8i64_i8 b4c7ed232ce9cb85
+  trunc_v16i64_i16 7a6af94b651e1f8a
+  zext_v16i8_i64 5cf0564257ed2e1c
+  sext_v8i8_i64 06aeac49a13a7ae2
+  sext_v16i16_i64 59637ba3132d0a6d
+  trunc_v32i32_i8 fa2d21a1728fe28a
+  mul_v16i8 c57016ea7cf9d9a2
+  mul_v32i8 45b45783ce5e0ecb
+  mul_v8i8 b61309a0d437a091
   fmuladd_v8float 111abb1fb3ff3e2f
 
   $ cg_test.py -o wide_avx.s ${TESTDIR}/vector_wide_avx.ll
@@ -242,7 +257,7 @@ For nehalem (SSE4.2 without AVX): pshufb, pmovsx/pmovzx and pmulld.
 
   $ cg_test.py -o wide_sse4.s ${TESTDIR}/vector_wide_sse4.ll
   $ grep -cE 'pshufb|pmovsx|pmulld' wide_sse4.s
-  32
+  45
   $ cc -w -o wide_sse4 wide_sse4.s check.s 2> /dev/null
   $ ./wide_sse4 | diff - <(./wide) && echo same
   same

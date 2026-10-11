@@ -170,14 +170,25 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     vector_bits(typ)
     index = _index(instruction)
     block = isel_parent(ctx, instruction)
+    width = element_bits(typ)
+    if index and typ.element_type not in (typ_float, typ_double):
+        # pextrw (SSE2) and pextrb/d/q (SSE4.1) take the lane directly.
+        extract = {16: ins.I_PEXTRWrri}
+        if X86Feature.FeatureSSE41 in ctx.policy.features:
+            extract |= {8: ins.I_PEXTRBrri, 32: ins.I_PEXTRDrri, 64: ins.I_PEXTRQrri}
+        if width in extract:
+            op = extract[width]
+            operation = new_mi_operation(op, block, op.properties_type(src2=index))
+            isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+            return add_reg_res(operation, op.RES_dst)
     value = (
         _bits(ctx, 0)
         if index is None
-        else _shift(ctx, block, source, index * element_bits(typ) // 8)
+        else _shift(ctx, block, source, index * width // 8)
     )
     if typ.element_type in (typ_float, typ_double):
         return value if g.is_selected(value, ctx.function) else Forward(value)
-    op = ins.I_MOVPQIto64rr if element_bits(typ) == 64 else ins.I_MOVPDI2DIrr
+    op = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
     return isel._register_move(ctx, block, op, value)
 
 
@@ -190,8 +201,29 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return _bits(ctx, 0)
     width = element_bits(typ)
     block = isel_parent(ctx, instruction)
+    integer = isinstance(typ.element_type, (IntegerType, PointerType))
+    sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
+    if not g.is_undef_or_poison(source) and integer and (width == 16 or sse41):
+        # pinsrw (SSE2) and pinsrb/d/q (SSE4.1) put a register in a lane.
+        op = {
+            8: ins.I_PINSRBrri,
+            16: ins.I_PINSRWrri,
+            32: ins.I_PINSRDrri,
+            64: ins.I_PINSRQrri,
+        }[width]
+        operation = new_mi_operation(op, block, op.properties_type(src3=index))
+        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+        isel._isel_reg_op(ctx, operation, op.OP_src2, scalar)
+        return add_reg_res(operation, op.RES_dst)
+    if not g.is_undef_or_poison(source) and typ.element_type is typ_float and sse41:
+        # insertps: lane 0 of the scalar's register into lane `index`.
+        op = ins.I_INSERTPSrri
+        operation = new_mi_operation(op, block, op.properties_type(src3=index << 4))
+        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+        isel._isel_reg_op(ctx, operation, op.OP_src2, scalar)
+        return add_reg_res(operation, op.RES_dst)
     value: Value = scalar
-    if isinstance(typ.element_type, (IntegerType, PointerType)):
+    if integer:
         op = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
         value = isel._register_move(ctx, block, op, scalar)
     if g.is_undef_or_poison(source):
@@ -578,11 +610,27 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     return result if g.is_selected(result, ctx.function) else Forward(result)
 
 
+def _byte_multiply(ctx: X86ISel, block: Block, a: Value, b: Value) -> Value:
+    """Bytes multiply as words, as LLVM does: each half widened (the high
+    bytes, garbage or not, only reach the high byte of a product), pmullw,
+    the low bytes kept and packed back."""
+    low_byte = _bits(ctx, sum(0xFF << (16 * i) for i in range(8)))
+    halves = []
+    for unpack in (ins.I_PUNPCKLBWrr, ins.I_PUNPCKHBWrr):
+        x = _binary(ctx, block, unpack, a, a)
+        y = _binary(ctx, block, unpack, b, b)
+        product = _binary(ctx, block, ins.I_PMULLWrr, x, y)
+        halves.append(_binary(ctx, block, ins.I_ANDPSrr, product, low_byte))
+    return _binary(ctx, block, ins.I_PACKUSWBrr, halves[0], halves[1])
+
+
 def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     a, b = g.data_inputs(instruction)
     typ = g.value_type(instruction.results[0])
     assert isinstance(typ, VectorType)
+    if element_bits(typ) == 8:
+        return _byte_multiply(ctx, block, a, b)
     if element_bits(typ) == 32 and X86Feature.FeatureSSE41 in ctx.policy.features:
         return _binary(ctx, block, ins.I_PMULLDrr, a, b)
     even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
@@ -1180,7 +1228,7 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         return _integer_cast(ctx, value)
     if value.name in (generic_ops.I_Shl, generic_ops.I_LShr, generic_ops.I_AShr):
         return _packed_shift(ctx, value)
-    if value.name is generic_ops.I_Mul and element_bits(typ) in (32, 64):
+    if value.name is generic_ops.I_Mul and element_bits(typ) in (8, 32, 64):
         return _multiply(ctx, value)
     if value.name is generic_ops.I_FNeg:
         return _sign(

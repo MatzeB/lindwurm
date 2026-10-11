@@ -52,8 +52,7 @@ It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 
 The scalar fallback covers short byte vectors, masks that only expanded
 masked memory reads lane by lane and those of unsupported operations,
-vector GEPs, per-lane shifts, 8-bit multiplies, 64-bit arithmetic
-shifts, integer division/remainder, and conversions with integer lanes other
+vector GEPs, per-lane shifts, 64-bit arithmetic shifts, integer division/remainder, and conversions with integer lanes other
 than i32. Min/max and multiply reductions and all-active masked gathers also
 request it; integer add/and/or/xor reductions stay packed. Wider vectors of
 packed operations split into 128-bit pieces (below). The decision is made for
@@ -161,7 +160,9 @@ Implemented operations:
   allocator turns into the `231` form to tie a dying addend, and a separate
   multiply/add without, which its contract allows; `llvm.fma` is not treated
   as fmuladd.
-- Packed integer add/subtract, and/or/xor, and 16-bit multiply. Low-32-bit
+- Packed integer add/subtract, and/or/xor, and 16-bit multiply. Bytes
+  multiply as words: each half unpacked, PMULLW, the low bytes masked and
+  packed back with PACKUSWB, as LLVM does. Low-32-bit
   multiplication is PMULLD with SSE4.1; without it PMULUDQ separately for
   even and odd lanes, then shuffles interleaving their low dwords. Low-64-bit multiplication adds the low-low
   product to the two cross products shifted left by 32. Neither needs SSE4.1.
@@ -245,9 +246,16 @@ bitcast does where the pieces of both types cover the same bytes. Integer
 add/and/or/xor reductions combine the pieces lane by lane and reduce one
 register. A split load whose lanes are only extracted loads each lane by
 itself, which is cheaper than a vector load and a shift and move per lane.
-Building a split vector lane by lane, an insert into anything but poison,
-stays scalar: on SSE2 each lane would cost a mask, a shift and an or. An
-insert into poison, the start of a splat, is one move.
+Building a split vector of byte or dword lanes lane by lane, an insert into
+anything but poison, stays scalar on SSE2: each lane would cost a mask, a
+shift and an or. Qword lanes insert with `shufpd`, word lanes with
+`pinsrw`, and with SSE4.1 all integer lanes with `pinsrb/d/q` and floats
+with `insertps`, one instruction each; an insert into poison, the start of
+a splat, is one move. Lanes come out with `pextrw`, and with SSE4.1
+`pextrb/d/q`. An integer extension or truncation by a factor of four or
+more whose chunks would be narrower than 32 bits becomes a chain of casts
+by two (`_step_casts()`): `trunc <8 x i64>` to `<8 x i8>` goes through
+`i32` and `i16`.
 
 This splitting uses XMM registers only. 256-bit YMM operations under AVX2
 need a register class of their width, 32-byte spill slots, call clobbers of
@@ -331,9 +339,10 @@ scalar fallback triggered, in this order of weight:
    of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
    WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
    was what the fallback made of each select. Packed now (below).
-3. Per-lane shift counts, 8-bit multiplies, 64-bit arithmetic shifts, and
-   vector GEPs. Shifts of bytes, which uuencode's vectorized loop has, are
-   packed now.
+3. Per-lane shift counts, 64-bit arithmetic shifts, and vector GEPs.
+   Shifts and multiplies of bytes, which uuencode's vectorized loop has,
+   inserts building a vector lane by lane and casts over a factor of four
+   are packed now.
 4. Division of vectors (`URem` and `UDiv` by constants), which goes lane by
    lane through the scalar magic-number expansion; packed `pmuludq`
    multiply-high sequences are the remaining step (TODO.md).

@@ -154,10 +154,10 @@ where the mask is not constant.
   \tjbe\t.LBB2_8 (esc)
   \tmovsd\t24(%rdi), %xmm1 (esc)
   .LBB2_8:
-  \tmovsd\t%xmm4, (%rdx) (esc)
-  \tmovsd\t%xmm3, 8(%rdx) (esc)
-  \tmovsd\t%xmm2, 16(%rdx) (esc)
-  \tmovsd\t%xmm1, 24(%rdx) (esc)
+  \tshufpd\t$0, %xmm1, %xmm2 (esc)
+  \tshufpd\t$0, %xmm3, %xmm4 (esc)
+  \tmovups\t%xmm4, (%rdx) (esc)
+  \tmovups\t%xmm2, 16(%rdx) (esc)
   \tretq (esc)
   .Lfunc_end2:
   .size\tload_positive_v4f64, .Lfunc_end2-load_positive_v4f64 (esc)

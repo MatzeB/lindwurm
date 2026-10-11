@@ -5,6 +5,7 @@ from __future__ import annotations
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.vector_legalize import (
     VectorLegalizationPolicy,
     chunk_lanes,
@@ -151,6 +152,14 @@ def _lane_bits(operation: Operation) -> int | None:
     return element_bits(typ) if isinstance(typ, VectorType) else None
 
 
+def _cheap_insert(typ: VectorType, features: X86Feature) -> bool:
+    """Whether selection inserts a lane of `typ` in one instruction: qword
+    lanes by shufpd, word lanes by pinsrw, others with SSE4.1's pinsrb/d/q
+    and insertps."""
+    bits = element_bits(typ)
+    return bits in (16, 64) or X86Feature.FeatureSSE41 in features
+
+
 class X86VectorLegalization(VectorLegalizationPolicy):
     """Vectors of 32, 64 or 128 bits are legal, one XMM register. Wider ones
     split into 128-bit pieces and a final 32- or 64-bit one; a lane-wise
@@ -239,6 +248,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             operation.name is ops.I_InsertElement
             and element_bits(typ) * typ.num_elements > 128
             and not g.is_undef_or_poison(inputs[0])
+            and not _cheap_insert(typ, self.features)
         ):
             # Building a split vector lane by lane costs a mask, shift and or
             # per lane in pieces on SSE2; its lanes are better off scalar. An
@@ -275,8 +285,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 != 1
             ):
                 return True
-        # SSE2 multiplies words, and dwords and qwords by pmuludq.
-        return operation.name is ops.I_Mul and element_bits(typ) == 8
+        return False
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
         if typ.element_type == typ_i1:
@@ -307,6 +316,7 @@ def legalize_x86_vectors(
     masks become integer lanes first."""
     require_vector_features(function, policy)
     vectors = X86VectorLegalization(policy.features)
+    _step_casts(function, layout, vectors)
     changed = lower_vector_masks(
         function,
         layout,
@@ -317,6 +327,55 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
         or changed
     )
+
+
+def _step_casts(
+    function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
+) -> None:
+    """Split integer vector casts whose chunks would be narrower than 32
+    bits into casts of half or double the lane width: `trunc <8 x i64>` to
+    `<8 x i8>` works on chunks of two lanes, `<2 x i8>`, which no register
+    holds; through `i32` and `i16` each step's chunk is legal."""
+    pending = [op for block in function for op in block]
+    while pending:
+        operation = pending.pop()
+        if operation.name not in (ops.I_Trunc, ops.I_ZExt, ops.I_SExt):
+            continue
+        source = g.value_type(operation.operands[0].value)
+        typ = g.value_type(operation.results[0])
+        if not (
+            isinstance(source, VectorType)
+            and isinstance(typ, VectorType)
+            and isinstance(source.element_type, IntegerType)
+            and isinstance(typ.element_type, IntegerType)
+            and source.element_type.bits in (8, 16, 32, 64)
+            and typ.element_type.bits in (8, 16, 32, 64)
+        ):
+            continue
+        narrow = min(source.element_type.bits, typ.element_type.bits)
+        wide = max(source.element_type.bits, typ.element_type.bits)
+        lanes = chunk_lanes(vectors, layout, [source, typ])
+        if wide < 4 * narrow or narrow * min(lanes, typ.num_elements) >= 32:
+            continue
+        # One step of a factor two from the source, then the rest.
+        step = (
+            source.element_type.bits // 2
+            if operation.name is ops.I_Trunc
+            else source.element_type.bits * 2
+        )
+        middle_type = VectorType(IntegerType(step), typ.num_elements)
+        middle = Operation(
+            operation.name,
+            operation.block,
+            GenericAttributes({"flags": 0}, operation.properties),
+        )
+        middle.add_operand(operation.operands[0].value)
+        result = middle.add_result(LLVMValueType(middle_type))
+        operation.block.operations.insert(
+            operation.block.operations.index(operation), middle
+        )
+        operation.operands[0].set(result)
+        pending.extend((operation, middle))
 
 
 def _has_mask(operation: Operation) -> bool:
