@@ -17,7 +17,8 @@ reads one of its masks has an integer form:
 - read by a `select` of data, a blend `(m & a) | (~m & b)` at the data's lane
   width, the data bitcast to integers if it is floating point; by `zext`
   (`m & 1`) and `sext` (the mask) to integer vectors; by `extractelement`
-  (the lane, truncated); by a `bitcast` to `iN` and the `or`, `and` and
+  (the lane's bit of the mask's sign bits, which all extracts of a mask
+  share); by a `bitcast` to `iN` and the `or`, `and` and
   `xor` reductions, which take the mask's sign bits with the target's
   `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk.
 
@@ -26,10 +27,9 @@ Masks of different widths meet through integer `sext`/`trunc` of the masks.
 `select` or `cmov` per lane beats an integer blend per lane.
 A select under a constant mask takes the operand where all lanes agree, else
 blends under the mask as an integer constant. Groups with anything else stay
-`<N x i1>` and take the scalar fallback, and
-so do groups whose lanes are only extracted, as those of expanded masked
-loads and stores: a scalar compare per lane beats a packed one whose lanes
-are shifted out one by one. The
+`<N x i1>` and take the scalar fallback, and so do compares whose lanes are
+only extracted, as those of expanded masked loads and stores: a scalar
+compare per lane is as cheap there. The
 pass returns whether it changed the function.
 
 The design follows LLVM's promotion of `<N x i1>` to the compare's result
@@ -111,6 +111,11 @@ def _constant_mask(value: Value) -> list[bool | None] | None:
     typ = g.value_type(value)
     if not isinstance(typ, VectorType):
         return None
+    if isinstance(value.owner, Operation) and value.owner.name in (
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+    ):
+        return [None] * typ.num_elements
     if isinstance(source, ConstantAggregateZero):
         return [False] * typ.num_elements
     if isinstance(source, (UndefValue, PoisonValue)):
@@ -150,6 +155,7 @@ class _Context:
     new: dict[Value, Value] = field(default_factory=dict, repr=False)
     converted: dict[tuple[Value, int], Value] = field(default_factory=dict, repr=False)
     dead: list[Operation] = field(default_factory=list, repr=False)
+    bits: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
 def _call_name(operation: Operation) -> str:
@@ -309,10 +315,16 @@ def _supported(ctx: _Context, group: list[Value]) -> bool:
                 return False
             if user.name is not ops.I_ExtractElement:
                 lanes_only = False
-    # A group whose lanes are only read one by one, as expanded masked loads
-    # and stores read theirs, is better off with a scalar compare per lane
-    # than with a packed one and a shift and move to take each lane out.
-    return not lanes_only
+    # A compare whose lanes are only read one by one, as expanded masked
+    # loads and stores read theirs, is better off as a scalar compare per
+    # lane; mask logic makes a packed group worth it.
+    return not (
+        lanes_only
+        and all(
+            isinstance(v.owner, Operation) and v.owner.name in (ops.I_ICmp, ops.I_FCmp)
+            for v in group
+        )
+    )
 
 
 def _widths(ctx: _Context, group: list[Value]) -> None:
@@ -637,14 +649,21 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
                 [replacement, _splat(user, typ.num_elements, bits, 1)],
             )
     elif name is ops.I_ExtractElement:
-        width = ctx.width[value]
-        lane = _emit(
-            user,
-            ops.I_ExtractElement,
-            IntegerType(width),
-            [_mask(ctx, user, value, width), inputs[1]],
-        )
-        replacement = _emit(user, ops.I_Trunc, typ_i1, [lane])
+        # The lane's sign bit from the mask's sign bits, which every extract
+        # of the mask shares.
+        vector = g.value_type(value)
+        assert isinstance(vector, VectorType)
+        bits = max(8, 1 << (vector.num_elements - 1).bit_length())
+        if value not in ctx.bits:
+            ctx.bits[value] = _sign_bits(ctx, user, value, bits)
+        word = ctx.bits[value]
+        index = g.int_constant(inputs[1])
+        assert index is not None
+        if index:
+            word = _emit(
+                user, ops.I_LShr, IntegerType(bits), [word, _int(user, bits, index)]
+            )
+        replacement = _emit(user, ops.I_Trunc, typ_i1, [word])
     elif name is ops.I_BitCast:
         assert isinstance(typ, IntegerType)
         replacement = _sign_bits(ctx, user, value, max(typ.bits, 8))
