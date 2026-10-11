@@ -96,7 +96,8 @@ def _bits(ctx: X86ISel, bits: int) -> Value:
     entry = vector_pool_entry(ctx.source, bits)
     op = ins.I_MOVUPSrm
     operation = new_mi_operation(op, ctx.entry)
-    add_state_op(operation, op.OP_state, ctx.function.any_state())
+    # ARBITRARY: the pool never changes, so placement may move the load.
+    add_state_op(operation, op.OP_state, isel.isel_arbitrary_state(ctx))
     add_address_op(
         operation,
         op.OP_src,
