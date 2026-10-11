@@ -289,6 +289,48 @@ define void @lshr_v4i64_3(ptr %in, ptr %in2, ptr %out) #0 {
   ret void
 }
 
+define void @shl_v16i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i8>, ptr %in, align 1
+  %r = shl <16 x i8> %a, splat (i8 3)
+  store <16 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @lshr_v16i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i8>, ptr %in, align 1
+  %r = lshr <16 x i8> %a, splat (i8 3)
+  store <16 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @ashr_v16i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i8>, ptr %in, align 1
+  %r = ashr <16 x i8> %a, splat (i8 3)
+  store <16 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @shl_v32i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <32 x i8>, ptr %in, align 1
+  %r = shl <32 x i8> %a, splat (i8 3)
+  store <32 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @lshr_v32i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <32 x i8>, ptr %in, align 1
+  %r = lshr <32 x i8> %a, splat (i8 3)
+  store <32 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @ashr_v32i8_3(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <32 x i8>, ptr %in, align 1
+  %r = ashr <32 x i8> %a, splat (i8 3)
+  store <32 x i8> %r, ptr %out, align 1
+  ret void
+}
+
 define void @fadd_v4double(ptr %in, ptr %in2, ptr %out) #0 {
   %a = load <4 x double>, ptr %in, align 1
   %b = load <4 x double>, ptr %in2, align 1

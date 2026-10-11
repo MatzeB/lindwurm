@@ -52,7 +52,7 @@ It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 
 The scalar fallback covers short byte vectors, masks that only expanded
 masked memory reads lane by lane and those of unsupported operations,
-vector GEPs, per-lane shifts, 8-bit shifts and multiplies, 64-bit arithmetic
+vector GEPs, per-lane shifts, 8-bit multiplies, 64-bit arithmetic
 shifts, integer division/remainder, and conversions with integer lanes other
 than i32. Min/max and multiply reductions and all-active masked gathers also
 request it; integer add/and/or/xor reductions stay packed. Wider vectors of
@@ -151,9 +151,11 @@ Implemented operations:
 
 - Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
   accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
-- Constant vectors, splats and zero/undef/poison constants. Constants are built
-  with GPR-to-XMM moves and unpacking, without a constant pool. Undefined lanes
-  choose zero; `freeze` forwards this stable materialization.
+- Constant vectors, splats and zero/undef/poison constants. Zero is `xorps`
+  of a register with itself (`V_SET0`), all ones `pcmpeqd` (`V_SETALLONES`);
+  every other 128-bit constant is a load from the function's constant pool,
+  a private 16-byte aligned entry (`vector_pool_entry()`), as llc has it.
+  Undefined lanes choose zero; `freeze` forwards this stable materialization.
 - Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, and
   `llvm.fmuladd`. The latter is `vfmadd213ps/pd` with FMA, which the
   allocator turns into the `231` form to tie a dying addend, and a separate
@@ -168,7 +170,10 @@ Implemented operations:
   making signed saturation packs exact. Qword-to-dword truncation gathers the
   low halves with PSHUFD. Extensions unpack with zero or replicated sign bits.
 - Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,
-  arithmetic-right for 16/32-bit lanes. Other count patterns remain unsupported.
+  arithmetic-right for 16/32-bit lanes. Bytes shift as words, the bits that
+  cross into a byte masked off; an arithmetic shift of bytes shifts
+  logically and moves the sign down with `(x ^ m) - m`, m the shifted sign
+  bit, as LLVM does. Other count patterns remain unsupported.
 - Integer add/xor/and/or reductions halve the lane count using byte shifts and
   packed operations, then extract the low scalar. Add wraps at the lane width.
 - Division/remainder of 32/64-bit integer lanes by nonzero constants reuses the
@@ -315,8 +320,9 @@ scalar fallback triggered, in this order of weight:
    of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
    WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
    was what the fallback made of each select. Packed now (below).
-3. Per-lane shift counts, 8-bit shifts and multiplies, 64-bit arithmetic
-   shifts, and vector GEPs.
+3. Per-lane shift counts, 8-bit multiplies, 64-bit arithmetic shifts, and
+   vector GEPs. Shifts of bytes, which uuencode's vectorized loop has, are
+   packed now.
 4. Division of vectors (`URem` and `UDiv` by constants), which goes lane by
    lane through the scalar magic-number expansion; packed `pmuludq`
    multiply-high sequences are the remaining step (TODO.md).
@@ -346,9 +352,9 @@ With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
 splatted that way is itself a `movddup` from memory (`splatted_load()`): its
 scalar users read lane 0, and the splat is the load.
 
-Next quality improvements are a constant pool, shuffle recognition (unpacks
-and broadcasts), and preserving rematerialization information across vector
-construction. Wider AVX values need
+Next quality improvements are folding pool loads into the instructions
+that read them, shuffle recognition (unpacks and broadcasts), and preserving
+rematerialization information across vector construction. Wider AVX values need
 explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
 keeping 16-byte spill slots would be incorrect.
 

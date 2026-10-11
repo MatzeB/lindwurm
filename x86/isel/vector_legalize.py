@@ -261,10 +261,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             return True
         if operation.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
             # SSE2 shifts words, dwords and qwords, arithmetically only the
-            # first two (`_packed_shift()`).
-            if element_bits(typ) == 8 or (
-                operation.name is ops.I_AShr and element_bits(typ) == 64
-            ):
+            # first two; bytes shift as words (`_packed_shift()`).
+            if operation.name is ops.I_AShr and element_bits(typ) == 64:
                 return True
             counts = g.payload(operation.operands[1].value)
             if not isinstance(counts, ConstantVector) or not all(

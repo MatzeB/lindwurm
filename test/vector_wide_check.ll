@@ -80,6 +80,18 @@ declare void @shl_v4i64_3(ptr, ptr, ptr)
 @name.shl_v4i64_3 = private constant [12 x i8] c"shl_v4i64_3\00"
 declare void @lshr_v4i64_3(ptr, ptr, ptr)
 @name.lshr_v4i64_3 = private constant [13 x i8] c"lshr_v4i64_3\00"
+declare void @shl_v16i8_3(ptr, ptr, ptr)
+@name.shl_v16i8_3 = private constant [12 x i8] c"shl_v16i8_3\00"
+declare void @lshr_v16i8_3(ptr, ptr, ptr)
+@name.lshr_v16i8_3 = private constant [13 x i8] c"lshr_v16i8_3\00"
+declare void @ashr_v16i8_3(ptr, ptr, ptr)
+@name.ashr_v16i8_3 = private constant [13 x i8] c"ashr_v16i8_3\00"
+declare void @shl_v32i8_3(ptr, ptr, ptr)
+@name.shl_v32i8_3 = private constant [12 x i8] c"shl_v32i8_3\00"
+declare void @lshr_v32i8_3(ptr, ptr, ptr)
+@name.lshr_v32i8_3 = private constant [13 x i8] c"lshr_v32i8_3\00"
+declare void @ashr_v32i8_3(ptr, ptr, ptr)
+@name.ashr_v32i8_3 = private constant [13 x i8] c"ashr_v32i8_3\00"
 declare void @fadd_v4double(ptr, ptr, ptr)
 @name.fadd_v4double = private constant [14 x i8] c"fadd_v4double\00"
 declare void @fsub_v4double(ptr, ptr, ptr)
@@ -268,6 +280,12 @@ define i32 @main() {
   call void @run(ptr @ashr_v16i16_3, ptr @name.ashr_v16i16_3)
   call void @run(ptr @shl_v4i64_3, ptr @name.shl_v4i64_3)
   call void @run(ptr @lshr_v4i64_3, ptr @name.lshr_v4i64_3)
+  call void @run(ptr @shl_v16i8_3, ptr @name.shl_v16i8_3)
+  call void @run(ptr @lshr_v16i8_3, ptr @name.lshr_v16i8_3)
+  call void @run(ptr @ashr_v16i8_3, ptr @name.ashr_v16i8_3)
+  call void @run(ptr @shl_v32i8_3, ptr @name.shl_v32i8_3)
+  call void @run(ptr @lshr_v32i8_3, ptr @name.lshr_v32i8_3)
+  call void @run(ptr @ashr_v32i8_3, ptr @name.ashr_v32i8_3)
   call void @run(ptr @fadd_v4double, ptr @name.fadd_v4double)
   call void @run(ptr @fsub_v4double, ptr @name.fsub_v4double)
   call void @run(ptr @fmul_v4double, ptr @name.fmul_v4double)

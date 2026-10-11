@@ -22,36 +22,35 @@ an operation without a packed form takes the scalar fallback.
   $ show sext_v16i8_i32
   sext_v16i8_i32:
   \tmovups\t(%rdi), %xmm0 (esc)
-  \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %xmm1 (esc)
-  \tmovaps\t%xmm1, %xmm2 (esc)
+  \txorps\t%xmm1, %xmm1 (esc)
+  \txorps\t%xmm2, %xmm2 (esc)
   \tpcmpgtb\t%xmm0, %xmm2 (esc)
   \tmovaps\t%xmm0, %xmm3 (esc)
   \tpunpcklbw\t%xmm2, %xmm3 (esc)
-  \tmovaps\t%xmm1, %xmm2 (esc)
+  \txorps\t%xmm2, %xmm2 (esc)
   \tpcmpgtw\t%xmm3, %xmm2 (esc)
   \tpunpcklwd\t%xmm2, %xmm3 (esc)
   \tmovups\t%xmm3, (%rdx) (esc)
   \tmovaps\t%xmm0, %xmm2 (esc)
   \tpsrldq\t$4, %xmm2 (esc)
-  \tmovaps\t%xmm1, %xmm3 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \tpcmpgtb\t%xmm2, %xmm3 (esc)
   \tpunpcklbw\t%xmm3, %xmm2 (esc)
-  \tmovaps\t%xmm1, %xmm3 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \tpcmpgtw\t%xmm2, %xmm3 (esc)
   \tpunpcklwd\t%xmm3, %xmm2 (esc)
   \tmovups\t%xmm2, 16(%rdx) (esc)
   \tmovaps\t%xmm0, %xmm2 (esc)
   \tpsrldq\t$8, %xmm2 (esc)
-  \tmovaps\t%xmm1, %xmm3 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \tpcmpgtb\t%xmm2, %xmm3 (esc)
   \tpunpcklbw\t%xmm3, %xmm2 (esc)
-  \tmovaps\t%xmm1, %xmm3 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \tpcmpgtw\t%xmm2, %xmm3 (esc)
   \tpunpcklwd\t%xmm3, %xmm2 (esc)
   \tmovups\t%xmm2, 32(%rdx) (esc)
   \tpsrldq\t$12, %xmm0 (esc)
-  \tmovaps\t%xmm1, %xmm2 (esc)
+  \txorps\t%xmm2, %xmm2 (esc)
   \tpcmpgtb\t%xmm0, %xmm2 (esc)
   \tpunpcklbw\t%xmm2, %xmm0 (esc)
   \tpcmpgtw\t%xmm0, %xmm1 (esc)
@@ -101,39 +100,36 @@ an operation without a packed form takes the scalar fallback.
   \tretq (esc)
   $ show loop_v8i32
   loop_v8i32:
-  \tmovabsq\t$30064771079, %rax (esc)
-  \tmovq\t%rax, %xmm0 (esc)
+  \tmovups\t.Lconst.loop_v8i32.v128.00000007000000070000000700000007(%rip), %xmm0 (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
-  \tpunpcklqdq\t%xmm0, %xmm1 (esc)
-  \tmovaps\t%xmm1, %xmm0 (esc)
-  \tpsrldq\t$4, %xmm0 (esc)
+  \tpsrldq\t$4, %xmm1 (esc)
   \txorl\t%eax, %eax (esc)
-  \tmovq\t%rax, %xmm2 (esc)
-  \tmovaps\t%xmm2, %xmm3 (esc)
+  \txorps\t%xmm2, %xmm2 (esc)
+  \txorps\t%xmm3, %xmm3 (esc)
   \t.p2align\t4 (esc)
-  .LBB79_1:
+  .LBB85_1:
   \tleaq\t(%rdi,%rax,4), %rcx (esc)
   \tmovups\t16(%rcx), %xmm4 (esc)
   \tmovaps\t%xmm4, %xmm5 (esc)
-  \tpmuludq\t%xmm1, %xmm5 (esc)
+  \tpmuludq\t%xmm0, %xmm5 (esc)
   \tpshufd\t$136, %xmm5, %xmm5 (esc)
   \tpsrldq\t$4, %xmm4 (esc)
-  \tpmuludq\t%xmm0, %xmm4 (esc)
+  \tpmuludq\t%xmm1, %xmm4 (esc)
   \tpshufd\t$136, %xmm4, %xmm4 (esc)
   \tpunpckldq\t%xmm4, %xmm5 (esc)
   \tpaddd\t%xmm5, %xmm3 (esc)
   \tmovups\t(%rcx), %xmm4 (esc)
   \tmovaps\t%xmm4, %xmm5 (esc)
-  \tpmuludq\t%xmm1, %xmm5 (esc)
+  \tpmuludq\t%xmm0, %xmm5 (esc)
   \tpshufd\t$136, %xmm5, %xmm5 (esc)
   \tpsrldq\t$4, %xmm4 (esc)
-  \tpmuludq\t%xmm0, %xmm4 (esc)
+  \tpmuludq\t%xmm1, %xmm4 (esc)
   \tpshufd\t$136, %xmm4, %xmm4 (esc)
   \tpunpckldq\t%xmm4, %xmm5 (esc)
   \tpaddd\t%xmm5, %xmm2 (esc)
   \taddq\t$8, %rax (esc)
   \tcmpq\t$32, %rax (esc)
-  \tjb\t.LBB79_1 (esc)
+  \tjb\t.LBB85_1 (esc)
   \tmovups\t%xmm2, (%rdx) (esc)
   \tmovups\t%xmm3, 16(%rdx) (esc)
   \tretq (esc)
@@ -184,6 +180,12 @@ multiply-add rounds once.
   ashr_v16i16_3 2229c5c6a1a9f8b4
   shl_v4i64_3 c3c47d69e35ccdf5
   lshr_v4i64_3 532468da9052b8b4
+  shl_v16i8_3 ac5aaaf6b78be1ad
+  lshr_v16i8_3 4ef41748b34df85c
+  ashr_v16i8_3 4f0b76216f259ffc
+  shl_v32i8_3 a899cb199c0a60f5
+  lshr_v32i8_3 9bee157263663134
+  ashr_v32i8_3 fbe7773c141ec2b4
   fadd_v4double bb4983fb97730407
   fsub_v4double 62556765a659d0c3
   fmul_v4double 4cb6d213ce03e00d

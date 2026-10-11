@@ -38,8 +38,17 @@ from x86.isel.isel_context import X86ISel
 from x86.isel.vector import element_bits, lane_index, vector_bits
 
 from ..instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS
-from ..operands import add_reg_op, add_reg_res, add_state_res
+from ..operands import (
+    ConstantAddress,
+    RelocationType,
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
 from ._isel_address import AddressMatch
+from .legalize import vector_pool_entry
 
 
 def _unary(
@@ -82,21 +91,30 @@ def _binary(
 
 
 def _bits(ctx: X86ISel, bits: int) -> Value:
-    """Materialize all 128 bits without a constant pool or ISA beyond SSE2."""
-    lo, hi = bits & ((1 << 64) - 1), bits >> 64
-    low = isel._register_move(
-        ctx, ctx.entry, ins.I_MOV64toPQIrr, isel._isel_int_constant(ctx, lo, 64)
+    """128 bits: zero and all ones by their idioms (`xorps`, `pcmpeqd` of a
+    register with itself), others loaded from the function's constant pool."""
+    bits &= (1 << 128) - 1
+    if bits in (0, (1 << 128) - 1):
+        op = ins.I_V_SET0 if bits == 0 else ins.I_V_SETALLONES
+        return add_reg_res(new_mi_operation(op, ctx.entry), op.RES_dst)
+    entry = vector_pool_entry(ctx.source, bits)
+    op = ins.I_MOVUPSrm
+    operation = new_mi_operation(op, ctx.entry)
+    add_state_op(operation, op.OP_state, ctx.function.any_state())
+    add_address_op(
+        operation,
+        op.OP_src,
+        ConstantAddress(
+            offset=0,
+            relocation=RelocationType.RIPREL,
+            symbol_or_stackaddress=entry.name,
+        ),
+        None,
+        None,
+        0,
     )
-    if not hi:
-        return low  # MOVQ from a GPR zeros the upper 64 bits.
-    high = (
-        low
-        if lo == hi
-        else isel._register_move(
-            ctx, ctx.entry, ins.I_MOV64toPQIrr, isel._isel_int_constant(ctx, hi, 64)
-        )
-    )
-    return _binary(ctx, ctx.entry, ins.I_PUNPCKLQDQrr, low, high)
+    add_state_res(operation, op.RES_state)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
@@ -303,9 +321,8 @@ def _sign(ctx: X86ISel, block: Block, value: Value, *, absolute: bool) -> Value:
     )
 
 
-def _all_ones(ctx: X86ISel, block: Block) -> Value:
-    zero = _bits(ctx, 0)
-    return _binary(ctx, block, ins.I_PCMPEQDrr, zero, zero)
+def _all_ones(ctx: X86ISel, _block: Block) -> Value:
+    return _bits(ctx, (1 << 128) - 1)
 
 
 def _not(ctx: X86ISel, block: Block, value: Value) -> Value:
@@ -553,11 +570,52 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
         generic_ops.I_LShr: {16: ins.I_PSRLWri, 32: ins.I_PSRLDri, 64: ins.I_PSRLQri},
         generic_ops.I_AShr: {16: ins.I_PSRAWri, 32: ins.I_PSRADri},
     }
+    block = isel_parent(ctx, instruction)
+    if width == 8:
+        return _byte_shift(ctx, block, instruction.name, source, min(count, 8))
     op = ops[instruction.name].get(width)
     if op is None:
         raise ValueError("Unsupported X86 packed shift lane width")
     # An oversized LLVM shift is poison; any concrete result is permissible.
-    return _unary(ctx, isel_parent(ctx, instruction), op, source, min(count, width))
+    return _unary(ctx, block, op, source, min(count, width))
+
+
+def _byte_shift(
+    ctx: X86ISel,
+    block: Block,
+    name: OperationName,
+    source: Value,
+    count: int,
+) -> Value:
+    """A shift of byte lanes, which SSE2 lacks, as LLVM does it: a shift of
+    words with the bits that crossed into a byte masked off; an arithmetic
+    one shifts logically and moves the sign down with `(x ^ m) - m`, m the
+    shifted sign bit."""
+    if count >= 8:
+        return _bits(ctx, 0)
+    if count == 0:
+        return (
+            source
+            if g.is_selected(source, ctx.function)
+            else _unary(ctx, block, ins.I_PSRLWri, source, 0)
+        )
+    lanes = 16
+
+    def splat(byte: int) -> Value:
+        return _bits(ctx, sum(byte << (8 * i) for i in range(lanes)))
+
+    if name is generic_ops.I_Shl:
+        shifted = _unary(ctx, block, ins.I_PSLLWri, source, count)
+        return _binary(
+            ctx, block, ins.I_ANDPSrr, shifted, splat((0xFF << count) & 0xFF)
+        )
+    shifted = _unary(ctx, block, ins.I_PSRLWri, source, count)
+    logical = _binary(ctx, block, ins.I_ANDPSrr, shifted, splat(0xFF >> count))
+    if name is generic_ops.I_LShr:
+        return logical
+    sign = splat(0x80 >> count)
+    flipped = _binary(ctx, block, ins.I_XORPSrr, logical, sign)
+    return _binary(ctx, block, ins.I_PSUBBrr, flipped, sign)
 
 
 def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:

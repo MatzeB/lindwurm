@@ -9,11 +9,18 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMSource
 from isel.legalize import ScalarLegalizationPolicy
-from llvm_ir.constants import ConstantFP
+from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import PointerType, Type, typ_double, typ_float
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from llvm_ir.unnamed_addr import UnnamedAddr
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
@@ -55,6 +62,39 @@ def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVaria
         unnamed_addr=UnnamedAddr.GLOBAL,
     )
     entry.alignment = width // 8
+    function.constant_pool.append(entry)
+    return entry
+
+
+def vector_pool_entry(function: MIFunction, bits: int) -> GlobalVariable:
+    """Intern 128 bits in the MIR pool, 16-byte aligned for SSE loads."""
+    assert 0 <= bits < 1 << 128
+    base = f"const.{function.name}.v128.{bits:032x}"
+    symbols = g.source_function(function).parent.symbols
+    name, suffix = base, 0
+    while name in symbols:
+        suffix += 1
+        name = f"{base}.{suffix}"
+    for entry in function.constant_pool:
+        if isinstance(entry, GlobalVariable) and entry.name == name:
+            return entry
+    qword = IntegerType(64)
+    halves = [(bits >> shift) & ((1 << 64) - 1) for shift in (0, 64)]
+    typ = VectorType(qword, 2)
+    entry = GlobalVariable(
+        type=typ,
+        name=name,
+        linkage=Linkage.PRIVATE,
+        thread_local_mode=None,
+        constant=True,
+        initializer=ConstantVector(
+            typ,
+            [ConstantInt(qword, h - (1 << 64) if h >> 63 else h) for h in halves],
+        ),
+        dso_local=True,
+        unnamed_addr=UnnamedAddr.GLOBAL,
+    )
+    entry.alignment = 16
     function.constant_pool.append(entry)
     return entry
 

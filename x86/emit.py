@@ -45,7 +45,7 @@ from mir.mioperation import (
 from mir.traits import NO_CODE
 from target.registers import Register, get_recursive_sub_register
 
-from .gen.instructions import I_V_SET0, I_MOV32r0, I_MULX64Hrr
+from .gen.instructions import I_V_SET0, I_V_SETALLONES, I_MOV32r0, I_MULX64Hrr
 from .gen.registers import X86SubReg
 from .operands import (
     CCODE,
@@ -522,12 +522,14 @@ def _block_targets(operation: Operation) -> list[Block]:
 _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
     I_V_SET0: "xorps\t{$dst, $dst|$dst, $dst}",
+    I_V_SETALLONES: "pcmpeqd\t{$dst, $dst|$dst, $dst}",
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
 }
 _AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_V_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    I_V_SETALLONES: "vpcmpeqd\t{$dst, $dst, $dst|$dst, $dst, $dst}",
 }
 
 
