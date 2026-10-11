@@ -220,6 +220,8 @@ declare void @ashr_v4i64_13(ptr, ptr, ptr)
 @name.ashr_v4i64_13 = private constant [14 x i8] c"ashr_v4i64_13\00"
 declare void @ashr_v2i64_63(ptr, ptr, ptr)
 @name.ashr_v2i64_63 = private constant [14 x i8] c"ashr_v2i64_63\00"
+declare void @zext_v3i8_i64(ptr, ptr, ptr)
+@name.zext_v3i8_i64 = private constant [14 x i8] c"zext_v3i8_i64\00"
 declare void @fmuladd_v8float(ptr, ptr, ptr)
 @name.fmuladd_v8float = private constant [16 x i8] c"fmuladd_v8float\00"
 
@@ -392,6 +394,7 @@ define i32 @main() {
   call void @run(ptr @ashr_lanes_v4i32, ptr @name.ashr_lanes_v4i32)
   call void @run(ptr @ashr_v4i64_13, ptr @name.ashr_v4i64_13)
   call void @run(ptr @ashr_v2i64_63, ptr @name.ashr_v2i64_63)
+  call void @run(ptr @zext_v3i8_i64, ptr @name.zext_v3i8_i64)
   call void @run(ptr @fmuladd_v8float, ptr @name.fmuladd_v8float)
   ret i32 0
 }

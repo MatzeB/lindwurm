@@ -250,6 +250,7 @@ multiply-add rounds once.
   ashr_lanes_v4i32 a088428eb8a6d7ed
   ashr_v4i64_13 1712ebd1217e5c41
   ashr_v2i64_63 8eb1a999b238080d
+  zext_v3i8_i64 a66a5fd700d523b6
   fmuladd_v8float 111abb1fb3ff3e2f
 
   $ cg_test.py -o wide_avx.s ${TESTDIR}/vector_wide_avx.ll

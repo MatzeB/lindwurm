@@ -361,6 +361,11 @@ def _step_casts(
             and typ.element_type.bits in (8, 16, 32, 64)
         ):
             continue
+        if not all(
+            _legal_bits(element_bits(t) * t.num_elements % 128 or 128)
+            for t in (source, typ)
+        ):
+            continue  # No pieces: the scalar fallback takes it.
         narrow = min(source.element_type.bits, typ.element_type.bits)
         wide = max(source.element_type.bits, typ.element_type.bits)
         lanes = chunk_lanes(vectors, layout, [source, typ])

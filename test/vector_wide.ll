@@ -1035,6 +1035,13 @@ define void @ashr_v2i64_63(ptr %in, ptr %in2, ptr %out) {
   ret void
 }
 
+define void @zext_v3i8_i64(ptr %in, ptr %in2, ptr %out) {
+  %a = load <3 x i8>, ptr %in, align 1
+  %r = zext <3 x i8> %a to <3 x i64>
+  store <3 x i64> %r, ptr %out, align 1
+  ret void
+}
+
 define void @fmuladd_v8float(ptr %in, ptr %in2, ptr %out) {
   %a = load <8 x float>, ptr %in, align 1
   %b = load <8 x float>, ptr %in2, align 1
