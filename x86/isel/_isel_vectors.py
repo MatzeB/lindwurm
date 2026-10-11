@@ -351,7 +351,7 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     assert mask is not None
     block = isel_parent(ctx, instruction)
     if ctx.ymm:
-        return _broadcast(ctx, block, a, typ)
+        return _ymm_shuffle(ctx, block, instruction, a, b, mask)
     choices = [
         (a if i < typ.num_elements else b, i % typ.num_elements)
         for i in (0 if lane is None else lane for lane in mask)
@@ -448,6 +448,65 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         placed = _shift(ctx, block, low, i * width // 8, left=True)
         result = _binary(ctx, block, ins.I_ORPSrr, result, placed)
     return result
+
+
+def _ymm_shuffle(
+    ctx: X86ISel,
+    block: Block,
+    instruction: Operation,
+    a: Value,
+    b: Value,
+    mask: tuple[int | None, ...],
+) -> Value:
+    """The shuffles of 256-bit vectors that vector legalization lets
+    through: broadcasts of a scalar, and the halves that piece mode takes
+    apart and puts together around conversions between 128 and 256 bits."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    lanes = typ.num_elements
+    defined = [(i, lane) for i, lane in enumerate(mask) if lane is not None]
+    if all(lane == 0 for _, lane in defined) and g.matches(
+        a, generic_ops.I_InsertElement
+    ):
+        return _broadcast(ctx, block, a, typ)
+    source_bits = vector_bits(typ)
+    result_bits = element_bits(typ) * len(mask)
+    if (
+        source_bits == 256
+        and result_bits == 128
+        and defined
+        and (start := defined[0][1] - defined[0][0]) in (0, lanes // 2)
+        and all(lane == start + i for i, lane in defined)
+    ):
+        # vextracti128: the upper half, or a copy of the lower one.
+        return _extract_half(ctx, block, a, start != 0)
+    if (
+        source_bits == 128
+        and result_bits == 256
+        and all(lane == i for i, lane in defined)
+    ):
+        # The lower half in a zeroed register, then the upper one.
+        insert = ins.I_VINSERTI128rri
+        low = new_mi_operation(insert, block, insert.properties_type(src3=0))
+        add_reg_op(low, insert.OP_src1, constant_bits(ctx, 0, 256))
+        isel._isel_reg_op(ctx, low, insert.OP_src2, a)
+        both = new_mi_operation(insert, block, insert.properties_type(src3=1))
+        add_reg_op(both, insert.OP_src1, add_reg_res(low, insert.RES_dst))
+        isel._isel_reg_op(ctx, both, insert.OP_src2, b)
+        return add_reg_res(both, insert.RES_dst)
+    raise ValueError(f"Unsupported 256-bit shuffle {mask} in {instruction.name.name}")
+
+
+def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
+    extract = ins.I_VEXTRACTI128rri
+    operation = new_mi_operation(
+        extract, block, extract.properties_type(src2=int(upper))
+    )
+    if g.is_selected(value, ctx.function):
+        add_reg_op(operation, extract.OP_src1, value)
+    else:
+        isel._isel_reg_op(ctx, operation, extract.OP_src1, value)
+    return add_reg_res(operation, extract.RES_dst)
 
 
 def _broadcast(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Value:
@@ -694,26 +753,22 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         or typ.num_elements != source_type.num_elements
     ):
         raise ValueError("Unsupported X86 vector integer cast")
-    vector_bits(source_type)
     width, target_width = element_bits(source_type), element_bits(typ)
     block = isel_parent(ctx, instruction)
     result: Value = source
-    while width > target_width:
-        if width == 64:
-            # Gather low dwords from the two qwords into the low half.
-            result = _unary(ctx, block, ins.I_PSHUFDri, result, 0x88)
-        else:
-            # Make each truncated lane a representable signed input to PACKSS.
-            # Saturation then preserves every bit, including the new sign bit.
-            shift, sign, pack = (
-                (ins.I_PSLLDri, ins.I_PSRADri, ins.I_PACKSSDWrr)
-                if width == 32
-                else (ins.I_PSLLWri, ins.I_PSRAWri, ins.I_PACKSSWBrr)
-            )
-            result = _unary(ctx, block, shift, result, width // 2)
-            result = _unary(ctx, block, sign, result, width // 2)
-            result = _binary(ctx, block, pack, result, result)
+    if vector_bits(source_type) == 256 and width > target_width:
+        # The first halving in each half of the YMM register, then the two
+        # halves joined into one XMM register; the rest as for 128 bits.
+        result = _halve_ymm(ctx, block, source, width)
         width //= 2
+        outer = ctx.ymm
+        ctx.ymm = False
+        try:
+            return _truncate(ctx, block, result, width, target_width)
+        finally:
+            ctx.ymm = outer
+    if width > target_width:
+        return _truncate(ctx, block, result, width, target_width)
     if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
         stem = "PMOVSX" if instruction.name is generic_ops.I_SExt else "PMOVZX"
@@ -729,6 +784,43 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         unpack = {8: ins.I_PUNPCKLBWrr, 16: ins.I_PUNPCKLWDrr, 32: ins.I_PUNPCKLDQrr}
         result = _binary(ctx, block, unpack[width], result, high)
         width *= 2
+    return result if g.is_selected(result, ctx.function) else Forward(result)
+
+
+def _halve_lanes(
+    ctx: X86ISel, block: Block, value: Value, width: int
+) -> tuple[Value, MIOperationName]:
+    """The first step of truncating `width`-bit lanes to half the width in
+    place, and the instruction that takes the new lanes of two registers
+    into one: qwords move their low dwords down (`pshufd`), and wider lanes
+    keep their low half as a signed number, which a signed saturating pack
+    then keeps intact."""
+    if width == 64:
+        return _unary(ctx, block, ins.I_PSHUFDri, value, 0x88), ins.I_PUNPCKLQDQrr
+    shift, sign, pack = (
+        (ins.I_PSLLDri, ins.I_PSRADri, ins.I_PACKSSDWrr)
+        if width == 32
+        else (ins.I_PSLLWri, ins.I_PSRAWri, ins.I_PACKSSWBrr)
+    )
+    value = _unary(ctx, block, shift, value, width // 2)
+    return _unary(ctx, block, sign, value, width // 2), pack
+
+
+def _halve_ymm(ctx: X86ISel, block: Block, value: Value, width: int) -> Value:
+    """Lanes of half the width from a YMM register into an XMM one: halved
+    in each half, then the halves joined (`_fold_halves()`)."""
+    halved, join = _halve_lanes(ctx, block, value, width)
+    return _fold_halves(ctx, block, join, halved)
+
+
+def _truncate(
+    ctx: X86ISel, block: Block, value: Value, width: int, target_width: int
+) -> Value | Forward:
+    result = value
+    while width > target_width:
+        halved, join = _halve_lanes(ctx, block, result, width)
+        result = halved if width == 64 else _binary(ctx, block, join, halved, halved)
+        width //= 2
     return result if g.is_selected(result, ctx.function) else Forward(result)
 
 
@@ -969,12 +1061,12 @@ def _fold_halves(
 ) -> Value:
     """`op` of the two 128-bit halves of the 256-bit `value`: the upper one
     by `vextracti128`, the lower one read in place."""
-    extract = ins.I_VEXTRACTI128rri
-    operation = new_mi_operation(extract, block, extract.properties_type(src2=1))
-    isel._isel_reg_op(ctx, operation, extract.OP_src1, value)
-    high = add_reg_res(operation, extract.RES_dst)
+    high = _extract_half(ctx, block, value, True)
     combine = new_mi_operation(op, block)
-    isel._isel_reg_op(ctx, combine, op.OP_src1, value)
+    if g.is_selected(value, ctx.function):
+        add_reg_op(combine, op.OP_src1, value)
+    else:
+        isel._isel_reg_op(ctx, combine, op.OP_src1, value)
     _low_half(combine, 0)
     add_reg_op(combine, op.OP_src2, high)
     return add_reg_res(combine, op.RES_dst)
@@ -1390,13 +1482,13 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         and src is typ_float
         and (dst is typ_double)
     ):
-        return isel._register_move(ctx, block, ins.I_CVTPS2PDrr, source)
+        return isel._register_move(ctx, block, _form(ctx, ins.I_CVTPS2PDrr), source)
     if (
         instruction.name is generic_ops.I_FPTrunc
         and src is typ_double
         and (dst is typ_float)
     ):
-        return isel._register_move(ctx, block, ins.I_CVTPD2PSrr, source)
+        return isel._register_move(ctx, block, _form(ctx, ins.I_CVTPD2PSrr), source)
     if instruction.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP):
         if src != IntegerType(32) or dst not in (typ_float, typ_double):
             raise ValueError(

@@ -316,6 +316,128 @@ define void @fptosi_v8f32(ptr %in, ptr %in2, ptr %out) #0 {
   store <8 x i32> %r, ptr %out, align 4
   ret void
 }
+; Conversions between 128-bit vectors in XMM registers and 256-bit ones in
+; YMM registers, and wider ones taken apart and put together in halves.
+define void @zext_v4i32_i64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i32>, ptr %in, align 4
+  %r = zext <4 x i32> %a to <4 x i64>
+  %s = add <4 x i64> %r, splat (i64 3)
+  store <4 x i64> %s, ptr %out, align 8
+  ret void
+}
+
+define void @sext_v8i16_i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i16>, ptr %in, align 2
+  %r = sext <8 x i16> %a to <8 x i32>
+  %s = mul <8 x i32> %r, %r
+  store <8 x i32> %s, ptr %out, align 4
+  ret void
+}
+
+define void @zext_v8i8_i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i8>, ptr %in, align 1
+  %r = zext <8 x i8> %a to <8 x i32>
+  %s = add <8 x i32> %r, splat (i32 9)
+  store <8 x i32> %s, ptr %out, align 4
+  ret void
+}
+
+define void @zext_v8i32_i64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %b = add <8 x i32> %a, splat (i32 5)
+  %r = zext <8 x i32> %b to <8 x i64>
+  store <8 x i64> %r, ptr %out, align 8
+  ret void
+}
+
+define void @trunc_v4i64_i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i64>, ptr %in, align 8
+  %b = mul <4 x i64> %a, splat (i64 7)
+  %r = trunc <4 x i64> %b to <4 x i32>
+  store <4 x i32> %r, ptr %out, align 4
+  ret void
+}
+
+define void @trunc_v8i32_i16(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %b = add <8 x i32> %a, splat (i32 1)
+  %r = trunc <8 x i32> %b to <8 x i16>
+  store <8 x i16> %r, ptr %out, align 2
+  ret void
+}
+
+define void @trunc_v16i16_i8(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i16>, ptr %in, align 2
+  %b = add <16 x i16> %a, splat (i16 1)
+  %r = trunc <16 x i16> %b to <16 x i8>
+  store <16 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @trunc_v8i64_i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i64>, ptr %in, align 8
+  %b = add <8 x i64> %a, splat (i64 1)
+  %r = trunc <8 x i64> %b to <8 x i32>
+  %s = add <8 x i32> %r, splat (i32 2)
+  store <8 x i32> %s, ptr %out, align 4
+  ret void
+}
+
+define void @trunc_v4i64_i8(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i64>, ptr %in, align 8
+  %b = add <4 x i64> %a, splat (i64 1)
+  %r = trunc <4 x i64> %b to <4 x i8>
+  store <4 x i8> %r, ptr %out, align 1
+  ret void
+}
+
+define void @fpext_v4f32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x float>, ptr %in, align 4
+  %r = fpext <4 x float> %a to <4 x double>
+  %s = fmul <4 x double> %r, splat (double 3.0)
+  store <4 x double> %s, ptr %out, align 8
+  ret void
+}
+
+define void @fptrunc_v4f64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x double>, ptr %in, align 8
+  %b = fmul <4 x double> %a, splat (double 0.5)
+  %r = fptrunc <4 x double> %b to <4 x float>
+  store <4 x float> %r, ptr %out, align 4
+  ret void
+}
+
+define void @sitofp_v4i32_f64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i32>, ptr %in, align 4
+  %r = sitofp <4 x i32> %a to <4 x double>
+  %s = fadd <4 x double> %r, splat (double 0.25)
+  store <4 x double> %s, ptr %out, align 8
+  ret void
+}
+
+define void @fptosi_v4f64_i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x i32>, ptr %in, align 4
+  %d = sitofp <4 x i32> %a to <4 x double>
+  %h = fmul <4 x double> %d, splat (double 0.75)
+  %r = fptosi <4 x double> %h to <4 x i32>
+  store <4 x i32> %r, ptr %out, align 4
+  ret void
+}
+define void @zext_v16i16_i64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i16>, ptr %in, align 2
+  %b = add <16 x i16> %a, splat (i16 1)
+  %r = zext <16 x i16> %b to <16 x i64>
+  store <16 x i64> %r, ptr %out, align 8
+  ret void
+}
+define void @trunc_v16i64_i16(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <16 x i64>, ptr %in, align 8
+  %b = add <16 x i64> %a, splat (i64 1)
+  %r = trunc <16 x i64> %b to <16 x i16>
+  %s = add <16 x i16> %r, splat (i16 3)
+  store <16 x i16> %s, ptr %out, align 2
+  ret void
+}
 ; Twenty broadcasts live in a loop of tied multiply-adds: XMM and YMM values
 ; take registers from each other.
 define void @splat_pressure(ptr %in, ptr %in2, ptr %out) #0 {

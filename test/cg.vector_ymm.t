@@ -48,6 +48,30 @@ instructions read as the XMM register inside the YMM one, and goes on as for
   \tvzeroupper (esc)
   \tretq (esc)
 
+Vectors of 128 bits stay in XMM registers next to 256-bit ones: extensions
+read an XMM register (`vpmovzx`), truncations work in each half and join
+them into one:
+
+  $ show zext_v4i32_i64
+  zext_v4i32_i64:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvpmovzxdq\t%xmm0, %ymm0 (esc)
+  \tvpaddq\t.Lconst.zext_v4i32_i64.v256.0000000000000003000000000000000300000000000000030000000000000003(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  $ show trunc_v8i32_i16
+  trunc_v8i32_i16:
+  \tvmovups\t.Lconst.trunc_v8i32_i16.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0 (esc)
+  \tvpaddd\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvpslld\t$16, %ymm0, %ymm0 (esc)
+  \tvpsrad\t$16, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpackssdw\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvmovups\t%xmm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+
   $ show loop_v8i32
   loop_v8i32:
   \txorl\t%eax, %eax (esc)
@@ -125,4 +149,19 @@ The results are llc's:
   sitofp_v8i32 3e91e0630cccb83e
   uitofp_v8i32 5d1cc78592069b49
   fptosi_v8f32 97bf9ea77d00e10c
+  zext_v4i32_i64 79292a431440a21b
+  sext_v8i16_i32 9b836fd9124e3227
+  zext_v8i8_i32 5fd11b68f72d5172
+  zext_v8i32_i64 09cba9cecf0f090c
+  trunc_v4i64_i32 6d4789f7190acd4c
+  trunc_v8i32_i16 375728021004ef80
+  trunc_v16i16_i8 9e0d3d5fe94dcf80
+  trunc_v8i64_i32 2b718358e60fdae3
+  trunc_v4i64_i8 820b6b665aa33e89
+  fpext_v4f32 8599dca438119725
+  fptrunc_v4f64 250e8de21d36aa6c
+  sitofp_v4i32_f64 2e065037d3119725
+  fptosi_v4f64_i32 1267b6d2b6df0846
+  zext_v16i16_i64 3535f015d1663159
+  trunc_v16i64_i16 10d6dedeafab6d72
   splat_pressure 70a5c9fe51479a53

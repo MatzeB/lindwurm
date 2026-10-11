@@ -16,7 +16,7 @@ from isel.vector_legalize import (
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import FLAG_NNEG, Predicate
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -184,6 +184,67 @@ _YMM_LANEWISE = frozenset(
 )
 
 
+_YMM_CONVERSIONS = frozenset(
+    (
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_FPToSI,
+        ops.I_FPExt,
+        ops.I_FPTrunc,
+        ops.I_ZExt,
+        ops.I_SExt,
+        ops.I_Trunc,
+    )
+)
+
+
+def _ymm_conversion(operation: Operation) -> bool:
+    """Conversions with a 256-bit form: between i32 and float lanes of one
+    width (`vcvtdq2ps`, `vcvttps2dq`, unsigned in two halves of 16 bits);
+    from a vector of at most 128 bits to one of 256 (`vpmovzx`/`vpmovsx`,
+    `vcvtps2pd`, `vcvtdq2pd` of signed or non-negative lanes); and from 256
+    bits to fewer (`vcvtpd2ps`, `vcvttpd2dq`, truncations in each half joined
+    by a pack). Wider vectors convert in pieces of that size, taking halves
+    of the narrower side apart or putting them together."""
+    source = g.value_type(operation.operands[0].value)
+    result = g.value_type(operation.results[0])
+    if not isinstance(source, VectorType) or not isinstance(result, VectorType):
+        return False
+    if source.element_type == typ_i1 or source.num_elements != result.num_elements:
+        return False
+    name = operation.name
+    narrow, wide = sorted((source, result), key=element_bits)
+    if element_bits(narrow) == element_bits(wide):
+        integer, floating = (
+            (source, result) if name is not ops.I_FPToSI else (result, source)
+        )
+        return (
+            name in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI)
+            and integer.element_type == IntegerType(32)
+            and floating.element_type is typ_float
+        )
+    if (
+        element_bits(source) < element_bits(result)
+        and element_bits(source) * source.num_elements >= 256
+        and element_bits(result) != 2 * element_bits(source)
+    ):
+        # Piece mode would take quarters out of a YMM register.
+        return False
+    s, r = source.element_type, result.element_type
+    if name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
+        return isinstance(s, IntegerType) and isinstance(r, IntegerType)
+    if name is ops.I_FPExt:
+        return s is typ_float and r is typ_double
+    if name is ops.I_FPTrunc:
+        return s is typ_double and r is typ_float
+    if name in (ops.I_SIToFP, ops.I_UIToFP):
+        signed = name is ops.I_SIToFP or bool(g.attr(operation, "flags") & FLAG_NNEG)
+        return signed and s == IntegerType(32) and r is typ_double
+    if name is ops.I_FPToSI:
+        return s is typ_double and r == IntegerType(32)
+    return False
+
+
 def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for YMM pieces (`_YMM_LANEWISE`,
     mask compares and their extensions, bitcasts between vectors, native
@@ -193,22 +254,15 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         return True
     if name in (ops.I_ICmp, ops.I_FCmp):
         return _mask_compare(operation, features)
-    if name is ops.I_SExt:
-        source = operation.operands[0].value.owner
-        return isinstance(source, Operation) and _mask_compare(source, features)
-    if name in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI):
-        # Between i32 and float lanes, which keep their width: vcvtdq2ps,
-        # vcvttps2dq (unsigned in two halves of 16 bits).
-        source = g.value_type(operation.operands[0].value)
-        result = g.value_type(operation.results[0])
-        assert isinstance(source, VectorType) and isinstance(result, VectorType)
-        integer, floating = (
-            (source, result) if name is not ops.I_FPToSI else (result, source)
-        )
-        return (
-            integer.element_type == IntegerType(32)
-            and floating.element_type is typ_float
-        )
+    source = operation.operands[0].value.owner if operation.operands else None
+    if (
+        name is ops.I_SExt
+        and isinstance(source, Operation)
+        and _mask_compare(source, features)
+    ):
+        return True
+    if name in _YMM_CONVERSIONS:
+        return _ymm_conversion(operation)
     if name is ops.I_BitCast:
         return all(
             isinstance(g.value_type(v), VectorType)
@@ -468,10 +522,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
 def _component_policy(
     policy: X86VectorLegalization, component: list[Operation], layout: DataLayout
 ) -> X86VectorLegalization:
-    """With AVX2, a graph of vectors that are whole multiples of 256 bits
-    takes YMM pieces where every operation keeps its data in its 128-bit
-    half (`_ymm_operation()`): selection gives those the 256-bit forms of
-    their instructions."""
+    """With AVX2, a graph takes YMM pieces where every operation on vectors
+    of 256 bits or more keeps its data in its 128-bit half or converts
+    between such a vector and one of at most 128 bits (`_ymm_operation()`):
+    selection gives those the 256-bit forms of their instructions, and
+    vectors of up to 128 bits stay in XMM registers. Every vector is at most
+    128 bits or a whole number of 256-bit pieces."""
     if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
         return policy
     wide = False
@@ -479,6 +535,7 @@ def _component_policy(
         inputs = g.data_inputs(operation)
         if operation.name is ops.I_ShuffleVector:
             inputs = inputs[:2]  # The lane indices are no vector data.
+        widest = 0
         for value in (*operation.results, *inputs):
             if value.type is type_state:
                 continue
@@ -495,11 +552,13 @@ def _component_policy(
                     continue
                 return policy
             bits = element_bits(typ) * typ.num_elements
-            if bits % 256:
+            if bits % 256 and not _legal_bits(bits):
                 return policy
+            widest = max(widest, bits)
+        if widest >= 256:
             wide = True
-        if not _ymm_operation(operation, policy.features):
-            return policy
+            if not _ymm_operation(operation, policy.features):
+                return policy
     if not wide:
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)

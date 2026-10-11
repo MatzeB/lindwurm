@@ -52,6 +52,36 @@ declare void @uitofp_v8i32(ptr, ptr, ptr)
 @name.uitofp_v8i32 = private constant [13 x i8] c"uitofp_v8i32\00"
 declare void @fptosi_v8f32(ptr, ptr, ptr)
 @name.fptosi_v8f32 = private constant [13 x i8] c"fptosi_v8f32\00"
+declare void @zext_v4i32_i64(ptr, ptr, ptr)
+@name.zext_v4i32_i64 = private constant [15 x i8] c"zext_v4i32_i64\00"
+declare void @sext_v8i16_i32(ptr, ptr, ptr)
+@name.sext_v8i16_i32 = private constant [15 x i8] c"sext_v8i16_i32\00"
+declare void @zext_v8i8_i32(ptr, ptr, ptr)
+@name.zext_v8i8_i32 = private constant [14 x i8] c"zext_v8i8_i32\00"
+declare void @zext_v8i32_i64(ptr, ptr, ptr)
+@name.zext_v8i32_i64 = private constant [15 x i8] c"zext_v8i32_i64\00"
+declare void @trunc_v4i64_i32(ptr, ptr, ptr)
+@name.trunc_v4i64_i32 = private constant [16 x i8] c"trunc_v4i64_i32\00"
+declare void @trunc_v8i32_i16(ptr, ptr, ptr)
+@name.trunc_v8i32_i16 = private constant [16 x i8] c"trunc_v8i32_i16\00"
+declare void @trunc_v16i16_i8(ptr, ptr, ptr)
+@name.trunc_v16i16_i8 = private constant [16 x i8] c"trunc_v16i16_i8\00"
+declare void @trunc_v8i64_i32(ptr, ptr, ptr)
+@name.trunc_v8i64_i32 = private constant [16 x i8] c"trunc_v8i64_i32\00"
+declare void @trunc_v4i64_i8(ptr, ptr, ptr)
+@name.trunc_v4i64_i8 = private constant [15 x i8] c"trunc_v4i64_i8\00"
+declare void @fpext_v4f32(ptr, ptr, ptr)
+@name.fpext_v4f32 = private constant [12 x i8] c"fpext_v4f32\00"
+declare void @fptrunc_v4f64(ptr, ptr, ptr)
+@name.fptrunc_v4f64 = private constant [14 x i8] c"fptrunc_v4f64\00"
+declare void @sitofp_v4i32_f64(ptr, ptr, ptr)
+@name.sitofp_v4i32_f64 = private constant [17 x i8] c"sitofp_v4i32_f64\00"
+declare void @fptosi_v4f64_i32(ptr, ptr, ptr)
+@name.fptosi_v4f64_i32 = private constant [17 x i8] c"fptosi_v4f64_i32\00"
+declare void @zext_v16i16_i64(ptr, ptr, ptr)
+@name.zext_v16i16_i64 = private constant [16 x i8] c"zext_v16i16_i64\00"
+declare void @trunc_v16i64_i16(ptr, ptr, ptr)
+@name.trunc_v16i64_i16 = private constant [17 x i8] c"trunc_v16i64_i16\00"
 declare void @splat_pressure(ptr, ptr, ptr)
 @name.splat_pressure = private constant [15 x i8] c"splat_pressure\00"
 
@@ -135,6 +165,21 @@ define i32 @main() {
   call void @run(ptr @sitofp_v8i32, ptr @name.sitofp_v8i32)
   call void @run(ptr @uitofp_v8i32, ptr @name.uitofp_v8i32)
   call void @run(ptr @fptosi_v8f32, ptr @name.fptosi_v8f32)
+  call void @run(ptr @zext_v4i32_i64, ptr @name.zext_v4i32_i64)
+  call void @run(ptr @sext_v8i16_i32, ptr @name.sext_v8i16_i32)
+  call void @run(ptr @zext_v8i8_i32, ptr @name.zext_v8i8_i32)
+  call void @run(ptr @zext_v8i32_i64, ptr @name.zext_v8i32_i64)
+  call void @run(ptr @trunc_v4i64_i32, ptr @name.trunc_v4i64_i32)
+  call void @run(ptr @trunc_v8i32_i16, ptr @name.trunc_v8i32_i16)
+  call void @run(ptr @trunc_v16i16_i8, ptr @name.trunc_v16i16_i8)
+  call void @run(ptr @trunc_v8i64_i32, ptr @name.trunc_v8i64_i32)
+  call void @run(ptr @trunc_v4i64_i8, ptr @name.trunc_v4i64_i8)
+  call void @run(ptr @fpext_v4f32, ptr @name.fpext_v4f32)
+  call void @run(ptr @fptrunc_v4f64, ptr @name.fptrunc_v4f64)
+  call void @run(ptr @sitofp_v4i32_f64, ptr @name.sitofp_v4i32_f64)
+  call void @run(ptr @fptosi_v4f64_i32, ptr @name.fptosi_v4f64_i32)
+  call void @run(ptr @zext_v16i16_i64, ptr @name.zext_v16i16_i64)
+  call void @run(ptr @trunc_v16i64_i16, ptr @name.trunc_v16i64_i16)
   call void @run(ptr @splat_pressure, ptr @name.splat_pressure)
   ret i32 0
 }

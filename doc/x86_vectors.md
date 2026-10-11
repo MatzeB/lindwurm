@@ -318,12 +318,26 @@ whole register does: copies are `vmovaps` of YMM registers, spill slots
 hold 32 bytes, read and written by `vmovups` (16-byte aligned, as the frame
 is), and the pool and loads and stores have 256-bit forms.
 
-Operations that move data between the halves keep a graph on 128-bit
-pieces for now: other shuffles, inserts and extracts, casts that change the
-lane width (`vpmovzx`, packs across halves), other reductions, `movmsk` of
-masks wider than 128 bits and conversions that change the lane width; so do graphs that mix 256-bit vectors
-with narrower ones. Their 256-bit selections (`vextracti128`, `vinserti128`,
-`vpermq`) are the next step.
+Vectors of at most 128 bits may share a graph with 256-bit ones: they stay
+in XMM registers, and their operations are selected as without YMM. What
+connects the two are conversions between a vector of at most 128 bits and
+one of 256 (`_ymm_conversion()`): extensions read an XMM register
+(`vpmovzx`, `vpmovsx`, `vcvtps2pd`, `vcvtdq2pd`), and the narrowing ones
+write one: `vcvtpd2ps` and `vcvttpd2dq` directly, a truncation by a first
+halving in each half of the YMM register (`pshufd` of the low dwords, or a
+shift up and an arithmetic shift down for a signed pack), then
+`vextracti128` and the 128-bit `punpcklqdq` or pack that joins the halves
+(`_halve_ymm()`), the rest as for 128 bits. Wider vectors convert in pieces
+of 256 bits, which piece mode puts together from or takes apart into halves:
+`vextracti128` takes a half out (`$0` copies the lower one, where LLVM reads
+it in place), and two halves join by `vinserti128` into a zeroed register
+(`_ymm_shuffle()`), as no instruction reads an XMM value as the low half of
+a YMM operand in our register model.
+
+Operations that move data between the halves otherwise keep a graph on
+128-bit pieces for now: other shuffles, inserts and extracts, other
+reductions, `movmsk` of masks wider than 128 bits, and conversions over a
+factor of two from a 256-bit vector.
 
 YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any
