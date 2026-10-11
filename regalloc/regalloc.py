@@ -794,19 +794,19 @@ def _restore_value(
 
 
 def _register_occupant(state: RegAllocState, register: Register) -> Value | None:
-    """The value owning all of `register`'s units, if a single one does."""
+    """The one value whose eviction frees `register`: the only value on any
+    of its units. It may hold the whole register, a part of it (a 128-bit
+    value in the XMM register inside a YMM one) or more (a 256-bit value
+    when an XMM register is wanted)."""
     occupant: Value | None = None
     for unit_index in _iter_bits(register.register_units):
         value = state.regunit2value.get(unit_index)
         if value is None:
-            return None
+            continue
         if occupant is None:
             occupant = value
         elif occupant is not value:
             return None
-    if occupant is not None and state.register.get(occupant) is not register:
-        # A sub- or super-register of something else; not ours to spill.
-        return None
     return occupant
 
 

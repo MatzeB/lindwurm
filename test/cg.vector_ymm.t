@@ -94,6 +94,13 @@ slot:
   $ show pressure_v8f32 | grep -c 'vmovups.*%ymm[0-9]*, [0-9]*(%rsp)'
   20
 
+With more broadcasts live in a loop than registers, XMM and YMM values take
+registers from each other: evicting a value frees every register that
+overlaps the one it is in.
+
+  $ show splat_pressure | grep -c 'vmovups.*(%rsp)'
+  12
+
 The results are llc's:
 
   $ [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null && grep -qw avx2 /proc/cpuinfo || exit 80
@@ -115,3 +122,4 @@ The results are llc's:
   reduce_or_v16i16 43105d5c4cfbe227
   reduce_add_v16i32 76bd5ca9e90ab5e1
   reduce_and_v8i32 b552deb52c41ea71
+  splat_pressure 70a5c9fe51479a53

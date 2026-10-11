@@ -46,6 +46,8 @@ declare void @reduce_add_v16i32(ptr, ptr, ptr)
 @name.reduce_add_v16i32 = private constant [18 x i8] c"reduce_add_v16i32\00"
 declare void @reduce_and_v8i32(ptr, ptr, ptr)
 @name.reduce_and_v8i32 = private constant [17 x i8] c"reduce_and_v8i32\00"
+declare void @splat_pressure(ptr, ptr, ptr)
+@name.splat_pressure = private constant [15 x i8] c"splat_pressure\00"
 
 define i64 @fill(i64 %seed) {
 entry:
@@ -124,5 +126,6 @@ define i32 @main() {
   call void @run(ptr @reduce_or_v16i16, ptr @name.reduce_or_v16i16)
   call void @run(ptr @reduce_add_v16i32, ptr @name.reduce_add_v16i32)
   call void @run(ptr @reduce_and_v8i32, ptr @name.reduce_and_v8i32)
+  call void @run(ptr @splat_pressure, ptr @name.splat_pressure)
   ret i32 0
 }
