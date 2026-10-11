@@ -88,7 +88,8 @@ def test_wide_memory_state_and_exact_tail(parallel: bool) -> None:
     assert not _legalize(source, function, parallel=parallel)
 
 
-def test_only_demanded_wide_load_piece_is_read() -> None:
+def test_only_extracted_wide_load_reads_its_lanes() -> None:
+    # Lanes of a split load that are only extracted load one by one.
     source, function = _transfer("""
         define double @f(ptr %p) {
             %v = load <14 x double>, ptr %p, align 8
@@ -98,11 +99,27 @@ def test_only_demanded_wide_load_piece_is_read() -> None:
     """)
     assert _legalize(source, function)
     (load,) = _ops(function, ops.I_Load)
+    assert g.value_type(load.results[0]) == typ_double
+    (address,) = _ops(function, ops.I_PtrAdd)
+    assert g.int_constant(address.operands[1].value) == 104
+    assert not _ops(function, ops.I_ExtractElement)
+
+
+def test_only_demanded_wide_load_piece_is_read() -> None:
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load <14 x double>, ptr %p, align 8
+            %s = shufflevector <14 x double> %v, <14 x double> poison,
+                               <2 x i32> <i32 12, i32 13>
+            store <2 x double> %s, ptr %q, align 8
+            ret void
+        }
+    """)
+    assert _legalize(source, function)
+    (load,) = _ops(function, ops.I_Load)
     assert g.value_type(load.results[0]) == VectorType(typ_double, 2)
     (address,) = _ops(function, ops.I_PtrAdd)
     assert g.int_constant(address.operands[1].value) == 96
-    (extract,) = _ops(function, ops.I_ExtractElement)
-    assert g.int_constant(extract.operands[1].value) == 1
 
 
 def test_supported_packed_graph_is_untouched() -> None:

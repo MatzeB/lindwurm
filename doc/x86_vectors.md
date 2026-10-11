@@ -27,7 +27,7 @@ would miss these even though the useful computations fit XMM registers.
 | --- | --- | --- |
 | 1 | Fixed XMM values, memory, constants, arithmetic, lane operations, phis | Implemented below |
 | 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
-| 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | Scalar fallback for the subset below; packed splitting planned |
+| 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | 128-bit pieces, below |
 | 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
 | 2 | Comparisons, masks, selects and remaining conversions | Scalar fallback; packed selection planned |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
@@ -50,11 +50,15 @@ and before generic rewrites, scalar legalization and ABI materialization.
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.
 
-The scalar fallback covers wide arithmetic/phis, short byte vectors, i1 masks,
-comparisons/selects, vector GEPs, per-lane shifts, integer division/remainder,
-and integer-to-FP casts with lanes other than i32. Supported SSE2 patterns keep
-packed selection; wide load/extract/store graphs keep chunked memory lowering.
-Reductions and all-active masked gathers also request scalar fallback.
+The scalar fallback covers short byte vectors, i1 masks, comparisons/selects,
+vector GEPs, per-lane shifts, 8-bit shifts and multiplies, 64-bit arithmetic
+shifts, integer division/remainder, and conversions with integer lanes other
+than i32. Min/max and multiply reductions and all-active masked gathers also
+request it; integer add/and/or/xor reductions stay packed. Wider vectors of
+packed operations split into 128-bit pieces (below). The decision is made for
+each connected vector graph on its own, so one unsupported operation takes
+only its own graph to the scalar fallback (`_components()` in
+`isel/vector_legalize.py`, doc/isel.md).
 
 Element-wise intrinsics (`lane_intrinsic()` in `isel/vector_legalize.py`,
 LangRef's "element-wise" ones such as `fmuladd`, `sqrt`, the integer
@@ -75,8 +79,8 @@ they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/vector_fmuladd_features.ll).
 needs a single rounding, has no lowering yet: selection rejects it rather
 than expanding it like `llvm.fmuladd`.
 
-This is an initial correctness policy: one unsupported pattern scalarizes the
-function's local vector graph, potentially losing useful packed operations.
+One unsupported pattern still scalarizes its whole graph, potentially losing
+useful packed operations there.
 The generic pass owns lane expansion, cyclic block arguments, byte offsets and
 state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
 MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
@@ -93,8 +97,7 @@ each scalar lane together from the bits of the source lanes it covers
 or several narrower lanes, extended, shifted up and or-ed, little endian;
 floating-point and pointer lanes go through integers of their width.
 Packed lowering of such bitcasts outside the scalar fallback needs more
-legalization. Selecting native mask operations and splitting wide
-arithmetic into packed chunks remain future work.
+legalization, and so does selecting native mask operations.
 
 ## AVX encodings
 
@@ -208,13 +211,35 @@ ABI arguments/results remain unsupported. The fallback below handles vector
 comparisons/selects and mask computations that packed selection cannot select.
 Unsupported operations still receive diagnostics.
 
-## Wide memory legalization
+## Wide vectors
 
-The vector MIR pass splits wide ordinary memory into 128-bit pieces and a
-final 32/64-bit piece when needed. Shapes with other tails use the scalar
-fallback. A wide load can feed constant-index extracts, shuffles whose results
-fit one XMM register, wide stores and block arguments. Stores can also consume
-wide constants.
+The vector MIR pass splits vectors wider than 128 bits into 128-bit pieces
+and a final 32/64-bit piece when needed (`X86VectorLegalization.pieces()`);
+shapes with other tails use the scalar fallback. Clang targeting AVX2 writes
+256- and 512-bit vectors that selection cannot hold in one XMM register,
+and without splitting each of them went lane by lane.
+
+A lane-wise operation on split values works on chunks of lanes that fit one
+piece of every vector operand: `add <8 x i32>` is two `paddd`, `sext <16 x
+i8>` to `<16 x i32>` four extensions of four bytes each, `trunc <16 x i32>`
+to `<16 x i16>` two pairs of truncated halves. The policy judges such an
+operation at its chunk shapes, which must be legal vectors that selection
+has a packed form for. Shuffles take a chunk out of a larger piece (a byte
+shift, `psrldq`, the lanes above it unspecified) and put chunk results
+together (`punpcklqdq` of two 64-bit halves, `punpckldq` of two 32-bit
+ones). Shuffles and inserts of split vectors rewrite piece by piece; a
+bitcast does where the pieces of both types cover the same bytes. Integer
+add/and/or/xor reductions combine the pieces lane by lane and reduce one
+register. A split load whose lanes are only extracted loads each lane by
+itself, which is cheaper than a vector load and a shift and move per lane.
+Building a split vector lane by lane, an insert into anything but poison,
+stays scalar: on SSE2 each lane would cost a mask, a shift and an or. An
+insert into poison, the start of a splat, is one move.
+
+This splitting uses XMM registers only. 256-bit YMM operations under AVX2
+need a register class of their width, 32-byte spill slots, call clobbers of
+the upper halves and `vzeroupper` around calls and returns; until then a
+256-bit operation is two 128-bit ones, as on SSE2.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide
@@ -230,6 +255,39 @@ The pass memoizes `(value, piece)` results. Shuffle fallback is linear in the
 number of output lanes. Insertion into Python operation lists can still be
 quadratic for very large blocks; batching replacement lists is a possible
 later improvement.
+
+## What still takes the scalar fallback
+
+An inventory of the IR clang writes for the benchmark set with
+`-march=native` (doc/benchmark_log.md, 2026-10-10, has the counts) found the
+scalar fallback triggered, in this order of weight:
+
+1. Wide lane-wise arithmetic, conversions, shuffles and splats of 256- and
+   512-bit vectors: the most common trigger by far, and the cause of
+   sqlite3's vectorized loops running lane by lane. Split into 128-bit
+   pieces now (above).
+2. `<N x i1>` masks: `icmp`/`fcmp` producing them, `select` of data or of
+   masks, mask logic (`xor` with true, `and`, `or`), `zext`/`sext` of masks
+   to integer lanes, `extractelement` of a mask lane, and the mask operands
+   of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
+   WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
+   is what the fallback makes of each select. Planned: give each mask the
+   integer lane width of the compare that makes it (all ones or zeros, as
+   `pcmpeq`/`pcmpgt` and `cmpps` produce them), rewrite mask logic and
+   selects as integer operations on such masks (`pand`/`pandn`/`por`, or a
+   blend), and test masks with `movmsk`: a `bitcast` of a mask to `iN` and
+   `llvm.vector.reduce.or/and` of a mask become `movmskps/pd` or `pmovmskb`
+   and a compare.
+3. Per-lane shift counts, 8-bit shifts and multiplies, 64-bit arithmetic
+   shifts, and vector GEPs.
+4. Division of vectors (`URem` and `UDiv` by constants), which goes lane by
+   lane through the scalar magic-number expansion; packed `pmuludq`
+   multiply-high sequences are the remaining step (TODO.md).
+
+Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
+unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by
+byte), SSE4.1 `pmovsx`/`pmovzx` for extensions and `pmulld`, and YMM
+registers under AVX2.
 
 ## Validation and future quality work
 

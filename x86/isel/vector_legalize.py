@@ -7,6 +7,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.vector_legalize import (
     VectorLegalizationPolicy,
+    chunk_lanes,
     lane_intrinsic,
     legalize_vectors,
 )
@@ -31,7 +32,50 @@ def _native_intrinsic(operation: Operation, name: str) -> bool:
     )
 
 
+def _legal_bits(bits: int) -> bool:
+    return bits in (32, 64, 128)
+
+
+# Lane-wise operations with a packed form in selection for legal shapes.
+_PACKED_LANEWISE = frozenset(
+    (
+        ops.I_Add,
+        ops.I_Sub,
+        ops.I_Mul,
+        ops.I_And,
+        ops.I_Or,
+        ops.I_Xor,
+        ops.I_Shl,
+        ops.I_LShr,
+        ops.I_AShr,
+        ops.I_FAdd,
+        ops.I_FSub,
+        ops.I_FMul,
+        ops.I_FDiv,
+        ops.I_FNeg,
+        ops.I_Freeze,
+        ops.I_Trunc,
+        ops.I_ZExt,
+        ops.I_SExt,
+        ops.I_FPTrunc,
+        ops.I_FPExt,
+        ops.I_FPToSI,
+        ops.I_FPToUI,
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_PtrToInt,
+        ops.I_IntToPtr,
+        ops.I_BitCast,
+    )
+)
+
+
 class X86VectorLegalization(VectorLegalizationPolicy):
+    """Vectors of 32, 64 or 128 bits are legal, one XMM register. Wider ones
+    split into 128-bit pieces and a final 32- or 64-bit one; a lane-wise
+    operation on them works on chunks of lanes that fit one piece of every
+    operand (`chunk_lanes()`), and must have a packed form there."""
+
     __slots__ = ()
 
     def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
@@ -40,6 +84,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         inputs = g.data_inputs(operation)
         if operation.name is ops.I_ShuffleVector:
             inputs = inputs[:2]  # The mask is an opaque constant, not vector data.
+        vectors: list[VectorType] = []
         for value in (*operation.results, *inputs):
             if value.type is type_state:
                 continue
@@ -53,8 +98,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             ) and shape.element_type.bits not in (8, 16, 32, 64):
                 return True
             bits = element_bits(shape) * shape.num_elements
-            if (bits % 128 or 128) not in (32, 64, 128):
+            if not _legal_bits(bits % 128 or 128):
                 return True
+            vectors.append(shape)
         if operation.name is ops.I_Call:
             name = (
                 g.attr(
@@ -64,8 +110,16 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 )
                 or ""
             )
-            if name.startswith(("llvm.vector.reduce.", "llvm.masked.gather.")):
+            if name.startswith("llvm.masked.gather."):
                 return True
+            if name.startswith("llvm.vector.reduce."):
+                # Integer add/and/or/xor reduce in one register (selection's
+                # `_integer_reduce()`), split vectors after combining pieces.
+                return not (
+                    name.split(".")[3] in ("add", "and", "or", "xor")
+                    and vectors
+                    and isinstance(vectors[0].element_type, IntegerType)
+                )
             if lane_intrinsic(name) is not None and not _native_intrinsic(
                 operation, name
             ):
@@ -86,17 +140,40 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             ops.I_SRem,
         ):
             return True
-        bits = element_bits(typ) * typ.num_elements
-        if bits not in (32, 64, 128) and (
-            bits < 32 or operation.name is not ops.I_Load
-        ):
+        if element_bits(typ) * typ.num_elements < 32:
             return True
+        if (
+            operation.name is ops.I_InsertElement
+            and element_bits(typ) * typ.num_elements > 128
+            and not g.is_undef_or_poison(inputs[0])
+        ):
+            # Building a split vector lane by lane costs a mask, shift and or
+            # per lane in pieces on SSE2; its lanes are better off scalar. An
+            # insert into poison, the start of a splat, is one move.
+            return True
+        if operation.name in _PACKED_LANEWISE or operation.name is ops.I_Call:
+            lanes = chunk_lanes(self, layout, vectors)
+            for shape in vectors:
+                chunk = element_bits(shape) * min(lanes, shape.num_elements)
+                if not _legal_bits(chunk):
+                    return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
             source = g.value_type(operation.operands[0].value)
             assert isinstance(source, VectorType)
             if source.element_type != IntegerType(32):
                 return True
+        if operation.name in (
+            ops.I_FPToSI,
+            ops.I_FPToUI,
+        ) and typ.element_type != IntegerType(32):
+            return True
         if operation.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
+            # SSE2 shifts words, dwords and qwords, arithmetically only the
+            # first two (`_packed_shift()`).
+            if element_bits(typ) == 8 or (
+                operation.name is ops.I_AShr and element_bits(typ) == 64
+            ):
+                return True
             counts = g.payload(operation.operands[1].value)
             if not isinstance(counts, ConstantVector) or not all(
                 isinstance(v, ConstantInt) for v in counts.operands
@@ -107,7 +184,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 != 1
             ):
                 return True
-        return False
+        # SSE2 multiplies words, and dwords and qwords by pmuludq.
+        return operation.name is ops.I_Mul and element_bits(typ) == 8
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
         bits = element_bits(typ)

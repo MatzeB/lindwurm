@@ -245,12 +245,26 @@ and the legal packed pieces for wide memory. The x86 entry point is
 rewrites can remove vector operations. Both codegen drivers run this phase,
 and `--stop-after=legalize_x86_vectors` exposes its result.
 
-The initial fallback scalarizes the function's local vector graph when an
-operation needs it. Otherwise, wide loads, stores, extracts and narrow shuffles
-use packed pieces. A split value that reaches any other operation also
-scalarizes the graph (`_pieces_suffice()`), even where the policy accepts that
-operation at its own width: mafft's `fptrunc` of a `<4 x double>` load to
-`<4 x float>` has a legal result, but no rewrite for the load's two pieces. Constants are split lazily. The `Context` dataclass carries
+Each connected vector graph is decided on its own (`_components()`):
+operations joined by the vector values they define or read, block arguments
+by the values their edges pass; constants join nothing, each user makes its
+own pieces of them. A graph with an operation the policy rejects takes the
+scalar fallback, the others keep their packed operations, and those of
+values wider than a legal vector split into the policy's pieces. A split
+lane-wise operation works on chunks of lanes that lie within one piece of
+every vector operand (`chunk_lanes()`: the smallest first piece among them,
+pieces holding a power of two lanes): a shuffle takes a chunk out of a
+larger piece, and the chunks' results are put together into the result's
+pieces by shuffles that concatenate. `sext <16 x i8>` to `<16 x i32>` thus
+extends four chunks of four bytes, each shifted down out of the one source
+piece; mafft's `fptrunc` of a `<4 x double>` load to `<4 x float>` converts
+the two halves and puts them together. Shuffles, inserts and bitcasts that
+keep the bytes of each piece rewrite piece by piece; a reduction combines
+the pieces lane by lane with its operation and reduces what is left. A split
+load whose lanes are only extracted loads each lane on its own, as the
+scalar fallback would. Operations splitting cannot rewrite (a vector GEP, an
+unknown call) take the scalar fallback for their graph (`_pieces_suffice()`).
+Constants are split lazily. The `Context` dataclass carries
 the policy, layout, piece cache and produced states; module-level functions
 perform the rewrites directly on MIR operations and values. LLVM SSA is never
 modified or consulted for current operands.

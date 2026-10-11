@@ -225,6 +225,30 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         (a if i < typ.num_elements else b, i % typ.num_elements)
         for i in (0 if lane is None else lane for lane in mask)
     ]
+    defined = [(i, choice) for i, choice in enumerate(choices) if mask[i] is not None]
+    result_bits = width * len(mask)
+    # Contiguous lanes of one source: shift them down. Lanes above the
+    # result's width are unspecified, so nothing needs clearing.
+    if defined and all(
+        source is defined[0][1][0] and lane - i == defined[0][1][1] - defined[0][0]
+        for i, (source, lane) in defined
+    ):
+        source, first = defined[0][1][0], defined[0][1][1] - defined[0][0]
+        if first >= 0 and first + len(mask) <= typ.num_elements:
+            moved = _shift(ctx, block, source, first * width // 8)
+            return moved if g.is_selected(moved, ctx.function) else Forward(moved)
+    # Two halves put together: an unpack of their low qwords or dwords.
+    half = len(mask) // 2
+    if (
+        result_bits in (64, 128)
+        and len(mask) == 2 * half
+        and all(mask[i] is None or choices[i] == (a, i) for i in range(half))
+        and all(
+            mask[half + i] is None or choices[half + i] == (b, i) for i in range(half)
+        )
+    ):
+        unpack = ins.I_PUNPCKLQDQrr if result_bits == 128 else ins.I_PUNPCKLDQrr
+        return _binary(ctx, block, unpack, a, b)
     if width == 64 and len(choices) == 2:
         (first, i), (second, j) = choices
         if (
@@ -396,12 +420,12 @@ def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
         raise ValueError(f"Invalid vector reduction: {name}")
     vector_bits(typ)
     width = element_bits(typ)
-    base = name.removeprefix("Nativevector.reduce.").removesuffix(
+    base = name.removeprefix("llvm.vector.reduce.").removesuffix(
         f".v{typ.num_elements}i{width}"
     )
     if (
         g.attr(call, "function_type").return_type != typ.element_type
-        or name != f"Nativevector.reduce.{base}.v{typ.num_elements}i{width}"
+        or name != f"llvm.vector.reduce.{base}.v{typ.num_elements}i{width}"
     ):
         raise ValueError(f"Invalid vector reduction: {name}")
     op = {
@@ -489,7 +513,7 @@ def select_constant_divrem(
 
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if any(
-        name.startswith(f"Nativevector.reduce.{op}.")
+        name.startswith(f"llvm.vector.reduce.{op}.")
         for op in ("add", "xor", "and", "or")
     ):
         return _integer_reduce(ctx, call, name)

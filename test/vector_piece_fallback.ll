@@ -1,7 +1,7 @@
-; A wide value reaching an operation that splitting into 128-bit pieces
-; cannot rewrite: the graph takes the scalar fallback instead. From mafft,
-; which converts <4 x double> loads to <4 x float> with fptrunc; the result
-; is 128 bits wide and legal, but the loads split into two pieces.
+; A conversion between a wide vector and a legal one, from mafft, which
+; converts <4 x double> loads to <4 x float> with fptrunc: the result is 128
+; bits wide, the loads split into two pieces, and the conversion works on
+; chunks of lanes that lie within one piece of each.
 ; vector_piece_fallback_check.ll runs it.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"

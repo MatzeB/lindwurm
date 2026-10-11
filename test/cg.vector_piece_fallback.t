@@ -1,6 +1,8 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-A conversion of a value that splits into pieces takes the scalar fallback.
+A conversion of a value that splits into pieces converts piece by piece:
+two `cvtpd2ps` whose halves are put together, two `cvtps2pd` of the low
+and the high half.
 
   $ cg_test.py -o fallback.s ${TESTDIR}/vector_piece_fallback.ll
   $ cat fallback.s
@@ -9,18 +11,12 @@ A conversion of a value that splits into pieces takes the scalar fallback.
   .p2align\t4, 0x90 (esc)
   .type\tnarrow,@function (esc)
   narrow:
-  \tmovsd\t(%rdi), %xmm0 (esc)
-  \tcvtsd2ss\t%xmm0, %xmm0 (esc)
-  \tmovsd\t24(%rdi), %xmm1 (esc)
-  \tmovsd\t16(%rdi), %xmm2 (esc)
-  \tmovsd\t8(%rdi), %xmm3 (esc)
-  \tmovss\t%xmm0, (%rsi) (esc)
-  \tcvtsd2ss\t%xmm3, %xmm3 (esc)
-  \tmovss\t%xmm3, 4(%rsi) (esc)
-  \tcvtsd2ss\t%xmm2, %xmm2 (esc)
-  \tmovss\t%xmm2, 8(%rsi) (esc)
-  \tcvtsd2ss\t%xmm1, %xmm1 (esc)
-  \tmovss\t%xmm1, 12(%rsi) (esc)
+  \tmovups\t(%rdi), %xmm0 (esc)
+  \tcvtpd2ps\t%xmm0, %xmm0 (esc)
+  \tmovups\t16(%rdi), %xmm1 (esc)
+  \tcvtpd2ps\t%xmm1, %xmm1 (esc)
+  \tpunpcklqdq\t%xmm1, %xmm0 (esc)
+  \tmovups\t%xmm0, (%rsi) (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tnarrow, .Lfunc_end0-narrow (esc)
@@ -29,18 +25,12 @@ A conversion of a value that splits into pieces takes the scalar fallback.
   .p2align\t4, 0x90 (esc)
   .type\twiden,@function (esc)
   widen:
-  \tmovss\t(%rdi), %xmm0 (esc)
-  \tcvtss2sd\t%xmm0, %xmm0 (esc)
-  \tmovss\t12(%rdi), %xmm1 (esc)
-  \tmovss\t8(%rdi), %xmm2 (esc)
-  \tmovss\t4(%rdi), %xmm3 (esc)
-  \tmovsd\t%xmm0, (%rsi) (esc)
-  \tcvtss2sd\t%xmm3, %xmm3 (esc)
-  \tmovsd\t%xmm3, 8(%rsi) (esc)
-  \tcvtss2sd\t%xmm2, %xmm2 (esc)
-  \tmovsd\t%xmm2, 16(%rsi) (esc)
-  \tcvtss2sd\t%xmm1, %xmm1 (esc)
-  \tmovsd\t%xmm1, 24(%rsi) (esc)
+  \tmovups\t(%rdi), %xmm0 (esc)
+  \tcvtps2pd\t%xmm0, %xmm1 (esc)
+  \tmovups\t%xmm1, (%rsi) (esc)
+  \tpsrldq\t$8, %xmm0 (esc)
+  \tcvtps2pd\t%xmm0, %xmm0 (esc)
+  \tmovups\t%xmm0, 16(%rsi) (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\twiden, .Lfunc_end1-widen (esc)
