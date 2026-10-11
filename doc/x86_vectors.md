@@ -324,15 +324,22 @@ masks wider than 128 bits and conversions; so do graphs that mix 256-bit vectors
 with narrower ones. Their 256-bit selections (`vextracti128`, `vinserti128`,
 `vpermq`) are the next step.
 
+YMM registers share their units with the XMM registers inside, so a value
+in either takes the register from the other: evicting the one value on any
+unit of a register frees it, whether that value holds the whole register,
+the XMM part of a YMM one or the YMM register around an XMM one
+(`_register_occupant()` in regalloc/regalloc.py).
+
 Legacy SSE code that runs while upper halves of YMM registers are dirty pays
 for it, with a state transition on older cores and a false dependency on
-the upper halves on newer ones. A function that writes a YMM register
-therefore emits `vzeroupper` in front of each call, return and tail call,
-as LLVM's VZeroUpperInserter does, if less selectively: LLVM leaves it out
-on paths where no YMM register was written. It is added at emission rather
-than in MIR, where it would have to write every YMM register: no 256-bit
-value is live across a call or a return, so it destroys nothing that the
-allocator keeps there.
+the upper halves on newer ones. As LLVM's VZeroUpperInserter, emission puts
+`vzeroupper` in front of each call, return and tail call that some path
+reaches dirty (`_vzeroupper_points()`): the function starts clean, an
+instruction that writes a YMM register dirties (but the zero idiom), and a
+call, which returns clean, cleans. It is added at emission rather than in
+MIR, where it would have to write every YMM register: no 256-bit value is
+live across a call or a return, so it destroys nothing that the allocator
+keeps there.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide

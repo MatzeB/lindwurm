@@ -45,9 +45,10 @@ that inventory: `llvm.ucmp`/`llvm.scmp` (Applications/d), `indirectbr`
 (Misc/evalloop), `llvm.eh.typeid.for`, a vector return type
 (BenchmarkGame/partialsums), and the scheduler failing to restore the flags
 of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). Their 256-bit vectors
-now split into 128-bit pieces and their masks are packed compares tested
-with `movmsk` (doc/x86_vectors.md); what still goes lane by lane is listed
-there, under "What still takes the scalar fallback".
+now split into 128-bit pieces, or with AVX2 go in YMM registers where every
+operation of their graph keeps to its 128-bit half, and their masks are
+packed compares tested with `movmsk` (doc/x86_vectors.md); what still goes
+lane by lane is listed there, under "What still takes the scalar fallback".
 
 Next improvements, with priorities to be checked against real inputs:
 
@@ -96,9 +97,9 @@ Next improvements, with priorities to be checked against real inputs:
    Internal fp80 arithmetic now uses balanced x87 pseudos with XMM values;
    reduce scratch traffic and model sequence costs before tuning performance.
    Cheap integer-conditioned FP selects still use GPR CMOV; FCmp selects
-   have XMM masks/blends and exact min/max patterns. Vector constants are still
-   built from integer immediates with MOVQ; scalar ones come from the
-   constant pool, which could take the vector ones too.
+   have XMM masks/blends and exact min/max patterns. Vector constants come
+   from the constant pool; folding them into their readers is left (below,
+   "Constant pool operands").
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
    inventory. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
@@ -193,6 +194,22 @@ constant (see doc/x86_isel.md). Not done yet:
   different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
   a shift per distinct count and blends. Unsigned divisors of at least half
   the range are a compare (`x >= d`) in LLVM; ours run the multiply.
+- **YMM for the other vector graphs**: 256-bit pieces go only to graphs of
+  lane-wise operations, broadcasts and integer reductions whose vectors are
+  all multiples of 256 bits (doc/x86_vectors.md, "YMM registers"). Of the
+  32,770 operations in benchmark graphs with 256-bit vectors, 5,661 got YMM
+  pieces on 2026-10-11 (before the mask-extension fix, which adds more);
+  the others mix in narrower vectors (13,800, mostly 128-bit ones next to
+  conversions and casts that change the lane width), shuffle (9,900),
+  insert lanes (9,400), reduce otherwise (4,800) or extract (2,100). Mixed
+  widths need the casts between XMM and YMM (`vpmovzx`, `vcvtps2pd`,
+  `vcvtdq2pd`, `vcvtpd2ps`, truncations) and the half extracts and inserts
+  (`vextracti128`, `vinserti128`) that piece mode's shuffles take apart and
+  put together; a 128-bit value read as the low half of a YMM operand needs
+  the register model to express a super-register read.
+- **Constant pool operands**: vector constants are loaded into a register
+  (`movups .Lconst...`), where llc folds them into the instruction that
+  reads them (`pmulhw .LCPI(%rip)`).
 
 ## Code placement: what is left
 

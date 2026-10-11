@@ -232,9 +232,9 @@ class _EmitContext:
     function_number: int = 0
     function_name: str = ""
     jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
-    # Whether the function writes YMM registers: `vzeroupper` then goes in
-    # front of each call, return and tail call (`_uses_ymm()`).
-    ymm: bool = False
+    # The calls, returns and tail calls that `vzeroupper` goes in front of
+    # (`_vzeroupper_points()`).
+    vzeroupper: frozenset[Operation] = frozenset()
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -575,9 +575,7 @@ def _emit_operation(
         _emit_conditional(ctx, condition, targets[0], targets[1], next_block)
         return
 
-    if ctx.ymm and (
-        shape is ControlFlowShape.EXIT or operation_name.has_trait(MI_CLOBBERS)
-    ):
+    if operation in ctx.vzeroupper:
         out.write("\tvzeroupper\n")
     out.write("\t")
     template = (
@@ -710,26 +708,65 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
     return referenced
 
 
-def _uses_ymm(function: MIFunction) -> bool:
-    """Whether an instruction of `function` writes a YMM register. Legacy
-    SSE code that runs while the upper halves are dirty pays for it (a
-    transition, or a false dependency on them), so their owner clears them
-    before it calls or returns, as LLVM's VZeroUpperInserter does. Selection
-    keeps 256-bit values out of calls and returns, so `vzeroupper` destroys
-    nothing live and needs no place in MIR."""
-    for block in function.blocks:
-        for operation in block.operations:
-            for result in operation.results:
-                constraint = result.type
-                if (
-                    isinstance(constraint, RegisterClassResult)
-                    and constraint.register_class is CLS_VR256
-                ) or (
-                    isinstance(constraint, FixedRegisterResult)
-                    and constraint.register in CLS_VR256
-                ):
-                    return True
+def _dirties_ymm(operation: Operation) -> bool:
+    """Whether `operation` writes the upper half of a YMM register with
+    anything but zero (the AVX_SET0 idiom zeroes the whole register)."""
+    if operation.name is I_AVX_SET0:
+        return False
+    for result in operation.results:
+        constraint = result.type
+        if (
+            isinstance(constraint, RegisterClassResult)
+            and constraint.register_class is CLS_VR256
+        ) or (
+            isinstance(constraint, FixedRegisterResult)
+            and constraint.register in CLS_VR256
+        ):
+            return True
     return False
+
+
+def _clears_ymm(operation: Operation) -> bool:
+    """Calls, returns and tail calls, which want the upper halves clean."""
+    name = operation.name
+    return isinstance(name, MIOperationName) and (
+        name.control_flow is ControlFlowShape.EXIT or name.has_trait(MI_CLOBBERS)
+    )
+
+
+def _vzeroupper_points(function: MIFunction) -> frozenset[Operation]:
+    """The calls, returns and tail calls that some path reaches with an upper
+    half of a YMM register dirty, which `vzeroupper` goes in front of: legacy
+    SSE code that runs while one is dirty pays for it, with a state
+    transition on older cores and a false dependency on the upper halves on
+    newer ones. As LLVM's VZeroUpperInserter: the function starts clean, an
+    instruction that writes a YMM register dirties, and a `vzeroupper` or a
+    call, which returns clean, cleans. Selection keeps 256-bit values out of
+    calls and returns, so `vzeroupper` destroys nothing live and needs no
+    place in MIR."""
+    blocks = [block for block in function.blocks if block.operations]
+    dirty_out = dict.fromkeys(blocks, False)
+    points: set[Operation] = set()
+    changed = True
+    while changed:
+        # Dirtiness only grows, so this ends; the last pass finds the points.
+        changed = False
+        points.clear()
+        for block in blocks:
+            dirty = any(dirty_out.get(edge.source, False) for edge in block.ins)
+            for operation in block.operations:
+                if not is_mi_operation(operation):
+                    continue
+                if _clears_ymm(operation):
+                    if dirty:
+                        points.add(operation)
+                    dirty = False
+                elif _dirties_ymm(operation):
+                    dirty = True
+            if dirty and not dirty_out[block]:
+                dirty_out[block] = True
+                changed = True
+    return frozenset(points)
 
 
 def x86_emit_function(
@@ -783,7 +820,7 @@ def x86_emit_function(
         function_number,
         name,
         {table: index for index, (_, table) in enumerate(tables)},
-        _uses_ymm(function),
+        _vzeroupper_points(function),
     )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
