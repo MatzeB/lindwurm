@@ -819,6 +819,14 @@ where it extended each byte and tested the 32-bit `and`. A select whose own
 value is a boolean does not count as reading only the byte: selection turns
 it into 32-bit arithmetic on its condition.
 
+Testing the whole byte relies on it holding 0 or 1, as a compare's boolean
+does, and a constant's, a load's and logic or a select of such booleans
+(`_zero_or_one()`). A `trunc` to i1 needs no instruction and leaves the bits
+above bit 0 as they were, so a branch or select on any other boolean tests
+bit 0 alone (`testb $1`), where LLVM zero-extends its promoted boolean
+in-register; the extensions that scalar legalization inserts for other
+readers mask with `and $1` the same way.
+
 ### Carry arithmetic
 
 Adding the outcome of an unsigned comparison to a value, or taking it away,

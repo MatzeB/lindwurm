@@ -2106,6 +2106,14 @@ def _isel_condition(
         )
     if g.value_type(llvm_conv) != LLVMIntegerType(1):
         raise ValueError("Expected a scalar i1 condition")
+    if not _zero_or_one(llvm_conv):
+        # Only bit 0 holds the boolean: a `trunc` to i1 is free and leaves
+        # the bits above, as LLVM's promoted booleans do until a branch or
+        # select zero-extends them in-register.
+        operands = _FlagOperands("ri", first=llvm_conv, immediate=1)
+        return CCODE.NOT_EQUAL, _emit_flag_operation(
+            ctx, block, _TEST_FORMS, 8, operands
+        )
     if g.matches(llvm_conv, *_BOOLEAN_LOGIC):
         # A byte `and`/`or`/`xor` leaves the flags `test` would.
         value = _isel_value_now(ctx, llvm_conv)
@@ -2120,6 +2128,26 @@ def _isel_condition(
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src1, llvm_conv)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src2, llvm_conv)
     return CCODE.NOT_EQUAL, add_reg_res(operation, I_TEST8rr.RES_EFLAGS)
+
+
+def _zero_or_one(value: Value, depth: int = 0) -> bool:
+    """Whether the register of the i1 `value` holds 0 or 1 in its low byte:
+    a compare's `setcc`, a constant, a load (memory holds booleans as 0 or
+    1), and logic and selects of such values."""
+    if g.int_constant(value) is not None:
+        return True
+    if not isinstance(value.owner, Operation) or depth > 4:
+        return False
+    owner = value.owner
+    if owner.name in (generic_ops.I_ICmp, generic_ops.I_FCmp, generic_ops.I_Load):
+        return True
+    if owner.name is generic_ops.I_Freeze or owner.name in _BOOLEAN_LOGIC:
+        inputs = g.data_inputs(owner)
+    elif owner.name is generic_ops.I_Select:
+        inputs = g.data_inputs(owner)[1:]
+    else:
+        return False
+    return all(_zero_or_one(v, depth + 1) for v in inputs)
 
 
 def _isel_br(ctx: X86ISel, llvm_br: Operation) -> Value:
