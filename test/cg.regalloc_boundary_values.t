@@ -8,7 +8,7 @@
   boundary_join:
   \tpushq\t%rbx (esc)
   \tsubq\t$16, %rsp (esc)
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tmovq\tobserved@GOTPCREL(%rip), %rbx (esc)
   \tje\t.LBB0_2 (esc)
   \tmovups\t%xmm0, (%rsp) (esc)
@@ -60,7 +60,7 @@
   \tcmpl\t%r14d, %r15d (esc)
   \tjb\t.LBB1_1 (esc)
   \tmovq\t8(%rsp), %rdx (esc)
-  \ttestb\t%dl, %dl (esc)
+  \ttestb\t$1, %dl (esc)
   \tmovq\t(%rsp), %rdi (esc)
   \tjne\t.LBB1_5 (esc)
   \taddq\t$24, %rsp (esc)

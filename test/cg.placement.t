@@ -27,7 +27,7 @@ loops. What orders against the state stays where it is.
   }
   mi_function common {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RDX, v.3:%RSP, v.4:%RBX, v.5:%RBP, v.6:%R12, v.7:%R13, v.8:%R14, v.9:%R15) {
-      v.10:%EFLAGS = TEST8rr v.2:GR64@sub_8bit, v.2:GR64@sub_8bit
+      v.10:%EFLAGS = TEST8ri 1 | v.2:GR64@sub_8bit
       v.11:state = AnyState
       v.12:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
       JCC_1 NOT_EQUAL | v.10:%EFLAGS

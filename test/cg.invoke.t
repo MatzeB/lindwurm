@@ -39,7 +39,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tshared_normal,@function (esc)
   shared_normal:
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tjne\t.LBB1_2 (esc)
   \txorl\t%eax, %eax (esc)
   \tretq (esc)

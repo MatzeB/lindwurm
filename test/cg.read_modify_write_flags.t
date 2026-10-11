@@ -83,7 +83,7 @@
   \tmovq\t(%rdi), %rax (esc)
   \tdecq\t%rax (esc)
   \tmovq\t%rax, (%rdi) (esc)
-  \ttestb\t%sil, %sil (esc)
+  \ttestb\t$1, %sil (esc)
   \tjne\t.LBB5_2 (esc)
   \tmovl\t$2, %eax (esc)
   \tretq (esc)

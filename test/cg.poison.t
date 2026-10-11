@@ -14,7 +14,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tundef_on_an_edge,@function (esc)
   undef_on_an_edge:
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tjne\t.LBB1_2 (esc)
   \tretq (esc)
   .LBB1_2:

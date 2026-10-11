@@ -78,7 +78,7 @@
   \tmovzbl\t%dl, %edx (esc)
   \tcmpl\t%esi, %eax (esc)
   \tjl\t.LBB3_1 (esc)
-  \ttestb\t%cl, %cl (esc)
+  \ttestb\t$1, %cl (esc)
   \tmovq\t%rdx, %rcx (esc)
   \tjne\t.LBB3_2 (esc)
   \tretq (esc)

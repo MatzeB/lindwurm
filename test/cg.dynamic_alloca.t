@@ -29,7 +29,7 @@
   \tsubq\t$8, %rsp (esc)
   \tmovq\t%rbp, (%rsp) (esc)
   \tleaq\t(%rsp), %rbp (esc)
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tje\t.LBB1_2 (esc)
   \tsubq\t$16000, %rsp (esc)
   \tmovq\t%rsp, %rdi (esc)

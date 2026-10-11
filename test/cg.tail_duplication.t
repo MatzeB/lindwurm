@@ -101,7 +101,7 @@ block, its epilogue counted.
   .Lfunc_end2:
   $ show tail_call_join
   tail_call_join:
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tjne\t.LBB3_2 (esc)
   \tleaq\t(%rdx,%rdx,2), %rdi (esc)
   \tjmp\tuse@PLT (esc)
@@ -112,7 +112,7 @@ block, its epilogue counted.
   $ show join_with_call
   join_with_call:
   \tpushq\t%rbx (esc)
-  \ttestb\t%dil, %dil (esc)
+  \ttestb\t$1, %dil (esc)
   \tje\t.LBB4_2 (esc)
   \tleaq\t1(%rsi), %rbx (esc)
   \tjmp\t.LBB4_3 (esc)

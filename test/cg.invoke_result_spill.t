@@ -17,7 +17,7 @@
   \t.p2align\t4 (esc)
   .LBB0_2:
   \tcallq\t*%r15 (esc)
-  \ttestb\t%al, %al (esc)
+  \ttestb\t$1, %al (esc)
   \tje\t.LBB0_2 (esc)
   \tmovq\t16(%rsp), %rdi (esc)
   \tcallq\t*%r15 (esc)
