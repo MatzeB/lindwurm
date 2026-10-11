@@ -187,11 +187,12 @@ constant (see doc/x86_isel.md). Not done yet:
   (`TargetLowering::buildUREMEqFold`/`buildSREMEqFold`, from `SimplifySetCC`),
   not in the IR passes, so the input keeps the `urem`/`srem` and `icmp`. A
   comparison pattern, in `_isel_icmp_flags()`.
-- **Packed vector division**: `select_constant_divrem()` moves each lane to
-  a general register and back around the scalar expansion. LLVM multiplies
-  all lanes at once (`pmulhuw`/`pmulhw` for 16 bits, `pmuludq` pairs for
-  32), with per-lane magic numbers and shifts from the same
-  `BuildUDIV`/`BuildSDIV`.
+- **Packed vector division by different divisors**: one constant in every
+  lane is packed (`select_constant_divrem()`); different ones per lane take
+  the scalar fallback. LLVM uses per-lane magic numbers, and for the
+  different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
+  a shift per distinct count and blends. Unsigned divisors of at least half
+  the range are a compare (`x >= d`) in LLVM; ours run the multiply.
 
 ## Code placement: what is left
 

@@ -152,6 +152,25 @@ def _lane_bits(operation: Operation) -> int | None:
     return element_bits(typ) if isinstance(typ, VectorType) else None
 
 
+_DIVISIONS = (ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem)
+
+
+def _splat_divisor(operation: Operation) -> int | None:
+    """The divisor of every lane of a vector division, nonzero; `None` for
+    differing or unknown ones."""
+    constant = g.payload(g.data_inputs(operation)[1])
+    if not isinstance(constant, ConstantVector):
+        return None
+    values = {
+        lane.value if isinstance(lane, ConstantInt) else None
+        for lane in constant.operands
+    }
+    if len(values) != 1:
+        return None
+    value = values.pop()
+    return value or None
+
+
 def _cheap_insert(typ: VectorType, features: X86Feature) -> bool:
     """Whether selection inserts a lane of `typ` in one instruction: qword
     lanes by shufpd, word lanes by pinsrw, others with SSE4.1's pinsrb/d/q
@@ -236,10 +255,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             ops.I_FCmp,
             ops.I_Select,
             ops.I_GetElementPtr,
-            ops.I_UDiv,
-            ops.I_SDiv,
-            ops.I_URem,
-            ops.I_SRem,
+        ):
+            return True
+        # Packed multiply-high sequences for one divisor in all lanes
+        # (`select_constant_divrem()`); qwords have no multiply-high.
+        if operation.name in _DIVISIONS and (
+            element_bits(typ) not in (8, 16, 32) or _splat_divisor(operation) is None
         ):
             return True
         if typ.element_type != typ_i1 and element_bits(typ) * typ.num_elements < 32:
@@ -254,7 +275,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             # per lane in pieces on SSE2; its lanes are better off scalar. An
             # insert into poison, the start of a splat, is one move.
             return True
-        if operation.name in _PACKED_LANEWISE or operation.name is ops.I_Call or mask:
+        if (
+            operation.name in _PACKED_LANEWISE
+            or operation.name in _DIVISIONS
+            or operation.name is ops.I_Call
+            or mask
+        ):
             lanes = chunk_lanes(self, layout, vectors)
             for shape in vectors:
                 chunk = element_bits(shape) * min(lanes, shape.num_elements)

@@ -12,6 +12,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import Forward, isel_map_state, isel_parent
+from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -625,28 +626,10 @@ def _byte_multiply(ctx: X86ISel, block: Block, a: Value, b: Value) -> Value:
     return _binary(ctx, block, ins.I_PACKUSWBrr, halves[0], halves[1])
 
 
-def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
-    block = isel_parent(ctx, instruction)
-    a, b = g.data_inputs(instruction)
-    typ = g.value_type(instruction.results[0])
-    assert isinstance(typ, VectorType)
-    if element_bits(typ) == 8:
-        return _byte_multiply(ctx, block, a, b)
-    if element_bits(typ) == 32 and X86Feature.FeatureSSE41 in ctx.policy.features:
+def _multiply_dwords(ctx: X86ISel, block: Block, a: Value, b: Value) -> Value:
+    if X86Feature.FeatureSSE41 in ctx.policy.features:
         return _binary(ctx, block, ins.I_PMULLDrr, a, b)
     even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
-    typ = g.value_type(instruction.results[0])
-    assert isinstance(typ, VectorType)
-    if element_bits(typ) == 64:
-        # (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low
-        # product plus both cross products; the high-high term disappears.
-        high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
-        high_b = _unary(ctx, block, ins.I_PSRLQri, b, 32)
-        ab = _binary(ctx, block, ins.I_PMULUDQrr, a, high_b)
-        ba = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
-        cross = _binary(ctx, block, ins.I_PADDQrr, ab, ba)
-        cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
-        return _binary(ctx, block, ins.I_PADDQrr, even, cross)
     odd = _binary(
         ctx,
         block,
@@ -658,6 +641,28 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     even = _unary(ctx, block, ins.I_PSHUFDri, even, 0x88)
     odd = _unary(ctx, block, ins.I_PSHUFDri, odd, 0x88)
     return _binary(ctx, block, ins.I_PUNPCKLDQrr, even, odd)
+
+
+def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
+    block = isel_parent(ctx, instruction)
+    a, b = g.data_inputs(instruction)
+    typ = g.value_type(instruction.results[0])
+    assert isinstance(typ, VectorType)
+    if element_bits(typ) == 8:
+        return _byte_multiply(ctx, block, a, b)
+    if element_bits(typ) == 32:
+        return _multiply_dwords(ctx, block, a, b)
+    assert element_bits(typ) == 64
+    # (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low product plus
+    # both cross products; the high-high term disappears.
+    even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
+    high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
+    high_b = _unary(ctx, block, ins.I_PSRLQri, b, 32)
+    ab = _binary(ctx, block, ins.I_PMULUDQrr, a, high_b)
+    ba = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
+    cross = _binary(ctx, block, ins.I_PADDQrr, ab, ba)
+    cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
+    return _binary(ctx, block, ins.I_PADDQrr, even, cross)
 
 
 def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
@@ -818,64 +823,295 @@ def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
     return isel._register_move(ctx, block, move, result)
 
 
+# Per register lane width: add, subtract, logical and arithmetic right
+# shift, left shift, low multiply.
+_LANE_OPS = {
+    16: (
+        ins.I_PADDWrr,
+        ins.I_PSUBWrr,
+        ins.I_PSRLWri,
+        ins.I_PSRAWri,
+        ins.I_PSLLWri,
+    ),
+    32: (
+        ins.I_PADDDrr,
+        ins.I_PSUBDrr,
+        ins.I_PSRLDri,
+        ins.I_PSRADri,
+        ins.I_PSLLDri,
+    ),
+}
+
+
+def _splat(ctx: X86ISel, value: int, lane: int) -> Value:
+    mask = (1 << lane) - 1
+    return _bits(ctx, sum((value & mask) << (lane * i) for i in range(128 // lane)))
+
+
+def _multiply_high_dwords(
+    ctx: X86ISel, block: Block, x: Value, magic: int, *, signed: bool
+) -> Value:
+    """The high halves of `x * magic` in dword lanes: `pmuludq` (`pmuldq`)
+    of the even lanes and of the odd ones moved down, the high dwords of the
+    products put back together. Without SSE4.1 a signed high half is the
+    unsigned one corrected for negative factors:
+    `mulhs(x, m) = mulhu(x, m) - (x < 0 ? m : 0) - (m < 0 ? x : 0)`."""
+    sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
+    factor = _splat(ctx, magic, 32)
+    op = ins.I_PMULDQrr if signed and sse41 else ins.I_PMULUDQrr
+    even = _binary(ctx, block, op, x, factor)
+    odd = _binary(ctx, block, op, _unary(ctx, block, ins.I_PSHUFDri, x, 0xF5), factor)
+    if sse41:
+        even = _unary(ctx, block, ins.I_PSRLQri, even, 32)
+        high = _binary(ctx, block, ins.I_PBLENDWrri, even, odd, 0xCC)
+    else:
+        even = _unary(ctx, block, ins.I_PSHUFDri, even, 0xDD)
+        odd = _unary(ctx, block, ins.I_PSHUFDri, odd, 0xDD)
+        high = _binary(ctx, block, ins.I_PUNPCKLDQrr, even, odd)
+    if signed and not sse41:
+        negative = _unary(ctx, block, ins.I_PSRADri, x, 31)
+        correction = _binary(ctx, block, ins.I_ANDPSrr, negative, factor)
+        high = _binary(ctx, block, ins.I_PSUBDrr, high, correction)
+        if magic < 0:
+            high = _binary(ctx, block, ins.I_PSUBDrr, high, x)
+    return high
+
+
+def _multiply_high(
+    ctx: X86ISel,
+    block: Block,
+    x: Value,
+    magic: int,
+    width: int,
+    *,
+    signed: bool,
+) -> Value:
+    """The high `width` bits of `x * magic` in each lane. Bytes are widened
+    to words (`_divide_lanes()`), whose low product holds the whole one."""
+    if width == 32:
+        return _multiply_high_dwords(ctx, block, x, magic, signed=signed)
+    if width == 16:
+        op = ins.I_PMULHWrr if signed else ins.I_PMULHUWrr
+        return _binary(ctx, block, op, x, _splat(ctx, magic, 16))
+    product = _binary(ctx, block, ins.I_PMULLWrr, x, _splat(ctx, magic, 16))
+    return _unary(ctx, block, ins.I_PSRAWri if signed else ins.I_PSRLWri, product, 8)
+
+
+def _two_shifts(factor: int) -> tuple[int, int, bool] | None:
+    """`(a, b, True)` for `factor = 2^a + 2^b`, `(a, b, False)` for
+    `2^a - 2^b`, `None` for a factor of neither form."""
+    low = factor & -factor
+    b = low.bit_length() - 1
+    for high, add in ((factor - low, True), (factor + low, False)):
+        if high and is_power_of_two(high):
+            return high.bit_length() - 1, b, add
+    return None
+
+
+def _multiply_low(
+    ctx: X86ISel, block: Block, x: Value, factor: int, lane: int
+) -> Value:
+    """`x * factor` in `lane`-bit lanes, `factor > 1`. Dwords multiply by
+    `2^a +- 2^b` with two shifts and an add or subtract, as LLVM does, which
+    is quicker than `pmulld` and much quicker than its SSE2 replacement;
+    words by `pmullw`, which is as fast as a shift."""
+    add, sub, _, _, shl = _LANE_OPS[lane]
+    if lane == 32 and (shifts := _two_shifts(factor)) is not None:
+        a, b, plus = shifts
+        high = _unary(ctx, block, shl, x, a)
+        low = _unary(ctx, block, shl, x, b) if b else x
+        return _binary(ctx, block, add if plus else sub, high, low)
+    value = _splat(ctx, factor, lane)
+    if lane == 16:
+        return _binary(ctx, block, ins.I_PMULLWrr, x, value)
+    return _multiply_dwords(ctx, block, x, value)
+
+
+def _shift_lanes(
+    ctx: X86ISel, block: Block, op: MIOperationName, value: Value, count: int
+) -> Value:
+    return _unary(ctx, block, op, value, count) if count else value
+
+
+def _divide_lanes(
+    ctx: X86ISel,
+    block: Block,
+    x: Value,
+    d: int,
+    width: int,
+    lane: int,
+    *,
+    signed: bool,
+    remainder: bool,
+) -> Value:
+    """`x / d` or `x % d` of `width`-bit lanes held in `lane`-bit register
+    lanes, extended to them as `signed` says, with LLVM's sequences
+    (`BuildUDIV`/`BuildSDIV`) and the constants of `isel/magic_division.py`.
+    `d` is the divisor as a signed or unsigned number."""
+    add, sub, srl, sra, _ = _LANE_OPS[lane]
+    magnitude = abs(d)
+    if is_power_of_two(magnitude):
+        k = magnitude.bit_length() - 1
+        if not signed:
+            if remainder:
+                return _binary(ctx, block, ins.I_ANDPSrr, x, _splat(ctx, d - 1, lane))
+            return _shift_lanes(ctx, block, srl, x, k)
+        # Round towards zero: add 2^k - 1 to a negative dividend first.
+        biased = _binary(
+            ctx,
+            block,
+            add,
+            x,
+            _shift_lanes(
+                ctx, block, srl, _shift_lanes(ctx, block, sra, x, lane - 1), lane - k
+            ),
+        )
+        if remainder:
+            rounded = _binary(
+                ctx, block, ins.I_ANDPSrr, biased, _splat(ctx, -magnitude, lane)
+            )
+            return _binary(ctx, block, sub, x, rounded)
+        q = _shift_lanes(ctx, block, sra, biased, k)
+        return _binary(ctx, block, sub, _bits(ctx, 0), q) if d < 0 else q
+    if signed:
+        splan = signed_division(d, width)
+        q = _multiply_high(ctx, block, x, splan.magic, width, signed=True)
+        if d > 0 and splan.magic < 0:
+            q = _binary(ctx, block, add, q, x)
+        elif d < 0 and splan.magic > 0:
+            q = _binary(ctx, block, sub, q, x)
+        q = _shift_lanes(ctx, block, sra, q, splan.shift)
+        q = _binary(ctx, block, add, q, _shift_lanes(ctx, block, srl, q, lane - 1))
+    else:
+        uplan = unsigned_division(d, width)
+        dividend = _shift_lanes(ctx, block, srl, x, uplan.pre_shift)
+        if uplan.increment:
+            # x + 1, saturating at the largest dividend (which the magic
+            # number divides as well); bytes have room in their words.
+            ones = _splat(ctx, 1, lane)
+            if width == 8:
+                dividend = _binary(ctx, block, add, dividend, ones)
+            elif width == 16:
+                dividend = _binary(ctx, block, ins.I_PADDUSWrr, dividend, ones)
+            else:
+                all_ones = _bits(ctx, -1)
+                largest = _binary(ctx, block, ins.I_PCMPEQDrr, dividend, all_ones)
+                dividend = _binary(
+                    ctx,
+                    block,
+                    add,
+                    _binary(ctx, block, sub, dividend, all_ones),
+                    largest,
+                )
+        if width == 8:
+            product = _binary(
+                ctx, block, ins.I_PMULLWrr, dividend, _splat(ctx, uplan.magic, 16)
+            )
+            q = _shift_lanes(ctx, block, srl, product, 8 + uplan.shift)
+        else:
+            q = _multiply_high(ctx, block, dividend, uplan.magic, width, signed=False)
+            q = _shift_lanes(ctx, block, srl, q, uplan.shift)
+    if not remainder:
+        return q
+    # x - q * d; a negative divisor adds q * |d|.
+    product = _multiply_low(ctx, block, q, magnitude, lane)
+    return _binary(ctx, block, add if d < 0 else sub, x, product)
+
+
+def _divide_bytes_by_power_of_two(
+    ctx: X86ISel,
+    block: Block,
+    x: Value,
+    d: int,
+    *,
+    signed: bool,
+    remainder: bool,
+) -> Value:
+    """Byte lanes divided by `+-2^k` in place, by byte shifts
+    (`_byte_shift()`): no multiply that needs words."""
+    magnitude = abs(d)
+    k = magnitude.bit_length() - 1
+    if not signed:
+        if remainder:
+            return _binary(ctx, block, ins.I_ANDPSrr, x, _splat(ctx, d - 1, 8))
+        return _byte_shift(ctx, block, generic_ops.I_LShr, x, k)
+    # Round towards zero: add 2^k - 1 to a negative dividend first.
+    sign = _binary(ctx, block, ins.I_PCMPGTBrr, _bits(ctx, 0), x)
+    bias = _byte_shift(ctx, block, generic_ops.I_LShr, sign, 8 - k)
+    biased = _binary(ctx, block, ins.I_PADDBrr, x, bias)
+    if remainder:
+        rounded = _binary(ctx, block, ins.I_ANDPSrr, biased, _splat(ctx, -magnitude, 8))
+        return _binary(ctx, block, ins.I_PSUBBrr, x, rounded)
+    q = _byte_shift(ctx, block, generic_ops.I_AShr, biased, k)
+    return _binary(ctx, block, ins.I_PSUBBrr, _bits(ctx, 0), q) if d < 0 else q
+
+
 def select_constant_divrem(
     ctx: X86ISel,
     instruction: Operation,
 ) -> Value:
-    """Expand nonzero constant divisors lane-wise using scalar magic division.
-
-    SSE2 has no packed integer divide. Reusing the scalar expansion provides a
-    bounded fallback without trapping instructions; packed multiply-high
-    sequences can replace this later. The caller forwards the state chain.
-    """
+    """Division and remainder of byte, word and dword lanes by one nonzero
+    constant in every lane (the legalizer scalarizes others): multiply-high
+    sequences as LLVM's, bytes widened to words for them and packed back.
+    The caller forwards the state chain."""
     typ = g.value_type(instruction.results[0])
     assert isinstance(typ, VectorType)
-    vector_bits(typ)
     width = element_bits(typ)
     source, divisors = g.data_inputs(instruction)
     constant = g.payload(divisors)
-    if (
-        width not in (32, 64)
-        or not isinstance(typ.element_type, IntegerType)
-        or (not isinstance(constant, ConstantVector))
-        or (
-            not all(
-                isinstance(lane, ConstantInt) and lane.value
-                for lane in constant.operands
-            )
-        )
-    ):
+    lanes = (
+        {lane.value for lane in constant.operands if isinstance(lane, ConstantInt)}
+        if isinstance(constant, ConstantVector)
+        and all(isinstance(lane, ConstantInt) for lane in constant.operands)
+        else set()
+    )
+    if width not in (8, 16, 32) or len(lanes) != 1 or 0 in lanes:
         raise ValueError(
-            "X86 vector division requires nonzero constant i32/i64 divisors"
+            "X86 vector division requires one nonzero constant divisor of "
+            "i8/i16/i32 lanes"
         )
     signed = instruction.name in (generic_ops.I_SDiv, generic_ops.I_SRem)
+    remainder = instruction.name in (generic_ops.I_SRem, generic_ops.I_URem)
+    d = lanes.pop()
+    if not signed:
+        d &= (1 << width) - 1
     block = isel_parent(ctx, instruction)
-    extract = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
-    insert = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
-    result = _bits(ctx, 0)
-    for i, divisor in enumerate(constant.operands):
-        assert isinstance(divisor, ConstantInt)
-        scalar = isel._register_move(
-            ctx, block, extract, _shift(ctx, block, source, i * width // 8)
+    if d == 1 or d == -1:
+        # In the lanes themselves: -x wraps for the smallest dividend, as
+        # llc's does (the quotient overflows, which is undefined).
+        if remainder:
+            return _bits(ctx, 0)
+        if d == 1:
+            selected = isel._isel_value_now(ctx, source)
+            assert selected is not None
+            return selected
+        op = {8: ins.I_PSUBBrr, 16: ins.I_PSUBWrr, 32: ins.I_PSUBDrr}[width]
+        return _binary(ctx, block, op, _bits(ctx, 0), source)
+    if width == 8 and is_power_of_two(abs(d)):
+        return _divide_bytes_by_power_of_two(
+            ctx, block, source, d, signed=signed, remainder=remainder
         )
-        scalar = isel._divide_by_constant(
-            ctx,
-            block,
-            scalar,
-            width,
-            divisor.value if signed else lane_index(divisor),
-            signed=signed,
-            remainder=instruction.name in (generic_ops.I_SRem, generic_ops.I_URem),
+    if width > 8:
+        return _divide_lanes(
+            ctx, block, source, d, width, width, signed=signed, remainder=remainder
         )
-        lane = isel._register_move(ctx, block, insert, scalar)
-        result = _binary(
-            ctx,
-            block,
-            ins.I_ORPSrr,
-            result,
-            _shift(ctx, block, lane, i * width // 8, left=True),
+    halves = []
+    unpacks = [ins.I_PUNPCKLBWrr]
+    if vector_bits(typ) == 128:
+        unpacks.append(ins.I_PUNPCKHBWrr)
+    for unpack in unpacks:
+        if signed:
+            words = _binary(ctx, block, unpack, source, source)
+            words = _unary(ctx, block, ins.I_PSRAWri, words, 8)
+        else:
+            words = _binary(ctx, block, unpack, source, _bits(ctx, 0))
+        halves.append(
+            _divide_lanes(
+                ctx, block, words, d, 8, 16, signed=signed, remainder=remainder
+            )
         )
-    return result
+    pack = ins.I_PACKSSWBrr if signed else ins.I_PACKUSWBrr
+    return _binary(ctx, block, pack, halves[0], halves[-1])
 
 
 _MOVMSK = {

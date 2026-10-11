@@ -1,5 +1,6 @@
 ; Bitcasts that change the lane count in a function the target scalarizes
-; (each divides, which the scalar fallback takes): every result lane is put
+; (each divides, which the scalar fallback takes for qword lanes and for
+; different divisors per lane): every result lane is put
 ; together from the bits of the source lanes it covers, little endian.
 ; MiBench/security-blowfish stores the bytes of its <2 x i64> block this way.
 ; vector_regrouping_bitcasts_check.ll runs them.
@@ -28,7 +29,7 @@ define void @join_v16i8(ptr %a, ptr %out) {
 ; A scalar source is one lane.
 define void @split_i64(i64 %x, ptr %out) {
   %b = bitcast i64 %x to <4 x i16>
-  %d = udiv <4 x i16> %b, splat (i16 1)
+  %d = udiv <4 x i16> %b, <i16 1, i16 1, i16 1, i16 3>
   store <4 x i16> %d, ptr %out, align 2
   ret void
 }
@@ -45,7 +46,7 @@ define void @join_v4f32(ptr %a, ptr %out) {
 define void @split_v2f64(ptr %a, ptr %out) {
   %x = load <2 x double>, ptr %a, align 8
   %b = bitcast <2 x double> %x to <4 x i32>
-  %d = udiv <4 x i32> %b, splat (i32 1)
+  %d = udiv <4 x i32> %b, <i32 1, i32 1, i32 1, i32 3>
   store <4 x i32> %d, ptr %out, align 4
   ret void
 }

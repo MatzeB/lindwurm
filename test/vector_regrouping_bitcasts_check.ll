@@ -130,7 +130,7 @@ define i32 @main() {
   %f23 = call i32 @check(i32 23, i1 %c23, i32 %f22)
   %p24 = getelementptr inbounds [4 x i32], ptr @out, i64 0, i64 3
   %v24 = load i32, ptr %p24
-  %c24 = icmp eq i32 %v24, -1071775744
+  %c24 = icmp eq i32 %v24, 1074397184
   %f24 = call i32 @check(i32 24, i1 %c24, i32 %f23)
   call void @split_i64(i64 1234605616436508552, ptr @out)
   %p25 = getelementptr inbounds [4 x i16], ptr @out, i64 0, i64 0
@@ -147,7 +147,7 @@ define i32 @main() {
   %f27 = call i32 @check(i32 27, i1 %c27, i32 %f26)
   %p28 = getelementptr inbounds [4 x i16], ptr @out, i64 0, i64 3
   %v28 = load i16, ptr %p28
-  %c28 = icmp eq i16 %v28, 4386
+  %c28 = icmp eq i16 %v28, 1462
   %f28 = call i32 @check(i32 28, i1 %c28, i32 %f27)
   ret i32 %f28
 }

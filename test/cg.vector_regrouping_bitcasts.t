@@ -90,6 +90,8 @@ the bits of the source lanes it covers.
   \tmovzwl\t%ax, %eax (esc)
   \tmovw\t%ax, 4(%rsi) (esc)
   \tshrq\t$48, %rdi (esc)
+  \timulq\t$43691, %rdi, %rdi (esc)
+  \tshrq\t$17, %rdi (esc)
   \tmovw\t%di, 6(%rsi) (esc)
   \tretq (esc)
   .Lfunc_end2:
@@ -133,6 +135,9 @@ the bits of the source lanes it covers.
   \tmovq\t%xmm0, %rax (esc)
   \tmovl\t%eax, 8(%rsi) (esc)
   \tshrq\t$32, %rax (esc)
+  \tmovl\t$2863311531, %ecx (esc)
+  \timulq\t%rcx, %rax (esc)
+  \tshrq\t$33, %rax (esc)
   \tmovl\t%eax, 12(%rsi) (esc)
   \tretq (esc)
   .Lfunc_end4:

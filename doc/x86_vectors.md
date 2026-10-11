@@ -52,7 +52,9 @@ It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 
 The scalar fallback covers short byte vectors, masks that only expanded
 masked memory reads lane by lane and those of unsupported operations,
-vector GEPs, variable shift counts and per-lane counts beyond those above, integer division/remainder, and conversions with integer lanes other
+vector GEPs, variable shift counts and per-lane counts beyond those above,
+integer division/remainder of qword lanes, by a variable divisor or by
+different constants per lane, and conversions with integer lanes other
 than i32. Min/max and multiply reductions and all-active masked gathers also
 request it; integer add/and/or/xor reductions stay packed. Wider vectors of
 packed operations split into 128-bit pieces (below). The decision is made for
@@ -182,11 +184,27 @@ Implemented operations:
   each. Other count patterns remain unsupported.
 - Integer add/xor/and/or reductions halve the lane count using byte shifts and
   packed operations, then extract the low scalar. Add wraps at the lane width.
-- Division/remainder of 32/64-bit integer lanes by nonzero constants reuses the
-  scalar magic-division expansion lane by lane. This is a correctness fallback;
-  a packed multiply-high expansion would reduce register traffic. No trapping
-  divide is emitted, so selection forwards the original state chain. Variable
-  divisors, zero divisors, and narrower lanes are diagnosed.
+- Division and remainder of byte, word and dword lanes by one nonzero
+  constant in every lane are LLVM's multiply-high sequences (`BuildUDIV`,
+  `BuildSDIV`), with the magic numbers of `isel/magic_division.py`. Words
+  take the high half with `pmulhuw`/`pmulhw`. Dwords multiply the even lanes
+  with `pmuludq`, the odd ones after a `pshufd` moves them down, and put the
+  high dwords together with two `pshufd` and a `punpckldq`, or with SSE4.1 a
+  `psrlq` and a `pblendw`; a signed high half is `pmuldq` with SSE4.1 and
+  otherwise the unsigned one minus the other factor where a factor is
+  negative. Bytes widen to words, zero or sign-extended by unpacking, where
+  the whole product of `pmullw` fits and its high byte is the high half; the
+  quotients pack back with `packuswb`/`packsswb`. The round-down magic
+  numbers of unsigned division multiply `x + 1`, saturating: `paddusw` for
+  words, a compare with all ones for dwords, and bytes have room in their
+  words. A remainder is `x - q * d`, the product two shifts and an add or
+  subtract where `d` is `2^a +- 2^b`, as `pmulld` is slow and SSE2 has none.
+  Powers of two are shifts, signed ones rounding a negative dividend up
+  first, bytes by the byte shifts above. `1` and `-1` are the dividend and
+  its negation. No trapping divide is emitted, so selection forwards the
+  original state chain. Qword lanes have no multiply-high, and different
+  divisors per lane would need shifts per lane; both take the scalar
+  fallback, as LLVM scalarizes qwords too.
 - Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
   contiguous lanes of one source shift down with PSRLDQ, two halves join with
@@ -353,9 +371,9 @@ scalar fallback triggered, in this order of weight:
    Shifts and multiplies of bytes, which uuencode's vectorized loop has,
    inserts building a vector lane by lane and casts over a factor of four
    are packed now.
-4. Division of vectors (`URem` and `UDiv` by constants), which goes lane by
-   lane through the scalar magic-number expansion; packed `pmuludq`
-   multiply-high sequences are the remaining step (TODO.md).
+4. Division of vectors by constants (`URem` and `UDiv` by constants),
+   which went lane by lane. Packed multiply-high sequences now take one
+   divisor in all lanes of bytes, words and dwords (above).
 
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
 unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by
