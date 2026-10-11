@@ -164,4 +164,5 @@ The results are llc's:
   fptosi_v4f64_i32 1267b6d2b6df0846
   zext_v16i16_i64 3535f015d1663159
   trunc_v16i64_i16 10d6dedeafab6d72
+  splat_lane_v8f32 58f3a60074562788
   splat_pressure 70a5c9fe51479a53

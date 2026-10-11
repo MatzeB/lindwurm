@@ -82,6 +82,8 @@ declare void @zext_v16i16_i64(ptr, ptr, ptr)
 @name.zext_v16i16_i64 = private constant [16 x i8] c"zext_v16i16_i64\00"
 declare void @trunc_v16i64_i16(ptr, ptr, ptr)
 @name.trunc_v16i64_i16 = private constant [17 x i8] c"trunc_v16i64_i16\00"
+declare void @splat_lane_v8f32(ptr, ptr, ptr)
+@name.splat_lane_v8f32 = private constant [17 x i8] c"splat_lane_v8f32\00"
 declare void @splat_pressure(ptr, ptr, ptr)
 @name.splat_pressure = private constant [15 x i8] c"splat_pressure\00"
 
@@ -180,6 +182,7 @@ define i32 @main() {
   call void @run(ptr @fptosi_v4f64_i32, ptr @name.fptosi_v4f64_i32)
   call void @run(ptr @zext_v16i16_i64, ptr @name.zext_v16i16_i64)
   call void @run(ptr @trunc_v16i64_i16, ptr @name.trunc_v16i64_i16)
+  call void @run(ptr @splat_lane_v8f32, ptr @name.splat_lane_v8f32)
   call void @run(ptr @splat_pressure, ptr @name.splat_pressure)
   ret i32 0
 }

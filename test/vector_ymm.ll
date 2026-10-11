@@ -438,6 +438,17 @@ define void @trunc_v16i64_i16(ptr %in, ptr %in2, ptr %out) #0 {
   store <16 x i16> %s, ptr %out, align 2
   ret void
 }
+; A splat of lane 0 of a loaded vector, no broadcast of a scalar: the graph
+; stays on 128-bit pieces.
+define void @splat_lane_v8f32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x float>, ptr %in, align 4
+  %s = shufflevector <8 x float> %a, <8 x float> poison, <8 x i32> zeroinitializer
+  %b = load <8 x float>, ptr %in2, align 4
+  %r = fadd <8 x float> %s, %b
+  store <8 x float> %r, ptr %out, align 4
+  ret void
+}
+
 ; Twenty broadcasts live in a loop of tied multiply-adds: XMM and YMM values
 ; take registers from each other.
 define void @splat_pressure(ptr %in, ptr %in2, ptr %out) #0 {

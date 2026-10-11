@@ -299,10 +299,11 @@ def _whole_ymm(value: Value) -> bool:
 def _broadcast_source(operation: Operation) -> bool:
     """Whether `operation` puts a scalar into lane 0 of an undefined 256-bit
     vector, the start of a splat."""
+    if operation.name is not ops.I_InsertElement:
+        return False
     vector, _, index = g.data_inputs(operation)
     return (
-        operation.name is ops.I_InsertElement
-        and _whole_ymm(operation.results[0])
+        _whole_ymm(operation.results[0])
         and g.is_undef_or_poison(vector)
         and g.int_constant(index) == 0
     )
