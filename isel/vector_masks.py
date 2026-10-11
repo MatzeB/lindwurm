@@ -22,6 +22,8 @@ reads one of its masks has an integer form:
   `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk.
 
 Masks of different widths meet through integer `sext`/`trunc` of the masks.
+`exclude` names masks the caller knows will go lane by lane anyway, where a
+`select` or `cmov` per lane beats an integer blend per lane.
 A select under a constant mask takes the operand where all lanes agree, else
 blends under the mask as an integer constant. Groups with anything else stay
 `<N x i1>` and take the scalar fallback, and
@@ -686,7 +688,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
     ctx.dead.append(user)
 
 
-def _constant_selects(ctx: _Context) -> bool:
+def _constant_selects(ctx: _Context, excluded: set[Value]) -> bool:
     """Selects of data under a constant mask: the operand where every lane
     takes the same, else a blend with the mask as integer constant."""
     changed = False
@@ -695,7 +697,11 @@ def _constant_selects(ctx: _Context) -> bool:
             if operation.name is not ops.I_Select or not operation.results:
                 continue
             cond, a, b = g.data_inputs(operation)
-            if not _is_mask(cond) or not _is_constant(cond):
+            if (
+                not _is_mask(cond)
+                or not _is_constant(cond)
+                or operation.results[0] in excluded
+            ):
                 continue
             lanes = _constant_mask(cond)
             typ = g.value_type(operation.results[0])
@@ -728,13 +734,22 @@ def _constant_selects(ctx: _Context) -> bool:
 
 
 def lower_vector_masks(
-    function: MIFunction, layout: DataLayout, target: MaskTarget
+    function: MIFunction,
+    layout: DataLayout,
+    target: MaskTarget,
+    exclude: set[Value] | None = None,
 ) -> bool:
     """Replace the masks of supported groups by integer masks (see the module
-    documentation)."""
+    documentation). Groups with a mask in `exclude` stay, as do selects
+    whose result is in it."""
+    excluded = exclude or set()
     ctx = _Context(function, layout, target)
-    changed = _constant_selects(ctx)
-    groups = [group for group in _groups(ctx) if _supported(ctx, group)]
+    changed = _constant_selects(ctx, excluded)
+    groups = [
+        group
+        for group in _groups(ctx)
+        if not any(value in excluded for value in group) and _supported(ctx, group)
+    ]
     if not groups:
         return changed
     for group in groups:

@@ -1343,6 +1343,14 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
     return True
 
 
+def vector_components(
+    function: MIFunction,
+) -> list[tuple[list[Operation], list[Value]]]:
+    """The connected vector graphs `legalize_vectors()` decides on: their
+    operations and block arguments (`_components()`)."""
+    return _components(function)
+
+
 def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]]]:
     """The connected vector graphs of `function`: operations joined by the
     vector values they define or read, block arguments by the values their

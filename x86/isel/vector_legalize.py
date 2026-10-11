@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand
+from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.vector_legalize import (
@@ -10,6 +10,7 @@ from isel.vector_legalize import (
     chunk_lanes,
     lane_intrinsic,
     legalize_vectors,
+    vector_components,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.constants import ConstantInt, ConstantVector
@@ -305,13 +306,39 @@ def legalize_x86_vectors(
     """Check vector features before rewriting unsupported vector graphs;
     masks become integer lanes first."""
     require_vector_features(function, policy)
-    changed = lower_vector_masks(function, layout, X86MaskTarget(policy.features))
+    vectors = X86VectorLegalization(policy.features)
+    changed = lower_vector_masks(
+        function,
+        layout,
+        X86MaskTarget(policy.features),
+        exclude=_scalar_graph_values(function, layout, vectors),
+    )
     return (
-        legalize_vectors(
-            function,
-            X86VectorLegalization(policy.features),
-            layout,
-            parallel_loads=parallel_loads,
-        )
+        legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
         or changed
     )
+
+
+def _has_mask(operation: Operation) -> bool:
+    return any(
+        v.type is not type_state
+        and isinstance(t := g.value_type(v), VectorType)
+        and t.element_type == typ_i1
+        for v in (*operation.results, *g.data_inputs(operation))
+    )
+
+
+def _scalar_graph_values(
+    function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
+) -> set[Value]:
+    """The vector values of graphs that take the scalar fallback whatever
+    their masks become: an operation without a mask that the policy
+    rejects. Their masks stay `<N x i1>`; a cmov per lane is cheaper than an
+    integer blend per lane."""
+    excluded: set[Value] = set()
+    for component, arguments in vector_components(function):
+        if any(not _has_mask(op) and vectors.scalarize(op, layout) for op in component):
+            excluded.update(arguments)
+            for op in component:
+                excluded.update(op.results)
+    return excluded
