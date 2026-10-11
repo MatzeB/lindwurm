@@ -282,12 +282,10 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         )
     if name is ops.I_ShuffleVector:
         return _broadcast(operation)
-    if name is ops.I_InsertElement:
-        # The scalar a broadcast repeats.
-        return _broadcast_source(operation) and all(
-            isinstance(use, OpOperand) and _broadcast(use.owner)
-            for use in operation.results[0].uses
-        )
+    if name in (ops.I_InsertElement, ops.I_ExtractElement):
+        # In the 128-bit half that holds the lane, which vextracti128 takes
+        # out (and vinserti128 puts back); the scalar a broadcast repeats.
+        return g.int_constant(operation.operands[-1].value) is not None
     return False
 
 

@@ -33,6 +33,7 @@ from llvm_ir.types import (
     typ_float,
 )
 from mir.mioperation import (
+    MIOperandSpec,
     MIOperationName,
     RegisterClassOperand,
     new_mi_operation,
@@ -245,13 +246,45 @@ def _shift(
     return _unary(ctx, block, ins.I_PSLLDQri if left else ins.I_PSRLDQri, value, count)
 
 
+def _reg_op(
+    ctx: X86ISel, operation: Operation, spec: MIOperandSpec, value: Value
+) -> None:
+    """Read `value`, selected already or not, as operand `spec`."""
+    if g.is_selected(value, ctx.function):
+        add_reg_op(operation, spec, value)
+    else:
+        isel._isel_reg_op(ctx, operation, spec, value)
+
+
+def _half(typ: VectorType) -> VectorType:
+    return VectorType(typ.element_type, typ.num_elements // 2)
+
+
 def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     source = instruction.operands[0].value
     typ = g.value_type(source)
     assert isinstance(typ, VectorType)
-    vector_bits(typ)
     index = _index(instruction)
     block = isel_parent(ctx, instruction)
+    if vector_bits(typ) == 256:
+        # From the 128-bit half that holds the lane (vextracti128).
+        lanes = typ.num_elements // 2
+        upper = index is not None and index >= lanes
+        half = _extract_half(ctx, block, source, upper)
+        outer = ctx.ymm
+        ctx.ymm = False
+        try:
+            return _extract_lane(
+                ctx, block, half, _half(typ), None if index is None else index % lanes
+            )
+        finally:
+            ctx.ymm = outer
+    return _extract_lane(ctx, block, source, typ, index)
+
+
+def _extract_lane(
+    ctx: X86ISel, block: Block, source: Value, typ: VectorType, index: int | None
+) -> Value | Forward:
     width = element_bits(typ)
     if index and typ.element_type not in (typ_float, typ_double):
         # pextrw (SSE2) and pextrb/d/q (SSE4.1) take the lane directly.
@@ -261,7 +294,7 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         if width in extract:
             op = extract[width]
             operation = new_mi_operation(op, block, op.properties_type(src2=index))
-            isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+            _reg_op(ctx, operation, op.OP_src1, source)
             return add_reg_res(operation, op.RES_dst)
     value = (
         _bits(ctx, 0)
@@ -279,10 +312,91 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     typ = g.value_type(instruction.results[0])
     assert isinstance(typ, VectorType)
     index = _index(instruction)
+    block = isel_parent(ctx, instruction)
+    if vector_bits(typ) == 256:
+        if index is None:
+            return constant_bits(ctx, 0, 256)
+        return _insert_ymm(ctx, block, instruction, typ)
     if index is None:
         return _bits(ctx, 0)
+    return _insert_lane(ctx, block, source, scalar, typ, index)
+
+
+def _insert_ymm(
+    ctx: X86ISel, block: Block, instruction: Operation, typ: VectorType
+) -> Value:
+    """A chain of inserts into a 256-bit vector, inserts that only the next
+    one reads: each 128-bit half with lanes to set is built in an XMM
+    register as for 128 bits, from the half of the chain's first vector
+    (`vextracti128`) or from nothing, and put into that vector or a zeroed
+    register (`vinserti128`)."""
+    lanes = typ.num_elements // 2
+    scalars: dict[int, Value] = {}
+    current = instruction.results[0]
+    while True:
+        operation = g.operation(current)
+        index = g.int_constant(operation.operands[-1].value)
+        assert index is not None
+        source, scalar, _ = g.data_inputs(operation)
+        # The last insert of a lane wins.
+        scalars.setdefault(index, scalar)
+        if not (
+            g.matches(source, generic_ops.I_InsertElement)
+            and g.int_constant(g.operation(source).operands[-1].value) is not None
+            and len(g.data_uses(source)) == 1
+            and isel_parent(ctx, g.operation(source)) is block
+        ):
+            break
+        current = source
+    undefined = g.is_undef_or_poison(source)
+    result = constant_bits(ctx, 0, 256) if undefined else None
+    for upper in (False, True):
+        indices = [i for i in scalars if (i >= lanes) == upper]
+        if not indices:
+            continue
+        outer = ctx.ymm
+        ctx.ymm = False
+        try:
+            half: Value | Forward = (
+                source if undefined else _extract_half(ctx, block, source, upper)
+            )
+            for i in sorted(indices):
+                half = _insert_lane(
+                    ctx,
+                    block,
+                    half.source_value if isinstance(half, Forward) else half,
+                    scalars[i],
+                    _half(typ),
+                    i % lanes,
+                )
+        finally:
+            ctx.ymm = outer
+        put = ins.I_VINSERTI128rri
+        operation = new_mi_operation(put, block, put.properties_type(src3=int(upper)))
+        if result is None:
+            _reg_op(ctx, operation, put.OP_src1, source)
+        else:
+            add_reg_op(operation, put.OP_src1, result)
+        _reg_op(
+            ctx,
+            operation,
+            put.OP_src2,
+            half.source_value if isinstance(half, Forward) else half,
+        )
+        result = add_reg_res(operation, put.RES_dst)
+    assert result is not None
+    return result
+
+
+def _insert_lane(
+    ctx: X86ISel,
+    block: Block,
+    source: Value,
+    scalar: Value,
+    typ: VectorType,
+    index: int,
+) -> Value | Forward:
     width = element_bits(typ)
-    block = isel_parent(ctx, instruction)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
     if not g.is_undef_or_poison(source) and integer and (width == 16 or sse41):
@@ -294,15 +408,15 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             64: ins.I_PINSRQrri,
         }[width]
         operation = new_mi_operation(op, block, op.properties_type(src3=index))
-        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
-        isel._isel_reg_op(ctx, operation, op.OP_src2, scalar)
+        _reg_op(ctx, operation, op.OP_src1, source)
+        _reg_op(ctx, operation, op.OP_src2, scalar)
         return add_reg_res(operation, op.RES_dst)
     if not g.is_undef_or_poison(source) and typ.element_type is typ_float and sse41:
         # insertps: lane 0 of the scalar's register into lane `index`.
         op = ins.I_INSERTPSrri
         operation = new_mi_operation(op, block, op.properties_type(src3=index << 4))
-        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
-        isel._isel_reg_op(ctx, operation, op.OP_src2, scalar)
+        _reg_op(ctx, operation, op.OP_src1, source)
+        _reg_op(ctx, operation, op.OP_src2, scalar)
         return add_reg_res(operation, op.RES_dst)
     value: Value = scalar
     if integer:

@@ -72,6 +72,38 @@ them into one:
   \tvzeroupper (esc)
   \tretq (esc)
 
+Lanes go out of and into the 128-bit half that holds them; a chain of
+inserts builds each half in an XMM register and puts it in place:
+
+  $ show extract_v8i32
+  extract_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvpmulld\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpextrd\t$2, %xmm1, %eax (esc)
+  \tvextracti128\t$0, %ymm0, %xmm0 (esc)
+  \tvpextrd\t$1, %xmm0, %ecx (esc)
+  \taddl\t%ecx, %eax (esc)
+  \tmovl\t%eax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  $ show build_v4f64
+  build_v4f64:
+  \tvmovsd\t(%rdi), %xmm0 (esc)
+  \tvmovsd\t24(%rdi), %xmm1 (esc)
+  \tvshufpd\t$0, %xmm1, %xmm0, %xmm0 (esc)
+  \tvxorps\t%ymm1, %ymm1, %ymm1 (esc)
+  \tvinserti128\t$0, %xmm0, %ymm1, %ymm1 (esc)
+  \tvmovsd\t40(%rdi), %xmm0 (esc)
+  \tvmovsd\t56(%rdi), %xmm2 (esc)
+  \tvshufpd\t$0, %xmm2, %xmm0, %xmm0 (esc)
+  \tvinserti128\t$1, %xmm0, %ymm1, %ymm1 (esc)
+  \tvmulpd\t(%rsi), %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+
   $ show loop_v8i32
   loop_v8i32:
   \txorl\t%eax, %eax (esc)
@@ -165,4 +197,9 @@ The results are llc's:
   zext_v16i16_i64 3535f015d1663159
   trunc_v16i64_i16 10d6dedeafab6d72
   splat_lane_v8f32 58f3a60074562788
+  extract_v8i32 d7e0b1067fa05f31
+  extract_v4f64 a7079eea21bf7be6
+  build_v4f64 70e07832cecd9c07
+  build_v8i32 8f15ddc43bf57f08
+  extract_v32i8 c00f6346df1dc64d
   splat_pressure 70a5c9fe51479a53

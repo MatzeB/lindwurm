@@ -334,10 +334,16 @@ it in place), and two halves join by `vinserti128` into a zeroed register
 (`_ymm_shuffle()`), as no instruction reads an XMM value as the low half of
 a YMM operand in our register model.
 
+An extract takes the lane out of the 128-bit half that holds it
+(`vextracti128`, then as for 128 bits). A chain of inserts, each read only
+by the next, builds each half it sets in an XMM register as for 128 bits,
+from that half of the chain's first vector or from nothing, and puts it in
+place with `vinserti128` (`_insert_ymm()`).
+
 Operations that move data between the halves otherwise keep a graph on
-128-bit pieces for now: other shuffles, inserts and extracts, other
-reductions, `movmsk` of masks wider than 128 bits, and conversions over a
-factor of two from a 256-bit vector.
+128-bit pieces for now: other shuffles, other reductions, `movmsk` of masks
+wider than 128 bits, and conversions over a factor of two from a 256-bit
+vector.
 
 YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any

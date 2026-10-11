@@ -449,6 +449,63 @@ define void @splat_lane_v8f32(ptr %in, ptr %in2, ptr %out) #0 {
   ret void
 }
 
+; Lanes taken out of and put into the 128-bit half that holds them.
+define void @extract_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <8 x i32>, ptr %in, align 4
+  %b = load <8 x i32>, ptr %in2, align 4
+  %c = mul <8 x i32> %a, %b
+  %x = extractelement <8 x i32> %c, i64 6
+  %y = extractelement <8 x i32> %c, i64 1
+  %z = add i32 %x, %y
+  store i32 %z, ptr %out, align 4
+  ret void
+}
+define void @extract_v4f64(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <4 x double>, ptr %in, align 8
+  %c = fmul <4 x double> %a, %a
+  %x = extractelement <4 x double> %c, i64 3
+  %y = extractelement <4 x double> %c, i64 0
+  %z = fadd double %x, %y
+  store double %z, ptr %out, align 8
+  ret void
+}
+define void @build_v4f64(ptr %in, ptr %in2, ptr %out) #0 {
+  %x0 = load double, ptr %in, align 8
+  %p1 = getelementptr double, ptr %in, i64 3
+  %x1 = load double, ptr %p1, align 8
+  %p2 = getelementptr double, ptr %in, i64 5
+  %x2 = load double, ptr %p2, align 8
+  %p3 = getelementptr double, ptr %in, i64 7
+  %x3 = load double, ptr %p3, align 8
+  %v0 = insertelement <4 x double> poison, double %x0, i64 0
+  %v1 = insertelement <4 x double> %v0, double %x1, i64 1
+  %v2 = insertelement <4 x double> %v1, double %x2, i64 2
+  %v3 = insertelement <4 x double> %v2, double %x3, i64 3
+  %b = load <4 x double>, ptr %in2, align 8
+  %r = fmul <4 x double> %v3, %b
+  store <4 x double> %r, ptr %out, align 8
+  ret void
+}
+define void @build_v8i32(ptr %in, ptr %in2, ptr %out) #0 {
+  %b = load <8 x i32>, ptr %in2, align 4
+  %x = load i32, ptr %in, align 4
+  %p = getelementptr i32, ptr %in, i64 9
+  %y = load i32, ptr %p, align 4
+  %v = insertelement <8 x i32> %b, i32 %x, i64 2
+  %w = insertelement <8 x i32> %v, i32 %y, i64 5
+  %r = add <8 x i32> %w, %b
+  store <8 x i32> %r, ptr %out, align 4
+  ret void
+}
+define void @extract_v32i8(ptr %in, ptr %in2, ptr %out) #0 {
+  %a = load <32 x i8>, ptr %in, align 1
+  %c = add <32 x i8> %a, %a
+  %x = extractelement <32 x i8> %c, i64 30
+  %y = extractelement <32 x i8> %c, i64 7
+  %z = xor i8 %x, %y
+  store i8 %z, ptr %out, align 1
+  ret void
+}
 ; Twenty broadcasts live in a loop of tied multiply-adds: XMM and YMM values
 ; take registers from each other.
 define void @splat_pressure(ptr %in, ptr %in2, ptr %out) #0 {
