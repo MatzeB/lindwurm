@@ -85,6 +85,12 @@ OPERAND_TYPES = {
     "f128mem": OperandType(
         "AddressOperand", "128", "AddressProperties", variable_operands=True
     ),
+    "i256mem": OperandType(
+        "AddressOperand", "256", "AddressProperties", variable_operands=True
+    ),
+    "f256mem": OperandType(
+        "AddressOperand", "256", "AddressProperties", variable_operands=True
+    ),
     "f32mem": OperandType(
         "AddressOperand", "32", "AddressProperties", variable_operands=True
     ),
@@ -103,6 +109,12 @@ OPERAND_TYPES = {
         "AddressOperand", "-1", "AddressProperties", variable_operands=True
     ),
 }
+
+
+def _split_form(name: str) -> tuple[str, str]:
+    """`VADDPS`, `rm` for `VADDPSrm`: the operand kinds at the end."""
+    stem = name.rstrip("rmi")
+    return stem, name[len(stem) :]
 
 
 def adjust(data: dict[str, Instance]) -> None:
@@ -234,7 +246,14 @@ def adjust(data: dict[str, Instance]) -> None:
         ]
     )
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
-    for name in scalar_fp + packed_fp + vex_fp:
+    # The 256-bit VEX forms: a Y in front of the operand kinds.
+    ymm_fp = [
+        f"{stem}Y{form}"
+        for name in packed_fp
+        for stem, form in [_split_form("V" + name.removeprefix("V"))]
+        if f"{stem}Y{form}" in data
+    ]
+    for name in scalar_fp + packed_fp + vex_fp + ymm_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
         if name.endswith("rm"):
@@ -242,15 +261,28 @@ def adjust(data: dict[str, Instance]) -> None:
 
     # Like their SSE counterparts, the VEX scalar/vector moves must carry
     # memory state; LLVM's instruction patterns supply this fact implicitly.
-    for name in ("VMOVSSrm", "VMOVSDrm", "VMOVUPSrm", "MOVDDUPrm", "VMOVDDUPrm"):
+    for name in (
+        "VMOVSSrm",
+        "VMOVSDrm",
+        "VMOVUPSrm",
+        "VMOVUPSYrm",
+        "MOVDDUPrm",
+        "VMOVDDUPrm",
+        "VBROADCASTSSYrm",
+        "VBROADCASTSDYrm",
+        "VPBROADCASTBYrm",
+        "VPBROADCASTWYrm",
+        "VPBROADCASTDYrm",
+        "VPBROADCASTQYrm",
+    ):
         data[name]["mayLoad"] = 1
     # Packed integer arithmetic with a folded load.
     for stem in [f"P{op}{lanes}" for op in ("ADD", "SUB") for lanes in "BWDQ"] + [
         "PMULLW"
     ]:
-        for prefix in ("", "V"):
-            data[f"{prefix}{stem}rm"]["mayLoad"] = 1
-    for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr"):
+        for name in (f"{stem}rm", f"V{stem}rm", f"V{stem}Yrm"):
+            data[name]["mayLoad"] = 1
+    for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr", "VMOVUPSYmr"):
         data[name]["mayStore"] = 1
 
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):

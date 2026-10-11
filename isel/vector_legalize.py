@@ -184,6 +184,14 @@ class VectorLegalizationPolicy:
         """Legal packed pieces for ordinary memory/extract/shuffle graphs."""
         raise NotImplementedError
 
+    def for_component(
+        self, component: list[Operation], layout: DataLayout
+    ) -> VectorLegalizationPolicy:
+        """The policy for one connected vector graph: this one, or one with
+        other pieces where every operation of the graph has a form for them
+        (wider registers that only some operations can use)."""
+        return self
+
 
 def _inputs(operation: Operation) -> list[Value]:
     inputs = g.data_inputs(operation)
@@ -1429,8 +1437,9 @@ def legalize_vectors(
     operations = [op for block in function for op in block]
     changed = False
     for component, arguments in _components(function):
-        scalar = any(policy.scalarize(op, layout) for op in component)
-        ctx = Context(function, policy, layout, scalar, parallel_loads)
+        chosen = policy.for_component(component, layout)
+        scalar = any(chosen.scalarize(op, layout) for op in component)
+        ctx = Context(function, chosen, layout, scalar, parallel_loads)
         if not scalar and not _pieces_suffice(ctx, component):
             ctx.scalar = True
         changed |= _run(ctx, component, arguments)

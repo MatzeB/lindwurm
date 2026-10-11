@@ -332,7 +332,7 @@ same.
 
   $ cg_test.py -o masks_avx.s ${TESTDIR}/vector_masks_avx.ll
   $ grep -c 'vpcmpgtq' masks_avx.s
-  52
+  42
   $ cc -w -o masks_avx masks_avx.s check.s 2> /dev/null
   $ ./masks_avx | diff - <(./masks) && echo same
   same

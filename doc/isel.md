@@ -256,7 +256,10 @@ chunk by chunk by those extensions when its operands split.
 Each connected vector graph is decided on its own (`_components()`):
 operations joined by the vector values they define or read, block arguments
 by the values their edges pass; constants join nothing, each user makes its
-own pieces of them. A graph with an operation the policy rejects takes the
+own pieces of them. The policy may pick another policy for a graph first
+(`for_component()`): x86 gives a graph wider pieces where all of its
+operations have forms for registers of that width (doc/x86_vectors.md, "YMM
+registers"). A graph with an operation the policy rejects takes the
 scalar fallback, the others keep their packed operations, and those of
 values wider than a legal vector split into the policy's pieces. A split
 lane-wise operation works on chunks of lanes that lie within one piece of

@@ -58,12 +58,15 @@ from .gen.instructions import (
     I_TEST32rr,
     I_TEST64rr,
     I_VMOVAPSrr,
+    I_VMOVAPSYrr,
     I_VMOVUPSmr,
     I_VMOVUPSrm,
+    I_VMOVUPSYmr,
+    I_VMOVUPSYrm,
     I_XCHG64rr,
     MOV32riProperties,
 )
-from .gen.registers import CLS_GR64, CLS_VR128
+from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256
 from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
@@ -251,34 +254,40 @@ def make_jump(block: Block) -> MIOperation:
     return new_mi_operation(I_JMP_1, block)
 
 
-def _is_xmm(value: Value) -> bool:
+def _vector_bytes(value: Value) -> int:
+    """The bytes of the vector register holding `value`: 16 for an XMM, 32
+    for a YMM, 0 for a general purpose register."""
     constraint = value.type
     if isinstance(constraint, FixedRegisterResult):
-        return constraint.register in CLS_VR128
+        if constraint.register in CLS_VR256:
+            return 32
+        return 16 if constraint.register in CLS_VR128 else 0
     assert isinstance(constraint, RegisterClassResult)
-    assert constraint.register_class in (CLS_GR64, CLS_VR128)
-    return constraint.register_class is CLS_VR128
+    assert constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256)
+    if constraint.register_class is CLS_VR256:
+        return 32
+    return 16 if constraint.register_class is CLS_VR128 else 0
 
 
 def copy_register_class(value: Value) -> RegisterClass | None:
-    """GPR/XMM locations supported by make_copy; flags cannot be preserved."""
+    """GPR/XMM/YMM locations supported by make_copy; flags cannot be
+    preserved."""
     constraint = value.type
     if isinstance(constraint, RegisterClassResult):
         return (
             constraint.register_class
-            if constraint.register_class in (CLS_GR64, CLS_VR128)
+            if constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256)
             else None
         )
     if isinstance(constraint, FixedRegisterResult):
-        if constraint.register in CLS_GR64:
-            return CLS_GR64
-        if constraint.register in CLS_VR128:
-            return CLS_VR128
+        for cls in (CLS_GR64, CLS_VR128, CLS_VR256):
+            if constraint.register in cls:
+                return cls
     return None
 
 
 def make_copy(before: MIOperation, value: Value) -> Value:
-    op = I_MOVAPSrr if _is_xmm(value) else I_MOV64rr
+    op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
     properties = MIOperationProperties()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -295,7 +304,7 @@ def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] 
     """`xchg` of two general purpose registers in front of `before`: `first`
     comes out in the register of `second` and the other way round. None for
     vector registers, which have no swap."""
-    if _is_xmm(first) or _is_xmm(second):
+    if _vector_bytes(first) or _vector_bytes(second):
         return None
     op = I_XCHG64rr
     operation: MIOperation = Operation(
@@ -374,11 +383,12 @@ def make_spill_slot(value: Value) -> StackObject:
     allocator hands out the address as soon as something reloads from it, and
     places the store that fills it once it knows every point that needs it.
     """
-    # Preserve the complete modeled register, including XMM upper lanes.
-    size = 16 if _is_xmm(value) else 8
+    # Preserve the complete modeled register, including XMM upper lanes. A
+    # YMM slot keeps the frame's 16-byte alignment: vmovups needs no more.
+    size = _vector_bytes(value) or 8
     return StackObject(
         size_bytes=size,
-        alignment=size,
+        alignment=min(size, 16),
         does_not_escape=True,
         model=StackModel.DIRECT_ACCESSES,
     )
@@ -391,7 +401,7 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     assert isinstance(function, MIFunction)
     frame_state = frame_setup(function)
 
-    op = I_MOVUPSmr if _is_xmm(value) else I_MOV64mr
+    op = {0: I_MOV64mr, 16: I_MOVUPSmr, 32: I_VMOVUPSYmr}[_vector_bytes(value)]
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -520,8 +530,9 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     function = block.parent
     assert isinstance(function, MIFunction)
 
-    # Allocator spill slots are 8-byte GPRs or 16-byte XMMs, never user allocas.
-    op = I_MOVUPSrm if stack_address.size_bytes == 16 else I_MOV64rm
+    # Allocator spill slots are 8-byte GPRs, 16-byte XMMs or 32-byte YMMs,
+    # never user allocas.
+    op = {8: I_MOV64rm, 16: I_MOVUPSrm, 32: I_VMOVUPSYrm}[stack_address.size_bytes]
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -543,9 +554,9 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     return result_value
 
 
-_COPIES = frozenset({I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr})
-_SLOT_STORES = frozenset({I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr})
-_SLOT_LOADS = frozenset({I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm})
+_COPIES = frozenset({I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr, I_VMOVAPSYrr})
+_SLOT_STORES = frozenset({I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr, I_VMOVUPSYmr})
+_SLOT_LOADS = frozenset({I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
 
 
 def _spill_slot(operation: Operation, spec: MIOperandSpec) -> StackObject | None:

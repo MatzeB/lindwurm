@@ -1,7 +1,7 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-Vector llvm.fmuladd with and without FMA: packed, in 128-bit pieces for
-256-bit vectors.
+Vector llvm.fmuladd with and without FMA: packed, 256-bit vectors in YMM
+registers with AVX2 and in 128-bit pieces without.
 
   $ cg_test.py -o fmuladd.s ${TESTDIR}/vector_fmuladd_features.ll
   $ cat fmuladd.s
@@ -22,14 +22,11 @@ Vector llvm.fmuladd with and without FMA: packed, in 128-bit pieces for
   .p2align\t4, 0x90 (esc)
   .type\tv4f64_fma,@function (esc)
   v4f64_fma:
-  \tvmovups\t16(%rdi), %xmm0 (esc)
-  \tvmovups\t16(%rsi), %xmm1 (esc)
-  \tvfmadd213pd\t16(%rdx), %xmm1, %xmm0 (esc)
-  \tvmovups\t(%rdi), %xmm1 (esc)
-  \tvmovups\t(%rsi), %xmm2 (esc)
-  \tvfmadd213pd\t(%rdx), %xmm2, %xmm1 (esc)
-  \tvmovups\t%xmm1, (%rcx) (esc)
-  \tvmovups\t%xmm0, 16(%rcx) (esc)
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvfmadd213pd\t(%rdx), %ymm1, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rcx) (esc)
+  \tvzeroupper (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tv4f64_fma, .Lfunc_end1-v4f64_fma (esc)
@@ -38,14 +35,11 @@ Vector llvm.fmuladd with and without FMA: packed, in 128-bit pieces for
   .p2align\t4, 0x90 (esc)
   .type\tv8f32_fma,@function (esc)
   v8f32_fma:
-  \tvmovups\t16(%rdi), %xmm0 (esc)
-  \tvmovups\t16(%rsi), %xmm1 (esc)
-  \tvfmadd213ps\t16(%rdx), %xmm1, %xmm0 (esc)
-  \tvmovups\t(%rdi), %xmm1 (esc)
-  \tvmovups\t(%rsi), %xmm2 (esc)
-  \tvfmadd213ps\t(%rdx), %xmm2, %xmm1 (esc)
-  \tvmovups\t%xmm1, (%rcx) (esc)
-  \tvmovups\t%xmm0, 16(%rcx) (esc)
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvfmadd213ps\t(%rdx), %ymm1, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rcx) (esc)
+  \tvzeroupper (esc)
   \tretq (esc)
   .Lfunc_end2:
   .size\tv8f32_fma, .Lfunc_end2-v8f32_fma (esc)

@@ -29,6 +29,7 @@ from mir.mifunction import (
     block_alignment,
 )
 from mir.mioperation import (
+    MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -45,8 +46,15 @@ from mir.mioperation import (
 from mir.traits import NO_CODE
 from target.registers import Register, get_recursive_sub_register
 
-from .gen.instructions import I_V_SET0, I_V_SETALLONES, I_MOV32r0, I_MULX64Hrr
-from .gen.registers import X86SubReg
+from .gen.instructions import (
+    I_AVX2_SETALLONES,
+    I_AVX_SET0,
+    I_V_SET0,
+    I_V_SETALLONES,
+    I_MOV32r0,
+    I_MULX64Hrr,
+)
+from .gen.registers import CLS_VR256, X86SubReg
 from .operands import (
     CCODE,
     CCODE_ASMNAME,
@@ -224,6 +232,9 @@ class _EmitContext:
     function_number: int = 0
     function_name: str = ""
     jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
+    # Whether the function writes YMM registers: `vzeroupper` then goes in
+    # front of each call, return and tail call (`_uses_ymm()`).
+    ymm: bool = False
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -523,6 +534,9 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_MOV32r0: "xor{l}\t{$dst, $dst|$dst, $dst}",
     I_V_SET0: "xorps\t{$dst, $dst|$dst, $dst}",
     I_V_SETALLONES: "pcmpeqd\t{$dst, $dst|$dst, $dst}",
+    # YMM zero and all ones exist only with AVX2; vxorps zeroes the register.
+    I_AVX_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
+    I_AVX2_SETALLONES: "vpcmpeqd\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
@@ -561,6 +575,10 @@ def _emit_operation(
         _emit_conditional(ctx, condition, targets[0], targets[1], next_block)
         return
 
+    if ctx.ymm and (
+        shape is ControlFlowShape.EXIT or operation_name.has_trait(MI_CLOBBERS)
+    ):
+        out.write("\tvzeroupper\n")
     out.write("\t")
     template = (
         operation_name.asmstring
@@ -692,6 +710,28 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
     return referenced
 
 
+def _uses_ymm(function: MIFunction) -> bool:
+    """Whether an instruction of `function` writes a YMM register. Legacy
+    SSE code that runs while the upper halves are dirty pays for it (a
+    transition, or a false dependency on them), so their owner clears them
+    before it calls or returns, as LLVM's VZeroUpperInserter does. Selection
+    keeps 256-bit values out of calls and returns, so `vzeroupper` destroys
+    nothing live and needs no place in MIR."""
+    for block in function.blocks:
+        for operation in block.operations:
+            for result in operation.results:
+                constraint = result.type
+                if (
+                    isinstance(constraint, RegisterClassResult)
+                    and constraint.register_class is CLS_VR256
+                ) or (
+                    isinstance(constraint, FixedRegisterResult)
+                    and constraint.register in CLS_VR256
+                ):
+                    return True
+    return False
+
+
 def x86_emit_function(
     out: TextIO,
     name: str,
@@ -743,6 +783,7 @@ def x86_emit_function(
         function_number,
         name,
         {table: index for index, (_, table) in enumerate(tables)},
+        _uses_ymm(function),
     )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None

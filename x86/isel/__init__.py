@@ -316,6 +316,7 @@ from ..gen.instructions import (
 from ..gen.registers import (
     CLS_GR64,
     CLS_VR128,
+    CLS_VR256,
     R_CL,
     R_RAX,
     R_RCX,
@@ -484,8 +485,7 @@ def _register_class_for_type(mir_type: Type) -> RegisterClass:
     assert isinstance(mir_type, LLVMValueType)
     ir_type = mir_type.llvm_type
     if isinstance(ir_type, LLVMVectorType):
-        vector_bits(ir_type)
-        return CLS_VR128
+        return CLS_VR256 if vector_bits(ir_type) == 256 else CLS_VR128
     if ir_type in (typ_float, typ_double, typ_x86_fp80):
         return CLS_VR128
     if isinstance(ir_type, LLVMIntegerType):
@@ -4380,7 +4380,12 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         raise Exception("TODO: load non-integer type")
 
     if isinstance(source_type, LLVMVectorType):
-        op = {32: I_MOVSSrm, 64: I_MOVSDrm, 128: x86_instructions.I_MOVUPSrm}[bits]
+        op = {
+            32: I_MOVSSrm,
+            64: I_MOVSDrm,
+            128: x86_instructions.I_MOVUPSrm,
+            256: x86_instructions.I_VMOVUPSYrm,
+        }[bits]
     elif source_type is typ_float:
         op = I_MOVSSrm
     elif source_type is typ_double:
@@ -4703,7 +4708,12 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
         return result_state
 
     if vector:
-        op = {32: I_MOVSSmr, 64: I_MOVSDmr, 128: x86_instructions.I_MOVUPSmr}[bits]
+        op = {
+            32: I_MOVSSmr,
+            64: I_MOVSDmr,
+            128: x86_instructions.I_MOVUPSmr,
+            256: x86_instructions.I_VMOVUPSYmr,
+        }[bits]
     elif source_type is typ_float:
         op = I_MOVSSmr
     elif source_type is typ_double:
@@ -5057,7 +5067,12 @@ def _isel_state(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     rule = STATE_RULES.get(instruction.name)
     if rule is None:
         raise NotImplementedError(f"No x86 state rewrite for {instruction.name.name}")
-    return rule(ctx, instruction)
+    outer = ctx.ymm
+    ctx.ymm = _isel_vectors.is_ymm_operation(instruction)
+    try:
+        return rule(ctx, instruction)
+    finally:
+        ctx.ymm = outer
 
 
 def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
@@ -5067,7 +5082,12 @@ def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
     rule = VALUE_RULES.get(operation.name)
     if rule is None:
         raise NotImplementedError(f"No x86 value rewrite for {operation.name.name}")
-    result = rule(ctx, operation)
+    outer = ctx.ymm
+    ctx.ymm = _isel_vectors.is_ymm_operation(operation)
+    try:
+        result = rule(ctx, operation)
+    finally:
+        ctx.ymm = outer
     if result is None:
         raise NotImplementedError(f"Unsupported x86 rewrite for {operation.name.name}")
     return result

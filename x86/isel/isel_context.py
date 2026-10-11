@@ -32,6 +32,9 @@ class X86ISel(ISelContext):
         default_factory=dict, repr=False
     )
     policy: X86Policy = DEFAULT_POLICY
+    # Selecting an operation on 256-bit vectors: vector instructions take
+    # their YMM forms (`_isel_vectors.ymm_form()`).
+    ymm: bool = False
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None
     fp80_scratch: StackObject | None = None

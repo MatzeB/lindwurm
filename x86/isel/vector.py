@@ -42,7 +42,8 @@ def element_bits(typ: VectorType) -> int:
 def vector_bits(typ: Type) -> int:
     assert isinstance(typ, VectorType)
     bits = element_bits(typ) * typ.num_elements
-    if bits not in (32, 64, 128):
+    # 256 bits only in the graphs vector legalization gave YMM pieces.
+    if bits not in (32, 64, 128, 256):
         raise ValueError(f"X86 vector requires legalization: {bits} bits")
     return bits
 

@@ -25,7 +25,7 @@ from .traits import MAY_LOAD, MAY_STORE
 # Only ordinary stores are known to overwrite every byte they address. Other
 # writes conservatively read old contents too (masked/conditional writes, RMW).
 _FULL_STORES = frozenset(
-    {"MOV8mr", "MOV16mr", "MOV32mr", "MOV64mr", "MOVUPSmr", "VMOVUPSmr"}
+    {"MOV8mr", "MOV16mr", "MOV32mr", "MOV64mr", "MOVUPSmr", "VMOVUPSmr", "VMOVUPSYmr"}
 )
 
 

@@ -66,10 +66,13 @@ def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVaria
     return entry
 
 
-def vector_pool_entry(function: MIFunction, bits: int) -> GlobalVariable:
-    """Intern 128 bits in the MIR pool, 16-byte aligned for SSE loads."""
-    assert 0 <= bits < 1 << 128
-    base = f"const.{function.name}.v128.{bits:032x}"
+def vector_pool_entry(
+    function: MIFunction, bits: int, size: int = 128
+) -> GlobalVariable:
+    """Intern `size` bits (128 or 256) in the MIR pool, aligned to their
+    size: 16 bytes for SSE loads, 32 for whole cache lines of YMM ones."""
+    assert size in (128, 256) and 0 <= bits < 1 << size
+    base = f"const.{function.name}.v{size}.{bits:0{size // 4}x}"
     symbols = g.source_function(function).parent.symbols
     name, suffix = base, 0
     while name in symbols:
@@ -79,8 +82,8 @@ def vector_pool_entry(function: MIFunction, bits: int) -> GlobalVariable:
         if isinstance(entry, GlobalVariable) and entry.name == name:
             return entry
     qword = IntegerType(64)
-    halves = [(bits >> shift) & ((1 << 64) - 1) for shift in (0, 64)]
-    typ = VectorType(qword, 2)
+    halves = [(bits >> shift) & ((1 << 64) - 1) for shift in range(0, size, 64)]
+    typ = VectorType(qword, size // 64)
     entry = GlobalVariable(
         type=typ,
         name=name,
@@ -94,7 +97,7 @@ def vector_pool_entry(function: MIFunction, bits: int) -> GlobalVariable:
         dso_local=True,
         unnamed_addr=UnnamedAddr.GLOBAL,
     )
-    entry.alignment = 16
+    entry.alignment = size // 8
     function.constant_pool.append(entry)
     return entry
 

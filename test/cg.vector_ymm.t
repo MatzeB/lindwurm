@@ -1,0 +1,117 @@
+With AVX2, a vector graph whose operations keep their data in each 128-bit
+half of a register takes 256-bit pieces in YMM registers
+(doc/x86_vectors.md): selection gives its instructions their VEX 256-bit
+forms. Copies, spills and reloads move all 32 bytes, and a function that
+writes YMM registers clears their upper halves with `vzeroupper` before it
+calls or returns.
+
+  $ PATH=${TESTDIR}/..:$PATH
+
+  $ cg_test.py -o ymm.s ${TESTDIR}/vector_ymm.ll
+  $ show() { sed -n "/^$1:/,/retq/p" ymm.s; }
+A splat of a scalar is one broadcast, from memory where the scalar is
+loaded:
+
+  $ show splat_v8i32
+  splat_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvpbroadcastd\t(%rsi), %ymm1 (esc)
+  \tvpmulld\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  $ show splat_v4double
+  splat_v4double:
+  \tvbroadcastsd\t(%rsi), %ymm0 (esc)
+  \tvmulpd\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+
+A reduction adds the upper half to the lower one, which 128-bit
+instructions read as the XMM register inside the YMM one, and goes on as for
+128 bits:
+
+  $ show reduce_add_v8i32
+  reduce_add_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvpmulld\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpaddd\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm0 (esc)
+  \tvpaddd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvpsrldq\t$4, %xmm1, %xmm0 (esc)
+  \tvpaddd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovd\t%xmm1, %eax (esc)
+  \tmovl\t%eax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+
+  $ show loop_v8i32
+  loop_v8i32:
+  \txorl\t%eax, %eax (esc)
+  \tvxorps\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvmovups\t.Lconst.loop_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007(%rip), %ymm1 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \tvmovups\t(%rdi,%rax,4), %ymm2 (esc)
+  \tvpmulld\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvpaddd\t%ymm2, %ymm0, %ymm0 (esc)
+  \taddq\t$8, %rax (esc)
+  \tcmpq\t$56, %rax (esc)
+  \tjb\t.LBB0_1 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  $ show call_v4i64
+  call_v4i64:
+  \tsubq\t$40, %rsp (esc)
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvpaddq\t(%rsi), %ymm0, %ymm1 (esc)
+  \tvpsrlq\t$32, %ymm0, %ymm2 (esc)
+  \tvpmuludq\t%ymm2, %ymm1, %ymm2 (esc)
+  \tvpsrlq\t$32, %ymm1, %ymm3 (esc)
+  \tvpmuludq\t%ymm0, %ymm3, %ymm3 (esc)
+  \tvpaddq\t%ymm3, %ymm2, %ymm2 (esc)
+  \tvpsllq\t$32, %ymm2, %ymm2 (esc)
+  \tvpmuludq\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvpaddq\t%ymm2, %ymm1, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rsp) (esc)
+  \tmovq\t%rdx, 32(%rsp) (esc)
+  \tvzeroupper (esc)
+  \tcallq\topaque@PLT (esc)
+  \tvmovups\t(%rsp), %ymm0 (esc)
+  \tmovq\t32(%rsp), %rax (esc)
+  \tvmovups\t%ymm0, (%rax) (esc)
+  \taddq\t$40, %rsp (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+
+More values live across a call than there are registers, each in a 32-byte
+slot:
+
+  $ show pressure_v8f32 | grep -c 'vmovups.*%ymm[0-9]*, [0-9]*(%rsp)'
+  20
+
+The results are llc's:
+
+  $ [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null && grep -qw avx2 /proc/cpuinfo || exit 80
+  $ cg_test.py -o check.s ${TESTDIR}/vector_ymm_check.ll
+  $ cc -w -o ymm ymm.s check.s 2> /dev/null
+  $ ./ymm
+  loop_v8i32 bdb21eb0660da0aa
+  pressure_v8f32 dad0bdb4371cdc8e
+  call_v4i64 5e6a9a12e154e2c5
+  splat_v8i32 c0e74fedb88eb560
+  splat_v4double 48d8f278d74f5c6e
+  splat_v32i8 19986cd1e283ca7d
+  splat_v16i16 0f39f62bdac2b560
+  splat_v4i64 e9b4aa42b88eb560
+  splat_v8float 62138b63b0551c85
+  reduce_add_v8i32 63e0f9b03c998512
+  reduce_add_v4i64 02b1a2a138d243df
+  reduce_xor_v32i8 2a5f59077c5dc6dd
+  reduce_or_v16i16 43105d5c4cfbe227
+  reduce_add_v16i32 76bd5ca9e90ab5e1
+  reduce_and_v8i32 b552deb52c41ea71

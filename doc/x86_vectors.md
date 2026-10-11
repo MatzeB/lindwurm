@@ -33,7 +33,7 @@ would miss these even though the useful computations fit XMM registers.
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
 | 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
-| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Scalar GEPs and all-active gathers; other cases planned |
+| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Scalar GEPs and all-active gathers; YMM for lane-wise graphs; other cases planned |
 
 Matrix's native IR needs vector pointers, masked gathers and reductions.
 Linpack additionally needs wide arithmetic and casts. These are separate steps;
@@ -130,8 +130,8 @@ transitive feature disabling. The instruction generator gives VEX memory
 forms the same state operands as SSE, and omits MXCSR operands for the ordinary
 unconstrained FP operations supported here.
 
-This adds no YMM values or wider ABI support: spill slots and the modeled
-register width remain 128 bits. General AVX width legalization is separate.
+These 128-bit forms add no YMM values; 256-bit vectors are the next
+section's subject.
 `test/avx_fp.ll` and `test/cg.avx_fp.t` cover both FP precisions, memory,
 comparisons, signed conversions, bit-preserving operations, values surviving a
 call, CPU-implied FMA, and explicit AVX disabling. The same test runs the
@@ -279,10 +279,60 @@ more whose chunks would be narrower than 32 bits becomes a chain of casts
 by two (`_step_casts()`): `trunc <8 x i64>` to `<8 x i8>` goes through
 `i32` and `i16`.
 
-This splitting uses XMM registers only. 256-bit YMM operations under AVX2
-need a register class of their width, 32-byte spill slots, call clobbers of
-the upper halves and `vzeroupper` around calls and returns; until then a
-256-bit operation is two 128-bit ones, as on SSE2.
+## YMM registers
+
+With AVX2 a graph takes 256-bit pieces in YMM registers where all of its
+operations allow it (`X86VectorLegalization.for_component()`, through the
+generic `VectorLegalizationPolicy.for_component()` hook, which picks the
+policy of each connected graph). The rule rests on how AVX2 defines most of
+its 256-bit instructions: as two copies of the 128-bit one, each working on
+its half of the register. A selection that keeps every lane in its 128-bit
+half therefore means the same with the 256-bit forms of its instructions,
+whatever shuffles, unpacks and packs it does inside a half: the byte
+multiply's unpacks and `packuswb`, the division sequences' `pshufd`, the
+compares and blends of masks. `_ymm_operation()` lists the operations whose
+selection is of that kind: lane-wise arithmetic, logic and shifts, constant
+division, loads and stores, mask compares and their extensions, bitcasts
+between vectors and the native lane-wise intrinsics, and splats of a scalar
+(an insert into lane 0 of an undefined vector, shuffled into all lanes),
+which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
+the scalar is loaded. Integer add/and/or/xor reductions fold the upper half
+onto the lower one with `vextracti128` and one 128-bit instruction and go
+on as for 128 bits. That instruction reads the lower half where it is: an
+operand of class `VR256` with the `sub_xmm` subregister index, the XMM
+register inside the YMM one, as a 32-bit instruction reads a 64-bit register
+(`_low_half()`). Every vector of the graph must be a whole number of 256-bit
+pieces.
+
+Selection works on such an operation with `X86ISel.ymm` set, from the
+operation's own types (`is_ymm_operation()`): `_unary()`, `_binary()` and
+the other instruction makers take `ymm_form()` of what they would emit for
+128 bits, its VEX name with a `Y` before the operand kinds; constants that
+are the same in each half repeat their 128 bits, and per-lane ones (a
+constant vector, shift counts per lane) take all 256 (`constant_bits()`,
+32-byte pool entries). Results come out in the `VR256` class of those
+forms. YMM registers share their low register unit with the XMM register
+inside, so allocation, pressure and clobbers need nothing new; what moves a
+whole register does: copies are `vmovaps` of YMM registers, spill slots
+hold 32 bytes, read and written by `vmovups` (16-byte aligned, as the frame
+is), and the pool and loads and stores have 256-bit forms.
+
+Operations that move data between the halves keep a graph on 128-bit
+pieces for now: other shuffles, inserts and extracts, casts that change the
+lane width (`vpmovzx`, packs across halves), other reductions, `movmsk` of
+masks wider than 128 bits and conversions; so do graphs that mix 256-bit vectors
+with narrower ones. Their 256-bit selections (`vextracti128`, `vinserti128`,
+`vpermq`) are the next step.
+
+Legacy SSE code that runs while upper halves of YMM registers are dirty pays
+for it, with a state transition on older cores and a false dependency on
+the upper halves on newer ones. A function that writes a YMM register
+therefore emits `vzeroupper` in front of each call, return and tail call,
+as LLVM's VZeroUpperInserter does, if less selectively: LLVM leaves it out
+on paths where no YMM register was written. It is added at emission rather
+than in MIR, where it would have to write every YMM register: no 256-bit
+value is live across a call or a return, so it destroys nothing that the
+allocator keeps there.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide
@@ -378,7 +428,7 @@ scalar fallback triggered, in this order of weight:
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
 unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by
 byte), SSE4.1 `pmovsx`/`pmovzx` for extensions and `pmulld`, and YMM
-registers under AVX2.
+registers under AVX2 for graphs that move data between the halves.
 
 ## Validation and future quality work
 
@@ -402,9 +452,7 @@ scalar users read lane 0, and the splat is the load.
 
 Next quality improvements are folding pool loads into the instructions
 that read them, shuffle recognition (unpacks and broadcasts), and preserving
-rematerialization information across vector construction. Wider AVX values need
-explicit register-width and call-clobber modeling; simply selecting YMM opcodes while
-keeping 16-byte spill slots would be incorrect.
+rematerialization information across vector construction.
 
 ## References
 

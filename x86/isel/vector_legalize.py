@@ -45,8 +45,8 @@ def _native_intrinsic(operation: Operation, name: str) -> bool:
     )
 
 
-def _legal_bits(bits: int) -> bool:
-    return bits in (32, 64, 128)
+def _legal_bits(bits: int, ymm: bool = False) -> bool:
+    return bits in (32, 64, 128) or (ymm and bits == 256)
 
 
 # Lane-wise operations with a packed form in selection for legal shapes.
@@ -154,6 +154,109 @@ def _lane_bits(operation: Operation) -> int | None:
 
 _DIVISIONS = (ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem)
 
+# Operations whose selection keeps each lane in its 128-bit half of the
+# register, so that the 256-bit forms of the same instructions select them
+# for YMM pieces.
+_YMM_LANEWISE = frozenset(
+    (
+        ops.I_Add,
+        ops.I_Sub,
+        ops.I_Mul,
+        ops.I_And,
+        ops.I_Or,
+        ops.I_Xor,
+        ops.I_Shl,
+        ops.I_LShr,
+        ops.I_AShr,
+        ops.I_FAdd,
+        ops.I_FSub,
+        ops.I_FMul,
+        ops.I_FDiv,
+        ops.I_FNeg,
+        ops.I_Freeze,
+        ops.I_Load,
+        ops.I_Store,
+        ops.I_Constant,
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+        *_DIVISIONS,
+    )
+)
+
+
+def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` has a selection for YMM pieces (`_YMM_LANEWISE`,
+    mask compares and their extensions, bitcasts between vectors, native
+    lane-wise intrinsics)."""
+    name = operation.name
+    if name in _YMM_LANEWISE:
+        return True
+    if name in (ops.I_ICmp, ops.I_FCmp):
+        return _mask_compare(operation, features)
+    if name is ops.I_SExt:
+        source = operation.operands[0].value.owner
+        return isinstance(source, Operation) and _mask_compare(source, features)
+    if name is ops.I_BitCast:
+        return all(
+            isinstance(g.value_type(v), VectorType)
+            for v in (operation.results[0], operation.operands[0].value)
+        )
+    if name is ops.I_Call:
+        target = g.attr(operation.operands[0].value, "name", "") or ""
+        if target.startswith("llvm.vector.reduce."):
+            # The halves added first (`_fold_halves()`), then as for 128.
+            return target.split(".")[3] in ("add", "and", "or", "xor") and all(
+                isinstance(g.value_type(v), VectorType)
+                and isinstance(g.value_type(v).element_type, IntegerType)  # ty: ignore[unresolved-attribute]
+                for v in g.call_arguments(operation)
+            )
+        return lane_intrinsic(target) is not None and _native_intrinsic(
+            operation, target
+        )
+    if name is ops.I_ShuffleVector:
+        return _broadcast(operation)
+    if name is ops.I_InsertElement:
+        # The scalar a broadcast repeats.
+        return _broadcast_source(operation) and all(
+            isinstance(use, OpOperand) and _broadcast(use.owner)
+            for use in operation.results[0].uses
+        )
+    return False
+
+
+def _whole_ymm(value: Value) -> bool:
+    typ = g.value_type(value)
+    return isinstance(typ, VectorType) and element_bits(typ) * typ.num_elements == 256
+
+
+def _broadcast_source(operation: Operation) -> bool:
+    """Whether `operation` puts a scalar into lane 0 of an undefined 256-bit
+    vector, the start of a splat."""
+    vector, _, index = g.data_inputs(operation)
+    return (
+        operation.name is ops.I_InsertElement
+        and _whole_ymm(operation.results[0])
+        and g.is_undef_or_poison(vector)
+        and g.int_constant(index) == 0
+    )
+
+
+def _broadcast(operation: Operation) -> bool:
+    """Whether `operation` repeats lane 0 of such an insert in all lanes of a
+    256-bit vector: `vpbroadcast`/`vbroadcastss` of the scalar."""
+    if operation.name is not ops.I_ShuffleVector or not _whole_ymm(
+        operation.results[0]
+    ):
+        return False
+    source = g.data_inputs(operation)[0]
+    mask = g.vector_mask(operation.results[0])
+    return (
+        mask is not None
+        and all(lane in (None, 0) for lane in mask)
+        and isinstance(source.owner, Operation)
+        and _broadcast_source(source.owner)
+    )
+
 
 def _splat_divisor(operation: Operation) -> int | None:
     """The divisor of every lane of a vector division, nonzero; `None` for
@@ -185,10 +288,17 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ("features",)
+    __slots__ = ("features", "ymm")
 
-    def __init__(self, features: X86Feature) -> None:
+    def __init__(self, features: X86Feature, *, ymm: bool = False) -> None:
         self.features = features
+        # 256-bit pieces in YMM registers (`for_component()`).
+        self.ymm = ymm
+
+    def for_component(
+        self, component: list[Operation], layout: DataLayout
+    ) -> VectorLegalizationPolicy:
+        return _component_policy(self, component, layout)
 
     def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
@@ -284,7 +394,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             lanes = chunk_lanes(self, layout, vectors)
             for shape in vectors:
                 chunk = element_bits(shape) * min(lanes, shape.num_elements)
-                if not _legal_bits(chunk):
+                if not _legal_bits(chunk, self.ymm):
                     return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
             source = g.value_type(operation.operands[0].value)
@@ -328,16 +438,61 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             # are those of the extension.
             return (typ,)
         bits = element_bits(typ)
-        if bits * typ.num_elements in (32, 64, 128):
+        if bits * typ.num_elements in (32, 64, 128) or (
+            self.ymm and bits * typ.num_elements == 256
+        ):
             return (typ,)
-        lanes = 128 // bits
+        lanes = (256 if self.ymm else 128) // bits
         parts = tuple(
             VectorType(typ.element_type, min(lanes, typ.num_elements - start))
             for start in range(0, typ.num_elements, lanes)
         )
-        if any(part.num_elements * bits not in (32, 64, 128) for part in parts):
+        if any(not _legal_bits(part.num_elements * bits, self.ymm) for part in parts):
             raise ValueError("X86 vector memory requires scalar legalization")
         return parts
+
+
+def _component_policy(
+    policy: X86VectorLegalization, component: list[Operation], layout: DataLayout
+) -> X86VectorLegalization:
+    """With AVX2, a graph of vectors that are whole multiples of 256 bits
+    takes YMM pieces where every operation keeps its data in its 128-bit
+    half (`_ymm_operation()`): selection gives those the 256-bit forms of
+    their instructions."""
+    if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
+        return policy
+    wide = False
+    for operation in component:
+        inputs = g.data_inputs(operation)
+        if operation.name is ops.I_ShuffleVector:
+            inputs = inputs[:2]  # The lane indices are no vector data.
+        for value in (*operation.results, *inputs):
+            if value.type is type_state:
+                continue
+            typ = g.value_type(value)
+            if not isinstance(typ, VectorType):
+                continue
+            if typ.element_type == typ_i1:
+                # The mask of a compare its extensions read has their
+                # lanes; any other stays for the scalar fallback.
+                owner = value.owner
+                if isinstance(owner, Operation) and _mask_compare(
+                    owner, policy.features
+                ):
+                    continue
+                return policy
+            bits = element_bits(typ) * typ.num_elements
+            if bits % 256:
+                return policy
+            wide = True
+        if not _ymm_operation(operation, policy.features):
+            return policy
+    if not wide:
+        return policy
+    ymm = X86VectorLegalization(policy.features, ymm=True)
+    if any(ymm.scalarize(op, layout) for op in component):
+        return policy
+    return ymm
 
 
 def legalize_x86_vectors(

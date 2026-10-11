@@ -11,6 +11,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ops import LLVMValueType
 from isel.isel import Forward, isel_map_state, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from llvm_ir.constants import (
@@ -31,10 +32,17 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from mir.mioperation import MIOperationName, new_mi_operation
+from mir.mioperation import (
+    MIOperationName,
+    RegisterClassOperand,
+    new_mi_operation,
+    operand_constraints,
+)
+from mir.mistate import type_state
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
+from x86.gen.registers import CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import element_bits, lane_index, vector_bits
 
@@ -52,6 +60,58 @@ from ._isel_address import AddressMatch
 from .legalize import vector_pool_entry
 
 
+def is_ymm_operation(operation: Operation) -> bool:
+    """Whether `operation` works on 256-bit vectors, which only graphs that
+    vector legalization gave YMM pieces have (`X86VectorLegalization`)."""
+    operands = [operand.value for operand in operation.operands]
+    if operation.name is generic_ops.I_ShuffleVector:
+        operands = operands[:2]  # The lane indices are no vector data.
+    for value in (*operation.results, *operands):
+        if value.type is type_state:
+            continue
+        typ = value.type
+        if (
+            isinstance(typ, LLVMValueType)
+            and isinstance(typ.llvm_type, VectorType)
+            and typ.llvm_type.element_type != IntegerType(1)
+            and element_bits(typ.llvm_type) * typ.llvm_type.num_elements == 256
+        ):
+            return True
+    return False
+
+
+# 256-bit forms whose names do not follow from the 128-bit ones.
+_YMM_FORMS = {
+    ins.I_PBLENDVBrr0: ins.I_VPBLENDVBYrrr,
+    ins.I_VPBLENDVBrrr: ins.I_VPBLENDVBYrrr,
+    ins.I_V_SET0: ins.I_AVX_SET0,
+    ins.I_V_SETALLONES: ins.I_AVX2_SETALLONES,
+}
+
+
+def ymm_form(op: MIOperationName) -> MIOperationName:
+    """The AVX/AVX2 256-bit form of a 128-bit vector instruction: VEX `V` in
+    front, `Y` before the operand kinds. Most of them work on each 128-bit
+    half as the 128-bit form does on the whole register, so a sequence
+    whose data stays in its half of the register means the same."""
+    known = _YMM_FORMS.get(op)
+    if known is not None:
+        return known
+    name = op.name
+    stem = name.rstrip("rmi")
+    form = name[len(stem) :]
+    if not stem.startswith("V"):
+        stem = "V" + stem
+    wide = getattr(ins, f"I_{stem}Y{form}", None)
+    if not isinstance(wide, MIOperationName):
+        raise ValueError(f"No 256-bit form of {name}")
+    return wide
+
+
+def _form(ctx: X86ISel, op: MIOperationName) -> MIOperationName:
+    return ymm_form(op) if ctx.ymm else op
+
+
 def _unary(
     ctx: X86ISel,
     block: Block,
@@ -59,6 +119,7 @@ def _unary(
     value: Value,
     immediate: int | None = None,
 ) -> Value:
+    op = _form(ctx, op)
     properties = None if immediate is None else op.properties_type(src2=immediate)
     operation = new_mi_operation(op, block, properties)
     spec = op.OP_src if hasattr(op, "OP_src") else op.OP_src1
@@ -77,6 +138,7 @@ def _binary(
     b: Value,
     immediate: int | None = None,
 ) -> Value:
+    op = _form(ctx, op)
     properties = None if immediate is None else op.properties_type(src3=immediate)
     operation = new_mi_operation(op, block, properties)
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
@@ -88,14 +150,32 @@ def _binary(
 
 
 def _bits(ctx: X86ISel, bits: int) -> Value:
-    """128 bits: zero and all ones by their idioms (`xorps`, `pcmpeqd` of a
-    register with itself), others loaded from the function's constant pool."""
+    """128 bits, in both halves of a YMM register when selecting for 256-bit
+    vectors (`ctx.ymm`)."""
     bits &= (1 << 128) - 1
-    if bits in (0, (1 << 128) - 1):
+    if ctx.ymm:
+        return constant_bits(ctx, bits | bits << 128, 256)
+    return constant_bits(ctx, bits, 128)
+
+
+def _lane_bits(ctx: X86ISel, bits: int) -> Value:
+    """The lanes of a whole vector register, 128 or 256 bits as `ctx.ymm`
+    says, where `_bits()` repeats 128 bits in both halves."""
+    return constant_bits(ctx, bits, 256 if ctx.ymm else 128)
+
+
+def constant_bits(ctx: X86ISel, bits: int, size: int) -> Value:
+    """`size` bits (128 or 256): zero and all ones by their idioms (`xorps`,
+    `pcmpeqd` of a register with itself), others loaded from the function's
+    constant pool."""
+    bits &= (1 << size) - 1
+    if bits in (0, (1 << size) - 1):
         op = ins.I_V_SET0 if bits == 0 else ins.I_V_SETALLONES
+        if size == 256:
+            op = ymm_form(op)
         return add_reg_res(new_mi_operation(op, ctx.entry), op.RES_dst)
-    entry = vector_pool_entry(ctx.source, bits)
-    op = ins.I_MOVUPSrm
+    entry = vector_pool_entry(ctx.source, bits, size)
+    op = ins.I_MOVUPSrm if size == 128 else ins.I_VMOVUPSYrm
     operation = new_mi_operation(op, ctx.entry)
     # ARBITRARY: the pool never changes, so placement may move the load.
     add_state_op(operation, op.OP_state, isel.isel_arbitrary_state(ctx))
@@ -122,7 +202,7 @@ def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
         return None
     vector_bits(typ)
     if isinstance(value, (ConstantAggregateZero, UndefValue)):
-        return _bits(ctx, 0)
+        return constant_bits(ctx, 0, 256 if vector_bits(typ) == 256 else 128)
     if not isinstance(value, ConstantVector):
         return None
     if isinstance(typ.element_type, PointerType):
@@ -139,7 +219,7 @@ def select_constant(ctx: X86ISel, value: Constant) -> Value | None:
         else:
             raise ValueError("Unsupported vector constant element")
         bits |= (raw & ((1 << width) - 1)) << (lane * width)
-    return _bits(ctx, bits)
+    return constant_bits(ctx, bits, 256 if vector_bits(typ) == 256 else 128)
 
 
 def _index(instruction: Operation) -> int | None:
@@ -270,6 +350,8 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     mask = g.vector_mask(instruction.results[0])
     assert mask is not None
     block = isel_parent(ctx, instruction)
+    if ctx.ymm:
+        return _broadcast(ctx, block, a, typ)
     choices = [
         (a if i < typ.num_elements else b, i % typ.num_elements)
         for i in (0 if lane is None else lane for lane in mask)
@@ -366,6 +448,43 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         placed = _shift(ctx, block, low, i * width // 8, left=True)
         result = _binary(ctx, block, ins.I_ORPSrr, result, placed)
     return result
+
+
+def _broadcast(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Value:
+    """The scalar that `insert` puts into lane 0, in every lane of a YMM
+    register: the only 256-bit shuffle legalization lets through
+    (`_broadcast()` of x86/isel/vector_legalize.py). Floating point is in an
+    XMM register already; integers move there first."""
+    scalar = g.input_value(insert, 1)
+    width = element_bits(typ)
+    match = isel._match_load_address_operand(ctx, scalar)
+    if match is not None:
+        # Broadcast straight from memory.
+        load, address = match
+        floating = typ.element_type in (typ_float, typ_double)
+        op = {
+            8: ins.I_VPBROADCASTBYrm,
+            16: ins.I_VPBROADCASTWYrm,
+            32: ins.I_VBROADCASTSSYrm if floating else ins.I_VPBROADCASTDYrm,
+            64: ins.I_VBROADCASTSDYrm if floating else ins.I_VPBROADCASTQYrm,
+        }[width]
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+    if typ.element_type in (typ_float, typ_double):
+        op = ins.I_VBROADCASTSSYrr if width == 32 else ins.I_VBROADCASTSDYrr
+        return isel._register_move(ctx, block, op, scalar)
+    move = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
+    low = isel._register_move(ctx, block, move, scalar)
+    op = {
+        8: ins.I_VPBROADCASTBYrr,
+        16: ins.I_VPBROADCASTWYrr,
+        32: ins.I_VPBROADCASTDYrr,
+        64: ins.I_VPBROADCASTQYrr,
+    }[width]
+    return isel._register_move(ctx, block, op, low)
 
 
 def _byte_shuffle(
@@ -471,6 +590,7 @@ def _float_compare(
     code, swap = _FLOAT_PREDICATES[predicate]
     if swap:
         a, b = b, a
+    op = _form(ctx, op)
     operation = new_mi_operation(op, block, op.properties_type(cc=code))
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
         if g.is_selected(value, ctx.function):
@@ -494,7 +614,7 @@ def _flip_sign(
         for i, lane in enumerate(constant.operands):
             assert isinstance(lane, ConstantInt)
             bits |= ((lane.value ^ sign) & ((1 << width) - 1)) << (i * width)
-        return _bits(ctx, bits)
+        return _lane_bits(ctx, bits)
     if isinstance(constant, ConstantAggregateZero):
         return _bits(ctx, sum(sign << (i * width) for i in range(lanes)))
     flip = _bits(ctx, sum(sign << (i * width) for i in range(lanes)))
@@ -733,7 +853,7 @@ def _lane_shift(
         (generic_ops.I_AShr, 32): ins.I_VPSRAVDrr,
     }.get((instruction.name, width))
     if X86Feature.FeatureAVX2 in ctx.policy.features and variable is not None:
-        vector = _bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
+        vector = _lane_bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
         return _binary(ctx, block, variable, source, vector)
     assert width == 64 and instruction.name is not generic_ops.I_AShr
     op = ins.I_PSLLQri if instruction.name is generic_ops.I_Shl else ins.I_PSRLQri
@@ -814,13 +934,50 @@ def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
     block = isel_parent(ctx, call)
     result: Value = source
     lanes = typ.num_elements
-    while lanes > 1:
+    if vector_bits(typ) == 256:
+        # The upper half onto the lower one, which a 128-bit instruction
+        # reads as the XMM register inside (`_low_half()`); the rest works
+        # on 128 bits.
+        result = _fold_halves(ctx, block, op, source)
         lanes //= 2
-        result = _binary(
-            ctx, block, op, result, _shift(ctx, block, result, lanes * width // 8)
-        )
-    move = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
-    return isel._register_move(ctx, block, move, result)
+    outer = ctx.ymm
+    ctx.ymm = False
+    try:
+        while lanes > 1:
+            lanes //= 2
+            result = _binary(
+                ctx, block, op, result, _shift(ctx, block, result, lanes * width // 8)
+            )
+        move = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
+        return isel._register_move(ctx, block, move, result)
+    finally:
+        ctx.ymm = outer
+
+
+def _low_half(operation: Operation, index: int) -> None:
+    """Let operand `index` of a 128-bit instruction read the low half of a
+    256-bit value: the XMM register inside its YMM register, as a 32-bit
+    instruction reads a 64-bit register."""
+    constraint = operand_constraints(operation)[index]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR256
+    constraint.subregister_index = X86SubReg.sub_xmm
+
+
+def _fold_halves(
+    ctx: X86ISel, block: Block, op: MIOperationName, value: Value
+) -> Value:
+    """`op` of the two 128-bit halves of the 256-bit `value`: the upper one
+    by `vextracti128`, the lower one read in place."""
+    extract = ins.I_VEXTRACTI128rri
+    operation = new_mi_operation(extract, block, extract.properties_type(src2=1))
+    isel._isel_reg_op(ctx, operation, extract.OP_src1, value)
+    high = add_reg_res(operation, extract.RES_dst)
+    combine = new_mi_operation(op, block)
+    isel._isel_reg_op(ctx, combine, op.OP_src1, value)
+    _low_half(combine, 0)
+    add_reg_op(combine, op.OP_src2, high)
+    return add_reg_res(combine, op.RES_dst)
 
 
 # Per register lane width: add, subtract, logical and arithmetic right
@@ -1097,7 +1254,7 @@ def select_constant_divrem(
         )
     halves = []
     unpacks = [ins.I_PUNPCKLBWrr]
-    if vector_bits(typ) == 128:
+    if vector_bits(typ) >= 128:
         unpacks.append(ins.I_PUNPCKHBWrr)
     for unpack in unpacks:
         if signed:
@@ -1166,16 +1323,17 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if X86Feature.FeatureFMA in ctx.policy.features:
         a, b, negated = isel.fmuladd_factors(call)
         op, addend_form, factor_form = FMA_FORMS["PS" if width == 32 else "PD", negated]
-        if vector_bits(typ) == 128:
+        if vector_bits(typ) >= 128:
             folded = isel.isel_fmuladd_load(
                 ctx,
                 block,
-                (addend_form, factor_form),
+                (_form(ctx, addend_form), _form(ctx, factor_form)),
                 (a, b, c),
                 lambda value: _foldable_load(ctx, value, hoist_consumer=call),
             )
             if folded is not None:
                 return folded
+        op = _form(ctx, op)
         operation = new_mi_operation(op, block)
         for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, c)):
             isel._isel_reg_op(ctx, operation, spec, value)
@@ -1337,12 +1495,14 @@ def _foldable_load(
 def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | None:
     """`op` with its second operand read from memory, if a load folds there.
 
-    Only 128-bit vectors: the memory operand reads 16 bytes. Commutative
-    operations take a foldable first operand there as well.
+    Only whole registers: the memory operand reads 16 bytes, or 32 in the
+    256-bit form. Commutative operations take a foldable first operand there
+    as well.
     """
     memory_form = PACKED_MEMORY_FORMS.get(op)
-    if memory_form is None or vector_bits(g.value_type(value.results[0])) != 128:
+    if memory_form is None or vector_bits(g.value_type(value.results[0])) < 128:
         return None
+    memory_form = _form(ctx, memory_form)
     lhs, rhs = g.data_inputs(value)
     commutative = (
         generic_ops.I_FAdd,
@@ -1438,7 +1598,7 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                 if _complemented(not_m) is m and _is_mask(m):
                     block = isel_parent(ctx, value)
                     if X86Feature.FeatureAVX in features:
-                        op = ins.I_VPBLENDVBrrr
+                        op = _form(ctx, ins.I_VPBLENDVBrrr)
                         operation = new_mi_operation(op, block)
                         for spec, v in (
                             (op.OP_src1, b),
