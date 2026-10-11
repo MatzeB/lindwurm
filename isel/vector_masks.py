@@ -656,6 +656,9 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         vector = g.value_type(value)
         assert isinstance(vector, VectorType)
         lanes = vector.num_elements
+        folded = _fold_chunks(ctx, user, value, kind) if kind != "xor" else None
+        if folded is not None:
+            value, lanes = folded
         bits = max(8, 1 << (lanes - 1).bit_length())
         word = _sign_bits(ctx, user, value, bits)
         word_type = IntegerType(bits)
@@ -686,6 +689,57 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         assert len(states) == 1 and len(before) == 1
         replace_uses_with(states[0], before[0])
     ctx.dead.append(user)
+
+
+def _fold_chunks(
+    ctx: _Context, anchor: Operation, value: Value, kind: str
+) -> tuple[Value, int] | None:
+    """For an `or` or `and` reduction of a mask wider than a register: its
+    128-bit chunks or-ed or and-ed together into one, whose sign bits answer
+    the reduction as the whole mask's would, as LLVM does."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    width = ctx.width[value]
+    per_chunk = 128 // width
+    if typ.num_elements <= per_chunk or typ.num_elements % per_chunk:
+        return None
+    mask = _mask(ctx, anchor, value, width)
+    chunk_type = VectorType(IntegerType(width), per_chunk)
+    index_type = IntegerType(32)
+    result: Value | None = None
+    for first in range(0, typ.num_elements, per_chunk):
+        chunk = _emit(
+            anchor,
+            ops.I_ShuffleVector,
+            chunk_type,
+            [
+                mask,
+                _constant(anchor, PoisonValue(g.value_type(mask))),
+                _constant(
+                    anchor,
+                    ConstantVector(
+                        VectorType(index_type, per_chunk),
+                        [ConstantInt(index_type, first + i) for i in range(per_chunk)],
+                    ),
+                ),
+            ],
+        )
+        result = (
+            chunk
+            if result is None
+            else _emit(
+                anchor,
+                ops.I_Or if kind == "or" else ops.I_And,
+                chunk_type,
+                [result, chunk],
+            )
+        )
+    assert result is not None
+    # A new mask of the same width, for _sign_bits() to read.
+    folded = _emit(anchor, ops.I_Freeze, chunk_type, [result])
+    ctx.width[folded] = width
+    ctx.new[folded] = folded
+    return folded, per_chunk
 
 
 def _constant_selects(ctx: _Context, excluded: set[Value]) -> bool:
