@@ -29,4 +29,17 @@ define double @fma(double %y, double %c) #0 {
   ret double %q
 }
 
+declare void @use()
+
+; Bit 0 of a truncated boolean: `testb $1` reads the low byte of the slot.
+define i32 @bit(i64 %x) {
+  call void @use()
+  %t = trunc i64 %x to i1
+  br i1 %t, label %yes, label %no
+yes:
+  ret i32 1
+no:
+  ret i32 2
+}
+
 attributes #0 = { "target-features"="+avx,+fma" }

@@ -46,4 +46,23 @@
   \tretq (esc)
   .Lfunc_end2:
   .size\tfma, .Lfunc_end2-fma (esc)
+  .text
+  .globl\tbit (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tbit,@function (esc)
+  bit:
+  \tsubq\t$8, %rsp (esc)
+  \tmovq\t%rdi, (%rsp) (esc)
+  \tcallq\tuse@PLT (esc)
+  \ttestb\t$1, (%rsp) (esc)
+  \tjne\t.LBB3_2 (esc)
+  \tmovl\t$2, %eax (esc)
+  \taddq\t$8, %rsp (esc)
+  \tretq (esc)
+  .LBB3_2:
+  \tmovl\t$1, %eax (esc)
+  \taddq\t$8, %rsp (esc)
+  \tretq (esc)
+  .Lfunc_end3:
+  .size\tbit, .Lfunc_end3-bit (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

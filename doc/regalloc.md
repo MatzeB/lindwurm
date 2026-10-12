@@ -428,8 +428,11 @@ register; reads in later blocks are not looked at, which makes this a
 heuristic. The replacement keeps the operation's results, the values the
 allocator already tracks, and its last-use operands carry over. On x86,
 `RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
-arithmetic and comparisons, and multiply-adds, which read the addend in the
-`213` or `231` form and a multiplicand in the `132` form. Repeated operands
+arithmetic and comparisons, `cmp` and `test` against an immediate, which
+carries over, and multiply-adds, which read the addend in the `213` or `231`
+form and a multiplicand in the `132` form. An operand that names the low
+part of a wider value reads the start of its slot: `testb $1, 24(%rsp)` tests
+bit 0 of a spilled 64-bit value that a `trunc` to i1 left as it was. Repeated operands
 may fold together when the value dies at this operation and the target
 consumes every occurrence in the replacement. The target declines folding
 only one occurrence and still reloading the others.

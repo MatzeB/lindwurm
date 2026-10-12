@@ -608,6 +608,19 @@ _SECOND_OPERAND_MEMORY_FORMS: list[
     (ins.I_CMP64rr, ins.I_CMP64rm),
 ]
 
+# Comparisons with an immediate and the form comparing memory instead of the
+# register (src1); the immediate carries over.
+_FIRST_OPERAND_MEMORY_FORMS: list[tuple[MIOperationName, MIOperationName]] = [
+    (ins.I_CMP8ri, ins.I_CMP8mi),
+    (ins.I_CMP16ri, ins.I_CMP16mi),
+    (ins.I_CMP32ri, ins.I_CMP32mi),
+    (ins.I_CMP64ri32, ins.I_CMP64mi32),
+    (ins.I_TEST8ri, ins.I_TEST8mi),
+    (ins.I_TEST16ri, ins.I_TEST16mi),
+    (ins.I_TEST32ri, ins.I_TEST32mi),
+    (ins.I_TEST64ri32, ins.I_TEST64mi32),
+]
+
 # The `231` multiply-adds and their form reading src3 from memory.
 _FMA_231_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_VFMADD231SSr: ins.I_VFMADD231SSm,
@@ -644,6 +657,10 @@ def _reload_folds() -> dict[
         for register, memory in pairs
         if register is not None and memory is not None
     }
+    folds.update(
+        ((register, "src1"), (memory, {}))
+        for register, memory in _FIRST_OPERAND_MEMORY_FORMS
+    )
     # Multiply-adds read their addend or a multiplicand from memory. The 213
     # form multiplies src1 and src2, the 231 form src2 and src3; the 132 form
     # multiplies src1 with memory and adds src2.

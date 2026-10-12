@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import fields
 from typing import Protocol, cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
@@ -69,7 +70,7 @@ from .gen.instructions import (
     I_XCHG64rr,
     MOV32riProperties,
 )
-from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256
+from .gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, X86SubReg
 from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
@@ -484,12 +485,25 @@ def _fold_operand(
         if entry is None:
             return None
         memory, renames = entry
+    constraint = operand_constraints(operation)[index]
+    if (
+        isinstance(constraint, RegisterClassOperand)
+        and constraint.subregister_index == X86SubReg.sub_8bit_hi
+    ):
+        # That byte is at offset 1 in the slot; the fold reads offset 0.
+        return None
+    properties_type = memory.properties_type
+    assert issubclass(properties_type, MIOperationProperties)
+    # Immediates, such as the one a `cmp` or `test` compares with; a
+    # self-test compares with zero.
+    immediates = {
+        field.name: 0 if self_test else getattr(operation.properties, field.name)
+        for field in fields(properties_type)
+        if field.init and (self_test or hasattr(operation.properties, field.name))
+    }
+    properties = properties_type(**immediates)
     replacement: MIOperation = Operation(
-        name=memory,
-        block=INVALID_BLOCK,
-        properties=memory.properties_type(src2=0)
-        if self_test
-        else memory.properties_type(),
+        name=memory, block=INVALID_BLOCK, properties=properties
     )
     moved: dict[int, int] = {}
     old_results = [
