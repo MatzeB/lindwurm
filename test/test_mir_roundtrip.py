@@ -52,6 +52,22 @@ UNSUPPORTED = frozenset(
 )
 
 
+# Runtime checkers and the feature-level variants of an input exercise the same
+# printed forms as the input they are made from, and cost most of the file's
+# time: they are compiled by their own tests, which compare the assembly.
+VARIANT_SUFFIXES = ("_check", "_sse4", "_avx")
+
+
+def _is_variant(path: Path) -> bool:
+    """Whether `path` repeats another input with a runtime check or other
+    target features."""
+    return any(
+        path.stem.endswith(suffix)
+        and path.with_name(path.stem[: -len(suffix)] + ".ll").exists()
+        for suffix in VARIANT_SUFFIXES
+    )
+
+
 def _dump_mir(ctx: PassRunContext, _name: str, value: object) -> None:
     if isinstance(value, MIFunction):
         print_function(print_context(ctx.print_out), value)
@@ -94,6 +110,8 @@ def _reprint(text: str) -> str:
 def test_roundtrip(path: Path) -> None:
     if path.stem in UNSUPPORTED:
         pytest.skip("instruction selection does not support this input yet")
+    if _is_variant(path):
+        pytest.skip("repeats another input; its own tests compile it")
 
     dump = _dump(path)
     # The pass headers are comments; the printer does not write them back.
