@@ -44,6 +44,7 @@ shaped the way they are, and what is left:
 | `doc/isel.md` | LLVM-to-MIR transfer, state chain, block arguments, and the earlier generic selector design |
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
+| `doc/mir_tests.md` | Standalone MIR captures, unified pass driver, literal output tests and updates |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Spill access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
@@ -165,7 +166,7 @@ Entry points, all usable directly on `.ll` files:
 
 | Script | Purpose |
 |---|---|
-| `cg_test.py` | Phased LLVM-to-generic-to-x86 pipeline and assembly emission; `--stop-after=PASS` prints verified MIR at any phase |
+| `cg_test.py` | LLVM/MIR pass driver and assembly emission; `--run-pass`, `--start-*`, `--stop-*`, and standalone captures (doc/mir_tests.md) |
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `simplify_test.py` | Print simplified generic MIR; `--combinespec` checks the rules against combinespec's examples |
 | `scanner_test.py` | Dump the token stream |
@@ -192,7 +193,7 @@ place.
 | `test/llvm_parse/` | `.ll` scanner, parser and printer: `parser.*`, `scanner.*`, print roundtrip, use lists, annotations, data layouts |
 | `test/asm2mir/` | Importing LLVM's assembly, and the inputs only its corpus uses |
 | `test/simplify/` | `simplify_test.py` on generic MIR |
-| `test/mir/` | MIR printing, parsing, `mir_test.py --run-pass`, verification of hand-written MIR, the MIR dump roundtrip of every `.ll` |
+| `test/mir/` | MIR printing, parsing, `cg_test.py --run-pass`, verification of hand-written MIR, the MIR dump roundtrip of every `.ll` |
 | `test/inputs/` | Programs that tests of several areas, docs or tools share (`euclid`, `queens`, `abs`, `minimal`, ...) |
 | `test/x86/isel/` | `cg.isel_*`: instruction selection by operation |
 | `test/x86/address/` | Addressing modes, `lea`, GEP offsets |

@@ -6,7 +6,8 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function, cg_mir
+from cg_test import CGContext, cg_function, cg_mir, pipeline_stages
+from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.print import print_function
 from passes.run import PassRunContext
@@ -26,6 +27,12 @@ SOURCES = (
       %a = getelementptr i32, ptr %p, i64 %i
       %v = load i32, ptr %a, align 4
       ret i32 %v
+    }""",
+    """@const.fp.f64.3ff0000000000000 = private global i8 0
+    define double @fp(double %x) {
+      %a = fadd double %x, 1.0
+      %b = fsub double %a, 1.0
+      ret double %b
     }""",
     """%Pair = type { i32, i32 }
     define i32 @field(ptr %p, i64 %i) {
@@ -95,3 +102,41 @@ def test_selected_capture_preserves_policy() -> None:
     output = StringIO()
     print_function(print_context(output), function)
     assert output.getvalue() == text
+
+
+def test_capture_resumes_at_second_invocation() -> None:
+    stages = pipeline_stages()
+    repeated = "x86.passes.x86_duplicate_return_blocks"
+    index = max(i for i, stage in enumerate(stages) if stage.name == repeated)
+    module = parse(StringIO(SOURCES[0]))
+    assert module is not None
+    out = StringIO()
+    cg_function(
+        CGContext(
+            out, {}, capture=True, pass_context=PassRunContext(stop_before_index=index)
+        ),
+        module.functions[0],
+        0,
+    )
+    function = parse_mir(StringIO(out.getvalue()))[0]
+    assert function.capture_metadata["start_occurrence"] == "1"
+    resumed = StringIO()
+    stop = "scheduler.block_layout.layout_blocks"
+    cg_mir(
+        CGContext(resumed, {}, pass_context=PassRunContext(stop_after=stop)), function
+    )
+    assert resumed.getvalue() == _dump(SOURCES[0], stop, capture=False, before=False)
+
+
+def test_capture_preserves_policy_derived_from_module_flags() -> None:
+    source = """
+    define i32 @f(i32 %x) { ret i32 %x }
+    !llvm.module.flags = !{!0}
+    !0 = !{i32 7, !"PIC Level", i32 2}
+    """
+    text = _dump(source, ISEL, capture=True, before=True)
+    function = parse_mir(StringIO(text))[0]
+    assert function_policy(function).shared_library
+    signature = function.source_signature
+    assert isinstance(signature, Function)
+    assert not signature.parent.metadata_nodes

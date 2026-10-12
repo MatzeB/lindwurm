@@ -185,3 +185,28 @@ def test_strength_reduction_precedes_mir_transfer(
     )
     assert "lsr.iv" in output.getvalue()
     assert not any(inst.name == "distance" for block in source for inst in block)
+
+
+@pytest.mark.parametrize(
+    "option",
+    (
+        "--run-pass",
+        "--start-before",
+        "--start-after",
+        "--stop-before",
+        "--stop-after",
+        "--print-before",
+        "--print-after",
+    ),
+)
+def test_cli_rejects_unknown_pass_names(tmp_path: Path, option: str) -> None:
+    source = tmp_path / "input.ll"
+    source.write_text(SOURCE)
+    result = subprocess.run(
+        [sys.executable, "cg_test.py", option + "=misspelled", str(source)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "unknown pass 'misspelled'" in result.stderr

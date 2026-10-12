@@ -47,6 +47,8 @@ loop strength reduction remains an explicit LLVM pass before transfer.
 `I_X86FloatAbs`, and `I_X86FPToUI64` preparation operations, so every MIR
 boundary can be inspected with `cg_test.py`. Generic types and attributes
 are described in `doc/isel.md`; the machine syntax below is unchanged.
+For executable standalone captures and single-pass tests, see
+[mir_tests.md](mir_tests.md).
 
 ## Non-negative integer-to-float conversions
 

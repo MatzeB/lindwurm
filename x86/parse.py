@@ -45,7 +45,6 @@ from .operands import (
     RelocationType,
     Segment,
 )
-
 from .policy import DEFAULT_POLICY, decide_frame_pointer
 from .setcc import I_SETCC32r
 
@@ -388,7 +387,7 @@ def parse_mir(fp: TextIO) -> list[MIFunction]:
     for function in functions:
         if function.capture_metadata:
             # Keep the ordinary parser independent of instruction selection.
-            from .mir_context import restore_context
+            from .mir_context import restore_context  # noqa: PLC0415
 
             restore_context(function)
         else:

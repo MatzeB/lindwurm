@@ -21,8 +21,10 @@ from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.cconv import CallingConvention
 from isel.generic_ops import DEFAULT_GLOBAL_ATTRIBUTES, LLVMSource
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalVariable
+from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.linkage import Linkage
+from llvm_ir.module import Module
+from llvm_ir.types import PointerType
 from llvm_parse.parser import parse
 from llvm_print.print import (
     print_context,
@@ -37,7 +39,7 @@ from target.registers import Register
 from x86.gen import registers
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import ABICallPlan, ABIPlan
-from x86.policy import FramePointerKind, X86Policy, x86_policy
+from x86.policy import X86Policy, x86_policy
 
 _REGISTERS = {
     value.name: value
@@ -50,7 +52,7 @@ def _json(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-def _declaration(source: Function) -> str:
+def _signature(source: Function) -> Function:
     stub = Function(
         type=source.type,
         name=source.name,
@@ -64,6 +66,17 @@ def _declaration(source: Function) -> str:
         + source.attributes,
     )
     stub.calling_convention = source.calling_convention
+    module = Module(
+        "mir",
+        data_layout=source.parent.data_layout,
+        target_triple=source.parent.target_triple,
+    )
+    module.add_global(stub)
+    return stub
+
+
+def _declaration(source: Function) -> str:
+    stub = _signature(source)
     out = StringIO()
     print_function(print_context(out), stub)
     return out.getvalue().strip()
@@ -71,7 +84,7 @@ def _declaration(source: Function) -> str:
 
 def _policy_data(policy: X86Policy, source: Function) -> dict[str, Any]:
     result = {}
-    baseline = x86_policy(source)
+    baseline = x86_policy(_signature(source))
     for f in fields(policy):
         value = getattr(policy, f.name)
         if value == getattr(baseline, f.name):
@@ -91,10 +104,12 @@ def _read_policy(text: str, source: Function) -> X86Policy:
         for name in data["features"]:
             features |= X86Feature[name]
         data["features"] = features
-    for key in ("frame_pointer", "frame_pointer_attribute"):
-        if key in data:
-            data[key] = FramePointerKind[data[key]]
-    return replace(x86_policy(source), **data)
+    baseline = x86_policy(source)
+    for key in data:
+        default = getattr(baseline, key)
+        if key != "features" and isinstance(default, Enum):
+            data[key] = type(default)[data[key]]
+    return replace(baseline, **data)
 
 
 def _extension_data(extension: ABIExtension | None) -> object:
@@ -167,7 +182,11 @@ def _abi_data(plan: ABIPlan) -> dict[str, Any]:
 
 
 def capture_context(
-    function: MIFunction, source: Function, policy: X86Policy, start_before: str | None
+    function: MIFunction,
+    source: Function,
+    policy: X86Policy,
+    start_before: str | None,
+    occurrence: int = 0,
 ) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     declarations: dict[str, str] = {}
@@ -198,8 +217,15 @@ def capture_context(
         metadata["types"] = out.getvalue()
     if start_before is not None:
         metadata["start_before"] = start_before
+        if occurrence:
+            metadata["start_occurrence"] = str(occurrence)
     if declarations:
         metadata["declarations"] = "\n".join(declarations.values())
+    reserved = source.parent.symbols.keys() - declarations.keys() - {source.name}
+    if reserved:
+        # Pool naming consults the module namespace, including unused globals.
+        # Only their names are needed, not initializers or other function bodies.
+        metadata["reserved_symbols"] = _json(sorted(reserved))
     if isinstance(function.abi_plan, ABIPlan):
         metadata["abi"] = _json(_abi_data(function.abi_plan))
     if function.defined_values:
@@ -264,6 +290,20 @@ def restore_context(function: MIFunction) -> None:
                         for key in DEFAULT_GLOBAL_ATTRIBUTES:
                             setattr(resolved, key, getattr(target, key))
                         operation.properties = LLVMSource(resolved)
+        # MIR-owned constants are not source-module symbols. Keep the same
+        # namespace that pool interning saw before the capture.
+        for constant in function.constant_pool:
+            assert isinstance(constant, GlobalVariable)
+            module.symbols.pop(constant.name, None)
+        for name in json.loads(metadata.get("reserved_symbols", "[]")):
+            module.symbols.setdefault(
+                name,
+                GlobalValue(
+                    type=PointerType(0),
+                    name=name,
+                    linkage=Linkage.EXTERNAL,
+                ),
+            )
         if "abi" not in metadata:
             return
         data = json.loads(metadata["abi"])
@@ -290,5 +330,5 @@ def restore_context(function: MIFunction) -> None:
                 call_data["materialized"],
             )
         function.abi_plan = plan
-    except (KeyError, TypeError, ValueError, IndexError) as error:
+    except (AttributeError, KeyError, TypeError, ValueError, IndexError) as error:
         raise ParseError(f"invalid MIR context: {error}") from error

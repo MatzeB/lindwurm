@@ -3,6 +3,9 @@
 `passes/run.py` wraps individual pass calls with optional IR printing, hooks,
 and stop points. It does not own the pipeline or depend on a particular IR or
 target. The caller decides which passes run and handles early termination.
+`cg_test.py` describes its pipeline as named stages sharing one IR/configuration
+context. LLVM compilation and standalone MIR execution select from that same
+list; see [mir_tests.md](mir_tests.md) for capture and literal-output tests.
 
 For debugging a function in a large module, `cg_test.py --function=NAME`
 runs the backend only for that definition. Names are exact LLVM names without
@@ -68,7 +71,8 @@ for pass selection and hooks. Using `__qualname__` preserves enclosing class nam
 for methods and enclosing function names for nested functions. `cg_test.py` accepts these
 function names in its pass options, such as
 `--stop-after=x86.regalloc.x86_allocate_registers`. Dump headings use the same
-names directly.
+names directly. Unknown names are rejected by the driver; unique leaf names
+and the legacy MIR aliases resolve to these canonical qualified names.
 
 `pass_index` counts invocations from zero across all functions sharing a
 context. Both boundaries of an invocation use the same index, with headings

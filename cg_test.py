@@ -8,7 +8,9 @@ Stop options can inspect LLVM preparation, generic MIR, and selected MIR.
 from __future__ import annotations
 
 import argparse
+import difflib
 import importlib
+import shlex
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -599,20 +601,9 @@ def pipeline_stages() -> tuple[Stage, ...]:
     )
 
 
-def cg_function(
-    ctx: CGContext,
-    llvm_function: LLVMFunction,
-    function_number: int,
-    *,
-    footer: bool = True,
-) -> None:
-    """Run the verified generic-to-machine pipeline for one function.
+def configured_policy(ctx: CGContext, policy: X86Policy) -> X86Policy:
+    """Apply explicit driver policy overrides to LLVM or captured MIR input."""
 
-    Include the assembly footer unless the caller will emit it for the module.
-    """
-    llvm_setup_dunder_str()
-    mir_setup_dunder_str(print_context)
-    policy = replace(x86_policy(llvm_function), object_format=ctx.object_format)
     if not ctx.x86_isel_am_protect:
         policy = replace(policy, isel_am_protect=False)
     if not ctx.select_diamonds:
@@ -630,6 +621,25 @@ def cg_function(
                 ctx.early_tail_duplication_frame_frequency
             ),
         )
+    return policy
+
+
+def cg_function(
+    ctx: CGContext,
+    llvm_function: LLVMFunction,
+    function_number: int,
+    *,
+    footer: bool = True,
+) -> None:
+    """Run the verified generic-to-machine pipeline for one function.
+
+    Include the assembly footer unless the caller will emit it for the module.
+    """
+    llvm_setup_dunder_str()
+    mir_setup_dunder_str(print_context)
+    policy = configured_policy(
+        ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
+    )
     state = StageContext(
         ctx,
         llvm_function,
@@ -700,12 +710,24 @@ def write_stopped(
         following = index if before else index + 1
         resume = stages[following].name if following < len(stages) else None
         policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
-        capture_context(value, state.source, policy, resume)
+        occurrence = 0
+        if resume is not None:
+            matching = [stage for stage in pipeline_stages() if stage.name == resume]
+            occurrence = next(
+                i
+                for i, stage in enumerate(matching)
+                if stage.run is stages[following].run
+            )
+        capture_context(value, state.source, policy, resume, occurrence)
     ctx.asm_out.write(str(value))
 
 
 def selected_stages(
-    ctx: CGContext, *, mir: bool = False, resume: str | None = None
+    ctx: CGContext,
+    *,
+    mir: bool = False,
+    resume: str | None = None,
+    occurrence: int = 0,
 ) -> tuple[Stage, ...]:
     stages = pipeline_stages()
     if ctx.run_passes is not None:
@@ -717,8 +739,11 @@ def selected_stages(
         or (str(_pass_name_argument(resume)) if resume else None)
     )
     if start is not None:
-        index = next(i for i, stage in enumerate(stages) if stage.name == start)
-        return stages[index + (ctx.start_after is not None) :]
+        matches = [i for i, stage in enumerate(stages) if stage.name == start]
+        occurrence = 0 if ctx.start_before or ctx.start_after else occurrence
+        if not 0 <= occurrence < len(matches):
+            raise ValueError(f"invalid occurrence of capture stage '{start}'")
+        return stages[matches[occurrence] + (ctx.start_after is not None) :]
     # Bare MIR input is a parse/verify/print operation, as in the old driver.
     return () if mir else stages
 
@@ -743,7 +768,10 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     # Parsed context belongs to this boundary only. Keep it for a pure reprint;
     # running passes must not print stale ABI references or stale definedness.
     stages = selected_stages(
-        ctx, mir=True, resume=function.capture_metadata.get("start_before")
+        ctx,
+        mir=True,
+        resume=function.capture_metadata.get("start_before"),
+        occurrence=int(function.capture_metadata.get("start_occurrence", "0")),
     )
     if stages:
         function.capture_metadata = {}
@@ -751,9 +779,10 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         ctx,
         source,
         DataLayout(source.parent.data_layout or DEFAULT_DATA_LAYOUT),
-        function_policy(function),
+        configured_policy(ctx, function_policy(function)),
         function,
     )
+    function.policy = state.policy
     try:
         for _index, stage in enumerate(stages):
             stage.run(state)
@@ -800,10 +829,70 @@ def _pass_specifier(value: str) -> str | int:
     raise argparse.ArgumentTypeError(f"unknown pass '{value}' (use --list-passes)")
 
 
+def _header_options(text: str) -> list[str]:
+    """A RUN header contains driver options, never a shell command."""
+    headers = [
+        line.removeprefix("# RUN:").strip()
+        for line in text.splitlines()
+        if line.startswith("# RUN:")
+    ]
+    if not headers:
+        return []
+    if len(headers) != 1:
+        raise ValueError("expected at most one # RUN: header")
+    options = shlex.split(headers[0])
+    forbidden = {
+        "--output",
+        "--capture",
+        "--check",
+        "--update",
+        "--list-passes",
+        "--help",
+    }
+    if any(
+        not option.startswith("--") or option.split("=", 1)[0] in forbidden
+        for option in options
+    ):
+        raise ValueError("RUN headers accept driver options in --name=value form")
+    return options
+
+
+def _check_expected(path: Path, actual: str, *, update: bool) -> None:
+    """Compare complete output literally; update only after all passes succeed."""
+    expected_path = path.with_suffix(".expected")
+    if update:
+        expected_path.write_text(actual, encoding="utf-8")
+        return
+    if not expected_path.exists():
+        sys.stderr.write(f"{expected_path}: missing expected output; use --update\n")
+        sys.exit(1)
+    expected = expected_path.read_text(encoding="utf-8")
+    if actual != expected:
+        sys.stdout.writelines(
+            difflib.unified_diff(
+                expected.splitlines(True),
+                actual.splitlines(True),
+                fromfile=str(expected_path),
+                tofile="actual",
+            )
+        )
+        sys.exit(1)
+
+
 def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs="?")
     parser.add_argument("--list-passes", action="store_true")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="compare MIR test output with its .expected sibling",
+    )
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="regenerate the MIR test's .expected sibling",
+    )
     parser.add_argument(
         "--capture",
         action="store_true",
@@ -1002,6 +1091,19 @@ def _main() -> None:
         return
     if args.llvm_ir is None:
         parser.error("an input file is required")
+    text = Path(args.llvm_ir).read_text(encoding="utf-8")
+    try:
+        header = _header_options(text)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.start_before or args.start_after:
+        header = [option for option in header if not option.startswith("--run-pass=")]
+    if header:
+        args = parser.parse_args([*header, *sys.argv[1:]])
+    if args.stop_before == "*" or args.stop_after == "*":
+        parser.error("'*' is only supported by the print options")
+    if (args.check or args.update) and args.output != "-":
+        parser.error("--check/--update cannot be combined with --output")
     if args.capture and args.stop_before is None and args.stop_after is None:
         parser.error("--capture requires --stop-before or --stop-after")
     if args.no_flag_reuse:
@@ -1019,7 +1121,6 @@ def _main() -> None:
             stderr.write(f"Warning: Module {d} has no DEBUG variable\n")
 
     llvm_ir = args.llvm_ir
-    text = Path(llvm_ir).read_text(encoding="utf-8")
     mir_functions: list[MIFunction] | None = None
     if Path(llvm_ir).suffix == ".mir" or text.lstrip().startswith("mi_function"):
         try:
@@ -1050,7 +1151,11 @@ def _main() -> None:
                 "function definitions not found: " + ", ".join(sorted(missing))
             )
 
-    if args.output == "-":
+    if (args.check or args.update) and mir_functions is None:
+        parser.error("--check/--update require MIR input")
+    if args.check or args.update:
+        asm_out = StringIO()
+    elif args.output == "-":
         asm_out = sys.stdout
     else:
         asm_out = open(args.output, "w", encoding="utf-8")  # noqa: SIM115
@@ -1127,6 +1232,9 @@ def _main() -> None:
             for function in mir_functions:
                 if selected_functions is None or function.name in selected_functions:
                     cg_mir(cg_context, function)
+            if args.check or args.update:
+                assert isinstance(asm_out, StringIO)
+                _check_expected(Path(llvm_ir), asm_out.getvalue(), update=args.update)
             return
         module_globals = list(llvm_module.globals)
         function_number = 0

@@ -1,0 +1,22 @@
+# RUN: --run-pass=x86.isel.x86_select_instructions
+mi_function load_gep {
+  context {
+    version="1"
+    source="declare i32 @load_gep(ptr, i64) \"target-cpu\"=\"core2\""
+    data_layout=""
+    target_triple=""
+    policy="{}"
+    start_before="x86.isel.x86_select_instructions"
+    abi="{\"calls\":{},\"entry_extensions\":[null,null],\"entry_materialized\":true,\"function\":{\"arguments\":[\"RDI\",\"RSI\"],\"callee_saves\":[\"RSP\",\"RBX\",\"RBP\",\"R12\",\"R13\",\"R14\",\"R15\"],\"clobbers\":0,\"locations\":[\"RDI\",\"RSI\"],\"returns\":[\"RAX\"]},\"materialized\":true,\"return_extension\":null,\"returns_materialized\":true}"
+  }
+  entry(state:state, base:i64<ptr>[%RDI], index:i64<i64>[%RSI]) {
+    v:i64<i64> = I_IntConstant [value=4]
+    v.0:i64<i64> = I_Mul [inbounds=false, memory_bits=none, nusw=false, nuw=false, operation_bits=64, pred=none, source_element_type=type("i32")] index, v
+    address:i64<ptr> = I_PtrAdd [inbounds=false, memory_bits=none, nusw=false, nuw=false, operation_bits=none, pred=none, source_element_type=type("i32")] base, v.0
+    value:i32<i32>, v.1:state = I_Load [align=4, elementwise=false, memory_bits=32, operation_bits=none, pred=none, sync_scope=none] address, state
+    I_Return
+    > exit: v.1, value
+  }
+  exit(v.2:state, v.3:i32<i32>[%RAX]) {
+  }
+}
