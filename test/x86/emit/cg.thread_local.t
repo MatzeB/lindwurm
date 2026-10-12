@@ -1,4 +1,4 @@
-  $ PATH=${TESTDIR}/..:$PATH
+  $ PATH=${TESTDIR}/../../..:$PATH
 
 Each sequence below was compared by hand with llc 21 (-O2, and
 -relocation-model=pic for the shared library): they agree but for the
