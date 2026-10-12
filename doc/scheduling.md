@@ -74,6 +74,15 @@ only this block reaches.
 LLVM's machine scheduler adds the same ordering through its CopyConstrain
 mutation.
 
+An update may reach the header through several join arguments. For an
+instruction that reads an argument of its own block, a bounded walk through
+result-to-edge-argument transfers finds that connection as well. It visits
+at most 64 values and never follows computations. The same dependency checks
+order other readers first without introducing cycles. This matters for
+non-tied pointer LEAs: reading a character before advancing its pointer lets
+the allocator reuse the pointer register. LLVM's two-address pass can obtain
+this order when the update was selected as an INC.
+
 Code placement handles the easy case first: a next value that only the back
 edge reads sinks into that edge's block after critical edge splitting, below
 every use in the latch (`doc/placement.md`). The rule here covers a next

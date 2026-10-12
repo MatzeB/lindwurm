@@ -120,6 +120,7 @@ class CGContext:
     no_code_intrinsic_state: bool = True
     parallel_read_calls: bool = True
     select_diamonds: bool = True
+    x86_isel_am_protect: bool = True
     cmov_conversion: bool = True
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
@@ -280,6 +281,8 @@ def cg_function(
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
     policy = x86_policy(llvm_function)
+    if not ctx.x86_isel_am_protect:
+        policy = replace(policy, isel_am_protect=False)
     if not ctx.select_diamonds:
         policy = replace(policy, select_diamonds=False)
     if not ctx.cmov_conversion:
@@ -504,6 +507,12 @@ def _main() -> None:
         help="register allocator (default: current; two-phase is experimental)",
     )
     parser.add_argument(
+        "--x86-isel-am-protect",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="protect pointer values from address-mode folding (default: on)",
+    )
+    parser.add_argument(
         "--scheduler",
         choices=("current", "pressure"),
         default="pressure",
@@ -693,6 +702,7 @@ def _main() -> None:
             no_code_intrinsic_state=args.no_code_intrinsic_state,
             parallel_read_calls=args.parallel_read_calls,
             select_diamonds=args.select_diamonds,
+            x86_isel_am_protect=args.x86_isel_am_protect,
             cmov_conversion=args.cmov_conversion,
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,

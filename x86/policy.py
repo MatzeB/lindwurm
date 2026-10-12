@@ -72,6 +72,8 @@ class X86Policy:
     memset_inline_max_stores: int = 16
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
+    # Protect pointer computations needed as values from address-mode folding.
+    isel_am_protect: bool = True
     # Turn CMOV groups of innermost loops into branches where that shortens
     # the loop's critical path (x86/cmov_conversion.py).
     cmov_conversion: bool = True

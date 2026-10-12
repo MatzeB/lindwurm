@@ -211,6 +211,14 @@ back edge copied RAX into RSI on every call. Preferences cannot arbitrarily
 evict another useful live value just to save a copy. Next-use queries advance
 past earlier uses within a block.
 
+Pointer-update coalescing also depends on selection and scheduling. The x86
+address prepass preserves pointer sums that have register-value consumers,
+so a load in another block does not reintroduce the original pointer as a
+live input. The scheduler follows intervening join arguments when ordering
+reads of the original pointer before its update. Once that input dies, the
+allocator's existing vacated-register choice can assign the LEA result to
+the same register; no interference or eviction exception is needed.
+
 Once a block's entry registers are known, a reverse walk propagates result
 preferences through operands that die at a tied instruction. This updates
 copy preferences with header assignments made after immutable lookahead was

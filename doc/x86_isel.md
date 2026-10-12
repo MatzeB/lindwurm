@@ -220,11 +220,22 @@ participate in address matching.
   its existing comparison/flags-sharing restriction. Width checks precede
   folding, so wrapping i32 arithmetic cannot become i64 address arithmetic,
   and an unencodable signed-32-bit displacement stays in a register.
-  Two kinds of `PtrAdd`
-  open whatever their uses: a pointer plus a constant, which is a
-  displacement in any address, and one that only loads and stores use as
-  their address, `(%rbx,%r8,4)` in both, where no instruction needs the
-  pointer as a value and a LEA would only cost an instruction and a register.
+  Before selection, `protected_addresses()` marks pointer sums needed by
+  register-value consumers, including edge arguments, stored values, calls
+  and comparisons. Like libfirm's non-address-mode prepass, these marks
+  prevent ordinary address matching from unfolding a computation that must
+  already materialize. Selecting its defining LEA can still open the root.
+  In particular, unfolding a shared `next = old + 1` in a successor's load
+  would keep `old` live alongside `next`, preventing an in-place loop update.
+  Post-selection structural CSE cannot recover sharing between a LEA and
+  arithmetic embedded in a memory operand. LLVM's block-local SelectionDAG
+  keeps such cross-block pointers as values at selection time.
+  `cg_test.py` and `llpc` accept `--no-x86-isel-am-protect` to disable the
+  prepass for experiments; `--x86-isel-am-protect` enables it explicitly.
+  Unprotected pointer-plus-constant calculations can become displacements.
+  Pointers used only as load/store addresses also remain foldable:
+  `(%rbx,%r8,4)` in both accesses needs no separate pointer value, and a LEA
+  would only cost an instruction and a register.
 - It sums constants into the displacement, keeps at most two registers and a
   scale of up to 8, and puts a `dso_local` global without an index in as a
   RIP-relative displacement.

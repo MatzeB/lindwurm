@@ -16,8 +16,8 @@
   .p2align\t4, 0x90 (esc)
   .type\talso_passed,@function (esc)
   also_passed:
-  \tmovl\t$1, 16(%rdi) (esc)
   \taddq\t$16, %rdi (esc)
+  \tmovl\t$1, (%rdi) (esc)
   \tjmp\tuse@PLT (esc)
   .Lfunc_end1:
   .size\talso_passed, .Lfunc_end1-also_passed (esc)

@@ -350,7 +350,7 @@ from . import (
     _isel_switch,
     _isel_vectors,
 )
-from ._isel_address import AddressMatch, match_address
+from ._isel_address import AddressMatch, match_address, protected_addresses
 from .isel_context import VarArgs, X86ISel
 from .vector import (
     require_vector_features,
@@ -654,7 +654,9 @@ def _match_load_address_operand(
         # An independent read may be duplicated at any user, including across
         # blocks. Its unused state output never needs contraction. This covers
         # legalized constant-pool loads without recognizing their payload.
-        return load, match_address(load.operands[0].value, ctx.data_layout)
+        return load, match_address(
+            load.operands[0].value, ctx.data_layout, protected=ctx.protected_addresses
+        )
     if len(source_value.uses) != 1:
         return None
     use = source_value.uses[0]
@@ -677,7 +679,9 @@ def _match_load_address_operand(
     ):
         return None
     load_ptr = load.operands[0].value
-    address = match_address(load_ptr, ctx.data_layout)
+    address = match_address(
+        load_ptr, ctx.data_layout, protected=ctx.protected_addresses
+    )
     return load, address
 
 
@@ -3250,7 +3254,13 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
 def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
     bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])
     source_value = g.result_value(llvm_binop)
-    address = match_address(source_value, ctx.data_layout, bits=bits, fold_root=True)
+    address = match_address(
+        source_value,
+        ctx.data_layout,
+        bits=bits,
+        fold_root=True,
+        protected=ctx.protected_addresses,
+    )
     if address.base is source_value or address.index is source_value:
         return None
     if address.base is None and address.index is None:
@@ -3721,7 +3731,9 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
 
 
 def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
-    address = match_address(source_value, ctx.data_layout, fold_root=True)
+    address = match_address(
+        source_value, ctx.data_layout, fold_root=True, protected=ctx.protected_addresses
+    )
     if address.base is source_value or address.index is source_value:
         raise Exception("Address expression cannot be represented by a supported LEA")
 
@@ -4360,7 +4372,9 @@ def splatted_load(ctx: X86ISel, llvm_load: Operation) -> bool:
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[0].value
     source_type = g.value_type(llvm_load.results[0])
-    address = match_address(llvm_ptr, ctx.data_layout)
+    address = match_address(
+        llvm_ptr, ctx.data_layout, protected=ctx.protected_addresses
+    )
 
     if isinstance(source_type, LLVMVectorType):
         if g.attr(llvm_load, "ordering") is not None or g.attr(
@@ -4624,7 +4638,9 @@ def _isel_read_modify_write(ctx: X86ISel, match: _ReadModifyWrite) -> Value:
         isinstance(use, OpOperand) and use.owner in (load, llvm_store)
         for use in llvm_ptr.uses
     )
-    address = match_address(llvm_ptr, ctx.data_layout, fold_root=alone)
+    address = match_address(
+        llvm_ptr, ctx.data_layout, fold_root=alone, protected=ctx.protected_addresses
+    )
     _isel_address_op(ctx, operation, op.OP_src1, address)
     state = add_state_res(operation, op.RES_state)
     ctx.memory_flags[match.value] = add_reg_res(operation, op.RES_EFLAGS)
@@ -4661,7 +4677,9 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     llvm_store_value = llvm_store.operands[0].value
     llvm_ptr = llvm_store.operands[1].value
     source_type = g.value_type(llvm_store_value)
-    address = match_address(llvm_ptr, ctx.data_layout)
+    address = match_address(
+        llvm_ptr, ctx.data_layout, protected=ctx.protected_addresses
+    )
 
     floating = source_type in (typ_float, typ_double)
     vector = isinstance(source_type, LLVMVectorType)
@@ -5129,6 +5147,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         data_layout=data_layout,
     )
     ctx.policy = policy
+    if policy.isel_am_protect:
+        ctx.protected_addresses = protected_addresses(graph)
     ctx.function.name = ir_function.name
     ctx.previous_effect = previous_effects(graph)
     function = _select_function(ctx)

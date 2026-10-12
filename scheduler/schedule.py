@@ -816,6 +816,43 @@ def _add_loop_carried_order(
                     continue
                 before[definition].insert(0, reader)
 
+    # A loop update can reach its header through intermediate joins instead
+    # of a direct backedge. Follow only edge transfers, not computations: they
+    # preserve the affinity between the update and the original argument.
+    for definition in block.operations:
+        arguments = {
+            operand.value
+            for operand in definition.operands
+            if operand.value.owner is block
+        }
+        if not arguments:
+            continue
+        work = list(definition.results)
+        seen = set(work)
+        while work and len(seen) <= 64:
+            value = work.pop()
+            for use in value.uses:
+                if not isinstance(use, BlockEdgeOperand):
+                    continue
+                argument = use.owner.dest.arguments[use.number]
+                if argument in arguments:
+                    for read in argument.uses:
+                        if not isinstance(read, OpOperand):
+                            continue
+                        reader = read.owner
+                        if (
+                            reader.block is not block
+                            or reader is definition
+                            or reader.has_trait(TERMINATOR)
+                            or reader in before[definition]
+                            or _depends_on(reader, definition, before)
+                        ):
+                            continue
+                        before[definition].insert(0, reader)
+                if argument not in seen:
+                    work.append(argument)
+                    seen.add(argument)
+
 
 def _order_ends(
     roots: list[Operation],

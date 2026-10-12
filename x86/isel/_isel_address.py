@@ -18,6 +18,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
+from mir.mifunction import MIFunction
 
 from ..operands import ConstantAddress, RelocationType
 
@@ -28,6 +29,33 @@ class AddressMatch:
     base: Value | None
     index: Value | None
     scale: int  # log2 of the index multiplier
+
+
+def protected_addresses(function: MIFunction) -> frozenset[Value]:
+    """Mark pointer sums that some consumer needs as a register value.
+
+    Like libfirm's non-address-mode prepass, distinguish address consumers
+    from consumers that materialize the computation. A phi input, stored
+    value, call argument or comparison protects even a constant displacement.
+    Address-only chains can still fold into their memory consumers.
+    """
+    protected: set[Value] = set()
+    for block in function.blocks:
+        values = [operand.value for edge in block.outs for operand in edge.operands]
+        for operation in block.operations:
+            if operation.name is generic_ops.I_PtrAdd:
+                continue
+            for operand in operation.operands:
+                if (operation.name is generic_ops.I_Load and operand.number == 0) or (
+                    operation.name is generic_ops.I_Store and operand.number == 1
+                ):
+                    continue
+                values.append(operand.value)
+        for value in values:
+            definition = g.defining_op(value)
+            if definition is not None and definition.name is generic_ops.I_PtrAdd:
+                protected.add(value)
+    return frozenset(protected)
 
 
 def _signed(value: int, bits: int) -> int:
@@ -121,6 +149,7 @@ def _expand(
     *,
     force: bool,
     block: Block,
+    protected: frozenset[Value],
 ) -> tuple[list[tuple[Value, int]], int] | None:
     """Return replacement terms and a displacement, or keep this value intact."""
     value_type = g.value_type(value)
@@ -132,6 +161,8 @@ def _expand(
 
     operation = g.defining_op(value)
     if operation is None:
+        return None
+    if not force and value in protected:
         return None
 
     if operation.name in (generic_ops.I_IntToPtr, generic_ops.I_PtrToInt):
@@ -149,8 +180,8 @@ def _expand(
     if operation.name is generic_ops.I_PtrAdd:
         if (
             not (force or _single_local_use(value))
-            and (g.int_constant(g.input_value(value, 1)) is None)
-            and (not _only_addressed(value))
+            and g.int_constant(g.input_value(value, 1)) is None
+            and not _only_addressed(value)
         ):
             return None
         assert isinstance(value_type, PointerType)
@@ -172,7 +203,7 @@ def _expand(
         lhs, rhs = g.data_inputs(operation)
         # A constant displacement does not consume another address register.
         # Bypass it even when other users still need the computed sum, just
-        # as for PtrAdd above. Keep shared integer expansion local: carrying
+        # for local integer expressions. Keep shared integer expansion local: carrying
         # the original index into another block can extend its lifetime
         # alongside the sum and prevent register coalescing.
         constant_rhs = g.int_constant(rhs) is not None
@@ -273,6 +304,7 @@ def match_address(
     *,
     bits: int = 64,
     fold_root: bool = False,
+    protected: frozenset[Value] = frozenset(),
 ) -> AddressMatch:
     """Cover a local expression with an address, retaining shared intermediates.
 
@@ -280,8 +312,11 @@ def match_address(
     values. Selecting the defining LEA itself passes fold_root=True so that its
     root is opened even when the result has multiple uses. Other computations
     are only opened when they have one use in the same block, except a
-    pointer plus a constant, an integer plus a constant in the address's
-    block, and a pointer only loads and stores use, as their address.
+    pointer plus a constant, an integer plus a constant in the address's block,
+    and a pointer only loads and stores use, as their address. The prepass's
+    protected pointers stay intact even with a constant offset: unfolding them
+    would keep the old base live alongside the computed pointer and can prevent
+    in-place updates. Only selection of the defining LEA can open that root.
     Equal-width casts can always be bypassed: they need no instruction.
 
     With bits=32, arithmetic and displacements wrap modulo 2**32. Full register
@@ -305,6 +340,7 @@ def match_address(
                 data_layout,
                 force=fold_root and term is value,
                 block=block,
+                protected=protected,
             )
             if expanded is None:
                 continue

@@ -30,16 +30,14 @@
   \tjmp\t.LBB1_2 (esc)
   \t.p2align\t4 (esc)
   .LBB1_1:
-  \tcmpl\t%esi, %eax (esc)
-  \tmovq\t%rcx, %rax (esc)
+  \tcmpl\t%esi, %ecx (esc)
   \tje\t.LBB1_3 (esc)
   .LBB1_2:
-  \tleaq\t1(%rax), %rcx (esc)
-  \tmovzbl\t1(%rax), %eax (esc)
-  \ttestl\t%eax, %eax (esc)
+  \tmovzbl\t1(%rax), %ecx (esc)
+  \tincq\t%rax (esc)
+  \ttestl\t%ecx, %ecx (esc)
   \tjne\t.LBB1_1 (esc)
   .LBB1_3:
-  \tmovq\t%rcx, %rax (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tloop, .Lfunc_end1-loop (esc)

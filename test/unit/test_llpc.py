@@ -66,6 +66,7 @@ def test_allocator_option_only_reaches_backend(
         assert not any(arg.startswith("--regalloc") for arg in command)
 
 
+@pytest.mark.parametrize("feature", ["stack-coloring", "x86-isel-am-protect"])
 @pytest.mark.parametrize(
     ("options", "enabled"),
     [
@@ -74,14 +75,18 @@ def test_allocator_option_only_reaches_backend(
         (["--no-stack-coloring", "--stack-coloring"], True),
     ],
 )
-def test_stack_coloring_option_only_reaches_backend(
-    driver: tuple[Main, list[list[str]]], options: list[str], enabled: bool
+def test_boolean_option_only_reaches_backend(
+    driver: tuple[Main, list[list[str]]],
+    options: list[str],
+    enabled: bool,
+    feature: str,
 ) -> None:
     main, commands = driver
+    options = [option.replace("stack-coloring", feature) for option in options]
     assert main([*options, "main.c"]) == 0
-    assert ("--no-stack-coloring" in commands[1]) is not enabled
+    assert (f"--no-{feature}" in commands[1]) is not enabled
     for command in (commands[0], *commands[2:]):
-        assert not any("stack-coloring" in arg for arg in command)
+        assert not any(feature in arg for arg in command)
 
 
 @pytest.mark.parametrize("option", ["-S", "-c"])

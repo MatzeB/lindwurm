@@ -1,6 +1,6 @@
 ; A pointer plus a constant used by several memory accesses becomes their
 ; displacement, 16(%rdi), rather than a LEA in a register of its own; the
-; pointer still materializes where it is needed as a value.
+; a pointer also passed as a value is protected and reused by its store.
 
 declare void @use(ptr)
 

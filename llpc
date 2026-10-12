@@ -107,6 +107,12 @@ def main(argv: list[str]) -> int:
         default=True,
         help="share frame space between noninterfering spill slots (default: on)",
     )
+    parser.add_argument(
+        "--x86-isel-am-protect",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="protect pointer values from address-mode folding (default: on)",
+    )
     # The backend is x86-64-only. On Apple Silicon, select the corresponding
     # Darwin target unless the caller already chose one explicitly.
     has_target = any(
@@ -131,6 +137,7 @@ def main(argv: list[str]) -> int:
     forced_language: str | None = None
     regalloc = "current"
     stack_coloring = True
+    isel_am_protect = True
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
@@ -146,6 +153,8 @@ def main(argv: list[str]) -> int:
                 parser.error("--regalloc expects current or two-phase")
         elif arg in ("--stack-coloring", "--no-stack-coloring"):
             stack_coloring = arg == "--stack-coloring"
+        elif arg in ("--x86-isel-am-protect", "--no-x86-isel-am-protect"):
+            isel_am_protect = arg == "--x86-isel-am-protect"
         elif arg == "-o" or arg.startswith("-o"):
             output = arg[2:] or next(args, None)
             if output is None:
@@ -250,6 +259,7 @@ def main(argv: list[str]) -> int:
                         llvm_ir,
                         *(["--regalloc", regalloc] if regalloc != "current" else []),
                         *([] if stack_coloring else ["--no-stack-coloring"]),
+                        *([] if isel_am_protect else ["--no-x86-isel-am-protect"]),
                         "-o",
                         assembly,
                     ],

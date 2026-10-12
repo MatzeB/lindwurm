@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel.isel import ISelContext
 from mir.mistack import StackObject
 
@@ -27,6 +27,7 @@ class VarArgs:
 
 @dataclass(slots=True)
 class X86ISel(ISelContext):
+    protected_addresses: frozenset[Value] = field(default_factory=frozenset, repr=False)
     # List-order barriers for local patterns; state wiring follows MIR operands.
     previous_effect: dict[Operation, Operation | None] = field(
         default_factory=dict, repr=False
