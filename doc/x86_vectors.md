@@ -279,6 +279,21 @@ more whose chunks would be narrower than 32 bits becomes a chain of casts
 by two (`_step_casts()`): `trunc <8 x i64>` to `<8 x i8>` goes through
 `i32` and `i16`.
 
+Load pieces are created on demand and shared among users. No retained piece
+reads outside the original access; an unused piece can be discarded. Wide
+stores cover the original byte range exactly. Piece alignment follows the
+original alignment (or its data-layout default) and byte offset.
+
+All pieces preserve the existing MIR state dependencies. Load outputs are
+joined, or chained when parallel loads are disabled. Stores always remain
+serial, and the last store supplies the replacement state. Volatile/atomic
+splitting is rejected; supported narrow volatile accesses retain one access.
+
+The pass memoizes `(value, piece)` results. Shuffle fallback is linear in the
+number of output lanes. Insertion into Python operation lists can still be
+quadratic for very large blocks; batching replacement lists is a possible
+later improvement.
+
 ## YMM registers
 
 With AVX2 a graph takes 256-bit pieces in YMM registers where all of its
@@ -351,31 +366,59 @@ unit of a register frees it, whether that value holds the whole register,
 the XMM part of a YMM one or the YMM register around an XMM one
 (`_register_occupant()` in regalloc/regalloc.py).
 
+### vzeroupper
+
 Legacy SSE code that runs while upper halves of YMM registers are dirty pays
 for it, with a state transition on older cores and a false dependency on
-the upper halves on newer ones. As LLVM's VZeroUpperInserter, emission puts
-`vzeroupper` in front of each call, return and tail call that some path
-reaches dirty (`_vzeroupper_points()`): the function starts clean, an
-instruction that writes a YMM register dirties (but the zero idiom), and a
-call, which returns clean, cleans. It is added at emission rather than in
-MIR, where it would have to write every YMM register: no 256-bit value is
-live across a call or a return, so it destroys nothing that the allocator
-keeps there.
+the upper halves on newer ones. As LLVM's VZeroUpperInserter, a late pass,
+`x86_insert_vzeroupper()` in x86/vzeroupper.py, puts `vzeroupper` in front
+of each call, return and tail call that some path reaches dirty
+(`_dirty_points()`): the function starts clean, an instruction that writes
+a YMM register dirties (but the zero idiom), and a call, which returns
+clean, or a `vzeroupper` cleans. It runs after register allocation, frame
+lowering and return duplication, and before block layout, which keeps the
+edge blocks that receive one. The `VZEROUPPER` it inserts goes without the
+YMM results that LLVM's instruction description lists: it keeps the low
+halves, and no 256-bit value is live across a call or a return, so it
+changes no value the MIR describes.
 
-Load pieces are created on demand and shared among users. No retained piece
-reads outside the original access; an unused piece can be discarded. Wide
-stores cover the original byte range exactly. Piece alignment follows the
-original alignment (or its data-layout default) and byte offset.
+Dirtiness is a may property, but the instruction runs whenever its call
+does. A call in a loop that writes no YMM register is reached dirty on the
+first iteration at most, yet runs `vzeroupper` on every one: salsa20's
+`main` stores its initial state with YMM stores and then calls the scalar
+hash in a loop. Such calls are demands for the [demand placement
+helper](demand_placement.md) (`_loop_entry_sites()`):
 
-All pieces preserve the existing MIR state dependencies. Load outputs are
-joined, or chained when parallel loads are disabled. Stores always remain
-serial, and the last store supplies the replacement state. Volatile/atomic
-splitting is rejected; supported narrow volatile accesses retain one access.
+- A call reached dirty belongs to the outermost loop around it that writes
+  no YMM register. The loop around that one, which does write one, or the
+  function is the scope; the helper's index covers one iteration of a loop
+  scope (`DemandPlacementIndex.build(..., scope)`: the scope's blocks from
+  its header, without back edges and exits), so a loop nested in one that
+  writes, such as enc-md5's block loop inside its message loop, is handled
+  as well. A scope with entries other than its header is skipped.
+- The calls of one such loop form one query. Their hull is that loop, and
+  the sites are the ends of the blocks that enter it, which critical edge
+  splitting provides; the helper declines a plan otherwise.
+- The helper models no invalidation, and none is needed: nothing in the
+  hull writes a YMM register, so a `vzeroupper` on every entry edge leaves
+  the calls clean on all iterations.
+- Legality: `vzeroupper` zeroes the upper half of every register, so no
+  value of a YMM register class may be live at a site (`_site()`, from the
+  liveness after allocation). XMM values keep their contents.
+- Cost: the sites' estimated block frequencies must be lower than the
+  calls', so no site goes where the calls would have run less often.
+- The dirty analysis then runs again with the accepted sites as cleaners.
+  A site reached clean is dropped, and a call still reached dirty, through
+  a path the sites do not cover, keeps its own `vzeroupper`.
 
-The pass memoizes `(value, piece)` results. Shuffle fallback is linear in the
-number of output lanes. Insertion into Python operation lists can still be
-quadratic for very large blocks; batching replacement lists is a possible
-later improvement.
+Not handled: placement from the dirty side. fhourstones' `ab` copies its
+history with YMM loops on some iterations of the loop that then calls
+`ab` recursively on all of them; a `vzeroupper` after the copy loops would
+run only when they did. That needs the YMM writes as a second boundary, a
+cut between writes and calls weighted by frequency, which the demand
+placement helper does not model. Its effect is small: four programs of
+the timed set run `vzeroupper` noticeably often, and the loop placement
+covers two of them (doc/benchmark_log.md, 2026-10-12).
 
 ## Masks
 

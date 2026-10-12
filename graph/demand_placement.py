@@ -1,6 +1,7 @@
 """Bounded placement of a persistent effect before a set of demands.
 
-Build one DemandPlacementIndex for an unchanged CFG, reusing its LoopInfo.
+Build one DemandPlacementIndex for an unchanged CFG, reusing its LoopInfo,
+or for one iteration of a loop of it.
 Queries contract maximal cyclic SCCs, form the order-convex hull of demands,
 and cover its incoming edges with existing, acyclic nodes. The returned sites
 cover every demand and no entry path visits two sites. Missing edge sites,
@@ -69,12 +70,19 @@ class DemandPlacementIndex[NodeT]:
         cls,
         loops: LoopInfo[NodeT],
         successors: Callable[[NodeT], Iterable[NodeT]],
+        scope: Loop[NodeT] | None = None,
     ) -> DemandPlacementIndex[NodeT]:
-        """O(V + E) time/space in addition to the supplied loop analysis."""
+        """O(V + E) time/space in addition to the supplied loop analysis.
+
+        With a `scope` loop, the index covers one iteration of it: the
+        scope's nodes, entered at its header, without the back edges to the
+        header and the edges leaving the scope. Its inner loops are the
+        contracted components. The scope must have no other entry."""
+        root = loops.root if scope is None else scope
         components: list[tuple[NodeT, ...]] = []
         component: dict[NodeT, int] = {}
         cyclic: set[int] = set()
-        for member in loops.root.members:
+        for member in root.members:
             number = len(components)
             if isinstance(member, Loop):
                 cyclic.add(number)
@@ -88,7 +96,16 @@ class DemandPlacementIndex[NodeT]:
                     component[item] = number
                     members.append(item)
             components.append(tuple(members))
-        succs = {node: tuple(successors(node)) for node in component}
+        entry = root.members[0]
+        assert not isinstance(entry, Loop)
+        succs = {
+            node: tuple(
+                target
+                for target in successors(node)
+                if target in component and target != entry
+            )
+            for node in component
+        }
         preds: dict[NodeT, list[NodeT]] = {node: [] for node in component}
         forward: list[dict[int, None]] = [{} for _ in components]
         backward: list[dict[int, None]] = [{} for _ in components]
@@ -100,8 +117,6 @@ class DemandPlacementIndex[NodeT]:
                 if source != dest:
                     forward[source][dest] = None
                     backward[dest][source] = None
-        entry = loops.root.members[0]
-        assert not isinstance(entry, Loop)
         return cls(
             entry,
             tuple(components),

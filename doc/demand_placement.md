@@ -2,8 +2,8 @@
 
 Research and design, with the bounded convex-hull core now implemented in
 `graph/demand_placement.py` and used by [code placement](placement.md).
-Spill placement and frame setup are proposed clients; their existing passes
-remain unchanged. The implementation section below distinguishes what is
+`vzeroupper` placement on x86 uses it too. Spill placement and frame setup
+are proposed clients; their existing passes remain unchanged. The implementation section below distinguishes what is
 available from further possibilities discussed in this document.
 
 This document concerns placement analysis and its compile-time budget. SSA
@@ -666,6 +666,14 @@ placement pass, separately from query fuel. The index contains no instruction
 or demand information and is reusable while the CFG is unchanged. It is not
 yet retained across compiler passes.
 
+`DemandPlacementIndex.build(loops, successors, scope)` builds the same
+index for one iteration of the loop `scope`: its nodes from the header,
+without the back edges and the edges leaving it, its inner loops
+contracted. A client checks that the scope has no other entry. This is the
+first iteration scope; it serves `vzeroupper` placement (x86/vzeroupper.py,
+doc/x86_vectors.md), whose demands are calls in a loop nested in one that
+writes YMM registers.
+
 `index.plan(demands, budget)` returns `DemandPlan(sites, covered)` or `None`.
 `covered` expands the completed hull back to original nodes. Sparse backward
 and forward traversals charge visited nodes and edges, including expansion
@@ -708,7 +716,7 @@ The public code-placement option is disabled by default: joins of copied
 constants can hide rematerialization information from the allocator.
 `demand_placement=True` and `cg_test.py --demand-placement` enable the experiment;
 `--no-demand-placement` explicitly selects the baseline. Frame setup, spill
-stores, iteration scopes, invalidations,
+stores, iteration scopes for code placement, invalidations,
 reachability caches, and enlargement to legal boundaries are future work.
 
 ## Validation and further work

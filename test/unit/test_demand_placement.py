@@ -33,6 +33,31 @@ def test_loop_entries_and_irreducible_regions() -> None:
     assert set(plan.sites) == {1, 2}
 
 
+def test_loop_scope_is_one_iteration() -> None:
+    # Outer loop 1..5 with the inner loop 3..4, entered through 2. In one
+    # iteration of the outer loop, the inner loop is a contracted component
+    # entered from 2; the back edge 5->1 and the exit to 6 are left out.
+    edges = {0: (1,), 1: (2,), 2: (3,), 3: (4,), 4: (3, 5), 5: (1, 6), 6: ()}
+    predecessors: dict[int, list[int]] = {node: [] for node in edges}
+    for node, targets in edges.items():
+        for target in targets:
+            predecessors[target].append(node)
+    loops = compute_loopinfo(0, predecessors.__getitem__, edges.__getitem__)
+    outer = loops.node2loop[1]
+    index = DemandPlacementIndex.build(loops, edges.__getitem__, outer)
+    assert index.entry == 1 and 0 not in index.component
+    assert index.successors[5] == ()
+    plan = index.plan([4], PlacementBudget())
+    assert plan is not None
+    assert set(plan.covered) == {3, 4}
+    assert plan.sites == (2,)
+    # Across the whole function the outer loop is one component.
+    plan = DemandPlacementIndex.build(loops, edges.__getitem__).plan(
+        [4], PlacementBudget()
+    )
+    assert plan is not None and plan.sites == (0,)
+
+
 def test_parallel_edges_and_entry_demand() -> None:
     index = _index({0: (1, 1, 2), 1: (), 2: ()})
     plan = index.plan([1], PlacementBudget())

@@ -91,6 +91,7 @@ from x86.register_pressure import x86_register_pressure
 from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
+from x86.vzeroupper import x86_insert_vzeroupper
 
 
 @dataclass(slots=True)
@@ -405,6 +406,7 @@ def cg_function(
         run_pass(
             run_ctx, x86_duplicate_return_blocks, function, policy.tail_duplication
         )
+        run_pass(run_ctx, x86_insert_vzeroupper, function)
         run_pass(run_ctx, layout_blocks, function, policy.loop_alignment)
         run_pass(run_ctx, x86_break_false_dependencies, function)
     except PassPipelineStopped as stopped:

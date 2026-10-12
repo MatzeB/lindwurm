@@ -1,0 +1,275 @@
+"""Insert `vzeroupper` where legacy SSE code would otherwise run with the
+upper half of a YMM register dirty: in front of the calls, returns and
+tail calls that some path reaches dirty, as LLVM's VZeroUpperInserter
+does, or, for those in a loop that writes no YMM register, on the edges
+into that loop.
+
+`x86_insert_vzeroupper()` runs after register allocation and frame
+lowering, before block layout. See doc/x86_vectors.md, "vzeroupper".
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from analysis.block_frequency import (
+    BlockFrequencyInfo,
+    compute_block_frequencies,
+    compute_branch_probabilities,
+)
+from graph.demand_placement import DemandPlacementIndex, PlacementBudget
+from graph.loops import Loop, LoopInfo, compute_loopinfo
+from ir.ir import (
+    INVALID_BLOCK,
+    Block,
+    Operation,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
+from mir.mifunction import (
+    REGISTERS_ASSIGNED,
+    SCHEDULED,
+    MIFunction,
+    edge_target_weight,
+)
+from mir.mioperation import (
+    MI_CLOBBERS,
+    ControlFlowShape,
+    FixedRegisterResult,
+    MIOperationName,
+    MIOperationProperties,
+    RegisterClassResult,
+    is_mi_operation,
+)
+from regalloc.liveness import LivenessInfo, compute_liveness
+
+from .gen.instructions import I_AVX_SET0, I_VZEROUPPER
+from .gen.registers import CLS_VR256
+from .mutate import insert_before
+
+
+def x86_insert_vzeroupper(function: MIFunction) -> None:
+    """Put a `VZEROUPPER` in front of each operation
+    `_vzeroupper_points()` names. It goes without the YMM results its
+    instruction description lists: it keeps the low halves, and nothing in
+    a YMM register class is live where it goes, so it changes no value the
+    MIR describes."""
+    assert function.has_property(REGISTERS_ASSIGNED)
+    assert function.has_property(SCHEDULED)
+    for point in _vzeroupper_points(function):
+        insert_before(
+            point,
+            Operation(
+                name=I_VZEROUPPER,
+                block=INVALID_BLOCK,
+                properties=MIOperationProperties(),
+            ),
+        )
+
+
+def _is_ymm(value: Value) -> bool:
+    constraint = value.type
+    return (
+        isinstance(constraint, RegisterClassResult)
+        and constraint.register_class is CLS_VR256
+    ) or (
+        isinstance(constraint, FixedRegisterResult) and constraint.register in CLS_VR256
+    )
+
+
+def _dirties_ymm(operation: Operation) -> bool:
+    """Whether `operation` writes the upper half of a YMM register with
+    anything but zero (the AVX_SET0 idiom zeroes the whole register)."""
+    if operation.name is I_AVX_SET0:
+        return False
+    return any(_is_ymm(result) for result in operation.results)
+
+
+def _clears_ymm(operation: Operation) -> bool:
+    """Calls, returns and tail calls, which want the upper halves clean."""
+    name = operation.name
+    return isinstance(name, MIOperationName) and (
+        name.control_flow is ControlFlowShape.EXIT or name.has_trait(MI_CLOBBERS)
+    )
+
+
+def _dirty_points(
+    blocks: list[Block], sites: frozenset[Operation]
+) -> frozenset[Operation]:
+    """The calls, returns, tail calls and `sites` that some path reaches
+    dirty. As LLVM's VZeroUpperInserter: the function starts clean, an
+    instruction that writes a YMM register dirties, and a `vzeroupper` or a
+    call, which returns clean, cleans."""
+    dirty_out = dict.fromkeys(blocks, False)
+    points: set[Operation] = set()
+    changed = True
+    while changed:
+        # Dirtiness only grows, so this ends; the last pass finds the points.
+        changed = False
+        points.clear()
+        for block in blocks:
+            dirty = any(dirty_out.get(edge.source, False) for edge in block.ins)
+            for operation in block.operations:
+                if not is_mi_operation(operation):
+                    continue
+                if operation.name is I_VZEROUPPER:
+                    dirty = False
+                elif operation in sites or _clears_ymm(operation):
+                    if dirty:
+                        points.add(operation)
+                    dirty = False
+                elif _dirties_ymm(operation):
+                    dirty = True
+            if dirty and not dirty_out[block]:
+                dirty_out[block] = True
+                changed = True
+    return frozenset(points)
+
+
+def _vzeroupper_points(function: MIFunction) -> frozenset[Operation]:
+    """The operations `vzeroupper` goes in front of: legacy SSE code that
+    runs while an upper half is dirty pays for it, with a state transition
+    on older cores and a false dependency on the upper halves on newer ones.
+
+    A call in a loop that writes no YMM register is reached dirty on the
+    first iteration only, but a `vzeroupper` in front of it runs on every
+    one. Where that loop can be entered with no YMM value live, and its
+    entries run less often, `vzeroupper` goes on the edges into it instead
+    (`_loop_entry_sites()`). Selection keeps 256-bit values out of calls
+    and returns, so `vzeroupper` there destroys nothing live; on loop
+    edges, `_site()` checks the liveness."""
+    blocks = [block for block in function.blocks if block.operations]
+    points = _dirty_points(blocks, frozenset())
+    if not points:
+        return points
+    sites = _loop_entry_sites(function, points)
+    if not sites:
+        return points
+    return _dirty_points(blocks, sites)
+
+
+def _loop_blocks(loop: Loop[Block]) -> list[Block]:
+    blocks: list[Block] = []
+    stack: list[Block | Loop[Block]] = [loop]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Loop):
+            stack.extend(item.members)
+        else:
+            blocks.append(item)
+    return blocks
+
+
+def _loop_entry_sites(
+    function: MIFunction, points: Iterable[Operation]
+) -> frozenset[Operation]:
+    """Each call reached dirty that is in a loop writing no YMM register is
+    a demand of the outermost such loop. Its scope is the loop around it,
+    which writes one, or the function. The demand placement helper, queried
+    for one iteration of that scope, puts sites on the edges into the loop
+    (doc/demand_placement.md). The plan is taken when no YMM value is live
+    at any site and the sites run less often than the calls."""
+    entry = function.entry()
+    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    dirtying: set[Loop[Block]] = set()
+    for block in function.blocks:
+        if any(_dirties_ymm(op) for op in block.operations if is_mi_operation(op)):
+            loop = loops.node2loop.get(block)
+            while loop is not None and loop not in dirtying:
+                dirtying.add(loop)
+                loop = loop.parent
+    groups: dict[tuple[Loop[Block], Loop[Block]], list[Operation]] = {}
+    for point in points:
+        loop = loops.node2loop.get(point.block)
+        if loop is None:
+            continue
+        inner = None
+        while loop.parent is not None and loop not in dirtying:
+            inner = loop
+            loop = loop.parent
+        if inner is not None:
+            groups.setdefault((loop, inner), []).append(point)
+    if not groups:
+        return frozenset()
+
+    frequencies = _block_frequencies(loops)
+    liveness: LivenessInfo | None = None
+    indices: dict[Loop[Block], DemandPlacementIndex[Block] | None] = {}
+    budget = PlacementBudget()
+    sites: set[Operation] = set()
+    for (scope, _), calls in groups.items():
+        if scope not in indices:
+            indices[scope] = _scope_index(loops, scope)
+        index = indices[scope]
+        if index is None:
+            continue
+        plan = index.plan([call.block for call in calls], budget)
+        if plan is None:
+            continue
+        covered = set(plan.covered)
+        # The calls' loop writes no YMM register, and the hull is that loop.
+        assert not any(
+            _dirties_ymm(op)
+            for block in covered
+            for op in block.operations
+            if is_mi_operation(op)
+        )
+        old_cost = sum(frequencies.bounded_weight(call.block) for call in calls)
+        new_cost = sum(frequencies.bounded_weight(site) for site in plan.sites)
+        if not new_cost < old_cost * (1.0 - 1e-9):
+            continue
+        if liveness is None:
+            liveness = compute_liveness(set(), function)
+        placed = [_site(site, site in covered, liveness) for site in plan.sites]
+        if all(operation is not None for operation in placed):
+            sites.update(operation for operation in placed if operation is not None)
+    return frozenset(sites)
+
+
+def _block_frequencies(loops: LoopInfo[Block]) -> BlockFrequencyInfo[Block]:
+    return compute_block_frequencies(
+        loops,
+        compute_branch_probabilities(
+            loops, successor_blocks, target_weight=edge_target_weight
+        ),
+    )
+
+
+def _scope_index(
+    loops: LoopInfo[Block], scope: Loop[Block]
+) -> DemandPlacementIndex[Block] | None:
+    """The placement index of one iteration of `scope`, or None where the
+    scope has entries other than its header."""
+    if scope.parent is None:
+        return DemandPlacementIndex.build(loops, successor_blocks)
+    members = set(_loop_blocks(scope))
+    header = scope.members[0]
+    for block in members:
+        if block is not header and any(
+            edge.source not in members for edge in block.ins
+        ):
+            return None
+    return DemandPlacementIndex.build(loops, successor_blocks, scope)
+
+
+def _site(block: Block, inside: bool, liveness: LivenessInfo) -> Operation | None:
+    """The operation `vzeroupper` goes in front of for a site: the start of
+    a block inside the loop, or the end of one leaving towards it. None
+    where a YMM value is live there, which `vzeroupper` would destroy."""
+    operations = [op for op in block.operations if is_mi_operation(op)]
+    if not operations:
+        return None
+    if inside:
+        live: Iterable[Value] = [*block.arguments, *liveness[block].live_in]
+        operation = operations[0]
+    else:
+        operation = operations[-1]
+        live = [
+            *liveness[block].live_out,
+            *(operand.value for operand in operation.operands),
+            *(operand.value for edge in block.outs for operand in edge.operands),
+        ]
+    if any(_is_ymm(value) for value in live):
+        return None
+    return operation

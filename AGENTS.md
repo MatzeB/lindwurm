@@ -90,7 +90,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → `x86_late_combine` → `x86_layout_frame` → `x86_prologue_epilogue` →
-`x86_duplicate_return_blocks` → `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
+`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
 checked by `check_function()` from `mir/verify.py`. Coverage is transitional;
