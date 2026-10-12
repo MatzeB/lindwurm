@@ -154,6 +154,13 @@ class MIFunction(Region):
     # The source-signature ABI classification, before body types are legalized.
     abi_plan: object = field(init=False, default=None, repr=False)
 
+    # Optional standalone dump context. Target readers interpret these strings;
+    # ordinary diagnostic dumps leave it empty.
+    capture_metadata: dict[str, str] = field(
+        init=False, default_factory=dict, repr=False
+    )
+    source_signature: object = field(init=False, default=None, repr=False)
+
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"
 

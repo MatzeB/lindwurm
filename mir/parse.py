@@ -257,7 +257,21 @@ class Parser:
         self.expect(LBRACE)
         self.skip_newlines()
         while self.token is not RBRACE:
-            if self.maybe_name("frame"):
+            if self.maybe_name("context"):
+                self.expect(LBRACE)
+                self.skip_newlines()
+                while self.token is not RBRACE:
+                    key = self.expect_name("a context key")
+                    if key in function.capture_metadata:
+                        raise self.fail(f"duplicate context key '{key}'")
+                    self.expect(EQUAL)
+                    function.capture_metadata[key] = self.expect_name(
+                        "a context string"
+                    )
+                    self.end_of_line()
+                    self.skip_newlines()
+                self.expect(RBRACE)
+            elif self.maybe_name("frame"):
                 self._parse_frame()
             elif self.maybe_name("jump_tables"):
                 self._parse_jump_tables()

@@ -317,8 +317,10 @@ def _calls(plan: ABIPlan) -> None:
             properties = GenericAttributes(source=properties)
             call.properties = properties
         constraints = properties.operand_constraints
-        assert not constraints
-        constraints.extend([None] * len(call.operands))
+        # Parsed generic MIR has explicit unconstrained operand entries.
+        assert all(constraint is None for constraint in constraints)
+        if not constraints:
+            constraints.extend([None] * len(call.operands))
         for index, (register, extension) in enumerate(
             zip(
                 convention.argument_locations,

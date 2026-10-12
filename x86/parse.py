@@ -45,6 +45,7 @@ from .operands import (
     RelocationType,
     Segment,
 )
+
 from .policy import DEFAULT_POLICY, decide_frame_pointer
 from .setcc import I_SETCC32r
 
@@ -383,7 +384,13 @@ def parse_context() -> ParseContext:
 def parse_mir(fp: TextIO) -> list[MIFunction]:
     """Every function in a MIR dump. Raises `ParseError` on bad input."""
     functions = parse_file(parse_context(), fp)
-    # MIR does not spell the attributes; decide as for a function without any.
+    # Legacy dumps have no context and use the baseline target policy.
     for function in functions:
-        function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
+        if function.capture_metadata:
+            # Keep the ordinary parser independent of instruction selection.
+            from .mir_context import restore_context
+
+            restore_context(function)
+        else:
+            function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
     return functions

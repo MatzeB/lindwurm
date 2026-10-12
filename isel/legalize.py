@@ -91,8 +91,14 @@ def _set_source(operation: Operation, source: GeneratedSource) -> None:
         operation.properties = source
 
 
-def _source(operation: Operation) -> tuple[LLVMValue, int] | None:
+def _source(operation: Operation) -> tuple[LLVMValue | None, int] | None:
     source = _properties(operation)
+    if (
+        source is None
+        and isinstance(operation.properties, GenericAttributes)
+        and g.attr(operation, "operation_bits") is None
+    ):
+        return None, g.attr(operation, "flags", 0)
     if isinstance(source, LLVMSource):
         return source.value, getattr(source.value, "flags", 0)
     if isinstance(source, GeneratedSource) and source.operation_bits is None:
@@ -187,7 +193,7 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
 
 
 def _masked_value(
-    anchor: Operation, value: Value, typ: LegalizedScalarType, origin: LLVMValue
+    anchor: Operation, value: Value, typ: LegalizedScalarType, origin: LLVMValue | None
 ) -> Value:
     assert isinstance(typ.source_type, IntegerType)
     block = anchor.block
@@ -225,7 +231,7 @@ def extend_before(
     value: Value,
     kind: ExtensionKind,
     width: int,
-    origin: LLVMValue,
+    origin: LLVMValue | None,
 ) -> Value:
     if known_extended(value, kind, width):
         return value

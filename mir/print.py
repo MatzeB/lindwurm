@@ -183,6 +183,11 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         if function.has_property(property):
             out.write(f" {keyword}")
     out.write(" {\n")
+    if function.capture_metadata:
+        out.write("  context {\n")
+        for key, value in function.capture_metadata.items():
+            out.write(f"    {key}={quote_string(value)}\n")
+        out.write("  }\n")
     for block in function:
         print_block(out, block)
     print_frame(out, function)

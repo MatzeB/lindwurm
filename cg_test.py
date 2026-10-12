@@ -84,6 +84,7 @@ from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.mir_context import capture_context
 from x86.parse import parse_mir
 from x86.passes import (
     x86_duplicate_return_blocks,
@@ -137,6 +138,7 @@ class CGContext:
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
+    capture: bool = False
     run_passes: tuple[str, ...] | None = None
     start_before: str | None = None
     start_after: str | None = None
@@ -636,16 +638,17 @@ def cg_function(
         llvm_function,
     )
     try:
-        for stage in selected_stages(ctx):
+        stages = selected_stages(ctx)
+        for _index, stage in enumerate(stages):
             stage.run(state)
     except PassPipelineStopped as stopped:
-        ctx.asm_out.write(str(stopped.value))
+        write_stopped(state, stopped.value, stages, _index)
         return
 
-    function = state.mir()
     if ctx.run_passes is not None:
-        ctx.asm_out.write(str(function))
+        ctx.asm_out.write(str(state.value))
         return
+    function = state.mir()
     policy = state.policy
 
     # MIR-owned pool entries are named and emitted with their function.
@@ -682,12 +685,37 @@ def cg_function(
         )
 
 
-def selected_stages(ctx: CGContext, *, mir: bool = False) -> tuple[Stage, ...]:
+def write_stopped(
+    state: StageContext, value: object, stages: tuple[Stage, ...], index: int
+) -> None:
+    ctx = state.codegen
+    if ctx.capture:
+        if not isinstance(value, MIFunction):
+            raise ValueError("--capture requires a MIR stop boundary")
+        run = ctx.pass_context
+        before = (
+            run.stop_before == stages[index].name
+            or run.stop_before_index == run.pass_index - 1
+        )
+        following = index if before else index + 1
+        resume = stages[following].name if following < len(stages) else None
+        policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
+        capture_context(value, state.source, policy, resume)
+    ctx.asm_out.write(str(value))
+
+
+def selected_stages(
+    ctx: CGContext, *, mir: bool = False, resume: str | None = None
+) -> tuple[Stage, ...]:
     stages = pipeline_stages()
     if ctx.run_passes is not None:
         registry = {stage.name: stage for stage in reversed(stages)}
         return tuple(registry[name] for name in ctx.run_passes)
-    start = ctx.start_before or ctx.start_after
+    start = (
+        ctx.start_before
+        or ctx.start_after
+        or (str(_pass_name_argument(resume)) if resume else None)
+    )
     if start is not None:
         index = next(i for i, stage in enumerate(stages) if stage.name == start)
         return stages[index + (ctx.start_after is not None) :]
@@ -700,7 +728,9 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     verify_mir(ctx.pass_context, "parsing", function)
-    source = getattr(function.abi_plan, "source", None)
+    source = function.source_signature
+    if source is None:
+        source = getattr(function.abi_plan, "source", None)
     if not isinstance(source, LLVMFunction):
         # Machine passes do not consult a source signature.
         source = LLVMFunction(
@@ -710,6 +740,13 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
             value_type=FunctionType(typ_void, (), False),
         )
         Module("mir").add_global(source)
+    # Parsed context belongs to this boundary only. Keep it for a pure reprint;
+    # running passes must not print stale ABI references or stale definedness.
+    stages = selected_stages(
+        ctx, mir=True, resume=function.capture_metadata.get("start_before")
+    )
+    if stages:
+        function.capture_metadata = {}
     state = StageContext(
         ctx,
         source,
@@ -718,10 +755,10 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         function,
     )
     try:
-        for stage in selected_stages(ctx, mir=True):
+        for _index, stage in enumerate(stages):
             stage.run(state)
     except PassPipelineStopped as stopped:
-        ctx.asm_out.write(str(stopped.value))
+        write_stopped(state, stopped.value, stages, _index)
         return
     ctx.asm_out.write(str(state.mir()))
 
@@ -767,6 +804,11 @@ def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs="?")
     parser.add_argument("--list-passes", action="store_true")
+    parser.add_argument(
+        "--capture",
+        action="store_true",
+        help="include standalone context at a MIR stop boundary",
+    )
     parser.add_argument("--run-pass", type=_pass_list, metavar="NAME[,NAME]")
     starts = parser.add_mutually_exclusive_group()
     starts.add_argument("--start-before", type=_pass_name_argument)
@@ -960,6 +1002,8 @@ def _main() -> None:
         return
     if args.llvm_ir is None:
         parser.error("an input file is required")
+    if args.capture and args.stop_before is None and args.stop_after is None:
+        parser.error("--capture requires --stop-before or --stop-after")
     if args.no_flag_reuse:
         x86_isel.REUSE_FLAGS = False
 
@@ -1024,6 +1068,7 @@ def _main() -> None:
             asm_out,
             symbol_names,
             object_format,
+            capture=args.capture,
             run_passes=args.run_pass,
             start_before=args.start_before,
             start_after=args.start_after,

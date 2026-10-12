@@ -235,7 +235,7 @@ def property_attribute(properties: object, name: str, default: object = None) ->
             return properties.attributes[name]
         properties = properties.source
     if isinstance(properties, GeneratedSource):
-        properties = LLVMSource(properties.origin)
+        return getattr(properties.origin, name, default)
     if isinstance(properties, LLVMSource):
         return getattr(properties.value, name, default)
     return default

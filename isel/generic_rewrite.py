@@ -33,6 +33,7 @@ from llvm_ir.instructions import (
     Predicate,
 )
 from llvm_ir.types import IntegerType, typ_i1
+from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -115,11 +116,29 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_GetElementPtr:
         return False
     source = operation.properties
-    if not isinstance(source, LLVMSource) or not isinstance(
-        source.value, GetElementPtr
-    ):
-        return False
-    gep = source.value
+    if isinstance(source, LLVMSource) and isinstance(source.value, GetElementPtr):
+        gep = source.value
+    else:
+        # The offset planner only needs typed indexes and GEP attributes. A
+        # parsed MIR operation has those facts but no original LLVM instruction.
+        operands = []
+        for operand in operation.operands:
+            typ = g.value_type(operand.value)
+            constant = g.int_constant(operand.value)
+            operands.append(
+                ConstantInt(type=typ, value=constant)
+                if isinstance(typ, IntegerType) and constant is not None
+                else LLVMValue(type=typ)
+            )
+        gep = GetElementPtr(
+            type=g.value_type(operation.results[0]),
+            _parent=None,
+            operands=operands,
+            source_element_type=g.attr(operation, "source_element_type"),
+            inbounds=g.attr(operation, "inbounds", False),
+            nusw=g.attr(operation, "nusw", False),
+            nuw=g.attr(operation, "nuw", False),
+        )
     try:
         plan = decompose_gep(gep, ctx.layout)
     except LayoutError:

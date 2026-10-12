@@ -28,14 +28,13 @@ from llvm_ir.values import Value as LLVMValue
 from mir.mistate import type_state
 
 
-def source_origin(operation: Operation) -> LLVMValue:
+def source_origin(operation: Operation) -> LLVMValue | None:
     source = operation.properties
     while isinstance(source, GenericAttributes):
         source = source.source
     if isinstance(source, GeneratedSource):
         return source.origin
-    assert isinstance(source, LLVMSource)
-    return source.value
+    return source.value if isinstance(source, LLVMSource) else None
 
 
 def emit_before(

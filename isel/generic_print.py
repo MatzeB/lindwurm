@@ -1,8 +1,8 @@
 """Print generic MIR types, constant payloads, and operation attributes.
 
 SSA operands and edges use MIR's normal syntax. LLVM constants print as quoted,
-self-contained typed literals. Function ABI plans and LLVM module/debug context
-are not serialized here.
+self-contained typed literals. Standalone function context is handled by
+x86/mir_context.py.
 """
 
 from __future__ import annotations

@@ -202,7 +202,9 @@ def operation(value: Value) -> Operation:
 
 
 def source_function(function: MIFunction) -> Function:
-    source = getattr(function.abi_plan, "source", None)
+    source = function.source_signature
+    if source is None:
+        source = getattr(function.abi_plan, "source", None)
     assert isinstance(source, Function)
     return source
 

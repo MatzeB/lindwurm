@@ -185,7 +185,7 @@ class LLVMSource:
 class GeneratedSource:
     """A generic rewrite result with the original LLVM location and flags."""
 
-    origin: LLVMValue = field(repr=False)
+    origin: LLVMValue | None = field(repr=False)
     flags: int = 0
     predicate: Predicate | None = None
     operation_bits: int | None = None

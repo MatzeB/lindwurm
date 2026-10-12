@@ -34,6 +34,13 @@ class Fragments:
         if parser._errors or parser._scanner.had_error() or parser._t is not eos:
             raise ValueError("invalid LLVM fragment or trailing tokens")
 
+    def definitions(self, text: str) -> None:
+        """Seed named types from a standalone capture's type declarations."""
+        parser = self._begin(text)
+        if parser.parse() is None:
+            raise ValueError("invalid LLVM type definitions")
+        self._finish()
+
     def type(self, text: str) -> Type:
         result = self._begin(text)._parse_type()
         self._finish()

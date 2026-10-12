@@ -2,7 +2,7 @@
 
 SSA operands and edges use MIR's normal syntax. LLVM constants are quoted,
 self-contained typed literals; parsing them never evaluates Python code.
-Function ABI plans and LLVM module/debug context are not serialized here.
+Standalone function context is handled by x86/mir_context.py.
 """
 
 from __future__ import annotations
@@ -100,6 +100,12 @@ def _fragments(parse: Parser) -> Fragments:
     context = parse.dialect_state.get("llvm_fragments")
     if context is None:
         context = Fragments()
+        definitions = parse.function.capture_metadata.get("types")
+        if definitions is not None:
+            try:
+                context.definitions(definitions)
+            except ValueError as error:
+                raise parse.fail(str(error)) from error
         parse.dialect_state["llvm_fragments"] = context
     assert isinstance(context, Fragments)
     return context
