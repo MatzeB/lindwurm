@@ -97,8 +97,8 @@ executable and IR hashes) and every instruction of the executable's code
 to `instructions`: function, address in the executable, execution count
 (0 if it never ran), prefixes such as `rep`, `lock` or `notrack`
 (space-separated; REX bytes and encoding pseudo-prefixes are dropped), the
-Intel-syntax mnemonic, operands, and the mnemonic with a condition code
-folded into its family (`jcc`, `setcc`, `cmovcc`). The view
+Intel-syntax mnemonic, operands, and `normalized`, the mnemonic with a
+condition code folded into its family (`jcc`, `setcc`, `cmovcc`). The view
 `latest_programs` holds the newest run of each benchmark and configuration:
 
     select p.config, sum(i.count) from instructions i
@@ -1551,7 +1551,7 @@ def instruction_rows(
 ) -> list[tuple[str, int, int, str, str, str, str]]:
     """Every instruction of the executable's code sections with its
     callgrind execution count: function, address, count, prefixes,
-    mnemonic, operands and normalized mnemonic."""
+    mnemonic, operands and the normalized mnemonic (column `normalized`)."""
     counts = callgrind_instruction_counts(profile, exe)
     result = run(["objdump", "-d", "--no-show-raw-insn", "-M", "intel", str(exe)])
     if result.returncode:
