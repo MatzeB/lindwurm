@@ -35,6 +35,85 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-12: preserving loop-pointer addresses through instruction selection
+
+Against main `b9ff4ee`, `25a54ad` adds a libfirm-style address-protection
+prepass and follows loop-update transfers through join arguments in the
+scheduler. `cfbca67` requires register uses to collectively cover every path
+from the pointer sum's definition. `--no-x86-isel-am-protect` disables the
+prepass for experiments.
+
+The original Issue C remains on this main: `patternCompare` computes the
+next pointer in a fresh register and copies it back 4,860,056 times. A load
+on an unexecuted UTF-8 path folds the same increment into its address,
+keeping the old pointer live. Preserving the computed pointer and ordering
+the current-character load before its update lets allocation reuse the
+pointer register; the update becomes an in-place increment. No interference
+restriction in the allocator was relaxed. The second pointer copy remains.
+
+Baseline comparison with LLVM 21.1.8: SQLite executes 14,981,426,681 Ir
+versus LLVM's 15,177,350,299, but averages 4,523,463,547.5 cycles versus
+4,274,970,067.25 (four offsets, median of three runs each, CPU 3).
+`patternCompare` already uses fewer instructions than LLVM: 2,807,369,236
+versus 2,884,119,296. SQLite's largest remaining positive function deltas
+are `sqlite3VdbeExec` (+120,294,546 Ir), `sqlite3BtreeMoveto`
+(+42,163,792), and `sqlite3BtreeInitPage` (+27,751,807). Frequent stack
+traffic in the opcode dispatcher is a separate remaining opportunity.
+
+The broad initial prepass (`25a54ad`) reduces `patternCompare` by
+96,220,938 Ir (3.43%), but only saves 36,376,814 Ir over SQLite as a whole
+(0.243%), and increases measured cycles by 1.89%. In particular,
+`sqlite3BtreeDataFetch` needs the computed address only as an argument to a
+conditional call. Protecting it globally pulls a LEA onto the hot path and
+adds a saved register: three extra instructions per call, or 18,815,736 Ir.
+The path-coverage refinement prevents this materialization. No static
+cold-branch probability is needed.
+
+Measurement commands use `-c main=llpc:/home/matze/dev/llparse` and
+`-c wip=llpc:/home/matze/dev/llparse_codex_2`, `--callgrind -e ''` for exact
+Ir, and `--offsets 4 -r 3 --cpu 3` for cycles. Inputs are the suite IR built
+with `-march=native`. All reported runs check reference output. Explicit
+`--check-regalloc` checks cover `patternCompare` and
+`sqlite3BtreeDataFetch`, as well as the new LLVM module regressions.
+
+With `cfbca67`, SQLite is 14,870,774,368 Ir against 14,981,426,681
+on main, a reduction of 110,652,313 (0.739%). `patternCompare` is
+2,690,505,804 Ir, down 116,863,432 (4.163%), with its explicit stack
+access count unchanged. The previous increases in `sqlite3BtreeDataFetch`,
+`sqlite3BtreeNext`, and `sqlite3VdbeExec` disappear. There are still smaller
+function-level increases, mainly `likeFunc` (+7,653,000 Ir),
+`sqlite3BtreeInsert` (+1,102,506), and `saveAllCursors` (+979,390).
+
+The refined SQLite cycle measurement is 4,676,298,596.5 on main versus
+4,716,952,221.5 on `cfbca67` (+0.869%). Offset medians span
+4,630,887,115–4,719,689,460 on main and
+4,658,043,487–4,837,839,117 on the candidate. The benchmark reports some
+competing core activity (roughly 5–7% of sampled intervals); this result
+is not evidence of a runtime improvement. Keep the structural rule and
+its experimental toggle, with pressure and dependency costs recorded as
+future work in `TODO.md`.
+
+| Program | Main Ir | Candidate Ir | Main cycles | Candidate cycles |
+|---|---:|---:|---:|---:|
+| sqlite3 | 14,981,426,681 | 14,870,774,368 | 4,676,298,596.50 | 4,716,952,221.50 |
+| salsa20 | 46,160,443,913 | 46,160,443,913 | 11,589,503,663.00 | 11,589,503,663.00 |
+| drop3 | 1,925,321,481 | 1,925,321,481 | 423,318,466.00 | 423,318,466.00 |
+| bigfib@th_75000 | 2,828,199,732 | 2,828,199,732 | 1,058,869,081.00 | 1,057,708,631.00 |
+| huffbench | 76,909,339,183 | 76,909,339,169 | 25,430,223,988.00 | 25,516,660,150.75 |
+
+Salsa20 and drop3 reuse identical cached timing results. Huffbench's assembly
+is byte-for-byte identical; its 14-Ir difference is startup variation, and
+the 0.34% cycle increase is timing variation. Bigfib's cycles decrease 0.11%
+with unchanged Ir. These are small-set results, not a whole-suite claim.
+Artifacts are under `~/llparse_bench_state/issue-c-refined/` and
+`issue-c-refined-perf/`; JSON reports are `/tmp/issue-c-refined.json` and
+`/tmp/issue-c-refined-perf.json`.
+
+The five-program comparison passed reference-output checks. The queued
+default-suite run was canceled before it started at the user's request to
+finish the session; no default-suite regression claim is made. Lint passed,
+and the full test run passed 6,585 tests with 51 skipped.
+
 ## 2026-10-11: vzeroupper on loop entries; folding compares with immediates
 
 Against main `b707a4e` (the code of `444a561`), claude_2 at `fb06679`:

@@ -328,6 +328,28 @@ programs than ours, so revisit these once the benchmarks grow.
 - Read-modify-write (`use_dest_am()`) needs load, operation and store in one
   block on both sides; nothing to take over there.
 
+### Future work: address-folding profitability
+
+The address-protection prepass now keeps pointer sums whose register-value
+uses collectively cover every path from their definition, including edge
+uses on their particular edges. Keep this structural rule as the baseline;
+a conditional register use alone must not force materialization onto the
+other paths. See `doc/x86_isel.md` for the implemented policy.
+
+Investigate whether a more precise rule improves the remaining tradeoffs:
+
+- Compare base/index liveness and pressure with keeping the computed address
+  live, including across calls, loop backedges and joins. Guaranteed
+  materialization alone does not guarantee fewer spills or saved registers.
+- Account for the dependency introduced by loading through a computed
+  address versus folding its arithmetic directly into the memory operand.
+- Consider decisions per memory consumer after placement, rather than one
+  protection decision for the whole value. Avoid extra computations on
+  bypass paths; use frequencies only where the analysis can distinguish them.
+- Compare libfirm's liveness-based marks and LLVM's selection/LEA reuse
+  policies on concrete cases. Measure dynamic instructions, stack traffic
+  and cycles separately with `--no-x86-isel-am-protect` as the control.
+
 ## Comparisons: what is left
 
 Instruction selection picks the final instruction for every `icmp`: `cmp`,
