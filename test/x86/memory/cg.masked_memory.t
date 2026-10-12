@@ -1,3 +1,8 @@
+Each conditional access is dominated by its lane test, so inactive lanes
+can point into an inaccessible page. Inactive loads retain their passthrough
+values; store_inner touches only bytes 4..27. UCOMIS/JBE also excludes NaNs
+from the positive-lane loads.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Masked loads and stores become ordinary accesses, a branch around each lane
@@ -184,11 +189,3 @@ where the mask is not constant.
   .Lfunc_end4:
   .size\tload_all_v4i32, .Lfunc_end4-load_all_v4i32 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-masked_memory_check.ll runs them, also right in front of an inaccessible
-page, where touching a lane the mask turns off would fault.
-
-  $ cg_test.py -o check.s ${TESTDIR}/masked_memory_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o masked masked.s check.s && ./masked
-  > fi

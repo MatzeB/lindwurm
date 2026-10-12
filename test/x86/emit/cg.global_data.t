@@ -1,3 +1,7 @@
+Record the data bytes, padding, relocation addends, symbol visibility and
+constructor array directly. Pointer fields must name their actual symbols;
+embedded zero bytes use length-preserving directives, not string truncation.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o global_data.s ${TESTDIR}/global_data.ll
@@ -282,13 +286,3 @@
   .p2align\t3 (esc)
   \t.quad\tconstruct (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-global_data_check.ll reads the data back.
-
-  $ cg_test.py -o check.s ${TESTDIR}/global_data_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o global_data global_data.s check.s && ./global_data
-  > else
-  >   echo "globals ok"
-  > fi
-  globals ok

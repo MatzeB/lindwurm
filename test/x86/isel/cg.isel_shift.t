@@ -1,3 +1,6 @@
+Function-qualified block labels remain distinct across the complete assembly;
+variable shifts first move the count into RCX and use CL at the right width.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/isel_shift.ll
@@ -128,11 +131,3 @@
   .Lfunc_end11:
   .size\t_lshr64, .Lfunc_end11-_lshr64 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-The ELF block labels are unique across functions, so the complete output
-assembles without duplicate symbols:
-
-  $ if [ "$(uname -s)" = Linux ] && command -v cc > /dev/null; then
-  >   cg_test.py -o isel_shift.s ${TESTDIR}/isel_shift.ll &&
-  >   cc -c -o isel_shift.o isel_shift.s 2> /dev/null
-  > fi

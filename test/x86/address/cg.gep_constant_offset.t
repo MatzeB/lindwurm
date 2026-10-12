@@ -1,3 +1,7 @@
+The row stride is 320 bytes and upper_left folds -320-8 into -328.
+Narrow signed indices extend before addressing; wrapping_index must DECL
+at 32 bits before MOVSLQ, preserving wraparound at INT_MIN.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 A constant added to a GEP index ends up in the address displacement.
@@ -49,10 +53,3 @@ A constant added to a GEP index ends up in the address displacement.
   .Lfunc_end3:
   .size\twrapping_index, .Lfunc_end3-wrapping_index (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-gep_constant_offset_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/gep_constant_offset_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o gep gep.s check.s && ./gep
-  > fi

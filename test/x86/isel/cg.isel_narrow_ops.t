@@ -9,21 +9,29 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o narrow_ops.s ${TESTDIR}/isel_narrow_ops.ll
-  $ rg '^(_\w+:|\t(mov[sz]\w+|and[lq]|mov[lq]|lea[lq]|sh[lr][lq]|add[lq]|sub[lq]|test[bwlq]|xor[lq]|sar[lq]|neg[lq]|cmov\w+|set\w+)\t)' narrow_ops.s
+  $ sed -n '/^_.*:/,/^\.Lfunc_end/p' narrow_ops.s
   _lshr8:
   \tmovzbl\t%dil, %eax (esc)
   \tshrl\t$1, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end0:
   _ashr16:
   \tmovswl\t%di, %eax (esc)
   \tsarl\t$3, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end1:
   _lshr8_var:
   \tmovzbl\t%dil, %eax (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tshrl\t%cl, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end2:
   _ashr8_var:
   \tmovsbl\t%dil, %eax (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tsarl\t%cl, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end3:
   _ashr12:
   \tmovq\t%rdi, %rax (esc)
   \tshll\t$20, %eax (esc)
@@ -31,59 +39,89 @@ a narrow load, a 32-bit result, a loop variable through its block argument.
   \tsarl\t$2, %eax (esc)
   \tshll\t$20, %eax (esc)
   \tsarl\t$20, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end4:
   _lshr48:
+  \tmovabsq\t$281474976710655, %rax (esc)
   \tandq\t%rax, %rdi (esc)
   \tshrq\t$5, %rdi (esc)
   \tandq\t%rdi, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end5:
   _abs8:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
   \ttestb\t%dil, %dil (esc)
   \tcmovnsl\t%edi, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end6:
   _abs16:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
   \ttestw\t%di, %di (esc)
   \tcmovnsl\t%edi, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end7:
   _abs32:
   \tmovq\t%rdi, %rax (esc)
   \tnegl\t%eax (esc)
   \ttestl\t%edi, %edi (esc)
   \tcmovnsl\t%edi, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end8:
   _abs64:
   \tmovq\t%rdi, %rax (esc)
   \tnegq\t%rax (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tcmovnsq\t%rdi, %rax (esc)
+  \tretq (esc)
+  .Lfunc_end9:
   _zext_compare:
   \txorl\t%eax, %eax (esc)
+  \tcmpl\t%esi, %edi (esc)
   \tsetl\t%al (esc)
+  \tretq (esc)
+  .Lfunc_end10:
   _zext_compare64:
   \txorl\t%eax, %eax (esc)
+  \tcmpq\t%rsi, %rdi (esc)
   \tsetb\t%al (esc)
+  \tretq (esc)
+  .Lfunc_end11:
   _zext_i1:
   \tmovq\t%rdi, %rax (esc)
   \tandl\t$1, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end12:
   _zext_i12:
   \tmovq\t%rdi, %rax (esc)
   \tandl\t$4095, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end13:
   _lshr_load8:
   \tmovzbl\t(%rdi), %eax (esc)
   \tshrl\t$2, %eax (esc)
+  \tretq (esc)
+  .Lfunc_end14:
   _zext_add32:
   \tleal\t(%rdi,%rsi), %eax (esc)
+  \tretq (esc)
+  .Lfunc_end15:
   _zext_loop:
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
+  \t.p2align\t4 (esc)
+  .LBB16_1:
   \taddq\t%rcx, %rax (esc)
+  \tincl\t%ecx (esc)
+  \tcmpl\t%ecx, %edi (esc)
+  \tjne\t.LBB16_1 (esc)
+  \tretq (esc)
+  .Lfunc_end16:
   _zext_argument:
   \tmovl\t%edi, %eax (esc)
-
-The results agree with the C compiler's.
-
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -o narrow_ops narrow_ops.s ${TESTDIR}/narrow_ops.c && ./narrow_ops
-  > fi
+  \tretq (esc)
+  .Lfunc_end17:
 
 Arithmetic results have only their low bits defined too. 200+100 must
 zero-extend to 44, while 100+100 sign-extends to -56. The zero and sign

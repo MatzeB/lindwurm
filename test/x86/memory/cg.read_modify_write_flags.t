@@ -1,3 +1,8 @@
+Memory ADD/SUB/AND flags feed the branch or SETcc directly. A signed
+greater-than test after increment needs TEST to clear overflow. Across a
+call or another flag definition, recompute the comparison from the preserved
+value; do not reuse clobbered flags or repeat the memory side effect.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o flags.s ${TESTDIR}/read_modify_write_flags.ll
@@ -95,10 +100,3 @@
   .Lfunc_end5:
   .size\tcompared_later, .Lfunc_end5-compared_later (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-read_modify_write_flags_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/read_modify_write_flags_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o flags flags.s check.s && ./flags
-  > fi

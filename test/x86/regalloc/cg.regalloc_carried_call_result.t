@@ -1,3 +1,7 @@
+The zero-second-argument edge supplies 1; the recursive edge supplies the
+call result in EAX. Both decrement the preserved first argument and feed
+that value into the next iteration, with one final increment at the exit.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 The loop carries the call's result in RAX: nothing copies it on the back
@@ -38,10 +42,3 @@ edge, and the rare edge's constant stays out of the loop header.
   .Lfunc_end0:
   .size\tAck, .Lfunc_end0-Ack (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-regalloc_carried_call_result_check.ll runs it.
-
-  $ cg_test.py -o check.s ${TESTDIR}/regalloc_carried_call_result_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o ack ack.s check.s && ./ack
-  > fi

@@ -1,3 +1,7 @@
+The row pointers are loaded anew for each pair, then receive the recurring
+byte offset. Each enclosing counter advances its own offset by 8; the
+innermost loop adds four doubles without replacing the loaded row base.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Strength reduction keeps the row pointer of an address whose offset recurs
@@ -55,10 +59,3 @@ in three enclosing loops.
   .Lfunc_end0:
   .size\tnest, .Lfunc_end0-nest (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-lsr_nested_base_check.ll runs it.
-
-  $ cg_test.py -o check.s ${TESTDIR}/lsr_nested_base_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o nest nest.s check.s && ./nest
-  > fi

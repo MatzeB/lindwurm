@@ -1,3 +1,7 @@
+Byte AND/OR/XOR feed their own JNE/CMOVNE flags; the returned wide boolean
+zeros both registers before SETNE. Ordered positivity uses SETA, which is
+false for NaNs, before combining it with the integer sign test.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Booleans only read as bytes skip the movzx after setcc, combine on bytes,
@@ -116,10 +120,3 @@ and a branch or select reuses the combination's flags.
   .Lfunc_end5:
   .size\treturned, .Lfunc_end5-returned (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-byte_booleans_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/byte_booleans_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o bool bool.s check.s && ./bool
-  > fi

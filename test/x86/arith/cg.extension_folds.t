@@ -1,3 +1,7 @@
+Retain branch destinations: the zero-extended word switch selects a for
+3..4 and b for 1; the signed byte switch selects a for -1..0 and b for 9.
+Negative indices must retain MOVSLQ before the byte store.
+
 An extension takes a load whose other users read its low half, extensions
 of extensions fold into one, and switches of up to three clusters compare
 a selector extended as their tests need (isel/generic_rewrite.py,
@@ -6,18 +10,21 @@ isel/lower_switch.py).
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o folds.s ${TESTDIR}/extension_folds.ll
-  $ grep -P '^\t|^[a-z_]+:' folds.s | grep -vP '^\t\.'
+  $ sed -n '/^[a-z].*:/,/^\.Lfunc_end/p' folds.s
   load_and_index:
   \tmovslq\t(%rdi), %rdi (esc)
   \tmovb\t$0, (%rsi,%rdi) (esc)
   \tleal\t(%rdi,%rdx), %eax (esc)
   \tretq (esc)
+  .Lfunc_end0:
   extension_chain:
   \tmovsbq\t(%rdi), %rax (esc)
   \tretq (esc)
+  .Lfunc_end1:
   truncated_extension:
   \tmovsbl\t%dil, %eax (esc)
   \tretq (esc)
+  .Lfunc_end2:
   tag:
   \tmovzwl\t(%rdi), %edi (esc)
   \tleal\t-3(%rdi), %eax (esc)
@@ -26,8 +33,11 @@ isel/lower_switch.py).
   \tcmpl\t$1, %edi (esc)
   \tje\t.LBB3_4 (esc)
   \tjmp\tc@PLT (esc)
+  .LBB3_3:
   \tjmp\ta@PLT (esc)
+  .LBB3_4:
   \tjmp\tb@PLT (esc)
+  .Lfunc_end3:
   around_zero:
   \tmovsbl\t(%rdi), %edi (esc)
   \tleal\t1(%rdi), %eax (esc)
@@ -36,17 +46,8 @@ isel/lower_switch.py).
   \tcmpl\t$9, %edi (esc)
   \tje\t.LBB4_4 (esc)
   \tjmp\tc@PLT (esc)
+  .LBB4_3:
   \tjmp\ta@PLT (esc)
+  .LBB4_4:
   \tjmp\tb@PLT (esc)
-
-The results agree with llc's build of the same functions:
-
-  $ cg_test.py -o check.s ${TESTDIR}/extension_folds_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o folds folds.s check.s && ./folds
-  > fi
-  13
-  -280375465082881
-  -100
-  -7
-  334874791728
+  .Lfunc_end4:

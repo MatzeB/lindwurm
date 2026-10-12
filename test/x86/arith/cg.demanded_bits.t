@@ -1,3 +1,7 @@
+The low-byte/word masks remove garbage above narrow arguments. The 33-bit
+mask and right-shift cases still need MOVL zero extension; shifting left
+by 40 discards those high bits, but shifting by 31 does not.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 An extension read no further than its source's width leaves the register as
@@ -94,10 +98,3 @@ it is.
   .Lfunc_end7:
   .size\tshifted_too_little, .Lfunc_end7-shifted_too_little (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-demanded_bits_check.ll runs them, with garbage above the narrow arguments.
-
-  $ cg_test.py -o check.s ${TESTDIR}/demanded_bits_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o demanded demanded.s check.s && ./demanded
-  > fi

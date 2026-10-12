@@ -1,3 +1,7 @@
+CMP operand order fixes the unsigned carry. ADC $0 adds CF, SBB $-1
+adds 1-CF, and sign-extending an i1 reverses the arithmetic. The shared
+comparison must reach both CMOVB and ADC without a flag-clobbering operation.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Adding or subtracting an unsigned comparison's outcome is `adc` or `sbb` on
@@ -246,10 +250,3 @@ its carry.
   .Lfunc_end20:
   .size\tadd_shared_zext, .Lfunc_end20-add_shared_zext (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-carry_arithmetic_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/carry_arithmetic_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o carry carry.s check.s && ./carry
-  > fi

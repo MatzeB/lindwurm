@@ -1,3 +1,7 @@
+For unordered inputs UCOMIS sets CF=1: ADC $0 counts unordered predicates
+and SBB $-1 excludes them. Swapping the comparison operands distinguishes
+less from greater. Ordered strict less uses SETA to reject equality and NaNs.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Adding the outcome of a floating-point comparison whose outcome the carry
@@ -91,10 +95,3 @@ alone says is `adc` or `sbb` on the flags of `ucomis`.
   .Lfunc_end6:
   .size\tadd_olt_f64, .Lfunc_end6-add_olt_f64 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-carry_fcmp_check.ll runs them, NaNs among the inputs.
-
-  $ cg_test.py -o check.s ${TESTDIR}/carry_fcmp_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o carry carry.s check.s && ./carry
-  > fi

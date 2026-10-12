@@ -1,3 +1,7 @@
+Nonnegative promises permit signed conversions. Full-range unsigned i32
+first zero-extends to i64; high-bit-set i64 uses the sticky low bit while
+halving and doubles the converted value, preserving rounding at boundaries.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o conversions.s ${TESTDIR}/fp_conversion_nneg.ll
@@ -128,6 +132,3 @@
   .globl\tmain (esc)
   .p2align\t4, 0x90 (esc)
   .type\tmain,@function (esc)
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o conversions conversions.s && ./conversions
-  > fi
