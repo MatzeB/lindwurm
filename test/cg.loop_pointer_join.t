@@ -12,6 +12,7 @@
   \tincq\t%rdi (esc)
   \tcmpb\t$191, %al (esc)
   \tjbe\t.LBB0_3 (esc)
+  \tmovq\t%rdi, (%rsi) (esc)
   \tmovzbl\t(%rdi), %ecx (esc)
   \taddq\t%rcx, %rdi (esc)
   .LBB0_3:
@@ -36,6 +37,7 @@
   \tincq\t%rdi (esc)
   \tcmpb\t$191, %al (esc)
   \tjbe\t.LBB0_3 (esc)
+  \tmovq\t%rdi, (%rsi) (esc)
   \tmovzbl\t(%rdi), %ecx (esc)
   \taddq\t%rcx, %rdi (esc)
   .LBB0_3:
@@ -58,18 +60,17 @@
   .LBB0_1:
   \tmovzbl\t(%rdi), %eax (esc)
   \tcmpb\t$191, %al (esc)
+  \tleaq\t1(%rdi), %rcx (esc)
   \tjbe\t.LBB0_3 (esc)
+  \tmovq\t%rcx, (%rsi) (esc)
   \tmovzbl\t1(%rdi), %ecx (esc)
-  \tleaq\t1(%rdi,%rcx), %rdi (esc)
-  \tjmp\t.LBB0_4 (esc)
-  \t.p2align\t4 (esc)
+  \tleaq\t1(%rdi,%rcx), %rcx (esc)
   .LBB0_3:
-  \tincq\t%rdi (esc)
-  .LBB0_4:
   \ttestb\t%al, %al (esc)
-  \tmovq\t%rdi, (%rsi) (esc)
+  \tmovq\t%rcx, (%rsi) (esc)
+  \tmovq\t%rcx, %rdi (esc)
   \tjne\t.LBB0_1 (esc)
-  \tmovq\t%rdi, %rax (esc)
+  \tmovq\t%rcx, %rax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_pointer_join, .Lfunc_end0-loop_pointer_join (esc)

@@ -212,7 +212,7 @@ evict another useful live value just to save a copy. Next-use queries advance
 past earlier uses within a block.
 
 Pointer-update coalescing also depends on selection and scheduling. The x86
-address prepass preserves pointer sums that have register-value consumers,
+address prepass preserves pointer sums guaranteed to have register-value uses,
 so a load in another block does not reintroduce the original pointer as a
 live input. The scheduler follows intervening join arguments when ordering
 reads of the original pointer before its update. Once that input dies, the

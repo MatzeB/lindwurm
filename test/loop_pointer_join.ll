@@ -13,6 +13,7 @@ loop:
   %cold = icmp ugt i8 %ch, -65
   br i1 %cold, label %decode, label %join
 decode:
+  store volatile ptr %next, ptr %out
   %continuation = load i8, ptr %next
   %extra = zext i8 %continuation to i64
   %decoded = getelementptr i8, ptr %next, i64 %extra

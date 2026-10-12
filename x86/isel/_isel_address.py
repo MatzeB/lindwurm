@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation, OpOperand, Value
+from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
@@ -31,29 +31,77 @@ class AddressMatch:
     scale: int  # log2 of the index multiplier
 
 
-def protected_addresses(function: MIFunction) -> frozenset[Value]:
-    """Mark pointer sums that some consumer needs as a register value.
+def _must_materialize(
+    definition: Block, blocks: set[Block], edges: set[BlockEdge]
+) -> bool:
+    """Whether every path from the definition requires its register value.
 
-    Like libfirm's non-address-mode prepass, distinguish address consumers
-    from consumers that materialize the computation. A phi input, stored
-    value, call argument or comparison protects even a constant displacement.
-    Address-only chains can still fold into their memory consumers.
+    Materializing operations and edges collectively post-dominate the
+    definition. A path returning to that definition must not count a use of
+    the next iteration's value. Uncovered exits, cycles and large searches
+    conservatively leave the address foldable.
+    """
+    pending = [(definition, False)]
+    active: set[Block] = set()
+    complete: set[Block] = set()
+    while pending:
+        block, closing = pending.pop()
+        if block in complete:
+            continue
+        if closing:
+            active.remove(block)
+            complete.add(block)
+            continue
+        if block in active or len(active) + len(complete) >= 64:
+            return False
+        if block in blocks:
+            complete.add(block)
+            continue
+        if not block.outs:
+            return False
+        active.add(block)
+        pending.append((block, True))
+        for edge in block.outs:
+            if edge in edges:
+                continue
+            if edge.dest is definition:
+                return False
+            pending.append((edge.dest, False))
+    return True
+
+
+def protected_addresses(function: MIFunction) -> frozenset[Value]:
+    """Mark pointer sums guaranteed to materialize as register values.
+
+    Start with libfirm's distinction between address consumers and consumers
+    that materialize a computation. Require those register uses to cover all
+    paths from the definition: a cold call must not force a LEA onto a hot
+    path that only loads through the address. Multiple branch arms may cover
+    the paths together, and edge uses count only on their particular edge.
     """
     protected: set[Value] = set()
     for block in function.blocks:
-        values = [operand.value for edge in block.outs for operand in edge.operands]
         for operation in block.operations:
-            if operation.name is generic_ops.I_PtrAdd:
+            if operation.name is not generic_ops.I_PtrAdd:
                 continue
-            for operand in operation.operands:
-                if (operation.name is generic_ops.I_Load and operand.number == 0) or (
-                    operation.name is generic_ops.I_Store and operand.number == 1
-                ):
-                    continue
-                values.append(operand.value)
-        for value in values:
-            definition = g.defining_op(value)
-            if definition is not None and definition.name is generic_ops.I_PtrAdd:
+            value = g.result_value(operation)
+            materializing_blocks: set[Block] = set()
+            materializing_edges: set[BlockEdge] = set()
+            for use in value.uses:
+                if isinstance(use, BlockEdgeOperand):
+                    materializing_edges.add(use.owner)
+                elif isinstance(use, OpOperand):
+                    user = use.owner
+                    if user.name is generic_ops.I_PtrAdd:
+                        continue
+                    if (user.name is generic_ops.I_Load and use.number == 0) or (
+                        user.name is generic_ops.I_Store and use.number == 1
+                    ):
+                        continue
+                    materializing_blocks.add(user.block)
+            if (materializing_blocks or materializing_edges) and _must_materialize(
+                block, materializing_blocks, materializing_edges
+            ):
                 protected.add(value)
     return frozenset(protected)
 

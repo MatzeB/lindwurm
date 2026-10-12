@@ -220,9 +220,18 @@ participate in address matching.
   its existing comparison/flags-sharing restriction. Width checks precede
   folding, so wrapping i32 arithmetic cannot become i64 address arithmetic,
   and an unencodable signed-32-bit displacement stays in a register.
-  Before selection, `protected_addresses()` marks pointer sums needed by
+  Before selection, `protected_addresses()` finds pointer sums needed by
   register-value consumers, including edge arguments, stored values, calls
-  and comparisons. Like libfirm's non-address-mode prepass, these marks
+  and comparisons. Protection requires those uses to collectively cover
+  every path from the sum's defining block. A single post-dominating use
+  suffices, as do uses in every arm of a branch. Edge operands count only
+  on their own edges. Uncovered exits, cycles, a return to the defining
+  block, and searches exceeding 64 blocks conservatively leave the sum
+  foldable. The defining-block condition is stricter than checking each
+  memory use separately, but bounds the analysis to one walk per sum.
+  A register use confined to a cold branch must not force a LEA onto a
+  hotter path where only an address operand needs it. No static frequency
+  prediction is required. Like libfirm's non-address-mode prepass, these marks
   prevent ordinary address matching from unfolding a computation that must
   already materialize. Selecting its defining LEA can still open the root.
   In particular, unfolding a shared `next = old + 1` in a successor's load
