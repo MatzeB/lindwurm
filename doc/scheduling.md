@@ -91,11 +91,11 @@ back edge is not critical.
 
 ## Effect
 
-In `test/queens.ll` the innermost loop no longer needs a callee-saved
+In `test/inputs/queens.ll` the innermost loop no longer needs a callee-saved
 register, so its reloads of the caller's registers go: the `sub` that feeds
 the compare now comes after the `cmov` and reuses its temporary register.
 Measurements are in `doc/benchmark_log.md`. The
-`_zext_loop` test in `test/cg.isel_narrow_ops.t` shows the loop-carried rule:
+`_zext_loop` test in `test/x86/isel/cg.isel_narrow_ops.t` shows the loop-carried rule:
 the exit test reads the next counter, so it cannot sink into the back edge,
 but it now increments in place after the last read of the old one, and the
 back edge loses its copy and the jump into the loop.
@@ -112,7 +112,7 @@ back edge loses its copy and the jump into the loop.
 - **Flag producers and `lea`.** A value that leaves only on an edge can end
   up between a `cmp` and its branch. Late combine then cannot turn an
   `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
-  same with a zero between `cmp` and `cmov` (test/cg.isel_compare.t): it
+  same with a zero between `cmp` and `cmov` (test/x86/isel/cg.isel_compare.t): it
   stays `movl $0` instead of `xorl`, three bytes more.
 
 ## The pressure scheduler

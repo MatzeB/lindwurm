@@ -76,7 +76,7 @@ and `fmuladd` of float and double lanes; 256-bit vectors scalarize anyway.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
 a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
-they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/vector_fmuladd_features.ll).
+they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/x86/vector/vector_fmuladd_features.ll).
 `llvm.fma` scalarizes to lanes of `llvm.fma` too, but scalar `llvm.fma`, which
 needs a single rounding, has no lowering yet: selection rejects it rather
 than expanding it like `llvm.fmuladd`.
@@ -132,7 +132,7 @@ unconstrained FP operations supported here.
 
 These 128-bit forms add no YMM values; 256-bit vectors are the next
 section's subject.
-`test/avx_fp.ll` and `test/cg.avx_fp.t` cover both FP precisions, memory,
+`test/x86/vector/avx_fp.ll` and `test/x86/vector/cg.avx_fp.t` cover both FP precisions, memory,
 comparisons, signed conversions, bit-preserving operations, values surviving a
 call, CPU-implied FMA, and explicit AVX disabling. The same test runs the
 existing vector conversion, bitcast, integer and pointer execution checks

@@ -7,7 +7,7 @@ It needs no instrumentation in the allocator and also notices instructions
 that a pass removes or replaces.
 
 ```sh
-uv run python cg_test.py --regalloc-cost test/euclid.ll
+uv run python cg_test.py --regalloc-cost test/inputs/euclid.ll
 ```
 
 Assembly goes to stdout (or `-o`); the report goes to stderr. The report contains
@@ -19,7 +19,7 @@ Use `--emit-cost` for a snapshot after block layout, including fallthrough
 discounts and the lowered prologue/epilogue instructions:
 
 ```sh
-uv run python cg_test.py --emit-cost test/euclid.ll
+uv run python cg_test.py --emit-cost test/inputs/euclid.ll
 ```
 
 It also reports to stderr and can be combined with `--regalloc-cost`. The
@@ -64,7 +64,7 @@ unscheduled operations such as state and frame bookkeeping cost zero.
 
 ```sh
 uv run python compare_costs.py                       # all test/*.ll inputs
-uv run python compare_costs.py test/euclid.ll test/lea.ll
+uv run python compare_costs.py test/inputs/euclid.ll test/x86/address/lea.ll
 uv run python compare_costs.py --csv > costs.csv
 ```
 

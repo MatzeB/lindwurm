@@ -204,7 +204,9 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
 
 
 def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -> None:
-    source = (Path(__file__).parents[1] / "regalloc_loop_constants.ll").read_text()
+    source = (
+        Path(__file__).parents[1] / "x86/regalloc_loops/regalloc_loop_constants.ll"
+    ).read_text()
     function = _allocate(source)
     assert not _errors(function)
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
@@ -241,7 +243,9 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
-    source = (Path(__file__).parents[1] / "regalloc_boundary_values.ll").read_text()
+    source = (
+        Path(__file__).parents[1] / "x86/regalloc/regalloc_boundary_values.ll"
+    ).read_text()
     allocated = _allocate(source)
     assert not _errors(allocated)
     text = StringIO()

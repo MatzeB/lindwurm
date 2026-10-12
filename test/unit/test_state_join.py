@@ -51,7 +51,7 @@ from x86.register_pressure import x86_pressure_banks, x86_register_pressure
 
 # Both loads must precede the store, including when its address aliases q.
 # The subtraction depends on both loaded values but not on the store's state.
-MIR = (Path(__file__).parents[1] / "state_join.mir").read_text()
+MIR = (Path(__file__).parents[1] / "mir/state_join.mir").read_text()
 
 
 def _parse(text: str = MIR) -> MIFunction:

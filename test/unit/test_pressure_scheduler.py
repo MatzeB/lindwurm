@@ -193,14 +193,14 @@ def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:
     [
         (filename, allocator)
         for filename in (
-            "test/euclid.ll",
-            "test/queens.ll",
-            "test/regalloc_swap.ll",
-            "test/regalloc_preserve.ll",
-            "test/isel_narrow_ops.ll",
-            "test/dynamic_alloca.ll",
-            "test/invoke.ll",
-            "test/invoke_lea_flags.ll",
+            "test/inputs/euclid.ll",
+            "test/inputs/queens.ll",
+            "test/x86/regalloc/regalloc_swap.ll",
+            "test/x86/regalloc/regalloc_preserve.ll",
+            "test/x86/isel/isel_narrow_ops.ll",
+            "test/x86/frame_layout/dynamic_alloca.ll",
+            "test/x86/calls/invoke.ll",
+            "test/x86/calls/invoke_lea_flags.ll",
         )
         for allocator in ("current", "two-phase")
         # Invoke support is an independent two-phase allocator limitation.

@@ -92,7 +92,7 @@ def test_transfer_phi_constants_and_state_edges() -> None:
 
 
 def test_invoke_threads_state_to_normal_and_unwind_edges() -> None:
-    source = Path(__file__).parents[1] / "invoke.ll"
+    source = Path(__file__).parents[1] / "x86/calls/invoke.ll"
     with source.open() as stream:
         module = parse(stream)
     assert module is not None
@@ -187,7 +187,9 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
 def test_transfer_existing_llvm_corpus() -> None:
     test_directory = Path(__file__).parents[1]
     count = 0
-    for path in sorted(test_directory.glob("*.ll")):
+    for path in sorted(
+        path for path in test_directory.rglob("*.ll") if "unit" not in path.parts
+    ):
         with path.open() as stream:
             module = parse(stream)
         assert module is not None, path

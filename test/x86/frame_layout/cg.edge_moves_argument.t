@@ -1,0 +1,52 @@
+  $ PATH=${TESTDIR}/../../..:$PATH
+
+  $ cg_test.py -o - ${TESTDIR}/edge_moves_argument.ll
+  .text
+  .globl\tmake_heap (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tmake_heap,@function (esc)
+  make_heap:
+  \tsubq\t$56, %rsp (esc)
+  \tmovq\t%rbp, 48(%rsp) (esc)
+  \tleaq\t48(%rsp), %rbp (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
+  \tmovq\t%rbx, -48(%rbp) (esc)
+  \txorl\t%ebx, %ebx (esc)
+  \tmovq\t%r14, -40(%rbp) (esc)
+  \txorl\t%r14d, %r14d (esc)
+  \tincq\t%r14 (esc)
+  \tmovq\t%r15, -32(%rbp) (esc)
+  \txorl\t%r15d, %r15d (esc)
+  \tshrq\t$1, %r15 (esc)
+  \tmovq\t%r13, -24(%rbp) (esc)
+  \tmovq\t%r12, -16(%rbp) (esc)
+  \tmovq\t%r14, %r13 (esc)
+  \tmovq\t%rdi, %r14 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \ttestb\t%bl, %bl (esc)
+  \tje\t.LBB0_4 (esc)
+  .LBB0_2:
+  \tmovsd\t8(%r14), %xmm1 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
+  \tcallq\t*%rbx (esc)
+  \ttestq\t%r15, %r15 (esc)
+  \tjg\t.LBB0_2 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
+  .LBB0_4:
+  \tmovsd\t8(%r14), %xmm1 (esc)
+  \tmovsd\t%xmm1, (%r14,%r15,8) (esc)
+  \tmovsd\t%xmm0, (%r14,%r13,8) (esc)
+  \ttestb\t%bl, %bl (esc)
+  \tje\t.LBB0_1 (esc)
+  \tmovq\t-48(%rbp), %rbx (esc)
+  \tmovq\t-16(%rbp), %r12 (esc)
+  \tmovq\t-24(%rbp), %r13 (esc)
+  \tmovq\t-40(%rbp), %r14 (esc)
+  \tmovq\t-32(%rbp), %r15 (esc)
+  \tmovq\t(%rbp), %rbp (esc)
+  \taddq\t$56, %rsp (esc)
+  \tretq (esc)
+  .Lfunc_end0:
+  .size\tmake_heap, .Lfunc_end0-make_heap (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)

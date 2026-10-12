@@ -302,7 +302,7 @@ def test_final_ssa_survives_roundtrip_without_allocator_state(
 
 
 def test_invoke_is_rejected_before_mutation() -> None:
-    source = Path(__file__).parents[1] / "invoke.ll"
+    source = Path(__file__).parents[1] / "x86/calls/invoke.ll"
     module = parse(StringIO(source.read_text()))
     assert module is not None
     function = next(function for function in module.functions if function)

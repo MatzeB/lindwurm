@@ -18,7 +18,7 @@ LIMIT = 1000
 
 
 def _function() -> Function:
-    with open("test/nsieve.ll", encoding="utf-8") as fp:
+    with open("test/inputs/nsieve.ll", encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None
     return next(function for function in module.functions if function)

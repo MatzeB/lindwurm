@@ -63,7 +63,7 @@ def test_store_width_and_sign(bits: int, signed: bool, modifier: str) -> None:
 
 
 def test_shared_byte_and_wide_uses() -> None:
-    source = (Path(__file__).parents[1] / "setcc_store.ll").read_text()
+    source = (Path(__file__).parents[1] / "x86/memory/setcc_store.ll").read_text()
     mir = _compile(source, "x86.combine.x86_combine")
     functions = {f.name: f for f in parse_mir(StringIO(mir))}
     names = [op.name.name for op in functions["two_stores"].entry().operations]
@@ -164,7 +164,7 @@ def library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C compiler")
-    source = (Path(__file__).parents[1] / "setcc_store.ll").read_text()
+    source = (Path(__file__).parents[1] / "x86/memory/setcc_store.ll").read_text()
     source += "\n".join(_store_source(bits) for bits in (1, 8, 16, 32, 64))
     source += _effect_source("call void @clobber(ptr %p)")
     source += "\n".join(_float_source(pred) for pred in ("olt", "ueq", "oeq", "une"))

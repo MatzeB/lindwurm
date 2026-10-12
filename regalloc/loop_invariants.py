@@ -192,7 +192,7 @@ def carry_loop_invariants(
                 # The allocator keeps loop constants in registers the call
                 # does not clobber already. A clone made on the way in got
                 # one it does, and was rebuilt on every round
-                # (test/regalloc_loop_constants.ll).
+                # (test/x86/regalloc_loops/regalloc_loop_constants.ll).
                 continue
             if register_class(value) is None:
                 continue

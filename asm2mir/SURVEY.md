@@ -2,12 +2,12 @@
 
 This records the initial survey before call support. Direct scalar SysV calls
 and tail calls are now supported, and `binarytrees.ll` has a final-assembly
-regression in `test/cg.binarytrees.t`; see
+regression in `test/x86/emit/cg.binarytrees.t`; see
 [the call model](README.md#calls-without-signatures). The totals below have not
 been resampled. Indirect calls and partial-register writes remain unsupported.
 
 Sampled every `test/*.ll` input with LLVM 21.1.8 on x86-64, using the same
-default code generation as `llc -o - test/euclid.ll`. No optimization, target,
+default code generation as `llc -o - test/inputs/euclid.ll`. No optimization, target,
 or CPU flags were changed to avoid unsupported output.
 
 | Check | Result |
@@ -68,7 +68,7 @@ incomplete. Partial-register merge semantics are a separate follow-up.
 
 ```bash
 make generated
-uv run pytest -q test/test_asm2mir.py test/test_asm2mir_corpus.py
+uv run pytest -q test/asm2mir/test_asm2mir.py test/asm2mir/test_asm2mir_corpus.py
 ```
 
 The corpus tests have an explicit list of supported fixtures. A previously

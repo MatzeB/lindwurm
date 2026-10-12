@@ -19,11 +19,12 @@ from regalloc.check import (
 )
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
-SPILL = Path(__file__).parent.parent / "spill.ll"
+SPILL = Path(__file__).parent.parent / "x86/regalloc/spill.ll"
 
 
 def _allocated() -> tuple[MIFunction, ValueFlowSnapshot]:
-    """test/spill.ll's main after allocation, and the value flow before it."""
+    """The main of test/x86/regalloc/spill.ll after allocation, and the value
+    flow before it."""
     with SPILL.open() as source:
         module = parse(source)
     assert module is not None

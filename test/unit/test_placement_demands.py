@@ -21,7 +21,9 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
 
 def _function(name: str) -> MIFunction:
-    with (Path(__file__).parent.parent / "demand_placement.ll").open() as source:
+    with (
+        Path(__file__).parent.parent / "x86/loops/demand_placement.ll"
+    ).open() as source:
         module = parse(source)
     assert module is not None
     llvm = next(function for function in module.functions if function.name == name)

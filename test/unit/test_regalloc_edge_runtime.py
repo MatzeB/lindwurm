@@ -19,7 +19,9 @@ def test_rotating_spilled_phis(tmp_path: Path) -> None:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
-    with (Path(__file__).parents[1] / "regalloc_edge_rotation.ll").open() as source:
+    with (
+        Path(__file__).parents[1] / "x86/regalloc/regalloc_edge_rotation.ll"
+    ).open() as source:
         module = parse(source)
     assert module is not None
     output = StringIO()

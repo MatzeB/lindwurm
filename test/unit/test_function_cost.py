@@ -162,7 +162,9 @@ def test_rejects_changed_cfg_and_invalid_instruction_cost() -> None:
 
 
 def test_codegen_reports_costs_separately_from_assembly() -> None:
-    with (Path(__file__).parents[1] / "euclid.ll").open(encoding="utf-8") as source:
+    with (Path(__file__).parents[1] / "inputs/euclid.ll").open(
+        encoding="utf-8"
+    ) as source:
         module = parse(source)
     assert module is not None
     assembly, report = StringIO(), StringIO()
@@ -184,7 +186,9 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
 def test_layout_cost_reports_lowered_frames_before_emission(
     name: str, static: int, weighted: int
 ) -> None:
-    with (Path(__file__).parents[1] / "emit_cost.ll").open(encoding="utf-8") as source:
+    with (Path(__file__).parents[1] / "x86/emit/emit_cost.ll").open(
+        encoding="utf-8"
+    ) as source:
         module = parse(source)
     assert module is not None
     function = next(function for function in module.functions if function.name == name)

@@ -328,7 +328,7 @@ their own linking phase to encourage fall-through out of loops.
   exits, preferred loop exits, fixed conditional branches, loop alignment
   and its MIR syntax (`align=16` after the block arguments), and 100 random
   CFGs checked for every block being placed exactly once.
-- `test/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
+- `test/x86/frame_layout/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
   emitted assembly.
 
 Join-register coalescing also affects the graph this pass sees. A split

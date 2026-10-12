@@ -4,7 +4,7 @@
 `x86/register_pressure.py` supplies GPR and XMM banks. Enable the report with:
 
 ```sh
-uv run python cg_test.py --register-pressure test/euclid.ll
+uv run python cg_test.py --register-pressure test/inputs/euclid.ll
 ```
 
 The after-scheduling hook runs before stop requests, including

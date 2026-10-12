@@ -244,7 +244,9 @@ def test_lowering_retains_contents_edges_and_roundtrips() -> None:
 
 @pytest.mark.parametrize("name", ["three", "two", "tail", "wrapped"])
 def test_push_pop_preserves_modeled_contents(name: str) -> None:
-    module = parse(StringIO(Path("test/push_pop.ll").read_text(encoding="utf-8")))
+    module = parse(
+        StringIO(Path("test/x86/frame_layout/push_pop.ll").read_text(encoding="utf-8"))
+    )
     assert module is not None
     source = next(fn for fn in module.functions if fn.name == name)
     function = lower_to_x86(source, x86_policy(source))

@@ -94,7 +94,7 @@ path. Preserving demand placement through that tradeoff is separate work.
 Critical edges are split before placement, so an edge from a block with
 several successors to one with several predecessors starts in a block of its
 own. A value used only on such an edge counts in that edge block and sinks
-into it. In `test/queens.ll` the next value of the innermost loop counter,
+into it. In `test/inputs/queens.ll` the next value of the innermost loop counter,
 which only the back edge reads, goes into the back-edge block, behind every
 use of the old value in the latch. Left in the latch in front of them, both
 values would be live at once and the edge would need a copy. A next value the
@@ -177,14 +177,14 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 
 ## Tests
 
-- `test/cg.placement.t` with `test/placement.ll`: sinking into one branch,
+- `test/x86/loops/cg.placement.t` with `test/x86/loops/placement.ll`: sinking into one branch,
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
 - `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and
   no-repetition checks, SCC entries, parallel edges and budgets.
-- `test/unit/test_placement_demands.py` with `test/demand_placement.ll`: copies,
+- `test/unit/test_placement_demands.py` with `test/x86/loops/demand_placement.ll`: copies,
   merged definitions, loop preheaders, CFG preservation, fallback and allocation.
-- `test/cg.demand_placement.t`: full compilation and native execution of both
+- `test/x86/loops/cg.demand_placement.t`: full compilation and native execution of both
   modes across branch choices and loop trip counts.

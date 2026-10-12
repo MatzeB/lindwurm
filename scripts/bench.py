@@ -4,7 +4,7 @@
     python scripts/bench.py                       # default set, llpc vs llc
     python scripts/bench.py fib2 sieve -c llpc -c clang --core e
     python scripts/bench.py -c main=llpc -c wip=llpc:~/dev/llparse_claude
-    python scripts/bench.py test/queens.ll:13 --offsets 8 --json q.json
+    python scripts/bench.py test/inputs/queens.ll:13 --offsets 8 --json q.json
 
 Benchmarks are llvm-test-suite programs, named by their path under
 SingleSource/Benchmarks or any unique part of it, a MultiSource program by

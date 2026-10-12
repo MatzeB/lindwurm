@@ -70,7 +70,7 @@ one block, and a CSE rule is enough.
 ## Ideas
 
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, which gave
-  `abs` a `neg` + `cmovl`; `test/cg.abs.t` has a `test` more since. A rule of
+  `abs` a `neg` + `cmovl`; `test/x86/conditions/cg.abs.t` has a `test` more since. A rule of
   its own, here or in combine.
 - A LEA and an `add` of the same operands compute the same value. Flag reuse
   sidesteps the need to merge them today, but a rule that keeps the `add`
@@ -82,6 +82,6 @@ one block, and a CSE rule is enough.
   with `cmp` and with `test` in the scheduler.
 - `test/unit/test_flag_rematerialization.py`: local conflicts, memory
   unfolding, shared flag copies and arithmetic condition restrictions.
-- `test/isel_lea.t`, `test/isel.address_modes.t`, `test/cg.lea.t` and the
-  swapped pair in `test/cg.isel_compare.t` show the sharing in MIR and
+- `test/x86/address/isel_lea.t`, `test/x86/address/isel.address_modes.t`, `test/x86/address/cg.lea.t` and the
+  swapped pair in `test/x86/isel/cg.isel_compare.t` show the sharing in MIR and
   assembly.

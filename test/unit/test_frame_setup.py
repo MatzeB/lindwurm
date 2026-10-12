@@ -130,7 +130,9 @@ def test_setup_without_entry_state_uses_any_state() -> None:
 
 
 def test_allocator_creates_setup_before_entry_spills() -> None:
-    source = (Path(__file__).parents[1] / "spill.ll").read_text(encoding="utf-8")
+    source = (Path(__file__).parents[1] / "x86/regalloc/spill.ll").read_text(
+        encoding="utf-8"
+    )
     function = _select(source)
     _schedule(function)
     assert function._frame_setup is None

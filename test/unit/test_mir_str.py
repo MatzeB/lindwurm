@@ -173,7 +173,7 @@ def test_unset_operation_and_edge_operands_roundtrip() -> None:
 
 
 def test_explicit_block_exits_reparse() -> None:
-    path = Path(__file__).parents[1] / "schedule.mir"
+    path = Path(__file__).parents[1] / "mir/schedule.mir"
     with path.open() as stream:
         (function,) = parse_mir(stream)
     printed = StringIO()

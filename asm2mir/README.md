@@ -1,17 +1,17 @@
 # Assembly to MIR
 
 `asm2mir` imports baseline x86-64 AT&T assembly into the existing `MIFunction`
-representation. The first milestone is the output of `llc -o - test/euclid.ll`:
+representation. The first milestone is the output of `llc -o - test/inputs/euclid.ll`:
 its implicit division operands, loop-carried registers, and conditional
 fallthroughs become explicit SSA operands and block arguments.
 
 ```bash
 make generated
-llc -o - test/euclid.ll | uv run python -m asm2mir
+llc -o - test/inputs/euclid.ll | uv run python -m asm2mir
 uv run python -m asm2mir input.s
 uv run python -m asm2mir --void input.s
 uv run python -m asm2mir --return-register rax --return-register rdx input.s
-llc -o - test/euclid.ll | uv run python -m asm2mir --cost-only
+llc -o - test/inputs/euclid.ll | uv run python -m asm2mir --cost-only
 ```
 
 The Python interface is:
@@ -61,7 +61,7 @@ The `simpllc.sh` wrapper disables LLVM tail duplication and emits
 position-independent code (`-tail-dup-placement=0 -relocation-model=pic`):
 
 ```bash
-./simpllc.sh test/euclid.ll | uv run python -m asm2mir --cost-only
+./simpllc.sh test/inputs/euclid.ll | uv run python -m asm2mir --cost-only
 ```
 
 With this wrapper, Euclid has static cost 10.000 and weighted cost 75.000.
@@ -172,14 +172,14 @@ preserved either.
 
 ## Validation
 
-`test/asm2mir.euclid.s` is captured from LLVM 21.1.8's output for `euclid.ll`.
+`test/asm2mir/asm2mir.euclid.s` is captured from LLVM 21.1.8's output for `euclid.ll`.
 The paired `.t` test records the imported MIR. Python tests cover operand
 selection, implicit defs/uses, ties, aliasing, address/state handling, CFGs,
 SSA dominance, MIR text roundtrips, and rejected inputs. When `llc`, a C
 compiler, and an x86-64 host are available, an integration test obtains fresh
 `llc` output, imports and re-emits it, and executes the resulting GCD function.
 
-`test/test_asm2mir_corpus.py` covers the original 25 supported `.ll` inputs
+`test/asm2mir/test_asm2mir_corpus.py` covers the original 25 supported `.ll` inputs
 using fresh `llc` output, MIR text roundtrips, and assembly to object files.
 Execution tests also exercise conditional moves, LEA arithmetic, memory
 arithmetic, and symbolic addresses. See [SURVEY.md](SURVEY.md) for the broader

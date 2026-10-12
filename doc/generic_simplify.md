@@ -476,7 +476,7 @@ examples are KNOWN in `simplify_test.py`):
 ## Checking against combinespec
 
 `simplify_test.py` prints the simplified generic MIR of the functions in a
-`.ll` file by default; `test/simplify.bitcast.t` uses that mode. Checking against
+`.ll` file by default; `test/simplify/simplify.bitcast.t` uses that mode. Checking against
 combinespec is a separate mode that has to be asked for:
 
 ```bash

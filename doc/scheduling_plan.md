@@ -5,9 +5,9 @@ The research supporting this design is in
 is `scheduler/pressure.py`, selected with:
 
 ```sh
-uv run python cg_test.py --scheduler=pressure --register-pressure test/queens.ll
-uv run python scripts/schedule_compare.py test/queens.ll test/euclid.ll
-uv run python scripts/schedule_compare.py --regalloc=two-phase test/queens.ll
+uv run python cg_test.py --scheduler=pressure --register-pressure test/inputs/queens.ll
+uv run python scripts/schedule_compare.py test/inputs/queens.ll test/inputs/euclid.ll
+uv run python scripts/schedule_compare.py --regalloc=two-phase test/inputs/queens.ll
 ```
 
 The default remains `--scheduler=current`. Both allocators can consume either

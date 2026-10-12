@@ -39,7 +39,7 @@ def cursor_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
         pytest.skip("requires Linux x86-64 and a C toolchain")
-    source = Path(__file__).parents[1] / "shrink_wrap_cursor.ll"
+    source = Path(__file__).parents[1] / "x86/frame_layout/shrink_wrap_cursor.ll"
     module = parse(StringIO(source.read_text()))
     assert module is not None
     output = StringIO()

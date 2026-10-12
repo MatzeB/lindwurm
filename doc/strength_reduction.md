@@ -242,7 +242,7 @@ choice depends on:
   since its caller treats a base it passes as split off.
   McCat/05-eks' Jacobi addresses two rows through recurrences of three
   enclosing loops: without that, both became one address without either
-  row (test/lsr_nested_base.ll).
+  row (test/x86/loops/lsr_nested_base.ll).
 
 What remains different:
 

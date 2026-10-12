@@ -332,7 +332,7 @@ def test_native_shared_storage_preserves_values(tmp_path: Path) -> None:
 def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
     # A loop with many simultaneous values already exercises spilling. The
     # switch must preserve reconstruction and only affect final offsets.
-    source = Path("test/regalloc_carry_fixed.ll")
+    source = Path("test/x86/regalloc/regalloc_carry_fixed.ll")
     frames = []
     for options in ([], ["--stack-coloring"], ["--no-stack-coloring"]):
         output = tmp_path / f"frame-{len(frames)}.mir"

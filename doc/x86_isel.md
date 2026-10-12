@@ -59,7 +59,7 @@ unspecified upper bits of a physical register. Unrestricted unsigned i32
 still widens to signed i64; unrestricted unsigned i64 keeps the rounded-half
 conversion sequence.
 
-`test/fp_conversion_nneg.ll` checks both FP precisions, the largest signed
+`test/x86/arith/fp_conversion_nneg.ll` checks both FP precisions, the largest signed
 inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
 
 ## Values and registers
@@ -495,7 +495,7 @@ of narrow values take one of their own width.
   bound still goes into the choice of the high-half magic number, which may
   then need no pre-shift or increment.
   Vector divisions by constants run this scalar expansion per lane.
-  `test/cg.division_by_constant.t` checks every form against llc's build.
+  `test/x86/arith/cg.division_by_constant.t` checks every form against llc's build.
 - **Shifts** take an immediate count modulo the width, or a variable count.
   Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,
   a general register for the count, and no EFLAGS clobber. Otherwise the
@@ -1161,7 +1161,7 @@ any other value, where pressure first needs the register, and reloads it
 before the returns (doc/regalloc.md). Where a spill slot only ever holds the
 caller's value of one register, a push in the prologue and a pop in every
 epilogue do the same as those spills and reloads, and move the stack pointer
-besides: `lea_flags` in `test/invoke_lea_flags.ll` went from a `sub`, three
+besides: `lea_flags` in `test/x86/calls/invoke_lea_flags.ll` went from a `sub`, three
 stores, three loads and an `add` per return to three pushes and three pops.
 
 `x86/callee_saves.py` finds the slots. The values holding a register's
@@ -1187,7 +1187,7 @@ reload does; smaller encodings alone do not justify increasing execution
 frequency. This test does not credit possible SUB/ADD elimination in advance.
 A function that needs its frame at entry but borrows a callee-saved register
 only on a conditional path keeps that register's spills (`cold` and `half`
-in `test/push_pop.ll`).
+in `test/x86/frame_layout/push_pop.ll`).
 
 The prologue pushes the value holding the caller's value in the register
 itself, at the entry the entry argument. Each epilogue pops in reverse order

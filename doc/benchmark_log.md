@@ -767,7 +767,7 @@ every round (+130M). `_loop_entry_clobbers()` filtered the lookahead's
 clobbers by the loop's operation clobbers alone and so dropped
 fixed-register reads and writes; counting them puts the counter in RDI and
 the loop back to 17 instructions, 233 for the function against main's 238
-(bigfib 0.9996 now; `test/regalloc_loop_fixed_read.ll` is the shape).
+(bigfib 0.9996 now; `test/x86/regalloc_loops/regalloc_loop_fixed_read.ll` is the shape).
 Static instructions over the set: 343,750 main, 337,409 base, 334,463
 candidate; `(%rsp)` accesses 88,559, 92,347, 93,686.
 
@@ -823,13 +823,13 @@ two commits after the candidate (`8a4e3b2`, `85a3b7b`):
   once at the exit instead of copied every round. pi's loop is back to
   main's 66 instructions and the function at 81 against main's 82 (no
   callee-saved register at all: the count is stored once before the
-  call). `test/cg.regalloc_loop_restore.t`'s two `sum` loops shed the same
-  two moves per round. `test/regalloc_loop_count_call.ll` is the shape.
+  call). `test/x86/regalloc_loops/cg.regalloc_loop_restore.t`'s two `sum` loops shed the same
+  two moves per round. `test/x86/regalloc_loops/regalloc_loop_count_call.ll` is the shape.
 - S8 `_free_beside_arguments()`: when a result that feeds a block argument
   cannot have that argument's register and no dying operand's register is
   reused, the free register it takes is not another argument's of that
   block. lists' latches are back to two moves; `test_lists` 703 static
-  instructions against main's 712. `test/regalloc_list_walk.ll` is the
+  instructions against main's 712. `test/x86/regalloc/regalloc_list_walk.ll` is the
   shape. A preference among free registers only.
 
 Measured apart (main / cand2 / s9 = S9 / s89 = S9+S8). MultiSource:
@@ -875,7 +875,7 @@ slot, one needed). The reading block now reloads at its top when it has
 one predecessor and a sibling edge of the branch does not want the value
 in a register (`_restore_at_entry()`, the eleventh commit, `f31bf9c`);
 heapsort's `main` has one reload of the slot and 221 instructions
-against 223. `test/regalloc_loop_exit_restore.ll` is the shape, and
+against 223. `test/x86/regalloc_loops/regalloc_loop_exit_restore.ll` is the shape, and
 `cg.regalloc_boundary_values.t` moves the same reload behind its loop's
 back-edge branch.
 
@@ -976,7 +976,7 @@ the allocator and are taken up on `claude_2_isel` (next entry).
 
 Open: preservation across calls for values in caller-saved registers; the
 join inheritance copies on the real hot path (leval's bb8); the nested
-lookup reproducer (`test/regalloc_nested_lookup.ll`) where the inner
+lookup reproducer (`test/x86/regalloc/regalloc_nested_lookup.ll`) where the inner
 loop's carried invariant still takes the outer record's register and both
 the base and the candidate pay three transfers per entry and exit where
 main pays one.
@@ -1784,7 +1784,7 @@ to 524,956 exclusive instructions (-8.20%). Main needs 519,749, leaving a
 aggregate Callgrind's recursive contexts. Its emitted body drops from 40 to
 31 instructions, versus main's 30, and replaces ten stack accesses with
 keeping the pointer in RBX. The reduced null-check-and-four-calls case in
-`test/regalloc_preserve_eviction.ll` drops from 18 to 15 instructions on the
+`test/x86/regalloc/regalloc_preserve_eviction.ll` drops from 18 to 15 instructions on the
 non-null path; main needs 14. The remaining extra move comes from handling
 the conflict reactively after the first load.
 
@@ -2127,7 +2127,7 @@ The result is a wash, with no observed compiler-performance regression on
 these workloads. All five median changes are within 0.6%, and wall-time
 changes agree closely.
 
-The input files are `test/nsieve.ll` and cached llvm-test-suite IR for Richards,
+The input files are `test/inputs/nsieve.ll` and cached llvm-test-suite IR for Richards,
 huffbench, Adobe-C++ stepanov_vector, and MiBench security-rijndael's `aes.c`.
 `build/value-producer-bench/results.json` records every CPU/wall-time and peak-RSS
 sample, input paths and SHA-256 hashes. The driver, worker, environment details,
@@ -5282,7 +5282,7 @@ for the same cycles.
 
 ## 2026-09-26: counting down to the exit
 
-`test/queens.ll`, N=13, averaged over positions (median of three), cycles:
+`test/inputs/queens.ll`, N=13, averaged over positions (median of three), cycles:
 
 | | before | counting down | llc |
 |---|---|---|---|
@@ -5371,7 +5371,7 @@ fall-through enters an aligned block; `fabe213` fixed that.)
 
 ## 2026-09-25 `edcdfbe`, `5e154ef`: edge splitting before placement, normal scheduler
 
-`doc/placement.md`, `doc/scheduling.md`. `test/queens.ll`, 13 queens:
+`doc/placement.md`, `doc/scheduling.md`. `test/inputs/queens.ll`, 13 queens:
 
 | | innermost loop instructions | loads | efficiency core | performance core |
 |---|---|---|---|---|

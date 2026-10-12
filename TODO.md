@@ -143,7 +143,7 @@ preference assignment. Follow-ups toward libfirm's working sets, coalesced
 spill slots, weighted matching, and unwind handling are in
 `doc/regalloc_two_phase.md`.
 
-`test/spill.ll` and `test/spill_branch.ll` still spill inside their loops,
+`test/x86/regalloc/spill.ll` and `test/x86/regalloc/spill_branch.ll` still spill inside their loops,
 where the asm2mir baseline of 2026-09-11 kept them in registers. Things to
 look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
 
@@ -239,7 +239,7 @@ Left to do:
   - Rematerializable invariants are carried only through loops without
     calls. In a loop with one, the clone made on the way in got a register
     the call clobbers, while the allocator's handling of loop constants
-    keeps the original in one that survives (test/regalloc_loop_constants.ll).
+    keeps the original in one that survives (test/x86/regalloc_loops/regalloc_loop_constants.ll).
     Deciding the clone's register with the same preference would lift that.
   - The callee-saved register an argument needs across a call in the loop
     costs a save and a restore per call of the function, which the choice
@@ -358,7 +358,7 @@ next to a `sub` of the same operands shares its flags through the x86 CSE
 policy (`x86/cse.py`), which placement runs over the whole function.
 
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
-  its `neg` + `cmovl` (`test/cg.abs.t` has a `test` more since). That needs a
+  its `neg` + `cmovl` (`test/x86/conditions/cg.abs.t` has a `test` more since). That needs a
   rule of its own, in the CSE policy or in combine.
 
 Still to do from the list of comparison patterns:
@@ -575,7 +575,7 @@ a 1336-byte frame against llc's 344. Left:
 ## Global data: what is left
 
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
-(`doc/x86_emit.md`); of the forms `test/globals.ll` has, these remain:
+(`doc/x86_emit.md`); of the forms `test/llvm_parse/globals.ll` has, these remain:
 
 - Thread-local variables: `.tdata`/`.tbss` and `@tpoff`/`__tls_get_addr`
   access in instruction selection, per TLS model.

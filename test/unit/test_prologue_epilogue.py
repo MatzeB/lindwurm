@@ -271,8 +271,10 @@ def test_verifier_checks_lowered_frame_prerequisites(required: Property) -> None
     )
 
 
-_PUSH_POP = (Path(__file__).parents[1] / "push_pop.ll").read_text(encoding="utf-8")
-_BINARYTREES = (Path(__file__).parents[1] / "binarytrees.ll").read_text(
+_PUSH_POP = (Path(__file__).parents[1] / "x86/frame_layout/push_pop.ll").read_text(
+    encoding="utf-8"
+)
+_BINARYTREES = (Path(__file__).parents[1] / "x86/emit/binarytrees.ll").read_text(
     encoding="utf-8"
 )
 
