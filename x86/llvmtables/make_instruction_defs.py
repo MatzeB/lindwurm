@@ -306,6 +306,19 @@ def adjust(data: dict[str, Instance]) -> None:
         # for now...
         instance["Uses"] = []
 
+    # The calls of thread-local access: `lea sym@TLSGD` or `sym@TLSLD` and the
+    # call to __tls_get_addr, which the linker relaxes as one piece, and
+    # Darwin's load of a variable's descriptor and indirect call through it.
+    # Like calls they take their clobbers per instance, and RAX is their one
+    # result; their assembly is in x86/emit.py. They read no memory the
+    # program can write, so they take no state (doc/x86_isel.md).
+    for name in ("TLS_addr64", "TLS_base_addr64", "TLSCall_64"):
+        instance = data[name]
+        instance["Uses"] = []
+        instance["Defs"] = [d for d in instance["Defs"] if d["def"] == "RAX"]
+        instance["clobbers"] = 1
+        instance["AsmString"] = ""
+
     # Imported direct tail calls already have their stack/epilogue in place.
     # Keep a real terminal jump with an explicit memory-state dependency; ABI
     # register operands are supplied by the importer just as for ordinary calls.

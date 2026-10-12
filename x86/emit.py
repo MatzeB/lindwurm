@@ -52,6 +52,9 @@ from .gen.instructions import (
     I_V_SETALLONES,
     I_MOV32r0,
     I_MULX64Hrr,
+    I_TLS_addr64,
+    I_TLS_base_addr64,
+    I_TLSCall_64,
 )
 from .gen.registers import X86SubReg
 from .operands import (
@@ -105,6 +108,9 @@ class _AssemblyFormat:
     constructors_priority: str | None
     destructors: str | None
     destructors_priority: str | None
+    # Darwin's thread-local variables: each has a descriptor that code calls
+    # through, and its image under another name. ELF has `.tdata`/`.tbss`.
+    thread_local_descriptors: bool
 
     def private_label(self, name: str) -> str:
         """Name a temporary label omitted from the object symbol table."""
@@ -154,6 +160,7 @@ _ASSEMBLY_FORMATS = {
         constructors_priority='.section\t.init_array.{priority:05d},"aw",@init_array',
         destructors='.section\t.fini_array,"aw",@fini_array',
         destructors_priority='.section\t.fini_array.{priority:05d},"aw",@fini_array',
+        thread_local_descriptors=False,
     ),
     ObjectFormat.MACHO: _AssemblyFormat(
         global_prefix="_",
@@ -177,6 +184,7 @@ _ASSEMBLY_FORMATS = {
         constructors_priority=None,
         destructors=None,
         destructors_priority=None,
+        thread_local_descriptors=True,
     ),
 }
 
@@ -375,6 +383,24 @@ def _write_register_op(operation: MIOperation, spec: WriteRegister) -> str:
     return _att_register(register)
 
 
+# Relocations an immediate or a displacement without base register can have:
+# the symbol's address, or a thread-local variable's offset.
+_IMMEDIATE_RELOCATIONS = {
+    RelocationType.ABSOLUTE: "",
+    RelocationType.TPOFF: "@TPOFF",
+    RelocationType.DTPOFF: "@DTPOFF",
+}
+# RIP-relative references to something the linker sets up for a symbol.
+_RIP_RELOCATIONS = {
+    RelocationType.RIPREL: "",
+    RelocationType.GOTPCREL: "@GOTPCREL",
+    RelocationType.GOTTPOFF: "@GOTTPOFF",
+    RelocationType.TLSGD: "@TLSGD",
+    RelocationType.TLSLD: "@TLSLD",
+    RelocationType.TLVP: "@TLVP",
+}
+
+
 def _immediate_op(
     ctx: _EmitContext, operation: MIOperation, spec: ImmediateOperand
 ) -> str:
@@ -382,10 +408,11 @@ def _immediate_op(
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
     if isinstance(value, ConstantAddress):
-        assert spec.symbolic and value.relocation is RelocationType.ABSOLUTE
+        assert spec.symbolic and value.relocation in _IMMEDIATE_RELOCATIONS
         symbol = value.symbol_or_stackaddress
         assert isinstance(symbol, str)
         result = "$" + _symbol_name(ctx, symbol)
+        result += _IMMEDIATE_RELOCATIONS[value.relocation]
         if value.offset:
             result += f"{value.offset:+d}"
         return result
@@ -461,13 +488,11 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
                 result = _jump_table_label(ctx, ctx.jump_table_numbers[symbol])
             else:
                 result = _symbol_name(ctx, symbol)
-            if relocation is RelocationType.ABSOLUTE:
-                pass
-            elif relocation is RelocationType.RIPREL:
+            if relocation in _IMMEDIATE_RELOCATIONS:
+                result += _IMMEDIATE_RELOCATIONS[relocation]
+            elif relocation in _RIP_RELOCATIONS:
                 base_reg = "%rip"
-            elif relocation is RelocationType.GOTPCREL:
-                base_reg = "%rip"
-                result += "@GOTPCREL"
+                result += _RIP_RELOCATIONS[relocation]
             else:
                 raise Exception(f"Unsupported/invalid relocation {relocation}")
         else:
@@ -480,8 +505,13 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
     base = address_properties.base
     index = address_properties.index
     if base_reg is None and base < 0 and index < 0:
-        # An absolute address, such as that of a load from null.
-        return result or "0"
+        # An absolute address, such as that of a load from null, or one
+        # relative to a segment base: `%fs:0`.
+        result = result or "0"
+    if address_properties.segment is not None:
+        result = f"%{address_properties.segment.value}:{result}"
+    if base_reg is None and base < 0 and index < 0:
+        return result
 
     result += "("
     if base_reg is not None:
@@ -536,6 +566,14 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
+    # The general dynamic sequence is padded to 16 bytes, which is what lets
+    # the linker relax it into another model in place; local dynamic needs no
+    # padding (System V x86-64 TLS ABI, as LLVM's X86MCInstLower).
+    I_TLS_addr64: "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\tdata16\n\trex64\n"
+    "\tcallq\t__tls_get_addr@PLT",
+    I_TLS_base_addr64: "leaq\t$sym, %rdi\n\tcallq\t__tls_get_addr@PLT",
+    # Darwin: call the function in the variable's descriptor with its address.
+    I_TLSCall_64: "movq\t$sym, %rdi\n\tcallq\t*(%rdi)",
 }
 _AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_V_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",

@@ -50,6 +50,7 @@ _CONSTANTS = (
     ops.I_FloatConstant,
     ops.I_Constant,
     ops.I_Global,
+    ops.I_ThreadLocal,
     ops.I_UndefValue,
     ops.I_PoisonValue,
 )

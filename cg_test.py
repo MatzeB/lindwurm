@@ -280,7 +280,7 @@ def cg_function(
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     run_ctx = ctx.pass_context
-    policy = x86_policy(llvm_function)
+    policy = replace(x86_policy(llvm_function), object_format=ctx.object_format)
     if not ctx.x86_isel_am_protect:
         policy = replace(policy, isel_am_protect=False)
     if not ctx.select_diamonds:

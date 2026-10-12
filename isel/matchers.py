@@ -32,6 +32,7 @@ from isel.generic_ops import (
 )
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Function
+from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type
 from mir.arbitrary import ARBITRARY
@@ -62,6 +63,18 @@ def payload(value: Value) -> object:
         assert isinstance(owner.properties, LLVMSource)
         return owner.properties.value
     return value
+
+
+def thread_local_variable(value: Value) -> GlobalValue | None:
+    """The variable whose address an I_ThreadLocal definition is."""
+    owner = value.owner
+    if owner.name is not ops.I_ThreadLocal:
+        return None
+    assert isinstance(owner, Operation)
+    assert isinstance(owner.properties, LLVMSource)
+    variable = owner.properties.value
+    assert isinstance(variable, GlobalValue)
+    return variable
 
 
 def is_undef_or_poison(value: Value) -> bool:

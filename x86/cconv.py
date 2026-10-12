@@ -46,6 +46,13 @@ GR_CALLEE_SAVED_UNITS: RegisterUnits = 0
 for register in GR_CALLEE_SAVED:
     GR_CALLEE_SAVED_UNITS |= register.register_units
 
+# What a call of the C convention may change.
+CALL_CLOBBERS: RegisterUnits = (
+    (CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS)
+    | R_EFLAGS.register_units
+    | CLS_VR128.register_units
+)
+
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
@@ -65,11 +72,7 @@ def decide_calling_conv(
     """
     callee_saves: list[Register] = []
     if for_call:
-        clobbers = (
-            (CLS_GR64.register_units & ~GR_CALLEE_SAVED_UNITS)
-            | R_EFLAGS.register_units
-            | CLS_VR128.register_units
-        )
+        clobbers = CALL_CLOBBERS
     else:
         callee_saves.extend(GR_CALLEE_SAVED)
         clobbers = 0

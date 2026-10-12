@@ -322,7 +322,16 @@ from ..gen.registers import (
     R_RCX,
     X86SubReg,
 )
-from ..generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
+from ..generic_ops import (
+    I_FloatAbs,
+    I_FloatNeg,
+    I_FPToUI64,
+    I_ThreadPointer,
+    I_TLSAddress,
+    I_TLSModuleBase,
+    I_TLSOffset,
+    I_TLVAddress,
+)
 from ..instruction_lists import FLAG_PRODUCERS, FMA_FORMS
 from ..operands import (
     CCODE,
@@ -348,6 +357,7 @@ from . import (
     _isel_fp_select,
     _isel_intrinsics,
     _isel_switch,
+    _isel_tls,
     _isel_vectors,
 )
 from ._isel_address import AddressMatch, match_address, protected_addresses
@@ -397,6 +407,9 @@ def _isel_address_op(
     assert isinstance(properties, AddressProperties)
     properties.address = address.address
     properties.scale = address.scale
+    # A LEA computes the offset only; its segment would be ignored.
+    assert address.segment is None or operation.name not in (I_LEA64r, I_LEA64_32r)
+    properties.segment = address.segment
     llvm_base = address.base
     llvm_index = address.index
     if (
@@ -3260,6 +3273,7 @@ def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
         bits=bits,
         fold_root=True,
         protected=ctx.protected_addresses,
+        segment=False,
     )
     if address.base is source_value or address.index is source_value:
         return None
@@ -3732,7 +3746,11 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
 
 def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
     address = match_address(
-        source_value, ctx.data_layout, fold_root=True, protected=ctx.protected_addresses
+        source_value,
+        ctx.data_layout,
+        fold_root=True,
+        protected=ctx.protected_addresses,
+        segment=False,
     )
     if address.base is source_value or address.index is source_value:
         raise Exception("Address expression cannot be represented by a supported LEA")
@@ -3745,6 +3763,8 @@ def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
 
 def _isel_ptradd(ctx: X86ISel, operation: Operation) -> Value:
     if (result := _isel_carry_arithmetic(ctx, operation, subtract=False)) is not None:
+        return result
+    if (result := _isel_tls.select_initial_exec_add(ctx, operation)) is not None:
         return result
     return _isel_address(ctx, isel_parent(ctx, operation), g.result_value(operation))
 
@@ -4519,6 +4539,7 @@ def _same_address(ctx: X86ISel, first: Value, second: Value) -> bool:
     b = match_address(second, layout, fold_root=True)
     return (
         a.address == b.address
+        and a.segment is b.segment
         and a.scale == b.scale
         and _same_address_term(a.base, b.base)
         and _same_address_term(a.index, b.index)
@@ -5008,6 +5029,11 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     I_FloatAbs: _isel_fp_sign,
     I_FloatNeg: _isel_fp_sign,
     I_FPToUI64: _isel_fp_to_u64,
+    I_ThreadPointer: _isel_tls.select_thread_pointer,
+    I_TLSOffset: _isel_tls.select_tls_offset,
+    I_TLSAddress: _isel_tls.select_tls_address,
+    I_TLSModuleBase: _isel_tls.select_tls_module_base,
+    I_TLVAddress: _isel_tls.select_tlv_address,
     generic_ops.I_Constant: _isel_constant,
     generic_ops.I_IntConstant: _isel_native_int_constant,
     generic_ops.I_FloatConstant: _isel_float_constant,

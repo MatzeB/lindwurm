@@ -25,8 +25,14 @@ the same directives as functions (`symbol_directives()`).
 `llvm.used`, `llvm.compiler.used` and globals in the `llvm.metadata` section
 only tell LLVM what to keep and emit nothing.
 
-Not supported: thread-local variables, `blockaddress`, and constant
-expressions other than address offsets.
+Thread-local variables hold the initial image of each thread's copy: in
+`.tdata`, or `.tbss` when all zeros (ELF); on Mach-O the image goes to
+`__thread_data` or `__thread_bss` under the name `<symbol>$tlv$init`, and
+the symbol itself names the descriptor in `__thread_vars` that code calls
+through (`_emit_thread_local()`).
+
+Not supported: `blockaddress`, and constant expressions other than address
+offsets.
 """
 
 from __future__ import annotations
@@ -483,6 +489,91 @@ def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
     return f'.section\t{name},"{flags}G",@{type},{_quoted(group)},comdat'
 
 
+def _thread_local_bss(global_variable: GlobalVariable) -> bool:
+    """Whether the variable's image is all zeros and can be left out of the
+    object, as LLVM's isSuitableForBSS(): not for a constant or one with a
+    section of its own."""
+    return (
+        not global_variable.constant
+        and global_variable.section is None
+        and _all_zero(global_variable.operands[0])
+    )
+
+
+def _elf_thread_local_section(global_variable: GlobalVariable) -> str:
+    bss = _thread_local_bss(global_variable)
+    type = "nobits" if bss else "progbits"
+    explicit = global_variable.section
+    name = (
+        explicit.decode(errors="replace")
+        if explicit is not None
+        else ".tbss"
+        if bss
+        else ".tdata"
+    )
+    comdat = global_variable.comdat
+    if comdat is None or comdat.selection_kind is ComdatSelectionKind.NO_DEDUPLICATE:
+        return f'.section\t{name},"awT",@{type}'
+    return f'.section\t{name},"awTG",@{type},{_quoted(comdat.name)},comdat'
+
+
+def _emit_thread_local(
+    out: TextIO,
+    global_variable: GlobalVariable,
+    symbol: str,
+    writer: _DataWriter,
+    format: _AssemblyFormat,
+    layout: DataLayout,
+) -> None:
+    """A thread-local variable's initial image, and on Mach-O its descriptor.
+
+    A common one is a weak definition, as LLVM emits it: there are no common
+    thread-local symbols. Mach-O code calls the function in the descriptor,
+    `__tlv_bootstrap` until the runtime has set the variable up for a thread,
+    with the descriptor's address (`_x@TLVP`); its third word points at the
+    image."""
+    initializer = global_variable.operands[0]
+    value_type = global_variable.value_type
+    size = layout.alloc_size(value_type)
+    alignment = _alignment(global_variable, layout)
+    linkage = global_variable.linkage
+    if linkage is Linkage.COMMON:
+        linkage = Linkage.WEAK_ANY
+    directives = symbol_directives(format, symbol, linkage, global_variable.visibility)
+    if not format.thread_local_descriptors:
+        out.write(f"{_elf_thread_local_section(global_variable)}\n")
+        if alignment > 1:
+            out.write(f".p2align\t{alignment.bit_length() - 1}\n")
+        out.write(directives)
+        out.write(format.object_type.format(name=symbol))
+        out.write(f"{symbol}:\n")
+        writer.constant(initializer, value_type)
+        writer.finish()
+        assert writer.written == size
+        out.write(format.object_size.format(name=symbol, size=size))
+        return
+    if global_variable.section is not None:
+        raise ValueError(f"Thread-local {global_variable.name} with a section")
+    image = symbol[:-1] + '$tlv$init"' if symbol.endswith('"') else symbol + "$tlv$init"
+    if _thread_local_bss(global_variable):
+        out.write(f".tbss\t{image}, {size}, {alignment.bit_length() - 1}\n")
+    else:
+        out.write(".section\t__DATA,__thread_data,thread_local_regular\n")
+        if alignment > 1:
+            out.write(f".p2align\t{alignment.bit_length() - 1}\n")
+        out.write(f"{image}:\n")
+        writer.constant(initializer, value_type)
+        writer.finish()
+        assert writer.written == size
+    out.write(".section\t__DATA,__thread_vars,thread_local_variables\n")
+    out.write(".p2align\t3\n")
+    out.write(directives)
+    out.write(f"{symbol}:\n")
+    out.write(f"\t.quad\t{format.global_prefix}_tlv_bootstrap\n")
+    out.write("\t.quad\t0\n")
+    out.write(f"\t.quad\t{image}\n")
+
+
 def _emit_global(
     out: TextIO,
     global_variable: GlobalVariable,
@@ -511,7 +602,8 @@ def _emit_global(
         # Another object defines it; this copy only served optimization.
         return
     if global_variable.thread_local_mode is not None:
-        raise ValueError(f"Thread-local variable {name} is not supported")
+        _emit_thread_local(out, global_variable, symbol, writer, format, layout)
+        return
 
     initializer = operands[0]
     value_type = global_variable.value_type

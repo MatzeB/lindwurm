@@ -82,8 +82,20 @@ name. `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
 `.fini_array` entries (Mach-O `__mod_init_func`), with the priority in the
 section name; `llvm.used` and the `llvm.metadata` section emit nothing.
 
-Not supported: thread-local variables, which also need TLS access in
-instruction selection; `blockaddress`, which needs `indirectbr`; vectors of
+A thread-local variable's initializer is the image each thread's copy
+starts from. ELF puts it in `.tdata`, or in `.tbss` when it is all zeros and
+neither constant nor in a section of its own (LLVM's `isSuitableForBSS()`),
+with the `T` flag that makes the assembler give the symbol the TLS type; a
+comdat member gets its group, an explicit section the same flags, and a
+common variable becomes a weak definition, since there are no common TLS
+symbols. Mach-O keeps the image under `<symbol>$tlv$init`, in
+`__thread_data` or as a `.tbss` zero fill, and the symbol itself names a
+descriptor in `__thread_vars`: `__tlv_bootstrap`, a word for the runtime and
+the image's address. Code calls the function in the descriptor
+(doc/x86_isel.md). How code reaches the variables, in each TLS model, is in
+doc/x86_isel.md.
+
+Not supported: `blockaddress`, which needs `indirectbr`; vectors of
 addresses from a vector `getelementptr`; pointer authentication, which x86
 does not have; aliases and ifuncs.
 

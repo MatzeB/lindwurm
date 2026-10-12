@@ -138,6 +138,12 @@ class FloatConstant:
 # Other constants and globals remain opaque definitions in the entry block.
 I_Constant = _name("Constant")
 I_Global = _name("Global")
+# The address of a thread-local variable in the running thread, its payload
+# the variable as for I_Global. Unlike a global's, this is no link-time
+# constant, and targets expand it into their TLS access sequences before
+# selection. It is pure: a thread's variables stay where they are while a
+# function runs (LLVM's llvm.threadlocal.address is the same value).
+I_ThreadLocal = _name("ThreadLocal")
 I_InlineAsm = _name("InlineAsm")
 I_MetadataAsValue = _name("MetadataAsValue")
 
@@ -217,4 +223,8 @@ def constant_operation_name(value: Constant) -> OperationName:
         return I_PoisonValue
     if isinstance(value, UndefValue):
         return I_UndefValue
-    return I_Global if isinstance(value, GlobalValue) else I_Constant
+    if isinstance(value, GlobalValue):
+        if getattr(value, "thread_local_mode", None) is not None:
+            return I_ThreadLocal
+        return I_Global
+    return I_Constant

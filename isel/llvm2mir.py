@@ -273,6 +273,27 @@ def _no_code_intrinsic(instruction: Instruction) -> bool:
     ) or name.startswith(("llvm.dbg.", "llvm.lifetime.start.p", "llvm.lifetime.end.p"))
 
 
+def _threadlocal_address(instruction: Instruction) -> bool:
+    """`llvm.threadlocal.address(@var)`: the address of the thread-local
+    variable `@var` in this thread, which is what `@var` itself transfers to
+    (I_ThreadLocal). The call is no operation of its own."""
+    if not isinstance(instruction, llvm_instructions.Call):
+        return False
+    target = instruction.operands[CallBase.OP_target]
+    if not isinstance(target, Function) or not target.name.startswith(
+        "llvm.threadlocal.address."
+    ):
+        return False
+    arguments = instruction.arguments
+    if (
+        instruction.bundles
+        or len(arguments) != 1
+        or getattr(arguments[0], "thread_local_mode", None) is None
+    ):
+        raise ValueError(f"Invalid {target.name}: needs a thread-local variable")
+    return True
+
+
 def _fixed_entry_alloca(instruction: Instruction, entry: BasicBlock) -> bool:
     if (
         not isinstance(instruction, Alloca)
@@ -427,6 +448,7 @@ def llvm2mir(
                 and _fixed_entry_alloca(instruction, llvm_function.basic_blocks[0])
             )
             or (no_code_intrinsic_state and _no_code_intrinsic(instruction))
+            or _threadlocal_address(instruction)
         ),
         parallel_read=lambda instruction: (
             parallel_read_calls and _parallel_read_call(instruction)
@@ -490,6 +512,10 @@ def llvm2mir(
         for instruction in source:
             if isinstance(instruction, Phi):
                 continue
+            if _threadlocal_address(instruction):
+                assert isinstance(instruction, CallBase)
+                values[instruction] = transfer.value(instruction.arguments[0])
+                continue
             operation = Operation(
                 _operation_name(instruction), block, LLVMSource(instruction)
             )
@@ -513,7 +539,7 @@ def llvm2mir(
     # order is only storage order: SCHEDULED is deliberately absent.
     for source in llvm_function.basic_blocks:
         for instruction in source:
-            if isinstance(instruction, Phi):
+            if isinstance(instruction, Phi) or instruction not in operations:
                 continue
             operation = operations[instruction]
             # Returns carry their data on the ABI exit edge only.

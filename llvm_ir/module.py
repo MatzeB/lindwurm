@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .attributes import AttributeGroup
+from .constants import ConstantInt
 from .data_layout import DataLayout
 from .function import Function
 from .globals import Comdat, GlobalValue
-from .metadata import MDNode, NamedMetadata
+from .metadata import MDNode, MDString, MDTuple, NamedMetadata, ValueAsMetadata
 from .types import IdentifiedStructType
 
 
@@ -58,6 +59,26 @@ class Module:
         one. An empty string uses LLVM defaults, not the target triple.
         """
         return DataLayout(self.data_layout)
+
+    def module_flag(self, name: str) -> int | None:
+        """The integer value of the `!llvm.module.flags` entry `name`, such as
+        "PIC Level", or None when the module has no such integer flag. An
+        entry is `!{i32 behavior, !"name", value}`."""
+        for named in self.named_metadata:
+            if named.name != "llvm.module.flags":
+                continue
+            for node in named.operands:
+                if not isinstance(node, MDTuple) or len(node.operands) != 3:
+                    continue
+                _behavior, key, value = node.operands
+                if (
+                    isinstance(key, MDString)
+                    and key.value == name.encode()
+                    and isinstance(value, ValueAsMetadata)
+                    and isinstance(value.value, ConstantInt)
+                ):
+                    return value.value.value
+        return None
 
     def add_global(self, global_: GlobalValue) -> None:
         if isinstance(global_, Function):

@@ -203,7 +203,13 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
     base = operation.operands[address.base].value if address.base >= 0 else None
     index = operation.operands[address.index].value if address.index >= 0 else None
     add_address_op(
-        combined, op.OP_dst, copy(address.address), base, index, address.scale
+        combined,
+        op.OP_dst,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
     )
     state = add_state_res(combined, op.RES_state)
     replace_uses_with(result(operation, I_MOV8mr.RES_state), state)

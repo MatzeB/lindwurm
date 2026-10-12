@@ -63,6 +63,24 @@ class RelocationType(Enum):
     GOTPCREL = 2
     STACK_ADDRESS = 3
     PLT = 4
+    # Thread-local storage (doc/x86_isel.md): the offset of a variable from
+    # the thread pointer (local exec) or from its module's block (local
+    # dynamic), both absolute 32-bit values; and RIP-relative references to
+    # the GOT entry holding the thread pointer offset (initial exec), to the
+    # GOT pair `__tls_get_addr` takes (general and local dynamic), and to a
+    # Darwin variable's descriptor.
+    TPOFF = 5
+    DTPOFF = 6
+    GOTTPOFF = 7
+    TLSGD = 8
+    TLSLD = 9
+    TLVP = 10
+
+
+class Segment(Enum):
+    """A segment override; `%fs:` addresses relative to the thread pointer."""
+
+    FS = "fs"
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -88,6 +106,7 @@ class AddressProperties:
     base: int = -1  # operand index or -1
     index: int = -1  # operand index or -1
     scale: int = 0  # po2-scale (aka how much to left-shift "index" value)
+    segment: Segment | None = None
 
     def jump_table_references(self) -> Iterable[MIJumpTable]:
         if self.address is not None:
@@ -359,6 +378,7 @@ def add_address_op(
     base: Value | None,
     index: Value | None,
     scale: int,
+    segment: Segment | None = None,
 ) -> None:
     assert isinstance(operand_spec, AddressOperand)
     operation_properties = operation.properties
@@ -368,6 +388,7 @@ def add_address_op(
     assert isinstance(properties, AddressProperties)
     properties.address = address
     properties.scale = scale
+    properties.segment = segment
     if base is not None:
         constraint = RegisterClassOperand(CLS_GR64)
         operand = add_mi_operand(operation, constraint)

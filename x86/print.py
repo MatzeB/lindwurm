@@ -64,6 +64,9 @@ def _address_str(
     """
     address = address_properties.address
     result = _constant_address_str(address, function) if address is not None else ""
+    segment = address_properties.segment
+    if segment is not None:
+        result = f"%{segment.value}:{result or '0'}"
 
     base = address_properties.base
     index = address_properties.index

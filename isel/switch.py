@@ -391,6 +391,7 @@ def _nonconstant_operations(block: Block) -> list[Operation]:
             generic_ops.I_FloatConstant,
             generic_ops.I_IntConstant,
             generic_ops.I_Global,
+            generic_ops.I_ThreadLocal,
             generic_ops.I_UndefValue,
             generic_ops.I_PoisonValue,
             ARBITRARY,

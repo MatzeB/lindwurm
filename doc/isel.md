@@ -42,7 +42,11 @@ classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct
 `I_UndefValue` and `I_PoisonValue` operations with no operands or payload; their
 single result carries the type. Other constants use `I_Constant`, and LLVM
 global values use `I_Global`; either operation holds its source object without
-copying the constant-expression operands. Instruction operations retain their
+copying the constant-expression operands. A thread-local variable becomes an
+`I_ThreadLocal` instead, since its address is no link-time constant but
+depends on the thread, and `llvm.threadlocal.address(@var)` is that same
+value rather than a call; targets expand it per TLS model (for x86 see
+doc/x86_isel.md). Instruction operations retain their
 original LLVM value as properties so flags, predicates, attributes, metadata
 and other details remain available to subsequent lowering.
 LLVM types initially remain attached to SSA values. Later phases can replace

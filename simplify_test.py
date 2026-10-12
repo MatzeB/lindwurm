@@ -79,6 +79,7 @@ CONSTANT_NAMES = frozenset(
         ops.I_UndefValue,
         ops.I_PoisonValue,
         ops.I_Global,
+        ops.I_ThreadLocal,
     )
 )
 # Pairs where generic MIR deliberately simplifies differently than LLVM.

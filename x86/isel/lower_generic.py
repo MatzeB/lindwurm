@@ -56,6 +56,7 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
+from x86.isel.thread_local import lower_thread_locals
 from x86.policy import X86Policy
 
 _LIBM = frozenset(
@@ -321,6 +322,8 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_resume(operation)
                 ):
                     changed = again = True
+    # Expanded constant expressions may have exposed more of them.
+    changed |= lower_thread_locals(function, policy)
     return changed
 
 

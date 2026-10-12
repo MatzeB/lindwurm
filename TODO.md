@@ -577,14 +577,19 @@ a 1336-byte frame against llc's 344. Left:
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
 (`doc/x86_emit.md`); of the forms `test/llvm_parse/globals.ll` has, these remain:
 
-- Thread-local variables: `.tdata`/`.tbss` and `@tpoff`/`__tls_get_addr`
-  access in instruction selection, per TLS model.
 - `blockaddress`, together with `indirectbr` in instruction selection:
   address-taken blocks need labels that survive block layout (evalloop).
 - A vector `getelementptr` in an initializer, element by element.
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still
   only become `.weak`.
+- Thread-local variables (doc/x86_isel.md): TLS descriptors
+  (`-mtls-dialect=gnu2`), `call *__tls_get_addr@GOTPCREL(%rip)` for modules
+  with "RtLibUseGOT" (`-fno-plt`), pointers in address spaces 256/257 as
+  `%gs:`/`%fs:` accesses, and the large code model. On Darwin each access
+  calls through the descriptor, as llc does, even for a variable of the
+  module that is accessed several times; CSE shares only the calls for one
+  variable.
 
 The parser also carries GC names, prefix/prologue data, personality
 functions and metadata attachments; parsing and round-tripping them does not

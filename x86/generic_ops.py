@@ -3,6 +3,11 @@
 These retain scalar floating-point types until selection. FloatNeg/FloatAbs
 carry their bit mask as operand 1. FPToUI64 carries its 2**63 threshold there.
 All three are pure; their constants pass through ordinary legalization.
+
+The thread-local operations are what x86/isel/thread_local.py expands a
+thread-local address into. They take no operands and are pure, the calls
+among them included; their attributes name the variable (`symbol`) and the
+model. See doc/x86_isel.md.
 """
 
 from __future__ import annotations
@@ -12,3 +17,17 @@ from ir.ir import OperationName
 I_FloatNeg = OperationName("I_X86FloatNeg")
 I_FloatAbs = OperationName("I_X86FloatAbs")
 I_FPToUI64 = OperationName("I_X86FPToUI64")
+
+# The thread pointer, read from %fs:0; `segment` says that addressing may
+# use the %fs segment instead.
+I_ThreadPointer = OperationName("I_X86ThreadPointer")
+# A variable's offset (i64): from the thread pointer as an immediate (local
+# exec) or loaded from the GOT (initial exec), or from its module's block
+# (local dynamic).
+I_TLSOffset = OperationName("I_X86TLSOffset")
+# __tls_get_addr for the variable (general dynamic) or for the base of the
+# module's block (local dynamic).
+I_TLSAddress = OperationName("I_X86TLSAddress")
+I_TLSModuleBase = OperationName("I_X86TLSModuleBase")
+# Darwin: a call through the variable's descriptor.
+I_TLVAddress = OperationName("I_X86TLVAddress")

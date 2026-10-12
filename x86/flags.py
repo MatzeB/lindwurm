@@ -77,7 +77,13 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     load = Operation(load_opcode, INVALID_BLOCK, load_opcode.properties_type())
     add_state_op(load, load_opcode.OP_state, state)
     add_address_op(
-        load, load_opcode.OP_src, copy(address.address), base, index, address.scale
+        load,
+        load_opcode.OP_src,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
     )
     load_state = add_state_res(load, load_opcode.RES_state)
     loaded = add_reg_res(load, load_opcode.RES_dst)
@@ -122,7 +128,13 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
     load = Operation(load_opcode, INVALID_BLOCK, load_opcode.properties_type())
     add_state_op(load, load_opcode.OP_state, state)
     add_address_op(
-        load, load_opcode.OP_src, copy(address.address), base, index, address.scale
+        load,
+        load_opcode.OP_src,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
     )
     load_state = add_state_res(load, load_opcode.RES_state)
     loaded = add_reg_res(load, load_opcode.RES_dst)
@@ -153,7 +165,13 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
     add_state_op(store, store_opcode.OP_state, load_state)
     add_reg_op(store, store_opcode.OP_src, computed)
     add_address_op(
-        store, store_opcode.OP_dst, copy(address.address), base, index, address.scale
+        store,
+        store_opcode.OP_dst,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
     )
     store_state = add_state_res(store, store_opcode.RES_state)
 

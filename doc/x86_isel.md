@@ -418,6 +418,109 @@ Immediates: 32-bit operations take a 32-bit immediate, 64-bit ones a
 sign-extended 32-bit immediate (`_match_arithmetic_immediate()`); comparisons
 of narrow values take one of their own width.
 
+## Thread-local variables
+
+The address of a thread-local variable differs from thread to thread, so
+unlike a global's it is no link-time constant. `llvm2mir` makes a reference
+to one an `I_ThreadLocal` (the variable as payload, like `I_Global`), and
+`llvm.threadlocal.address(@var)` is the same value: the call becomes no
+operation of its own. `I_ThreadLocal` is pure, since a thread's variables do
+not move while a function runs; `cse_constants` shares it like a global.
+
+### Models
+
+`x86/isel/thread_local.py:tls_model()` decides as LLVM's
+`TargetMachine::getTLSModel()`. Code for a shared library cannot know where
+its variables are relative to the thread pointer: a variable of its own
+(`dso_local`) is at a known offset in the module's TLS block (local dynamic),
+any other needs `__tls_get_addr` (general dynamic). An executable knows the
+offsets of its own variables at link time (local exec) and finds those of
+the others in the GOT (initial exec). The module flags say which: a "PIC
+Level" without a "PIE Level" is a shared library (`X86Policy.shared_library`).
+The model the IR declares wins where it is more specific (later in GD, LD,
+IE, LE). Since this backend always writes position-independent code
+otherwise, IR without the flags gets the executable models, as `llc` without
+`-relocation-model=pic` does.
+
+The sequences, as `llc` writes them:
+
+| model | address of `x` | load of `x` |
+|---|---|---|
+| local exec | `movq %fs:0, %r`; `leaq x@TPOFF(%r), %r` | `movl %fs:x@TPOFF, %eax` |
+| initial exec | `movq %fs:0, %r`; `addq x@GOTTPOFF(%rip), %r` | `movq x@GOTTPOFF(%rip), %r`; `movl %fs:(%r), %eax` |
+| local dynamic | `leaq x@TLSLD(%rip), %rdi`; `call __tls_get_addr@PLT`; `leaq x@DTPOFF(%rax), %r` | the call; `movl x@DTPOFF(%rax), %eax` |
+| general dynamic | `data16 leaq x@TLSGD(%rip), %rdi`; `data16 data16 rex64 call __tls_get_addr@PLT` | the call; `movl (%rax), %eax` |
+
+The general dynamic sequence is padded to 16 bytes and must stay together:
+the linker rewrites it in place into initial or local exec when it can.
+
+### Expanding before ABI planning
+
+`lower_x86_mir()` ends with `lower_thread_locals()`, which replaces each
+`I_ThreadLocal` by operations of `x86/generic_ops.py`, all without operands
+and pure:
+
+- local and initial exec: `I_PtrAdd(I_X86ThreadPointer, I_X86TLSOffset)`;
+- local dynamic: `I_PtrAdd(I_X86TLSModuleBase, I_X86TLSOffset)`;
+- general dynamic: `I_X86TLSAddress`;
+- Mach-O: `I_X86TLVAddress`.
+
+This is the design the task suggested, and it was taken for what it buys:
+the sum is an ordinary pointer addition, so the address matcher, GEP offsets
+and the protection of materialized addresses apply unchanged, and the parts
+that cost something are separate values for CSE and placement to share.
+Every module base of a function names the same symbol (the first local
+dynamic variable expanded), so CSE leaves one `__tls_get_addr` per function,
+where LLVM needs a pass of its own (X86CleanupLocalDynamicTLS); placement
+then hoists it out of loops and sinks it to the least frequent block that
+dominates its uses, off a path that never needs it. Expanding at selection
+time instead would have had to repeat the address matching for each model.
+What it leaves out is the target choice of the model before
+`rewrite_generic_mir`; nothing there needs to see through it.
+
+The calls take no memory state: what `__tls_get_addr` returns depends on its
+argument and the thread alone, and the allocation it may do on first access
+cannot be observed. A state would pin them to their block, keep CSE from
+merging them and order them against every store. They do read the
+frame-ready state, as every call does for its aligned stack, which placement
+does not count as pinning; they carry the clobbers of a call (`MI_CLOBBERS`),
+so allocation saves what lives across them, `has_calls()` gives the function
+a frame, and the vzeroupper pass treats them as calls. A tail call needs no
+care: its arguments are computed before the epilogue, the TLS call among
+them, and shrink wrapping puts the frame only where the call is.
+
+### Selection
+
+The address matcher (`x86/isel/_isel_address.py`) folds the parts that take
+no register into memory operands: a local exec or local dynamic offset is the
+symbolic displacement (`x@TPOFF`, `x@DTPOFF`), and the thread pointer is the
+`%fs` segment, as LLVM's `matchLoadInAddress()` folds the load of `%fs:0`.
+That relies on `%fs:0` holding the thread pointer itself, which LLVM assumes
+for glibc, Android and Fuchsia only (`X86Policy.thread_pointer_segment`);
+elsewhere the thread pointer stays a register. A LEA ignores segments, so
+`_isel_address()` matches with `segment=False`, and `AddressProperties`
+carries the segment for every pass that copies an address.
+
+What is left is selected in `x86/isel/_isel_tls.py`: the thread pointer as
+`movq %fs:0` and an initial exec offset as a GOT load, both on the ARBITRARY
+state like a constant pool load, so that they move and are recreated freely;
+a pointer plus an initial exec offset as `addq x@GOTTPOFF(%rip)`; a constant
+offset as `movq $x@TPOFF`. The calls are `TLS_addr64`, `TLS_base_addr64` and
+`TLSCall_64`, whose generated definitions the table generator rewrites into
+calls with a clobber mask and RAX as result; `x86/emit.py` writes their
+sequences.
+
+Darwin has its own scheme for every model: `movq _x@TLVP(%rip), %rdi` loads
+the address of the variable's descriptor, and `callq *(%rdi)` calls the
+function in it, which returns the address in RAX and keeps every other
+register but RDI, the flags and the vector registers (LLVM's
+`CSR_64_TLS_Darwin`).
+
+Not done: TLS descriptors (`-mtls-dialect=gnu2`), `call
+*__tls_get_addr@GOTPCREL(%rip)` for `-fno-plt` ("RtLibUseGOT"), the large code
+model, x32, and the address spaces 256 and 257 that make any pointer
+`%gs`- or `%fs`-relative. Thread-local aliases fail like all aliases.
+
 ## Arithmetic
 
 - **`add`/`sub`** (`_isel_add_sub()`) prefer a LEA whenever the address

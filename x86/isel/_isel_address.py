@@ -20,7 +20,9 @@ from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 
-from ..operands import ConstantAddress, RelocationType
+from ..generic_ops import I_ThreadPointer, I_TLSOffset
+from ..operands import ConstantAddress, RelocationType, Segment
+from ._isel_tls import OFFSET_RELOCATIONS
 
 
 @dataclass(slots=True)
@@ -29,6 +31,7 @@ class AddressMatch:
     base: Value | None
     index: Value | None
     scale: int  # log2 of the index multiplier
+    segment: Segment | None = None
 
 
 def _must_materialize(
@@ -308,9 +311,42 @@ def _normalize_terms(
     return terms, offset
 
 
-def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch | None:
+def _tls_displacement(value: Value) -> tuple[str, RelocationType] | None:
+    """A thread-local variable's offset that is a link-time constant: from
+    the thread pointer (local exec) or in its module's block (local dynamic)."""
+    if not g.matches(value, I_TLSOffset):
+        return None
+    relocation = OFFSET_RELOCATIONS.get(g.attr(value, "model"))
+    return None if relocation is None else (g.attr(value, "symbol"), relocation)
+
+
+def _encode_terms(
+    terms: list[tuple[Value, int]], offset: int, segment_allowed: bool
+) -> AddressMatch | None:
     if not -(1 << 31) <= offset < 1 << 31:
         return None
+    # Thread-local terms that take no register: one offset as the symbolic
+    # displacement, and the thread pointer as the %fs segment, where the
+    # address is that of an access rather than of a LEA.
+    tls: tuple[str, RelocationType] | None = None
+    segment: Segment | None = None
+    registers: list[tuple[Value, int]] = []
+    for value, term_scale in terms:
+        if term_scale == 0 and tls is None:
+            tls = _tls_displacement(value)
+            if tls is not None:
+                continue
+        if (
+            term_scale == 0
+            and segment is None
+            and segment_allowed
+            and g.matches(value, I_ThreadPointer)
+            and g.attr(value, "segment")
+        ):
+            segment = Segment.FS
+            continue
+        registers.append((value, term_scale))
+    terms = registers
     if len(terms) > 2 or any(scale > 3 for _, scale in terms):
         return None
     base: Value | None = None
@@ -329,8 +365,12 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
         base, scale = index, 0
 
     address = ConstantAddress(offset=offset) if offset else None
-    if (
-        base is not None
+    if tls is not None:
+        symbol, relocation = tls
+        address = ConstantAddress(offset, relocation, symbol)
+    elif (
+        segment is None
+        and base is not None
         and isinstance(g.payload(base), GlobalValue)
         and g.attr(base, "dso_local")
         and (index is None)
@@ -343,7 +383,7 @@ def _encode_terms(terms: list[tuple[Value, int]], offset: int) -> AddressMatch |
             relocation=RelocationType.RIPREL,
         )
         base = None
-    return AddressMatch(address, base, index, scale)
+    return AddressMatch(address, base, index, scale, segment)
 
 
 def match_address(
@@ -353,6 +393,7 @@ def match_address(
     bits: int = 64,
     fold_root: bool = False,
     protected: frozenset[Value] = frozenset(),
+    segment: bool = True,
 ) -> AddressMatch:
     """Cover a local expression with an address, retaining shared intermediates.
 
@@ -372,12 +413,16 @@ def match_address(
     A memory address uses bits=64 and must not absorb that narrower arithmetic.
     Inputs and residual base/index terms are native MIR values. Opaque constant
     expressions remain values here; their selector can expand them separately.
+
+    A thread-local offset that is a link-time constant becomes the symbolic
+    displacement, and with `segment` the thread pointer becomes the %fs
+    segment; a LEA, which ignores segments, passes segment=False.
     """
     assert isinstance(value, Value)
     assert bits in (32, 64)
     block = g.value_block(value)
     terms, offset = _normalize_terms([(value, 0)], 0, bits)
-    result = _encode_terms(terms, offset)
+    result = _encode_terms(terms, offset, segment)
     assert result is not None
     for _ in range(32):
         for index, (term, scale) in enumerate(terms):
@@ -398,7 +443,7 @@ def match_address(
                 _signed(offset + displacement, bits),
                 bits,
             )
-            candidate = _encode_terms(candidate_terms, candidate_offset)
+            candidate = _encode_terms(candidate_terms, candidate_offset, segment)
             if candidate is None:
                 continue
             terms, offset, result = candidate_terms, candidate_offset, candidate

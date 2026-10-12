@@ -1,7 +1,8 @@
 """Dominance-aware CSE for generic MIR constant definitions.
 
 Run before early lowering decisions need to compare SSA operands. Scalar
-constants compare by type and exact representation, globals by symbol identity.
+constants compare by type and exact representation, globals and thread-local
+addresses by symbol identity.
 Other operations are deliberately excluded: generic instruction properties
 still contain LLVM provenance and cannot use structural CSE as-is. The shared
 function CSE walker supplies dominance and dependency ordering; no definitions
@@ -29,6 +30,7 @@ class ConstantCSE(StructuralCSE):
             ops.I_IntConstant,
             ops.I_FloatConstant,
             ops.I_Global,
+            ops.I_ThreadLocal,
         ):
             return None
         (value,) = operation.results
@@ -46,6 +48,8 @@ class ConstantCSE(StructuralCSE):
             return operation.name, value.type, ConstantPointerNull
         if operation.name is ops.I_Global:
             return operation.name, value.type, payload
+        if operation.name is ops.I_ThreadLocal:
+            return operation.name, value.type, g.thread_local_variable(value)
         return None
 
 

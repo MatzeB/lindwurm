@@ -35,6 +35,7 @@ from llvm_ir.instructions import (
     TailCallKind,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from llvm_parse.fragments import Fragments
@@ -84,6 +85,7 @@ _ENUMS = {
         AtomicOrdering,
         TailCallKind,
         LandingPadClause,
+        ThreadLocalMode,
     )
 }
 
@@ -297,13 +299,13 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
             if name is ops.I_IntConstant
             else ops.FloatConstant(values[key])
         )
-    if name in (ops.I_Constant, ops.I_Global, ops.I_InlineAsm):
-        key = "global" if name is ops.I_Global else "constant"
+    if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal, ops.I_InlineAsm):
+        key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):
             raise parse.fail(f"{name.name} needs a '{key}' payload")
         try:
             payload = _fragments(parse).constant(values.pop(key))
-            if name is ops.I_Global:
+            if name in (ops.I_Global, ops.I_ThreadLocal):
                 if (
                     not isinstance(payload, GlobalValue)
                     or not values.keys() <= DEFAULT_GLOBAL_ATTRIBUTES.keys()

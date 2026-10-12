@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from llvm_ir.function import Function
+from llvm_ir.target import ObjectFormat, recommended_object_format
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import MI_CLOBBERS
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
@@ -92,6 +93,17 @@ class X86Policy:
     # The share of a jump table's range that must be cases, as LLVM's
     # getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.
     jump_table_density: float = 0.1
+    # The object format, from the target triple unless a command line says
+    # otherwise; Mach-O implies Darwin's thread-local variables.
+    object_format: ObjectFormat = ObjectFormat.ELF
+    # Position-independent code that is not for an executable: the module has
+    # a "PIC Level" flag and no "PIE Level". It decides the default TLS
+    # models, as LLVM's TargetMachine::getTLSModel() (x86/isel/thread_local.py).
+    shared_library: bool = False
+    # %fs:0 holds the thread pointer itself, so an address relative to it
+    # can use the %fs segment instead of loading it: LLVM relies on this for
+    # glibc, Android and Fuchsia only (X86DAGToDAGISel::matchLoadInAddress).
+    thread_pointer_segment: bool = True
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -248,6 +260,21 @@ def subtarget_features(
     return features
 
 
+def _thread_pointer_segment(triple: bytes) -> bool:
+    """Whether %fs:0 holds the thread pointer, as LLVM assumes for glibc
+    (Linux without musl, also an empty triple, which means the host's),
+    Android and Fuchsia."""
+    if not triple:
+        return True
+    components = triple.lower().split(b"-")
+    if any(component.startswith(b"fuchsia") for component in components):
+        return True
+    linux = any(component.startswith(b"linux") for component in components[1:])
+    return linux and not any(
+        component.startswith(b"musl") for component in components[2:]
+    )
+
+
 def x86_policy(function: Function) -> X86Policy:
     """Resolve group attributes followed by attributes directly on the function.
 
@@ -301,7 +328,15 @@ def x86_policy(function: Function) -> X86Policy:
     )
     if optimize_for_size:
         function_alignment = loop_alignment = 1
+    # A function made on its own, as by some unit tests, has no module.
+    module = function._parent
+    triple = module.target_triple if module is not None else b""
     return X86Policy(
+        object_format=recommended_object_format(triple),
+        shared_library=module is not None
+        and bool(module.module_flag("PIC Level"))
+        and not module.module_flag("PIE Level"),
+        thread_pointer_segment=_thread_pointer_segment(triple),
         frame_pointer_attribute=frame_pointer,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,

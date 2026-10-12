@@ -20,7 +20,17 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.parse import ParseContext, Parser, parse_file
-from mir.scan import AT, COMMA, LPAREN, PERCENT, PIPE, RPAREN, Number, OperandIndex
+from mir.scan import (
+    AT,
+    COLON,
+    COMMA,
+    LPAREN,
+    PERCENT,
+    PIPE,
+    RPAREN,
+    Number,
+    OperandIndex,
+)
 from mir.state_join import STATE_JOIN
 from target.registers import Register, RegisterClass
 
@@ -28,7 +38,13 @@ from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
-from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
+from .operands import (
+    CCODE,
+    AddressProperties,
+    ConstantAddress,
+    RelocationType,
+    Segment,
+)
 from .policy import DEFAULT_POLICY, decide_frame_pointer
 from .setcc import I_SETCC32r
 
@@ -211,7 +227,16 @@ def _resolve_stack_reference(
 
 
 def _parse_address(parse: Parser) -> AddressProperties:
-    """`12345(#1,#2,4)` -- the constant part, then base, index and scale."""
+    """`12345(#1,#2,4)` -- the constant part, then base, index and scale,
+    with a segment in front: `%fs:x@TPOFF`."""
+    segment = None
+    if parse.maybe(PERCENT):
+        name = parse.expect_name("a segment register")
+        try:
+            segment = Segment(name)
+        except ValueError:
+            raise parse.fail(f"unknown segment '{name}'") from None
+        parse.expect(COLON)
     address = None
     if parse.token is not LPAREN:
         address = _parse_constant_address(parse)
@@ -239,7 +264,7 @@ def _parse_address(parse: Parser) -> AddressProperties:
                 scale = multiplier.bit_length() - 1
         parse.expect(RPAREN)
 
-    return AddressProperties(address, base, index, scale)
+    return AddressProperties(address, base, index, scale, segment)
 
 
 def _parse_property(parse: Parser, field: Field[Any]) -> Any:
