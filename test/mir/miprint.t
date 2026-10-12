@@ -39,5 +39,5 @@ Generic MIR preserves types, operation attributes and block exits as well.
     exit(v.3:state, v.4:i32) {
     }
   }
-  $ mir_test.py generic.mir -o generic2.mir
+  $ cg_test.py generic.mir -o generic2.mir
   $ diff -u generic.mir generic2.mir

@@ -13,6 +13,8 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
+from io import StringIO
+from pathlib import Path
 from sys import stderr
 from typing import Literal, TextIO
 
@@ -40,10 +42,14 @@ from isel.masked_memory import expand_masked_memory
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
+from llvm_ir.linkage import Linkage
+from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.types import FunctionType, PointerType, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
+from mir.parse import ParseError
 from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.verify import MIVerifyContext, check_function
 from passes.run import (
@@ -78,6 +84,7 @@ from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.parse import parse_mir
 from x86.passes import (
     x86_duplicate_return_blocks,
     x86_place_operations,
@@ -130,6 +137,9 @@ class CGContext:
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
+    run_passes: tuple[str, ...] | None = None
+    start_before: str | None = None
+    start_after: str | None = None
     check_regalloc: bool = False
     value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
@@ -626,13 +636,16 @@ def cg_function(
         llvm_function,
     )
     try:
-        for stage in pipeline_stages():
+        for stage in selected_stages(ctx):
             stage.run(state)
     except PassPipelineStopped as stopped:
         ctx.asm_out.write(str(stopped.value))
         return
 
     function = state.mir()
+    if ctx.run_passes is not None:
+        ctx.asm_out.write(str(function))
+        return
     policy = state.policy
 
     # MIR-owned pool entries are named and emitted with their function.
@@ -669,6 +682,61 @@ def cg_function(
         )
 
 
+def selected_stages(ctx: CGContext, *, mir: bool = False) -> tuple[Stage, ...]:
+    stages = pipeline_stages()
+    if ctx.run_passes is not None:
+        registry = {stage.name: stage for stage in reversed(stages)}
+        return tuple(registry[name] for name in ctx.run_passes)
+    start = ctx.start_before or ctx.start_after
+    if start is not None:
+        index = next(i for i, stage in enumerate(stages) if stage.name == start)
+        return stages[index + (ctx.start_after is not None) :]
+    # Bare MIR input is a parse/verify/print operation, as in the old driver.
+    return () if mir else stages
+
+
+def cg_mir(ctx: CGContext, function: MIFunction) -> None:
+    """Run requested stages on parsed MIR and print the verified result."""
+    llvm_setup_dunder_str()
+    mir_setup_dunder_str(print_context)
+    verify_mir(ctx.pass_context, "parsing", function)
+    source = getattr(function.abi_plan, "source", None)
+    if not isinstance(source, LLVMFunction):
+        # Machine passes do not consult a source signature.
+        source = LLVMFunction(
+            type=PointerType(0),
+            name=function.name,
+            linkage=Linkage.EXTERNAL,
+            value_type=FunctionType(typ_void, (), False),
+        )
+        Module("mir").add_global(source)
+    state = StageContext(
+        ctx,
+        source,
+        DataLayout(source.parent.data_layout or DEFAULT_DATA_LAYOUT),
+        function_policy(function),
+        function,
+    )
+    try:
+        for stage in selected_stages(ctx, mir=True):
+            stage.run(state)
+    except PassPipelineStopped as stopped:
+        ctx.asm_out.write(str(stopped.value))
+        return
+    ctx.asm_out.write(str(state.mir()))
+
+
+def _pass_name_argument(value: str) -> str:
+    name = _pass_specifier(value)
+    if not isinstance(name, str) or name == "*":
+        raise argparse.ArgumentTypeError("expected a pass name")
+    return name
+
+
+def _pass_list(value: str) -> tuple[str, ...]:
+    return tuple(_pass_name_argument(name) for name in value.split(",") if name)
+
+
 PASS_ALIASES = {
     "combine": pass_name(x86_combine),
     "placement": pass_name(x86_place_operations),
@@ -699,6 +767,10 @@ def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs="?")
     parser.add_argument("--list-passes", action="store_true")
+    parser.add_argument("--run-pass", type=_pass_list, metavar="NAME[,NAME]")
+    starts = parser.add_mutually_exclusive_group()
+    starts.add_argument("--start-before", type=_pass_name_argument)
+    starts.add_argument("--start-after", type=_pass_name_argument)
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
@@ -903,14 +975,31 @@ def _main() -> None:
             stderr.write(f"Warning: Module {d} has no DEBUG variable\n")
 
     llvm_ir = args.llvm_ir
-    with open(llvm_ir, encoding="utf-8") as fp:
-        llvm_module = parse(fp)
+    text = Path(llvm_ir).read_text(encoding="utf-8")
+    mir_functions: list[MIFunction] | None = None
+    if Path(llvm_ir).suffix == ".mir" or text.lstrip().startswith("mi_function"):
+        try:
+            mir_functions = parse_mir(StringIO(text))
+        except ParseError as error:
+            sys.stderr.write(f"{llvm_ir}: {error}\n")
+            sys.exit(1)
+        llvm_module = Module("mir")
+    else:
+        llvm_module = parse(StringIO(text))
         if llvm_module is None:
             sys.exit(1)
+    if args.run_pass is not None and (args.start_before or args.start_after):
+        parser.error("--run-pass cannot be combined with --start-before/--start-after")
+    if mir_functions is None and (args.start_before or args.start_after):
+        parser.error("--start-before/--start-after require MIR input")
 
     selected_functions = set(args.function) if args.function is not None else None
     if selected_functions is not None:
-        definitions = {f.name for f in llvm_module.functions if f}
+        definitions = (
+            {f.name for f in mir_functions}
+            if mir_functions is not None
+            else {f.name for f in llvm_module.functions if f}
+        )
         missing = selected_functions - definitions
         if missing:
             parser.error(
@@ -935,6 +1024,9 @@ def _main() -> None:
             asm_out,
             symbol_names,
             object_format,
+            run_passes=args.run_pass,
+            start_before=args.start_before,
+            start_after=args.start_after,
             demand_placement=args.demand_placement,
             regalloc=args.regalloc,
             carry_loop_invariants=args.carry_loop_invariants,
@@ -986,6 +1078,11 @@ def _main() -> None:
             register_pressure_out=sys.stderr if args.register_pressure else None,
             check_regalloc=args.check_regalloc,
         )
+        if mir_functions is not None:
+            for function in mir_functions:
+                if selected_functions is None or function.name in selected_functions:
+                    cg_mir(cg_context, function)
+            return
         module_globals = list(llvm_module.globals)
         function_number = 0
         for llvm_function in llvm_module.functions:
@@ -994,7 +1091,11 @@ def _main() -> None:
             if selected_functions is None or llvm_function.name in selected_functions:
                 cg_function(cg_context, llvm_function, function_number, footer=False)
             function_number += 1
-        if args.stop_after is None and args.stop_before is None:
+        if (
+            args.stop_after is None
+            and args.stop_before is None
+            and args.run_pass is None
+        ):
             x86_emit_globals(
                 asm_out,
                 module_globals,

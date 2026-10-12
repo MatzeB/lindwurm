@@ -4,7 +4,7 @@ A hand-written MIR file, run through passes on its own.
 
 Read and check it, without running anything:
 
-  $ mir_test.py ${TESTDIR}/schedule.mir
+  $ cg_test.py ${TESTDIR}/schedule.mir
   mi_function example {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
@@ -20,7 +20,7 @@ Read and check it, without running anything:
 Scheduling sinks the AnyState past the load that has a real state to hang off,
 and allocation then honours the tie between ADD32ri's operand and its result:
 
-  $ mir_test.py --run-pass=schedule,regalloc ${TESTDIR}/schedule.mir
+  $ cg_test.py --run-pass=schedule,regalloc ${TESTDIR}/schedule.mir
   mi_function example scheduled registers_assigned {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
@@ -35,6 +35,5 @@ and allocation then honours the tie between ADD32ri's operand and its result:
 
 An unknown pass is refused rather than ignored:
 
-  $ mir_test.py --run-pass=nonesuch ${TESTDIR}/schedule.mir
-  Unknown pass 'nonesuch'; known passes: combine, placement, schedule, critical-edges, regalloc, frame
-  [1]
+  $ cg_test.py --run-pass=nonesuch ${TESTDIR}/schedule.mir 2>&1 | tail -1
+  cg_test.py: error: argument --run-pass: unknown pass 'nonesuch' (use --list-passes)

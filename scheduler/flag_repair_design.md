@@ -65,7 +65,7 @@ local clobbers and cross-block consumers, and inserted inputs are checked using
 the shared dominator-tree API.
 
 `x86_prepare_flag_rematerialization()` lives in `x86/flags.py`.
-The pipelines in `cg_test.py` and `mir_test.py` pass it to the scheduler. The
+The unified pipeline in `cg_test.py` passes it to the scheduler. The
 generic scheduler does not import x86 opcode definitions.
 
 ## Scheduling sequence

@@ -45,7 +45,7 @@ Coverage is transitional. Vector and memory legalization run on generic MIR;
 loop strength reduction remains an explicit LLVM pass before transfer.
 `x86/parse.py` accepts both dialects, including the `I_X86FloatNeg`,
 `I_X86FloatAbs`, and `I_X86FPToUI64` preparation operations, so every MIR
-boundary can be inspected with `mir_test.py`. Generic types and attributes
+boundary can be inspected with `cg_test.py`. Generic types and attributes
 are described in `doc/isel.md`; the machine syntax below is unchanged.
 
 ## Non-negative integer-to-float conversions
