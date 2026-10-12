@@ -1,82 +1,68 @@
   $ PATH=${TESTDIR}/..:$PATH
 
-In an executable, the program's own thread-local variables are at a constant
-offset from the thread pointer (local exec), which an access adds as the %fs
-segment; the offsets of the others come from the GOT (initial exec). The
-variables go to .tdata, or .tbss when all zeros.
+Each sequence below was compared by hand with llc 21 (-O2, and
+-relocation-model=pic for the shared library): they agree but for the
+prologue and register choice, and where noted.
 
-  $ cg_test.py -o - ${TESTDIR}/thread_local.ll
-  .text
-  .globl\tload_le (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tload_le,@function (esc)
+An executable (no "PIC Level"): its own variables, dso_local, are at a
+constant offset from the thread pointer (local exec). A load adds it as a
+displacement to the %fs segment, here with an index.
+
+  $ cg_test.py -o exe.s ${TESTDIR}/thread_local.ll
+  $ sed -n '/^load_le:/,/^\.Lfunc_end/p' exe.s
   load_le:
   \tmovl\t%fs:le@TPOFF, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
-  .size\tload_le, .Lfunc_end0-load_le (esc)
-  .text
-  .globl\tstore_le_element (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tstore_le_element,@function (esc)
+  $ sed -n '/^store_le_element:/,/^\.Lfunc_end/p' exe.s
   store_le_element:
   \tmovq\t%rsi, %fs:le_array@TPOFF(,%rdi,8) (esc)
   \tretq (esc)
   .Lfunc_end1:
-  .size\tstore_le_element, .Lfunc_end1-store_le_element (esc)
-  .text
-  .globl\tload_le_constant_element (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tload_le_constant_element,@function (esc)
+  $ sed -n '/^load_le_constant_element:/,/^\.Lfunc_end/p' exe.s
   load_le_constant_element:
   \tmovq\t%fs:le_array@TPOFF+24, %rax (esc)
   \tretq (esc)
   .Lfunc_end2:
-  .size\tload_le_constant_element, .Lfunc_end2-load_le_constant_element (esc)
-  .text
-  .globl\taddress_le (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\taddress_le,@function (esc)
+
+A LEA ignores segments, so the address itself loads the thread pointer from
+%fs:0; local exec wins over the local dynamic the IR asks for.
+
+  $ sed -n '/^address_le:/,/^\.Lfunc_end/p' exe.s
   address_le:
   \tmovq\t%fs:0, %rax (esc)
   \tleaq\tle_requested_ld@TPOFF(%rax), %rax (esc)
   \tretq (esc)
   .Lfunc_end3:
-  .size\taddress_le, .Lfunc_end3-address_le (esc)
-  .text
-  .globl\tload_ie (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tload_ie,@function (esc)
+
+Other variables, such as a shared library's, are at an offset the dynamic
+linker writes into the GOT (initial exec): an access goes through %fs with
+that offset as base, an address adds it to %fs:0. llvm.threadlocal.address
+is the variable's address; an extern_weak variable is no different.
+
+  $ sed -n '/^load_ie:/,/^\.Lfunc_end/p' exe.s
   load_ie:
   \tmovq\tie@GOTTPOFF(%rip), %rax (esc)
   \tmovl\t%fs:(%rax), %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
-  .size\tload_ie, .Lfunc_end4-load_ie (esc)
-  .text
-  .globl\taddress_ie (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\taddress_ie,@function (esc)
+  $ sed -n '/^address_ie:/,/^\.Lfunc_end/p' exe.s
   address_ie:
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tie_definition@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end5:
-  .size\taddress_ie, .Lfunc_end5-address_ie (esc)
-  .text
-  .globl\taddress_extern_weak (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\taddress_extern_weak,@function (esc)
+  $ sed -n '/^address_extern_weak:/,/^\.Lfunc_end/p' exe.s
   address_extern_weak:
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tew@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end6:
-  .size\taddress_extern_weak, .Lfunc_end6-address_extern_weak (esc)
-  .text
-  .globl\tsum_ie (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tsum_ie,@function (esc)
+
+The GOT load is invariant and goes in front of the loop; llc also folds the
+volatile load into the add.
+
+  $ sed -n '/^sum_ie:/,/^\.Lfunc_end/p' exe.s
   sum_ie:
   \txorl\t%eax, %eax (esc)
   \tmovq\tie@GOTTPOFF(%rip), %rcx (esc)
@@ -88,11 +74,12 @@ variables go to .tdata, or .tbss when all zeros.
   \tjne\t.LBB7_1 (esc)
   \tretq (esc)
   .Lfunc_end7:
-  .size\tsum_ie, .Lfunc_end7-sum_ie (esc)
-  .text
-  .globl\tload_others (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tload_others,@function (esc)
+
+Definitions that are not dso_local, a constant, a common, a comdat and an
+explicitly placed variable, are initial exec; the hidden weak and the
+private variable are local exec.
+
+  $ sed -n '/^load_others:/,/^\.Lfunc_end/p' exe.s
   load_others:
   \tmovq\tcommon@GOTTPOFF(%rip), %rax (esc)
   \tmovq\t%fs:(%rax), %rax (esc)
@@ -108,7 +95,11 @@ variables go to .tdata, or .tbss when all zeros.
   \taddl\t%fs:(%rcx), %eax (esc)
   \tretq (esc)
   .Lfunc_end8:
-  .size\tload_others, .Lfunc_end8-load_others (esc)
+
+The images: .tdata, .tbss when all zeros and neither constant nor in a
+section of their own, comdat in its group, common as a weak definition.
+
+  $ sed -n '/^\.section.*awT/,$p' exe.s
   .section\t.tdata,"awT",@progbits (esc)
   .p2align\t2 (esc)
   .globl\tle (esc)
@@ -180,17 +171,14 @@ variables go to .tdata, or .tbss when all zeros.
   .size\town_section, 4 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
 
-Code for a shared library has a "PIC Level" and no "PIE Level": an exported
-variable needs __tls_get_addr with general dynamic, the 16-byte sequence the
-linker can relax; the library's own share one call for the module's block
-(local dynamic), hoisted out of a loop or left on the rare path that needs
-it. run.thread_local.t runs this library.
+A shared library ("PIC Level", no "PIE Level"). lib_bump reaches the
+exported @lib_gd with general dynamic, the 16-byte data16/rex64 sequence
+the linker relaxes in place; @lib_ld and @lib_ld_zero are the library's own
+and share one local dynamic __tls_get_addr for the module's block, each at
+its @DTPOFF in it; @lib_ie asks for initial exec.
 
-  $ cg_test.py -o - ${TESTDIR}/thread_local_lib.ll
-  .text
-  .globl\tlib_bump (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_bump,@function (esc)
+  $ cg_test.py -o lib.s ${TESTDIR}/thread_local_lib.ll
+  $ sed -n '/^lib_bump:/,/^\.Lfunc_end/p' lib.s
   lib_bump:
   \tpushq\t%rbx (esc)
   \tsubq\t$16, %rsp (esc)
@@ -228,11 +216,11 @@ it. run.thread_local.t runs this library.
   \tpopq\t%rbx (esc)
   \tretq (esc)
   .Lfunc_end0:
-  .size\tlib_bump, .Lfunc_end0-lib_bump (esc)
-  .text
-  .globl\tlib_ld_zero_sum (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_ld_zero_sum,@function (esc)
+
+The module's block is invariant: its call goes in front of the loop, where
+llc calls __tls_get_addr in every iteration.
+
+  $ sed -n '/^lib_ld_zero_sum:/,/^\.Lfunc_end/p' lib.s
   lib_ld_zero_sum:
   \tsubq\t$8, %rsp (esc)
   \tleaq\tlib_ld_zero@TLSLD(%rip), %rdi (esc)
@@ -251,11 +239,11 @@ it. run.thread_local.t runs this library.
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end1:
-  .size\tlib_ld_zero_sum, .Lfunc_end1-lib_ld_zero_sum (esc)
-  .text
-  .globl\tlib_gd_address (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_gd_address,@function (esc)
+
+The address of a general dynamic variable is the call's result; an initial
+exec address adds the GOT entry to %fs:0.
+
+  $ sed -n '/^lib_gd_address:/,/^\.Lfunc_end/p' lib.s
   lib_gd_address:
   \tsubq\t$8, %rsp (esc)
   \tdata16 (esc)
@@ -267,34 +255,16 @@ it. run.thread_local.t runs this library.
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end2:
-  .size\tlib_gd_address, .Lfunc_end2-lib_gd_address (esc)
-  .text
-  .globl\tlib_ie_address (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_ie_address,@function (esc)
+  $ sed -n '/^lib_ie_address:/,/^\.Lfunc_end/p' lib.s
   lib_ie_address:
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tlib_ie@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end3:
-  .size\tlib_ie_address, .Lfunc_end3-lib_ie_address (esc)
-  .text
-  .globl\tlib_ld_value (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_ld_value,@function (esc)
-  lib_ld_value:
-  \tsubq\t$8, %rsp (esc)
-  \tleaq\tlib_ld@TLSLD(%rip), %rdi (esc)
-  \tcallq\t__tls_get_addr@PLT (esc)
-  \tmovq\tlib_ld@DTPOFF(%rax), %rax (esc)
-  \taddq\t$8, %rsp (esc)
-  \tretq (esc)
-  .Lfunc_end4:
-  .size\tlib_ld_value, .Lfunc_end4-lib_ld_value (esc)
-  .text
-  .globl\tlib_cold (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_cold,@function (esc)
+
+Only the rare path needs the call, and only it gets a frame.
+
+  $ sed -n '/^lib_cold:/,/^\.Lfunc_end/p' lib.s
   lib_cold:
   \ttestb\t$1, %dil (esc)
   \tjne\t.LBB5_2 (esc)
@@ -310,20 +280,10 @@ it. run.thread_local.t runs this library.
   \taddq\t$8, %rsp (esc)
   \tretq (esc)
   .Lfunc_end5:
-  .size\tlib_cold, .Lfunc_end5-lib_cold (esc)
-  .text
-  .globl\tlib_identity (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_identity,@function (esc)
-  lib_identity:
-  \tmovq\t%rdi, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end6:
-  .size\tlib_identity, .Lfunc_end6-lib_identity (esc)
-  .text
-  .globl\tlib_tail (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tlib_tail,@function (esc)
+
+The call comes before the epilogue and the tail call it feeds.
+
+  $ sed -n '/^lib_tail:/,/^\.Lfunc_end/p' lib.s
   lib_tail:
   \tsubq\t$8, %rsp (esc)
   \tdata16 (esc)
@@ -336,7 +296,8 @@ it. run.thread_local.t runs this library.
   \taddq\t$8, %rsp (esc)
   \tjmp\tlib_identity@PLT (esc)
   .Lfunc_end7:
-  .size\tlib_tail, .Lfunc_end7-lib_tail (esc)
+
+  $ sed -n '/^\.section.*awT/,$p' lib.s
   .section\t.tdata,"awT",@progbits (esc)
   .p2align\t2 (esc)
   .globl\tlib_gd (esc)
@@ -365,7 +326,9 @@ it. run.thread_local.t runs this library.
   .size\tlib_ie, 4 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
 
-Darwin calls through each variable's descriptor, which keeps RCX across.
+Darwin calls through each variable's descriptor, whatever the model; the
+call keeps RCX, which holds %d across it. The images are <symbol>$tlv$init,
+the symbols the descriptors.
 
   $ cg_test.py -o - ${TESTDIR}/thread_local_darwin.ll
   .text

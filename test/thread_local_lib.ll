@@ -1,4 +1,4 @@
-; The shared library half of run.thread_local.t: a "PIC Level" and no "PIE
+; Thread-local variables in a shared library: a "PIC Level" and no "PIE
 ; Level" make it code for a shared library, so its own variables are reached
 ; with local dynamic (one __tls_get_addr for the module's block) and the
 ; exported, preemptable @lib_gd with general dynamic; @lib_ie asks for
