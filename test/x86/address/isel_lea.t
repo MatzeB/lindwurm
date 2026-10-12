@@ -78,7 +78,7 @@ widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
-      JCC_1 EQUAL | v.10:%EFLAGS
+      JCC_1 %CC.EQUAL | v.10:%EFLAGS
       > yes v
       > no v
     }
@@ -99,7 +99,7 @@ widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
-      JCC_1 BELOW | v.10:%EFLAGS
+      JCC_1 %CC.BELOW | v.10:%EFLAGS
       > yes v
       > no v
     }
@@ -118,7 +118,7 @@ widths.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
       v.11:state = AnyState
-      JCC_1 LESS | v.10:%EFLAGS
+      JCC_1 %CC.LESS | v.10:%EFLAGS
       > yes v
       > no v
     }

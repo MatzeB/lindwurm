@@ -80,7 +80,7 @@ def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> N
       entry(s:state, x:%RDI) {{
         sc:state = CALL64pcrel32 clobber@PLT, {clobbers:#x} | s:state
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, x:GR64@sub_8bit
-        result:GR64@sub_8bit = SETCCr EQUAL | flags:%EFLAGS
+        result:GR64@sub_8bit = SETCCr %CC.EQUAL | flags:%EFLAGS
         RET64
       > exit sc, result, {"x" if live_out else "result"}
       }}

@@ -5,6 +5,7 @@ from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
 from isel import generic_parse
+from isel.generic_symbols import SYMBOL_NAMESPACES
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -289,10 +290,9 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
                 raise parse.fail(f"unknown register class '{name}'")
             return register_class
         case "CCODE":
-            name = parse.expect_name("a condition code")
-            code = CCODE.__members__.get(name)
-            if code is None:
-                raise parse.fail(f"unknown condition code '{name}'")
+            code = parse.parse_symbol()
+            if not isinstance(code, CCODE):
+                raise parse.fail("expected a %CC condition code")
             return code
         case _:
             raise parse.fail(f"no parser for property type '{field.type}'")
@@ -377,6 +377,7 @@ def parse_context() -> ParseContext:
         parse_properties=parse_properties,
         finish_operation=finish_operation,
         lookup_register=_REGISTERS.get,
+        symbol_namespaces={**SYMBOL_NAMESPACES, "CC": CCODE},
     )
 
 

@@ -90,3 +90,46 @@ with inline expected MIR remains suitable when one input exercises several
 commands; it uses the same driver and prysk's existing update workflow. A RUN
 header is convenient for the common one-input, one-pass test, while explicit
 `.t` commands cover ranges, diagnostics, and output comparisons.
+
+## Text conventions
+
+An outgoing edge is `> destination value, value`, with no colon after the
+block name. A destination with no parameters is just `> destination`.
+
+Named constants use `%namespace.NAME`. A namespace table resolves them before
+any register lookup; unknown namespaces or members are parse errors. Registers
+remain `%RDI`, `%EFLAGS`, and so on, without a dot. Integer and floating-point
+predicates share `%P`: `%P.SLT`, `%P.ULT`, `%P.OLT`, `%P.ORD`, and the enum's
+`%P.FCMP_TRUE`/`%P.FCMP_FALSE` spellings. Unsigned comparisons common to integer
+and floating-point predicates keep the same name. x86 conditions use `%CC`,
+including `%CC.SIGN` and `%CC.FLOAT_BELOW`.
+
+The other closed enum sets use these namespaces:
+
+| Namespace | Examples |
+|---|---|
+| `AtomicOrdering` | `%AtomicOrdering.ACQUIRE`, `%AtomicOrdering.SEQ_CST` |
+| `TailCall` | `%TailCall.NONE`, `%TailCall.MUSTTAIL` |
+| `LandingPad` | `%LandingPad.CATCH`, `%LandingPad.FILTER` |
+| `Linkage` | `%Linkage.INTERNAL`, `%Linkage.EXTERNAL` |
+| `Visibility` | `%Visibility.HIDDEN` |
+| `DLLStorage` | `%DLLStorage.DLLIMPORT` |
+| `UnnamedAddr` | `%UnnamedAddr.LOCAL` |
+| `TLS` | `%TLS.LOCAL_EXEC` |
+
+Other ad hoc spellings remain unchanged in this iteration:
+
+| Current form | Possible namespace and tradeoff |
+|---|---|
+| `flags=("nsw", "nuw")` | `%Flag.NSW`, `%Flag.NUW`; a set of bits needs list conversion, unlike one enum value. |
+| `operation="add"` on atomic RMW, intrinsic `kind` strings | `%AtomicRMW.ADD` and `%IntrinsicKind.*` are possible; these string fields need typed conversion before adopting the enum path. |
+| `sync_scope=bytes("...")` | `%SyncScope.SYSTEM` for standard scopes, but arbitrary user-defined byte strings still need literals. |
+| `pred=none`, `memory_bits=none`, `true`/`false` | `%Value.NONE`, `%Bool.TRUE`/`FALSE` are possible; these are shared null/boolean literals, not domain enums. |
+| `%fs:`/`%gs:` in addresses | `%Segment.FS`/`GS` are possible; the current syntax deliberately matches assembly register prefixes. |
+| `symbol@PLT`, `symbol@TPOFF` | `%Reloc.PLT`/`TPOFF` would require a new address grammar. |
+| Function properties such as `scheduled` | `%Function.SCHEDULED` is possible; these currently act as header keywords. |
+| ABI `signext=32`/`zeroext=32` and context JSON enum strings | `%ABIExtension.SIGN`/`ZERO`, `%FramePointer.ALL`, `%ObjectFormat.ELF`, and `%Feature.*` could fit a future structured context syntax; they currently belong to separate annotation/JSON grammars. |
+
+Register classes and subregister indices describe operand constraints, not
+constant values; their existing syntax remains appropriate. LLVM type and
+constant payload strings likewise retain LLVM syntax.

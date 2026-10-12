@@ -24,6 +24,7 @@ from isel.generic_ops import (
     LLVMSource,
     LLVMValueType,
 )
+from isel.generic_symbols import SYMBOL_PREFIXES
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.basic_block import Instruction
@@ -69,7 +70,7 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):
-        return f"{type(value).__name__}({value.name})"
+        return f"%{SYMBOL_PREFIXES[type(value)]}.{value.name}"
     if isinstance(value, int):
         return str(value)
     if isinstance(value, str):

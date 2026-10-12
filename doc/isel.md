@@ -90,7 +90,7 @@ Types distinguish transfer from legalization even when the widths agree:
 - Vectors, arrays, and literal structs use LLVM syntax. Identified types use
   `llvm("%name")`, avoiding ambiguity with fixed-register constraints.
 
-Properties are named, for example `I_Load [align=4, ordering=AtomicOrdering(ACQUIRE),
+Properties are named, for example `I_Load [align=4, ordering=%AtomicOrdering.ACQUIRE,
 volatile=true] pointer, state`. Predicate enums, arithmetic flags, memory widths,
 GEP element types, call signatures, calling conventions and argument attributes
 survive parsing as typed attributes. Attribute-group contents are flattened into

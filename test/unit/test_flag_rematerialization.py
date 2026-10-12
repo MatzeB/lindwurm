@@ -205,8 +205,8 @@ def test_nested_memory_compares_unfold_only_the_blocked_load() -> None:
         sa:state, fa:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
         sb:state, fb:%EFLAGS = CMP32mi (#1), 0 | sa:state, q:GR64
         one:g = MOV32ri 1
-        b:g = CMOV32rr EQUAL | fb:%EFLAGS, zero:g, one:g
-        a:g = CMOV32rr EQUAL | fa:%EFLAGS, zero:g, b:g
+        b:g = CMOV32rr %CC.EQUAL | fb:%EFLAGS, zero:g, one:g
+        a:g = CMOV32rr %CC.EQUAL | fa:%EFLAGS, zero:g, b:g
     """,
         "sb",
         "a",
@@ -223,10 +223,10 @@ def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
     function = _parse(
         """
         sum:g, flags:%EFLAGS = SUB32rr p:g, q:g
-        early:g = CMOV32rr EQUAL | flags:%EFLAGS, sum:g, zero:g
+        early:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, sum:g, zero:g
         clobber:g, unused:%EFLAGS = ADD32ri 1 | early:g
-        late:g = CMOV32rr EQUAL | flags:%EFLAGS, clobber:g, sum:g
-        last:g = CMOV32rr EQUAL | flags:%EFLAGS, late:g, sum:g
+        late:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, clobber:g, sum:g
+        last:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, late:g, sum:g
     """,
         result="last",
     )
@@ -258,14 +258,14 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
       > loop sm
       }
       loop(sl:state) {
-        a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
-        b:GR64@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
-        JCC_1 EQUAL | f:%EFLAGS
+        a:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
+        b:GR64@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
+        JCC_1 %CC.EQUAL | f:%EFLAGS
       > loop sl
       > done sl
       }
       done(sd:state) {
-        c:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        c:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
         RET64
       > exit sd, c
       }
@@ -289,12 +289,12 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
 def test_multiple_clobbers_get_distinct_flag_lifetimes() -> None:
     body = """
         sum:g, f:%EFLAGS = SUB32rr p:g, q:g
-        u0:g = CMOV32rr EQUAL | f:%EFLAGS, sum:g, zero:g
+        u0:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, sum:g, zero:g
     """
     for number in range(1, 4):
         body += f"""
         c{number}:g, dead{number}:%EFLAGS = ADD32ri 1 | u{number - 1}:g
-        u{number}:g = CMOV32rr EQUAL | f:%EFLAGS, c{number}:g, sum:g
+        u{number}:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, c{number}:g, sum:g
         """
     function = _parse(body, result="u3")
     _schedule(function)
@@ -332,7 +332,7 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
         f"""
         {producer}
         {call}
-        r:g = CMOV32rr {condition} | f:%EFLAGS, sum:g, c:g
+        r:g = CMOV32rr %CC.{condition} | f:%EFLAGS, sum:g, c:g
     """,
         "sc",
         "r",
@@ -360,7 +360,7 @@ def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
         carry:%EFLAGS = TEST32rr p:g, p:g
         sum:g, f:%EFLAGS = ADC32rr carry:%EFLAGS, p:g, q:g
         c:g, dead:%EFLAGS = ADD32ri 1 | sum:g
-        r:g = CMOV32rr EQUAL | f:%EFLAGS, c:g, sum:g
+        r:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, c:g, sum:g
     """,
         result="r",
     )
@@ -376,7 +376,7 @@ def test_remote_restoration_rejects_unavailable_operands() -> None:
     mi_function invalid {
       entry(s:state, p:%RDI) {
         test:%EFLAGS = TEST64rr p:GR64, p:GR64
-        JCC_1 EQUAL | test:%EFLAGS
+        JCC_1 %CC.EQUAL | test:%EFLAGS
       > left s
       > right s
       }
@@ -387,7 +387,7 @@ def test_remote_restoration_rejects_unavailable_operands() -> None:
       > exit loaded
       }
       right(sr:state) {
-        use:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        use:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
         RET64
       > exit sr
       }
@@ -427,7 +427,7 @@ def test_call_repair_executes_with_original_memory_value(
         f"""
         sm:state, f:%EFLAGS = {instruction}
         sc:state, c:%RAX = CALL64pcrel32 change@PLT, {clobbers:#x} | sm:state, p:%RDI
-        r:g = CMOV32rr {condition} | f:%EFLAGS, zero:g, c:g
+        r:g = CMOV32rr %CC.{condition} | f:%EFLAGS, zero:g, c:g
     """,
         "sc",
         "r",
@@ -529,7 +529,7 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
       > next sm
       }}
       next(sn:state) {{
-        a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
+        a:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
         RET64
       > exit sn, a
       }}

@@ -235,7 +235,7 @@ def test_mutually_exclusive_branches_share_storage() -> None:
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64
-        JCC_1 EQUAL | flags:%EFLAGS
+        JCC_1 %CC.EQUAL | flags:%EFLAGS
       > left s
       > right s
       }}
@@ -384,7 +384,7 @@ def test_merge_contents_remain_live_on_predecessor_edges() -> None:
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64
-        JCC_1 EQUAL | flags:%EFLAGS
+        JCC_1 %CC.EQUAL | flags:%EFLAGS
       > left s
       > right s
       }}

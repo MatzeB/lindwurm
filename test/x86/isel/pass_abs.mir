@@ -12,7 +12,7 @@ mi_function abs {
   entry(state:state, x:i32<i32>[%RDI]) {
     v:i32<i32> = I_IntConstant [value=0]
     neg:i32<i32> = I_Sub [memory_bits=none, operation_bits=32, pred=none] v, x
-    lt:i32<i1> = I_ICmp [memory_bits=none, operation_bits=32, pred=Predicate(SLT)] x, v
+    lt:i32<i1> = I_ICmp [memory_bits=none, operation_bits=32, pred=%P.SLT] x, v
     result:i32<i32> = I_Select lt, neg, x
     I_Return
     > exit state, result

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from functools import partial
 from typing import Any, TextIO
 
@@ -47,6 +48,7 @@ from .scan import (
     LBRACE,
     LPAREN,
     NEWLINE,
+    PERCENT,
     RBRACE,
     RPAREN,
     Name,
@@ -99,6 +101,7 @@ class ParseContext:
     parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
     lookup_register: Callable[[str], Register | None] = _no_register
+    symbol_namespaces: Mapping[str, type[Enum]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -128,6 +131,21 @@ class Parser:
 
     def advance(self) -> Token:
         return self.scanner.scan()
+
+    def parse_symbol(self) -> Enum:
+        """Resolve a dotted named constant, separately from physical registers."""
+        self.expect(PERCENT)
+        symbol = self.expect_name("a symbolic constant (namespace.name)")
+        prefix, dot, name = symbol.partition(".")
+        if not dot:
+            raise self.fail(f"expected a symbolic constant namespace in '%{symbol}'")
+        enum = self.context.symbol_namespaces.get(prefix)
+        if enum is None:
+            raise self.fail(f"unknown symbolic constant namespace '{prefix}'")
+        value = enum.__members__.get(name)
+        if value is None:
+            raise self.fail(f"unknown symbolic constant '%{symbol}'")
+        return value
 
     def fail(self, message: str) -> ParseError:
         return ParseError(f"line {self.scanner.token_line}: {message}")

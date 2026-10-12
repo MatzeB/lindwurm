@@ -176,7 +176,7 @@ predecessor, which passes its own values to the exit.
       v.13:GR64@sub_32bit = MOV32ri 1
       v.14:GR64@sub_32bit = MOV32ri 2
       v.15:GR64@sub_32bit = MOV32ri 3
-      JCC_1 NOT_SIGN | v.9:%EFLAGS
+      JCC_1 %CC.NOT_SIGN | v.9:%EFLAGS
       > one v.12
       > more v.12
     }
@@ -206,7 +206,7 @@ predecessor, which passes its own values to the exit.
       v.38:state, v.22:GR64@sub_32bit = MOVZX32rm8 1(#1) | v.36:state, v.0:GR64
       v.21:GR64@sub_32bit, v.39:%EFLAGS = SHL32ri 7 | v.40:GR64@sub_32bit
       v.40:GR64@sub_32bit, v.41:%EFLAGS = AND32ri 127 | v.10:GR64@sub_32bit
-      JCC_1 NOT_SIGN | v.37:%EFLAGS
+      JCC_1 %CC.NOT_SIGN | v.37:%EFLAGS
       > two v.38
       > three v.38
     }

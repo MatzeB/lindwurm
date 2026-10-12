@@ -124,7 +124,7 @@ def test_branch_stores_merge_through_a_contents_argument() -> None:
       entry(s:state, x:%RDI) {
         f:state = FrameSetup s:state
         flags:%EFLAGS = CMP64ri32 0 | x:GR64
-        JCC_1 EQUAL | flags:%EFLAGS
+        JCC_1 %CC.EQUAL | flags:%EFLAGS
       > left s
       > right s
       }

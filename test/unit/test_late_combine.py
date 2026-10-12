@@ -111,7 +111,7 @@ def test_flags_live_across_lea(cross_block: bool) -> None:
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         y:RAX = LEA64r 1(#0) | x:GR64
         {split}
-        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        z:RCX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         RET64
       > exit {state}, y, z
       }}
@@ -132,7 +132,7 @@ def test_flags_live_around_closed_loop() -> None:
       }
       loop(s1:state, i:%RAX) {
         y:RAX = LEA64r 1(#0) | i:GR64
-        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        z:RCX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         JMP_1
       > loop s1, y
       }
@@ -150,7 +150,7 @@ def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
     function = _parse(f"""mi_function carry scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
         y:RAX, f:%EFLAGS = ADD64ri32 1 | x:GR64
-        z:RCX@sub_8bit = SETCCr {condition} | f:%EFLAGS
+        z:RCX@sub_8bit = SETCCr %CC.{condition} | f:%EFLAGS
         RET64
       > exit s, y, z
       }}
@@ -247,7 +247,7 @@ def test_lazy_liveness_continues_through_flag_definition() -> None:
         a:RAX = LEA64r 1(#0) | x:GR64
         f:%EFLAGS = CMP64ri32 5 | a:GR64
         b:RAX = LEA64r 1(#0) | a:GR64
-        z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        z:RCX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         c:RAX = LEA64r 1(#0) | b:GR64
         RET64
       > exit s, c, z
@@ -300,7 +300,7 @@ def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
       entry(s:state, x:%RAX) {{
         {first}
         {second}
-        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        c:RDX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         RET64
       > exit s, z, c
       }}
@@ -345,7 +345,7 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
       > use s, z
       }
       use(s1:state, zero:%RCX@sub_32bit) {
-        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        c:RDX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         z1:RAX@sub_32bit = MOV32ri 0
         JMP_1
       > done s1, z1, c
@@ -375,7 +375,7 @@ def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
       entry(s:state, x:%RCX, y:%RAX) {{
         {intervening}
         z:RCX@sub_32bit = MOV32ri 0
-        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        c:RDX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         RET64
       > exit s, z, c
       }}
@@ -395,7 +395,7 @@ def test_zero_keeps_flags_defined_in_predecessor() -> None:
       }
       use(s1:state) {
         z:RCX@sub_32bit = MOV32ri 0
-        c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
+        c:RDX@sub_8bit = SETCCr %CC.BELOW | f:%EFLAGS
         RET64
       > exit s1, z, c
       }

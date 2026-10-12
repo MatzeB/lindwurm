@@ -9,7 +9,7 @@ loops. What orders against the state stays where it is.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
       v.10:state = AnyState
-      JCC_1 EQUAL | v.9:%EFLAGS
+      JCC_1 %CC.EQUAL | v.9:%EFLAGS
       > then v
       > else v
     }
@@ -30,7 +30,7 @@ loops. What orders against the state stays where it is.
       v.10:%EFLAGS = TEST8ri 1 | v.2:GR64@sub_8bit
       v.11:state = AnyState
       v.12:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
-      JCC_1 NOT_EQUAL | v.10:%EFLAGS
+      JCC_1 %CC.NOT_EQUAL | v.10:%EFLAGS
       > then v
       > else v
     }
@@ -56,7 +56,7 @@ loops. What orders against the state stays where it is.
       v.8:%EFLAGS = TEST32rr v.0:GR64@sub_32bit, v.0:GR64@sub_32bit
       v.9:state = AnyState
       v.10:GR64@sub_32bit = MOV32ri 0
-      JCC_1 LESS_EQUAL | v.8:%EFLAGS
+      JCC_1 %CC.LESS_EQUAL | v.8:%EFLAGS
       > entry_exit.0
       > preheader v
     }
@@ -82,7 +82,7 @@ loops. What orders against the state stays where it is.
       v.22:state, v.16:GR64@sub_32bit, v.23:%EFLAGS = ADD32rm (#2,#3,4) | v.17:state, v.19:GR64@sub_32bit, v.14:GR64, v.24:GR64
       v.21:GR64@sub_32bit = LEA64_32r 1(#0) | v.18:GR64
       v.24:GR64@sub_32bit, v.25:%EFLAGS = AND32ri 15 | v.18:GR64@sub_32bit
-      JCC_1 EQUAL | v.20:%EFLAGS
+      JCC_1 %CC.EQUAL | v.20:%EFLAGS
       > body.loopexit v.22
       > body_body
     }
@@ -97,7 +97,7 @@ loops. What orders against the state stays where it is.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
       v.10:state = AnyState
-      JCC_1 EQUAL | v.9:%EFLAGS
+      JCC_1 %CC.EQUAL | v.9:%EFLAGS
       > skip v
       > divide v
     }

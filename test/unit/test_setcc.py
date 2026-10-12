@@ -45,7 +45,7 @@ def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> 
     function = _parse(f"""mi_function boolean scheduled registers_assigned {{
       entry(s:state, x:%{"RAX" if occupied else "RDI"}) {{
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
-        b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         RET64
       > exit s, v
@@ -69,7 +69,7 @@ def test_local_result_can_use_a_free_register() -> None:
     function = _parse("""mi_function boolean scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
-        b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RDX@sub_32bit = MOV32rr v:GR64@sub_32bit
         RET64
@@ -88,7 +88,7 @@ def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
     function = _parse("""mi_function boolean scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
-        b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RAX = MOV64rr v:GR64
         RET64
@@ -109,7 +109,7 @@ def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
       entry(s:state, x:%RDI, y:%RSI) {
         f:%EFLAGS = CMP64rr x:GR64, y:GR64
         sum:RDI, f2:%EFLAGS = ADC64rr f:%EFLAGS, x:GR64, y:GR64
-        b:RAX@sub_8bit = SETCCr BELOW | f2:%EFLAGS
+        b:RAX@sub_8bit = SETCCr %CC.BELOW | f2:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         RET64
       > exit s, v, sum
@@ -131,7 +131,7 @@ def test_live_spare_registers_are_not_clobbered() -> None:
     function = _parse(f"""mi_function pressure scheduled registers_assigned {{
       entry(s:state, x:%RAX, {arguments}) {{
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
-        b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
+        b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RAX@sub_32bit = MOV32rr v:GR64@sub_32bit
         RET64

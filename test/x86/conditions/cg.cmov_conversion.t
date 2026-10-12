@@ -43,8 +43,8 @@ A converted group's results are block arguments of the block behind the
 branch, the CMOVs gone:
 
   $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^mi_function sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
-      JCC_1 LESS | v.10:%EFLAGS
-      JCC_1 LESS | v.30:%EFLAGS
+      JCC_1 %CC.LESS | v.10:%EFLAGS
+      JCC_1 %CC.LESS | v.30:%EFLAGS
       > loop.cmov.true
       > loop.cmov.false
     loop.cmov.true {
@@ -52,7 +52,7 @@ branch, the CMOVs gone:
     loop.cmov.false {
       > loop.cmov.end v.31, v.28, v.21, v.29
     loop.cmov.end(v.32:state, v.18:GR64, v.33:GR64, v.34:GR64) {
-      JCC_1 LESS | v.35:%EFLAGS
+      JCC_1 %CC.LESS | v.35:%EFLAGS
 
 The remaining loops must select the matching key and index on both edges;
 maximum and larger_child keep their conditional moves. Include the complete

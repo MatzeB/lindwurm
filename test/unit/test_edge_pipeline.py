@@ -25,7 +25,7 @@ def _choose_assembly(width: int) -> str:
         mi_function choose {
           entry(s:state, a:%RDI, b:%RSI) {
             flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
-            JCC_1 EQUAL | flags:%EFLAGS
+            JCC_1 %CC.EQUAL | flags:%EFLAGS
           > join s, a
           > join s, b
           }

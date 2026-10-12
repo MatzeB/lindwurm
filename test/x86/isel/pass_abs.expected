@@ -2,7 +2,7 @@ mi_function abs {
   entry(v:state, v.0:%RDI, v.1:%RSP, v.2:%RBX, v.3:%RBP, v.4:%R12, v.5:%R13, v.6:%R14, v.7:%R15) {
     v.8:state = AnyState
     v.9:%EFLAGS = TEST32rr v.0:GR64@sub_32bit, v.0:GR64@sub_32bit
-    v.10:GR64@sub_32bit = CMOV32rr SIGN | v.9:%EFLAGS, v.0:GR64@sub_32bit, v.11:GR64@sub_32bit
+    v.10:GR64@sub_32bit = CMOV32rr %CC.SIGN | v.9:%EFLAGS, v.0:GR64@sub_32bit, v.11:GR64@sub_32bit
     v.11:GR64@sub_32bit, v.12:%EFLAGS = NEG32r v.0:GR64@sub_32bit
     RET64
     > exit v, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7

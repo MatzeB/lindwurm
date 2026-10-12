@@ -23,21 +23,12 @@ from isel.generic_ops import (
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
-from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
-    AtomicOrdering,
     InlineAsm,
-    LandingPadClause,
     OperandBundle,
-    Predicate,
-    TailCallKind,
 )
-from llvm_ir.linkage import Linkage
-from llvm_ir.thread_local import ThreadLocalMode
-from llvm_ir.unnamed_addr import UnnamedAddr
-from llvm_ir.visibility import Visibility
 from llvm_parse.fragments import Fragments
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
@@ -71,22 +62,6 @@ _BASIC_TYPES = {
     name.removeprefix("typ_"): value
     for name, value in vars(lt).items()
     if name.startswith("typ_") and isinstance(value, lt.Type)
-}
-
-
-_ENUMS = {
-    cls.__name__: cls
-    for cls in (
-        Predicate,
-        Linkage,
-        Visibility,
-        DLLStorageClass,
-        UnnamedAddr,
-        AtomicOrdering,
-        TailCallKind,
-        LandingPadClause,
-        ThreadLocalMode,
-    )
 }
 
 
@@ -238,6 +213,8 @@ def parse_value_type(parse: Parser) -> Type | None:
 
 
 def _parse_value(parse: Parser) -> Any:
+    if parse.token is PERCENT:
+        return parse.parse_symbol()
     if isinstance(parse.token, QuotedName):
         return parse.expect_name("a string")
     if isinstance(parse.token, Number):
@@ -259,15 +236,13 @@ def _parse_value(parse: Parser) -> Any:
                 return _RECORDS[name](**values)
             except TypeError as error:
                 raise parse.fail(f"invalid {name} fields") from error
-        text = parse.expect_name("a type, enum, or byte string")
+        text = parse.expect_name("a type or byte string")
         parse.expect(RPAREN)
         try:
             if name == "type":
                 return _fragments(parse).type(text)
             if name == "bytes":
                 return bytes.fromhex(text)
-            if name in _ENUMS:
-                return _ENUMS[name][text]
         except (ValueError, KeyError) as error:
             raise parse.fail(f"invalid {name} value '{text}'") from error
         raise parse.fail(f"unknown attribute kind '{name}'")

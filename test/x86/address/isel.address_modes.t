@@ -92,7 +92,7 @@ intact, so that CSE can pair the latter with a comparison.
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
       v.10:GR64, v.11:%EFLAGS = SUB64ri32 7 | v.0:GR64
-      JCC_1 EQUAL | v.11:%EFLAGS
+      JCC_1 %CC.EQUAL | v.11:%EFLAGS
       > yes v
       > no v
     }

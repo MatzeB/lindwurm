@@ -5,7 +5,7 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
     bb0(state:state, rdi:%RDI, rsi:%RSI, rsp:%RSP, rbx:%RBX, rbp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15) {
       eax:RAX@sub_32bit = MOV32rr rdi:GR64@sub_32bit
       flags:%EFLAGS = TEST32rr rsi:GR64@sub_32bit, rsi:GR64@sub_32bit
-      JCC_1 EQUAL | flags:%EFLAGS
+      JCC_1 %CC.EQUAL | flags:%EFLAGS
       > bb2 state, eax
       > bb1 state, eax, rsi
     }
@@ -15,7 +15,7 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
       eax.2:RAX@sub_32bit = MOV32rr rsi.0:GR64@sub_32bit
       esi:RSI@sub_32bit = MOV32rr edx.0:GR64@sub_32bit
       flags.1:%EFLAGS = TEST32rr esi:GR64@sub_32bit, esi:GR64@sub_32bit
-      JCC_1 NOT_EQUAL | flags.1:%EFLAGS
+      JCC_1 %CC.NOT_EQUAL | flags.1:%EFLAGS
       > bb1 v, eax.2, esi
       > bb2 v, eax.2
     }

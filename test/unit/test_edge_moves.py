@@ -204,7 +204,7 @@ def test_hoist_and_argument_removal_refresh_transfers(
         StringIO("""mi_function moves scheduled registers_assigned {
   entry(s:state, a:%RDI, b:%RSI) {
     flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
-    JCC_1 EQUAL | flags:%EFLAGS
+    JCC_1 %CC.EQUAL | flags:%EFLAGS
   > left s, a
   > right s, b
   }

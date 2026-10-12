@@ -53,7 +53,7 @@ def test_comparison_takes_the_flags_of_a_swapped_subtraction() -> None:
           entry(s:state, a:%RDI, b:%RSI) {
             x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
             f:%EFLAGS = CMP32rr b:GR64@sub_32bit, a:GR64@sub_32bit
-            JCC_1 LESS | f:%EFLAGS
+            JCC_1 %CC.LESS | f:%EFLAGS
           > yes s
           > no s
           }
@@ -88,7 +88,7 @@ def test_subtraction_does_not_absorb_a_comparison_of_another_block() -> None:
         mi_function f {
           entry(s:state, a:%RDI, b:%RSI) {
             f:%EFLAGS = CMP32rr a:GR64@sub_32bit, b:GR64@sub_32bit
-            JCC_1 LESS | f:%EFLAGS
+            JCC_1 %CC.LESS | f:%EFLAGS
           > yes s
           > no s
           }
@@ -121,7 +121,7 @@ def test_scheduler_recomputes_flags_with_a_comparison() -> None:
           > mid s
           }
           mid(s0:state) {
-            JCC_1 LESS | xf:%EFLAGS
+            JCC_1 %CC.LESS | xf:%EFLAGS
           > yes s0
           > no s0
           }
@@ -157,7 +157,7 @@ def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
           > mid s
           }
           mid(s0:state) {
-            JCC_1 NOT_EQUAL | xf:%EFLAGS
+            JCC_1 %CC.NOT_EQUAL | xf:%EFLAGS
           > yes s0
           > no s0
           }
