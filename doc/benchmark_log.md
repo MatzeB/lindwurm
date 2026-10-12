@@ -35,6 +35,64 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-11: vzeroupper on loop entries; folding compares with immediates
+
+Against main `b707a4e` (the code of `444a561`), claude_2 at `fb06679`:
+`ff77e28` reads the spilled operand of `cmp` and `test` against an
+immediate from its slot (`testb $1, 24(%rsp)` in fhourstones), and
+`fb06679` moves `vzeroupper` into a pass of its own that puts it on the
+edges into a loop of calls that writes no YMM register
+(doc/x86_vectors.md, "vzeroupper"). The IR is the suite's, built with
+`-march=native`.
+
+**Where `vzeroupper` ran.** Before the change, the difference in
+Callgrind instructions against a build without any `vzeroupper` counts
+its executions: salsa20 33.6M, enc-md5 8.0M, fhourstones3.1 6.6M,
+enc-rc4 1.2M, and negligible elsewhere. salsa20's and enc-md5's sit
+before calls in loops that write no YMM register, which the loop entry
+placement covers; fhourstones' and enc-rc4's loops write YMM registers
+themselves. Statically, the `vzeroupper`s inside loops went from 492 to
+392 across the benchmark IR, in 17 programs.
+
+**Timed set.** Exact Callgrind instruction counts, every one of the 67
+timed programs that moved by more than 0.01% (geometric mean 0.99984;
+static instructions over all 238 programs 0.99891):
+
+| Program | main | change | ratio | static |
+| --- | ---: | ---: | ---: | ---: |
+| FreeBench/mason | 749,702,290 | 742,233,576 | 0.99004 | 679 -> 669 |
+| Trimaran/enc-md5 | 6,936,806,198 | 6,928,801,712 | 0.99885 | 1,337 -> 1,335 |
+| Misc/salsa20 | 46,194,067,821 | 46,160,447,852 | 0.99927 | 266 -> 264 |
+| Rodinia/pathfinder | 2,578,170,338 | 2,576,970,350 | 0.99953 | 908 -> 892 |
+| Olden/bisort | 1,259,362,125 | 1,258,837,824 | 0.99958 | 611 -> 612 |
+| Applications/sqlite3 | 14,985,384,144 | 14,981,430,601 | 0.99974 | 150,877 -> 150,736 |
+| Fhourstones-3.1 | 4,122,219,225 | 4,133,045,424 | 1.00263 | 1,752 -> 1,760 |
+
+salsa20 and enc-md5 save exactly their `vzeroupper` executions and are
+back within 13 instructions of their counts before YMM registers (the
+entry below). The rest comes from the fold. fhourstones loses in `ab`:
+the reload on a cold predecessor of a join had given the join's two
+arguments a register, and with the fold they go to slots of their own,
+which the join's two hot predecessors fill with slot-to-slot copies
+(TODO.md, "Spilling under real pressure"). Giving such arguments a free
+register instead brought fhourstones to 4,113M, below main, but goes
+against a deliberate allocator rule and its unit test; it is left for
+the allocator work.
+
+**Cycles**, averaged over four positions, three runs each, CPU 7:
+
+| Program | main | change | ratio | llc |
+| --- | ---: | ---: | ---: | ---: |
+| Misc/salsa20 | 11.664G | 11.608G | 0.9952 | 0.9907 |
+| Trimaran/enc-md5 | 3.136G | 3.130G | 0.9982 | 1.2663 |
+| Fhourstones-3.1 | 2.485G | 2.484G | 0.9997 | 0.9843 |
+| Trimaran/enc-rc4 | 2.365G | 2.366G | 1.0003 | 1.0579 |
+| FreeBench/mason | 219.1M | 219.9M | 1.0034 | 1.9701 |
+
+salsa20 gets back the 0.5% it lost with YMM registers; fhourstones'
+extra instructions do not show in its cycles, and mason's 1% fewer
+instructions do not either (its runs spread by 1-2%).
+
 ## 2026-10-11: packed vector code: wide vectors, masks, division, YMM
 
 Against main `2affbc4`, `444a561` (claude_2): vectors wider than 128 bits

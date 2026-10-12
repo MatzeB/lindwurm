@@ -171,6 +171,19 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   model needs to account for edge moves and preservation copies that later
   get spilled anyway before this is a clear win; kept separate from `main`.
 
+A join argument that arrives in no register on any allocated edge goes to
+a slot of its own (`_argument_register()` returns None), so an edge whose
+value sits in another slot copies it from slot to slot: a load and a
+store, where a register would take the load alone. Folding the reload of
+`cmp` and `test` against an immediate brought this out in fhourstones'
+`ab`: the reload on a cold predecessor had been what gave the join's
+arguments a register, and its two hot predecessors now copy two values
+each (doc/benchmark_log.md, 2026-10-11). Giving such arguments a free
+register fixes `ab` but contradicts
+`test_join_does_not_reload_a_phi_spilled_on_every_predecessor`; it needs
+the edges' copies weighed against the reloads and the register's
+pressure, not a blanket rule.
+
 ## Division by constants: what is left
 
 `_divide_by_constant()` replaces every division and remainder by a non-zero

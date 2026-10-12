@@ -418,7 +418,8 @@ run only when they did. That needs the YMM writes as a second boundary, a
 cut between writes and calls weighted by frequency, which the demand
 placement helper does not model. Its effect is small: four programs of
 the timed set run `vzeroupper` noticeably often, and the loop placement
-covers two of them (doc/benchmark_log.md, 2026-10-12).
+covers two of them (doc/benchmark_log.md, 2026-10-11, "vzeroupper on loop
+entries").
 
 ## Masks
 
