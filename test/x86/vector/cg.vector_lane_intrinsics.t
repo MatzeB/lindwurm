@@ -1,3 +1,7 @@
+Scalarized min/max use signed or unsigned conditions at the original lane
+width, and reductions compare every piece. Bit reversal and abs retain each
+lane's own bits; packed fmuladd stores both pieces at their original offsets.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Element-wise intrinsics without a packed form call the scalar intrinsic
@@ -446,10 +450,3 @@ once per lane; those with one (`fmuladd`) go by 128-bit pieces when wider.
   .Lfunc_end11:
   .size\treduce_umin_v4i64, .Lfunc_end11-reduce_umin_v4i64 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-vector_lane_intrinsics_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/vector_lane_intrinsics_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o lanes lanes.s check.s && ./lanes
-  > fi

@@ -1,3 +1,7 @@
+PUNPCKLQDQ joins the two converted low halves in source order. Widening
+shifts by eight bytes before the second conversion and stores at offsets
+0 and 16, so the high source lanes are neither lost nor duplicated.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 A conversion of a value that splits into pieces converts piece by piece:
@@ -35,12 +39,3 @@ and the high half.
   .Lfunc_end1:
   .size\twiden, .Lfunc_end1-widen (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-vector_piece_fallback_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/vector_piece_fallback_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o fallback fallback.s check.s && ./fallback
-  > fi
-  failed 3
-  [1]

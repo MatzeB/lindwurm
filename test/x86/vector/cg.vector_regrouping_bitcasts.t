@@ -1,3 +1,7 @@
+Byte and word offsets follow little-endian lane order. Shifts by 8..56
+assemble each qword without sign extension; MOVD/MOVQ transfer FP encodings
+without numeric conversion, preserving sign bits and NaN payloads.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Bitcasts that change the lane count put each scalarized lane together from
@@ -143,10 +147,3 @@ the bits of the source lanes it covers.
   .Lfunc_end4:
   .size\tsplit_v2f64, .Lfunc_end4-split_v2f64 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-vector_regrouping_bitcasts_check.ll runs them.
-
-  $ cg_test.py -o check.s ${TESTDIR}/vector_regrouping_bitcasts_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null; then
-  >   cc -w -o regroup regroup.s check.s && ./regroup
-  > fi

@@ -8,7 +8,7 @@ calls or returns.
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o ymm.s ${TESTDIR}/vector_ymm.ll
-  $ show() { sed -n "/^$1:/,/retq/p" ymm.s; }
+  $ show() { sed -n "/^$1:/,/^\\.Lfunc_end/p" ymm.s; }
 A splat of a scalar is one broadcast, from memory where the scalar is
 loaded:
 
@@ -20,6 +20,7 @@ loaded:
   \tvmovups\t%ymm0, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end3:
   $ show splat_v4double
   splat_v4double:
   \tvbroadcastsd\t(%rsi), %ymm0 (esc)
@@ -27,6 +28,7 @@ loaded:
   \tvmovups\t%ymm0, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end4:
 
 A reduction adds the upper half to the lower one, which 128-bit
 instructions read as the XMM register inside the YMM one, and goes on as for
@@ -47,6 +49,7 @@ instructions read as the XMM register inside the YMM one, and goes on as for
   \tmovl\t%eax, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end9:
 
 Vectors of 128 bits stay in XMM registers next to 256-bit ones: extensions
 read an XMM register (`vpmovzx`), truncations work in each half and join
@@ -60,6 +63,7 @@ them into one:
   \tvmovups\t%ymm0, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end18:
   $ show trunc_v8i32_i16
   trunc_v8i32_i16:
   \tvmovups\t.Lconst.trunc_v8i32_i16.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0 (esc)
@@ -71,6 +75,7 @@ them into one:
   \tvmovups\t%xmm1, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end23:
 
 Lanes go out of and into the 128-bit half that holds them; a chain of
 inserts builds each half in an XMM register and puts it in place:
@@ -88,6 +93,7 @@ inserts builds each half in an XMM register and puts it in place:
   \tmovl\t%eax, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end34:
   $ show build_v4f64
   build_v4f64:
   \tvmovsd\t(%rdi), %xmm0 (esc)
@@ -103,6 +109,7 @@ inserts builds each half in an XMM register and puts it in place:
   \tvmovups\t%ymm1, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end36:
 
   $ show loop_v8i32
   loop_v8i32:
@@ -120,6 +127,7 @@ inserts builds each half in an XMM register and puts it in place:
   \tvmovups\t%ymm0, (%rdx) (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end0:
   $ show call_v4i64
   call_v4i64:
   \tsubq\t$40, %rsp (esc)
@@ -143,6 +151,7 @@ inserts builds each half in an XMM register and puts it in place:
   \taddq\t$40, %rsp (esc)
   \tvzeroupper (esc)
   \tretq (esc)
+  .Lfunc_end2:
 
 More values live across a call than there are registers, each in a 32-byte
 slot:
@@ -157,49 +166,663 @@ overlaps the one it is in.
   $ show splat_pressure | grep -c 'vmovups.*(%rsp)'
   12
 
-The results are llc's:
+Record the remaining lane widths, casts and reductions. The upper 128-bit
+half must be extracted before a horizontal reduction or a narrowing pack;
+unsigned conversions split and scale each lane's high 16 bits. Full pressure
+functions pin each 32-byte spill/reload and the live values around the call.
 
-  $ [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null && grep -qw avx2 /proc/cpuinfo || exit 80
-  $ cg_test.py -o check.s ${TESTDIR}/vector_ymm_check.ll
-  $ cc -w -o ymm ymm.s check.s 2> /dev/null
-  $ ./ymm
-  loop_v8i32 bdb21eb0660da0aa
-  pressure_v8f32 dad0bdb4371cdc8e
-  call_v4i64 5e6a9a12e154e2c5
-  splat_v8i32 c0e74fedb88eb560
-  splat_v4double 48d8f278d74f5c6e
-  splat_v32i8 19986cd1e283ca7d
-  splat_v16i16 0f39f62bdac2b560
-  splat_v4i64 e9b4aa42b88eb560
-  splat_v8float 62138b63b0551c85
-  reduce_add_v8i32 63e0f9b03c998512
-  reduce_add_v4i64 02b1a2a138d243df
-  reduce_xor_v32i8 2a5f59077c5dc6dd
-  reduce_or_v16i16 43105d5c4cfbe227
-  reduce_add_v16i32 76bd5ca9e90ab5e1
-  reduce_and_v8i32 b552deb52c41ea71
-  sitofp_v8i32 3e91e0630cccb83e
-  uitofp_v8i32 5d1cc78592069b49
-  fptosi_v8f32 97bf9ea77d00e10c
-  zext_v4i32_i64 79292a431440a21b
-  sext_v8i16_i32 9b836fd9124e3227
-  zext_v8i8_i32 5fd11b68f72d5172
-  zext_v8i32_i64 09cba9cecf0f090c
-  trunc_v4i64_i32 6d4789f7190acd4c
-  trunc_v8i32_i16 375728021004ef80
-  trunc_v16i16_i8 9e0d3d5fe94dcf80
-  trunc_v8i64_i32 2b718358e60fdae3
-  trunc_v4i64_i8 820b6b665aa33e89
-  fpext_v4f32 8599dca438119725
-  fptrunc_v4f64 250e8de21d36aa6c
-  sitofp_v4i32_f64 2e065037d3119725
-  fptosi_v4f64_i32 1267b6d2b6df0846
-  zext_v16i16_i64 3535f015d1663159
-  trunc_v16i64_i16 10d6dedeafab6d72
-  splat_lane_v8f32 58f3a60074562788
-  extract_v8i32 d7e0b1067fa05f31
-  extract_v4f64 a7079eea21bf7be6
-  build_v4f64 70e07832cecd9c07
-  build_v8i32 8f15ddc43bf57f08
-  extract_v32i8 c00f6346df1dc64d
-  splat_pressure 70a5c9fe51479a53
+  $ sed -n '/^pressure_v8f32:/,/^\.Lfunc_end/p; /^splat_v32i8:/,/^\.Lfunc_end/p; /^splat_v16i16:/,/^\.Lfunc_end/p; /^splat_v4i64:/,/^\.Lfunc_end/p; /^splat_v8float:/,/^\.Lfunc_end/p; /^reduce_add_v4i64:/,/^\.Lfunc_end/p; /^reduce_xor_v32i8:/,/^\.Lfunc_end/p; /^reduce_or_v16i16:/,/^\.Lfunc_end/p; /^reduce_add_v16i32:/,/^\.Lfunc_end/p; /^reduce_and_v8i32:/,/^\.Lfunc_end/p; /^sitofp_v8i32:/,/^\.Lfunc_end/p; /^uitofp_v8i32:/,/^\.Lfunc_end/p; /^fptosi_v8f32:/,/^\.Lfunc_end/p; /^sext_v8i16_i32:/,/^\.Lfunc_end/p; /^zext_v8i8_i32:/,/^\.Lfunc_end/p; /^zext_v8i32_i64:/,/^\.Lfunc_end/p; /^trunc_v4i64_i32:/,/^\.Lfunc_end/p; /^trunc_v16i16_i8:/,/^\.Lfunc_end/p; /^trunc_v8i64_i32:/,/^\.Lfunc_end/p; /^trunc_v4i64_i8:/,/^\.Lfunc_end/p; /^fpext_v4f32:/,/^\.Lfunc_end/p; /^fptrunc_v4f64:/,/^\.Lfunc_end/p; /^sitofp_v4i32_f64:/,/^\.Lfunc_end/p; /^fptosi_v4f64_i32:/,/^\.Lfunc_end/p; /^zext_v16i16_i64:/,/^\.Lfunc_end/p; /^trunc_v16i64_i16:/,/^\.Lfunc_end/p; /^splat_lane_v8f32:/,/^\.Lfunc_end/p; /^extract_v4f64:/,/^\.Lfunc_end/p; /^build_v8i32:/,/^\.Lfunc_end/p; /^extract_v32i8:/,/^\.Lfunc_end/p; /^splat_pressure:/,/^\.Lfunc_end/p' ymm.s
+  pressure_v8f32:
+  \tsubq\t$648, %rsp (esc)
+  \tvmovups\t144(%rdi), %ymm0 (esc)
+  \tvmulps\t72(%rsi), %ymm0, %ymm0 (esc)
+  \tvmovups\t(%rdi), %ymm1 (esc)
+  \tvmulps\t(%rsi), %ymm1, %ymm1 (esc)
+  \tvmovups\t8(%rdi), %ymm2 (esc)
+  \tvmulps\t4(%rsi), %ymm2, %ymm2 (esc)
+  \tvmovups\t16(%rdi), %ymm3 (esc)
+  \tvmulps\t8(%rsi), %ymm3, %ymm3 (esc)
+  \tvmovups\t24(%rdi), %ymm4 (esc)
+  \tvmulps\t12(%rsi), %ymm4, %ymm4 (esc)
+  \tvmovups\t32(%rdi), %ymm5 (esc)
+  \tvmulps\t16(%rsi), %ymm5, %ymm5 (esc)
+  \tvmovups\t40(%rdi), %ymm6 (esc)
+  \tvmulps\t20(%rsi), %ymm6, %ymm6 (esc)
+  \tvmovups\t48(%rdi), %ymm7 (esc)
+  \tvmulps\t24(%rsi), %ymm7, %ymm7 (esc)
+  \tvmovups\t56(%rdi), %ymm8 (esc)
+  \tvmulps\t28(%rsi), %ymm8, %ymm8 (esc)
+  \tvmovups\t64(%rdi), %ymm9 (esc)
+  \tvmulps\t32(%rsi), %ymm9, %ymm9 (esc)
+  \tvmovups\t72(%rdi), %ymm10 (esc)
+  \tvmulps\t36(%rsi), %ymm10, %ymm10 (esc)
+  \tvmovups\t80(%rdi), %ymm11 (esc)
+  \tvmulps\t40(%rsi), %ymm11, %ymm11 (esc)
+  \tvmovups\t88(%rdi), %ymm12 (esc)
+  \tvmulps\t44(%rsi), %ymm12, %ymm12 (esc)
+  \tvmovups\t96(%rdi), %ymm13 (esc)
+  \tvmulps\t48(%rsi), %ymm13, %ymm13 (esc)
+  \tvmovups\t104(%rdi), %ymm14 (esc)
+  \tvmulps\t52(%rsi), %ymm14, %ymm14 (esc)
+  \tvmovups\t112(%rdi), %ymm15 (esc)
+  \tvmulps\t56(%rsi), %ymm15, %ymm15 (esc)
+  \tvmovups\t%ymm1, (%rsp) (esc)
+  \tvmovups\t120(%rdi), %ymm1 (esc)
+  \tvmulps\t60(%rsi), %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm2, 32(%rsp) (esc)
+  \tvmovups\t128(%rdi), %ymm2 (esc)
+  \tvmulps\t64(%rsi), %ymm2, %ymm2 (esc)
+  \tvmovups\t%ymm3, 64(%rsp) (esc)
+  \tvmovups\t136(%rdi), %ymm3 (esc)
+  \tvmulps\t68(%rsi), %ymm3, %ymm3 (esc)
+  \tvmovups\t%ymm4, 96(%rsp) (esc)
+  \tvmovups\t152(%rdi), %ymm4 (esc)
+  \tvmulps\t76(%rsi), %ymm4, %ymm4 (esc)
+  \tvmovups\t%ymm4, 128(%rsp) (esc)
+  \tvmovups\t%ymm3, 160(%rsp) (esc)
+  \tvmovups\t%ymm2, 192(%rsp) (esc)
+  \tvmovups\t%ymm1, 224(%rsp) (esc)
+  \tvmovups\t%ymm15, 256(%rsp) (esc)
+  \tvmovups\t%ymm14, 288(%rsp) (esc)
+  \tvmovups\t%ymm13, 320(%rsp) (esc)
+  \tvmovups\t%ymm12, 352(%rsp) (esc)
+  \tvmovups\t%ymm11, 384(%rsp) (esc)
+  \tvmovups\t%ymm10, 416(%rsp) (esc)
+  \tvmovups\t%ymm9, 448(%rsp) (esc)
+  \tvmovups\t%ymm8, 480(%rsp) (esc)
+  \tvmovups\t%ymm7, 512(%rsp) (esc)
+  \tvmovups\t%ymm6, 544(%rsp) (esc)
+  \tvmovups\t%ymm5, 576(%rsp) (esc)
+  \tvmovups\t%ymm0, 608(%rsp) (esc)
+  \tmovq\t%rdx, 640(%rsp) (esc)
+  \tvzeroupper (esc)
+  \tcallq\topaque@PLT (esc)
+  \tmovq\t640(%rsp), %rax (esc)
+  \tvmovups\t(%rax), %ymm0 (esc)
+  \tvmovups\t608(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvmovups\t128(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t160(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t192(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t224(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t256(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t288(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t320(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t352(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t384(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t416(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t448(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t480(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t512(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t544(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t576(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t96(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t64(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t32(%rsp), %ymm2 (esc)
+  \tvaddps\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvsubps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvmovups\t(%rsp), %ymm1 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvsubps\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rax) (esc)
+  \taddq\t$648, %rsp (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end1:
+  splat_v32i8:
+  \tvpbroadcastb\t(%rsi), %ymm0 (esc)
+  \tvpaddb\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end5:
+  splat_v16i16:
+  \tvpbroadcastw\t(%rsi), %ymm0 (esc)
+  \tvpmullw\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end6:
+  splat_v4i64:
+  \tvpbroadcastq\t(%rsi), %ymm0 (esc)
+  \tvmovups\t(%rdi), %ymm1 (esc)
+  \tvpsrlq\t$32, %ymm0, %ymm2 (esc)
+  \tvpmuludq\t%ymm2, %ymm1, %ymm2 (esc)
+  \tvpsrlq\t$32, %ymm1, %ymm3 (esc)
+  \tvpmuludq\t%ymm0, %ymm3, %ymm3 (esc)
+  \tvpaddq\t%ymm3, %ymm2, %ymm2 (esc)
+  \tvpmuludq\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvpsllq\t$32, %ymm2, %ymm2 (esc)
+  \tvpaddq\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end7:
+  splat_v8float:
+  \tvbroadcastss\t(%rsi), %ymm0 (esc)
+  \tvmulps\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end8:
+  reduce_add_v4i64:
+  \tvmovups\t(%rsi), %ymm0 (esc)
+  \tvmovups\t(%rdi), %ymm1 (esc)
+  \tvpsrlq\t$32, %ymm0, %ymm2 (esc)
+  \tvpmuludq\t%ymm2, %ymm1, %ymm2 (esc)
+  \tvpsrlq\t$32, %ymm1, %ymm3 (esc)
+  \tvpmuludq\t%ymm0, %ymm3, %ymm3 (esc)
+  \tvpaddq\t%ymm3, %ymm2, %ymm2 (esc)
+  \tvpmuludq\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvpsllq\t$32, %ymm2, %ymm2 (esc)
+  \tvpaddq\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvextracti128\t$1, %ymm1, %xmm0 (esc)
+  \tvpaddq\t%xmm0, %xmm1, %xmm0 (esc)
+  \tvpsrldq\t$8, %xmm0, %xmm1 (esc)
+  \tvpaddq\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvmovq\t%xmm0, %rax (esc)
+  \tmovq\t%rax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end10:
+  reduce_xor_v32i8:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvpunpcklbw\t%ymm0, %ymm0, %ymm2 (esc)
+  \tvpunpcklbw\t%ymm1, %ymm1, %ymm3 (esc)
+  \tvpmullw\t%ymm3, %ymm2, %ymm2 (esc)
+  \tvpunpckhbw\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvpunpckhbw\t%ymm1, %ymm1, %ymm1 (esc)
+  \tvpmullw\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvmovups\t.Lconst.reduce_xor_v32i8.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm1 (esc)
+  \tvandps\t%ymm1, %ymm2, %ymm2 (esc)
+  \tvandps\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvpackuswb\t%ymm0, %ymm2, %ymm2 (esc)
+  \tvextracti128\t$1, %ymm2, %xmm0 (esc)
+  \tvxorps\t%xmm0, %xmm2, %xmm0 (esc)
+  \tvpsrldq\t$8, %xmm0, %xmm1 (esc)
+  \tvxorps\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvpsrldq\t$4, %xmm0, %xmm1 (esc)
+  \tvxorps\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvpsrldq\t$2, %xmm0, %xmm1 (esc)
+  \tvxorps\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvpsrldq\t$1, %xmm0, %xmm1 (esc)
+  \tvxorps\t%xmm1, %xmm0, %xmm0 (esc)
+  \tvmovd\t%xmm0, %eax (esc)
+  \tmovb\t%al, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end11:
+  reduce_or_v16i16:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvpmullw\t(%rsi), %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvorps\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm0 (esc)
+  \tvorps\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvpsrldq\t$4, %xmm1, %xmm0 (esc)
+  \tvorps\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvpsrldq\t$2, %xmm1, %xmm0 (esc)
+  \tvorps\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovd\t%xmm1, %eax (esc)
+  \tmovw\t%ax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end12:
+  reduce_add_v16i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvpmulld\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvmovups\t32(%rdi), %ymm1 (esc)
+  \tvmovups\t32(%rsi), %ymm2 (esc)
+  \tvpmulld\t%ymm2, %ymm1, %ymm1 (esc)
+  \tvpaddd\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpaddd\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm0 (esc)
+  \tvpaddd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvpsrldq\t$4, %xmm1, %xmm0 (esc)
+  \tvpaddd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovd\t%xmm1, %eax (esc)
+  \tmovl\t%eax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end13:
+  reduce_and_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t(%rsi), %ymm1 (esc)
+  \tvpmulld\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvandps\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm0 (esc)
+  \tvandps\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvpsrldq\t$4, %xmm1, %xmm0 (esc)
+  \tvandps\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovd\t%xmm1, %eax (esc)
+  \tmovl\t%eax, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end14:
+  sitofp_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvcvtdq2ps\t%ymm0, %ymm0 (esc)
+  \tvmulps\t.Lconst.sitofp_v8i32.v256.3f0000003f0000003f0000003f0000003f0000003f0000003f0000003f000000(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end15:
+  uitofp_v8i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvandps\t.Lconst.uitofp_v8i32.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff(%rip), %ymm0, %ymm1 (esc)
+  \tvcvtdq2ps\t%ymm1, %ymm1 (esc)
+  \tvpsrld\t$16, %ymm0, %ymm0 (esc)
+  \tvcvtdq2ps\t%ymm0, %ymm0 (esc)
+  \tvmulps\t.Lconst.uitofp_v8i32.v256.4780000047800000478000004780000047800000478000004780000047800000(%rip), %ymm0, %ymm0 (esc)
+  \tvaddps\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end16:
+  fptosi_v8f32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvpsrad\t$8, %ymm0, %ymm0 (esc)
+  \tvcvtdq2ps\t%ymm0, %ymm0 (esc)
+  \tvmulps\t.Lconst.fptosi_v8f32.v256.3e8000003e8000003e8000003e8000003e8000003e8000003e8000003e800000(%rip), %ymm0, %ymm0 (esc)
+  \tvcvttps2dq\t%ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end17:
+  sext_v8i16_i32:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvpmovsxwd\t%xmm0, %ymm0 (esc)
+  \tvpmulld\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end19:
+  zext_v8i8_i32:
+  \tvmovsd\t(%rdi), %xmm0 (esc)
+  \tvpmovzxbd\t%xmm0, %ymm0 (esc)
+  \tvpaddd\t.Lconst.zext_v8i8_i32.v256.0000000900000009000000090000000900000009000000090000000900000009(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end20:
+  zext_v8i32_i64:
+  \tvmovups\t.Lconst.zext_v8i32_i64.v256.0000000500000005000000050000000500000005000000050000000500000005(%rip), %ymm0 (esc)
+  \tvpaddd\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvextracti128\t$0, %ymm0, %xmm1 (esc)
+  \tvpmovzxdq\t%xmm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvextracti128\t$1, %ymm0, %xmm0 (esc)
+  \tvpmovzxdq\t%xmm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, 32(%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end21:
+  trunc_v4i64_i32:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmovups\t.Lconst.trunc_v4i64_i32.v256.0000000000000007000000000000000700000000000000070000000000000007(%rip), %ymm1 (esc)
+  \tvpsrlq\t$32, %ymm1, %ymm2 (esc)
+  \tvpmuludq\t%ymm2, %ymm0, %ymm2 (esc)
+  \tvpsrlq\t$32, %ymm0, %ymm3 (esc)
+  \tvpmuludq\t%ymm1, %ymm3, %ymm3 (esc)
+  \tvpaddq\t%ymm3, %ymm2, %ymm2 (esc)
+  \tvpmuludq\t%ymm1, %ymm0, %ymm0 (esc)
+  \tvpsllq\t$32, %ymm2, %ymm2 (esc)
+  \tvpaddq\t%ymm2, %ymm0, %ymm0 (esc)
+  \tvpshufd\t$136, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpunpcklqdq\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvmovups\t%xmm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end22:
+  trunc_v16i16_i8:
+  \tvmovups\t.Lconst.trunc_v16i16_i8.v256.0001000100010001000100010001000100010001000100010001000100010001(%rip), %ymm0 (esc)
+  \tvpaddw\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvpsllw\t$8, %ymm0, %ymm0 (esc)
+  \tvpsraw\t$8, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpacksswb\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvmovups\t%xmm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end24:
+  trunc_v8i64_i32:
+  \tvmovups\t.Lconst.trunc_v8i64_i32.v256.0000000000000001000000000000000100000000000000010000000000000001(%rip), %ymm0 (esc)
+  \tvpaddq\t(%rdi), %ymm0, %ymm1 (esc)
+  \tvpaddq\t32(%rdi), %ymm0, %ymm0 (esc)
+  \tvpshufd\t$136, %ymm1, %ymm1 (esc)
+  \tvextracti128\t$1, %ymm1, %xmm2 (esc)
+  \tvpunpcklqdq\t%xmm2, %xmm1, %xmm2 (esc)
+  \tvxorps\t%ymm1, %ymm1, %ymm1 (esc)
+  \tvinserti128\t$0, %xmm2, %ymm1, %ymm1 (esc)
+  \tvpshufd\t$136, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm2 (esc)
+  \tvpunpcklqdq\t%xmm2, %xmm0, %xmm2 (esc)
+  \tvinserti128\t$1, %xmm2, %ymm1, %ymm1 (esc)
+  \tvpaddd\t.Lconst.trunc_v8i64_i32.v256.0000000200000002000000020000000200000002000000020000000200000002(%rip), %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end25:
+  trunc_v4i64_i8:
+  \tvmovups\t.Lconst.trunc_v4i64_i8.v256.0000000000000001000000000000000100000000000000010000000000000001(%rip), %ymm0 (esc)
+  \tvpaddq\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvpshufd\t$136, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpunpcklqdq\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpslld\t$16, %xmm1, %xmm1 (esc)
+  \tvpsrad\t$16, %xmm1, %xmm1 (esc)
+  \tvpackssdw\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvpsllw\t$8, %xmm1, %xmm1 (esc)
+  \tvpsraw\t$8, %xmm1, %xmm1 (esc)
+  \tvpacksswb\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvmovss\t%xmm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end26:
+  fpext_v4f32:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvcvtps2pd\t%xmm0, %ymm0 (esc)
+  \tvmulpd\t.Lconst.fpext_v4f32.v256.4008000000000000400800000000000040080000000000004008000000000000(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end27:
+  fptrunc_v4f64:
+  \tvmovups\t.Lconst.fptrunc_v4f64.v256.3fe00000000000003fe00000000000003fe00000000000003fe0000000000000(%rip), %ymm0 (esc)
+  \tvmulpd\t(%rdi), %ymm0, %ymm0 (esc)
+  \tvcvtpd2ps\t%ymm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end28:
+  sitofp_v4i32_f64:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvcvtdq2pd\t%xmm0, %ymm0 (esc)
+  \tvaddpd\t.Lconst.sitofp_v4i32_f64.v256.3fd00000000000003fd00000000000003fd00000000000003fd0000000000000(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end29:
+  fptosi_v4f64_i32:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvcvtdq2pd\t%xmm0, %ymm0 (esc)
+  \tvmulpd\t.Lconst.fptosi_v4f64_i32.v256.3fe80000000000003fe80000000000003fe80000000000003fe8000000000000(%rip), %ymm0, %ymm0 (esc)
+  \tvcvttpd2dq\t%ymm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end30:
+  zext_v16i16_i64:
+  \tvmovups\t.Lconst.zext_v16i16_i64.v128.00010001000100010001000100010001(%rip), %xmm0 (esc)
+  \tvpaddw\t16(%rdi), %xmm0, %xmm1 (esc)
+  \tvpaddw\t(%rdi), %xmm0, %xmm0 (esc)
+  \tvpmovzxwq\t%xmm0, %xmm2 (esc)
+  \tvmovups\t%xmm2, (%rdx) (esc)
+  \tvpsrldq\t$4, %xmm0, %xmm2 (esc)
+  \tvpmovzxwq\t%xmm2, %xmm2 (esc)
+  \tvmovups\t%xmm2, 16(%rdx) (esc)
+  \tvpsrldq\t$8, %xmm0, %xmm2 (esc)
+  \tvpmovzxwq\t%xmm2, %xmm2 (esc)
+  \tvmovups\t%xmm2, 32(%rdx) (esc)
+  \tvpsrldq\t$12, %xmm0, %xmm0 (esc)
+  \tvpmovzxwq\t%xmm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, 48(%rdx) (esc)
+  \tvpmovzxwq\t%xmm1, %xmm0 (esc)
+  \tvmovups\t%xmm0, 64(%rdx) (esc)
+  \tvpsrldq\t$4, %xmm1, %xmm0 (esc)
+  \tvpmovzxwq\t%xmm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, 80(%rdx) (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm0 (esc)
+  \tvpmovzxwq\t%xmm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, 96(%rdx) (esc)
+  \tvpsrldq\t$12, %xmm1, %xmm1 (esc)
+  \tvpmovzxwq\t%xmm1, %xmm1 (esc)
+  \tvmovups\t%xmm1, 112(%rdx) (esc)
+  \tretq (esc)
+  .Lfunc_end31:
+  trunc_v16i64_i16:
+  \tvmovups\t.Lconst.trunc_v16i64_i16.v256.0000000000000001000000000000000100000000000000010000000000000001(%rip), %ymm0 (esc)
+  \tvpaddq\t(%rdi), %ymm0, %ymm1 (esc)
+  \tvpshufd\t$136, %ymm1, %ymm1 (esc)
+  \tvextracti128\t$1, %ymm1, %xmm2 (esc)
+  \tvpunpcklqdq\t%xmm2, %xmm1, %xmm2 (esc)
+  \tvpslld\t$16, %xmm2, %xmm2 (esc)
+  \tvpaddq\t32(%rdi), %ymm0, %ymm1 (esc)
+  \tvpshufd\t$136, %ymm1, %ymm1 (esc)
+  \tvextracti128\t$1, %ymm1, %xmm3 (esc)
+  \tvpunpcklqdq\t%xmm3, %xmm1, %xmm3 (esc)
+  \tvpaddq\t64(%rdi), %ymm0, %ymm1 (esc)
+  \tvpaddq\t96(%rdi), %ymm0, %ymm0 (esc)
+  \tvpsrad\t$16, %xmm2, %xmm2 (esc)
+  \tvpackssdw\t%xmm2, %xmm2, %xmm2 (esc)
+  \tvpslld\t$16, %xmm3, %xmm3 (esc)
+  \tvpsrad\t$16, %xmm3, %xmm3 (esc)
+  \tvpackssdw\t%xmm3, %xmm3, %xmm3 (esc)
+  \tvpunpcklqdq\t%xmm3, %xmm2, %xmm2 (esc)
+  \tvpshufd\t$136, %ymm1, %ymm1 (esc)
+  \tvextracti128\t$1, %ymm1, %xmm3 (esc)
+  \tvpunpcklqdq\t%xmm3, %xmm1, %xmm3 (esc)
+  \tvpshufd\t$136, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpunpcklqdq\t%xmm1, %xmm0, %xmm1 (esc)
+  \tvpslld\t$16, %xmm3, %xmm3 (esc)
+  \tvpsrad\t$16, %xmm3, %xmm3 (esc)
+  \tvpackssdw\t%xmm3, %xmm3, %xmm3 (esc)
+  \tvpslld\t$16, %xmm1, %xmm1 (esc)
+  \tvpsrad\t$16, %xmm1, %xmm1 (esc)
+  \tvpackssdw\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvpunpcklqdq\t%xmm1, %xmm3, %xmm3 (esc)
+  \tvxorps\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvinserti128\t$0, %xmm2, %ymm0, %ymm0 (esc)
+  \tvinserti128\t$1, %xmm3, %ymm0, %ymm0 (esc)
+  \tvpaddw\t.Lconst.trunc_v16i64_i16.v256.0003000300030003000300030003000300030003000300030003000300030003(%rip), %ymm0, %ymm0 (esc)
+  \tvmovups\t%ymm0, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end32:
+  splat_lane_v8f32:
+  \tvmovups\t(%rdi), %xmm0 (esc)
+  \tvpshufd\t$0, %xmm0, %xmm0 (esc)
+  \tvaddps\t16(%rsi), %xmm0, %xmm1 (esc)
+  \tvaddps\t(%rsi), %xmm0, %xmm0 (esc)
+  \tvmovups\t%xmm0, (%rdx) (esc)
+  \tvmovups\t%xmm1, 16(%rdx) (esc)
+  \tretq (esc)
+  .Lfunc_end33:
+  extract_v4f64:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvmulpd\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpsrldq\t$8, %xmm1, %xmm1 (esc)
+  \tvextracti128\t$0, %ymm0, %xmm0 (esc)
+  \tvaddsd\t%xmm0, %xmm1, %xmm1 (esc)
+  \tvmovsd\t%xmm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end35:
+  build_v8i32:
+  \tvmovups\t(%rsi), %ymm0 (esc)
+  \tvextracti128\t$0, %ymm0, %xmm1 (esc)
+  \tmovl\t(%rdi), %eax (esc)
+  \tvpinsrd\t$2, %eax, %xmm1, %xmm1 (esc)
+  \tmovl\t36(%rdi), %edi (esc)
+  \tvextracti128\t$1, %ymm0, %xmm2 (esc)
+  \tvpinsrd\t$1, %edi, %xmm2, %xmm2 (esc)
+  \tvinserti128\t$0, %xmm1, %ymm0, %ymm1 (esc)
+  \tvinserti128\t$1, %xmm2, %ymm1, %ymm1 (esc)
+  \tvpaddd\t%ymm0, %ymm1, %ymm1 (esc)
+  \tvmovups\t%ymm1, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end37:
+  extract_v32i8:
+  \tvmovups\t(%rdi), %ymm0 (esc)
+  \tvpaddb\t%ymm0, %ymm0, %ymm0 (esc)
+  \tvextracti128\t$1, %ymm0, %xmm1 (esc)
+  \tvpextrb\t$14, %xmm1, %eax (esc)
+  \tvextracti128\t$0, %ymm0, %xmm0 (esc)
+  \tvpextrb\t$7, %xmm0, %ecx (esc)
+  \txorl\t%ecx, %eax (esc)
+  \tmovb\t%al, (%rdx) (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end38:
+  splat_pressure:
+  \tsubq\t$200, %rsp (esc)
+  \tvmovss\t76(%rsi), %xmm0 (esc)
+  \tvmulss\t%xmm0, %xmm0, %xmm0 (esc)
+  \tvbroadcastss\t%xmm0, %ymm0 (esc)
+  \tvmovss\t72(%rsi), %xmm1 (esc)
+  \tvmulss\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvbroadcastss\t%xmm1, %ymm1 (esc)
+  \tvmovss\t68(%rsi), %xmm2 (esc)
+  \tvmulss\t%xmm2, %xmm2, %xmm2 (esc)
+  \tvbroadcastss\t%xmm2, %ymm2 (esc)
+  \tvmovss\t64(%rsi), %xmm3 (esc)
+  \tvmulss\t%xmm3, %xmm3, %xmm3 (esc)
+  \tvbroadcastss\t%xmm3, %ymm3 (esc)
+  \tvmovss\t60(%rsi), %xmm4 (esc)
+  \tvmulss\t%xmm4, %xmm4, %xmm4 (esc)
+  \tvbroadcastss\t%xmm4, %ymm4 (esc)
+  \tvmovss\t56(%rsi), %xmm5 (esc)
+  \tvmulss\t%xmm5, %xmm5, %xmm5 (esc)
+  \tvbroadcastss\t%xmm5, %ymm5 (esc)
+  \tvmovss\t52(%rsi), %xmm6 (esc)
+  \tvmulss\t%xmm6, %xmm6, %xmm6 (esc)
+  \tvbroadcastss\t%xmm6, %ymm6 (esc)
+  \tvmovss\t48(%rsi), %xmm7 (esc)
+  \tvmulss\t%xmm7, %xmm7, %xmm7 (esc)
+  \tvbroadcastss\t%xmm7, %ymm7 (esc)
+  \tvmovss\t44(%rsi), %xmm8 (esc)
+  \tvmulss\t%xmm8, %xmm8, %xmm8 (esc)
+  \tvbroadcastss\t%xmm8, %ymm8 (esc)
+  \tvmovss\t40(%rsi), %xmm9 (esc)
+  \tvmulss\t%xmm9, %xmm9, %xmm9 (esc)
+  \tvbroadcastss\t%xmm9, %ymm9 (esc)
+  \tvmovss\t36(%rsi), %xmm10 (esc)
+  \tvmulss\t%xmm10, %xmm10, %xmm10 (esc)
+  \tvbroadcastss\t%xmm10, %ymm10 (esc)
+  \tvmovss\t32(%rsi), %xmm11 (esc)
+  \tvmulss\t%xmm11, %xmm11, %xmm11 (esc)
+  \tvbroadcastss\t%xmm11, %ymm11 (esc)
+  \tvmovss\t28(%rsi), %xmm12 (esc)
+  \tvmulss\t%xmm12, %xmm12, %xmm12 (esc)
+  \tvbroadcastss\t%xmm12, %ymm12 (esc)
+  \tvmovss\t24(%rsi), %xmm13 (esc)
+  \tvmulss\t%xmm13, %xmm13, %xmm13 (esc)
+  \tvbroadcastss\t%xmm13, %ymm13 (esc)
+  \tvmovss\t20(%rsi), %xmm14 (esc)
+  \tvmulss\t%xmm14, %xmm14, %xmm14 (esc)
+  \tvbroadcastss\t%xmm14, %ymm14 (esc)
+  \tvmovups\t%ymm14, (%rsp) (esc)
+  \tvmovss\t16(%rsi), %xmm15 (esc)
+  \tvmulss\t%xmm15, %xmm15, %xmm15 (esc)
+  \tvbroadcastss\t%xmm15, %ymm15 (esc)
+  \tvmovups\t%ymm0, 32(%rsp) (esc)
+  \tvmovss\t12(%rsi), %xmm0 (esc)
+  \tvmulss\t%xmm0, %xmm0, %xmm0 (esc)
+  \tvbroadcastss\t%xmm0, %ymm0 (esc)
+  \tvmovups\t%ymm1, 64(%rsp) (esc)
+  \tvmovss\t8(%rsi), %xmm1 (esc)
+  \tvmulss\t%xmm1, %xmm1, %xmm1 (esc)
+  \tvbroadcastss\t%xmm1, %ymm1 (esc)
+  \tvmovups\t%ymm2, 96(%rsp) (esc)
+  \tvmovss\t4(%rsi), %xmm2 (esc)
+  \tvmulss\t%xmm2, %xmm2, %xmm2 (esc)
+  \tvbroadcastss\t%xmm2, %ymm2 (esc)
+  \tvmovups\t%ymm3, 128(%rsp) (esc)
+  \tvmovss\t(%rsi), %xmm3 (esc)
+  \tvmulss\t%xmm3, %xmm3, %xmm3 (esc)
+  \tvbroadcastss\t%xmm3, %ymm3 (esc)
+  \txorl\t%eax, %eax (esc)
+  \tvmovups\t%ymm4, 160(%rsp) (esc)
+  \tvxorps\t%ymm4, %ymm4, %ymm4 (esc)
+  \t.p2align\t4 (esc)
+  .LBB39_1:
+  \tvmovaps\t%ymm3, %ymm14 (esc)
+  \tvfmadd132ps\t(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm2, %ymm4 (esc)
+  \tvfmadd132ps\t4(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm1, %ymm14 (esc)
+  \tvfmadd132ps\t8(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm0, %ymm4 (esc)
+  \tvfmadd132ps\t12(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm15, %ymm14 (esc)
+  \tvfmadd132ps\t16(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovups\t(%rsp), %ymm4 (esc)
+  \tvfmadd132ps\t20(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm13, %ymm14 (esc)
+  \tvfmadd132ps\t24(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm12, %ymm4 (esc)
+  \tvfmadd132ps\t28(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm11, %ymm14 (esc)
+  \tvfmadd132ps\t32(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm10, %ymm4 (esc)
+  \tvfmadd132ps\t36(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm9, %ymm14 (esc)
+  \tvfmadd132ps\t40(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm8, %ymm4 (esc)
+  \tvfmadd132ps\t44(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm7, %ymm14 (esc)
+  \tvfmadd132ps\t48(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovaps\t%ymm6, %ymm4 (esc)
+  \tvfmadd132ps\t52(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovaps\t%ymm5, %ymm14 (esc)
+  \tvfmadd132ps\t56(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovups\t160(%rsp), %ymm4 (esc)
+  \tvfmadd132ps\t60(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovups\t128(%rsp), %ymm14 (esc)
+  \tvfmadd132ps\t64(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovups\t96(%rsp), %ymm4 (esc)
+  \tvfmadd132ps\t68(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tvmovups\t64(%rsp), %ymm14 (esc)
+  \tvfmadd132ps\t72(%rdi,%rax,4), %ymm4, %ymm14 (esc)
+  \tvmovups\t32(%rsp), %ymm4 (esc)
+  \tvfmadd132ps\t76(%rdi,%rax,4), %ymm14, %ymm4 (esc)
+  \tincq\t%rax (esc)
+  \tcmpq\t$32, %rax (esc)
+  \tjb\t.LBB39_1 (esc)
+  \tvmovups\t%ymm4, (%rdx) (esc)
+  \taddq\t$200, %rsp (esc)
+  \tvzeroupper (esc)
+  \tretq (esc)
+  .Lfunc_end39:

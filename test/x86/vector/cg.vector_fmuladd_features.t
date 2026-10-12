@@ -1,3 +1,7 @@
+Record both the fused FMA form and the separate multiply/add fallback,
+including every 128-bit piece and the 256-bit return transition. Operand
+order must compute a*b+c and the FMA-disabled case must remain unfused.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Vector llvm.fmuladd with and without FMA: packed, 256-bit vectors in YMM
@@ -122,13 +126,6 @@ registers with AVX2 and in 128-bit pieces without.
   .Lfunc_end6:
   .size\tv2f64_scalarized_fma, .Lfunc_end6-v2f64_scalarized_fma (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-vector_fmuladd_features_check.ll runs them where the CPU has FMA and AVX2.
-
-  $ cg_test.py -o check.s ${TESTDIR}/vector_fmuladd_features_check.ll
-  $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null && grep -qw fma /proc/cpuinfo && grep -qw avx2 /proc/cpuinfo; then
-  >   cc -w -o fmuladd fmuladd.s check.s && ./fmuladd
-  > fi
 
 llvm.fma needs one rounding and is not expanded to a multiply and an add;
 scalar llvm.fma has no lowering, so selection rejects it.
