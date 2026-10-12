@@ -7,6 +7,10 @@ license = "BSD-1-Clause"
 requires-python = ">=3.12"
 
 [dependency-groups]
+# scripts/bench.py --instruction-db
+bench = [
+    "duckdb>=1.4",
+]
 dev = [
     "prysk>=0.20.0",
     "pytest>=9.1.1",

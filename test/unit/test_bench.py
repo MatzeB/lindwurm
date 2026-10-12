@@ -653,6 +653,116 @@ def test_callgrind_annotation_includes_unexecuted_instructions(
     assert len(calls) == 2
 
 
+def test_instruction_mnemonics_are_normalized() -> None:
+    assert bench.split_instruction("jne    1016 <_init+0x16>") == (
+        "",
+        "jne",
+        "1016 <_init+0x16>",
+    )
+    assert bench.split_instruction(
+        "mov    rax,QWORD PTR [rip+0x2fc1]        # 3fd0 <__gmon_start__>"
+    ) == ("", "mov", "rax,QWORD PTR [rip+0x2fc1]")
+    assert bench.split_instruction("rep stos QWORD PTR es:[rdi],rax") == (
+        "rep",
+        "stos",
+        "QWORD PTR es:[rdi],rax",
+    )
+    assert bench.split_instruction("data16 cs nop WORD PTR [rax+rax*1+0x0]") == (
+        "data16 cs",
+        "nop",
+        "WORD PTR [rax+rax*1+0x0]",
+    )
+    assert bench.split_instruction("rex.W lock xadd QWORD PTR [rdi],rax") == (
+        "lock",
+        "xadd",
+        "QWORD PTR [rdi],rax",
+    )
+    assert bench.split_instruction("{vex} vpdpbusd ymm0,ymm1,ymm2") == (
+        "",
+        "vpdpbusd",
+        "ymm0,ymm1,ymm2",
+    )
+    assert bench.split_instruction("vzeroupper") == ("", "vzeroupper", "")
+    for mnemonic, normalized in (
+        ("jne", "jcc"),
+        ("jle", "jcc"),
+        ("jmp", "jmp"),
+        ("jrcxz", "jrcxz"),
+        ("sete", "setcc"),
+        ("cmovae", "cmovcc"),
+        ("cmovs", "cmovcc"),
+        ("fcmovb", "fcmovb"),
+        ("stos", "stos"),
+    ):
+        assert bench.normalize_mnemonic(mnemonic) == normalized
+
+
+def _profiled_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
+    exe = tmp_path / "program"
+    exe.write_bytes(b"executable")
+    profile = tmp_path / "profile.callgrind"
+    profile.write_text(
+        f"cmd: {exe}\npositions: instr\nevents: Ir\nob={exe}\n0x1000 7\n+4 7\n",
+        encoding="utf-8",
+    )
+
+    def disassemble(command: list[str]) -> CompletedProcess[str]:
+        assert "intel" in command
+        return CompletedProcess(
+            command,
+            0,
+            f"{exe}:     file format elf64-x86-64\n\n"
+            "Disassembly of section .text:\n\n"
+            "0000000000001000 <main>:\n"
+            "    1000:\tvzeroupper\n"
+            "    1004:\tnotrack jne    1000 <main>\n"
+            "    1006:\tmov    eax,DWORD PTR [rip+0x10]        # 2000 <g>\n",
+            "",
+        )
+
+    monkeypatch.setattr(bench, "run", disassemble)
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "tool 1"})
+    return profile, exe
+
+
+def test_instruction_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    profile, exe = _profiled_program(tmp_path, monkeypatch)
+    assert bench.instruction_rows(profile, exe) == [
+        ("main", 0x1000, 7, "", "vzeroupper", "", "vzeroupper"),
+        ("main", 0x1004, 7, "notrack", "jne", "1000 <main>", "jcc"),
+        ("main", 0x1006, 0, "", "mov", "eax,DWORD PTR [rip+0x10]", "mov"),
+    ]
+
+
+def test_instruction_db_appends_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb = pytest.importorskip("duckdb")
+    profile, exe = _profiled_program(tmp_path, monkeypatch)
+    rows = bench.cached_instruction_rows(profile, exe, tmp_path / "state")
+    config = bench.Config("base", "llc")
+    program = bench.ProfiledProgram("fib", config, exe, rows)
+    database = tmp_path / "db" / "instructions.duckdb"
+    for _ in range(2):
+        bench.write_instruction_db(
+            database, [program], "bench.py fib", 3, "native", {"fib": "abc"}
+        )
+    with duckdb.connect(str(database), read_only=True) as connection:
+        assert connection.execute(
+            "select program, run, benchmark, config, compiler, ir_sha256 "
+            "from latest_programs"
+        ).fetchall() == [(2, 2, "fib", "base", "tool 1", "abc")]
+        assert connection.execute(
+            "select normalized, sum(count) from instructions join latest_programs "
+            "using (program) group by normalized order by normalized"
+        ).fetchall() == [("jcc", 7), ("mov", 0), ("vzeroupper", 7)]
+        assert connection.execute("select count(*) from instructions").fetchone() == (
+            6,
+        )
+
+
 def test_callgrind_annotation_rejects_profiles_without_instruction_positions(
     tmp_path: Path,
 ) -> None:

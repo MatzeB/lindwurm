@@ -169,7 +169,7 @@ Entry points, all usable directly on `.ll` files:
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `simplify_test.py` | Print simplified generic MIR; `--combinespec` checks the rules against combinespec's examples |
 | `scanner_test.py` | Dump the token stream |
-| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets (`--help`) |
+| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets; `--instruction-db` records callgrind's per-instruction counts in DuckDB (`uv run --group bench`) (`--help`) |
 | `scripts/lsr_compare.py` | Compare our strength reduction decisions with those of an `opt` built with assertions (`LSR_OPT=...`), loop by loop |
 
 ## Tests

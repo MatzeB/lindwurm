@@ -88,6 +88,23 @@ library costs stay in the raw profile. Annotated disassembly is cached
 separately, so an existing profile needs no new run. `-e ''` skips perf, for
 instruction counts alone.
 
+`--instruction-db PATH` (implies `--callgrind`) appends the run to a DuckDB
+database for statistics over the whole set; it needs the `bench` dependency
+group (`uv run --group bench scripts/bench.py ...`), nothing else does. Each
+run adds a row to `runs`, one per program and configuration to `programs`
+(benchmark, configuration label and kind, compiler commit or version,
+executable and IR hashes) and every instruction of the executable's code
+to `instructions`: function, address in the executable, execution count
+(0 if it never ran), prefixes such as `rep`, `lock` or `notrack`
+(space-separated; REX bytes and encoding pseudo-prefixes are dropped), the
+Intel-syntax mnemonic, operands, and the mnemonic with a condition code
+folded into its family (`jcc`, `setcc`, `cmovcc`). The view
+`latest_programs` holds the newest run of each benchmark and configuration:
+
+    select p.config, sum(i.count) from instructions i
+    join latest_programs p using (program)
+    where i.mnemonic = 'vzeroupper' group by p.config
+
 `--html PATH` writes the same results as an HTML page: one
 sortable pivot table of the perf events and one of the static counts, each
 with the ratio to the first configuration. The tables are Pivoette's
@@ -99,10 +116,12 @@ needs network access.
 from __future__ import annotations
 
 import argparse
+import csv
 import fcntl
 import functools
 import hashlib
 import html
+import importlib
 import json
 import os
 import re
@@ -119,7 +138,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from itertools import starmap
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
@@ -1470,6 +1489,200 @@ def cached_callgrind(
     return count
 
 
+# Instruction prefixes objdump prints as separate words before a mnemonic;
+# the instruction database records them apart from it.
+INSTRUCTION_PREFIXES = frozenset(
+    ("rep", "repz", "repnz", "repe", "repne", "lock", "notrack", "bnd", "data16",
+     "addr32", "cs", "ds", "es", "fs", "gs", "ss", "xacquire", "xrelease")
+)  # fmt: skip
+# Encoding details it also prints as prefixes, which are dropped: redundant
+# REX bytes (`rex.W`) and pseudo-prefixes choosing an encoding (`{vex}`).
+ENCODING_PREFIX = re.compile(r"^(?:rex(?:\.[WRXB]+)?|\{[a-z0-9]+\})$")
+CONDITION_CODES = (
+    "o|no|b|nb|c|nc|ae|nae|e|z|ne|nz|be|nbe|a|na|s|ns|p|np|pe|po|l|nl|ge|nge|le"
+    "|nle|g|ng"
+)
+CONDITIONAL_FAMILIES = re.compile(rf"^(j|set|cmov)(?:{CONDITION_CODES})$")
+OBJDUMP_INSTRUCTION = re.compile(r"^\s*([0-9a-f]+):\t(.*)$")
+OBJDUMP_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
+INSTRUCTION_DB_SCHEMA = """
+create table if not exists runs(
+    run integer primary key, started timestamp, command varchar, cpu varchar,
+    march varchar);
+create table if not exists programs(
+    program integer primary key, run integer, benchmark varchar, config varchar,
+    kind varchar, compiler varchar, executable_sha256 varchar,
+    ir_sha256 varchar);
+create table if not exists instructions(
+    program integer, function varchar, address ubigint, count ubigint,
+    prefixes varchar, mnemonic varchar, operands varchar, normalized varchar);
+create or replace view latest_programs as
+    select * from programs
+    qualify row_number() over (partition by benchmark, config order by run desc)
+        = 1;
+"""
+
+
+def normalize_mnemonic(mnemonic: str) -> str:
+    """The family of a conditional instruction (`jcc`, `setcc`, `cmovcc`) in
+    place of its condition: `jne` and `jle` are both `jcc`."""
+    match = CONDITIONAL_FAMILIES.match(mnemonic)
+    return match[1] + "cc" if match else mnemonic
+
+
+def split_instruction(text: str) -> tuple[str, str, str]:
+    """Prefixes (space-separated), mnemonic and operands of an Intel-syntax
+    objdump instruction, without objdump's `#` comment or encoding
+    prefixes."""
+    words = text.split("#", 1)[0].split(None, 1)
+    prefixes = []
+    while len(words) == 2 and (
+        words[0] in INSTRUCTION_PREFIXES or ENCODING_PREFIX.match(words[0])
+    ):
+        if words[0] in INSTRUCTION_PREFIXES:
+            prefixes.append(words[0])
+        words = words[1].split(None, 1)
+    mnemonic = words[0] if words else ""
+    return " ".join(prefixes), mnemonic, words[1].strip() if len(words) == 2 else ""
+
+
+def instruction_rows(
+    profile: Path, exe: Path
+) -> list[tuple[str, int, int, str, str, str, str]]:
+    """Every instruction of the executable's code sections with its
+    callgrind execution count: function, address, count, prefixes,
+    mnemonic, operands and normalized mnemonic."""
+    counts = callgrind_instruction_counts(profile, exe)
+    result = run(["objdump", "-d", "--no-show-raw-insn", "-M", "intel", str(exe)])
+    if result.returncode:
+        raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
+    rows = []
+    function = ""
+    for line in result.stdout.splitlines():
+        match = OBJDUMP_FUNCTION.match(line)
+        if match:
+            function = match[1]
+            continue
+        match = OBJDUMP_INSTRUCTION.match(line)
+        if not match:
+            continue
+        address = int(match[1], 16)
+        prefixes, mnemonic, operands = split_instruction(match[2])
+        if not mnemonic:
+            continue
+        rows.append(
+            (
+                function,
+                address,
+                counts.get(address, 0),
+                prefixes,
+                mnemonic,
+                operands,
+                normalize_mnemonic(mnemonic),
+            )
+        )
+    return rows
+
+
+def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
+    """`instruction_rows()` as a CSV file in the store, without a header."""
+    key = {
+        "profile": file_hash(profile),
+        "exe": file_hash(exe),
+        "tool": tool_version("objdump"),
+        "format": 2,
+    }
+    store = ArtifactStore(build)
+    with store.entry("instruction_rows", key) as (directory, reused):
+        if not reused:
+            with (directory / "instructions.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as file:
+                csv.writer(file).writerows(instruction_rows(profile, exe))
+    return store.path("instruction_rows", key) / "instructions.csv"
+
+
+def import_duckdb() -> Any:
+    """The duckdb module, which only --instruction-db needs."""
+    try:
+        return importlib.import_module("duckdb")
+    except ImportError:
+        fail(
+            "--instruction-db needs duckdb; run with `uv run --group bench "
+            "scripts/bench.py ...` or install the `bench` dependency group"
+        )
+
+
+@dataclass(slots=True)
+class ProfiledProgram:
+    """A program with its callgrind profile, for the instruction database."""
+
+    benchmark: str
+    config: Config
+    exe: Path
+    rows: Path
+
+
+def write_instruction_db(
+    path: Path,
+    programs: list[ProfiledProgram],
+    command: str,
+    cpu: int | None,
+    march: str,
+    ir_hashes: dict[str, str],
+) -> None:
+    """Append one run with its programs and their instructions to the
+    DuckDB database at `path`."""
+    duckdb = import_duckdb()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(path)) as connection:
+        connection.execute(INSTRUCTION_DB_SCHEMA)
+        connection.execute("begin")
+        run_id = connection.execute(
+            "select coalesce(max(run), 0) + 1 from runs"
+        ).fetchone()[0]
+        connection.execute(
+            "insert into runs values (?, current_timestamp, ?, ?, ?)",
+            [run_id, command, "any" if cpu is None else str(cpu), march],
+        )
+        program_id = connection.execute(
+            "select coalesce(max(program), 0) from programs"
+        ).fetchone()[0]
+        for program in programs:
+            program_id += 1
+            config = program.config
+            if config.kind == "llpc":
+                compiler = git_version(config.root)
+            else:
+                # llc's first line is "LLVM (http://llvm.org/):".
+                lines = tool_version(config.kind)["version"].splitlines()
+                compiler = next(
+                    (line.strip() for line in lines if "version" in line), lines[0]
+                )
+            connection.execute(
+                "insert into programs values (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    program_id,
+                    run_id,
+                    program.benchmark,
+                    config.label,
+                    config.kind,
+                    compiler,
+                    file_hash(program.exe),
+                    ir_hashes.get(program.benchmark, ""),
+                ],
+            )
+            connection.execute(
+                "insert into instructions select ?, * from read_csv(?, "
+                "header = false, columns = {'function': 'varchar', "
+                "'address': 'ubigint', 'count': 'ubigint', 'prefixes': 'varchar', "
+                "'mnemonic': 'varchar', 'operands': 'varchar', "
+                "'normalized': 'varchar'})",
+                [program_id, str(program.rows)],
+            )
+        connection.execute("commit")
+
+
 def parse_perf(
     output: str, events: tuple[str, ...], names: list[str]
 ) -> dict[str, float]:
@@ -1911,6 +2124,12 @@ def main() -> None:
         action="store_true",
         help="also count instructions exactly under callgrind (event Ir)",
     )
+    parser.add_argument(
+        "--instruction-db",
+        type=Path,
+        help="append each instruction's callgrind count to this DuckDB "
+        "database; implies --callgrind and needs the bench dependency group",
+    )
     parser.add_argument("--json", type=Path, help="write the results here")
     parser.add_argument(
         "--html", type=Path, help="write a Pivoette pivot-table report here"
@@ -1932,6 +2151,13 @@ def main() -> None:
         fail("--repeat and --jobs must be at least 1")
     if args.offsets < 1:
         fail("--offsets must be at least 1")
+    if args.instruction_db:
+        if args.no_run:
+            fail("--instruction-db needs the programs to run")
+        # Before the runs, which may take long.
+        import_duckdb()
+        args.instruction_db = args.instruction_db.expanduser().resolve()
+        args.callgrind = True
 
     with (args.build / "work.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -2135,12 +2361,35 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     result.counters["Ir"] = cached_callgrind(
                         by_name[name], exe, args.build, returncode
                     )
+                    if args.instruction_db:
+                        rows = cached_instruction_rows(
+                            exe.with_name(exe.name + ".callgrind"), exe, args.build
+                        )
+                        recorded.append(
+                            ProfiledProgram(name, by_label[result.config], exe, rows)
+                        )
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     result.status = "CALLGRIND"
                     result.detail = str(error)[:200]
 
+        by_label = {config.label: config for config in configs}
+        recorded: list[ProfiledProgram] = []
         with ThreadPoolExecutor(args.jobs) as pool:
             list(pool.map(profile, profiled))
+        if args.instruction_db:
+            recorded.sort(key=lambda p: (p.benchmark, p.config.label))
+            write_instruction_db(
+                args.instruction_db,
+                recorded,
+                shlex.join(sys.argv),
+                cpu,
+                args.march,
+                ir_hashes,
+            )
+            print(
+                f"{len(recorded)} programs added to {args.instruction_db}",
+                file=sys.stderr,
+            )
 
     untimed = {b.name for b in benchmarks if not b.timed}
     events = args.events if not args.no_run else ()
