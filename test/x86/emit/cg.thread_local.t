@@ -406,7 +406,7 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
       v.9:state = AnyState
       v.10:state = MOV64mr %fs:le_array@TPOFF(,#2,8) | v:state, v.1:GR64, v.0:GR64
       RET64
-      > exit: v.10, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.10, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.11:state, v.12:%RSP, v.13:%RBX, v.14:%RBP, v.15:%R12, v.16:%R13, v.17:%R14, v.18:%R15) {
     }
@@ -418,7 +418,7 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
       v.11:state = ARBITRARY state
       v.13:state, v.12:GR64 = MOV64rm %fs:0 | v.11:state
       RET64
-      > exit: v, v.9, v.0, v.1, v.2, v.3, v.4, v.5, v.6
+      > exit v, v.9, v.0, v.1, v.2, v.3, v.4, v.5, v.6
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }

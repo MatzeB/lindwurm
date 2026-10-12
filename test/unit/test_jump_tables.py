@@ -37,20 +37,20 @@ from x86.print import print_context
 MIR = """mi_function slots scheduled registers_assigned {
   entry(s:state, target:%RAX) {
     JMP64r target:GR64
-  a: s
-  b: s
+  > a s
+  > b s
   }
   a(sa:state) {
     JMP_1
-  common: sa
+  > common sa
   }
   b(sb:state) {
     JMP_1
-  a: sb
+  > a sb
   }
   common(sc:state) {
     RET64
-  exit: sc
+  > exit sc
   }
   exit(se:state) {
   }
@@ -344,7 +344,7 @@ def test_table_subclass_survives_cfg_remapping() -> None:
 def test_removing_unreachable_owner_removes_table_from_enumeration() -> None:
     source = MIR.replace(
         "  entry(s:state, target:%RAX) {",
-        "  start(ss:state) {\n    JMP_1\n  common: ss\n  }\n"
+        "  start(ss:state) {\n    JMP_1\n  > common ss\n  }\n"
         "  entry(s:state, target:%RAX) {",
     )
     function = parse_mir(StringIO(source))[0]

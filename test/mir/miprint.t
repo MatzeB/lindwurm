@@ -12,7 +12,7 @@
       v.17:state, v.15:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
       v.18:GR64@sub_32bit = MOV32ri 42
       RET64
-      > exit: v.16, v.14, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.16, v.14, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.19:state, v.20:%RAX, v.21:%RSP, v.22:%RBX, v.23:%RBP, v.24:%R12, v.25:%R13, v.26:%R14, v.27:%R15) {
     }
@@ -34,7 +34,7 @@ Generic MIR preserves types, operation attributes and block exits as well.
       cmp:i1 = I_ICmp [pred=Predicate(SLT)] sum, res
       sel:i32 = I_Select cmp, sum, res
       I_Return
-      > exit: v.2, sel
+      > exit v.2, sel
     }
     exit(v.3:state, v.4:i32) {
     }

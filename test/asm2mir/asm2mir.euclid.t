@@ -6,8 +6,8 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
       eax:RAX@sub_32bit = MOV32rr rdi:GR64@sub_32bit
       flags:%EFLAGS = TEST32rr rsi:GR64@sub_32bit, rsi:GR64@sub_32bit
       JCC_1 EQUAL | flags:%EFLAGS
-      > bb2: state, eax
-      > bb1: state, eax, rsi
+      > bb2 state, eax
+      > bb1 state, eax, rsi
     }
     bb1(state.0:state, rax:%RAX, rsi.0:%RSI) {
       eax.0:%RAX@sub_32bit, edx:%RDX@sub_32bit = CDQ rax:%RAX@sub_32bit
@@ -16,12 +16,12 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
       esi:RSI@sub_32bit = MOV32rr edx.0:GR64@sub_32bit
       flags.1:%EFLAGS = TEST32rr esi:GR64@sub_32bit, esi:GR64@sub_32bit
       JCC_1 NOT_EQUAL | flags.1:%EFLAGS
-      > bb1: v, eax.2, esi
-      > bb2: v, eax.2
+      > bb1 v, eax.2, esi
+      > bb2 v, eax.2
     }
     bb2(state.1:state, rax.0:%RAX) {
       RET64
-      > exit: state.1, rax.0, rsp, rbx, rbp, r12, r13, r14, r15
+      > exit state.1, rax.0, rsp, rbx, rbp, r12, r13, r14, r15
     }
     exit(state.2:state, rax.1:%RAX, rsp.0:%RSP, rbx.0:%RBX, rbp.0:%RBP, r12.0:%R12, r13.0:%R13, r14.0:%R14, r15.0:%R15) {
     }

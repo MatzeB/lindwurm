@@ -266,7 +266,7 @@ def test_instruction_distances_ignore_joins() -> None:
     function = _parse(
         MIR.replace(
             "    joined:state = StateJoin",
-            "    JMP_1\n  body:\n  }\n  body() {\n    joined:state = StateJoin",
+            "    JMP_1\n  > body\n  }\n  body() {\n    joined:state = StateJoin",
         )
     )
     _check(function)

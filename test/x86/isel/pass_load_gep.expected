@@ -3,7 +3,7 @@ mi_function load_gep {
     v.9:state = AnyState
     v.10:state, v.11:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
     RET64
-    > exit: v.10, v.11, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+    > exit v.10, v.11, v.2, v.3, v.4, v.5, v.6, v.7, v.8
   }
   exit(v.12:state, v.13:%RAX, v.14:%RSP, v.15:%RBX, v.16:%RBP, v.17:%R12, v.18:%R13, v.19:%R14, v.20:%R15) {
   }

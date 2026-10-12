@@ -72,7 +72,7 @@ does not have MIR's `SCHEDULED` property.
 dialect through the MIR hooks. The target reader
 registers both generic and machine opcodes. Generic operands may be bare SSA
 names; machine operands still require their constraints. Both use the same
-explicit `    > destination: values` block exits.
+explicit `    > destination values` block exits.
 
 Block labels and SSA names live in `MIFunction.value_names`, shared by blocks,
 block arguments, and operation results. Block labels have their own namespace:

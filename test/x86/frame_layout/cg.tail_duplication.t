@@ -177,19 +177,19 @@ predecessor, which passes its own values to the exit.
       v.14:GR64@sub_32bit = MOV32ri 2
       v.15:GR64@sub_32bit = MOV32ri 3
       JCC_1 NOT_SIGN | v.9:%EFLAGS
-      > one: v.12
-      > more: v.12
+      > one v.12
+      > more v.12
     }
     one(v.16:state) {
       v.17:state = MOV64mr (#2) | v.16:state, v.10:GR64, v.1:GR64
       RET64
-      > exit: v.17, v.13, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.17, v.13, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     two(v.18:state) {
       v.19:GR64@sub_32bit, v.20:%EFLAGS = OR32rr v.21:GR64@sub_32bit, v.22:GR64@sub_32bit
       v.23:state = MOV64mr (#2) | v.18:state, v.19:GR64, v.1:GR64
       RET64
-      > exit: v.23, v.14, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.23, v.14, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     three(v.24:state) {
       v.25:GR64@sub_32bit, v.26:%EFLAGS = OR32rr v.27:GR64@sub_32bit, v.28:GR64@sub_32bit
@@ -199,7 +199,7 @@ predecessor, which passes its own values to the exit.
       v.33:GR64@sub_32bit, v.34:%EFLAGS = AND32ri 127 | v.22:GR64@sub_32bit
       v.35:state = MOV64mr (#2) | v.31:state, v.25:GR64, v.1:GR64
       RET64
-      > exit: v.35, v.15, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.35, v.15, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     more(v.36:state) {
       v.37:%EFLAGS = TEST8rr v.22:GR64@sub_8bit, v.22:GR64@sub_8bit
@@ -207,8 +207,8 @@ predecessor, which passes its own values to the exit.
       v.21:GR64@sub_32bit, v.39:%EFLAGS = SHL32ri 7 | v.40:GR64@sub_32bit
       v.40:GR64@sub_32bit, v.41:%EFLAGS = AND32ri 127 | v.10:GR64@sub_32bit
       JCC_1 NOT_SIGN | v.37:%EFLAGS
-      > two: v.38
-      > three: v.38
+      > two v.38
+      > three v.38
     }
     exit(v.42:state, v.43:%RAX, v.44:%RSP, v.45:%RBX, v.46:%RBP, v.47:%R12, v.48:%R13, v.49:%R14, v.50:%R15) {
     }

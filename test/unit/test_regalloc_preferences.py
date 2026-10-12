@@ -102,7 +102,7 @@ mi_function commute scheduled {
  entry(a:%RDI, b:%RSI) {
   sum:GR64@sub_32bit, flags:%EFLAGS = ADD32rr a:GR64@sub_32bit, b:GR64@sub_32bit
   RET64
- exit: sum, a
+ > exit sum, a
  }
  exit(result:%RSI, keep:%RDI) {}
 }
@@ -121,7 +121,7 @@ mi_function compare scheduled {
  entry(a:%RDI, b:%RSI) {
   flags:%EFLAGS = CMP32rr a:GR64@sub_32bit, b:GR64@sub_32bit
   RET64
- exit:
+ > exit
  }
  exit() {}
 }
@@ -143,7 +143,7 @@ def test_deferred_transfer_retargets_only_an_available_producer_destination(
 mi_function retarget scheduled {
  entry(a:%RDI, busy:%RBX) {
   RET64
- exit: a, busy
+ > exit a, busy
  }
  exit(result:%RBX, keep:%RCX) {}
 }
@@ -181,7 +181,7 @@ def test_long_cycle_uses_swaps_when_all_registers_are_occupied() -> None:
 mi_function cycle scheduled {
  entry(a:%RAX, b:%RBX, c:%RCX) {
   RET64
- exit: a, b, c
+ > exit a, b, c
  }
  exit(x:%RBX, y:%RCX, z:%RAX) {}
 }

@@ -190,7 +190,7 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
         zero:g = MOV32ri 0
         {body}
         RET64
-      exit: {state}, {result}, sp, bx, bp, r12, r13, r14, r15
+      > exit {state}, {result}, sp, bx, bp, r12, r13, r14, r15
       }}
       exit(end:state, result:%RAX, {restored}) {{}}
     }}
@@ -255,19 +255,19 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
       entry(s:state, p:%RDI) {
         sm:state, f:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
         JMP_1
-      loop: sm
+      > loop sm
       }
       loop(sl:state) {
         a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
         b:GR64@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
         JCC_1 EQUAL | f:%EFLAGS
-      loop: sl
-      done: sl
+      > loop sl
+      > done sl
       }
       done(sd:state) {
         c:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
         RET64
-      exit: sd, c
+      > exit sd, c
       }
       exit(se:state, result:%RAX) {}
     }
@@ -377,19 +377,19 @@ def test_remote_restoration_rejects_unavailable_operands() -> None:
       entry(s:state, p:%RDI) {
         test:%EFLAGS = TEST64rr p:GR64, p:GR64
         JCC_1 EQUAL | test:%EFLAGS
-      left: s
-      right: s
+      > left s
+      > right s
       }
       left(sl:state) {
         loaded:state, value:GR64 = MOV64rm (#1) | sl:state, p:GR64
         f:%EFLAGS = TEST64rr value:GR64, value:GR64
         RET64
-      exit: loaded
+      > exit loaded
       }
       right(sr:state) {
         use:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
         RET64
-      exit: sr
+      > exit sr
       }
       exit(se:state) {}
     }
@@ -526,12 +526,12 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
       entry(s:state, p:%RDI) {{
         sm:state, f:%EFLAGS = {stem}{bits}mi (#1), 255 | s:state, p:GR64
         JMP_1
-      next: sm
+      > next sm
       }}
       next(sn:state) {{
         a:GR64@sub_8bit = SETCCr EQUAL | f:%EFLAGS
         RET64
-      exit: sn, a
+      > exit sn, a
       }}
       exit(se:state, result:%RAX) {{}}
     }}

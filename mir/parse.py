@@ -421,8 +421,7 @@ class Parser:
                     raise self.fail("block exit must follow a terminator")
                 self._parse_edge(block)
             elif block.operations and block.operations[-1].has_trait(TERMINATOR):
-                # Accept older MIR inputs without the explicit edge marker.
-                self._parse_edge(block)
+                raise self.fail("expected '>' before an edge destination")
             else:
                 self._parse_operation(block)
             self.skip_newlines()
@@ -526,7 +525,6 @@ class Parser:
 
     def _parse_edge(self, block: Block) -> None:
         target = self.block_named(self.expect_name("an edge destination"))
-        self.expect(COLON)
         edge = block.add_successor(target)
         while self.token is not NEWLINE and self.token is not RBRACE:
             operand = edge.add_operand()

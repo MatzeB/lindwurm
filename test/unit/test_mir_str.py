@@ -11,6 +11,7 @@ from ir.ir import INVALID_VALUE, Block, Operation, OperationName
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
+from mir.parse import ParseError
 from mir.print import print_function, setup_dunder_str
 from x86.gen.instructions import I_MOV32ri
 from x86.isel.lowering import lower_to_x86
@@ -48,7 +49,7 @@ def test_generic_mir_strings_and_reprs() -> None:
     expected_block = (
         "  entry(input:state) {\n"
         "    output:state = step input\n"
-        "    > exit: output\n"
+        "    > exit output\n"
         "  }\n"
     )
     assert str(operation) == expected_operation
@@ -88,7 +89,7 @@ def test_block_and_value_with_same_name_roundtrip() -> None:
     source = """mi_function f {
   entry(entry:state) {
     RET64
-    > exit: entry
+    > exit entry
   }
   exit(exit:state) {
   }
@@ -157,7 +158,7 @@ def test_unset_operation_and_edge_operands_roundtrip() -> None:
   entry {
     v:GR64 = MOV64rr $INVALID_VALUE
     RET64
-    > exit: $INVALID_VALUE
+    > exit $INVALID_VALUE
   }
   exit(result:GR64) {
   }
@@ -178,8 +179,40 @@ def test_explicit_block_exits_reparse() -> None:
         (function,) = parse_mir(stream)
     printed = StringIO()
     print_function(print_context(printed), function)
-    assert "\n    > exit:" in printed.getvalue()
+    assert "\n    > exit " in printed.getvalue()
     (reparsed,) = parse_mir(StringIO(printed.getvalue()))
     again = StringIO()
     print_function(print_context(again), reparsed)
     assert again.getvalue() == printed.getvalue()
+
+
+@pytest.mark.parametrize("edge", ["> exit: s", "exit: s", "exit s"])
+def test_old_edge_syntax_is_rejected(edge: str) -> None:
+    with pytest.raises(ParseError):
+        parse_mir(
+            StringIO(f"""mi_function f {{
+  entry(s:state) {{
+    RET64
+    {edge}
+  }}
+  exit(out:state) {{
+  }}
+}}
+""")
+        )
+
+
+def test_quoted_empty_edge_roundtrip() -> None:
+    source = """mi_function f {
+  entry {
+    RET64
+    > "exit block"
+  }
+  "exit block" {
+  }
+}
+"""
+    (function,) = parse_mir(StringIO(source))
+    out = StringIO()
+    print_function(print_context(out), function)
+    assert out.getvalue() == source

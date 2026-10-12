@@ -15,7 +15,7 @@ mi_function load_gep {
     address:i64<ptr> = I_PtrAdd [inbounds=false, memory_bits=none, nusw=false, nuw=false, operation_bits=none, pred=none, source_element_type=type("i32")] base, v.0
     value:i32<i32>, v.1:state = I_Load [align=4, elementwise=false, memory_bits=32, operation_bits=none, pred=none, sync_scope=none] address, state
     I_Return
-    > exit: v.1, value
+    > exit v.1, value
   }
   exit(v.2:state, v.3:i32<i32>[%RAX]) {
   }

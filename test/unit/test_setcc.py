@@ -48,7 +48,7 @@ def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> 
         b:RAX@sub_8bit = SETCCr NOT_EQUAL | f:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         RET64
-      exit: s, v
+      > exit s, v
       }}
       exit(s1:state, result:%RAX) {{ }}
     }}""")
@@ -73,7 +73,7 @@ def test_local_result_can_use_a_free_register() -> None:
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RDX@sub_32bit = MOV32rr v:GR64@sub_32bit
         RET64
-      exit: s, r
+      > exit s, r
       }
       exit(s1:state, result:%RDX) { }
     }""")
@@ -92,7 +92,7 @@ def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RAX = MOV64rr v:GR64
         RET64
-      exit: s, r
+      > exit s, r
       }
       exit(s1:state, result:%RAX) { }
     }""")
@@ -112,7 +112,7 @@ def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
         b:RAX@sub_8bit = SETCCr BELOW | f2:%EFLAGS
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         RET64
-      exit: s, v, sum
+      > exit s, v, sum
       }
       exit(s1:state, result:%RAX, sum1:%RDI) { }
     }""")
@@ -135,7 +135,7 @@ def test_live_spare_registers_are_not_clobbered() -> None:
         v:RAX@sub_32bit = MOVZX32rr8 b:GR64@sub_8bit
         r:RAX@sub_32bit = MOV32rr v:GR64@sub_32bit
         RET64
-      exit: s, r, {uses}
+      > exit s, r, {uses}
       }}
       exit(s1:state, result:%RAX, {outputs}) {{ }}
     }}""")

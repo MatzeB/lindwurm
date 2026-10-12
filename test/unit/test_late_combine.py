@@ -54,7 +54,7 @@ def _simple(bits: int, amount: int, opcode: str = "LEA") -> MIFunction:
         {operation}
         r:RAX = MOV64rr y:GR64
         RET64
-      exit: s, r
+      > exit s, r
       }}
       exit(s1:state, result:%RAX) {{ }}
     }}""")
@@ -104,7 +104,7 @@ def test_ineligible_lea(case: str) -> None:
 
 @pytest.mark.parametrize("cross_block", [False, True])
 def test_flags_live_across_lea(cross_block: bool) -> None:
-    split = "JMP_1\n next: s\n }\n next(s2:state) {" if cross_block else ""
+    split = "JMP_1\n > next s\n }\n next(s2:state) {" if cross_block else ""
     state = "s2" if cross_block else "s"
     function = _parse(f"""mi_function live scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
@@ -113,7 +113,7 @@ def test_flags_live_across_lea(cross_block: bool) -> None:
         {split}
         z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         RET64
-      exit: {state}, y, z
+      > exit {state}, y, z
       }}
       exit(s3:state, result:%RAX, condition:%RCX@sub_8bit) {{ }}
     }}""")
@@ -128,13 +128,13 @@ def test_flags_live_around_closed_loop() -> None:
       entry(s:state, x:%RAX) {
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         JMP_1
-      loop: s, x
+      > loop s, x
       }
       loop(s1:state, i:%RAX) {
         y:RAX = LEA64r 1(#0) | i:GR64
         z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         JMP_1
-      loop: s1, y
+      > loop s1, y
       }
       exit() { }
     }""")
@@ -152,7 +152,7 @@ def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
         y:RAX, f:%EFLAGS = ADD64ri32 1 | x:GR64
         z:RCX@sub_8bit = SETCCr {condition} | f:%EFLAGS
         RET64
-      exit: s, y, z
+      > exit s, y, z
       }}
       exit(s1:state, result:%RAX, condition:%RCX@sub_8bit) {{ }}
     }}""")
@@ -169,7 +169,7 @@ def test_lahf_blocks_incdec() -> None:
         y:RDI, f:%EFLAGS = ADD64ri32 -1 | x:GR64
         h:%AH = LAHF f:%EFLAGS
         RET64
-      exit: s, y, h
+      > exit s, y, h
       }
       exit(s1:state, result:%RDI, flags:%AH) { }
     }""")
@@ -209,7 +209,7 @@ def test_lea_register_add(bits: int, destination: str) -> None:
       entry(s:state, x:%RAX, y:%RCX) {{
         z:{destination}{suffix} = {name} 0(#0, #1, 1) | x:GR64, y:GR64
         RET64
-      exit: s, z
+      > exit s, z
       }}
       exit(s1:state, result:%{destination}{suffix}) {{ }}
     }}""")
@@ -250,7 +250,7 @@ def test_lazy_liveness_continues_through_flag_definition() -> None:
         z:RCX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         c:RAX = LEA64r 1(#0) | b:GR64
         RET64
-      exit: s, c, z
+      > exit s, c, z
       }
       exit(s1:state, result:%RAX, condition:%RCX@sub_8bit) { }
     }""")
@@ -302,7 +302,7 @@ def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
         {second}
         c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         RET64
-      exit: s, z, c
+      > exit s, z, c
       }}
       exit(s1:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) {{ }}
     }}""")
@@ -342,17 +342,17 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         z:RCX@sub_32bit = MOV32ri 0
         JMP_1
-      use: s, z
+      > use s, z
       }
       use(s1:state, zero:%RCX@sub_32bit) {
         c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         z1:RAX@sub_32bit = MOV32ri 0
         JMP_1
-      done: s1, z1, c
+      > done s1, z1, c
       }
       done(s2:state, result:%RAX@sub_32bit, condition:%RDX@sub_8bit) {
         RET64
-      exit: s2, result, condition
+      > exit s2, result, condition
       }
       exit(s3:state, result1:%RAX@sub_32bit, condition1:%RDX@sub_8bit) { }
     }""")
@@ -377,7 +377,7 @@ def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
         z:RCX@sub_32bit = MOV32ri 0
         c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         RET64
-      exit: s, z, c
+      > exit s, z, c
       }}
       exit(s1:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) {{ }}
     }}""")
@@ -391,13 +391,13 @@ def test_zero_keeps_flags_defined_in_predecessor() -> None:
       entry(s:state, x:%RAX) {
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         JMP_1
-      use: s
+      > use s
       }
       use(s1:state) {
         z:RCX@sub_32bit = MOV32ri 0
         c:RDX@sub_8bit = SETCCr BELOW | f:%EFLAGS
         RET64
-      exit: s1, z, c
+      > exit s1, z, c
       }
       exit(s2:state, result:%RCX@sub_32bit, condition:%RDX@sub_8bit) { }
     }""")
@@ -413,7 +413,7 @@ def test_identity_copy_removal_preserves_narrow_zero_extension(bits: int) -> Non
       entry(s:state, x:%RAX) {{
         y:RAX{suffix} = MOV{bits}rr x:GR64{suffix}
         RET64
-      exit: s, y
+      > exit s, y
       }}
       exit(s1:state, result:%RAX) {{ }}
     }}""")

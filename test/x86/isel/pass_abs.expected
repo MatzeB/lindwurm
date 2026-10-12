@@ -5,7 +5,7 @@ mi_function abs {
     v.10:GR64@sub_32bit = CMOV32rr SIGN | v.9:%EFLAGS, v.0:GR64@sub_32bit, v.11:GR64@sub_32bit
     v.11:GR64@sub_32bit, v.12:%EFLAGS = NEG32r v.0:GR64@sub_32bit
     RET64
-    > exit: v, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+    > exit v, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   }
   exit(v.13:state, v.14:%RAX, v.15:%RSP, v.16:%RBX, v.17:%RBP, v.18:%R12, v.19:%R13, v.20:%R14, v.21:%R15) {
   }

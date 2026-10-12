@@ -16,22 +16,22 @@ mi_function f {
   entry(v:state, v.0:%RDI, v.1:%RSI) {
     v.2:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
     JCC_1 EQUAL | v.2:%EFLAGS
-  then: v
-  else: v
+  > then v
+  > else v
   }
   then(v.3:state) {
     v.4:GR64@sub_32bit = LEA64_32r 1(#0) | v.0:GR64
     JMP_1
-  join: v.3, v.4
+  > join v.3, v.4
   }
   else(v.5:state) {
     v.6:GR64@sub_32bit = LEA64_32r 2(#0) | VALUE
     JMP_1
-  join: v.5, v.6
+  > join v.5, v.6
   }
   join(v.7:state, v.8:GR64) {
     RET64
-  exit: v.7, v.8
+  > exit v.7, v.8
   }
   exit(v.9:state, v.10:%RAX) {
   }
@@ -63,7 +63,7 @@ def test_definition_in_sibling_block_is_rejected() -> None:
 
 def test_edge_operand_has_to_be_dominated_too() -> None:
     text = DIAMOND.replace("VALUE", "v.0:GR64").replace(
-        "join: v.5, v.6", "join: v.5, v.4"
+        "> join v.5, v.6", "> join v.5, v.4"
     )
     errors = _errors(_parse(text))
     assert errors == [
@@ -74,9 +74,9 @@ def test_edge_operand_has_to_be_dominated_too() -> None:
 
 def test_order_within_a_block_counts_once_scheduled() -> None:
     text = DIAMOND.replace("VALUE", "v.0:GR64").replace(
-        "    JMP_1\n  join: v.3, v.4",
+        "    JMP_1\n  > join v.3, v.4",
         "    v.11:GR64@sub_32bit = LEA64_32r 3(#0) | v.4:GR64\n"
-        "    JMP_1\n  join: v.3, v.11",
+        "    JMP_1\n  > join v.3, v.11",
     )
     function = _parse(text)
     then = function.blocks[1]

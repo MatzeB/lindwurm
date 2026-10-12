@@ -29,7 +29,7 @@ def test_fold_self_test_preserves_flags_and_value_flow(
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST{bits}rr x:GR64{subregister}, x:GR64{subregister}
         RET64
-      exit: f, x
+      > exit f, x
       }}
       exit(s2:state, ret:%RDI) {{ }}
       frame {{ slot: size=8, align=8, does_not_escape=true, model=direct }}
@@ -61,7 +61,7 @@ def test_distinct_test_operands_are_not_a_self_test() -> None:
       entry(s:state, x:%RDI, y:%RSI) {
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, y:GR64@sub_8bit
         RET64
-      exit: s, x
+      > exit s, x
       }
       exit(s2:state, ret:%RDI) { }
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
@@ -82,7 +82,7 @@ def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> N
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, x:GR64@sub_8bit
         result:GR64@sub_8bit = SETCCr EQUAL | flags:%EFLAGS
         RET64
-      exit: sc, result, {"x" if live_out else "result"}
+      > exit sc, result, {"x" if live_out else "result"}
       }}
       exit(s2:state, ret:%RAX, extra:%RDX) {{ }}
     }}""")

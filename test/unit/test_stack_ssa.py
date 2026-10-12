@@ -63,7 +63,7 @@ def _straight(middle: str = "") -> MIFunction:
         {middle}
         s2:state, a:RAX = MOV64rm slot | f:state
         RET64
-      exit: s2, a
+      > exit s2, a
       }}
       exit(s3:state, ret:%RAX) {{ }}
       frame {{ slot: size=8, align=8, does_not_escape=true, model=direct }}
@@ -125,23 +125,23 @@ def test_branch_stores_merge_through_a_contents_argument() -> None:
         f:state = FrameSetup s:state
         flags:%EFLAGS = CMP64ri32 0 | x:GR64
         JCC_1 EQUAL | flags:%EFLAGS
-      left: s
-      right: s
+      > left s
+      > right s
       }
       left(l:state) {
         ls:state = MOV64mr slot | f:state, x:GR64
         JMP_1
-      join: ls
+      > join ls
       }
       right(r:state) {
         rs:state = MOV64mr slot | f:state, x:GR64
         JMP_1
-      join: rs
+      > join rs
       }
       join(j:state) {
         out:state, v:RAX = MOV64rm slot | f:state
         RET64
-      exit: out, v
+      > exit out, v
       }
       exit(e:state, result:%RAX) { }
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
@@ -166,13 +166,13 @@ def test_loop_contents_refer_to_entry_and_backedge_definitions(
         f:state = FrameSetup s:state
         init:state = MOV64mr slot | f:state, x:GR64
         JMP_1
-      loop: init
+      > loop init
       }
       loop(l:state) {
         read:state, v:RAX = MOV64rm slot | f:state
         write:state = MOV64mr slot | f:state, x:GR64
         JMP_1
-      loop: write
+      > loop write
       }
       exit() { }
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }

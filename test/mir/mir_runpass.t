@@ -11,7 +11,7 @@ Read and check it, without running anything:
       v.10:state, v.11:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
       v.12:GR64@sub_32bit, v.13:%EFLAGS = ADD32ri 7 | v.11:GR64@sub_32bit
       RET64
-      > exit: v.10, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.10, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
@@ -27,7 +27,7 @@ and allocation then honours the tie between ADD32ri's operand and its result:
       v.10:state, v.11:RAX@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
       v.12:RAX@sub_32bit, v.13:%EFLAGS = ADD32ri 7 | v.11:GR64@sub_32bit
       RET64
-      > exit: v.10, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit v.10, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }

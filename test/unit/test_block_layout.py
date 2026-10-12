@@ -292,11 +292,11 @@ def test_alignment_survives_printing_and_parsing() -> None:
     text = """mi_function aligned scheduled registers_assigned blocks_layouted {
   entry(s:state) {
     JMP_1
-    > loop: s
+    > loop s
   }
   loop(s1:state) align=16 {
     JMP_1
-    > loop: s1
+    > loop s1
   }
   exit(end:state) {
   }
@@ -400,19 +400,19 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
         StringIO("""mi_function forward scheduled registers_assigned {
   entry(s:state, a:%RAX, b:%RBX) {
     JMP_1
-  first: s, b, a
+  > first s, b, a
   }
   first(s1:state, unused:%RBX, value:%RAX) {
     JMP_1
-  second: s1, value
+  > second s1, value
   }
   second(s2:state, value2:%RAX) {
     JMP_1
-  done: s2, value2
+  > done s2, value2
   }
   done(s3:state, result:%RAX) {
     RET64
-  exit: s3, result
+  > exit s3, result
   }
   exit(end:state, returned:%RAX) {
   }
@@ -456,15 +456,15 @@ def test_forwarding_keeps_arguments_used_beyond_the_outgoing_edge() -> None:
         StringIO("""mi_function live scheduled registers_assigned {
   entry(s:state, a:%RAX) {
     JMP_1
-  bridge: s, a
+  > bridge s, a
   }
   bridge(s1:state, value:%RAX) {
     JMP_1
-  done: s1
+  > done s1
   }
   done(s2:state) {
     RET64
-  exit: s2, value
+  > exit s2, value
   }
   exit(end:state, result:%RAX) {
   }

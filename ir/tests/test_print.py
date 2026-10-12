@@ -19,9 +19,7 @@ def test_edge_printing_separates_lines() -> None:
     out = StringIO()
     names = DefaultValueNames({source: "source", dest: "dest"})
     print_block(PrintContext(out, names), source)
-    assert (
-        out.getvalue() == "  source {\n    > dest: $INVALID_VALUE\n    > dest: \n  }\n"
-    )
+    assert out.getvalue() == "  source {\n    > dest $INVALID_VALUE\n    > dest\n  }\n"
 
 
 class IntType(Type):
@@ -97,7 +95,7 @@ def test_print_block_arguments_operations_and_edge_values() -> None:
     names = DefaultValueNames({source: "entry", target: "exit", argument: "arg"})
     print_block(PrintContext(out, names), source)
     assert out.getvalue() == (
-        "  entry(arg:i32) {\n    sink arg\n    > exit: arg, $INVALID_VALUE\n  }\n"
+        "  entry(arg:i32) {\n    sink arg\n    > exit arg, $INVALID_VALUE\n  }\n"
     )
 
 

@@ -114,15 +114,15 @@ def test_return_before_predecessor_in_storage_does_not_shuffle_saved_values() ->
 mi_function preserve scheduled {
   entry(saved:%RBX) {
     JMP_1
-  body:
+  > body
   }
   return() {
     RET64
-  exit: saved
+  > exit saved
   }
   body() {
     JMP_1
-  return:
+  > return
   }
   exit(out:%RBX) {
   }

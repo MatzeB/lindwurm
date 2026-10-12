@@ -16,7 +16,7 @@ mi_function call_extend {
     sum:i32<i8> = I_Add [memory_bits=none, operation_bits=32, pred=none] result, x
     v.0:i32 = I_SExt [memory_bits=none, operation_bits=32, pred=none] sum
     I_Return
-    > exit: v, v.0
+    > exit v, v.0
   }
   exit(v.1:state, v.2:i32<i8>[%RAX]) {
   }

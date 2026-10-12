@@ -15,7 +15,7 @@ mi_function abs {
     lt:i32<i1> = I_ICmp [memory_bits=none, operation_bits=32, pred=Predicate(SLT)] x, v
     result:i32<i32> = I_Select lt, neg, x
     I_Return
-    > exit: state, result
+    > exit state, result
   }
   exit(v.0:state, v.1:i32<i32>[%RAX]) {
   }

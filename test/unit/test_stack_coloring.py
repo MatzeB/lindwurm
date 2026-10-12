@@ -59,7 +59,7 @@ def _straight(body: str = _SEQUENTIAL, frame: str = _FRAME) -> MIFunction:
         f:state = FrameSetup s:state
         {body}
         RET64
-      exit: f
+      > exit f
       }}
       exit(e:state) {{ }}
       frame {{ {frame} }}
@@ -236,23 +236,23 @@ def test_mutually_exclusive_branches_share_storage() -> None:
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64
         JCC_1 EQUAL | flags:%EFLAGS
-      left: s
-      right: s
+      > left s
+      > right s
       }}
       left(l:state) {{
         sa:state = MOV64mr a | f:state, x:GR64
         la:state, va:RAX = MOV64rm a | f:state
         JMP_1
-      join: la
+      > join la
       }}
       right(r:state) {{
         sb:state = MOV64mr b | f:state, x:GR64
         lb:state, vb:RAX = MOV64rm b | f:state
         JMP_1
-      join: lb
+      > join lb
       }}
       join(j:state) {{ RET64
-      exit: j
+      > exit j
       }}
       exit(e:state) {{ }}
       frame {{ {_FRAME} }}
@@ -269,14 +269,14 @@ def test_loop_carried_contents_interfere_with_body_write() -> None:
         f:state = FrameSetup s:state
         sa:state = MOV64mr a | f:state, x:GR64
         JMP_1
-      loop: sa
+      > loop sa
       }}
       loop(l:state) {{
         sb:state = MOV64mr b | f:state, x:GR64
         la:state, va:RAX = MOV64rm a | f:state
         sa2:state = MOV64mr a | f:state, x:GR64
         JMP_1
-      loop: sa2
+      > loop sa2
       }}
       exit() {{ }}
       frame {{ {_FRAME} }}
@@ -365,7 +365,7 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
         f:state = FrameSetup s:state
         {_SEQUENTIAL}
         RET64
-      exit: f, va
+      > exit f, va
       }}
       exit(e:state, caller:%RBX) {{ }}
       frame {{ {_FRAME} }}
@@ -385,24 +385,24 @@ def test_merge_contents_remain_live_on_predecessor_edges() -> None:
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64
         JCC_1 EQUAL | flags:%EFLAGS
-      left: s
-      right: s
+      > left s
+      > right s
       }}
       left(l:state) {{
         sa:state = MOV64mr a | f:state, x:GR64
         dead:state = MOV64mr b | f:state, x:GR64
         JMP_1
-      join: sa
+      > join sa
       }}
       right(r:state) {{
         sa2:state = MOV64mr a | f:state, x:GR64
         JMP_1
-      join: sa2
+      > join sa2
       }}
       join(j:state) {{
         la:state, va:RAX = MOV64rm a | f:state
         RET64
-      exit: la, va
+      > exit la, va
       }}
       exit(e:state, result:%RAX) {{ }}
       frame {{ {_FRAME} }}
