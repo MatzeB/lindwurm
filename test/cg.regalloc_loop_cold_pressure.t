@@ -1,7 +1,11 @@
   $ PATH=${TESTDIR}/..:$PATH
 
 The hot loop pushes nothing; the rare path with twelve live values stores
-and restores the callee-saved registers it borrows:
+and restores the callee-saved registers it borrows. Each save precedes that
+register's first overwrite, and the matching reload precedes the loop join.
+The twelve source values at offsets 0..88 are stored in reverse order at
+800..888, including the two spilled values. RDX retains the current element
+for the hot loop's sum even when the rare path borrows all these registers:
 
   $ cg_test.py ${TESTDIR}/regalloc_loop_cold_pressure.ll
   .text

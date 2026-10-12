@@ -1,3 +1,8 @@
+Constants recreated after a call retain their values: the bound 1e6 is loaded
+into XMM1 after clobber, and each loop iteration computes x*0.5+1.25+i/3.
+The constant-pool encodings must match those operands. Scale has its own
+single-precision pool and computes x*0.5+3 (5 becomes 5.5).
+
   $ PATH=${TESTDIR}/..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/constant_pool.ll

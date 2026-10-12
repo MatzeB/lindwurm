@@ -1,5 +1,8 @@
-Local preservation avoids frames for fixed incoming registers and permutations.
-A borrowed callee-saved register preserves the value across the later call.
+Fixed incoming RCX is copied before installing the shift count, and RDX before
+division clears it. Integer and XMM argument permutations preserve the original
+first input for both duplicated destinations before overwriting its register.
+For preserve_then_spill the stack store must read the original RCX before the
+shift-count move; the reload after mix adds that original value to the result.
 
   $ PATH=${TESTDIR}/..:$PATH
   $ cg_test.py -o - ${TESTDIR}/regalloc_preserve.ll
