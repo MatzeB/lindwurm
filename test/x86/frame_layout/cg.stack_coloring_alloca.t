@@ -7,13 +7,13 @@ records the remaining lifetime-analysis gap, not a requirement to keep it.
   $ PATH=${TESTDIR}/../../..:$PATH
   $ cg_test.py ${TESTDIR}/stack_coloring_alloca.ll | sed -n '/^direct_locals:/,/^\.Lfunc_end/p; /^overlapping_locals:/,/^\.Lfunc_end/p; /^marked_locals:/,/^\.Lfunc_end/p'
   direct_locals:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t(%rsp), %rax (esc)
   \tmovq\t%rsi, (%rsp) (esc)
   \tmovq\t(%rsp), %rcx (esc)
   \taddq\t%rcx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   overlapping_locals:
