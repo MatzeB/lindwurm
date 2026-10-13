@@ -35,6 +35,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: frame-sharing audit and directly accessed allocas
+
+Static compilation measurements on `947833c`, compared with the direct-access
+promotion in `f0508e4`. No generated program was executed for
+these measurements. The SQLite input is the cached llvm-test-suite
+`MultiSource/Applications/sqlite3` IR, with SHA-256
+`76ab408f784fb3a305c551a7f2e4c7a082832348d761d09f649cf1e7bf2622d6`.
+`cg_test.py --function sqlite3VdbeExec` uses the default pipeline. Capturing
+just before `x86_reconstruct_stack_contents` and replaying through
+`x86_layout_frame` holds allocation constant when comparing the access models
+and `--no-stack-coloring`. LLVM 21.1.8 uses `llc -O2 -relocation-model=pic` on
+the same input, including its target CPU and feature attributes.
+
+| `sqlite3VdbeExec` | Coloring off | Existing coloring | Direct-access promotion | llc |
+|---|---:|---:|---:|---:|
+| Frame bytes including pushes, excluding return address | 1224 | 888 | 888 | 392 |
+| Explicit stack subtraction | 1208 | 872 | 872 | 344 |
+| Pushed register bytes | 16 | 16 | 16 | 48 |
+
+The 66 ordinary SSA spill objects, totaling 536 bytes before sharing, occupy
+26 distinct offsets with coloring rather than 66. The two pushed saves stay
+separate. All 37 opaque allocas (602 bytes before alignment) have materialized
+addresses, so the direct-access proof deliberately leaves them alone. The
+new change does not reduce SQLite's frame. The remaining gap includes alloca
+lifetime reuse; it is not missing spill liveness or offset sharing. The old
+TODO's 1336/344 comparison was stale and did not use the same push accounting.
+
+`test/x86/frame_layout/stack_coloring_alloca.ll` separates the implemented
+improvement from that remaining work:
+
+- `direct_locals`: two nonoverlapping 8-byte locals shrink from a 24-byte
+  frame to 8 bytes; `--no-stack-coloring` restores 24 bytes. Stores and loads
+  reuse offset zero only after the previous contents have been read.
+- `overlapping_locals`: both values are stored before either is read, so
+  distinct offsets and the 24-byte frame remain necessary.
+- `marked_locals`: two address-taken 64-byte arrays have disjoint lifetime
+  markers and calls that access each array. Our frame remains 136 bytes;
+  llc uses 72 bytes and passes the same address to both calls. This isolates
+  the lifetime-marker gap without relying on SQLite's other allocation and
+  scheduling differences.
+
+Local compilation artifacts are in `build/stack-coloring-audit/`.
+
 ## 2026-10-12: preserving loop-pointer addresses through instruction selection
 
 Against main `b9ff4ee`, `25a54ad` adds a libfirm-style address-protection
