@@ -58,7 +58,7 @@ Next improvements, with priorities to be checked against real inputs:
    that a program works.
 2. Extend address preparation beyond fixed scalar GEPs (doc/isel.md, "GEP
    preparation"): scalable GEPs, symbolic constant-expression indices,
-   nonzero address spaces and non-64-bit
+   address spaces other than 0 and the x86 segments' (256 to 258), and non-64-bit
    pointer or index layouts. Local fixed vector GEPs have a scalar fallback.
    Runtime indices wider than 64 bits need wide-integer selection. GEP flags other than those carried to the scaling
    `mul` are dropped. Fold static alloca addresses into memory operands
@@ -595,11 +595,9 @@ discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still
   only become `.weak`.
-- Thread-local variables (doc/x86_isel.md): pointers in address spaces
-  256/257 as `%gs:`/`%fs:` accesses, and the large code model. On Darwin each access
-  calls through the descriptor, as llc does, even for a variable of the
-  module that is accessed several times; CSE shares only the calls for one
-  variable.
+- Thread-local variables (doc/x86_isel.md): the sequences of the large
+  code model and of x32, once the backend supports those at all, and
+  thread-local aliases, once aliases are supported.
 
 The parser also carries GC names, prefix/prologue data, personality
 functions and metadata attachments; parsing and round-tripping them does not

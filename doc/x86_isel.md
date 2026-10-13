@@ -256,6 +256,18 @@ participate in address matching.
   flags (`doc/x86_cse.md`).
 - With `bits=32` it matches 32-bit arithmetic for `LEA64_32r`, wrapping
   modulo 2^32; memory addresses always use 64 bits.
+- A pointer in address space 256, 257 or 258 is an offset from the `%gs`,
+  `%fs` or `%ss` segment base (LLVM's `X86AS`, clang's `__seg_gs` and
+  `__seg_fs`). The root's type gives the segment
+  (`SEGMENT_ADDRESS_SPACES`), so every memory operand through such a pointer
+  carries it, whichever terms the match opens. A `dso_local` global still
+  becomes a RIP-relative displacement, as in llc's `%gs:x(%rip)`: the
+  symbol's address is the offset either way. A LEA computes the offset
+  alone and takes no segment. An `addrspacecast` between address space 0
+  and these keeps the 64-bit value (`_isel_addrspacecast()`). Then only the
+  segment of the accesses changes, as with llc, whose
+  `isNoopAddrSpaceCast()` says otherwise for these spaces but which selects
+  no instruction for the cast.
 
 Users: loads, stores, folded loads, arithmetic LEAs (`_isel_arithmetic_lea()`)
 and standalone addresses (`_isel_address()`). A static alloca as the base,
@@ -573,9 +585,11 @@ the PLT stub's extra jump.
 
 ### Not done
 
-The large code model, x32, and the address spaces 256 and 257 that make any
-pointer `%gs`- or `%fs`-relative. Thread-local aliases fail like all
-aliases.
+The large code model and x32, which this backend supports nowhere else
+either; their TLS sequences belong with them. Thread-local aliases fail
+like all aliases. Darwin calls through the descriptor for each access, as
+llc does: there is no module base to share, so CSE can only share the calls
+for one variable, which it does, where llc calls again.
 
 ## Arithmetic
 
@@ -1510,8 +1524,8 @@ intrinsics pass around, volatile
 memory intrinsics,
 `i1` stores, atomic floating-point loads and stores,
 integers wider than 64 bits in the calling convention, more than one return
-value, non-zero address spaces for `PtrAdd`, and data layouts other than
-64-bit little-endian. `scripts/backend_inventory.py` measures what the
+value, address spaces other than 0 and the segments' 256 to 258 for
+`PtrAdd`, and data layouts other than 64-bit little-endian. `scripts/backend_inventory.py` measures what the
 benchmarks run into.
 
 

@@ -80,9 +80,18 @@ class RelocationType(Enum):
 
 
 class Segment(Enum):
-    """A segment override; `%fs:` addresses relative to the thread pointer."""
+    """A segment override: `%fs:` addresses relative to the thread pointer,
+    and each of them for pointers in the address spaces that name one
+    (`SEGMENT_ADDRESS_SPACES`)."""
 
     FS = "fs"
+    GS = "gs"
+    SS = "ss"
+
+
+# The address spaces whose pointers are offsets from a segment base, as
+# LLVM's X86AS: the pointer is the address `%gs:`, `%fs:` or `%ss:` modifies.
+SEGMENT_ADDRESS_SPACES = {256: Segment.GS, 257: Segment.FS, 258: Segment.SS}
 
 
 @dataclass(slots=True, unsafe_hash=True)

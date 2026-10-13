@@ -21,7 +21,12 @@ from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 
 from ..generic_ops import I_ThreadPointer, I_TLSOffset
-from ..operands import ConstantAddress, RelocationType, Segment
+from ..operands import (
+    SEGMENT_ADDRESS_SPACES,
+    ConstantAddress,
+    RelocationType,
+    Segment,
+)
 from ._isel_tls import OFFSET_RELOCATIONS
 
 
@@ -237,14 +242,16 @@ def _expand(
             return None
         assert isinstance(value_type, PointerType)
         base, offset = g.data_inputs(operation)
+        space = value_type.address_space_id
         if (
-            value_type.address_space_id != 0
-            or data_layout.index_size_bits(value_type.address_space_id) != 64
+            (space != 0 and space not in SEGMENT_ADDRESS_SPACES)
+            or data_layout.index_size_bits(space) != 64
             or (not isinstance(g.value_type(offset), IntegerType))
             or (g.integer_bits(offset) != 64)
         ):
             raise ValueError(
-                "X86 PtrAdd requires address space zero and 64-bit indices"
+                "X86 PtrAdd requires address space zero or a segment's, "
+                "and 64-bit indices"
             )
         return [(base, scale), (offset, scale)], 0
 
@@ -321,15 +328,19 @@ def _tls_displacement(value: Value) -> tuple[str, RelocationType] | None:
 
 
 def _encode_terms(
-    terms: list[tuple[Value, int]], offset: int, segment_allowed: bool
+    terms: list[tuple[Value, int]],
+    offset: int,
+    segment_allowed: bool,
+    space_segment: Segment | None = None,
 ) -> AddressMatch | None:
     if not -(1 << 31) <= offset < 1 << 31:
         return None
     # Thread-local terms that take no register: one offset as the symbolic
     # displacement, and the thread pointer as the %fs segment, where the
-    # address is that of an access rather than of a LEA.
+    # address is that of an access rather than of a LEA. A pointer in a
+    # segment's address space has that segment already.
     tls: tuple[str, RelocationType] | None = None
-    segment: Segment | None = None
+    segment = space_segment
     registers: list[tuple[Value, int]] = []
     for value, term_scale in terms:
         if term_scale == 0 and tls is None:
@@ -369,7 +380,7 @@ def _encode_terms(
         symbol, relocation = tls
         address = ConstantAddress(offset, relocation, symbol)
     elif (
-        segment is None
+        (segment is None or segment is space_segment)
         and base is not None
         and isinstance(g.payload(base), GlobalValue)
         and g.attr(base, "dso_local")
@@ -416,13 +427,20 @@ def match_address(
 
     A thread-local offset that is a link-time constant becomes the symbolic
     displacement, and with `segment` the thread pointer becomes the %fs
-    segment; a LEA, which ignores segments, passes segment=False.
+    segment, and a pointer in address space 256, 257 or 258 gets %gs, %fs or
+    %ss; a LEA, which ignores segments, passes segment=False.
     """
     assert isinstance(value, Value)
     assert bits in (32, 64)
     block = g.value_block(value)
+    value_type = g.value_type(value)
+    space_segment = (
+        SEGMENT_ADDRESS_SPACES.get(value_type.address_space_id)
+        if segment and isinstance(value_type, PointerType)
+        else None
+    )
     terms, offset = _normalize_terms([(value, 0)], 0, bits)
-    result = _encode_terms(terms, offset, segment)
+    result = _encode_terms(terms, offset, segment, space_segment)
     assert result is not None
     for _ in range(32):
         for index, (term, scale) in enumerate(terms):
@@ -443,7 +461,9 @@ def match_address(
                 _signed(offset + displacement, bits),
                 bits,
             )
-            candidate = _encode_terms(candidate_terms, candidate_offset, segment)
+            candidate = _encode_terms(
+                candidate_terms, candidate_offset, segment, space_segment
+            )
             if candidate is None:
                 continue
             terms, offset, result = candidate_terms, candidate_offset, candidate

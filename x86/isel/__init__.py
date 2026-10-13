@@ -65,6 +65,7 @@ from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
+from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
@@ -338,6 +339,7 @@ from ..instruction_lists import FLAG_PRODUCERS, FMA_FORMS
 from ..operands import (
     CCODE,
     CCODE_INVERTED,
+    SEGMENT_ADDRESS_SPACES,
     AddressOperand,
     AddressProperties,
     ConstantAddress,
@@ -2442,6 +2444,21 @@ def _isel_bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     else:
         raise ValueError("Unsupported bitcast")
     return _register_move(ctx, isel_parent(ctx, instruction), op, source)
+
+
+def _isel_addrspacecast(_ctx: X86ISel, instruction: Operation) -> Value | Forward:
+    """A cast between address space zero and a segment's keeps the 64-bit
+    value: only how a memory access uses it changes (`%gs:` and the like)."""
+    source = instruction.operands[0].value
+    spaces = []
+    for typ in (g.value_type(source), g.value_type(instruction.results[0])):
+        if not isinstance(typ, LLVMPointerType):
+            raise ValueError("Unsupported addrspacecast of a pointer vector")
+        spaces.append(typ.address_space_id)
+    for space in spaces:
+        if space != 0 and space not in SEGMENT_ADDRESS_SPACES:
+            raise ValueError(f"Unsupported addrspacecast with address space {space}")
+    return Forward(source)
 
 
 def _cmov_value(
@@ -5057,6 +5074,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_ICmp: _value_icmp,
     generic_ops.I_FCmp: _isel_fcmp,
     generic_ops.I_BitCast: _isel_bitcast,
+    generic_ops.I_AddrSpaceCast: _isel_addrspacecast,
     generic_ops.I_FPExt: _isel_fp_conversion,
     generic_ops.I_FPTrunc: _isel_fp_conversion,
     generic_ops.I_SIToFP: _isel_fp_conversion,

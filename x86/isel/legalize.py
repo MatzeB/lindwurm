@@ -25,7 +25,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
-from x86.operands import AddressProperties, ConstantAddress
+from x86.operands import SEGMENT_ADDRESS_SPACES, AddressProperties, ConstantAddress
 
 _WIDENED_BINARY = (
     ops.I_Add,
@@ -157,7 +157,10 @@ class X86ScalarLegalization(ScalarLegalizationPolicy):
     def pointer_carrier_bits(
         self, source_type: PointerType, layout: DataLayout
     ) -> int | None:
-        if source_type.address_space_id != 0 or layout.pointer_size_bits(0) != 64:
+        space = source_type.address_space_id
+        if (
+            space != 0 and space not in SEGMENT_ADDRESS_SPACES
+        ) or layout.pointer_size_bits(space) != 64:
             return None
         return 64
 
