@@ -60,7 +60,7 @@ shift-count move; the reload after mix adds that original value to the result.
   .p2align\t4, 0x90 (esc)
   .type\tpreserve_then_spill,@function (esc)
   preserve_then_spill:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rcx, (%rsp) (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tshlq\t%cl, %rdi (esc)
@@ -69,7 +69,7 @@ shift-count move; the reload after mix adds that original value to the result.
   \tcallq\tmix@PLT (esc)
   \tmovq\t(%rsp), %rcx (esc)
   \taddq\t%rcx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end4:
   .size\tpreserve_then_spill, .Lfunc_end4-preserve_then_spill (esc)

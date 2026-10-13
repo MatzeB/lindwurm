@@ -44,10 +44,10 @@
   \txorl\t%eax, %eax (esc)
   \tretq (esc)
   .LBB1_2:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .LBB1_4:
   \tmovq\t%rax, %rdi (esc)

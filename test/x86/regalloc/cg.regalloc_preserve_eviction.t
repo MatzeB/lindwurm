@@ -8,7 +8,7 @@
   visit:
   \ttestq\t%rdi, %rdi (esc)
   \tje\t.LBB0_2 (esc)
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t(%rdi), %rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t%rax, %rdi (esc)
@@ -22,7 +22,7 @@
   \tmovq\t(%rsp), %rax (esc)
   \tmovq\t24(%rax), %rdi (esc)
   \tcallq\tconsume@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .LBB0_2:
   \tretq (esc)

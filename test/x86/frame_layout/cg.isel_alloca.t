@@ -11,10 +11,10 @@ calls and do not require materializing otherwise-unused stack addresses.
 
   $ sed -n '/^stack_.*:/,/^\.Lfunc_end/p' alloca.s
   stack_scalar:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t(%rsp), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   stack_distinct:
@@ -54,32 +54,32 @@ calls and do not require materializing otherwise-unused stack addresses.
   \tretq (esc)
   .Lfunc_end4:
   stack_alignment:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\t(%rsp), %rax (esc)
   \tandq\t$15, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end5:
   stack_zero_alignment:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\t(%rsp), %rax (esc)
   \tandq\t$15, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end6:
   stack_markers_only:
   \tretq (esc)
   .Lfunc_end7:
   stack_branch:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tjs\t.LBB8_2 (esc)
   \tmovq\t(%rsp), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .LBB8_2:
   \tmovq\t(%rsp), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end8:

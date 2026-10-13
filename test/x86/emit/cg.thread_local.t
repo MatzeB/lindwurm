@@ -222,7 +222,7 @@ llc calls __tls_get_addr in every iteration.
 
   $ sed -n '/^lib_ld_zero_sum:/,/^\.Lfunc_end/p' lib.s
   lib_ld_zero_sum:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\tlib_ld_zero@TLSLD(%rip), %rdi (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tleaq\tlib_ld_zero@DTPOFF(%rax), %rax (esc)
@@ -236,7 +236,7 @@ llc calls __tls_get_addr in every iteration.
   \taddq\t$4, %rdx (esc)
   \tdecq\t%rcx (esc)
   \tjne\t.LBB1_1 (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end1:
 
@@ -245,14 +245,14 @@ exec address adds the GOT entry to %fs:0.
 
   $ sed -n '/^lib_gd_address:/,/^\.Lfunc_end/p' lib.s
   lib_gd_address:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tdata16 (esc)
   \tleaq\tlib_gd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
   \tdata16 (esc)
   \trex64 (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end2:
   $ sed -n '/^lib_ie_address:/,/^\.Lfunc_end/p' lib.s
@@ -271,13 +271,13 @@ Only the rare path needs the call, and only it gets a frame.
   \txorl\t%eax, %eax (esc)
   \tretq (esc)
   .LBB5_2:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\tlib_ld@TLSLD(%rip), %rdi (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tmovq\tlib_ld@DTPOFF(%rax), %rax (esc)
   \tmovq\tlib_ie@GOTTPOFF(%rip), %rcx (esc)
   \taddl\t%fs:(%rcx), %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end5:
 
@@ -285,7 +285,7 @@ The call comes before the epilogue and the tail call it feeds.
 
   $ sed -n '/^lib_tail:/,/^\.Lfunc_end/p' lib.s
   lib_tail:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tdata16 (esc)
   \tleaq\tlib_gd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
@@ -293,7 +293,7 @@ The call comes before the epilogue and the tail call it feeds.
   \trex64 (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tmovq\t%rax, %rdi (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tjmp\tlib_identity@PLT (esc)
   .Lfunc_end7:
 
@@ -335,37 +335,37 @@ the symbols the descriptors.
   .globl\t_bump (esc)
   .p2align\t4, 0x90 (esc)
   _bump:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, %rcx (esc)
   \tmovq\t_counter@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
   \taddl\t(%rax), %ecx (esc)
   \tmovl\t%ecx, (%rax) (esc)
   \tmovq\t%rcx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   Lfunc_end0:
   .text
   .globl\t_element (esc)
   .p2align\t4, 0x90 (esc)
   _element:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, %rcx (esc)
   \tmovq\t_zero@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
   \taddq\t(%rax,%rcx,8), %rsi (esc)
   \tmovq\t%rsi, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   Lfunc_end1:
   .text
   .globl\t_address (esc)
   .p2align\t4, 0x90 (esc)
   _address:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t_counter@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   Lfunc_end2:
   .section\t__DATA,__thread_data,thread_local_regular (esc)

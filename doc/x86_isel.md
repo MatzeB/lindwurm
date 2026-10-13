@@ -1173,6 +1173,72 @@ at the cursor: new flag definitions appear only where flags are dead, and
 existing flag consumers retain their inputs. No separate liveness walk or
 dead-flags marker is needed in the pass driver.
 
+### One-slot stack adjustments
+
+A frame of one slot beyond its pushes is common: a function that calls
+needs RSP 16-byte aligned at the call, so after the return address and an
+even number of pushes it subtracts 8 at the entry and adds 8 back before
+every return. Late combining makes `subq $8, %rsp` a push and `addq $8,
+%rsp` a pop, as LLVM's `emitSPUpdate()` does at every optimization level:
+
+```
+before                      after
+  subq    $8, %rsp            pushq   %rax
+  callq   h@PLT               callq   h@PLT
+  incl    %eax                incl    %eax
+  addq    $8, %rsp            popq    %rcx
+  retq                        retq
+```
+
+A push or pop is one byte, the ADD or SUB with an 8-bit immediate four.
+Neither names RSP as an operand, so the stack engine, which tracks the
+offset that pushes, pops, calls and returns add to RSP, needs no
+synchronization uop before it, whereas an explicit `sub` or `add` right
+after a push or a call does. The push stores and the pop loads 8 bytes,
+which the store and load ports take in addition; LLVM judges that worth
+the bytes, and so do we.
+
+The push writes bits nobody reads into a slot the function has not used
+yet, so its operand is the function's ARBITRARY value of GR64
+(`mir/arbitrary.py`), which needs no register to be free and which
+emission names `%rax`, the first of the class, as LLVM pushes an `undef`
+RAX. The pop defines a register, which must be dead after it: liveness of
+the candidates, by a second `RegisterLivenessQuery`, takes the first of
+RAX, RCX, RDX, RSI, RDI, R8, R9, R11 (LLVM's `GR64_TC` order) and R10 that
+no later instruction or edge reads. A return value in RAX thus leaves RCX,
+a tail call's arguments their registers. LLVM only looks at the return or
+tail call right behind the adjustment, so after callee-saved pushes, whose
+pops come between, it keeps the ADD; liveness lets us pop there too. With
+every candidate live the ADD stays (`push_pop_adjust_kept.mi`).
+
+Memory stays as it was: the slot is the same, every RSP-relative offset
+after the setup and before the teardown is unchanged, and the slot holds
+nothing yet at the push and nothing anymore at the pop; no red zone is
+used. A push and a pop leave EFLAGS alone, but the rewrite takes only an
+ADD or SUB whose flags result nobody reads, so it never changes which
+flags are live. The frame's ADD and SUB carry the state chain
+("Stack" below), and the PUSH64r and POP64r replacing
+them take it over along with the RSP value, so the MIR verifier checks
+the result like any other allocated instructions.
+
+Only adjustments of exactly one slot qualify. A 16-byte frame would take
+two pushes and two pops, saving two bytes on each side for twice the
+stores and loads, and needs two dead registers in the epilogue; LLVM does
+not do it, and neither do we. An adjustment by 4 cannot occur: frames are
+multiples of 8 that keep RSP 16-byte aligned for calls, and 64-bit mode
+has no 4-byte push.
+
+The rewrite is part of late combining rather than of the lowering, which
+LLVM does it in: late combining runs after prologue/epilogue lowering
+already, asks the same kind of liveness query about EFLAGS, and treats
+every one-slot adjustment alike, at the entry, under shrink-wrapping and
+before tail calls, while the lowering stays about where the frame goes.
+
+A function with a frame pointer whose frame is the record alone now
+starts `pushq %rax; movq %rbp, (%rsp)`; folding the store into a `pushq
+%rbp` is left for when the frame record becomes the first push (TODO.md,
+"Pushing callee-saved registers").
+
 ## Stack
 
 Static allocas in the entry block become stack objects, one each
@@ -1216,7 +1282,9 @@ call the frame reaches. It records the RSP and EFLAGS results, replaces uses
 of the incoming RSP with the body value, and feeds restored RSP values to the
 ABI exit. The
 adjustments also carry state: setup users depend on the prologue, and a tail
-call consumes the epilogue's state. It also resolves symbolic stack addresses
+call consumes the epilogue's state; late combining later turns a SUB or ADD
+of one slot into a push or a pop ("One-slot stack adjustments"). It also
+resolves symbolic stack addresses
 to numeric displacements with explicit RSP or RBP base operands. Traps have no
 epilogue. A zero-sized frame simply forwards the setup state without adjustments.
 

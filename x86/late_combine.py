@@ -11,15 +11,20 @@ register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
 Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
 prove the added local lifetime safe, retaining SETCC+MOVZX otherwise.
+An adjustment of RSP by one slot whose flags nobody reads becomes a push of
+an ARBITRARY register (`pushq %rax`) or a pop into a register dead after
+it, one byte instead of four; with no register dead the ADD stays.
 
-Rewrite matchers query EFLAGS liveness after their instruction on demand.
-The shared register query caches block-exit facts and advances a backward cursor.
+Rewrite matchers query EFLAGS liveness after their instruction on demand,
+pops that of the registers they may write. Each register query caches
+block-exit facts and advances a backward cursor.
 """
 
 from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -43,18 +48,48 @@ from .gen.instructions import (
     I_MOV32r0,
     I_MOV32ri,
     I_MOV64rr,
+    I_POP64r,
+    I_PUSH64r,
     I_SHL32ri,
     I_SHL64ri,
     I_SUB32ri,
     I_SUB64ri32,
 )
-from .gen.registers import R_EFLAGS
+from .gen.registers import (
+    CLS_GR64,
+    R_EFLAGS,
+    R_R8,
+    R_R9,
+    R_R10,
+    R_R11,
+    R_RAX,
+    R_RCX,
+    R_RDI,
+    R_RDX,
+    R_RSI,
+    R_RSP,
+)
 from .mutate import insert_before
-from .operands import CCODE, AddressProperties, RelocationType, add_reg_op, add_reg_res
+from .operands import (
+    CCODE,
+    AddressProperties,
+    RelocationType,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
 from .policy import X86Policy, function_policy
 from .setcc import fixup_setcc
 
 type Replacement = tuple[MIOperationName, tuple[Value, ...], int | None]
+
+SLOT_SIZE = 8
+
+# The registers a pop may write: those of LLVM's findDeadCallerSavedReg()
+# (GR64_TC) in its order, then R10, which a static chain may need but
+# liveness shows when it does.
+POP_REGISTERS = (R_RAX, R_RCX, R_RDX, R_RSI, R_RDI, R_R8, R_R9, R_R11, R_R10)
 
 
 def _incdec(wide: bool, amount: int) -> MIOperationName:
@@ -228,6 +263,74 @@ def _match_zero(
     return I_MOV32r0, (), None
 
 
+def _is_slot_adjustment(operation: Operation) -> bool:
+    """`subq $8, %rsp` or `addq $8, %rsp` of the frame, which threads state,
+    whose flags nobody reads."""
+    if operation.name not in (I_ADD64ri32, I_SUB64ri32):
+        return False
+    if len(operation.results) != 3:
+        return False
+    if operation.properties.src2 != SLOT_SIZE or operation.results[1].uses:
+        return False
+    return (
+        assigned_register(operation.results[0]) is R_RSP
+        and assigned_register(operation.operands[0].value) is R_RSP
+    )
+
+
+def _arbitrary_gr64(function: MIFunction) -> Value:
+    """The function's ARBITRARY value of GR64, made at the entry if needed."""
+    entry = function.entry()
+    for operation in entry.operations:
+        if (
+            operation.name is ARBITRARY
+            and operation.properties.register_class is CLS_GR64
+        ):
+            return operation.results[0]
+    operation = Operation(ARBITRARY, entry, ArbitraryProperties(CLS_GR64))
+    value = operation.add_result(RegisterClassResult(CLS_GR64))
+    entry.operations.insert(0, operation)
+    return value
+
+
+def _replace_adjustment(
+    adjustment: Operation, replacement: Operation, stack_pointer: Value, state: Value
+) -> None:
+    insert_before(adjustment, replacement)
+    replace_uses_with(adjustment.results[0], stack_pointer)
+    replace_uses_with(adjustment.results[2], state)
+    invalidate_operation(adjustment)
+
+
+def _push_slot(function: MIFunction, sub: Operation) -> None:
+    """Allocate the slot with a push of bits nobody reads; emission names
+    the first register of the class, `pushq %rax`, as LLVM does."""
+    push = Operation(I_PUSH64r, INVALID_BLOCK, I_PUSH64r.properties_type())
+    add_state_op(push, I_PUSH64r.OP_state, sub.operands[1].value)
+    add_reg_op(push, I_PUSH64r.OP_RSP, sub.operands[0].value)
+    add_reg_op(push, I_PUSH64r.OP_reg, _arbitrary_gr64(function))
+    state = add_state_res(push, I_PUSH64r.RES_state)
+    stack_pointer = add_reg_res(push, I_PUSH64r.RES_RSP)
+    _replace_adjustment(sub, push, stack_pointer, state)
+
+
+def _pop_slot(add: Operation, liveness: RegisterLivenessQuery) -> None:
+    """Release the slot with a pop into a register dead after `add`."""
+    live = liveness.live_after(add)
+    register = next((r for r in POP_REGISTERS if not r.register_units & live), None)
+    if register is None:
+        return
+    pop = Operation(I_POP64r, INVALID_BLOCK, I_POP64r.properties_type())
+    add_state_op(pop, I_POP64r.OP_state, add.operands[1].value)
+    add_reg_op(pop, I_POP64r.OP_RSP, add.operands[0].value)
+    state = add_state_res(pop, I_POP64r.RES_state)
+    value = add_reg_res(pop, I_POP64r.RES_reg)
+    assert isinstance(value.type, RegisterClassResult)
+    value.type._register = register
+    stack_pointer = add_reg_res(pop, I_POP64r.RES_RSP)
+    _replace_adjustment(add, pop, stack_pointer, state)
+
+
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
@@ -244,8 +347,21 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     # new definitions only appear where flags are dead, and existing flag
     # consumers keep their inputs. The cursor sees replacements as it advances.
     flags_liveness = RegisterLivenessQuery(function, frozenset({R_EFLAGS}))
+    # A pop only defines a register more: cached facts stay true, if
+    # conservative, and the cursor steps across it.
+    pop_liveness: RegisterLivenessQuery | None = None
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
+            if _is_slot_adjustment(operation):
+                if operation.name is I_SUB64ri32:
+                    _push_slot(function, operation)
+                    continue
+                if pop_liveness is None:
+                    pop_liveness = RegisterLivenessQuery(
+                        function, frozenset(POP_REGISTERS)
+                    )
+                _pop_slot(operation, pop_liveness)
+                continue
             if operation.name is I_MOV64rr and assigned_register(
                 operation.results[0]
             ) is assigned_register(operation.operands[0].value):

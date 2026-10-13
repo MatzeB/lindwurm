@@ -99,7 +99,7 @@ survive the recursive call in distinct preserved registers.
   \tje\t.LBB2_4 (esc)
   \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, %r14 (esc)
   \txorl\t%r15d, %r15d (esc)
   \tmovq\t%rax, %rdi (esc)
@@ -112,7 +112,7 @@ survive the recursive call in distinct preserved registers.
   \ttestq\t%rdi, %rdi (esc)
   \tjne\t.LBB2_2 (esc)
   \tleaq\t1(%r15), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
@@ -126,7 +126,7 @@ node to free. Both paths restore RSP before the tail jump.
 
   $ sed -n '/^delete_tree:/,/^\.Lfunc_end/p' binarytrees.s
   delete_tree:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t(%rdi), %rax (esc)
   \ttestq\t%rax, %rax (esc)
   \tje\t.LBB3_2 (esc)
@@ -137,9 +137,9 @@ node to free. Both paths restore RSP before the tail jump.
   \tmovq\t8(%rax), %rdi (esc)
   \tcallq\tdelete_tree (esc)
   \tmovq\t(%rsp), %rdi (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tjmp\tfree@PLT (esc)
   .LBB3_2:
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tjmp\tfree@PLT (esc)
   .Lfunc_end3:

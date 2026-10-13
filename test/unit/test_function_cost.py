@@ -181,7 +181,7 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
 
 @pytest.mark.parametrize(
     ("name", "static", "weighted"),
-    [("leaf", 2, 2), ("framed", 7, 7), ("split_return", 12, 9), ("framed_tail", 6, 6)],
+    [("leaf", 2, 2), ("framed", 9, 9), ("split_return", 15, 11), ("framed_tail", 8, 8)],
 )
 def test_layout_cost_reports_lowered_frames_before_emission(
     name: str, static: int, weighted: int

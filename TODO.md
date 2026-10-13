@@ -529,7 +529,8 @@ registers"). Left:
 
 - Functions with a frame pointer push nothing. The frame record should
   become the first push, `push rbp; mov rsp, rbp`, the other pushes
-  following; with dynamic allocas the epilogue then restores RSP to below
+  following (a record alone is now `pushq %rax; movq %rbp, (%rsp)`, see
+  `doc/x86_isel.md`, "One-slot stack adjustments"); with dynamic allocas the epilogue then restores RSP to below
   the pushes (`lea -8k(%rbp), %rsp`) before popping.
 - The pushes share the frame's save point. When the frame is needed at the
   entry but the callee-saved registers only on a rarer path, frame layout
@@ -541,9 +542,6 @@ registers"). Left:
 - A leaf function aligns a nonempty frame to 16 bytes like any other, so
   two pushes still come with a `sub $8`. Only calls and 16-byte-aligned
   slots need that.
-- LLVM adjusts the stack by 8 with `push %rax`/`pop %rcx` when optimizing
-  for size, which would replace the `sub $8`/`add $8` after an even number
-  of pushes.
 
 ## Sharing frame space between objects that are not live together
 

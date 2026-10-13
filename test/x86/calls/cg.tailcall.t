@@ -74,41 +74,41 @@ case updates both arguments and jumps without growing the stack.
 
   $ sed -n '/^ordinary_modified:/,/^\.Lfunc_end/p; /^ordinary_different:/,/^\.Lfunc_end/p; /^ordinary_store:/,/^\.Lfunc_end/p; /^ordinary_load:/,/^\.Lfunc_end/p; /^ordinary_alloca:/,/^\.Lfunc_end/p; /^tail_count:/,/^\.Lfunc_end/p' tailcall.s
   ordinary_modified:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tinteger_sink@PLT (esc)
   \tincq\t%rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end7:
   ordinary_different:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tinteger_sink@PLT (esc)
   \tmovl\t$42, %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end8:
   ordinary_store:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rsi, (%rsp) (esc)
   \tcallq\tinteger_sink@PLT (esc)
   \tmovq\t(%rsp), %rcx (esc)
   \tmovq\t%rax, (%rcx) (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end9:
   ordinary_load:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rsi, (%rsp) (esc)
   \tcallq\tinteger_sink@PLT (esc)
   \tmovq\t(%rsp), %rcx (esc)
   \tmovq\t(%rcx), %rcx (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end10:
   ordinary_alloca:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\ttouch@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end11:
   tail_count:

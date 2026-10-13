@@ -6,7 +6,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tvla,@function (esc)
   vla:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rbp, (%rsp) (esc)
   \tleaq\t(%rsp), %rbp (esc)
   \tmovl\t%edi, %edi (esc)
@@ -17,7 +17,7 @@
   \tcallq\tuse@PLT (esc)
   \tleaq\t(%rbp), %rsp (esc)
   \tmovq\t(%rbp), %rbp (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tvla, .Lfunc_end0-vla (esc)
@@ -26,7 +26,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tbranches,@function (esc)
   branches:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rbp, (%rsp) (esc)
   \tleaq\t(%rsp), %rbp (esc)
   \ttestb\t$1, %dil (esc)
@@ -43,7 +43,7 @@
   \tcallq\tuse@PLT (esc)
   \tleaq\t(%rbp), %rsp (esc)
   \tmovq\t(%rbp), %rbp (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tbranches, .Lfunc_end1-branches (esc)
@@ -52,7 +52,7 @@
   .p2align\t4, 0x90 (esc)
   .type\ttwo,@function (esc)
   two:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rbp, (%rsp) (esc)
   \tleaq\t(%rsp), %rbp (esc)
   \tleaq\t15(,%rdi,4), %rdi (esc)
@@ -65,7 +65,7 @@
   \tcallq\tuse2@PLT (esc)
   \tleaq\t(%rbp), %rsp (esc)
   \tmovq\t(%rbp), %rbp (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end2:
   .size\ttwo, .Lfunc_end2-two (esc)

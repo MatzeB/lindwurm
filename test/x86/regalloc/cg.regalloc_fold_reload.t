@@ -51,17 +51,17 @@
   .p2align\t4, 0x90 (esc)
   .type\tbit,@function (esc)
   bit:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tcallq\tuse@PLT (esc)
   \ttestb\t$1, (%rsp) (esc)
   \tjne\t.LBB3_2 (esc)
   \tmovl\t$2, %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .LBB3_2:
   \tmovl\t$1, %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end3:
   .size\tbit, .Lfunc_end3-bit (esc)

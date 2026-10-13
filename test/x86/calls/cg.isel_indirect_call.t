@@ -11,25 +11,25 @@ through state contraction, including for an indexed virtual-method slot.
   $ cg_test.py -o indirect_call.s ${TESTDIR}/isel_indirect_call.ll
   $ sed -n '/^_.*:/,/^\.Lfunc_end/p' indirect_call.s
   _indirect_argument:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t%rsi, %rdi (esc)
   \tmovq\t(%rsp), %rax (esc)
   \tcallq\t*%rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   _virtual_call:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t(%rdi), %rax (esc)
   \tcallq\t*(%rax) (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end1:
   _virtual_offset_call:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t(%rdi), %rax (esc)
   \tcallq\t*8(%rax) (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end2:

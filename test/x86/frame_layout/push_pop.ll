@@ -22,7 +22,7 @@ exit:
   ret i64 %i1
 }
 
-; Two pushes leave rsp misaligned by 8, which a SUB makes up.
+; Two pushes leave rsp misaligned by 8, which a push of rax makes up.
 define i64 @two(i64 %a) {
 entry:
   br label %loop

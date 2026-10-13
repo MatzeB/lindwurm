@@ -9,7 +9,7 @@ the call that clobbers RCX, after the loop:
   .p2align\t4, 0x90 (esc)
   .type\tloop_count_call,@function (esc)
   loop_count_call:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \t.p2align\t4 (esc)
@@ -25,7 +25,7 @@ the call that clobbers RCX, after the loop:
   \tmovq\t%rax, (%rsp) (esc)
   \tcallq\treport@PLT (esc)
   \tmovq\t(%rsp), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_count_call, .Lfunc_end0-loop_count_call (esc)

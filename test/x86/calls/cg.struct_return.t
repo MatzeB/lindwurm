@@ -6,12 +6,12 @@
   .p2align\t4, 0x90 (esc)
   .type\tcomplex_square,@function (esc)
   complex_square:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovaps\t%xmm0, %xmm2 (esc)
   \tmovaps\t%xmm1, %xmm3 (esc)
   \tcallq\t__muldc3@PLT (esc)
   \taddsd\t%xmm1, %xmm0 (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tcomplex_square, .Lfunc_end0-complex_square (esc)
@@ -67,14 +67,14 @@
   .p2align\t4, 0x90 (esc)
   .type\tinvoke_pair,@function (esc)
   invoke_pair:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tpair@PLT (esc)
   \tmovq\t%rdx, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .LBB6_2:
   \txorl\t%eax, %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end6:
   .size\tinvoke_pair, .Lfunc_end6-invoke_pair (esc)

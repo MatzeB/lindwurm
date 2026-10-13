@@ -10,21 +10,21 @@ path, with the intrinsic-only volatile argument omitted from the ABI arguments.
   $ cg_test.py -o memory_intrinsics.s ${TESTDIR}/isel_memory_intrinsics.ll
   $ sed -n '/^_.*:/,/^\.Lfunc_end/p' memory_intrinsics.s
   _memcpy:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tmemcpy@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end0:
   _memset:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovzbl\t%sil, %esi (esc)
   \tcallq\tmemset@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end1:
   _memmove:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tmemmove@PLT (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end2:

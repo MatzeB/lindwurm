@@ -14,7 +14,7 @@ value across the call in front of it and does not tear down the frame.
   \tmovq\t%rdi, %rax (esc)
   \tretq (esc)
   .LBB0_2:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end0:

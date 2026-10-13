@@ -11,7 +11,7 @@ single-precision pool and computes x*0.5+3 (5 becomes 5.5).
   .p2align\t4, 0x90 (esc)
   .type\tseries,@function (esc)
   series:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tcallq\tclobber@PLT (esc)
   \tmovq\t(%rsp), %rax (esc)
@@ -35,7 +35,7 @@ single-precision pool and computes x*0.5+3 (5 becomes 5.5).
   \tcmpq\t%rcx, %rax (esc)
   \tjne\t.LBB0_1 (esc)
   .LBB0_3:
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tseries, .Lfunc_end0-series (esc)

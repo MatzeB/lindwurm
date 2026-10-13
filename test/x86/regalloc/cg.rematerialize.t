@@ -6,13 +6,13 @@
   .p2align\t4, 0x90 (esc)
   .type\trematerialize,@function (esc)
   rematerialize:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\t.Lmessage(%rip), %rdi (esc)
   \tcallq\tconsume@PLT (esc)
   \tleaq\t.Lmessage(%rip), %rdi (esc)
   \tcallq\tconsume@PLT (esc)
   \tleaq\t.Lmessage(%rip), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\trematerialize, .Lfunc_end0-rematerialize (esc)

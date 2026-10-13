@@ -1,0 +1,45 @@
+One-slot stack adjustments as emitted (push_pop_adjust.mi has the rest):
+the push of the ARBITRARY register names rax, and the slot's push and pop
+nest inside those of the callee-saved registers.
+
+  $ PATH=${TESTDIR}/../../..:$PATH
+
+  $ cg_test.py -o - --function=int_return --function=after_saves ${TESTDIR}/push_pop_adjust.ll
+  .text
+  .globl\tint_return (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tint_return,@function (esc)
+  int_return:
+  \tpushq\t%rax (esc)
+  \tcallq\th@PLT (esc)
+  \tincl\t%eax (esc)
+  \tpopq\t%rcx (esc)
+  \tretq (esc)
+  .Lfunc_end1:
+  .size\tint_return, .Lfunc_end1-int_return (esc)
+  .text
+  .globl\tafter_saves (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tafter_saves,@function (esc)
+  after_saves:
+  \tpushq\t%r15 (esc)
+  \tpushq\t%r14 (esc)
+  \tpushq\t%rax (esc)
+  \txorl\t%r15d, %r15d (esc)
+  \tmovq\t%rdi, %r14 (esc)
+  \t.p2align\t4 (esc)
+  .LBB5_1:
+  \txorl\t%edi, %edi (esc)
+  \tcallq\th@PLT (esc)
+  \tmovl\t%eax, %eax (esc)
+  \taddq\t%rax, %r15 (esc)
+  \tcmpq\t%r14, %r15 (esc)
+  \tjb\t.LBB5_1 (esc)
+  \tmovq\t%r15, %rax (esc)
+  \tpopq\t%rcx (esc)
+  \tpopq\t%r14 (esc)
+  \tpopq\t%r15 (esc)
+  \tretq (esc)
+  .Lfunc_end5:
+  .size\tafter_saves, .Lfunc_end5-after_saves (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)

@@ -33,7 +33,7 @@
   two:
   \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \txorl\t%r14d, %r14d (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
@@ -44,7 +44,7 @@
   \tcmpq\t$100, %r14 (esc)
   \tjb\t.LBB1_1 (esc)
   \tmovq\t%r14, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tpopq\t%r14 (esc)
   \tpopq\t%r15 (esc)
   \tretq (esc)
