@@ -444,11 +444,9 @@ def parse_mir(fp: TextIO) -> list[MIFunction]:
     functions = parse_file(parse_context(), fp)
     # Captures may omit context when their signature and target facts are
     # derivable from the function header and block argument types.
-    # A dump repeats a function after each pass; reserve each name once.
-    names = {function.name for function in functions}
     for function in functions:
         # Keep the ordinary parser independent of instruction selection.
         from .mir_context import restore_context  # noqa: PLC0415
 
-        restore_context(function, names)
+        restore_context(function)
     return functions

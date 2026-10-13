@@ -53,11 +53,13 @@ version tags, and the original function declaration when the signature can be
 recovered from block arguments. It retains policy overrides (for example a
 non-default CPU or frame-pointer attribute), called-function declarations
 whose ABI attributes affect call selection, identified type definitions,
-definedness facts, and owned constant-pool data. Unused source symbols
-contribute only reserved names, so pool naming makes the same collision
-decisions; the names of functions captured into the same file are left out,
-because parsing reserves every function of the file for each of them. It contains no LLVM function bodies. Source declarations remain in
-captures before ABI materialization, where later passes still need them.
+definedness facts, and owned constant-pool data. A pool entry is named
+`const.<function>.` followed by its contents, with a suffix that steps around
+symbols of the source module, so `reserved_symbols` lists the source symbols
+with that prefix, by name only; no other symbol can change a pool name, and
+the list is usually absent. It contains no LLVM function bodies. Source
+declarations remain in captures before ABI materialization, where later passes
+still need them.
 
 For the three checked-in isel captures, the function context shrank from 20 to
 0 lines for `abs`, 20 to 6 for `load_gep`, and 34 to 6 for `call_extend`.

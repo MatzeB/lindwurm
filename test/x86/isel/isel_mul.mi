@@ -9,9 +9,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @_mul32_reg {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %b:i32<i32>[x.rsi]):
     %res:i32<i32> = g.mul [operation_bits=32] %a, %b
     g.return
@@ -29,9 +26,6 @@ func @_mul32_reg {
 // }
 // ```
 func @_mul32_imm {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=1000]
     %res:i32<i32> = g.mul [operation_bits=32] %a, %1
@@ -50,9 +44,6 @@ func @_mul32_imm {
 // }
 // ```
 func @_mul32_imm_negative {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=-7]
     %res:i32<i32> = g.mul [operation_bits=32] %a, %1
@@ -71,9 +62,6 @@ func @_mul32_imm_negative {
 // }
 // ```
 func @_mul32_imm_left {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=100]
     %res:i32<i32> = g.mul [operation_bits=32] %1, %a
@@ -92,9 +80,6 @@ func @_mul32_imm_left {
 // }
 // ```
 func @_mul32_load {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %p:i64<ptr>[x.rsi]):
     %b:i32<i32>, %1:state = g.load [align=0, memory_bits=32] %p, %0
     %res:i32<i32> = g.mul [operation_bits=32] %a, %b
@@ -113,9 +98,6 @@ func @_mul32_load {
 // }
 // ```
 func @_mul32_load_left {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %p:i64<ptr>[x.rsi]):
     %b:i32<i32>, %1:state = g.load [align=0, memory_bits=32] %p, %0
     %res:i32<i32> = g.mul [operation_bits=32] %b, %a
@@ -134,9 +116,6 @@ func @_mul32_load_left {
 // }
 // ```
 func @_mul32_load_imm {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32<i32> = g.iconst [value=37]
     %b:i32<i32>, %2:state = g.load [align=0, memory_bits=32] %p, %0
@@ -156,9 +135,6 @@ func @_mul32_load_imm {
 // }
 // ```
 func @_mul64_reg {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi], %b:i64<i64>[x.rsi]):
     %res:i64<i64> = g.mul [operation_bits=64] %a, %b
     g.return
@@ -176,9 +152,6 @@ func @_mul64_reg {
 // }
 // ```
 func @_mul64_imm {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=-1000]
     %res:i64<i64> = g.mul [operation_bits=64] %a, %1
@@ -198,9 +171,6 @@ func @_mul64_imm {
 // ```
 // Does not fit a sign-extended 32-bit immediate.
 func @_mul64_imm_wide {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=1311768467463790320]
     %res:i64<i64> = g.mul [operation_bits=64] %a, %1
@@ -220,9 +190,6 @@ func @_mul64_imm_wide {
 // }
 // ```
 func @_mul64_load {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi], %p:i64<ptr>[x.rsi]):
     %b:i64<i64>, %1:state = g.load [align=0, memory_bits=64] %p, %0
     %res:i64<i64> = g.mul [operation_bits=64] %a, %b
@@ -241,9 +208,6 @@ func @_mul64_load {
 // }
 // ```
 func @_mul64_load_imm {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64<i64> = g.iconst [value=37]
     %b:i64<i64>, %2:state = g.load [align=0, memory_bits=64] %p, %0
@@ -263,9 +227,6 @@ func @_mul64_load_imm {
 // }
 // ```
 func @_mul32_by2 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=2]
     %res:i32<i32> = g.mul [operation_bits=32] %a, %1
@@ -284,9 +245,6 @@ func @_mul32_by2 {
 // }
 // ```
 func @_mul32_by3 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=3]
     %res:i32<i32> = g.mul [operation_bits=32] %a, %1
@@ -305,9 +263,6 @@ func @_mul32_by3 {
 // }
 // ```
 func @_mul64_by5 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=5]
     %res:i64<i64> = g.mul [operation_bits=64] %a, %1
@@ -326,9 +281,6 @@ func @_mul64_by5 {
 // }
 // ```
 func @_mul64_by9 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=9]
     %res:i64<i64> = g.mul [operation_bits=64] %a, %1
@@ -347,9 +299,6 @@ func @_mul64_by9 {
 // }
 // ```
 func @_mul32_by16 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=16]
     %res:i32<i32> = g.mul [operation_bits=32] %a, %1
@@ -368,9 +317,6 @@ func @_mul32_by16 {
 // }
 // ```
 func @_mul64_by1024 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=1024]
     %res:i64<i64> = g.mul [operation_bits=64] %a, %1
@@ -390,9 +336,6 @@ func @_mul64_by1024 {
 // ```
 // The multiply folds into the address of the load, like a shift does.
 func @_mul_index {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64<i64>[x.rsi]):
     %1:i64<i64> = g.iconst [value=4]
     %offset:i64<i64> = g.mul [operation_bits=64] %i, %1
@@ -415,9 +358,6 @@ func @_mul_index {
 // A narrow multiply runs in 32 bits: the low bits of a product depend on the
 // low bits of the factors only.
 func @_mul16 {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i16>[x.rdi], %b:i32<i16>[x.rsi]):
     %res:i32<i16> = g.mul [operation_bits=32] %a, %b
     g.return
@@ -435,9 +375,6 @@ func @_mul16 {
 // }
 // ```
 func @_mul8_imm {
-  context {
-    reserved_symbols: ["_identity"],
-  }
   ^entry(%0:state, %a:i32<i8>[x.rdi]):
     %1:i32<i8> = g.iconst [value=23]
     %res:i32<i8> = g.mul [operation_bits=32] %a, %1

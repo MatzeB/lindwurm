@@ -151,9 +151,6 @@ class CGContext:
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
-    # Functions a capture writes into its file, whose names it need not
-    # reserve in each function's context.
-    capture_symbols: frozenset[str] = frozenset()
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
     run_passes: tuple[str, ...] | None = None
@@ -778,7 +775,6 @@ def write_stopped(
             state.source,
             policy,
             include_source=boundary_index <= materialize_index,
-            file_symbols=ctx.capture_symbols,
         )
     if isinstance(value, MIFunction):
         write_mir(state, value)
@@ -1300,12 +1296,12 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--start-before/--start-after require MIR input")
 
     selected_functions = set(args.function) if args.function is not None else None
-    definitions = (
-        {f.name for f in mir_functions}
-        if mir_functions is not None
-        else {f.name for f in llvm_module.functions if f}
-    )
     if selected_functions is not None:
+        definitions = (
+            {f.name for f in mir_functions}
+            if mir_functions is not None
+            else {f.name for f in llvm_module.functions if f}
+        )
         missing = selected_functions - definitions
         if missing:
             parser.error(
@@ -1335,9 +1331,6 @@ def main(argv: list[str] | None = None) -> None:
             symbol_names,
             object_format,
             capture=args.capture,
-            capture_symbols=frozenset(
-                definitions if selected_functions is None else selected_functions
-            ),
             run_passes=args.run_pass,
             start_before=args.start_before,
             start_after=args.start_after,

@@ -37,12 +37,23 @@ _WIDENED_BINARY = (
 )
 
 
+def pool_name_prefix(function_name: str) -> str:
+    """The start of every constant-pool name of a function.
+
+    A pool entry is named after its function and contents, with a suffix
+    that steps around symbols of the source module. Only symbols with this
+    prefix can therefore change a name, which is what lets a MIR capture
+    reserve just those.
+    """
+    return f"const.{function_name}."
+
+
 def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVariable:
     """Intern exact bits in the MIR pool, without modifying the LLVM module."""
     assert typ in (typ_float, typ_double)
     width = 32 if typ is typ_float else 64
     assert 0 <= bits < 1 << width
-    base = f"const.{function.name}.f{width}.{bits:0{width // 4}x}"
+    base = f"{pool_name_prefix(function.name)}f{width}.{bits:0{width // 4}x}"
     symbols = g.source_function(function).parent.symbols
     name, suffix = base, 0
     while name in symbols:
@@ -72,7 +83,7 @@ def vector_pool_entry(
     """Intern `size` bits (128 or 256) in the MIR pool, aligned to their
     size: 16 bytes for SSE loads, 32 for whole cache lines of YMM ones."""
     assert size in (128, 256) and 0 <= bits < 1 << size
-    base = f"const.{function.name}.v{size}.{bits:0{size // 4}x}"
+    base = f"{pool_name_prefix(function.name)}v{size}.{bits:0{size // 4}x}"
     symbols = g.source_function(function).parent.symbols
     name, suffix = base, 0
     while name in symbols:
