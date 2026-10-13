@@ -206,19 +206,13 @@ constant (see doc/x86_isel.md). Not done yet:
   different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
   a shift per distinct count and blends. Unsigned divisors of at least half
   the range are a compare (`x >= d`) in LLVM; ours run the multiply.
-- **YMM for the other vector graphs**: 256-bit pieces go only to graphs of
-  lane-wise operations, broadcasts and integer reductions whose vectors are
-  all multiples of 256 bits (doc/x86_vectors.md, "YMM registers"). Of the
-  32,770 operations in benchmark graphs with 256-bit vectors, 5,661 got YMM
-  pieces on 2026-10-11 (before the mask-extension fix, which adds more);
-  the others mix in narrower vectors (13,800, mostly 128-bit ones next to
-  conversions and casts that change the lane width), shuffle (9,900),
-  insert lanes (9,400), reduce otherwise (4,800) or extract (2,100). Mixed
-  widths need the casts between XMM and YMM (`vpmovzx`, `vcvtps2pd`,
-  `vcvtdq2pd`, `vcvtpd2ps`, truncations) and the half extracts and inserts
-  (`vextracti128`, `vinserti128`) that piece mode's shuffles take apart and
-  put together; a 128-bit value read as the low half of a YMM operand needs
-  the register model to express a super-register read.
+- **YMM for mixed-width and cross-half graphs**: YMM selection is implemented
+  for eligible lane-wise graphs, broadcasts and integer add/and/or/xor
+  reductions whose vectors are whole 256-bit pieces (doc/x86_vectors.md, "YMM registers").
+  Graphs with other shuffles, reductions, wide movmsk, conversions over a
+  factor of two, or incompatible lane widths still use 128-bit pieces or the
+  scalar fallback. Completing these cases needs the remaining XMM/YMM casts,
+  half extracts/inserts and register-model support described in that section.
 
 ## Code placement: what is left
 
@@ -324,7 +318,8 @@ programs than ours, so revisit these once the benchmarks grow.
   (`_pool_constant()`). We fold every use, also of a constant used again
   in the same loop, where llc keeps one in a register when registers are
   free; that trades a load micro-op per use against a register. Vector
-  constants are still built from immediates.
+  constants come from the constant pool and fold into their only reader
+  when placement permits (`doc/x86_vectors.md`).
 - Read-modify-write (`use_dest_am()`) needs load, operation and store in one
   block on both sides; nothing to take over there.
 
@@ -434,12 +429,13 @@ and we align nothing but functions.
 
 ## Tail duplication
 
-Consider when and where to perform tail duplication: before register allocation
-to expose optimization opportunities, or during block layout to remove jumps
-and improve fallthroughs. Evaluate the benefit against code growth, instruction
-cache pressure and register pressure, using block frequencies to guide which
-tails to duplicate. Define how duplication updates SSA values, block arguments
-and analysis validity at the chosen pipeline stage.
+Small return and tail-call blocks are duplicated both before register
+allocation, where this removes join arguments and exposes placement
+opportunities, and after frame lowering, where it removes jumps to short
+epilogues (`scheduler/tail_duplication.py`, `doc/tail_duplication.md`). Still
+open are duplicating small blocks with successors or indirect branches, which
+requires SSA repair, and choosing only hot predecessors using profile
+frequencies rather than duplicating into every eligible predecessor.
 
 ## Analysis manager and pass results
 
@@ -492,11 +488,12 @@ programs of `scripts/benchmarks.toml`. Of the 199 outside UnitTests, 47 build,
 run and pass their check with our backend and llc (2026-09-27, `--no-run`
 over the suite's own list). The rest, by the first error of our backend:
 
-- 256-bit vector code from `-march=native`, which vector selection does not
-  handle yet: vector phis (42 programs), vectors of `i1` or other element
-  types (23), vector GEPs (18), `insertelement` (16), `shufflevector` (7),
-  and a few more operations. `--march=` without a value would test the
-  scalar code of these programs.
+- 256-bit vector code from `-march=native` was a major blocker in this
+  2026-09-27 snapshot (vector phis, masks and other element types, vector
+  GEPs, inserts and shuffles). Since then, wide vector splitting and eligible
+  AVX2 YMM graphs have been added. The remaining vector operations are listed
+  in `doc/x86_vectors.md`, "What still takes the scalar fallback"; rerun the
+  inventory before treating the old program counts as current.
 - Missing intrinsics: `llvm.ctpop`, `llvm.load.relative`, `llvm.usub.sat`,
   `llvm.sadd.sat`, `llvm.ucmp`.
 - hexxagon, Prolangs-C++/city and lambda do not link: C++ constructors are
@@ -550,15 +547,13 @@ registers"). Left:
 
 ## Sharing frame space between objects that are not live together
 
-Frame layout (`x86_layout_frame()`) gives every stack object its own space
-for the whole function. Instruction selection drops `llvm.lifetime.start`
-and `llvm.lifetime.end`, and every spilled value gets a slot of its own
-beyond the structural sharing of the allocator (coalesced values, phi
-slots). LLVM merges allocas whose lifetimes do not overlap (StackColoring,
-from the lifetime markers) and spill slots whose live ranges do not
-(StackSlotColoring). SQLite's `sqlite3VdbeExec` has 37 allocas of 602 bytes,
-mostly locals of separate opcode cases, and about 730 bytes of spill slots:
-a 1336-byte frame against llc's 344. Left:
+Frame layout (`x86_layout_frame()`) assigns stack objects offsets after
+register allocation. Phi-connected spill values already coalesce slots, and
+private spill slots with complete contents SSA are colored by interference
+(`doc/stack_coloring.md`, `doc/x86_stack_coloring.md`). Allocas still receive
+separate slots: instruction selection drops `llvm.lifetime.start` and
+`llvm.lifetime.end`, so their nonoverlapping lifetimes are not used for frame
+reuse. Left:
 
 - Carry the lifetime markers through instruction selection as pseudo
   operations on their stack objects, pinned in the state chain.
@@ -566,11 +561,6 @@ a 1336-byte frame against llc's 344. Left:
   its start marker, falling back to the marker for slots used before it
   (LLVM's "degenerate" slots): placement and rematerialization may move an
   address computation, now a free-moving LEA, out of the marked region.
-- Compute live ranges of spill slots from their stores and reloads, and
-  whether two can be live at once.
-- Pack non-interfering slots into shared space in frame layout, before
-  pushes are decided; keep outgoing and incoming argument areas and pushed
-  callee-saved slots as they are.
 
 ## Global data: what is left
 
@@ -583,13 +573,12 @@ a 1336-byte frame against llc's 344. Left:
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still
   only become `.weak`.
-- Thread-local variables (doc/x86_isel.md): TLS descriptors
+- Remaining thread-local forms (doc/x86_isel.md): TLS descriptors
   (`-mtls-dialect=gnu2`), `call *__tls_get_addr@GOTPCREL(%rip)` for modules
   with "RtLibUseGOT" (`-fno-plt`), pointers in address spaces 256/257 as
-  `%gs:`/`%fs:` accesses, and the large code model. On Darwin each access
-  calls through the descriptor, as llc does, even for a variable of the
-  module that is accessed several times; CSE shares only the calls for one
-  variable.
+  `%gs:`/`%fs:` accesses, and the large code model. ELF's four standard TLS
+  models and Darwin descriptors are implemented; CSE shares the calls for
+  one variable.
 
 The parser also carries GC names, prefix/prologue data, personality
 functions and metadata attachments; parsing and round-tripping them does not

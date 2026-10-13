@@ -1112,9 +1112,10 @@ The dword lanes suit the selector's existing SSE2 splat patterns. Targets with
 vector; final overlapping accesses must satisfy that alignment too. With SSE2
 disabled, only integer accesses are offered. All accesses fit within the
 original byte range, so unaligned instructions need no extra dereferenceability
-assumptions. The current backend represents each vector in one XMM register:
-AVX/AVX-512 feature bits therefore do not enable YMM/ZMM chunks yet. The generic
-policy can already express 32/64-byte vectors when selection supports them.
+assumptions. Vectors up to 128 bits use XMM registers; eligible 256-bit
+operation graphs use YMM registers under AVX2, and wider vectors are split into
+legal pieces before selection. AVX-512 does not yet enable ZMM selection; the
+wide-vector limits are described in [x86_vectors.md](x86_vectors.md).
 
 LLVM's
 [`getOptimalMemOpType`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLoweringCall.cpp#L296)
