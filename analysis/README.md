@@ -290,3 +290,12 @@ results, compilation, checks, `--no-run`, and Callgrind with `-e ''` do not take
 that timing lock. Heavy compilation or profiling can still disturb timing;
 coordinate quiet measurements separately across different state directories.
 Explicit shared instruction-database writes have their own database lock.
+
+Assembly reuse for `llpc` follows compiler content, including generated x86
+register/instruction/feature tables, transitive analysis and LLVM printer code,
+and the selected Python interpreter. Documentation, tests, harness scripts and
+checkout paths do not identify assembly; two clean checkouts with the same
+compiler contents share entries. A tracked code/data or generated-table change
+invalidates assembly. Checkouts must still be clean before and after a compile.
+Perf and Callgrind follow executable contents and runtime inputs, so a compiler
+change that produces an identical executable can reuse those measurements too.

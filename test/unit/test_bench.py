@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ast
 import fcntl
 import importlib.util
 import json
 import resource
 import shlex
+import shutil
 import subprocess
 import sys
 from argparse import Namespace
@@ -521,6 +523,7 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
     compilations: list[str] = []
     measurements: list[str] = []
     monkeypatch.setattr(bench, "git_version", lambda _root: commit[0])
+    monkeypatch.setattr(bench, "compiler_identity", lambda _root: {"source": commit[0]})
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
 
     def compile_assembly(_config: object, _ll: Path, out: Path) -> None:
@@ -1189,3 +1192,127 @@ def test_suite_configuration_has_its_own_lock(
 
     monkeypatch.setattr(bench, "_configure_suite", configure)
     assert bench.suite_build(tmp_path) == directory
+
+
+def _commit_fixture(root: Path) -> None:
+    bench.checked_run(["git", "add", "."], root)
+    bench.checked_run(
+        [
+            "git",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.com",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        root,
+    )
+
+
+def test_compiler_content_identity_across_checkouts_and_doc_commits(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "first"
+    root.mkdir()
+    bench.checked_run(["git", "init", "-q"], root)
+    for name in (
+        "cg_test.py",
+        "x86/policy.py",
+        "analysis/block_frequency.py",
+        "llvm_print/print.py",
+        "llvm_analysis/recurrence.py",
+        "doc/note.md",
+        "test/example.py",
+        "scripts/bench.py",
+        "ir/tests/test_example.py",
+        "x86/policy.toml",
+    ):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("first\n")
+    (root / ".gitignore").write_text("x86/gen/\n")
+    _commit_fixture(root)
+    other = tmp_path / "second"
+    bench.checked_run(["git", "clone", "-q", str(root), str(other)])
+    for checkout in (root, other):
+        generated = checkout / "x86/gen/instructions.py"
+        generated.parent.mkdir(parents=True)
+        generated.write_text("generated\n")
+    first = bench.compiler_identity(root)
+    assert bench.compiler_identity(other) == first
+    for name in (
+        "doc/note.md",
+        "test/example.py",
+        "scripts/bench.py",
+        "ir/tests/test_example.py",
+    ):
+        (root / name).write_text("documentation/testing changes\n")
+    _commit_fixture(root)
+    assert bench.compiler_identity(root) == first
+    (root / "x86/policy.toml").write_text("changed data\n")
+    _commit_fixture(root)
+    assert bench.compiler_identity(root) != first
+    (other / "x86/gen/instructions.py").write_text("changed generated table\n")
+    assert bench.compiler_identity(other) != first
+    (root / "doc/note.md").write_text("uncommitted\n")
+    with pytest.raises(SystemExit, match="modified"):
+        bench.compiler_identity(root)
+
+
+def test_compiler_manifest_covers_local_imports() -> None:
+    for name in bench.checked_run(["git", "ls-files", "-z"], ROOT).split("\0"):
+        path = ROOT / name
+        if (
+            path.suffix != ".py"
+            or not bench.compiler_source_file(name)
+            or "gen" in path.parts
+        ):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            modules: list[str] = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                modules = [node.module]
+            for module in modules:
+                prefix = module.split(".")[0]
+                if (ROOT / prefix).is_dir():
+                    assert prefix in bench.COMPILER_DIRECTORIES, (path, module)
+                elif (ROOT / (prefix + ".py")).exists():
+                    assert bench.compiler_source_file(prefix + ".py"), (path, module)
+
+
+def test_llpc_key_ignores_shell_checkout_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ll = tmp_path / "input.ll"
+    ll.write_text("IR")
+    config = bench.Config("llpc", "llpc")
+    monkeypatch.setattr(bench, "compiler_identity", lambda _root: {"source": "same"})
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PWD": "/one", "PYTHONHASHSEED": "1"})
+    first = bench.assembly_key(config, ll)
+    monkeypatch.setattr(bench, "CLANG_ENV", {"PWD": "/two", "PYTHONHASHSEED": "1"})
+    assert bench.assembly_key(config, ll) == first
+    bench.CLANG_ENV["PYTHONHASHSEED"] = "2"
+    assert bench.assembly_key(config, ll) != first
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang"),
+    reason="needs native Linux clang linker",
+)
+def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None:
+    source = tmp_path / "source.c"
+    source.write_text("int main(void) { return 0; }\n")
+    original = tmp_path / "original.s"
+    bench.checked_run(["clang", "-S", "-o", str(original), str(source)])
+    benchmark = bench.Benchmark("input", source)
+    hashes = []
+    for name in ("first", "second"):
+        asm = tmp_path / name / "input.s"
+        asm.parent.mkdir()
+        asm.write_bytes(original.read_bytes())
+        hashes.append(bench.file_hash(bench.link(benchmark, [asm])))
+    assert hashes[0] == hashes[1]

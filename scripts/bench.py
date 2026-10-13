@@ -47,6 +47,11 @@ Delete old run directories to reclaim space; data/ remains reusable.
 Suite IR keys include the selected sources, compiler versions, flags and
 suite commit; suite and llpc checkouts must have no staged, modified or
 untracked files. Assembly keys include compiler identity and IR contents.
+llpc assembly keys hash tracked compiler code/data and the actual x86/gen
+content, including transitive analysis/LLVM-printer dependencies and the Python
+interpreter. Docs/tests/scripts and checkout paths are excluded: identical code
+in separate checkouts or docs-only commits reuses assembly. Dirty checkouts are
+still rejected; generated-table content changes invalidate entries.
 Perf and callgrind keys include executable contents, arguments, stdin,
 runtime directory files, environment and tool version. Perf also includes
 the host, CPU, kernel, events and repetition count. --remeasure-perf collects
@@ -956,19 +961,106 @@ def prepare_ir(
     return result
 
 
+# Include transitive backend dependencies too: analysis feeds allocation/layout,
+# llvm_analysis feeds strength reduction, and llvm_print is imported by cg_test.
+COMPILER_DIRECTORIES = frozenset(
+    (
+        "x86",
+        "isel",
+        "ir",
+        "mir",
+        "scheduler",
+        "regalloc",
+        "passes",
+        "target",
+        "llvm_ir",
+        "llvm_parse",
+        "llvm_print",
+        "llvm_analysis",
+        "analysis",
+        "graph",
+        "ir_opt",
+    )
+)
+
+
+def compiler_source_file(name: str) -> bool:
+    """Tracked compiler code/data, excluding docs and embedded test trees."""
+    path = Path(name)
+    return name == "cg_test.py" or (
+        path.parts[0] in COMPILER_DIRECTORIES
+        and not {"test", "tests", "__pycache__"}.intersection(path.parts)
+        and path.suffix not in (".md", ".rst")
+        and not path.name.startswith("README")
+    )
+
+
+@functools.cache
+def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], ...]:
+    """A clean commit permits memoizing tracked content; commit is not the key."""
+    names = checked_run(["git", "ls-files", "-z"], root).split("\0")
+    return tuple(
+        (name, file_hash(root / name))
+        for name in sorted(names)
+        if name and compiler_source_file(name)
+    )
+
+
+def compiler_source_hash(root: Path) -> str:
+    """Path-independent code/data identity, including ignored generated tables."""
+    commit = git_version(root)
+    files = dict(tracked_compiler_hashes(root, commit))
+    generated = root / "x86" / "gen"
+    if generated.exists():
+        for path in sorted(generated.rglob("*")):
+            if (
+                path.is_file()
+                and "__pycache__" not in path.parts
+                and path.suffix not in (".pyc", ".pyo")
+            ):
+                files[str(path.relative_to(root))] = file_hash(path)
+    return digest(sorted(files.items()))
+
+
+def compiler_python(root: Path) -> Path:
+    python = root / ".venv" / "bin" / "python"
+    return python if python.exists() else Path(sys.executable)
+
+
+@functools.cache
+def python_identity(python: Path) -> dict[str, str]:
+    """The actual interpreter, without its checkout-specific executable path."""
+    return {
+        "binary_sha256": file_hash(python.resolve()),
+        "version": checked_run([str(python), "--version"]),
+    }
+
+
+def compiler_identity(root: Path) -> dict[str, object]:
+    return {
+        "source_sha256": compiler_source_hash(root),
+        "python": python_identity(compiler_python(root)),
+    }
+
+
+def assembly_environment(config: Config) -> dict[str, str]:
+    if config.kind != "llpc":
+        return CLANG_ENV
+    # These shell/activation labels do not configure the selected interpreter.
+    ignored = {"PWD", "OLDPWD", "SHLVL", "_", "VIRTUAL_ENV"}
+    return {key: value for key, value in CLANG_ENV.items() if key not in ignored}
+
+
 def assembly_key(config: Config, ll: Path) -> dict[str, object]:
     if config.kind == "llpc":
-        identity: object = {
-            "commit": git_version(config.root),
-            "root": str(config.root),
-        }
+        identity: object = compiler_identity(config.root)
     else:
         identity = tool_version(config.kind)
     return {
         "compiler": config.kind,
         "identity": identity,
         "ir": file_hash(ll),
-        "environment_sha256": digest(CLANG_ENV),
+        "environment_sha256": digest(assembly_environment(config)),
         "flags": {
             "llpc": [],
             "llc": ["-O2", "-relocation-model=pic"],
@@ -979,9 +1071,7 @@ def assembly_key(config: Config, ll: Path) -> dict[str, object]:
 
 def compile_assembly(config: Config, ll: Path, out: Path) -> None:
     if config.kind == "llpc":
-        python = config.root / ".venv" / "bin" / "python"
-        if not python.exists():
-            python = Path(sys.executable)
+        python = compiler_python(config.root)
         command = [str(python), "cg_test.py", "-o", str(out), str(ll)]
         result = run(command, cwd=config.root, timeout=COMPILE_TIMEOUT)
     elif config.kind == "llc":
