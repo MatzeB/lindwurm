@@ -397,6 +397,7 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
     """
     name = operation.name
     if not isinstance(name, MIOperationName):
+        generic_parse.finish_operation(parse, operation)
         return
     constraints = operand_constraints(operation)
     results = operation.results

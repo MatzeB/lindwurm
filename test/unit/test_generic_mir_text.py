@@ -15,7 +15,7 @@ from isel.llvm2mir import llvm2mir
 from isel.rewrite import set_attribute
 from llvm_ir.constants import ConstantFP, ConstantInt
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate
+from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate, TailCallKind
 from llvm_ir.types import IntegerType, PointerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
@@ -266,6 +266,29 @@ def test_operation_width_prints_only_where_the_types_do_not_imply_it() -> None:
     assert "%lt:i32<i1> = g.icmp [pred=$g.slt] %a, %b" in printed
 
 
+def test_defaults_and_implied_attributes_are_left_out() -> None:
+    text = (
+        "func @f {\n"
+        "  ^entry(%s:state, %p:i64<ptr>, %f:i64<ptr>):\n"
+        '    %r:i32, %t:state = g.call [function_type=llvm<"i32 (i64)">] %f, %p, %s\n'
+        "    %a:i32, %u:state = g.load %p, %t\n"
+        "    %b:i32<i8>, %v:state = g.load [align=1, memory_bits=32] %p, %u\n"
+        "}\n"
+    )
+    (function,) = parse_mir_fragment(StringIO(text))
+    call, plain, wide = function.entry().operations
+    # What the call does not spell out reads as LLVM's defaults, and the
+    # argument count follows from the operands.
+    assert g.attr(call, "num_arguments") == 1
+    assert g.attr(call, "bundles") == ()
+    assert g.attr(call, "calling_convention") == 0
+    assert g.attr(call, "tail_kind") is TailCallKind.NONE
+    assert g.attr(plain, "align") == 0
+    assert g.attr(plain, "memory_bits") is None
+    assert g.attr(wide, "memory_bits") == 32
+    assert _text(function) == text
+
+
 @pytest.mark.parametrize(
     ("line", "message"),
     [
@@ -276,6 +299,10 @@ def test_operation_width_prints_only_where_the_types_do_not_imply_it() -> None:
         ("%x:llvm<i32> = g.iconst [true]", "takes its value alone"),
         ("%x:llvm<double> = g.fconst [-1]", "an encoding in hexadecimal"),
         ("%x:i32 = g.add [operation_bits=32]", "written 'bits=32'"),
+        (
+            '%x:llvm<ptr> = g.gep [source_element_type=type("i8")]',
+            "written 'llvm<i32>'",
+        ),
         ("%x:i32 = g.add [bits=0]", "positive width"),
         ("%x:llvm<float> = g.fconst [0x100000000]", "encoding too wide"),
         ("%x:llvm<float> = g.fconst [0x1p+200]", "overflowed"),

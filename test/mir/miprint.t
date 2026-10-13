@@ -32,10 +32,10 @@ Generic MIR preserves types, operation attributes and block exits as well.
       %1:llvm<i64> = g.constant [constant="i64 42"]
       %bar:llvm<ptr> = g.global [@bar]
       %2:llvm<i32> = g.constant [constant="i32 7"]
-      %addr:llvm<ptr> = g.gep [source_element_type=type("i32")] %base, %i
-      %val:llvm<i32>, %3:state = g.load [align=0] %addr, %0
+      %addr:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %base, %i
+      %val:llvm<i32>, %3:state = g.load %addr, %0
       %sum:llvm<i32> = g.add %val, %2
-      %res:llvm<i32>, %4:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, function_type=type("i32 (i64)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %bar, %1, %3
+      %res:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i64)">] %bar, %1, %3
       %cmp:llvm<i1> = g.icmp [pred=$g.slt] %sum, %res
       %sel:llvm<i32> = g.select %cmp, %sum, %res
       g.return

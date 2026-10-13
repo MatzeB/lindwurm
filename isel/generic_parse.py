@@ -8,9 +8,10 @@ Standalone function context is handled by x86/mir_context.py.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
-from ir.ir import OperationName, Type
+from ir.ir import Operation, OperationName, Type
 from ir.names import format_name
 from ir.print import format_operation_name
 from isel import generic_ops as ops
@@ -22,7 +23,7 @@ from isel.generic_ops import (
     LLVMSource,
     LLVMValueType,
 )
-from isel.generic_print import type_text
+from isel.generic_print import implied_num_arguments, type_text
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
@@ -270,6 +271,8 @@ def _parse_value(parse: Parser) -> Any:
                     break
         return tuple(result)
     name = parse.expect_name("an attribute value")
+    if name == "llvm":
+        return _llvm_value_type(parse)
     if parse.maybe(LPAREN):
         if name in _RECORDS:
             values = _parse_fields(parse, RPAREN)
@@ -279,9 +282,9 @@ def _parse_value(parse: Parser) -> Any:
                 raise parse.fail(f"invalid {name} fields") from error
         text = parse.expect_name("a type or byte string")
         parse.expect(RPAREN)
+        if name == "type":
+            raise parse.fail("LLVM types are written 'llvm<i32>', not 'type(\"i32\")'")
         try:
-            if name == "type":
-                return _fragments(parse).type(text)
             if name == "bytes":
                 return bytes.fromhex(text)
         except (ValueError, KeyError) as error:
@@ -413,6 +416,20 @@ def _parse_global(parse: Parser, name: OperationName) -> dict[str, Any]:
         raise parse.fail(f"{spelling} names its symbol once")
     values.update(attributes)
     return values
+
+
+def _fill_num_arguments(operation: Operation, attributes: dict[str, Any]) -> None:
+    attributes.setdefault("num_arguments", implied_num_arguments(operation))
+
+
+def finish_operation(parse: Parser, operation: Operation) -> None:
+    """Fill in what the printer left out because the operands imply it, once
+    their values, and with them their types, are known."""
+    properties = operation.properties
+    if operation.name in ops.CALL_OPERATIONS and isinstance(
+        properties, GenericAttributes
+    ):
+        parse.defer(partial(_fill_num_arguments, operation, properties.attributes))
 
 
 def parse_properties(parse: Parser, name: OperationName) -> object:

@@ -15,7 +15,7 @@ from ir.ir import TERMINATOR, OperationName
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import Predicate, TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -210,15 +210,26 @@ class GenericAttributes(MIOperationProperties):
     source: object = field(default=None, repr=False)
 
 
+# What an attribute reads as where an operation does not have it. The MIR
+# printer leaves out a value equal to it, so parsing gets the same back; an
+# empty list counts as the empty tuple.
 DEFAULT_ATTRIBUTES = {
     "flags": 0,
     "metadata": (),
     "attributes": (),
     "attribute_groups": (),
-    "align": None,
+    # Unknown, as in LLVM.
+    "align": 0,
     "volatile": False,
     "ordering": None,
+    "argument_attributes": (),
+    "return_attributes": (),
+    "bundles": (),
+    "calling_convention": 0,
+    "tail_kind": TailCallKind.NONE,
 }
+
+CALL_OPERATIONS = frozenset((I_Call, I_Invoke, I_CallBr))
 
 
 DEFAULT_GLOBAL_ATTRIBUTES = {

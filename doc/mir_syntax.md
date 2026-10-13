@@ -174,14 +174,26 @@ emits the unqualified canonical spelling. A generic attribute with no value is
 
 Operation attributes follow the operation name in brackets, ahead of the
 operands, in both dialects. Generic attributes are `name=value` pairs in sorted
-order, as in `g.load [align=4, memory_bits=32] %address, %0`. An attribute that
-is `null` or `false` is left out, because a missing attribute reads as
-`null`, which also stands for false; the parser still accepts it written out.
+order, as in `g.load [align=4] %address, %0`. An attribute is left out where a
+missing one reads the same: `null` and `false`, and the defaults that
+`DEFAULT_ATTRIBUTES` in `isel/generic_ops.py` lists, such as `align=0`
+(unknown), `calling_convention=0`, `tail_kind=$g.tail_call.none` and empty
+`bundles` or `argument_attributes`; the parser still accepts them written out.
+A call's `num_arguments` prints only when operand bundles follow its
+arguments; otherwise every operand but the callee and the state is one, and
+the parser counts them. An operation made from an LLVM instruction of another
+kind, such as a `g.mul` split off a GEP, does not show that instruction's
+attributes. Type-valued attributes use the value type spelling:
+`g.call [function_type=llvm<"i32 (i64)">]`, `g.gep [source_element_type=llvm<i32>]`.
+
 `bits` is the width an operation computes in, which scalar legalization
 sets. It prints only where the types do not imply it: a missing width means
 the logical width of the result, or for `g.icmp` that of its operands, so
 `%s:i32<i8> = g.add [bits=32] %a, %b` is an `i8` addition promoted to 32 bits
-and `%s:i32<i8> = g.add %a, %b` one done in 8.
+and `%s:i32<i8> = g.add %a, %b` one done in 8. `memory_bits`, the width a
+load or store accesses, follows the same rule with the loaded or stored
+value's width.
+
 Constants and globals put their payload first and without a key:
 `g.iconst [-7]`, `g.fconst [0x1.8p+0]`, and `g.global [@name]`, with the pointer type spelled out only
 when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol

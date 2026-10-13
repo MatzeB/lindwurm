@@ -25,6 +25,7 @@ from isel.generic_ops import (
     LLVMValueType,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
+from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.basic_block import Instruction
@@ -39,6 +40,7 @@ from llvm_ir.instructions import (
 from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
+from mir.mistate import StateType
 from mir.print import format_register_type
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
@@ -66,6 +68,15 @@ def type_text(typ: lt.Type) -> str:
     return out.getvalue()
 
 
+def llvm_type_spelling(typ: lt.Type) -> str:
+    """`llvm<i32>`: an LLVM type in LLVM syntax, quoted inside the brackets
+    where only LLVM's syntax spells it, as for function and target types."""
+    text = type_text(typ)
+    if isinstance(typ, lt.FunctionType) or text.startswith("target("):
+        text = quote_string(text)
+    return f"llvm<{text}>"
+
+
 def _format_value(value: Any) -> str:
     if value is None:
         return "null"
@@ -84,7 +95,7 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bytes):
         return f"bytes({quote_string(value.hex())})"
     if isinstance(value, lt.Type):
-        return f"type({quote_string(type_text(value))})"
+        return llvm_type_spelling(value)
     if isinstance(value, (tuple, list)):
         return "(" + ", ".join(_format_value(item) for item in value) + ")"
     if isinstance(value, (Attribute, OperandBundle)):
@@ -117,6 +128,41 @@ def implied_operation_bits(operation: Operation) -> int | None:
     return _logical_bits(values[0]) if values else None
 
 
+def implied_memory_bits(operation: Operation) -> int | None:
+    """The width a load or store accesses when `memory_bits` is missing: the
+    logical width of the value loaded or stored."""
+    if operation.name is ops.I_Load and operation.results:
+        return _logical_bits(operation.results[0])
+    if operation.name is ops.I_Store and operation.operands:
+        return _logical_bits(operation.operands[0].value)
+    return None
+
+
+def implied_num_arguments(operation: Operation) -> int:
+    """The arguments of a call without operand bundles: every operand but
+    the callee and the state."""
+    return (
+        sum(
+            1
+            for operand in operation.operands
+            if not isinstance(operand.value.type, StateType)
+        )
+        - 1
+    )
+
+
+def _is_default(key: str, value: Any) -> bool:
+    """Whether a missing attribute would read as `value`."""
+    if value is None or value is False:
+        return True
+    if key not in DEFAULT_ATTRIBUTES:
+        return False
+    default = DEFAULT_ATTRIBUTES[key]
+    if default == () and isinstance(value, (list, tuple)):
+        return not value
+    return value == default
+
+
 def _attributes(operation: Operation) -> dict[str, Any]:
     source = operation.properties
     overrides: dict[str, Any] = {}
@@ -130,7 +176,13 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     elif generated is not None:
         source = generated.origin
     result = {}
-    if isinstance(source, Instruction):
+    # An operation made from an instruction of another kind, such as an `add`
+    # lowered from an intrinsic call or a `mul` split off a GEP, does not have
+    # that instruction's fields; nothing reads them there.
+    if (
+        isinstance(source, Instruction)
+        and LLVM_TO_GENERIC.get(type(source)) is operation.name
+    ):
         result = {
             f.name: getattr(source, f.name)
             for f in fields(source)
@@ -153,13 +205,19 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     bits = result.pop("operation_bits", None)
     if bits != implied_operation_bits(operation):
         result["bits"] = bits
-    # A missing attribute reads as None, which also stands for false.
+    if result.get("memory_bits") == implied_memory_bits(operation):
+        result.pop("memory_bits", None)
+    if operation.name in ops.CALL_OPERATIONS:
+        if not any(result.get("argument_attributes", ())):
+            result.pop("argument_attributes", None)
+        if not result.get("bundles") and result.get(
+            "num_arguments"
+        ) == implied_num_arguments(operation):
+            result.pop("num_arguments")
     return {
         key: value
         for key, value in sorted(result.items())
-        if value is not None
-        and value is not False
-        and (key not in DEFAULT_ATTRIBUTES or value != DEFAULT_ATTRIBUTES[key])
+        if not _is_default(key, value)
     }
 
 
@@ -220,14 +278,9 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
 
 def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, LLVMValueType):
-        text = type_text(value_type.llvm_type)
         # Unlegalized types are marked as such; a bare `i32` is the carrier
-        # of an `i32`. Only LLVM's syntax spells some types, so those quote it.
-        if text.startswith("target(") or isinstance(
-            value_type.llvm_type, lt.FunctionType
-        ):
-            text = quote_string(text)
-        out.write(f":llvm<{text}>")
+        # of an `i32`.
+        out.write(f":{llvm_type_spelling(value_type.llvm_type)}")
     elif isinstance(value_type, LegalizedScalarType):
         out.write(f":i{value_type.carrier_bits}")
         source_type = value_type.source_type

@@ -213,7 +213,9 @@ def _masked_value(
         block,
         ops.IntConstant((1 << typ.source_type.bits) - 1),
     )
-    mask_result = mask.add_result(LLVMValueType(IntegerType(typ.carrier_bits)))
+    mask_result = mask.add_result(
+        LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
+    )
     truncate = Operation(
         ops.I_And,
         block,
@@ -239,7 +241,8 @@ def extend_before(
     name = ops.I_SExt if kind is ExtensionKind.SIGN else ops.I_ZExt
     extension = Operation(name, block, GeneratedSource(origin, operation_bits=width))
     extension.add_operand(value)
-    result = extension.add_result(LLVMValueType(IntegerType(width)))
+    # Legalization has run: the result is a carrier of its own width.
+    result = extension.add_result(LegalizedScalarType(IntegerType(width), width))
     block.operations.insert(block.operations.index(anchor), extension)
     return result
 
