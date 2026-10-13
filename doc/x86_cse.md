@@ -82,7 +82,8 @@ one block, and a CSE rule is enough.
   with `cmp` and with `test` in the scheduler.
 - `test/unit/test_flag_rematerialization.py`: local conflicts, memory
   unfolding, shared flag copies and arithmetic condition restrictions.
-- `test/x86/address/isel_lea.t`, `test/x86/address/isel.address_modes.t` and
-  `test/x86/address/cg.lea.t` show the sharing in MIR and assembly, and
-  `test/x86/loops/placement_sub_swapped.mi` the `cmp` that uses the flags of a
-  `sub` with its operands swapped.
+- `test/x86/address/cse_sub_flags.mi` and
+  `test/x86/loops/placement_sub_swapped.mi` show the sharing in placement, for
+  either instruction order, both widths and swapped operands;
+  `test/x86/address/lea.mi` and `isel_lea.mi` that selection keeps those
+  subtractions a SUB, and `test/x86/address/cg.lea.t` the assembly.

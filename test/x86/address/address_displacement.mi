@@ -1,0 +1,63 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A pointer plus a constant used by several memory accesses becomes their
+// displacement, 16(#n), rather than a LEA in a register of its own. A pointer
+// that is also passed as a value is protected: its LEA feeds both the call
+// and the store.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// A pointer plus a constant used by several memory accesses becomes their
+// displacement, 16(%rdi), rather than a LEA in a register of its own; the
+// a pointer also passed as a value is protected and reused by its store.
+func @load_multiply_store {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:i32[x.rsi]):
+    %1:i64 = g.iconst [16]
+    %2:i64 = g.iconst [16]
+    %a:i64<ptr> = g.ptr_add %p, %2
+    %v:i32, %3:state = g.load %a, %0
+    %n:i32 = g.mul %v, %x
+    %4:state = g.store %n, %a, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @load_multiply_store {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state = x.MOV32mr [16(#2)] %12:state, %13:x.gr64<sub_32bit>, %1:x.gr64
+//     %12:state, %13:x.gr64<sub_32bit>, %14:x.eflags = x.IMUL32rm [16(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @also_passed {
+  context {
+    declarations: "declare void @use(ptr)",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %2:i64 = g.iconst [16]
+    %3:i64 = g.iconst [16]
+    %a:i64<ptr> = g.ptr_add %p, %3
+    %4:state = g.store %1, %a, %0
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// func @also_passed {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [16(#0)] %1:x.gr64
+//     %12:state = x.MOV32mi [(#1), 1] %0:state, %11:x.gr64
+//     %13:state = x.TAILJMPd64 [@use@PLT] %12:state, %11:x.rdi, %10:state
+//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```

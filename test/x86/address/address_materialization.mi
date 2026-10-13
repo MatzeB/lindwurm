@@ -1,0 +1,94 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Address protection: whether a pointer plus a constant gets a LEA that its
+// memory accesses reuse, or each access folds the constant itself.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// A register use on just one arm must not protect an address used after
+// the join. Protection would pull the address calculation onto both paths.
+func @conditional_materialization {
+  context {
+    declarations: "declare void @consume_pointer(ptr)",
+  }
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %call:i32<i1>[x.rsi]):
+    %consume_pointer:i64<ptr> = g.global [@consume_pointer]
+    %1:i64 = g.iconst [16]
+    %2:i64 = g.iconst [16]
+    %address:i64<ptr> = g.ptr_add %base, %2
+    g.br %call
+    > ^materialize %0
+    > ^join %0
+  ^materialize(%3:state):
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %consume_pointer, %address:x.rdi, %3
+    g.br
+    > ^join %4
+  ^join(%5:state):
+    %value:i32, %6:state = g.load %address, %5
+    g.return
+    > ^exit %6, %value
+  ^exit(%7:state, %8:i32[x.rax]):
+}
+// ```output
+// func @conditional_materialization {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     %12:state = g.any_state
+//     %13:x.gr64 = x.LEA64r [16(#0)] %1:x.gr64
+//     x.JCC_1 [$x.not_equal] %11:x.eflags
+//     > ^materialize %0
+//     > ^join %0
+//   ^join(%14:state):
+//     %15:state, %16:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %14:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %15, %16, %3, %4, %5, %6, %7, %8, %9
+//   ^materialize(%17:state):
+//     %18:state = x.CALL64pcrel32 [@consume_pointer@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %13:x.rdi, %10:state
+//     x.JMP_1
+//     > ^join %18
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```
+// No individual register use post-dominates the load, but the two stores
+// together cover every path, so protection needs no extra address executions.
+func @covered_materialization {
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %left_out:i64<ptr>[x.rsi], %right_out:i64<ptr>[x.rdx], %left:i32<i1>[x.rcx]):
+    %1:i64 = g.iconst [16]
+    %2:i64 = g.iconst [16]
+    %address:i64<ptr> = g.ptr_add %base, %2
+    %value:i32, %3:state = g.load %address, %0
+    g.br %left
+    > ^store_left %3
+    > ^store_right %3
+  ^store_left(%4:state):
+    %5:state = g.store %address, %left_out, %4
+    g.return
+    > ^exit %5, %value
+  ^store_right(%6:state):
+    %7:state = g.store %address, %right_out, %6
+    g.return
+    > ^exit %7, %value
+  ^exit(%8:state, %9:i32[x.rax]):
+}
+// ```output
+// func @covered_materialization {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %14:x.gr64
+//     %14:x.gr64 = x.LEA64r [16(#0)] %1:x.gr64
+//     %15:x.eflags = x.TEST8ri [1] %4:x.gr64<sub_8bit>
+//     %16:state = g.any_state
+//     x.JCC_1 [$x.not_equal] %15:x.eflags
+//     > ^store_left %12
+//     > ^store_right %12
+//   ^store_left(%17:state):
+//     %18:state = x.MOV64mr [(#2)] %17:state, %14:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %18, %13, %5, %6, %7, %8, %9, %10, %11
+//   ^store_right(%19:state):
+//     %20:state = x.MOV64mr [(#2)] %19:state, %14:x.gr64, %3:x.gr64
+//     x.RET64
+//     > ^exit %20, %13, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```

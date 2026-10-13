@@ -1,0 +1,155 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Generic rewriting of GEP arithmetic: a constant added to an index joins the
+// constant offset, so upper_left's -320-8 becomes one -328, and the multiply
+// by the 320-byte row stride becomes (x*5)<<6. A narrow signed index is
+// sign-extended before addressing; wrapping_index keeps its 32-bit add before
+// the extension, preserving wraparound at INT_MIN.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// grid[row - 1][col - 1] with [40 x ptr] rows: displacement -328, the loads
+// of row and col folded into movslq.
+func @upper_left {
+  context {
+    source: "declare ptr @upper_left(ptr, ptr)",
+  }
+  ^entry(%0:state, %cell:llvm<ptr>, %grid:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %2:llvm<i64> = g.constant [constant="i64 12"]
+    %3:llvm<i64> = g.constant [constant="i64 8"]
+    %row.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %3
+    %col.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %cell, %2
+    %row:llvm<i32>, %4:state = g.load [align=4] %row.p, %0
+    %row.up:llvm<i32> = g.add [flags=("nsw")] %row, %1
+    %r:llvm<i64> = g.sext %row.up
+    %col:llvm<i32>, %5:state = g.load [align=4] %col.p, %0
+    %col.left:llvm<i32> = g.add [flags=("nsw")] %col, %1
+    %c:llvm<i64> = g.sext %col.left
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[40 x ptr]>] %grid, %r, %c
+    %v:llvm<ptr>, %6:state = g.load [align=8] %p, %0
+    %7:state = g.state_join %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<ptr>):
+}
+// ```output
+// func @upper_left {
+//   ^entry(%0:state, %cell:llvm<ptr>, %grid:llvm<ptr>):
+//     %1:llvm<i32> = g.constant [constant="i32 -1"]
+//     %2:llvm<i64> = g.constant [constant="i64 12"]
+//     %3:llvm<i64> = g.constant [constant="i64 8"]
+//     %4:llvm<i64> = g.constant [constant="i64 8"]
+//     %row.p:llvm<ptr> = g.ptr_add %cell, %4
+//     %5:llvm<i64> = g.constant [constant="i64 12"]
+//     %col.p:llvm<ptr> = g.ptr_add %cell, %5
+//     %row:llvm<i32>, %6:state = g.load [align=4] %row.p, %0
+//     %col:llvm<i32>, %7:state = g.load [align=4] %col.p, %0
+//     %8:llvm<i64> = g.sext %row
+//     %9:llvm<i64> = g.constant [constant="i64 320"]
+//     %10:llvm<i64> = g.constant [constant="i64 5"]
+//     %11:llvm<i64> = g.mul %8, %10
+//     %12:llvm<i64> = g.constant [constant="i64 6"]
+//     %13:llvm<i64> = g.shl %11, %12
+//     %14:llvm<ptr> = g.ptr_add %grid, %13
+//     %15:llvm<i64> = g.sext %col
+//     %16:llvm<i64> = g.constant [constant="i64 8"]
+//     %17:llvm<i64> = g.mul %15, %16
+//     %18:llvm<ptr> = g.ptr_add %14, %17
+//     %19:llvm<i64> = g.constant [constant="i64 -328"]
+//     %p:llvm<ptr> = g.ptr_add %18, %19
+//     %v:llvm<ptr>, %20:state = g.load [align=8] %p, %0
+//     %21:state = g.state_join %6:state, %7:state, %20:state
+//     g.return
+//     > ^exit %21, %v
+//   ^exit(%22:state, %23:llvm<ptr>):
+// }
+// ```
+// An i32 index the GEP extends itself, and a subtraction: displacement 12.
+func @narrow_index {
+  context {
+    source: "declare i32 @narrow_index(ptr, i32)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 -3"]
+    %j:llvm<i32> = g.sub [flags=("nsw")] %i, %1
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i32>] %a, %j
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @narrow_index {
+//   ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 -3"]
+//     %2:llvm<i64> = g.sext %i
+//     %3:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<i64> = g.mul %2, %3
+//     %5:llvm<ptr> = g.ptr_add %a, %4
+//     %6:llvm<i64> = g.constant [constant="i64 12"]
+//     %p:llvm<ptr> = g.ptr_add %5, %6
+//     %v:llvm<i32>, %7:state = g.load [align=4] %p, %0
+//     g.return
+//     > ^exit %7, %v
+//   ^exit(%8:state, %9:llvm<i32>):
+// }
+// ```
+// A full-width index wraps like the address: no flags needed.
+func @wide_index {
+  context {
+    source: "declare i64 @wide_index(ptr, i64)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 5"]
+    %j:llvm<i64> = g.add %i, %1
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %a, %j
+    %v:llvm<i64>, %2:state = g.load [align=8] %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @wide_index {
+//   ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i64>):
+//     %1:llvm<i64> = g.constant [constant="i64 5"]
+//     %2:llvm<i64> = g.constant [constant="i64 8"]
+//     %3:llvm<i64> = g.mul %i, %2
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i64> = g.constant [constant="i64 40"]
+//     %p:llvm<ptr> = g.ptr_add %4, %5
+//     %v:llvm<i64>, %6:state = g.load [align=8] %p, %0
+//     g.return
+//     > ^exit %6, %v
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+// Without nsw, the narrow add may wrap before the extension: it stays.
+func @wrapping_index {
+  context {
+    source: "declare i32 @wrapping_index(ptr, i32)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %j:llvm<i32> = g.add %i, %1
+    %k:llvm<i64> = g.sext %j
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %a, %k
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @wrapping_index {
+//   ^entry(%0:state, %a:llvm<ptr>, %i:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 -1"]
+//     %j:llvm<i32> = g.add %i, %1
+//     %k:llvm<i64> = g.sext %j
+//     %2:llvm<i64> = g.constant [constant="i64 4"]
+//     %3:llvm<i64> = g.mul %k, %2
+//     %p:llvm<ptr> = g.ptr_add %a, %3
+//     %v:llvm<i32>, %4:state = g.load [align=4] %p, %0
+//     g.return
+//     > ^exit %4, %v
+//   ^exit(%5:state, %6:llvm<i32>):
+// }
+// ```

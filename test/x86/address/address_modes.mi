@@ -1,0 +1,690 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Arithmetic and memory operands share one address matcher. Reassociation,
+// commutation, negative displacements and scaled expressions select directly,
+// without a preceding normalization pass; this covers GEP's signed indices and
+// offsets too large for a displacement.
+//
+// 32-bit arithmetic (lea32_*) wraps at 32 bits; the 64-bit forms keep all
+// pointer bits. Each placement of the constant in the expression gives its
+// displacement and scale; memory operands (load_*, store_scaled_offset) use
+// the same arithmetic. Displacements cover -2^31 through 2^31-1: lea_too_large
+// needs its constant in a register. Nested GEPs keep both variable indices;
+// two scales and three terms need separate arithmetic.
+//
+// Shared arithmetic still reaches its other uses (shared_add,
+// shared_gep_index), and a flag-producing subtraction stays a SUB
+// (shared_flags), so that CSE can pair it with its comparison. For
+// narrow_address the 32-bit add wraps the index before the load; folding the
+// constant into the 64-bit memory operand would address 4 GiB too far away.
+// The pointer truncation likewise clears the high 32 bits.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @lea32_left {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %s:i32 = g.add %a, %1
+    %r:i32 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @lea32_left {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea32_right {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %s:i32 = g.add %1, %b
+    %r:i32 = g.add %a, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @lea32_right {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea32_outer {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %s:i32 = g.add %a, %b
+    %r:i32 = g.add %1, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @lea32_outer {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea32_scaled {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %s:i32 = g.shl %a, %1
+    %r:i32 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @lea32_scaled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,4)] %2:x.gr64, %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea32_scaled_offset {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [3]
+    %s:i32 = g.add %b, %2
+    %t:i32 = g.shl %s, %1
+    %r:i32 = g.add %a, %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @lea32_scaled_offset {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [12(#0,#1,4)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea32_negative {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %s:i32 = g.sub %a, %1
+    %r:i32 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @lea32_negative {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [-7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_left {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea64_left {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_right {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %1, %b
+    %r:i64 = g.add %a, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea64_right {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_outer {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %b
+    %r:i64 = g.add %1, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea64_outer {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_scaled {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2]
+    %s:i64 = g.shl %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea64_scaled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [(#0,#1,4)] %2:x.gr64, %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_scaled_offset {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2]
+    %2:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %2
+    %t:i64 = g.shl %s, %1
+    %r:i64 = g.add %a, %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @lea64_scaled_offset {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [12(#0,#1,4)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea64_negative {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.sub %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea64_negative {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [-7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @load_left {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %1
+    %r:i64 = g.add %s, %b
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %2:state = g.load %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @load_left {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [7(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @load_right {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %1, %b
+    %r:i64 = g.add %a, %s
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %2:state = g.load %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @load_right {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [7(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @load_outer {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %b
+    %r:i64 = g.add %1, %s
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %2:state = g.load %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @load_outer {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [7(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @load_scaled {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2]
+    %s:i64 = g.shl %a, %1
+    %r:i64 = g.add %s, %b
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %2:state = g.load %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @load_scaled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %2:x.gr64, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @load_scaled_offset {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2]
+    %2:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %2
+    %t:i64 = g.shl %s, %1
+    %r:i64 = g.add %a, %t
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %3:state = g.load %p, %0
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @load_scaled_offset {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [12(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @load_negative {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.sub %a, %1
+    %r:i64 = g.add %s, %b
+    %p:i64<ptr> = g.inttoptr %r
+    %v:i32, %2:state = g.load %p, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @load_negative {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [-7(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @store_scaled_offset {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64[x.rsi], %v:i32[x.rdx]):
+    %1:i64 = g.iconst [2]
+    %2:i64 = g.iconst [3]
+    %s:i64 = g.add %b, %2
+    %t:i64 = g.shl %s, %1
+    %p:i64<ptr> = g.ptr_add %a, %t
+    %3:state = g.store %v, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @store_scaled_offset {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:state = x.MOV32mr [12(#2,#3,4)] %0:state, %3:x.gr64<sub_32bit>, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @gep_negative {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [-1]
+    %2:i64 = g.iconst [-4]
+    %r:i64<ptr> = g.ptr_add %p, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64<ptr>[x.rax]):
+}
+// ```output
+// func @gep_negative {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64 = x.LEA64r [-4(#0)] %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @gep_large {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64 = g.iconst [2147483648]
+    %2:i64 = g.iconst [2147483648]
+    %r:i64<ptr> = g.ptr_add %p, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64<ptr>[x.rax]):
+}
+// ```output
+// func @gep_large {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %11:x.gr64
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [2147483648]
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea_min {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [-2147483648]
+    %s:i64 = g.add %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea_min {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [-2147483648(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea_max {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2147483647]
+    %s:i64 = g.add %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea_max {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [2147483647(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @lea_too_large {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [2147483648]
+    %s:i64 = g.add %a, %1
+    %r:i64 = g.add %s, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @lea_too_large {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %2:x.gr64
+//     %12:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %13:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [2147483648]
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @three_terms {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx]):
+    %s:i64 = g.add %a, %b
+    %r:i64 = g.add %s, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @three_terms {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %3:x.gr64
+//     %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @two_scales {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [3]
+    %2:i64 = g.iconst [2]
+    %s:i64 = g.shl %a, %2
+    %t:i64 = g.shl %b, %1
+    %r:i64 = g.add %s, %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @two_scales {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [(#0,#1,4)] %12:x.gr64, %1:x.gr64
+//     %12:x.gr64 = x.LEA64r [(,#0,8)] %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @nested_gep {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi], %b:i64[x.rdx]):
+    %s:i64<ptr> = g.ptr_add %p, %a
+    %1:i64 = g.iconst [4]
+    %2:i64 = g.mul %b, %1
+    %t:i64<ptr> = g.ptr_add %s, %2
+    %r:i32, %3:state = g.load %t, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @nested_gep {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %14:x.gr64, %3:x.gr64
+//     %14:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %12, %13, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @shared_add {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %1
+    %t:i64 = g.add %s, %b
+    %r:i64 = g.sub %t, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @shared_add {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64, %12:x.eflags = x.SUB64rr %13:x.gr64, %14:x.gr64
+//     %13:x.gr64 = x.LEA64r [7(#0,#1)] %1:x.gr64, %2:x.gr64
+//     %14:x.gr64 = x.LEA64r [7(#0)] %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @shared_gep_index {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.add %a, %1
+    %2:i64<ptr> = g.ptr_add %p, %a
+    %3:i64 = g.iconst [7]
+    %q:i64<ptr> = g.ptr_add %2, %3
+    %v:i64, %4:state = g.load %q, %0
+    %r:i64 = g.sub %v, %s
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @shared_gep_index {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64, %12:x.eflags = x.SUB64rr %14:x.gr64, %15:x.gr64
+//     %13:state, %14:x.gr64 = x.MOV64rm [7(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     %15:x.gr64 = x.LEA64r [7(#0)] %2:x.gr64
+//     x.RET64
+//     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @shared_flags {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i64 = g.iconst [7]
+    %s:i64 = g.sub %a, %1
+    %r:i64 = g.add %s, %b
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    g.br %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %r
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %b
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @shared_flags {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %2:x.gr64
+//     %11:x.eflags = x.CMP64ri32 [7] %1:x.gr64
+//     %12:state = g.any_state
+//     %13:x.gr64, %14:x.eflags = x.SUB64ri32 [7] %1:x.gr64
+//     x.JCC_1 [$x.equal] %11:x.eflags
+//     > ^yes %0
+//     > ^no %0
+//   ^yes(%15:state):
+//     x.RET64
+//     > ^exit %15, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^no(%16:state):
+//     x.RET64
+//     > ^exit %16, %2, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+func @narrow_address {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %s:i32 = g.add %a, %1
+    %t:i64 = g.zext %s
+    %q:i64<ptr> = g.ptr_add %p, %t
+    %r:i32, %2:state = g.load %q, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @narrow_address {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2)] %0:state, %1:x.gr64, %13:x.gr64
+//     %13:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @narrow_pointer {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %s:i32 = g.trunc %a
+    %p:i64<ptr> = g.inttoptr %s
+    %r:i64 = g.ptrtoint %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @narrow_pointer {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
