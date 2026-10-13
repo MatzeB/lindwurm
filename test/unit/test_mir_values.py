@@ -45,7 +45,7 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     block = function.entry()
     unnamed = [block.arguments[0], *(op.results[0] for op in block)]
     for value in unnamed:
-        function.names.remove(function.value_names.pop(id(value)))
+        function.names.remove(function.value_names.pop(value))
     assert get_value_name(unnamed[-1]) == "2"
     output = StringIO()
     print_function(print_context(output), function)

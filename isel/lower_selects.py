@@ -216,13 +216,13 @@ def _lower(
             destination, (state, value) if destination is merge else (state,)
         )
     replace_uses_with(select.results[0], result)
-    name = ctx.function.value_names.pop(id(select.results[0]), None)
+    name = ctx.function.value_names.pop(select.results[0], None)
     if name is not None:
-        ctx.function.value_names[id(result)] = name
-        if id(select.results[0]) in ctx.function.numbered_values:
-            ctx.function.numbered_values.add(id(result))
+        ctx.function.value_names[result] = name
+        if select.results[0] in ctx.function.numbered_values:
+            ctx.function.numbered_values.add(result)
         else:
-            ctx.function.numbered_values.discard(id(result))
+            ctx.function.numbered_values.discard(result)
     ctx.function.defined_values.discard(select.results[0])
     invalidate_operation(select)
     position = ctx.function.blocks.index(block) + 1

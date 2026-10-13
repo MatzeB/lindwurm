@@ -136,8 +136,11 @@ class MIFunction(Region):
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.
     block_names: set[str] = field(init=False, default_factory=set)
-    value_names: dict[int, str] = field(init=False, default_factory=dict)
-    numbered_values: set[int] = field(init=False, default_factory=set)
+    # Keyed by the values and blocks themselves, which keeps them alive: a
+    # key of `id()` would hand a deleted value's name to whatever is
+    # allocated in its place.
+    value_names: dict[Value | Block, str] = field(init=False, default_factory=dict)
+    numbered_values: set[Value] = field(init=False, default_factory=set)
     stack_object_names: dict[int, str] = field(init=False, default_factory=dict)
     # The slots that have been named, in naming order. `stack_object_names` is
     # keyed by `id()` and cannot hand the objects themselves back.
@@ -230,11 +233,11 @@ def set_value_name(value: Value | Block, name: str, *, numbered: bool = False) -
     assert function is not None
     names = function.block_names if isinstance(value, Block) else function.names
     name_try = name if numbered else _unique_name(names, name)
-    function.value_names[id(value)] = name_try
+    function.value_names[value] = name_try
     if isinstance(value, Value) and numbered:
-        function.numbered_values.add(id(value))
+        function.numbered_values.add(value)
     elif isinstance(value, Value):
-        function.numbered_values.discard(id(value))
+        function.numbered_values.discard(value)
     return name_try
 
 
@@ -244,16 +247,12 @@ def prepare_value_names(function: MIFunction) -> None:
     for block in function:
         values = (*block.arguments, *(v for op in block for v in op.results))
         for value in values:
-            identity = id(value)
-            if (
-                identity in function.value_names
-                and identity not in function.numbered_values
-            ):
+            if value in function.value_names and value not in function.numbered_values:
                 continue
             name = str(number)
             number += 1
-            function.value_names[identity] = name
-            function.numbered_values.add(identity)
+            function.value_names[value] = name
+            function.numbered_values.add(value)
 
 
 def get_value_name(value: Value | Block) -> str:
@@ -265,14 +264,13 @@ def get_value_name(value: Value | Block) -> str:
     if function is None:
         return "$disconnected$"
     value_names = function.value_names
-    value_id = id(value)
-    name = value_names.get(value_id)
+    name = value_names.get(value)
     if name is None:
         if isinstance(value, Block):
             name = set_value_name(value, "block")
         else:
             prepare_value_names(function)
-            name = value_names.get(value_id)
+            name = value_names.get(value)
             if name is None:
                 number = 1 + max(
                     (
@@ -322,7 +320,7 @@ def _value__str__(value: object) -> str:
     if value is INVALID_VALUE:
         return name
     function = _get_function(cast(Value, value))
-    numbered = function is not None and id(value) in function.numbered_values
+    numbered = function is not None and value in function.numbered_values
     return "%" + (name if numbered else format_name(name))
 
 

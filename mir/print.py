@@ -97,7 +97,7 @@ class MIValueNames:
             return quote_string(name)
         if isinstance(value, Value):
             numbered = (
-                self.function is not None and id(value) in self.function.numbered_values
+                self.function is not None and value in self.function.numbered_values
             )
             return name if numbered else format_name(name)
         return quote_name(name)

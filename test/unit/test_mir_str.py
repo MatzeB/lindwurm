@@ -75,7 +75,7 @@ def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
     assert set_value_name(second, "same") == "same.0"
     assert set_value_name(result, "same") == "same.0"
     for value in (first, second, argument, result):
-        assert get_value_name(value) == function.value_names[id(value)]
+        assert get_value_name(value) == function.value_names[value]
     # Names survive reordering and a block that is not in the region list yet.
     function.blocks.reverse()
     unnamed = Block(parent=function)

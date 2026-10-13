@@ -30,7 +30,7 @@ import sys
 from io import StringIO
 from pathlib import Path
 
-from ir.ir import Operation
+from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel.cse import cse_constants
@@ -139,8 +139,8 @@ def _canonical_text(function: MIFunction) -> str:
         if operation.name is ARBITRARY and not operation.results[0].uses:
             invalidate_operation(operation)
     entry.operations.sort(key=_constant_order)
-    arguments = {id(argument) for argument in function.entry().arguments[1:]}
-    kept = arguments | {id(block) for block in function.blocks}
+    arguments: set[Value | Block] = set(function.entry().arguments[1:])
+    kept = arguments | set(function.blocks)
     names = function.value_names
     for key in [key for key in names if key not in kept]:
         del names[key]

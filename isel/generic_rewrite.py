@@ -101,18 +101,18 @@ class RewriteContext:
         old = operation.results[0]
         replace_uses_with(old, result)
         names = self.function.value_names
-        old_name = names.pop(id(old), None)
+        old_name = names.pop(old, None)
         if (
             old_name is not None
-            and id(result) not in names
+            and result not in names
             and isinstance(result.owner, Operation)
             and isinstance(result.owner.properties, GeneratedSource)
         ):
-            names[id(result)] = old_name
-            if id(old) in self.function.numbered_values:
-                self.function.numbered_values.add(id(result))
+            names[result] = old_name
+            if old in self.function.numbered_values:
+                self.function.numbered_values.add(result)
             else:
-                self.function.numbered_values.discard(id(result))
+                self.function.numbered_values.discard(result)
         invalidate_operation(operation)
 
 

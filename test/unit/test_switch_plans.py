@@ -822,7 +822,7 @@ def test_unhandled_phi_input_retains_its_original_edge() -> None:
         argument
         for block in _function(switch)
         for argument in block.arguments
-        if _function(switch).value_names.get(id(argument)) == "p1"
+        if _function(switch).value_names.get(argument) == "p1"
     )
     assert isinstance(phi.owner, Block)
     edge = phi.owner.ins[0]
