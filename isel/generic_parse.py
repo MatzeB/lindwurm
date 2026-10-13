@@ -482,4 +482,4 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                 raise parse.fail("unknown generic instruction flag")
             bits |= _FLAGS[flag]
         values["flags"] = bits
-    return GenericAttributes(attributes=values)
+    return GenericAttributes(attributes=values, kind=name)

@@ -167,8 +167,9 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     source = operation.properties
     overrides: dict[str, Any] = {}
     while isinstance(source, GenericAttributes):
-        for key, value in source.attributes.items():
-            overrides.setdefault(key, value)
+        if source.kind is None or source.kind is operation.name:
+            for key, value in source.attributes.items():
+                overrides.setdefault(key, value)
         source = source.source
     generated = source if isinstance(source, GeneratedSource) else None
     if isinstance(source, LLVMSource):

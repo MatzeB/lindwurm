@@ -208,6 +208,10 @@ class GeneratedSource:
 class GenericAttributes(MIOperationProperties):
     attributes: dict[str, Any] = field(default_factory=dict)
     source: object = field(default=None, repr=False)
+    #: The operation the attributes were parsed for. Like an LLVM
+    #: instruction's fields, they say nothing about an operation of another
+    #: kind that a pass builds on them.
+    kind: OperationName | None = field(default=None, repr=False)
 
 
 # What an attribute reads as where an operation does not have it. The MIR
