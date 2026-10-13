@@ -73,7 +73,7 @@ capacity to 14. XMM contains XMM0--15. Flags are a separate unspillable resource
 and are not included in either bank. Callee-save entry values count like other
 SSA values until they die or allocation spills them.
 
-Membership comes from register units, not class names. GR8/GR32/GR64 constraints
+Membership comes from register units, not class names. x.gr8/x.gr32/x.gr64 constraints
 all contribute to GPR; scalar floating-point and SSE vector constraints all
 contribute to XMM. EAX/RAX aliases occupy one GPR. Partial-register packing is
 not attempted, matching this backend's allocation model.

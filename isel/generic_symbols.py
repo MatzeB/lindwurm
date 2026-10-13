@@ -6,6 +6,8 @@ renaming a Python enum class must not silently change the MIR format.
 
 from __future__ import annotations
 
+from enum import Enum
+
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.instructions import (
     AtomicOrdering,
@@ -20,17 +22,29 @@ from llvm_ir.visibility import Visibility
 from x86.operands import CCODE, Segment
 
 SYMBOL_NAMESPACES = {
-    ("generic", "predicate"): Predicate,
-    ("generic", "ordering"): AtomicOrdering,
-    ("generic", "tail_call"): TailCallKind,
-    ("generic", "landing_pad"): LandingPadClause,
-    ("generic", "linkage"): Linkage,
-    ("generic", "visibility"): Visibility,
-    ("generic", "dll_storage"): DLLStorageClass,
-    ("generic", "unnamed_addr"): UnnamedAddr,
-    ("generic", "tls"): ThreadLocalMode,
-    ("x86", "cc"): CCODE,
-    ("x86", "segment"): Segment,
+    ("generic", "predicate"): (Predicate, True),
+    ("generic", "ordering"): (AtomicOrdering, False),
+    ("generic", "tail_call"): (TailCallKind, False),
+    ("generic", "landing_pad"): (LandingPadClause, False),
+    ("generic", "linkage"): (Linkage, False),
+    ("generic", "visibility"): (Visibility, False),
+    ("generic", "dll_storage"): (DLLStorageClass, False),
+    ("generic", "unnamed_addr"): (UnnamedAddr, False),
+    ("generic", "tls"): (ThreadLocalMode, False),
+    ("x86", "cc"): (CCODE, True),
+    ("x86", "segment"): (Segment, False),
 }
 
-SYMBOL_PREFIXES = {enum: prefix for prefix, enum in SYMBOL_NAMESPACES.items()}
+SYMBOL_PREFIXES = {
+    enum: (dialect, kind, unqualified)
+    for (dialect, kind), (enum, unqualified) in SYMBOL_NAMESPACES.items()
+}
+UNQUALIFIED_SYMBOLS: dict[tuple[str, str], Enum] = {}
+for (dialect, _kind), (enum, unqualified) in SYMBOL_NAMESPACES.items():
+    if not unqualified:
+        continue
+    for member in enum:
+        key = (dialect, member.name.lower())
+        if key in UNQUALIFIED_SYMBOLS:
+            raise ValueError(f"colliding unqualified MIR symbol {key!r}")
+        UNQUALIFIED_SYMBOLS[key] = member

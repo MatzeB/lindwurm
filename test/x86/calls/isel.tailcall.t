@@ -23,11 +23,11 @@ selection. The latter conventions are not yet fully lowered by this backend.
       %16:state = x.TAILJMPd64 @record@PLT | %0:state, %6:x.rdi, %5:x.rsi, %4:x.rdx, %3:x.rcx, %2:x.r8, %1:x.r9, %15:state
       > ^exit %16, %7, %8, %9, %10, %11, %12, %13
   func @tail_variadic {
-      %13:state, %14:x.rax = x.TAILJMPd64 @variadic_sink@PLT | %0:state, %2:x.rdi, %1:x.rsi, %12:x.rax:sub_8bit, %11:state
+      %13:state, %14:x.rax = x.TAILJMPd64 @variadic_sink@PLT | %0:state, %2:x.rdi, %1:x.rsi, %12:x.rax<sub_8bit>, %11:state
       > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
   func @tail_after_call {
       %22:state = x.CALL64pcrel32 @touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %15:state
-      %23:state, %24:x.rax = x.TAILJMPd64 @variadic_sink@PLT | %22:state, %17:x.rdi, %1:x.rsi, %16:x.rax:sub_8bit, %15:state
+      %23:state, %24:x.rax = x.TAILJMPd64 @variadic_sink@PLT | %22:state, %17:x.rdi, %1:x.rsi, %16:x.rax<sub_8bit>, %15:state
       > ^exit %23, %24, %7, %8, %9, %10, %11, %12, %13
   func @ordinary_modified {
       %12:state, %13:x.rax = x.CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:x.rdi, %10:state

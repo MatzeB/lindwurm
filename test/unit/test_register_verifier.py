@@ -340,7 +340,7 @@ def test_result_assignment_must_belong_to_its_class() -> None:
     function = _function("entry")
     foreign = Register("foreign", 8, "foreign", {})
     _define(function.entry(), foreign)
-    assert "not a member of general" in _errors(function)
+    assert "not a member of x.general" in _errors(function)
 
 
 def test_external_register_definition_is_not_silently_ignored() -> None:

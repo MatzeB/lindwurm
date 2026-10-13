@@ -71,8 +71,10 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):
-        dialect, kind = SYMBOL_PREFIXES[type(value)]
+        dialect, kind, unqualified = SYMBOL_PREFIXES[type(value)]
         alias = "g" if dialect == "generic" else "x"
+        if unqualified:
+            return f"${alias}.{value.name.lower()}"
         return f"${alias}.{kind}.{value.name.lower()}"
     if isinstance(value, int):
         return str(value)
@@ -185,7 +187,7 @@ def print_type(out: PrintContext, value_type: Type) -> None:
         if (constraint := value_type.register_constraint) is not None:
             register = format_register_type(constraint.register)
             if constraint.subregister_index is not None:
-                register += f":{constraint.subregister_index.name}"
+                register += f"<{constraint.subregister_index.name}>"
             details.append(register)
         if (extension := value_type.abi_extension) is not None:
             details.append(f"{extension.kind.value}ext={extension.extent_bits}")

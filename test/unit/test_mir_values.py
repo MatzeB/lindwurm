@@ -59,10 +59,10 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
 @pytest.mark.parametrize(
     "line, message",
     [
-        ("v:GR64 = MOV64ri 1", "result names require '%'"),
-        ("%v:GR64 = x.MOV64rr input:GR64", "expected SSA value '%name'"),
+        ("v:x.gr64 = MOV64ri 1", "result names require '%'"),
+        ("%v:x.gr64 = x.MOV64rr input:x.gr64", "expected SSA value '%name'"),
         ("%v:%RDI = x.MOV64ri 1", "physical registers use '$'"),
-        ("%v:GR64@sub_32bit = x.MOV32ri 1", "subregister annotations use :"),
+        ("%v:x.gr64:sub_32bit = x.MOV32ri 1", "subregister indices use"),
         ("%v:i1 = g.icmp [pred=%P.EQ]", "named constants use '$namespace.name'"),
     ],
 )
@@ -75,7 +75,7 @@ def test_old_spellings_have_clear_errors(line: str, message: str) -> None:
 def test_assigned_register_retains_its_class() -> None:
     source = """func @f {
   ^entry(%x:x.rdi):
-    %value:GR64_NOSP[x.rax]:sub_32bit = x.MOV32rr %x:GR64:sub_32bit
+    %value:x.gr64_nosp<sub_32bit>[x.rax] = x.MOV32rr %x:x.gr64<sub_32bit>
 }
 """
     assert _print(source) == source

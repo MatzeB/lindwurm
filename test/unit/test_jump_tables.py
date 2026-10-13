@@ -36,7 +36,7 @@ from x86.print import print_context
 
 MIR = """func @slots scheduled registers_assigned {
   ^entry(%s:state, %target:x.rax):
-    x.JMP64r %target:GR64
+    x.JMP64r %target:x.gr64
     > ^a %s
     > ^b %s
   ^a(%sa:state):
@@ -291,8 +291,8 @@ def test_named_table_assembles(
 
 
 ADDRESS_MIR = MIR.replace(
-    "    x.JMP64r %target:GR64",
-    "    %base:GR64[x.rcx] = x.LEA64r jt(0)@RIPREL\n    x.JMP64r %target:GR64",
+    "    x.JMP64r %target:x.gr64",
+    "    %base:x.gr64[x.rcx] = x.LEA64r jt(0)@RIPREL\n    x.JMP64r %target:x.gr64",
 )
 
 

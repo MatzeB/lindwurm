@@ -70,7 +70,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     assert operation.results[0] is result
     assert g.value_type(result) is typ
     if kind == "zero":
-        assert operation.name is ops.I_FloatConstant
+        assert operation.name is ops.I_FConst
         assert operation.properties == ops.FloatConstant(0)
         assert not function.constant_pool
     else:
@@ -107,7 +107,7 @@ def test_target_can_override_float_constant_rule() -> None:
         seen.append(operation)
         return False
 
-    policy.set_legalizer(ops.I_FloatConstant, keep)
+    policy.set_legalizer(ops.I_FConst, keep)
     assert legalize_scalar_operations(function, policy)
     assert len(seen) == 1
     assert seen[0].properties == ops.FloatConstant(0x3FF8000000000000)

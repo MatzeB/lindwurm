@@ -17,7 +17,7 @@ from typing import TextIO
 from ir.ir import Block, Operation, Type, Value, value_block
 from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
-from target.registers import Register
+from target.registers import Register, RegisterClass
 
 from .data import format_data
 from .jump_table import jump_tables
@@ -115,7 +115,12 @@ def print_subregister_index(
 ) -> None:
     if subregister_index is None:
         return
-    out.write(f":{subregister_index.name}")
+    out.write(f"<{subregister_index.name}>")
+
+
+def format_register_class(register_class: RegisterClass) -> str:
+    """Canonical x86 dialect spelling for a generated register class."""
+    return f"x.{register_class.name.lower()}"
 
 
 def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
@@ -123,7 +128,7 @@ def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
         out.write(f":{format_register_type(type.expected_register)}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassOperand):
-        out.write(f":{type.register_class.name}")
+        out.write(f":{format_register_class(type.register_class)}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
@@ -149,11 +154,10 @@ def print_type(out: PrintContext, type: Type) -> None:
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassResult):
         register = type._register
-        if register is None:
-            out.write(f":{type.register_class.name}")
-        else:
-            out.write(f":{type.register_class.name}[{format_register_type(register)}]")
+        out.write(f":{format_register_class(type.register_class)}")
         print_subregister_index(out, type.subregister_index)
+        if register is not None:
+            out.write(f"[{format_register_type(register)}]")
     elif isinstance(type, StateType):
         out.write(":state")
     elif isinstance(type, StackContentsType):

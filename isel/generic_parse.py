@@ -278,17 +278,17 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
 
 def parse_properties(parse: Parser, name: OperationName) -> object:
     values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
-    if name in (ops.I_IntConstant, ops.I_FloatConstant):
-        key = "value" if name is ops.I_IntConstant else "bits"
+    if name in (ops.I_IConst, ops.I_FConst):
+        key = "value" if name is ops.I_IConst else "bits"
         if set(values) != {key} or type(values[key]) is not int:
             raise parse.fail(
                 f"{format_operation_name(name)} needs an integer '{key}' attribute"
             )
-        if name is ops.I_FloatConstant and values[key] < 0:
+        if name is ops.I_FConst and values[key] < 0:
             raise parse.fail("negative floating-point encoding")
         return (
             ops.IntConstant(values[key])
-            if name is ops.I_IntConstant
+            if name is ops.I_IConst
             else ops.FloatConstant(values[key])
         )
     if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal, ops.I_InlineAsm):

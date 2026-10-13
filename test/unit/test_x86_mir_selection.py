@@ -432,11 +432,11 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
         ("<4 x i32>", "poison", ops.I_PoisonValue),
         ("x86_fp80", "undef", ops.I_UndefValue),
         ("x86_fp80", "poison", ops.I_PoisonValue),
-        ("i5", "-3", ops.I_IntConstant),
-        ("i32", "42", ops.I_IntConstant),
-        ("double", "0.0", ops.I_FloatConstant),
+        ("i5", "-3", ops.I_IConst),
+        ("i32", "42", ops.I_IConst),
+        ("double", "0.0", ops.I_FConst),
         ("double", "1.5", ops.I_Load),
-        ("ptr", "null", ops.I_IntConstant),
+        ("ptr", "null", ops.I_IConst),
         ("ptr", "undef", ARBITRARY),
         ("ptr", "poison", ARBITRARY),
         ("ptr", "@global", ops.I_Global),
@@ -486,7 +486,7 @@ def test_expanded_null_constants_enter_integer_dispatch(
     monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
     source, function = _prepare(text)
-    original = VALUE_RULES[ops.I_IntConstant]
+    original = VALUE_RULES[ops.I_IConst]
     seen: list[int] = []
 
     def select(ctx: X86ISel, operation: Operation) -> Value | Forward | None:
@@ -498,7 +498,7 @@ def test_expanded_null_constants_enter_integer_dispatch(
             seen.append(typ.carrier_bits)
         return original(ctx, operation)
 
-    monkeypatch.setitem(VALUE_RULES, ops.I_IntConstant, select)
+    monkeypatch.setitem(VALUE_RULES, ops.I_IConst, select)
     _select(source, function)
     assert seen and all(bits == 64 for bits in seen)
 
@@ -683,7 +683,7 @@ def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
     """)
     (call,) = _operations(function, ops.I_Call)
     # Pure operations may intervene in storage order.
-    constant = Operation(ops.I_IntConstant, function.entry(), ops.IntConstant(1))
+    constant = Operation(ops.I_IConst, function.entry(), ops.IntConstant(1))
     constant.add_result(LegalizedScalarType(IntegerType(32), 32))
     function.entry().operations.insert(
         function.entry().operations.index(call) + 1, constant

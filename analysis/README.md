@@ -263,5 +263,5 @@ Record the compiler revision, working-tree hashes and input hashes with a run;
 record numeric results in `doc/benchmark_log.md`.
 
 MIR debug dumps use `%name` for SSA values, `$RDI` for physical registers, and
-`$CC.EQUAL` for named conditions. See [MIR text conventions](../doc/mir_tests.md)
+`$x.equal` for named conditions. See [MIR text conventions](../doc/mir_tests.md)
 for numbering, symbol quoting, and register annotations.

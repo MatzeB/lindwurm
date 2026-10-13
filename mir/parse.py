@@ -16,6 +16,8 @@ from ir.ir import (
     Type,
     Value,
 )
+from isel import generic_ops
+from isel.generic_symbols import UNQUALIFIED_SYMBOLS
 from target.registers import Register
 
 from .data import parse_data
@@ -106,7 +108,7 @@ class ParseContext:
     parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
     lookup_register: Callable[[str], Register | None] = _no_register
-    symbol_namespaces: Mapping[tuple[str, str], type[Enum]] = field(
+    symbol_namespaces: Mapping[tuple[str, str], tuple[type[Enum], bool]] = field(
         default_factory=dict
     )
     dialect_operations: Mapping[str, Mapping[str, OperationName]] = field(
@@ -150,7 +152,7 @@ class Parser:
         self.expect(DOLLAR)
         symbol = self.expect_name("a symbolic constant (namespace.name)")
         parts = symbol.split(".")
-        if len(parts) != 3:
+        if len(parts) not in (2, 3):
             legacy_kinds = {
                 "P": ("g", "predicate"),
                 "CC": ("x", "cc"),
@@ -166,23 +168,43 @@ class Parser:
             legacy, _, member = symbol.partition(".")
             if legacy in legacy_kinds:
                 alias, kind = legacy_kinds[legacy]
+                dialect = "generic" if alias == "g" else "x86"
+                namespace = self.context.symbol_namespaces.get((dialect, kind))
+                member_name = member.lower()
+                replacement = (
+                    f"${alias}.{member_name}"
+                    if namespace is not None and namespace[1]
+                    else f"${alias}.{kind}.{member_name}"
+                )
                 raise self.fail(
-                    f"old symbolic constant '${symbol}'; use "
-                    f"'${alias}.{kind}.{member.lower()}'"
+                    f"old symbolic constant '${symbol}'; use '{replacement}'"
                 )
             raise self.fail(
                 f"expected a dialect, kind and name in symbolic constant '${symbol}'"
             )
-        dialect, kind, name = parts
+        dialect = parts[0]
         imported = self.dialect_imports.get(dialect)
         if imported is None:
             raise self.fail(
                 f"dialect alias '{dialect}' is not imported; "
                 f"add '{dialect} = import ...'"
             )
-        enum = self.context.symbol_namespaces.get((imported, kind))
-        if enum is None:
+        if len(parts) == 2:
+            name = parts[1]
+            if name != name.lower():
+                raise self.fail(
+                    "symbolic constant names are lowercase: "
+                    f"use '${dialect}.{name.lower()}'"
+                )
+            value = UNQUALIFIED_SYMBOLS.get((imported, name))
+            if value is None:
+                raise self.fail(f"unknown symbolic constant '${symbol}'")
+            return value  # type: ignore[return-value]
+        _, kind, name = parts
+        namespace = self.context.symbol_namespaces.get((imported, kind))
+        if namespace is None:
             raise self.fail(f"unknown symbolic constant namespace '${dialect}.{kind}'")
+        enum, unqualified = namespace
         if name != name.lower():
             raise self.fail(
                 "symbolic constant names are lowercase: "
@@ -191,6 +213,8 @@ class Parser:
         value = enum.__members__.get(name.upper())
         if value is None:
             raise self.fail(f"unknown symbolic constant '${symbol}'")
+        if unqualified:
+            return value
         return value
 
     def parse_register(
@@ -351,6 +375,10 @@ class Parser:
         alias, separator, name = spelling.partition(".")
         if not separator:
             legacy = self.context.lookup_operation_name(spelling)
+            if legacy is None and spelling.startswith("I_"):
+                candidate = getattr(generic_ops, spelling, None)
+                if isinstance(candidate, OperationName):
+                    legacy = candidate
             if legacy is not None and legacy.namespace is not None:
                 alias = "g" if legacy.namespace == "generic" else "x"
                 text_name = legacy.text_name or legacy.name
@@ -606,7 +634,7 @@ class Parser:
             self.skip_newlines()
 
     def _parse_annotation(self, for_result: bool) -> Type:
-        """The `:GR64:sub_32bit` that follows a value name."""
+        """The `:x.gr64<sub_32bit>` that follows a value name."""
         self.expect(COLON)
         if self.maybe_name("contents"):
             self.expect(LPAREN)

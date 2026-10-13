@@ -1,7 +1,7 @@
 # Single-pass MIR tests
 
-The complete `.mi` grammar and the generated old-to-new generic operation
-table live in [MIR syntax](mir_syntax.md). Files import the generic and x86
+The complete `.mi` grammar and the canonical generic operation list live in
+[MIR syntax](mir_syntax.md). Files import the generic and x86
 dialects with `g = import generic` and `x = import x86`; `null` is the only
 spelling for a missing attribute value.
 
@@ -45,25 +45,29 @@ are never function context fields. A file extension of `.mi` or a leading
 in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
 Ordinary stop/print dumps stay compact and omit standalone context.
-Use `--capture` when the dump will be executed independently: the optional
-`context` section carries the original signature as an LLVM declaration,
-referenced callee declarations and attributes, target
-policy overrides, identified type definitions, definedness facts, and owned
-constant-pool data. Unused source symbols contribute only reserved names,
-so pool naming makes the same collision decisions. It contains
-no LLVM function bodies. ABI locations, extension requirements, and
-materialization flags are recorded explicitly; call plans name the call's first
-SSA result. Reclassifying already extended operands could give a different ABI.
-Captures can also resume before ABI planning or materialization. Generated
-operations may have no LLVM provenance; their MIR operands and attributes remain
-authoritative.
+Use `--capture` when a dump needs facts the graph and target cannot recover.
+At pre-isel boundaries, the entry and exit signatures carry ABI registers and
+extensions; target conventions derive callee-saved registers, clobbers, and
+argument locations, so no ABI plan is serialized. The context omits defaults,
+version tags, and the original function declaration when the signature can be
+recovered from block arguments. It retains policy overrides (for example a
+non-default CPU or frame-pointer attribute), called-function declarations
+whose ABI attributes affect call selection, identified type definitions,
+definedness facts, and owned constant-pool data. Unused source symbols
+contribute only reserved names, so pool naming makes the same collision
+decisions. It contains no LLVM function bodies. Source declarations remain in
+captures before ABI materialization, where later passes still need them.
+
+For the three checked-in isel captures, the function context shrank from 20 to
+0 lines for `abs`, 20 to 6 for `load_gep`, and 34 to 6 for `call_extend`.
+The latter retains a frame-pointer policy override and the callee declaration;
+`load_gep` retains its target CPU and tuning override. `abs` needs no context.
 
 The RUN header is driver input, separate from the parsed function; plain MIR
-reprinting omits it. A parsed context round-trips literally. Running a pass
-discards its serialized snapshot so stale references cannot appear in the result; another `--capture`
-at a stop boundary writes a fresh snapshot. This is an internal testing format,
-not a version-stable interchange format. The context has a version field and
-rejects unsupported versions.
+reprinting omits it. Running a pass discards its serialized snapshot so stale
+references cannot appear in the result; another `--capture` at a stop boundary
+writes a fresh snapshot. This is an internal testing format, not a
+version-stable interchange format.
 
 ## Test format and updates
 
@@ -129,19 +133,21 @@ quoted string is ordinary string data; old `#` comments are parse errors.
 Dialect imports are file-scoped and precede functions: `g = import generic` and
 `x = import x86`. Operation names are always qualified, such as `g.icmp`,
 `g.return`, or `x.CMOV32rr`; only imported dialects are printed. Symbolic
-constants use `$g.<kind>.<name>` or `$x.<kind>.<name>`, with lowercase names:
-`$g.predicate.slt`, `$g.ordering.acquire`, `$x.cc.sign`. Physical register
-constraints in types omit `$` (`x.rdi`, `x.eflags`, `GR64[x.rax]`), while
-register operands and symbolic constants keep it (`$x.rdi`, `$x.cc.equal`).
-The kind component disambiguates enum sets whose members collide. Bare `none`
-is rejected with a hint; use `null` for a missing value. See
+constants use `$g.slt` for predicates and `$x.sign` for x86 condition codes;
+colliding enum sets keep their kind, such as `$g.ordering.acquire` and
+`$g.tail_call.none`. Physical-register constraints in types omit `$` (`x.rdi`,
+`x.eflags`, `x.gr64[x.rax]`), while register operands and symbolic constants
+keep it (`$x.rdi`, `$x.sign`). Bare `none` is rejected with a hint; use `null`
+for a missing value. See
 [the syntax reference](mir_syntax.md) for the complete enum and operation maps.
 
 Register classes and subregister indices describe operand constraints. A fixed
-register is `:x.rdi`; a class is `:GR64`, optionally followed by `[x.rax]` for
-an assigned register. A subregister follows another colon:
-`%5:GR64:sub_32bit` or `%5:x.rdi:sub_32bit`. LLVM type and constant payload
-strings retain LLVM syntax.
+register is `:x.rdi`; a class is `:x.gr64`, optionally followed by
+`<sub_32bit>` and then `[x.rax]` for an assigned register. Thus the four class
+forms are `x.gr64`, `x.gr64<sub_32bit>`, `x.gr64[x.rax]`, and
+`x.gr64<sub_32bit>[x.rax]`. Fixed-register forms are `x.rdi` and
+`x.rdi<sub_32bit>`. Subregister indices are unqualified type parameters. LLVM
+type and constant payload strings retain LLVM syntax.
 
 Global symbols use LLVM naming: `func @abs {`, `@callee@PLT`, and
 `@"name with spaces"`. MIR and LLVM printers share `format_name`; quoted symbols
@@ -156,11 +162,8 @@ Context values use one nested data syntax rather than escaped JSON blobs:
 
 ```text
   context {
-    version: 1,
-    policy: {},
-    abi: {
-      materialized: true,
-      entry_extensions: [null],
+    policy: {
+      target_cpu: "core2",
     },
   }
 ```

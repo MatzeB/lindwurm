@@ -77,7 +77,7 @@ in predecessors. ABI arguments are retained.
    entry and instruction.
 
 Pressure is measured against actual physical register units. The broad x86
-value classes GR64 and VR128 describe the integer and vector banks; narrower
+value classes x.gr64 and x.vr128 describe the integer and vector banks; narrower
 LLVM operand classes constrain subsets of those same locations. They do not
 create separate capacity pools. A failed augmenting search can only reach
 roles competing for overlapping units, so an XMM failure never selects an

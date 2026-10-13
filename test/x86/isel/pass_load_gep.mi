@@ -5,23 +5,9 @@ g = import generic
 x = import x86
 func @load_gep {
   context {
-    version: 1,
-    source: "declare i32 @load_gep(ptr, i64) \"target-cpu\"=\"core2\"",
-    policy: {},
-    abi: {
-      function: {
-        arguments: ["RDI", "RSI"],
-        returns: ["RAX"],
-        callee_saves: ["RSP", "RBX", "RBP", "R12", "R13", "R14", "R15"],
-        clobbers: 0,
-        locations: ["RDI", "RSI"],
-      },
-      entry_extensions: [null, null],
-      return_extension: null,
-      materialized: true,
-      entry_materialized: true,
-      returns_materialized: true,
-      calls: {},
+    policy: {
+      target_cpu: "core2",
+      tune_cpu: "core2",
     },
   }
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64<i64>[x.rsi]):

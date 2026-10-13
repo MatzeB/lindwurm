@@ -177,8 +177,9 @@ Entry points, all usable directly on `.ll` files:
 
 SSA values use `%name` (unnamed definitions are `%0`, `%1`, ...), physical
 register operands use `$x.rdi`, register constraints in types use `x.rdi`, and
-named constants use dialect and kind namespaces such as `$g.predicate.slt`.
-Subregister constraints use `:GR64:sub_32bit`.
+named constants use dialect namespaces such as `$g.slt` and `$x.sign`. Register
+classes use lowercase dialect-qualified names such as `x.gr64`; subregister
+indices are type parameters, as in `x.gr64<sub_32bit>`.
 
 Standalone MIR files use `func @name` and require file-level `target triple`
 and `target datalayout` declarations, and use the `.mi` extension. `.mir` is

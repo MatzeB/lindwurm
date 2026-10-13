@@ -222,7 +222,7 @@ func @forever scheduled {
   ^entry(%a:x.rdi, %b:x.rsi):
     x.JMP_1
     > ^loop %a, %b
-  ^loop(%x:GR64, %y:GR64):
+  ^loop(%x:x.gr64, %y:x.gr64):
     x.JMP_1
     > ^loop %y, %x
   ^exit():
@@ -246,10 +246,10 @@ func @dead_phis scheduled {
   ^entry(%a:x.rdi, %b:x.rsi):
     x.JMP_1
     > ^middle %a, %b
-  ^middle(%x:GR64, %y:GR64):
+  ^middle(%x:x.gr64, %y:x.gr64):
     x.JMP_1
     > ^join %x, %y
-  ^join(%unused_x:GR64, %unused_y:GR64):
+  ^join(%unused_x:x.gr64, %unused_y:x.gr64):
     x.TRAP
   ^exit():
 }

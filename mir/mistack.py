@@ -63,12 +63,11 @@ class ReferencesFrame(Protocol):
 # depend on its result through normal SSA rules. Frame size is determined
 # after register allocation; KEEP prevents removal when it has no SSA users.
 FRAME_SETUP = mioperation_name(
-    "FrameSetup",
+    "frame_setup",
     "",
     MIOperationProperties,
     (UNSCHEDULED, KEEP),
     namespace="generic",
-    text_name="frame_setup",
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )

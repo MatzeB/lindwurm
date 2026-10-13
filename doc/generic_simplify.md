@@ -91,12 +91,12 @@ transfer defines `I_Constant` with an LLVM payload, and `I_UndefValue` and
 `I_PoisonValue` without one. `legalize_scalar_types` then gives integers
 and pointers carrier types (`LegalizedScalarType`), and
 `legalize_scalar_operations` rewrites the definitions: integers and null
-pointers become `I_IntConstant`, floats `I_FloatConstant` (x86 loads them
+pointers become `I_IConst`, floats `I_FConst` (x86 loads them
 from the constant pool instead), undef and poison on carriers `ARBITRARY`.
 
 Rules do not care: they read operands through `constant_value()`, which
 returns an LLVM constant for every one of these forms (`ARBITRARY` reads as
-undef, an `I_IntConstant` of a pointer type as null), and they return LLVM
+undef, an `I_IConst` of a pointer type as null), and they return LLVM
 constants. Only materialization depends on the phase. `materialize_constant()`
 defines the constant at the start of the entry block, as LLVM-to-MIR
 transfer does (placement moves it later), with the planned result type, so

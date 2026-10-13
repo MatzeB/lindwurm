@@ -348,17 +348,17 @@ The base policy leaves pointers unchanged; targets opt in through
 `pointer_carrier_bits()`.
 
 Operation legalization converts supported scalar integer constants
-from `I_Constant` to `I_IntConstant`. Its `IntConstant` properties hold the
+from `I_Constant` to `I_IConst`. Its `IntConstant` properties hold the
 parser-normalized signed integer (i1 remains 0 or 1), with no LLVM payload;
 the result retains its logical and carrier type. Selection must materialize
 that signed value in the carrier, since extension proofs rely on it. Masks
-introduced by legalization also use `I_IntConstant`. Wider unsupported
+introduced by legalization also use `I_IConst`. Wider unsupported
 integers and aggregate or constant-expression payloads remain opaque.
 
-Scalar `float`/`double` constants become `I_FloatConstant`, whose `FloatConstant`
+Scalar `float`/`double` constants become `I_FConst`, whose `FloatConstant`
 properties retain the exact encoding. Their value type stays `LLVMValueType`:
 choosing a materialization does not change the floating-point representation.
-A target registers an `I_FloatConstant` handler in the same policy dictionary.
+A target registers an `I_FConst` handler in the same policy dictionary.
 The driver redispatches when a handler changes the opcode, so converting an
 opaque constant immediately reaches that handler. Remaining legal constants
 are left for selection; x86 expands nonzero encodings into ordinary `I_Load`
@@ -371,7 +371,7 @@ created during selection use the same policy through `legalize_scalar_constant()
 Selection preserves the MIR pool, including these late additions. The x86
 materialization policy and load folding are described in `doc/x86_isel.md`.
 
-Null pointers with a legalized scalar type also become `I_IntConstant(0)`;
+Null pointers with a legalized scalar type also become `I_IConst(0)`;
 their result retains its logical pointer type and address space. Scalar
 `I_UndefValue` and `I_PoisonValue` become `ARBITRARY` once their result type
 is legalized. These definitions have no register class until selection.

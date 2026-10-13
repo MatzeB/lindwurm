@@ -320,7 +320,7 @@ def test_shifted_mask_folds_into_gep_scale() -> None:
           %a = getelementptr inbounds i64, ptr %base, i64 %m
           ret ptr %a
         }
-    """) == ["I_And 252", "I_Shl 1", "I_PtrAdd"]
+    """) == ["and 252", "shl 1", "ptr_add"]
 
 
 def test_shifted_mask_scale_needs_no_left_shift() -> None:
@@ -331,7 +331,7 @@ def test_shifted_mask_scale_needs_no_left_shift() -> None:
           %r = shl i32 %m, 3
           ret i32 %r
         }
-    """) == ["I_And -8"]
+    """) == ["and -8"]
 
 
 @pytest.mark.parametrize(("shift", "uses"), [(4, ""), (1, "  store i64 %s, ptr %p\n")])
@@ -345,7 +345,7 @@ def test_shifted_mask_scale_keeps_other_forms(shift: int, uses: str) -> None:
           ret i64 %r
         }}
     """)
-    assert "I_LShr " + str(shift) in operations
+    assert "lshr " + str(shift) in operations
 
 
 @pytest.mark.parametrize("narrow", [0, 32])
@@ -361,9 +361,9 @@ def test_masked_shift_to_narrow_width_drops_the_mask(narrow: int) -> None:
         narrow,
     )
     if narrow:
-        assert operations == ["I_Trunc", "I_LShr 26", "I_ZExt"]
+        assert operations == ["trunc", "lshr 26", "zext"]
     else:
-        assert operations == ["I_LShr 26", "I_And 63"]
+        assert operations == ["lshr 26", "and 63"]
 
 
 @pytest.mark.parametrize("mask", [31, 127, 64])
@@ -377,20 +377,20 @@ def test_masked_shift_keeps_masks_of_other_widths(mask: int) -> None:
         }}
     """,
         32,
-    ) == ["I_LShr 26", f"I_And {mask}"]
+    ) == ["lshr 26", f"and {mask}"]
 
 
 @pytest.mark.parametrize(
     ("factor", "expected"),
     [
-        (24, ["I_Mul 3", "I_Shl 3"]),
-        (48, ["I_Mul 3", "I_Shl 4"]),
-        (40, ["I_Mul 5", "I_Shl 3"]),
-        (45, ["I_Mul 9", "I_Mul 5"]),
-        (9, ["I_Mul 9"]),
-        (16, ["I_Mul 16"]),
-        (7, ["I_Mul 7"]),
-        (-24, ["I_Mul -24"]),
+        (24, ["mul 3", "shl 3"]),
+        (48, ["mul 3", "shl 4"]),
+        (40, ["mul 5", "shl 3"]),
+        (45, ["mul 9", "mul 5"]),
+        (9, ["mul 9"]),
+        (16, ["mul 16"]),
+        (7, ["mul 7"]),
+        (-24, ["mul -24"]),
     ],
 )
 def test_multiply_splits_into_cheap_factors(factor: int, expected: list[str]) -> None:
@@ -401,24 +401,24 @@ def test_multiply_splits_into_cheap_factors(factor: int, expected: list[str]) ->
         }}
     """
     assert _rewritten(source, cheap_factors=(3, 5, 9)) == expected
-    assert _rewritten(source) == [f"I_Mul {factor}"]
+    assert _rewritten(source) == [f"mul {factor}"]
 
 
 @pytest.mark.parametrize(
     ("condition", "true_value", "false_value", "expected"),
     [
-        ("icmp slt", 1, 0, ["I_ICmp SLT", "I_ZExt"]),
-        ("icmp slt", 0, 1, ["I_ICmp SGE", "I_ZExt"]),
-        ("icmp slt", 43, 42, ["I_ICmp SLT", "I_ZExt", "I_Add 42"]),
-        ("icmp slt", 41, 42, ["I_ICmp SGE", "I_ZExt", "I_Add 41"]),
-        ("icmp ult", -1, 0, ["I_ICmp UGE", "I_ZExt", "I_Add -1"]),
-        ("icmp slt", 16, 0, ["I_ICmp SLT", "I_ZExt", "I_Shl 4"]),
-        ("icmp eq", 0, 16, ["I_ICmp NE", "I_ZExt", "I_Shl 4"]),
-        ("icmp slt", 131, 3, ["I_ICmp SLT", "I_ZExt", "I_Shl 7", "I_Add 3"]),
-        ("icmp slt", 45, 42, ["I_ICmp SLT", "I_ZExt", "I_Mul 3", "I_Add 42"]),
-        ("fcmp olt", 2, 10, ["I_FCmp UGE", "I_ZExt", "I_Shl 3", "I_Add 2"]),
-        ("fcmp ult", 2, 10, ["I_FCmp OGE", "I_ZExt", "I_Shl 3", "I_Add 2"]),
-        ("icmp slt", 7, 100, ["I_ICmp SLT", "I_Select 7 100"]),
+        ("icmp slt", 1, 0, ["icmp SLT", "zext"]),
+        ("icmp slt", 0, 1, ["icmp SGE", "zext"]),
+        ("icmp slt", 43, 42, ["icmp SLT", "zext", "add 42"]),
+        ("icmp slt", 41, 42, ["icmp SGE", "zext", "add 41"]),
+        ("icmp ult", -1, 0, ["icmp UGE", "zext", "add -1"]),
+        ("icmp slt", 16, 0, ["icmp SLT", "zext", "shl 4"]),
+        ("icmp eq", 0, 16, ["icmp NE", "zext", "shl 4"]),
+        ("icmp slt", 131, 3, ["icmp SLT", "zext", "shl 7", "add 3"]),
+        ("icmp slt", 45, 42, ["icmp SLT", "zext", "mul 3", "add 42"]),
+        ("fcmp olt", 2, 10, ["fcmp UGE", "zext", "shl 3", "add 2"]),
+        ("fcmp ult", 2, 10, ["fcmp OGE", "zext", "shl 3", "add 2"]),
+        ("icmp slt", 7, 100, ["icmp SLT", "select 7 100"]),
     ],
 )
 def test_select_of_constants_becomes_arithmetic(
@@ -450,11 +450,11 @@ def test_select_of_constants_keeps_a_shared_comparison() -> None:
     """,
         fold_constant_selects=True,
     )
-    assert operations[:2] == ["I_ICmp SLT", "I_ICmp SGE"]
-    assert "I_Select" not in " ".join(operations)
+    assert operations[:2] == ["icmp SLT", "icmp SGE"]
+    assert "select" not in " ".join(operations)
 
 
-@pytest.mark.parametrize(("true_value", "expected"), [(-1, "I_Sub 0"), (16, "")])
+@pytest.mark.parametrize(("true_value", "expected"), [(-1, "sub 0"), (16, "")])
 def test_select_of_constants_on_other_conditions(
     true_value: int, expected: str
 ) -> None:
@@ -468,18 +468,18 @@ def test_select_of_constants_on_other_conditions(
         fold_constant_selects=True,
     )
     if true_value == -1:
-        assert operations == ["I_ZExt", expected]
+        assert operations == ["zext", expected]
     else:
-        assert operations == ["I_ZExt", "I_Shl 4"]
+        assert operations == ["zext", "shl 4"]
 
 
 @pytest.mark.parametrize(
     ("predicate", "bound", "expected"),
     [
-        ("ugt", 1, ["I_ICmp EQ 0", "I_ZExt", "I_Add"]),
-        ("sgt", 0, ["I_AShr 63", "I_Xor -1", "I_And"]),
-        ("slt", 0, ["I_AShr 63", "I_And"]),
-        ("sgt", 1, ["I_ICmp SGT 1", "I_Select 1"]),
+        ("ugt", 1, ["icmp EQ 0", "zext", "add"]),
+        ("sgt", 0, ["ashr 63", "xor -1", "and"]),
+        ("slt", 0, ["ashr 63", "and"]),
+        ("sgt", 1, ["icmp SGT 1", "select 1"]),
     ],
 )
 def test_bounds_by_zero_or_one_lose_their_select(
@@ -503,13 +503,13 @@ def test_bounds_by_zero_or_one_lose_their_select(
     ("factor", "width", "expected"),
     [
         # 255 is -1 in 8 bits: x - q * 255 is x + q.
-        (255, "i8", ["I_Add", "I_Trunc"]),
+        (255, "i8", ["add", "trunc"]),
         # 254 is -2: x + q * 254 is x - (q << 1).
-        (254, "i8", ["I_Shl 1", "I_Sub", "I_Trunc"]),
+        (254, "i8", ["shl 1", "sub", "trunc"]),
         # All 16 bits are read: 255 stays.
-        (255, "i16", ["I_Mul 255", "I_Sub", "I_Trunc"]),
+        (255, "i16", ["mul 255", "sub", "trunc"]),
         # 3 is no smaller as 8 bits.
-        (3, "i8", ["I_Mul 3", "I_Sub", "I_Trunc"]),
+        (3, "i8", ["mul 3", "sub", "trunc"]),
     ],
 )
 def test_products_read_in_low_bits_multiply_by_less(
@@ -535,7 +535,7 @@ def test_negations_fold_into_their_sum() -> None:
           %m = mul i32 %s, -1
           ret i32 %m
         }
-    """) == ["I_Sub", "I_Sub 0"]
+    """) == ["sub", "sub 0"]
 
 
 @pytest.mark.parametrize("extend_loads", [False, True])
@@ -556,20 +556,20 @@ def test_extension_takes_a_load_with_other_users(extend_loads: bool) -> None:
     if extend_loads:
         # The add reads the extension truncated; trunc(sext) stays, since
         # the extension has another user.
-        assert operations[:3] == ["I_Load", "I_SExt", "I_Trunc"]
+        assert operations[:3] == ["load", "sext", "trunc"]
     else:
         # Only the truncation reads the extension: it truncates the load.
-        assert operations[:2] == ["I_Load", "I_Trunc"]
+        assert operations[:2] == ["load", "trunc"]
 
 
 @pytest.mark.parametrize(
     ("first", "second", "expected"),
     [
-        ("sext i8 %x to i32", "sext i32 %a to i64", ["I_SExt"]),
-        ("zext i8 %x to i32", "zext i32 %a to i64", ["I_ZExt"]),
-        ("zext i8 %x to i32", "sext i32 %a to i64", ["I_ZExt"]),
-        ("sext i8 %x to i32", "zext i32 %a to i64", ["I_SExt", "I_ZExt"]),
-        ("sext i8 %x to i64", "trunc i64 %a to i64", ["I_SExt"]),
+        ("sext i8 %x to i32", "sext i32 %a to i64", ["sext"]),
+        ("zext i8 %x to i32", "zext i32 %a to i64", ["zext"]),
+        ("zext i8 %x to i32", "sext i32 %a to i64", ["zext"]),
+        ("sext i8 %x to i32", "zext i32 %a to i64", ["sext", "zext"]),
+        ("sext i8 %x to i64", "trunc i64 %a to i64", ["sext"]),
     ],
 )
 def test_extensions_of_extensions_fold(
@@ -578,7 +578,7 @@ def test_extensions_of_extensions_fold(
     if second.startswith("trunc"):
         second = "trunc i64 %a to i32"
         result = "i32"
-        expected = ["I_SExt"]
+        expected = ["sext"]
     else:
         result = "i64"
     operations = _rewritten(f"""

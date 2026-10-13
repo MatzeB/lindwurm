@@ -364,7 +364,7 @@ def test_i5_memory_accesses_use_bytes_and_normalize_store() -> None:
     assert isinstance(compare.properties, GeneratedSource)
     assert compare.properties.operation_bits == 32
     assert _owner(compare.operands[0].value).name is ops.I_SExt
-    assert _owner(compare.operands[1].value).name is ops.I_IntConstant
+    assert _owner(compare.operands[1].value).name is ops.I_IConst
     _check(function)
 
 
@@ -391,7 +391,7 @@ def test_integer_constants_lose_llvm_payload_after_legalization(
     constant = next(op for op in function.entry() if op.name is ops.I_Constant)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
-    assert constant.name is ops.I_IntConstant
+    assert constant.name is ops.I_IConst
     assert constant.properties == ops.IntConstant(expected)
     value = constant.results[0]
     assert known_extended(value, ExtensionKind.ZERO, 64) is zero_extended
@@ -426,7 +426,7 @@ def test_pointer_constants_follow_target_type_legalization(
     if address_space == 0:
         assert value.type == LegalizedScalarType(PointerType(0), 64)
         if literal == "null":
-            assert constant.name is ops.I_IntConstant
+            assert constant.name is ops.I_IConst
             assert constant.properties == ops.IntConstant(0)
             assert g.int_constant(value) == 0
         else:

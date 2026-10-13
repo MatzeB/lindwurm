@@ -408,7 +408,7 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   func @store_le_element {
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
       %10:state = g.any_state
-      %11:state = x.MOV64mr $x.segment.fs:@le_array@TPOFF(,#2,8) | %0:state, %2:GR64, %1:GR64
+      %11:state = x.MOV64mr $x.segment.fs:@le_array@TPOFF(,#2,8) | %0:state, %2:x.gr64, %1:x.gr64
       x.RET64
       > ^exit %11, %3, %4, %5, %6, %7, %8, %9
     ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -416,9 +416,9 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   func @address_ie {
     ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
       %8:state = g.any_state
-      %9:state, %10:GR64, %11:x.eflags = x.ADD64rm @ie_definition@GOTTPOFF | %12:state, %14:GR64
+      %9:state, %10:x.gr64, %11:x.eflags = x.ADD64rm @ie_definition@GOTTPOFF | %12:state, %14:x.gr64
       %12:state = g.arbitrary state
-      %13:state, %14:GR64 = x.MOV64rm $x.segment.fs:0 | %12:state
+      %13:state, %14:x.gr64 = x.MOV64rm $x.segment.fs:0 | %12:state
       x.RET64
       > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
     ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):

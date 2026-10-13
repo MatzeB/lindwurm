@@ -124,7 +124,7 @@ def test_x86_strings_include_immediates_addresses_and_frame() -> None:
     setup_dunder_str(print_context)
     instruction_text = str(constant)
     assert "MOV32ri 42" in instruction_text
-    assert ":GR64:sub_32bit" in instruction_text
+    assert ":x.gr64<sub_32bit>" in instruction_text
     function_text = str(function)
     assert instruction_text in function_text
     assert "consume@PLT" in function_text
@@ -153,10 +153,10 @@ def test_detached_objects_print_without_a_function() -> None:
 def test_unset_operation_and_edge_operands_roundtrip() -> None:
     source = """func @f {
   ^entry:
-    %v:GR64 = x.MOV64rr $INVALID_VALUE
+    %v:x.gr64 = x.MOV64rr $INVALID_VALUE
     x.RET64
     > ^exit $INVALID_VALUE
-  ^exit(%result:GR64):
+  ^exit(%result:x.gr64):
 }
 """
     function = parse_mir_fragment(StringIO(source))[0]

@@ -17,22 +17,26 @@ from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
 @pytest.mark.parametrize(
     "bits,subregister",
-    [(8, ":sub_8bit"), (16, ":sub_16bit"), (32, ":sub_32bit"), (64, "")],
+    [(8, "<sub_8bit>"), (16, "<sub_16bit>"), (32, "<sub_32bit>"), (64, "")],
 )
 @pytest.mark.parametrize("index", [0, 1])
 def test_fold_self_test_preserves_flags_and_value_flow(
     bits: int, subregister: str, index: int
 ) -> None:
     (function,) = parse_mir_fragment(
-        StringIO(f"""func @f scheduled registers_assigned {{
-      ^entry(%s:state, %x:x.rdi):
-        %f:state = g.frame_setup %s:state
-            %flags:x.eflags = x.TEST{bits}rr %x:GR64{subregister}, %x:GR64{subregister}
-        x.RET64
-        > ^exit %f, %x
-        ^exit(%s2:state, %ret:x.rdi):
-      frame {{ slot: size=8, align=8, does_not_escape=true, model=direct }}
-    }}""")
+        StringIO(
+            f"func @f scheduled registers_assigned {{\n"
+            "      ^entry(%s:state, %x:x.rdi):\n"
+            "        %f:state = g.frame_setup %s:state\n"
+            f"            %flags:x.eflags = x.TEST{bits}rr %x:x.gr64{subregister}, "
+            f"%x:x.gr64{subregister}\n"
+            "        x.RET64\n"
+            "        > ^exit %f, %x\n"
+            "        ^exit(%s2:state, %ret:x.rdi):\n"
+            "      frame { slot: size=8, align=8, does_not_escape=true, "
+            "model=direct }\n"
+            "    }"
+        )
     )
     snapshot = snapshot_value_flow(function, VALUE_FLOW_HOOKS)
     test = next(
@@ -58,7 +62,7 @@ def test_distinct_test_operands_are_not_a_self_test() -> None:
     (function,) = parse_mir_fragment(
         StringIO("""func @f scheduled {
       ^entry(%s:state, %x:x.rdi, %y:x.rsi):
-        %flags:x.eflags = x.TEST8rr %x:GR64:sub_8bit, %y:GR64:sub_8bit
+        %flags:x.eflags = x.TEST8rr %x:x.gr64<sub_8bit>, %y:x.gr64<sub_8bit>
         x.RET64
         > ^exit %s, %x
         ^exit(%s2:state, %ret:x.rdi):
@@ -77,8 +81,8 @@ def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> N
         StringIO(f"""func @f scheduled {{
       ^entry(%s:state, %x:x.rdi):
         %sc:state = x.CALL64pcrel32 @clobber@PLT, {clobbers:#x} | %s:state
-        %flags:x.eflags = x.TEST8rr %x:GR64:sub_8bit, %x:GR64:sub_8bit
-        %result:GR64:sub_8bit = x.SETCCr $x.cc.equal | %flags:x.eflags
+        %flags:x.eflags = x.TEST8rr %x:x.gr64<sub_8bit>, %x:x.gr64<sub_8bit>
+        %result:x.gr64<sub_8bit> = x.SETCCr $x.equal | %flags:x.eflags
         x.RET64
         > ^exit %sc, %result, {"%x" if live_out else "%result"}
         ^exit(%s2:state, %ret:x.rax, %extra:x.rdx):

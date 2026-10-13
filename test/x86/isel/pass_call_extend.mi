@@ -5,38 +5,10 @@ g = import generic
 x = import x86
 func @call_extend {
   context {
-    version: 1,
-    source: "declare signext i8 @call_extend(i8 signext) \"frame-pointer\"=\"all\"",
-    policy: {},
-    declarations: "declare signext i8 @callee(i8 signext)",
-    abi: {
-      function: {
-        arguments: ["RDI"],
-        returns: ["RAX"],
-        callee_saves: ["RSP", "RBX", "RBP", "R12", "R13", "R14", "R15"],
-        clobbers: 0,
-        locations: ["RDI"],
-      },
-      entry_extensions: [["sign", 8, 32]],
-      return_extension: ["sign", 8, 32],
-      materialized: true,
-      entry_materialized: true,
-      returns_materialized: true,
-      calls: {
-        "%result": {
-          convention: {
-            arguments: ["RDI"],
-            returns: ["RAX"],
-            callee_saves: [],
-            clobbers: 254482822867335322550572101248353996402640176499315962113969624300943014898836106704228808917187,
-            locations: ["RDI"],
-          },
-          argument_extensions: [["sign", 8, 32]],
-          return_extension: ["sign", 8, 32],
-          materialized: true,
-        },
-      },
+    policy: {
+      frame_pointer_attribute: "ALL",
     },
+    declarations: "declare signext i8 @callee(i8 signext)",
   }
   ^entry(%0:state, %x:i32<i8>[x.rdi,signext=32]):
     %callee:i64<ptr> = g.global [global="ptr @callee"]

@@ -74,8 +74,8 @@ EFFECTFUL_INTRINSICS = (
 CONSTANT_NAMES = frozenset(
     (
         ops.I_Constant,
-        ops.I_IntConstant,
-        ops.I_FloatConstant,
+        ops.I_IConst,
+        ops.I_FConst,
         ops.I_UndefValue,
         ops.I_PoisonValue,
         ops.I_Global,

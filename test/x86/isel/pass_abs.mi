@@ -4,30 +4,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @abs {
-  context {
-    version: 1,
-    source: "declare i32 @abs(i32)",
-    policy: {},
-    abi: {
-      function: {
-        arguments: ["RDI"],
-        returns: ["RAX"],
-        callee_saves: ["RSP", "RBX", "RBP", "R12", "R13", "R14", "R15"],
-        clobbers: 0,
-        locations: ["RDI"],
-      },
-      entry_extensions: [null],
-      return_extension: null,
-      materialized: true,
-      entry_materialized: true,
-      returns_materialized: true,
-      calls: {},
-    },
-  }
   ^entry(%0:state, %x:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=0]
     %neg:i32<i32> = g.sub [memory_bits=null, operation_bits=32, pred=null] %1, %x
-    %lt:i32<i1> = g.icmp [memory_bits=null, operation_bits=32, pred=$g.predicate.slt] %x, %1
+    %lt:i32<i1> = g.icmp [memory_bits=null, operation_bits=32, pred=$g.slt] %x, %1
     %result:i32<i32> = g.select %lt, %neg, %x
     g.return
     > ^exit %0, %result

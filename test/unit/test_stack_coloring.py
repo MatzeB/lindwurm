@@ -32,10 +32,10 @@ _FRAME = """
     b: size=8, align=8, does_not_escape=true, model=direct
 """
 _SEQUENTIAL = """
-    %sa:state = x.MOV64mr a | %f:state, %x:GR64
-    %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
-    %sb:state = x.MOV64mr b | %f:state, %y:GR64
-    %lb:state, %vb:GR64[x.rcx] = x.MOV64rm b | %f:state
+    %sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+    %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
+    %sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+    %lb:state, %vb:x.gr64[x.rcx] = x.MOV64rm b | %f:state
 """
 
 
@@ -113,28 +113,28 @@ def test_disabled_coloring_keeps_distinct_offsets_and_contents_ssa() -> None:
     "body",
     [
         # Simultaneously live stored bytes.
-        """%sa:state = x.MOV64mr a | %f:state, %x:GR64
-        %sb:state = x.MOV64mr b | %f:state, %y:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
-        %lb:state, %vb:GR64[x.rcx] = x.MOV64rm b | %f:state""",
+        """%sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
+        %lb:state, %vb:x.gr64[x.rcx] = x.MOV64rm b | %f:state""",
         # Even an unread store would corrupt a's live bytes.
-        """%sa:state = x.MOV64mr a | %f:state, %x:GR64
-        %sb:state = x.MOV64mr b | %f:state, %y:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state""",
+        """%sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state""",
         # The first version of a is dead; its second write conflicts with b.
-        """%sa:state = x.MOV64mr a | %f:state, %x:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
-        %sb:state = x.MOV64mr b | %f:state, %y:GR64
-        %sa2:state = x.MOV64mr a | %f:state, %x:GR64
-        %lb:state, %vb:GR64[x.rcx] = x.MOV64rm b | %f:state""",
+        """%sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
+        %sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+        %sa2:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %lb:state, %vb:x.gr64[x.rcx] = x.MOV64rm b | %f:state""",
         # A partial store must preserve the bytes the first store wrote.
         _SEQUENTIAL
         + """
-        %partial:state = x.MOV32mr a+4 | %f:state, %x:GR64:sub_32bit
-        %la2:state, %va2:GR64[x.rdx] = x.MOV64rm a | %f:state""",
+        %partial:state = x.MOV32mr a+4 | %f:state, %x:x.gr64<sub_32bit>
+        %la2:state, %va2:x.gr64[x.rdx] = x.MOV64rm a | %f:state""",
         # Reading initial contents must count even without a supplying store.
-        """%sb:state = x.MOV64mr b | %f:state, %y:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state""",
+        """%sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state""",
     ],
 )
 def test_interfering_objects_never_share(body: str) -> None:
@@ -149,8 +149,8 @@ def test_all_versions_can_share_when_overwrites_follow_last_reads() -> None:
     function = _straight(
         _SEQUENTIAL
         + """
-      %sa2:state = x.MOV64mr a | %f:state, %x:GR64
-      %la2:state, %va2:GR64[x.rdx] = x.MOV64rm a | %f:state
+      %sa2:state = x.MOV64mr a | %f:state, %x:x.gr64
+      %la2:state, %va2:x.gr64[x.rdx] = x.MOV64rm a | %f:state
     """
     )
     x86_layout_frame(function)
@@ -160,9 +160,9 @@ def test_all_versions_can_share_when_overwrites_follow_last_reads() -> None:
 
 def test_folded_reload_extends_lifetime() -> None:
     function = _straight("""
-      %sa:state = x.MOV64mr a | %f:state, %x:GR64
-      %sb:state = x.MOV64mr b | %f:state, %y:GR64
-      %sum:state, %r:GR64[x.rdi], %flags:x.eflags = x.ADD64rm a | %f:state, %x:GR64
+      %sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+      %sb:state = x.MOV64mr b | %f:state, %y:x.gr64
+      %sum:state, %r:x.gr64[x.rdi], %flags:x.eflags = x.ADD64rm a | %f:state, %x:x.gr64
     """)
     x86_layout_frame(function)
     a, b = _slots(function)
@@ -171,13 +171,13 @@ def test_folded_reload_extends_lifetime() -> None:
 
 def test_different_sizes_and_alignments_share_a_large_enough_color() -> None:
     function = _straight(
-        "%outgoing:state = x.MOV64mr c | %f:state, %x:GR64\n"
+        "%outgoing:state = x.MOV64mr c | %f:state, %x:x.gr64\n"
         + _SEQUENTIAL.replace(
-            "%sb:state = x.MOV64mr b | %f:state, %y:GR64",
-            "%sb:state = x.MOVUPSmr b | %f:state, %z:VR128",
+            "%sb:state = x.MOV64mr b | %f:state, %y:x.gr64",
+            "%sb:state = x.MOVUPSmr b | %f:state, %z:x.vr128",
         ).replace(
-            "%lb:state, %vb:GR64[x.rcx] = x.MOV64rm b | %f:state",
-            "%lb:state, %vb:VR128X[x.xmm1] = x.MOVUPSrm b | %f:state",
+            "%lb:state, %vb:x.gr64[x.rcx] = x.MOV64rm b | %f:state",
+            "%lb:state, %vb:x.vr128x[x.xmm1] = x.MOVUPSrm b | %f:state",
         ),
         _FRAME.replace("b: size=8, align=8", "b: size=16, align=16")
         + "c: size=8, align=8, outgoing=0",
@@ -220,7 +220,7 @@ def test_coloring_checks_every_member_of_a_color() -> None:
     # representative a would incorrectly put all three in the same storage.
     function = _straight(
         _SEQUENTIAL.replace(
-            "%lb:state", "%sc:state = x.MOV64mr c | %f:state, %x:GR64\n    %lb:state"
+            "%lb:state", "%sc:state = x.MOV64mr c | %f:state, %x:x.gr64\n    %lb:state"
         ),
         _FRAME + "c: size=8, align=8, does_not_escape=true, model=direct",
     )
@@ -233,18 +233,18 @@ def test_mutually_exclusive_branches_share_storage() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rdi):
         %f:state = g.frame_setup %s:state
-        %flags:x.eflags = x.TEST64rr %x:GR64, %x:GR64
-        x.JCC_1 $x.cc.equal | %flags:x.eflags
+        %flags:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
+        x.JCC_1 $x.equal | %flags:x.eflags
         > ^left %s
         > ^right %s
       ^left(%l:state):
-        %sa:state = x.MOV64mr a | %f:state, %x:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
+        %sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
         x.JMP_1
         > ^join %la
       ^right(%r:state):
-        %sb:state = x.MOV64mr b | %f:state, %x:GR64
-        %lb:state, %vb:GR64[x.rax] = x.MOV64rm b | %f:state
+        %sb:state = x.MOV64mr b | %f:state, %x:x.gr64
+        %lb:state, %vb:x.gr64[x.rax] = x.MOV64rm b | %f:state
         x.JMP_1
         > ^join %lb
         ^join(%j:state):
@@ -263,13 +263,13 @@ def test_loop_carried_contents_interfere_with_body_write() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rdi):
         %f:state = g.frame_setup %s:state
-        %sa:state = x.MOV64mr a | %f:state, %x:GR64
+        %sa:state = x.MOV64mr a | %f:state, %x:x.gr64
         x.JMP_1
         > ^loop %sa
       ^loop(%l:state):
-        %sb:state = x.MOV64mr b | %f:state, %x:GR64
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
-        %sa2:state = x.MOV64mr a | %f:state, %x:GR64
+        %sb:state = x.MOV64mr b | %f:state, %x:x.gr64
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
+        %sa2:state = x.MOV64mr a | %f:state, %x:x.gr64
         x.JMP_1
         > ^loop %sa2
         ^exit():
@@ -288,7 +288,7 @@ def test_native_shared_storage_preserves_values(tmp_path: Path) -> None:
     function = _straight(
         _SEQUENTIAL
         + """
-        %out:GR64[x.rax], %flags:x.eflags = x.ADD64rr %va:GR64, %vb:GR64
+        %out:x.gr64[x.rax], %flags:x.eflags = x.ADD64rr %va:x.gr64, %vb:x.gr64
     """
     )
     function.exit().add_argument(FixedRegisterResult(R_RAX))
@@ -362,7 +362,7 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
         > ^exit %f, %va
         ^exit(%e:state, %caller:x.rbx):
       frame {{ {_FRAME} }}
-    }}""".replace("%va:GR64[x.rax]", "%va:GR64[x.rbx]")
+    }}""".replace("%va:x.gr64[x.rax]", "%va:x.gr64[x.rbx]")
     )
     x86_layout_frame(function)
     a, b = _slots(function)
@@ -376,21 +376,21 @@ def test_merge_contents_remain_live_on_predecessor_edges() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rdi):
         %f:state = g.frame_setup %s:state
-        %flags:x.eflags = x.TEST64rr %x:GR64, %x:GR64
-        x.JCC_1 $x.cc.equal | %flags:x.eflags
+        %flags:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
+        x.JCC_1 $x.equal | %flags:x.eflags
         > ^left %s
         > ^right %s
       ^left(%l:state):
-        %sa:state = x.MOV64mr a | %f:state, %x:GR64
-        %dead:state = x.MOV64mr b | %f:state, %x:GR64
+        %sa:state = x.MOV64mr a | %f:state, %x:x.gr64
+        %dead:state = x.MOV64mr b | %f:state, %x:x.gr64
         x.JMP_1
         > ^join %sa
       ^right(%r:state):
-        %sa2:state = x.MOV64mr a | %f:state, %x:GR64
+        %sa2:state = x.MOV64mr a | %f:state, %x:x.gr64
         x.JMP_1
         > ^join %sa2
       ^join(%j:state):
-        %la:state, %va:GR64[x.rax] = x.MOV64rm a | %f:state
+        %la:state, %va:x.gr64[x.rax] = x.MOV64rm a | %f:state
         x.RET64
         > ^exit %la, %va
         ^exit(%e:state, %result:x.rax):

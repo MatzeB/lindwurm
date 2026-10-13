@@ -119,7 +119,7 @@ def _check_register_class(
     ctx: MIVerifyContext, register: Register, register_class: RegisterClass
 ) -> None:
     if register not in register_class.members:
-        class_name = register_class.name
+        class_name = f"x.{register_class.name.lower()}"
         ctx.error(f"Register {register.name} not a member of {class_name}")
 
 
@@ -431,13 +431,13 @@ def _check_operation(
 
         if name is STATE_JOIN:
             if not operation.operands:
-                ctx.error("StateJoin requires at least one state input")
+                ctx.error("g.state_join requires at least one state input")
             if any(not isinstance(constraint, StateType) for constraint in constraints):
-                ctx.error("StateJoin requires state operand constraints")
+                ctx.error("g.state_join requires state operand constraints")
             if len(operation.results) != 1 or not isinstance(
                 operation.results[0].type, StateType
             ):
-                ctx.error("StateJoin requires exactly one state result")
+                ctx.error("g.state_join requires exactly one state result")
 
         for index, result in enumerate(operation.results):
             check_op_result(ctx, operation, result, index)
@@ -696,11 +696,11 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
         if op.name is FRAME_SETUP
     ]
     if len(setups) > 1:
-        ctx.error("Function has multiple FrameSetup operations")
+        ctx.error("Function has multiple g.frame_setup operations")
     if function.has_property(FRAME_LOWERED) and setups:
-        ctx.error("Lowered frame still contains FrameSetup")
+        ctx.error("Lowered frame still contains g.frame_setup")
     if function.frame_size and not setups and not function.has_property(FRAME_LOWERED):
-        ctx.error("Nonempty frame requires FrameSetup")
+        ctx.error("Nonempty frame requires g.frame_setup")
     for setup in setups:
         with context_operation(ctx, setup):
             if (
@@ -708,13 +708,15 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                 or len(setup.results) != 1
                 or not isinstance(setup.results[0].type, StateType)
             ):
-                ctx.error("FrameSetup requires one state operand and one state result")
+                ctx.error(
+                    "g.frame_setup requires one state operand and one state result"
+                )
             else:
                 source = setup.operands[0].value
                 if not isinstance(source, Value) or not isinstance(
                     source.type, StateType
                 ):
-                    ctx.error("FrameSetup requires a state operand")
+                    ctx.error("g.frame_setup requires a state operand")
     exit_block = function.exit()
     blocks = set(function.blocks)
     tables = list(jump_tables(function))

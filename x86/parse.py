@@ -22,12 +22,15 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP
 from mir.mistate import ANY_STATE_OP, type_state
 from mir.parse import ParseContext, Parser, parse_file
+from mir.print import format_register_class
 from mir.scan import (
     AT,
     COLON,
     COMMA,
     DOLLAR,
+    GREATER,
     LBRACKET,
+    LESS,
     LPAREN,
     PERCENT,
     PIPE,
@@ -51,7 +54,6 @@ from .operands import (
     RelocationType,
     Segment,
 )
-from .policy import DEFAULT_POLICY, decide_frame_pointer
 from .setcc import I_SETCC32r
 
 
@@ -92,11 +94,16 @@ def _registers_by_name() -> dict[str, Register]:
 
 
 def _register_classes_by_name() -> dict[str, RegisterClass]:
-    return {
-        value.name: value
+    result = {
+        format_register_class(value): value
         for value in vars(registers).values()
         if isinstance(value, RegisterClass)
     }
+    if len(result) != sum(
+        isinstance(value, RegisterClass) for value in vars(registers).values()
+    ):
+        raise ValueError("x86 register-class text names are not injective")
+    return result
 
 
 _OPERATIONS = _operation_names()
@@ -120,15 +127,25 @@ def lookup_register(name: str) -> Register | None:
     return _REGISTERS.get(name)
 
 
+def lookup_register_class(parse: Parser, name: str) -> RegisterClass | None:
+    alias, separator, member = name.partition(".")
+    if not separator or parse.dialect_imports.get(alias) != "x86":
+        return None
+    return _REGISTER_CLASSES.get(f"x.{member}")
+
+
 def _parse_subregister_index(parse: Parser) -> X86SubReg | None:
-    if not parse.maybe(COLON):
-        if parse.token is AT:
-            raise parse.fail("subregister annotations use :sub_32bit, not @")
+    if not parse.maybe(LESS):
+        if parse.token is COLON:
+            raise parse.fail(
+                "subregister indices use '<sub_32bit>' after the constraint"
+            )
         return None
     name = parse.expect_name("a subregister index")
     subregister_index = X86SubReg.__members__.get(name)
     if subregister_index is None:
         raise parse.fail(f"unknown subregister index '{name}'")
+    parse.expect(GREATER)
     return subregister_index
 
 
@@ -148,7 +165,12 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         raise parse.fail(
             f"register type constraints omit '$'; use 'x.{register.name.lower()}'"
         )
-    if isinstance(parse.token, Name) and parse.token.text.startswith("x."):
+    if (
+        isinstance(parse.token, Name)
+        and parse.token.text.startswith("x.")
+        and parse.context.lookup_register(parse.token.text.removeprefix("x."))
+        is not None
+    ):
         register = parse.parse_register(sigil=False)
         subregister_index = _parse_subregister_index(parse)
         if for_result:
@@ -156,11 +178,19 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         return FixedRegisterOperand(register, subregister_index)
 
     name = parse.expect_name("a register class")
-    register_class = _REGISTER_CLASSES.get(name)
+    register_class = lookup_register_class(parse, name)
     if register_class is None:
+        old_classes = {
+            value.name
+            for value in vars(registers).values()
+            if isinstance(value, RegisterClass)
+        }
+        if name in old_classes:
+            raise parse.fail(f"old register class '{name}'; use 'x.{name.lower()}'")
         raise parse.fail(
-            f"unknown register class '{name}'; physical register types use 'x.rdi'"
+            f"unknown register class '{name}'; use a qualified name such as 'x.gr64'"
         )
+    subregister_index = _parse_subregister_index(parse)
     register = None
     if parse.maybe(LBRACKET):
         if not for_result:
@@ -175,7 +205,6 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
             raise parse.fail(f"register '{register}' is not in class '{name}'")
         parse.expect(RBRACKET)
 
-    subregister_index = _parse_subregister_index(parse)
     if for_result:
         result = RegisterClassResult(register_class)
         result._register = register
@@ -291,14 +320,23 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             name = parse.expect_name("a register class")
             if name == "state":
                 return None
-            register_class = _REGISTER_CLASSES.get(name)
+            register_class = lookup_register_class(parse, name)
             if register_class is None:
+                old_classes = {
+                    value.name
+                    for value in vars(registers).values()
+                    if isinstance(value, RegisterClass)
+                }
+                if name in old_classes:
+                    raise parse.fail(
+                        f"old register class '{name}'; use 'x.{name.lower()}'"
+                    )
                 raise parse.fail(f"unknown register class '{name}'")
             return register_class
         case "CCODE":
             code = parse.parse_symbol()
             if not isinstance(code, CCODE):
-                raise parse.fail("expected an x86 condition code such as '$x.cc.sign'")
+                raise parse.fail("expected an x86 condition code such as '$x.sign'")
             return code
         case _:
             raise parse.fail(f"no parser for property type '{field.type}'")
@@ -395,13 +433,11 @@ def parse_context() -> ParseContext:
 def parse_mir(fp: TextIO) -> list[MIFunction]:
     """Every function in a MIR dump. Raises `ParseError` on bad input."""
     functions = parse_file(parse_context(), fp)
-    # Legacy dumps have no context and use the baseline target policy.
+    # Captures may omit context when their signature and target facts are
+    # derivable from the function header and block argument types.
     for function in functions:
-        if function.capture_metadata:
-            # Keep the ordinary parser independent of instruction selection.
-            from .mir_context import restore_context  # noqa: PLC0415
+        # Keep the ordinary parser independent of instruction selection.
+        from .mir_context import restore_context  # noqa: PLC0415
 
-            restore_context(function)
-        else:
-            function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
+        restore_context(function)
     return functions

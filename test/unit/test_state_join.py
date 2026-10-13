@@ -133,7 +133,7 @@ def test_large_shared_join_graph_is_flattened_without_recursion() -> None:
     [
         ("%joined:state = g.state_join", "at least one state input"),
         (
-            "%joined:state = g.state_join %p:GR64, %right:state",
+            "%joined:state = g.state_join %p:x.gr64, %right:state",
             "state operand constraints",
         ),
         ("%joined:state = g.state_join %p:state, %right:state", "Expected state"),
@@ -143,7 +143,7 @@ def test_large_shared_join_graph_is_flattened_without_recursion() -> None:
             "exactly one state result",
         ),
         (
-            "%joined:GR64 = g.state_join %left:state, %right:state",
+            "%joined:x.gr64 = g.state_join %left:state, %right:state",
             "exactly one state result",
         ),
     ],

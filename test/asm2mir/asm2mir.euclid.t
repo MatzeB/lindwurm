@@ -6,18 +6,18 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
   x = import x86
   func @gcd scheduled registers_assigned {
     ^bb0(%0:state, %rdi:x.rdi, %rsi:x.rsi, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
-      %eax:GR64[x.rax]:sub_32bit = x.MOV32rr %rdi:GR64:sub_32bit
-      %flags:x.eflags = x.TEST32rr %rsi:GR64:sub_32bit, %rsi:GR64:sub_32bit
-      x.JCC_1 $x.cc.equal | %flags:x.eflags
+      %eax:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %rdi:x.gr64<sub_32bit>
+      %flags:x.eflags = x.TEST32rr %rsi:x.gr64<sub_32bit>, %rsi:x.gr64<sub_32bit>
+      x.JCC_1 $x.equal | %flags:x.eflags
       > ^bb2 %0, %eax
       > ^bb1 %0, %eax, %rsi
     ^bb1(%1:state, %rax:x.rax, %rsi.0:x.rsi):
-      %eax.0:x.rax:sub_32bit, %edx:x.rdx:sub_32bit = x.CDQ %rax:x.rax:sub_32bit
-      %2:state, %eax.1:x.rax:sub_32bit, %edx.0:x.rdx:sub_32bit, %flags.0:x.eflags = x.IDIV32r %1:state, %eax.0:x.rax:sub_32bit, %edx:x.rdx:sub_32bit, %rsi.0:GR64:sub_32bit
-      %eax.2:GR64[x.rax]:sub_32bit = x.MOV32rr %rsi.0:GR64:sub_32bit
-      %esi:GR64[x.rsi]:sub_32bit = x.MOV32rr %edx.0:GR64:sub_32bit
-      %flags.1:x.eflags = x.TEST32rr %esi:GR64:sub_32bit, %esi:GR64:sub_32bit
-      x.JCC_1 $x.cc.not_equal | %flags.1:x.eflags
+      %eax.0:x.rax<sub_32bit>, %edx:x.rdx<sub_32bit> = x.CDQ %rax:x.rax<sub_32bit>
+      %2:state, %eax.1:x.rax<sub_32bit>, %edx.0:x.rdx<sub_32bit>, %flags.0:x.eflags = x.IDIV32r %1:state, %eax.0:x.rax<sub_32bit>, %edx:x.rdx<sub_32bit>, %rsi.0:x.gr64<sub_32bit>
+      %eax.2:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %rsi.0:x.gr64<sub_32bit>
+      %esi:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %edx.0:x.gr64<sub_32bit>
+      %flags.1:x.eflags = x.TEST32rr %esi:x.gr64<sub_32bit>, %esi:x.gr64<sub_32bit>
+      x.JCC_1 $x.not_equal | %flags.1:x.eflags
       > ^bb1 %2, %eax.2, %esi
       > ^bb2 %2, %eax.2
     ^bb2(%3:state, %rax.0:x.rax):

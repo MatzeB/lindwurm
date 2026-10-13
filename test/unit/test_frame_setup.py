@@ -181,12 +181,12 @@ def test_verifier_rejects_invalid_frame_setup(problem: str) -> None:
         add_mi_operand(duplicate, type_state, function.entry().arguments[0])
         duplicate.add_result(type_state)
         function.entry().operations.insert(0, duplicate)
-        expected = "multiple FrameSetup"
+        expected = "multiple g.frame_setup"
     else:
         function.frame_size = 8
         function.entry().operations.remove(setup)
         setup.operands[0].clear()
-        expected = "Nonempty frame requires FrameSetup"
+        expected = "Nonempty frame requires g.frame_setup"
     assert expected in _errors(function)
 
 

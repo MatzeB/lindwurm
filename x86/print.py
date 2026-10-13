@@ -107,13 +107,13 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return _constant_address_str(value, function)
         case "CCODE":
             assert isinstance(value, CCODE)
-            return f"$x.cc.{value.name.lower()}"
+            return f"$x.{value.name.lower()}"
         case "RegisterClass | None":
             # ARBITRARY of the state type has no register class.
             if value is None:
                 return "state"
             assert isinstance(value, RegisterClass)
-            return value.name
+            return f"x.{value.name.lower()}"
         case "int":
             assert isinstance(value, int)
             return f"{value:d}"

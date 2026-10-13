@@ -19,14 +19,14 @@ MIR = f"""
 func @f {{
   ^entry(%v:state, %v.0:x.rdi, %v.1:x.rsp, %v.2:x.rbx, %v.3:x.rbp, %v.4:x.r12, %v.5:x.r13, %v.6:x.r14, %v.7:x.r15):
     %v.9:state = g.frame_setup %v:state
-    %v.10:GR64 = g.arbitrary GR64
+    %v.10:x.gr64 = g.arbitrary x.gr64
     %v.12:state, %v.13:x.rax = x.CALL64pcrel32_INVOKE @may_throw@PLT, {CLOBBERS} | %v:state, %v.0:x.rdi, %v.9:state
     > ^done %v.12, %v.13
     > ^lpad.pad %v.12, %v.10, %v.10
   ^done(%v.14:state, %v.15:x.rax):
     x.RET64
     > ^exit %v.14, %v.15, %v.1, %v.2, %v.3, %v.4, %v.5, %v.6, %v.7
-  ^lpad(%v.16:state, %v.17:GR64, %v.18:GR64):
+  ^lpad(%v.16:state, %v.17:x.gr64, %v.18:x.gr64):
     %v.19:state = x.CALL64pcrel32 @_Unwind_Resume@PLT, {CLOBBERS} | %v.16:state, %v.17:x.rdi, %v.9:state
     %v.20:state = x.TRAP %v.19:state
   ^lpad.pad(%v.21:state, %v.22:x.rax, %v.23:x.rdx) landing_pad:

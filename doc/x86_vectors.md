@@ -144,7 +144,7 @@ with AVX enabled and AVX2 disabled.
 float/double lanes, or default-address-space pointers, and a total width of
 32, 64, or 128 bits. Pointer lanes have the target's 64-bit representation;
 other address spaces remain unsupported. Lane zero is in
-the least significant bits of one VR128 value. Unused upper bits of short
+the least significant bits of one x.vr128 value. Unused upper bits of short
 vectors are unspecified. Existing XMM copies and 16-byte spills preserve all
 lanes, including across calls. Phis use ordinary MIR block arguments.
 
@@ -315,7 +315,7 @@ which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
 the scalar is loaded. Integer add/and/or/xor reductions fold the upper half
 onto the lower one with `vextracti128` and one 128-bit instruction and go
 on as for 128 bits. That instruction reads the lower half where it is: an
-operand of class `VR256` with the `sub_xmm` subregister index, the XMM
+operand of class `x.vr256` with the `sub_xmm` subregister index, the XMM
 register inside the YMM one, as a 32-bit instruction reads a 64-bit register
 (`_low_half()`). Every vector of the graph must be a whole number of 256-bit
 pieces.
@@ -326,7 +326,7 @@ the other instruction makers take `ymm_form()` of what they would emit for
 128 bits, its VEX name with a `Y` before the operand kinds; constants that
 are the same in each half repeat their 128 bits, and per-lane ones (a
 constant vector, shift counts per lane) take all 256 (`constant_bits()`,
-32-byte pool entries). Results come out in the `VR256` class of those
+32-byte pool entries). Results come out in the `x.vr256` class of those
 forms. YMM registers share their low register unit with the XMM register
 inside, so allocation, pressure and clobbers need nothing new; what moves a
 whole register does: copies are `vmovaps` of YMM registers, spill slots

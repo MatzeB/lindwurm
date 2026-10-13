@@ -45,12 +45,11 @@ class ArbitraryProperties(MIOperationProperties):
 
 
 ARBITRARY = mioperation_name(
-    "ARBITRARY",
+    "arbitrary",
     "",
     ArbitraryProperties,
     (KEEP, UNSCHEDULED),
     namespace="generic",
-    text_name="arbitrary",
 )
 
 

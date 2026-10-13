@@ -50,7 +50,7 @@ Renaming also declines a coalesced whole-register copy that late combining
 would remove, since changing its source register would retain an extra move.
 
 LLVM's `X86FixupSetCC.cpp` performs a related rewrite before allocation using
-`INSERT_SUBREG` into a zeroed GR32 value. It also requires a local flags
+`INSERT_SUBREG` into a zeroed x.gr32 value. It also requires a local flags
 definition that does not read EFLAGS, and avoids an extra register-class copy.
 Our late version uses actual register availability and has a narrower local
 renaming scope. LLVM's APX zero-upper form is not enabled here.

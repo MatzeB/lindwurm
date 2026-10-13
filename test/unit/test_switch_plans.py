@@ -168,8 +168,8 @@ def _destination(block: Block, incoming: tuple[Value, ...]) -> Outcome:
         if operation.name
         not in (
             ops.I_Constant,
-            ops.I_IntConstant,
-            ops.I_FloatConstant,
+            ops.I_IConst,
+            ops.I_FConst,
             ops.I_Global,
             ops.I_UndefValue,
             ops.I_PoisonValue,
@@ -190,8 +190,8 @@ def _destination(block: Block, incoming: tuple[Value, ...]) -> Outcome:
             if operation.name
             not in (
                 ops.I_Constant,
-                ops.I_IntConstant,
-                ops.I_FloatConstant,
+                ops.I_IConst,
+                ops.I_FConst,
                 ops.I_Global,
                 ops.I_UndefValue,
                 ops.I_PoisonValue,

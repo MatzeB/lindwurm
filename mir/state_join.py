@@ -28,12 +28,11 @@ from .mistate import StateType, type_state
 from .traits import NO_CODE
 
 STATE_JOIN = mioperation_name(
-    "StateJoin",
+    "state_join",
     "",
     MIOperationProperties,
     (NO_CODE,),
     namespace="generic",
-    text_name="state_join",
     RES_state=WriteState(None, 0),
 )
 

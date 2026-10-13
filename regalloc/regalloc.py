@@ -1063,7 +1063,7 @@ def _take_register(
         # register instead.
         register = _evict_register(state, register_class, before, keep)
     if register is None:
-        raise Exception(f"No register in {register_class.name} can be freed")
+        raise Exception(f"No register in x.{register_class.name.lower()} can be freed")
     return register
 
 

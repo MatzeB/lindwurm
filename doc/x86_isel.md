@@ -69,9 +69,9 @@ inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
 - **Every integer lives in a 64-bit register**, whatever its LLVM width, and
   every `float`/`double` in an XMM register. A narrow value is represented by
   its low bits; what the register holds above them is unspecified.
-  `_adjust_regop_constraint()` and `add_reg_res_direct()` turn the GR32, GR16
-  and GR8 constraints of the instruction specs into GR64 with a subregister
-  index, and FR32/FR64 into VR128.
+  `_adjust_regop_constraint()` and `add_reg_res_direct()` turn the x.gr32, x.gr16
+  and x.gr8 constraints of the instruction specs into x.gr64 with a subregister
+  index, and x.fr32/x.fr64 into VR128.
 - **Consequences.** `trunc` is free (`Forward`). Narrow loads zero-extend
   (`movzbl`, `movzwl`) so that the whole register is written, or
   sign-extend where more of their users sign-extend them. Where the high
@@ -373,21 +373,21 @@ or scalar legalization run from the selection worklists.
 
 ## Constants and global addresses
 
-- `I_Constant`, `I_IntConstant`, `I_Global`, `ARBITRARY`, `I_UndefValue`, and
+- `I_Constant`, `I_IConst`, `I_Global`, `ARBITRARY`, `I_UndefValue`, and
   `I_PoisonValue` have entries in `VALUE_RULES`, like arithmetic operations.
   `_isel_constant()` interprets opaque LLVM payloads;
   `_isel_native_int_constant()` reads a MIR
   integer. Constant-expression and aggregate children become native MIR during
   `lower_x86_mir`, then pass through scalar legalization. Null pointers and
-  supported integer constants therefore enter selection as `I_IntConstant`.
+  supported integer constants therefore enter selection as `I_IConst`.
   Scalar legalization turns supported undef/poison into `ARBITRARY` and null
-  pointers into `I_IntConstant(0)`. Selection assigns arbitrary values their
+  pointers into `I_IConst(0)`. Selection assigns arbitrary values their
   register class; remaining vector and fp80 undef/poison materialize zero.
   Freeze of a scalar undef/poison explicitly materializes stable zero bits.
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
   for sign-extendable ones, `movabs` otherwise.
-- Float constants are legalized by the `I_FloatConstant` rule registered in
+- Float constants are legalized by the `I_FConst` rule registered in
   `x86/isel/legalize.py`. Positive zero stays an exact-bits constant selected as
   `V_SET0`/`xorps`. Other scalar float/double constants become ordinary `I_Load`
   operations, preserving negative zero and NaN payloads. Their addresses are
@@ -718,7 +718,7 @@ model, x32, and the address spaces 256 and 257 that make any pointer
 
 `x86/isel/_isel_fp80.py` selects internal `x86_fp80` values without rounding them to
 binary64. Opcode and scratch-property definitions live in `x86/fp80.py`, so the
-MIR parser can load them without importing instruction selection. Their 80 meaningful bits occupy the low bits of ordinary VR128 SSA
+MIR parser can load them without importing instruction selection. Their 80 meaningful bits occupy the low bits of ordinary x.vr128 SSA
 values, so existing copies, phis and spills preserve the full representation.
 Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences:
 store XMM inputs into a private frame scratch area, compute with x87, store the

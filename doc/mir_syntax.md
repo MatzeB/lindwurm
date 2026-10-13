@@ -41,105 +41,126 @@ block. Its values use the structured data syntax documented in
 the end of the line, except inside quoted strings. `#` is not comment syntax.
 
 Operations use an imported alias and a dialect spelling: `g.iconst`,
-`g.select`, or `x.CMOV32rr`. The generic spelling is derived in
-`isel/generic_ops.py` by `_spelling()` and `_GENERIC_NAME_OVERRIDES`; the table
-below is generated directly from that registry so it remains the reference for
-the code's mapping.
+`g.select`, or `x.CMOV32rr`. Generic operation names are stored directly in each `OperationName`; the table
+below lists their canonical spellings. It includes generic helpers defined in
+`mir/` as well as the operations defined in `isel/generic_ops.py`.
 
-| Internal operation | Text spelling |
+| Generic operation |
 |---|---|
-| `I_Add` | `g.add` |
-| `I_AddrSpaceCast` | `g.addr_space_cast` |
-| `I_Alloca` | `g.alloca` |
-| `I_And` | `g.and` |
-| `I_AShr` | `g.ashr` |
-| `I_AtomicCmpXchg` | `g.atomic_cmp_xchg` |
-| `I_AtomicRMW` | `g.atomic_rmw` |
-| `I_BitTest` | `g.bit_test` |
-| `I_BitCast` | `g.bitcast` |
-| `I_Br` | `g.br` |
-| `I_BSwap` | `g.bswap` |
-| `I_Call` | `g.call` |
-| `I_CallBr` | `g.call_br` |
-| `I_CatchPad` | `g.catch_pad` |
-| `I_CatchRet` | `g.catch_ret` |
-| `I_CatchSwitch` | `g.catch_switch` |
-| `I_CleanupPad` | `g.cleanup_pad` |
-| `I_CleanupRet` | `g.cleanup_ret` |
-| `I_Constant` | `g.constant` |
-| `I_DbgRecord` | `g.dbg_record` |
-| `I_ExtractElement` | `g.extract_element` |
-| `I_ExtractValue` | `g.extract_value` |
-| `I_FAdd` | `g.fadd` |
-| `I_FCmp` | `g.fcmp` |
-| `I_FloatConstant` | `g.fconst` |
-| `I_FDiv` | `g.fdiv` |
-| `I_Fence` | `g.fence` |
-| `I_FMul` | `g.fmul` |
-| `I_FNeg` | `g.fneg` |
-| `I_FPExt` | `g.fpext` |
-| `I_FPToSI` | `g.fptosi` |
-| `I_FPToUI` | `g.fptoui` |
-| `I_FPTrunc` | `g.fptrunc` |
-| `I_Freeze` | `g.freeze` |
-| `I_FRem` | `g.frem` |
-| `I_FSub` | `g.fsub` |
-| `I_GetElementPtr` | `g.gep` |
-| `I_Global` | `g.global` |
-| `I_ICmp` | `g.icmp` |
-| `I_IntConstant` | `g.iconst` |
-| `I_IndirectBr` | `g.indirect_br` |
-| `I_InlineAsm` | `g.inline_asm` |
-| `I_InsertElement` | `g.insert_element` |
-| `I_InsertValue` | `g.insert_value` |
-| `I_IntToPtr` | `g.inttoptr` |
-| `I_Invoke` | `g.invoke` |
-| `I_JumpTable` | `g.jump_table` |
-| `I_LandingPad` | `g.landing_pad` |
-| `I_Load` | `g.load` |
-| `I_LShr` | `g.lshr` |
-| `I_MetadataAsValue` | `g.metadata_as_value` |
-| `I_Mul` | `g.mul` |
-| `I_Or` | `g.or` |
-| `I_PoisonValue` | `g.poison` |
-| `I_PtrAdd` | `g.ptr_add` |
-| `I_PtrToAddr` | `g.ptrtoaddr` |
-| `I_PtrToInt` | `g.ptrtoint` |
-| `I_Resume` | `g.resume` |
-| `I_Return` | `g.return` |
-| `I_SDiv` | `g.sdiv` |
-| `I_Select` | `g.select` |
-| `I_SExt` | `g.sext` |
-| `I_Shl` | `g.shl` |
-| `I_ShuffleVector` | `g.shuffle_vector` |
-| `I_SIToFP` | `g.sitofp` |
-| `I_SRem` | `g.srem` |
-| `I_Store` | `g.store` |
-| `I_Sub` | `g.sub` |
-| `I_Switch` | `g.switch` |
-| `I_ThreadLocal` | `g.thread_local` |
-| `I_Trunc` | `g.trunc` |
-| `I_UDiv` | `g.udiv` |
-| `I_UIToFP` | `g.uitofp` |
-| `I_UndefValue` | `g.undef` |
-| `I_Unreachable` | `g.unreachable` |
-| `I_URem` | `g.urem` |
-| `I_VAArg` | `g.va_arg` |
-| `I_Xor` | `g.xor` |
-| `I_ZExt` | `g.zext` |
+| `g.add` |
+| `g.addr_space_cast` |
+| `g.alloca` |
+| `g.and` |
+| `g.any_state` |
+| `g.arbitrary` |
+| `g.ashr` |
+| `g.atomic_cmp_xchg` |
+| `g.atomic_rmw` |
+| `g.bit_test` |
+| `g.bitcast` |
+| `g.br` |
+| `g.bswap` |
+| `g.call` |
+| `g.call_br` |
+| `g.catch_pad` |
+| `g.catch_ret` |
+| `g.catch_switch` |
+| `g.cleanup_pad` |
+| `g.cleanup_ret` |
+| `g.constant` |
+| `g.dbg_record` |
+| `g.extract_element` |
+| `g.extract_value` |
+| `g.fadd` |
+| `g.fcmp` |
+| `g.fconst` |
+| `g.fdiv` |
+| `g.fence` |
+| `g.fmul` |
+| `g.fneg` |
+| `g.fpext` |
+| `g.fptosi` |
+| `g.fptoui` |
+| `g.fptrunc` |
+| `g.frame_setup` |
+| `g.freeze` |
+| `g.frem` |
+| `g.fsub` |
+| `g.gep` |
+| `g.global` |
+| `g.icmp` |
+| `g.iconst` |
+| `g.indirect_br` |
+| `g.inline_asm` |
+| `g.insert_element` |
+| `g.insert_value` |
+| `g.inttoptr` |
+| `g.invoke` |
+| `g.jump_table` |
+| `g.landing_pad` |
+| `g.load` |
+| `g.lshr` |
+| `g.metadata_as_value` |
+| `g.mul` |
+| `g.or` |
+| `g.poison` |
+| `g.ptr_add` |
+| `g.ptrtoaddr` |
+| `g.ptrtoint` |
+| `g.resume` |
+| `g.return` |
+| `g.sdiv` |
+| `g.select` |
+| `g.sext` |
+| `g.shl` |
+| `g.shuffle_vector` |
+| `g.sitofp` |
+| `g.srem` |
+| `g.state_join` |
+| `g.store` |
+| `g.sub` |
+| `g.switch` |
+| `g.thread_local` |
+| `g.trunc` |
+| `g.udiv` |
+| `g.uitofp` |
+| `g.undef` |
+| `g.unreachable` |
+| `g.urem` |
+| `g.va_arg` |
+| `g.xor` |
+| `g.zext` |
 
-Register constraints in type positions omit the sigil: `x.eflags`, `x.rdi`, or
-`GR64[x.rax]`; a subregister constraint is `:sub_32bit`. Physical-register
-operands use lowercase `$x.rdi`, `$x.rsp`, and `$x.eflags`. Segment values are
-`$x.segment.fs`. Generic symbolic values use
-`$g.<kind>.<name>`; x86 symbolic values use `$x.<kind>.<name>`. Enum members are
-lowercase. The kind component is used consistently because enum member names
-collide across categories (for example `none`, `default`, and `internal`); it
-makes every enum value unambiguous without relying on parser context. Examples
-include `$g.predicate.slt`, `$g.ordering.sequentially_consistent`,
-`$g.tail_call.musttail`, and `$x.cc.sign`. A generic attribute with no value is
-`null`; `none` is reserved for enum members such as `$g.tail_call.none`, and a
-bare `none` produces a hint to use `null`.
+Register constraints in type positions omit the sigil. Their grammar is a
+qualified register class or register, followed by an optional subregister type
+parameter, then an optional assigned-register bracket:
+
+- class only: `x.gr64`
+- class plus subregister: `x.gr64<sub_32bit>`
+- class plus assigned register: `x.gr64[x.rax]`
+- class, subregister, and assigned register: `x.gr64<sub_32bit>[x.rax]`
+- fixed register alone: `x.rdi`
+- fixed register plus subregister: `x.rdi<sub_32bit>`
+
+An operand constraint has the ordinary value-annotation colon before that
+form, such as `%1:x.gr64<sub_32bit>`. A fixed-register operand is `%1:x.rdi`.
+The generic typed-value form can also carry a fixed register and subregister in
+its register bracket: `i32<i32>[x.rdi<sub_32bit>]`. Generic MIR has no register
+classes; its typed-value subregister case is the only subregister form there.
+The order is always `<subregister>` before `[assigned-register]`. Subregister
+indices are unqualified type parameters.
+
+Register classes use a mechanical spelling derived from generated class names:
+lowercase the class name and prefix `x.`. The registry checks that this mapping
+is injective. Old names such as `GR64` fail with the qualified replacement.
+Physical-register operands use lowercase `$x.rdi`, `$x.rsp`, and `$x.eflags`.
+Segment values are `$x.segment.fs`. Generic symbolic values use `$g.<name>` for
+predicates and `$x.<name>` for x86 condition codes. Other enum kinds keep a kind
+qualifier because their spellings can collide or are clearer by category, for example
+`$g.ordering.sequentially_consistent` and `$g.tail_call.none`. Qualified
+predicate and condition-code forms are accepted as aliases, but the printer
+emits the unqualified canonical spelling. A generic attribute with no value is
+`null`; a bare `none` produces a hint to use `null`.
 
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,

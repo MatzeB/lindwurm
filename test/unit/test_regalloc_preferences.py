@@ -97,15 +97,16 @@ def test_phi_affinities_favor_the_hot_fixed_use() -> None:
 
 
 def test_tied_read_commutes_to_dying_operand() -> None:
-    function = _parse("""
-func @commute scheduled {
- ^entry(%a:x.rdi, %b:x.rsi):
-   %sum:GR64:sub_32bit, %flags:x.eflags = x.ADD32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
-   x.RET64
-   > ^exit %sum, %a
-   ^exit(%result:x.rsi, %keep:x.rdi):
-}
-""")
+    function = _parse(
+        "func @commute scheduled {\n"
+        " ^entry(%a:x.rdi, %b:x.rsi):\n"
+        "   %sum:x.gr64<sub_32bit>, %flags:x.eflags = x.ADD32rr "
+        "%a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>\n"
+        "   x.RET64\n"
+        "   > ^exit %sum, %a\n"
+        "   ^exit(%result:x.rsi, %keep:x.rdi):\n"
+        "}\n"
+    )
     x86_allocate_registers(function, allocator="two-phase")
     _verify(function)
     addition = next(op for op in function.entry().operations if op.name is I_ADD32rr)
@@ -118,7 +119,7 @@ def test_non_tied_compare_does_not_probe_condition_code_commutation() -> None:
     function = _parse("""
 func @compare scheduled {
  ^entry(%a:x.rdi, %b:x.rsi):
-   %flags:x.eflags = x.CMP32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
+   %flags:x.eflags = x.CMP32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
    x.RET64
    > ^exit
    ^exit():
