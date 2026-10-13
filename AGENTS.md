@@ -7,7 +7,7 @@ to x86 MIR before scheduling, register allocation, and assembly emission.
 ## Quick start
 
 ```bash
-bash scripts/test.sh        # prysk .t tests in test/
+bash scripts/test.sh        # pytest: .t, .mi and Python tests in test/
 bash scripts/lint.sh        # ruff format + ruff check + ty check
 ```
 
@@ -202,6 +202,16 @@ actual output next to it as `foo.t.err`; after an intended change, move it over
 `prysk -i -y test/x86/isel/foo.t` (with the same `--shell`) does the same in
 place.
 
+A single-pass MIR test is a `.mi` file alone: a `// RUN:` line with driver
+options, the input functions, and after each function a `// ```output` block
+of comment lines holding what it prints. pytest, and with it
+`scripts/test.sh`, collects every `.mi` with a RUN line (`conftest.py`), so
+such a test needs no `.t` wrapper; `.mi` files without one are inputs of other
+tests.
+`cg_test.py --update FILE.mi` or `pytest --update-mi FILE.mi` rewrites the
+blocks; a failed check leaves `FILE.mi.err`, the file an update would write.
+See `doc/mir_tests.md`.
+
 `test/` is organized by topic; file names keep their prefix (`cg.`, `parser.`,
 ...), so a name alone still finds a test:
 
@@ -243,8 +253,10 @@ does not come to an end. A new field that links back or sideways needs
 `field(repr=False)`; `test/unit/test_repr.py` checks.
 
 `scripts/test.sh` passes `--shell="$(command -v bash)"` because prysk defaults to
-`/bin/bash`, which does not exist on NixOS. Run a single test with
-`bash scripts/test.sh test/x86/conditions/cg.abs.t`.
+`/bin/bash`, which does not exist on NixOS. Test paths among its arguments
+replace the default `test/ ir/tests/`, so `bash scripts/test.sh
+test/x86/conditions/cg.abs.t test/x86/isel/pass_abs.mi` runs just those two;
+other arguments, such as `-k` or `--update-mi`, go to pytest as well.
 
 ## Code style
 

@@ -71,16 +71,23 @@ version-stable interchange format.
 
 ## Test format and updates
 
-The examples in `test/x86/isel/pass_{abs,load_gep,call_extend}.mi` have a first
-line containing driver options:
+A test is one `.mi` file. Its first line holds driver options, and the expected
+output follows each input function as a fenced block of comment lines:
 
 ```text
 // RUN: --run-pass=x86.isel.x86_select_instructions
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
 func @abs {
   ...
 }
+// ```output
+// func @abs {
+//   ...
+// }
+// ```
 ```
 
 A header can also specify options such as `--scheduler=current`. It is parsed
@@ -90,29 +97,94 @@ run list or start option replaces the header's pass selection. File and output
 controls belong on the command line, outside the header. Captures of multiple
 functions share one header and must use the same pass selection.
 
-The sibling `.expected` file records the complete output, including whitespace:
+### Output blocks
+
+`mir/output_blocks.py` implements the format:
+
+- The printed output splits into a preamble (target declarations and dialect
+  imports), one part per function, and a postamble (anything after the last
+  function, normally nothing). Lines between two functions stay with the first.
+- A function's `// ```output` block directly follows its closing brace; only
+  blank lines may come in between. Its lines are the output lines prefixed with
+  `// `, or `//` alone for an empty line. Blocks are matched to functions by
+  name, so a test may hold several functions
+  (`test/x86/isel/pass_two_functions.mi`).
+- The preamble mostly repeats the input's header, so it is not tracked by
+  default. `--preamble` adds a `// ```preamble` block after the input's own
+  declarations and imports; `--postamble` adds a `// ```postamble` block after
+  the last function's block. Once there, a block is compared and updated
+  without the option, and stays even when its part prints nothing; delete it
+  to stop tracking that part.
+- Since every block line is a comment, a test with blocks reads as the same
+  input.
+
+Function boundaries come from the MIR scanner, not from the text: a function
+starts with `func` as the first token of a line and ends with the brace that
+closes it, which must be the last token of its line. Braces, `//`, and fences
+inside quoted strings, context data, or comments therefore cannot move a
+boundary, and hand-written files need not follow the printer's layout. Files
+use `\n` line endings; a carriage return is an error.
+
+### Checking and updating
 
 ```bash
 cg_test.py --check test/x86/isel/pass_abs.mi
 cg_test.py --update test/x86/isel/pass_abs.mi
-git diff -- test/x86/isel/pass_abs.expected
+git diff -- test/x86/isel/pass_abs.mi
 ```
 
-`--update` runs and verifies the requested passes before replacing the expected
-file. `--check` prints a unified diff and fails on any difference. No pattern
-language or FileCheck matching is involved. The `.t` wrapper checks the three
-examples and compares their outputs against full LLVM pipeline selection;
-it never executes generated machine code. Regenerate ordinary `.t` expectations
-with `prysk -i -y --shell="$(command -v bash)" test/x86/isel/mir_single_pass.t`,
-or move its generated `.t.err` into place and inspect the diff.
+`--check` runs the RUN line, verifying every pass as usual, and compares each
+tracked part with its block literally. For each function that differs, it
+prints a unified diff whose headers name the function and the block's lines in
+the test and in `FILE.mi.err`, and it exits with status 1. `FILE.mi.err` is
+the file `--update` would write: moving it over the test accepts the output,
+as with a prysk `.t.err`; a passing check removes a stale one. A function
+without a block, a block whose function printed nothing, a block out of place
+(after something other than its function), and output for a function the test
+lacks are failures as well.
 
-The sibling format keeps the input directly parseable and avoids a custom
-trailing-section grammar. It costs one small output file per input, and literal
-SSA names make some unrelated naming changes visible. A conventional `.t` file
-with inline expected MIR remains suitable when one input exercises several
-commands; it uses the same driver and prysk's existing update workflow. A RUN
-header is convenient for the common one-input, one-pass test, while explicit
-`.t` commands cover ranges, diagnostics, and output comparisons.
+`--update` rewrites the blocks in place, through a temporary file and a rename,
+and prints the diffs and the blocks it added or removed. It inserts a missing
+block, removes blocks of functions without output and blocks out of place, and
+leaves every other line byte-identical. Updating again changes nothing.
+No pattern language or FileCheck matching is involved.
+
+pytest collects every `.mi` file below `test/` that has a `// RUN:` line as one
+test (`conftest.py`), and runs the check in-process, since importing the
+backend costs more than a check. `scripts/test.sh` therefore runs them with the
+rest of the suite: a new test is just a new `.mi` file, without a `.t`
+wrapper. `.mi` files without a RUN line, such as
+`test/mir/*.mi`, are inputs of other tests and are not collected. Update from
+pytest with `--update-mi`; add `-s` to see what changed:
+
+```bash
+bash scripts/test.sh test/x86/isel/pass_abs.mi
+bash scripts/test.sh -s --update-mi test/x86/isel/
+```
+
+`test/x86/isel/mir_single_pass.t` compares the standalone output of each
+checked-in isel capture with the full LLVM pipeline's selection result, which
+catches drift between a captured input and the pipeline it came from.
+`mir_driver.t` covers start options, reprinting, and the update workflow. It
+never executes generated machine code. Regenerate ordinary `.t` expectations
+with `prysk -i -y --shell="$(command -v bash)" test/x86/isel/mir_driver.t`.
+
+### Tradeoffs
+
+Inline blocks keep a test in one file, put each function's output next to its
+input, and survive renames and copies together. They cost a format of their
+own: function spans have to be found, which is why they come from the
+scanner, and an update rewrites the test file, which is why it keeps all other
+lines untouched. The sibling `.expected` file used before needed neither, and
+kept the input free of output, at the price of a second file per test and of
+reading the two side by side. Literal SSA names make some unrelated naming
+changes visible either way.
+
+A conventional `.t` file with inline expected MIR remains suitable when one
+input exercises several commands; it uses the same driver and prysk's existing
+update workflow. A RUN header is convenient for the common one-input, one-pass
+test, while explicit `.t` commands cover ranges, diagnostics, and output
+comparisons.
 
 ## Text conventions
 
