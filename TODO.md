@@ -590,12 +590,13 @@ discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still
   only become `.weak`.
-- Remaining thread-local forms (doc/x86_isel.md): TLS descriptors
-  (`-mtls-dialect=gnu2`), `call *__tls_get_addr@GOTPCREL(%rip)` for modules
-  with "RtLibUseGOT" (`-fno-plt`), pointers in address spaces 256/257 as
-  `%gs:`/`%fs:` accesses, and the large code model. ELF's four standard TLS
-  models and Darwin descriptors are implemented; CSE shares the calls for
-  one variable.
+- Thread-local variables (doc/x86_isel.md): `call
+  *__tls_get_addr@GOTPCREL(%rip)` for modules with "RtLibUseGOT"
+  (`-fno-plt`), pointers in address spaces 256/257 as `%gs:`/`%fs:`
+  accesses, and the large code model. On Darwin each access
+  calls through the descriptor, as llc does, even for a variable of the
+  module that is accessed several times; CSE shares only the calls for one
+  variable.
 
 The parser also carries GC names, prefix/prologue data, personality
 functions and metadata attachments; parsing and round-tripping them does not

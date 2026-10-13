@@ -4,7 +4,9 @@
 operations of x86/generic_ops.py that compute it in its TLS model: the
 thread pointer plus an offset (local and initial exec), __tls_get_addr
 (general dynamic), the module's block from __tls_get_addr plus an offset
-(local dynamic), or on Darwin a call through the variable's descriptor. Run
+(local dynamic), with TLS descriptors the thread pointer plus the offset a
+descriptor call returns (general and local dynamic), or on Darwin a call
+through the variable's descriptor. Run
 it in lower_x86_mir(), after constant expressions are expanded and before
 ABI planning. The design, and why the calls take no state, are in
 doc/x86_isel.md.
@@ -24,6 +26,7 @@ from mir.mifunction import MIFunction
 from x86.generic_ops import (
     I_ThreadPointer,
     I_TLSAddress,
+    I_TLSDescriptor,
     I_TLSModuleBase,
     I_TLSOffset,
     I_TLVAddress,
@@ -51,6 +54,18 @@ def tls_model(variable: GlobalValue, shared_library: bool) -> ThreadLocalMode:
     return declared if declared.value > model.value else model
 
 
+# The symbol whose TLS descriptor gives the offset of the module's block, which
+# the linker defines (local dynamic with TLS descriptors).
+TLS_MODULE_BASE = "_TLS_MODULE_BASE_"
+
+
+def _thread_pointer(operation: Operation, policy: X86Policy) -> Operation:
+    typ = g.value_type(operation.results[0])
+    return emit_before(
+        operation, I_ThreadPointer, typ, (), segment=policy.thread_pointer_segment
+    )
+
+
 def _expand(
     operation: Operation, policy: X86Policy, module_base: list[str]
 ) -> Operation:
@@ -67,24 +82,32 @@ def _expand(
         raise ValueError(f"No thread-local variables for {policy.object_format}")
     model = tls_model(variable, policy.shared_library)
     if model is ThreadLocalMode.GENERAL_DYNAMIC:
+        if policy.tls_descriptors:
+            # The descriptor call returns the offset from the thread pointer.
+            base = _thread_pointer(operation, policy)
+            offset = emit_before(
+                operation, I_TLSDescriptor, IntegerType(64), (), symbol=symbol
+            )
+            return emit_before(operation, ops.I_PtrAdd, typ, (base, offset))
         return emit_before(operation, I_TLSAddress, typ, (), symbol=symbol)
-    if model is ThreadLocalMode.LOCAL_DYNAMIC:
+    descriptor = model is ThreadLocalMode.LOCAL_DYNAMIC and policy.tls_descriptors
+    if model is ThreadLocalMode.LOCAL_DYNAMIC and not descriptor:
         # Any variable of the module names its block; using one for the whole
         # function lets CSE share the call.
         if not module_base:
             module_base.append(symbol)
         base = emit_before(operation, I_TLSModuleBase, typ, (), symbol=module_base[0])
     else:
-        base = emit_before(
-            operation,
-            I_ThreadPointer,
-            typ,
-            (),
-            segment=policy.thread_pointer_segment,
-        )
-    offset = emit_before(
-        operation, I_TLSOffset, IntegerType(64), (), symbol=symbol, model=model
-    )
+        base = _thread_pointer(operation, policy)
+    i64 = IntegerType(64)
+    offset = emit_before(operation, I_TLSOffset, i64, (), symbol=symbol, model=model)
+    if descriptor:
+        # The offset of the module's block plus that of the variable in it:
+        # the address matcher opens one term at a time and needs each step to
+        # fit an address, which (thread pointer + block) + offset would not
+        # with an index; the call is one value CSE shares among variables.
+        block = emit_before(operation, I_TLSDescriptor, i64, (), symbol=TLS_MODULE_BASE)
+        offset = emit_before(operation, ops.I_Add, i64, (block, offset))
     return emit_before(operation, ops.I_PtrAdd, typ, (base, offset))
 
 

@@ -35,12 +35,13 @@ from llvm_ir.float_format import (
     parse_float_literal,
     with_hex_point,
 )
-from llvm_ir.globals import GlobalValue
+from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
     InlineAsm,
     OperandBundle,
 )
+from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments
 from mir.data import data_string
 from mir.mioperation import FixedRegisterResult
@@ -418,6 +419,28 @@ def _parse_global(parse: Parser, name: OperationName) -> dict[str, Any]:
     return values
 
 
+def _thread_local_variable(
+    symbol: GlobalValue, mode: ThreadLocalMode
+) -> GlobalVariable:
+    """A declaration of the thread-local variable `symbol` names, with the
+    model its IR declared: all that lowering reads of it. The type of its
+    contents is not recorded; i8 stands in."""
+    assert isinstance(symbol.type, lt.PointerType)
+    return GlobalVariable(
+        lt.IntegerType(8),
+        symbol.name,
+        symbol.linkage,
+        mode,
+        False,
+        None,
+        visibility=symbol.visibility,
+        dll_storage_class=symbol.dll_storage_class,
+        dso_local=symbol.dso_local,
+        unnamed_addr=symbol.unnamed_addr,
+        address_space_id=symbol.type.address_space_id,
+    )
+
+
 def _fill_num_arguments(operation: Operation, attributes: dict[str, Any]) -> None:
     attributes.setdefault("num_arguments", implied_num_arguments(operation))
 
@@ -446,9 +469,13 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         try:
             payload = _fragments(parse).constant(values.pop(key))
             if name in (ops.I_Global, ops.I_ThreadLocal):
+                mode = ThreadLocalMode.GENERAL_DYNAMIC
+                if name is ops.I_ThreadLocal:
+                    mode = values.pop("tls", mode)
                 if (
                     not isinstance(payload, GlobalValue)
                     or not values.keys() <= DEFAULT_GLOBAL_ATTRIBUTES.keys()
+                    or not isinstance(mode, ThreadLocalMode)
                 ):
                     raise parse.fail("invalid global payload or symbol attributes")
                 for field_name, default in DEFAULT_GLOBAL_ATTRIBUTES.items():
@@ -456,6 +483,8 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                     if type(value) is not type(default):
                         raise parse.fail(f"invalid global attribute '{field_name}'")
                     setattr(payload, field_name, value)
+                if name is ops.I_ThreadLocal:
+                    payload = _thread_local_variable(payload, mode)
             elif (
                 values
                 or (name is ops.I_InlineAsm and not isinstance(payload, InlineAsm))

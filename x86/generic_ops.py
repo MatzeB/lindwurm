@@ -35,6 +35,12 @@ I_TLSAddress = OperationName(
 I_TLSModuleBase = OperationName(
     "I_X86TLSModuleBase", namespace="x86", text_name="tls_module_base"
 )
+# The offset of a variable, or with `_TLS_MODULE_BASE_` of the module's block,
+# from the thread pointer (i64): a call through its TLS descriptor (general
+# and local dynamic with `-mtls-dialect=gnu2`).
+I_TLSDescriptor = OperationName(
+    "I_X86TLSDescriptor", namespace="x86", text_name="tls_descriptor"
+)
 # Darwin: a call through the variable's descriptor.
 I_TLVAddress = OperationName(
     "I_X86TLVAddress", namespace="x86", text_name="tlv_address"

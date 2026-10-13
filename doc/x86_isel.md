@@ -465,6 +465,8 @@ and pure:
 - local and initial exec: `I_PtrAdd(I_X86ThreadPointer, I_X86TLSOffset)`;
 - local dynamic: `I_PtrAdd(I_X86TLSModuleBase, I_X86TLSOffset)`;
 - general dynamic: `I_X86TLSAddress`;
+- general and local dynamic with TLS descriptors: the thread pointer plus
+  `I_X86TLSDescriptor` (see below);
 - Mach-O: `I_X86TLVAddress`.
 
 This is the design the task suggested, and it was taken for what it buys:
@@ -518,10 +520,50 @@ function in it, which returns the address in RAX and keeps every other
 register but RDI, the flags and the vector registers (LLVM's
 `CSR_64_TLS_Darwin`).
 
-Not done: TLS descriptors (`-mtls-dialect=gnu2`), `call
-*__tls_get_addr@GOTPCREL(%rip)` for `-fno-plt` ("RtLibUseGOT"), the large code
-model, x32, and the address spaces 256 and 257 that make any pointer
-`%gs`- or `%fs`-relative. Thread-local aliases fail like all aliases.
+### TLS descriptors
+
+`X86Policy.tls_descriptors` replaces `__tls_get_addr` by a call through
+the variable's TLS descriptor. It is LLVM's default on Fuchsia
+(`Triple::hasDefaultTLSDESC()`), and what `-mtls-dialect=gnu2` asks for
+elsewhere. Clang does not record that in the IR, so `cg_test.py
+--enable-tlsdesc` (llc's `-enable-tlsdesc`) sets it, and `llpc` passes it on
+from `-mtls-dialect=gnu2`:
+
+| model | address of `x` | load of `x` |
+|---|---|---|
+| general dynamic | `leaq x@tlsdesc(%rip), %rax`; `callq *x@tlscall(%rax)`; `addq %fs:0, %rax` | the call; `movl %fs:(%rax), %eax` |
+| local dynamic | the call for `_TLS_MODULE_BASE_`; `movq %fs:0, %r`; `leaq x@DTPOFF(%r,%rax), %r` | the call; `movl %fs:x@DTPOFF(%rax), %eax` |
+
+The descriptor's function returns an offset from the thread pointer, not an
+address. So `I_X86TLSDescriptor` is an i64 like `I_X86TLSOffset`, and the
+expansion is the thread pointer plus that offset. Local dynamic adds the
+offset the descriptor of `_TLS_MODULE_BASE_` gives for the module's block
+to the variable's `@DTPOFF` in it.
+
+Every function names the same symbol for the block, so CSE leaves one call,
+as it does for `__tls_get_addr`; the linker defines the symbol. The block
+offset and the variable offset are added first, and the thread pointer to
+that sum. The address matcher opens one term at a time and keeps only steps
+that still fit an address. Adding the call's result to the thread pointer
+first would leave three registers at the step that brings in an index.
+Ordered this way, segment, base register, displacement and index all fit.
+`select_tls_add()` folds the `%fs:0` load into the `addq` that forms an
+address, as llc does.
+
+The function keeps every register but RAX and the flags (the x86-64
+TLSDESC ABI), so `TLS_desc64` carries a clobber mask of those two, and
+allocation keeps everything else in registers across the call. It still
+counts as a call for the frame, which keeps the stack aligned as llc does.
+The vzeroupper pass treats only a call that clobbers every YMM register as
+one that wants the upper halves clean: a YMM value may live across a
+descriptor call, and a `vzeroupper` in front of it would destroy it.
+
+### Not done
+
+`call *__tls_get_addr@GOTPCREL(%rip)` for `-fno-plt` ("RtLibUseGOT"), the
+large code model, x32, and the address spaces 256 and 257 that make any
+pointer `%gs`- or `%fs`-relative. Thread-local aliases fail like all
+aliases.
 
 ## Arithmetic
 

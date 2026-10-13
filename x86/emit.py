@@ -55,6 +55,7 @@ from .gen.instructions import (
     I_MULX64Hrr,
     I_TLS_addr64,
     I_TLS_base_addr64,
+    I_TLS_desc64,
     I_TLSCall_64,
 )
 from .gen.registers import X86SubReg
@@ -399,6 +400,7 @@ _RIP_RELOCATIONS = {
     RelocationType.TLSGD: "@TLSGD",
     RelocationType.TLSLD: "@TLSLD",
     RelocationType.TLVP: "@TLVP",
+    RelocationType.TLSDESC: "@tlsdesc",
 }
 
 
@@ -577,6 +579,10 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_TLS_base_addr64: "leaq\t$sym, %rdi\n\tcallq\t__tls_get_addr@PLT",
     # Darwin: call the function in the variable's descriptor with its address.
     I_TLSCall_64: "movq\t$sym, %rdi\n\tcallq\t*(%rdi)",
+    # The TLS descriptor's function, called with the descriptor's address;
+    # the call names the symbol again for the linker (`$tlscall`, filled in
+    # by `_emit_operation()`), which may rewrite both instructions.
+    I_TLS_desc64: "leaq\t$sym, %rax\n\tcallq\t*$tlscall(%rax)",
 }
 _AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_V_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
@@ -642,6 +648,13 @@ def _emit_operation(
             )
             operand_string = operand_to_str(operation, operand_spec)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
+    if operation_name is I_TLS_desc64:
+        address = operation.properties.sym.address
+        assert isinstance(address, ConstantAddress)
+        symbol = address.symbol_or_stackaddress
+        assert isinstance(symbol, str)
+        tlscall = _symbol_name(ctx, symbol) + "@tlscall"
+        asmstring = asmstring.replace("$tlscall", tlscall)
 
     out.write(asmstring)
     out.write("\n")

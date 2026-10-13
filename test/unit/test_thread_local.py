@@ -76,25 +76,26 @@ def test_shared_library_from_module_flags(flags: str, shared_library: bool) -> N
 
 
 @pytest.mark.parametrize(
-    ("triple", "segment", "object_format"),
+    ("triple", "segment", "descriptors", "object_format"),
     [
-        ("", True, ObjectFormat.ELF),
-        ("x86_64-unknown-linux-gnu", True, ObjectFormat.ELF),
-        ("x86_64-linux-android", True, ObjectFormat.ELF),
-        ("x86_64-unknown-linux-musl", False, ObjectFormat.ELF),
-        ("x86_64-unknown-freebsd14.0", False, ObjectFormat.ELF),
-        ("x86_64-unknown-fuchsia", True, ObjectFormat.ELF),
-        ("x86_64-apple-macosx11.0.0", False, ObjectFormat.MACHO),
+        ("", True, False, ObjectFormat.ELF),
+        ("x86_64-unknown-linux-gnu", True, False, ObjectFormat.ELF),
+        ("x86_64-linux-android", True, False, ObjectFormat.ELF),
+        ("x86_64-unknown-linux-musl", False, False, ObjectFormat.ELF),
+        ("x86_64-unknown-freebsd14.0", False, False, ObjectFormat.ELF),
+        ("x86_64-unknown-fuchsia", True, True, ObjectFormat.ELF),
+        ("x86_64-apple-macosx11.0.0", False, False, ObjectFormat.MACHO),
     ],
 )
 def test_policy_from_triple(
-    triple: str, segment: bool, object_format: ObjectFormat
+    triple: str, segment: bool, descriptors: bool, object_format: ObjectFormat
 ) -> None:
     module = _module(
         f'target triple = "{triple}"\ndefine void @f() {{\n  ret void\n}}\n'
     )
     policy = x86_policy(module.functions[0])
     assert policy.thread_pointer_segment is segment
+    assert policy.tls_descriptors is descriptors
     assert policy.object_format is object_format
 
 

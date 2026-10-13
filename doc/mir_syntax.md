@@ -200,7 +200,8 @@ Constants and globals put their payload first and without a key:
 `g.iconst [-7]`, `g.fconst [0x1.8p+0]`, and `g.global [@name]`, with the pointer type spelled out only
 when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol
 attributes after it (`g.global [@name, dso_local=true]`); `g.thread_local`
-is written the same way.
+is written the same way, plus the TLS model the IR declares where it is not
+general dynamic (`g.thread_local [@x, tls=$g.tls.initial_exec]`).
 
 A `g.fconst` value is exact in the format of its `llvm<...>` result type and
 prints as a C style hexadecimal literal: `0x1.8p+0`, `-0x0p+0`, `0x1p-1074`.

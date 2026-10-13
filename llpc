@@ -138,6 +138,7 @@ def main(argv: list[str]) -> int:
     regalloc = "current"
     stack_coloring = True
     isel_am_protect = True
+    tls_descriptors = False
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
@@ -155,6 +156,10 @@ def main(argv: list[str]) -> int:
             stack_coloring = arg == "--stack-coloring"
         elif arg in ("--x86-isel-am-protect", "--no-x86-isel-am-protect"):
             isel_am_protect = arg == "--x86-isel-am-protect"
+        elif arg.startswith("-mtls-dialect="):
+            # Clang leaves the dialect out of the IR; tell the backend.
+            tls_descriptors = arg == "-mtls-dialect=gnu2"
+            compile_flags.append(arg)
         elif arg == "-o" or arg.startswith("-o"):
             output = arg[2:] or next(args, None)
             if output is None:
@@ -260,6 +265,7 @@ def main(argv: list[str]) -> int:
                         *(["--regalloc", regalloc] if regalloc != "current" else []),
                         *([] if stack_coloring else ["--no-stack-coloring"]),
                         *([] if isel_am_protect else ["--no-x86-isel-am-protect"]),
+                        *(["--enable-tlsdesc"] if tls_descriptors else []),
                         "-o",
                         assembly,
                     ],

@@ -67,14 +67,16 @@ class RelocationType(Enum):
     # the thread pointer (local exec) or from its module's block (local
     # dynamic), both absolute 32-bit values; and RIP-relative references to
     # the GOT entry holding the thread pointer offset (initial exec), to the
-    # GOT pair `__tls_get_addr` takes (general and local dynamic), and to a
-    # Darwin variable's descriptor.
+    # GOT pair `__tls_get_addr` takes (general and local dynamic), to a
+    # Darwin variable's descriptor, and to a variable's TLS descriptor in the
+    # GOT (general and local dynamic with `-mtls-dialect=gnu2`).
     TPOFF = 5
     DTPOFF = 6
     GOTTPOFF = 7
     TLSGD = 8
     TLSLD = 9
     TLVP = 10
+    TLSDESC = 11
 
 
 class Segment(Enum):

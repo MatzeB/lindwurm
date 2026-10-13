@@ -21,7 +21,7 @@ from .. import isel
 from ..cconv import CALL_CLOBBERS
 from ..gen import instructions as insn
 from ..gen.registers import CLS_VR128, R_EFLAGS, R_RAX, R_RDI
-from ..generic_ops import I_TLSOffset
+from ..generic_ops import I_ThreadPointer, I_TLSDescriptor, I_TLSOffset
 from ..operands import (
     ConstantAddress,
     RelocationType,
@@ -41,6 +41,10 @@ _TLV_CLOBBERS: RegisterUnits = (
     | R_EFLAGS.register_units
     | CLS_VR128.register_units
 )
+
+# A TLS descriptor's function keeps every register but the RAX it returns the
+# offset in and the flags (the x86-64 TLSDESC ABI, LLVM's TLS_desc64).
+_DESCRIPTOR_CLOBBERS: RegisterUnits = R_RAX.register_units | R_EFLAGS.register_units
 
 # The relocation of an offset's immediate or displacement, by model.
 OFFSET_RELOCATIONS = {
@@ -90,26 +94,45 @@ def select_tls_offset(ctx: X86ISel, operation: Operation) -> Value:
     return add_reg_res(mov, op.RES_dst)
 
 
-def select_initial_exec_add(ctx: X86ISel, operation: Operation) -> Value | None:
-    """`addq x@GOTTPOFF(%rip), %r` for a pointer plus an initial exec offset
-    nothing else reads, as llc writes the address of such a variable."""
-    base, offset = g.data_inputs(operation)
-    if not (
-        g.matches(offset, I_TLSOffset)
-        and g.attr(offset, "model") is ThreadLocalMode.INITIAL_EXEC
-        and len(offset.uses) == 1
-    ):
-        return None
+def _add_memory(
+    ctx: X86ISel,
+    operation: Operation,
+    register: Value,
+    address: ConstantAddress,
+    segment: Segment | None,
+) -> Value:
+    """`addq` of memory nobody writes while the function runs to `register`."""
     op = insn.I_ADD64rm
     add = new_mi_operation(op, isel_parent(ctx, operation))
     add_state_op(add, op.OP_state, isel.isel_arbitrary_state(ctx))
-    isel._isel_reg_op(ctx, add, op.OP_src1, base)
-    address = ConstantAddress(0, RelocationType.GOTTPOFF, g.attr(offset, "symbol"))
-    add_address_op(add, op.OP_src2, address, None, None, 0)
+    isel._isel_reg_op(ctx, add, op.OP_src1, register)
+    add_address_op(add, op.OP_src2, address, None, None, 0, segment)
     add_state_res(add, op.RES_state)
     result = add_reg_res(add, op.RES_dst)
     add_reg_res(add, op.RES_EFLAGS)
     return result
+
+
+def select_tls_add(ctx: X86ISel, operation: Operation) -> Value | None:
+    """A pointer plus a thread-local part that is a load, as llc writes these
+    addresses: `addq x@GOTTPOFF(%rip), %r` for an initial exec offset
+    nothing else reads, and `addq %fs:0, %r` for the thread pointer plus the
+    offset a TLS descriptor call returns."""
+    base, offset = g.data_inputs(operation)
+    if (
+        g.matches(offset, I_TLSOffset)
+        and g.attr(offset, "model") is ThreadLocalMode.INITIAL_EXEC
+        and len(offset.uses) == 1
+    ):
+        address = ConstantAddress(0, RelocationType.GOTTPOFF, g.attr(offset, "symbol"))
+        return _add_memory(ctx, operation, base, address, None)
+    if (
+        g.matches(base, I_ThreadPointer)
+        and g.attr(base, "segment")
+        and g.matches(offset, I_TLSDescriptor)
+    ):
+        return _add_memory(ctx, operation, offset, ConstantAddress(0), Segment.FS)
+    return None
 
 
 def _call(
@@ -150,6 +173,17 @@ def select_tls_module_base(ctx: X86ISel, operation: Operation) -> Value:
         insn.I_TLS_base_addr64,
         ConstantAddress(0, RelocationType.TLSLD, symbol),
         CALL_CLOBBERS,
+    )
+
+
+def select_tls_descriptor(ctx: X86ISel, operation: Operation) -> Value:
+    symbol = g.attr(operation, "symbol")
+    return _call(
+        ctx,
+        operation,
+        insn.I_TLS_desc64,
+        ConstantAddress(0, RelocationType.TLSDESC, symbol),
+        _DESCRIPTOR_CLOBBERS,
     )
 
 

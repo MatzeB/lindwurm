@@ -329,6 +329,7 @@ from ..generic_ops import (
     I_FPToUI64,
     I_ThreadPointer,
     I_TLSAddress,
+    I_TLSDescriptor,
     I_TLSModuleBase,
     I_TLSOffset,
     I_TLVAddress,
@@ -3765,7 +3766,7 @@ def _isel_address(ctx: X86ISel, block: Block, source_value: Value) -> Value:
 def _isel_ptradd(ctx: X86ISel, operation: Operation) -> Value:
     if (result := _isel_carry_arithmetic(ctx, operation, subtract=False)) is not None:
         return result
-    if (result := _isel_tls.select_initial_exec_add(ctx, operation)) is not None:
+    if (result := _isel_tls.select_tls_add(ctx, operation)) is not None:
         return result
     return _isel_address(ctx, isel_parent(ctx, operation), g.result_value(operation))
 
@@ -5034,6 +5035,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     I_TLSOffset: _isel_tls.select_tls_offset,
     I_TLSAddress: _isel_tls.select_tls_address,
     I_TLSModuleBase: _isel_tls.select_tls_module_base,
+    I_TLSDescriptor: _isel_tls.select_tls_descriptor,
     I_TLVAddress: _isel_tls.select_tlv_address,
     generic_ops.I_Constant: _isel_constant,
     generic_ops.I_IConst: _isel_native_int_constant,

@@ -143,6 +143,7 @@ class CGContext:
     select_diamonds: bool = True
     x86_isel_am_protect: bool = True
     cmov_conversion: bool = True
+    tls_descriptors: bool = False
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
@@ -623,6 +624,8 @@ def configured_policy(ctx: CGContext, policy: X86Policy) -> X86Policy:
         policy = replace(policy, select_diamonds=False)
     if not ctx.cmov_conversion:
         policy = replace(policy, cmov_conversion=False)
+    if ctx.tls_descriptors:
+        policy = replace(policy, tls_descriptors=True)
     if ctx.early_tail_duplication is not None:
         policy = replace(policy, early_tail_duplication=ctx.early_tail_duplication)
     if ctx.tail_duplication is not None:
@@ -1177,6 +1180,13 @@ def main(argv: list[str] | None = None) -> None:
         help="keep every cmov instead of branching in hot loops",
     )
     parser.add_argument(
+        "--enable-tlsdesc",
+        dest="tls_descriptors",
+        action="store_true",
+        help="reach thread-local variables through TLS descriptors where "
+        "__tls_get_addr would be called (-mtls-dialect=gnu2)",
+    )
+    parser.add_argument(
         "--early-tail-duplication",
         type=int,
         metavar="N",
@@ -1353,6 +1363,7 @@ def main(argv: list[str] | None = None) -> None:
             select_diamonds=args.select_diamonds,
             x86_isel_am_protect=args.x86_isel_am_protect,
             cmov_conversion=args.cmov_conversion,
+            tls_descriptors=args.tls_descriptors,
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,
             early_tail_duplication_frame_frequency=(

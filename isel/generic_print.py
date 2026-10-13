@@ -37,6 +37,7 @@ from llvm_ir.instructions import (
     InlineAsm,
     OperandBundle,
 )
+from llvm_ir.thread_local import ThreadLocalMode
 from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
@@ -253,11 +254,15 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
             symbol = text.getvalue()
             if symbol.startswith("ptr @"):
                 symbol = symbol.removeprefix("ptr ")
-            attributes = ", ".join(
+            fields = [
                 f"{name}={_format_value(getattr(source.value, name))}"
                 for name, default in DEFAULT_GLOBAL_ATTRIBUTES.items()
                 if getattr(source.value, name) != default
-            )
+            ]
+            mode = getattr(source.value, "thread_local_mode", None)
+            if mode is not None and mode is not ThreadLocalMode.GENERAL_DYNAMIC:
+                fields.append(f"tls={_format_value(mode)}")
+            attributes = ", ".join(fields)
             out.write(f" [{symbol}, {attributes}]" if attributes else f" [{symbol}]")
             return
         details = {"constant": text.getvalue()}

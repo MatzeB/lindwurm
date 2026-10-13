@@ -104,6 +104,10 @@ class X86Policy:
     # can use the %fs segment instead of loading it: LLVM relies on this for
     # glibc, Android and Fuchsia only (X86DAGToDAGISel::matchLoadInAddress).
     thread_pointer_segment: bool = True
+    # General and local dynamic call through TLS descriptors (`-mtls-dialect=
+    # gnu2`, llc's -enable-tlsdesc) instead of __tls_get_addr: by default on
+    # Fuchsia only, as LLVM's Triple::hasDefaultTLSDESC().
+    tls_descriptors: bool = False
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -260,15 +264,19 @@ def subtarget_features(
     return features
 
 
+def _is_fuchsia(triple: bytes) -> bool:
+    return any(c.startswith(b"fuchsia") for c in triple.lower().split(b"-"))
+
+
 def _thread_pointer_segment(triple: bytes) -> bool:
     """Whether %fs:0 holds the thread pointer, as LLVM assumes for glibc
     (Linux without musl, also an empty triple, which means the host's),
     Android and Fuchsia."""
     if not triple:
         return True
-    components = triple.lower().split(b"-")
-    if any(component.startswith(b"fuchsia") for component in components):
+    if _is_fuchsia(triple):
         return True
+    components = triple.lower().split(b"-")
     linux = any(component.startswith(b"linux") for component in components[1:])
     return linux and not any(
         component.startswith(b"musl") for component in components[2:]
@@ -337,6 +345,7 @@ def x86_policy(function: Function) -> X86Policy:
         and bool(module.module_flag("PIC Level"))
         and not module.module_flag("PIE Level"),
         thread_pointer_segment=_thread_pointer_segment(triple),
+        tls_descriptors=_is_fuchsia(triple),
         frame_pointer_attribute=frame_pointer,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,

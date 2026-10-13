@@ -318,6 +318,14 @@ def adjust(data: dict[str, Instance]) -> None:
         instance["Defs"] = [d for d in instance["Defs"] if d["def"] == "RAX"]
         instance["clobbers"] = 1
         instance["AsmString"] = ""
+    # The TLS descriptor call (`-mtls-dialect=gnu2`) is one more, which keeps
+    # every register but its result and the flags. LLVM defines EAX and kills
+    # the rest of RAX after it; the offset it returns is all of RAX.
+    desc = data["TLS_desc64"]
+    desc["Uses"] = []
+    desc["Defs"] = [{"def": "RAX", "kind": "def", "printable": "RAX"}]
+    desc["clobbers"] = 1
+    desc["AsmString"] = ""
 
     # Imported direct tail calls already have their stack/epilogue in place.
     # Keep a real terminal jump with an explicit memory-state dependency; ABI

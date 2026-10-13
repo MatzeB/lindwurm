@@ -87,11 +87,18 @@ def _dirties_ymm(operation: Operation) -> bool:
 
 
 def _clears_ymm(operation: Operation) -> bool:
-    """Calls, returns and tail calls, which want the upper halves clean."""
+    """Calls, returns and tail calls, which want the upper halves clean. A
+    call whose clobbers keep the YMM registers, such as that of a TLS
+    descriptor, is none: a YMM value may live across it."""
     name = operation.name
-    return isinstance(name, MIOperationName) and (
-        name.control_flow is ControlFlowShape.EXIT or name.has_trait(MI_CLOBBERS)
-    )
+    if not isinstance(name, MIOperationName):
+        return False
+    if name.control_flow is ControlFlowShape.EXIT:
+        return True
+    if not name.has_trait(MI_CLOBBERS):
+        return False
+    clobbers = operation.properties.clobbers
+    return all(clobbers & register.register_units for register in CLS_VR256.members)
 
 
 def _dirty_points(
