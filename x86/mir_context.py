@@ -8,6 +8,7 @@ operands. This is a testing format, not a stable cross-version interchange ABI.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import fields, replace
 from enum import Enum
 from io import StringIO
@@ -220,8 +221,13 @@ def capture_context(
     policy: X86Policy,
     *,
     include_source: bool = False,
+    file_symbols: Collection[str] = (),
 ) -> None:
-    """Attach a fresh context immediately before writing a captured function."""
+    """Attach a fresh context immediately before writing a captured function.
+
+    `file_symbols` names the functions written into the same file; parsing
+    reserves them for every function, so the context need not list them.
+    """
     prepare_value_names(function)
     declarations: dict[str, str] = {}
     for block in function:
@@ -250,7 +256,12 @@ def capture_context(
         metadata["types"] = out.getvalue()
     if declarations:
         metadata["declarations"] = "\n".join(declarations.values())
-    reserved = source.parent.symbols.keys() - declarations.keys() - {source.name}
+    reserved = (
+        source.parent.symbols.keys()
+        - declarations.keys()
+        - {source.name}
+        - set(file_symbols)
+    )
     if reserved:
         # Pool naming consults the module namespace, including unused globals.
         # Only their names are needed, not initializers or other function bodies.
@@ -269,8 +280,12 @@ def capture_context(
     function.capture_metadata = metadata
 
 
-def restore_context(function: MIFunction) -> None:
-    """Restore target facts after the parser has resolved SSA references."""
+def restore_context(function: MIFunction, file_symbols: Collection[str] = ()) -> None:
+    """Restore target facts after the parser has resolved SSA references.
+
+    `file_symbols` names the functions of the same file, which the source
+    namespace holds without the context listing them.
+    """
     metadata = function.capture_metadata
     if {"start_before", "start_occurrence"} & metadata.keys():
         raise ParseError("pass boundaries belong in RUN options, not MIR context")
@@ -338,7 +353,7 @@ def restore_context(function: MIFunction) -> None:
         for constant in function.constant_pool:
             assert isinstance(constant, GlobalVariable)
             module.symbols.pop(constant.name, None)
-        for name in _list(metadata, "reserved_symbols"):
+        for name in (*_list(metadata, "reserved_symbols"), *file_symbols):
             module.symbols.setdefault(
                 name,
                 GlobalValue(
