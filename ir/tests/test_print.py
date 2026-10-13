@@ -32,16 +32,16 @@ class IntType(Type):
 def test_default_value_names_are_stable() -> None:
     names = DefaultValueNames()
     value, block = Block().add_argument(Type()), Block()
-    assert names.get(value) == "v0"
+    assert names.get(value) == "0"
     assert names.get(block) == "block1"
-    assert names.get(value) == "v0"
+    assert names.get(value) == "0"
     named = Block()
     names.names[named] = "entry"
     assert names.get(named) == "entry"
     argument = named.add_argument(Type())
-    assert names.get(argument) == "v3"
+    assert names.get(argument) == "1"
     assert names.get(named) == "entry"
-    assert names.get(argument) == "v3"
+    assert names.get(argument) == "1"
 
 
 def test_print_invalid_value() -> None:
@@ -80,7 +80,7 @@ def test_print_operation_results_attributes_and_operand_hooks() -> None:
     print_operation(ctx, operation)
     assert (
         out.getvalue()
-        == "    sum:i32, carry:i32 = add [7] x<0>, $INVALID_VALUE, y<2>\n"
+        == "    %sum:i32, %carry:i32 = add [7] %x<0>, $INVALID_VALUE, %y<2>\n"
     )
 
 
@@ -95,7 +95,7 @@ def test_print_block_arguments_operations_and_edge_values() -> None:
     names = DefaultValueNames({source: "entry", target: "exit", argument: "arg"})
     print_block(PrintContext(out, names), source)
     assert out.getvalue() == (
-        "  entry(arg:i32) {\n    sink arg\n    > exit arg, $INVALID_VALUE\n  }\n"
+        "  entry(%arg:i32) {\n    sink %arg\n    > exit %arg, $INVALID_VALUE\n  }\n"
     )
 
 
@@ -116,5 +116,13 @@ def test_custom_type_printer_is_used_for_arguments_and_results() -> None:
     print_block(PrintContext(out, names, print_type=print_type), block)
     assert types == [arg.type, result.type]
     assert (
-        out.getvalue() == "  entry(arg:custom) {\n    result:custom = constant\n  }\n"
+        out.getvalue() == "  entry(%arg:custom) {\n    %result:custom = constant\n  }\n"
     )
+
+
+def test_value_names_are_quoted() -> None:
+    value = Block().add_argument(Type())
+    names = DefaultValueNames({value: 'two "words"'})
+    out = StringIO()
+    print_value_name(PrintContext(out, names), value)
+    assert out.getvalue() == '%"two \\22words\\22"'

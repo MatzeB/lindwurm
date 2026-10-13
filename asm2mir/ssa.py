@@ -304,12 +304,8 @@ def build_ssa(
     for block in function.blocks:
         for argument in block.arguments:
             constraint = argument.type
-            name = (
-                constraint.register.asmname
-                if isinstance(constraint, FixedRegisterResult)
-                else "state"
-            )
-            set_value_name(argument, name)
+            if isinstance(constraint, FixedRegisterResult):
+                set_value_name(argument, constraint.register.asmname)
     function.add_property(SCHEDULED)
     function.add_property(REGISTERS_ASSIGNED)
     context = MIVerifyContext()

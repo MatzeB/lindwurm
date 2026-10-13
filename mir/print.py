@@ -15,8 +15,8 @@ from io import StringIO
 from typing import TextIO
 
 from ir.ir import Block, Operation, Type, Value, value_block
+from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
-from llvm_print.print import format_name
 
 from .data import format_data
 from .jump_table import jump_tables
@@ -28,6 +28,7 @@ from .mifunction import (
     get_value_name,
     has_no_edge_hoist,
     is_landing_pad,
+    prepare_value_names,
 )
 from .mioperation import (
     FixedRegisterOperand,
@@ -54,6 +55,11 @@ class MIValueNames:
         name = get_value_name(value)
         if isinstance(value, Block) and name in ("frame", "jump_tables"):
             return quote_string(name)
+        if isinstance(value, Value):
+            numbered = (
+                self.function is not None and id(value) in self.function.numbered_values
+            )
+            return name if numbered else format_name(name)
         return quote_name(name)
 
 
@@ -69,12 +75,12 @@ def print_subregister_index(
 ) -> None:
     if subregister_index is None:
         return
-    out.write(f"@{subregister_index.name}")
+    out.write(f":{subregister_index.name}")
 
 
 def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
     if isinstance(type, FixedRegisterOperand):
-        out.write(f":%{type.expected_register.name}")
+        out.write(f":${type.expected_register.name}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassOperand):
         out.write(f":{type.register_class.name}")
@@ -99,14 +105,14 @@ def print_type(out: PrintContext, type: Type) -> None:
     the register it was given.
     """
     if isinstance(type, FixedRegisterResult):
-        out.write(f":%{type.register.name}")
+        out.write(f":${type.register.name}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassResult):
         register = type._register
         if register is None:
             out.write(f":{type.register_class.name}")
         else:
-            out.write(f":{register.name}")
+            out.write(f":{type.register_class.name}[${register.name}]")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
@@ -169,7 +175,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         if stack_object.offset is not None:
             out.write(f", offset={stack_object.offset}")
         if stack_object.pushed is not None:
-            out.write(f", pushed={stack_object.pushed.name}")
+            out.write(f", pushed=${stack_object.pushed.name}")
         out.write("\n")
     if frame_size != 0:
         out.write(f"    size={frame_size}\n")
@@ -193,6 +199,7 @@ def print_file(
 
 
 def print_function(out: PrintContext, function: MIFunction) -> None:
+    prepare_value_names(function)
     out.write(f"func @{format_name(function.name)}")
     for property, keyword in FUNCTION_PROPERTY_KEYWORDS:
         if function.has_property(property):

@@ -72,7 +72,7 @@ does not have MIR's `SCHEDULED` property.
 dialect through the MIR hooks. The target reader
 registers both generic and machine opcodes. Generic operands may be bare SSA
 names; machine operands still require their constraints. Both use the same
-explicit `    > destination values` block exits.
+explicit `    > destination %value, %value` block exits.
 
 Block labels and SSA names live in `MIFunction.value_names`, shared by blocks,
 block arguments, and operation results. Block labels have their own namespace:
@@ -86,11 +86,11 @@ Types distinguish transfer from legalization even when the widths agree:
 - `i32` is an LLVM logical type; `i32<i32>` is a legalized 32-bit carrier.
 - `i32<i5>` retains a five-bit integer in a 32-bit carrier.
 - `i64<ptr addrspace(3)>` retains a pointer's address space.
-- `i32<i5>[%RDI,signext=32]` also records its ABI register and extension.
+- `i32<i5>[$RDI,signext=32]` also records its ABI register and extension.
 - Vectors, arrays, and literal structs use LLVM syntax. Identified types use
   `llvm("%name")`, avoiding ambiguity with fixed-register constraints.
 
-Properties are named, for example `I_Load [align=4, ordering=%AtomicOrdering.ACQUIRE,
+Properties are named, for example `I_Load [align=4, ordering=$AtomicOrdering.ACQUIRE,
 volatile=true] pointer, state`. Predicate enums, arithmetic flags, memory widths,
 GEP element types, call signatures, calling conventions and argument attributes
 survive parsing as typed attributes. Attribute-group contents are flattened into

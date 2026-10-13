@@ -404,24 +404,24 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @store_le_element {
-    entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:state = AnyState
-      v.10:state = MOV64mr %fs:@le_array@TPOFF(,#2,8) | v:state, v.1:GR64, v.0:GR64
+    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+      %10:state = AnyState
+      %11:state = MOV64mr $fs:@le_array@TPOFF(,#2,8) | %0:state, %2:GR64, %1:GR64
       RET64
-      > exit v.10, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %11, %3, %4, %5, %6, %7, %8, %9
     }
-    exit(v.11:state, v.12:%RSP, v.13:%RBX, v.14:%RBP, v.15:%R12, v.16:%R13, v.17:%R14, v.18:%R15) {
+    exit(%12:state, %13:$RSP, %14:$RBX, %15:$RBP, %16:$R12, %17:$R13, %18:$R14, %19:$R15) {
     }
   }
   func @address_ie {
-    entry(v:state, v.0:%RSP, v.1:%RBX, v.2:%RBP, v.3:%R12, v.4:%R13, v.5:%R14, v.6:%R15) {
-      v.7:state = AnyState
-      v.8:state, v.9:GR64, v.10:%EFLAGS = ADD64rm @ie_definition@GOTTPOFF | v.11:state, v.12:GR64
-      v.11:state = ARBITRARY state
-      v.13:state, v.12:GR64 = MOV64rm %fs:0 | v.11:state
+    entry(%0:state, %1:$RSP, %2:$RBX, %3:$RBP, %4:$R12, %5:$R13, %6:$R14, %7:$R15) {
+      %8:state = AnyState
+      %9:state, %10:GR64, %11:$EFLAGS = ADD64rm @ie_definition@GOTTPOFF | %12:state, %14:GR64
+      %12:state = ARBITRARY state
+      %13:state, %14:GR64 = MOV64rm $fs:0 | %12:state
       RET64
-      > exit v, v.9, v.0, v.1, v.2, v.3, v.4, v.5, v.6
+      > exit %0, %10, %1, %2, %3, %4, %5, %6, %7
     }
-    exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
+    exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15) {
     }
   }

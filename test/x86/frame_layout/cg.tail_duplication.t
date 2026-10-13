@@ -171,47 +171,47 @@ predecessor, which passes its own values to the exit.
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @varint {
-    entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
-      v.9:%EFLAGS = TEST8rr v.10:GR64@sub_8bit, v.10:GR64@sub_8bit
-      v.11:state = AnyState
-      v.12:state, v.10:GR64@sub_32bit = MOVZX32rm8 (#1) | v:state, v.0:GR64
-      v.13:GR64@sub_32bit = MOV32ri 1
-      v.14:GR64@sub_32bit = MOV32ri 2
-      v.15:GR64@sub_32bit = MOV32ri 3
-      JCC_1 %CC.NOT_SIGN | v.9:%EFLAGS
-      > one v.12
-      > more v.12
+    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+      %10:$EFLAGS = TEST8rr %13:GR64:sub_8bit, %13:GR64:sub_8bit
+      %11:state = AnyState
+      %12:state, %13:GR64:sub_32bit = MOVZX32rm8 (#1) | %0:state, %1:GR64
+      %14:GR64:sub_32bit = MOV32ri 1
+      %15:GR64:sub_32bit = MOV32ri 2
+      %16:GR64:sub_32bit = MOV32ri 3
+      JCC_1 $CC.NOT_SIGN | %10:$EFLAGS
+      > one %12
+      > more %12
     }
-    one(v.16:state) {
-      v.17:state = MOV64mr (#2) | v.16:state, v.10:GR64, v.1:GR64
+    one(%17:state) {
+      %18:state = MOV64mr (#2) | %17:state, %13:GR64, %2:GR64
       RET64
-      > exit v.17, v.13, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %18, %14, %3, %4, %5, %6, %7, %8, %9
     }
-    two(v.18:state) {
-      v.19:GR64@sub_32bit, v.20:%EFLAGS = OR32rr v.21:GR64@sub_32bit, v.22:GR64@sub_32bit
-      v.23:state = MOV64mr (#2) | v.18:state, v.19:GR64, v.1:GR64
+    two(%19:state) {
+      %20:GR64:sub_32bit, %21:$EFLAGS = OR32rr %39:GR64:sub_32bit, %38:GR64:sub_32bit
+      %22:state = MOV64mr (#2) | %19:state, %20:GR64, %2:GR64
       RET64
-      > exit v.23, v.14, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %22, %15, %3, %4, %5, %6, %7, %8, %9
     }
-    three(v.24:state) {
-      v.25:GR64@sub_32bit, v.26:%EFLAGS = OR32rr v.27:GR64@sub_32bit, v.28:GR64@sub_32bit
-      v.27:GR64@sub_32bit, v.29:%EFLAGS = SHL32ri 7 | v.30:GR64@sub_32bit
-      v.31:state, v.28:GR64@sub_32bit = MOVZX32rm8 2(#1) | v.24:state, v.0:GR64
-      v.30:GR64@sub_32bit, v.32:%EFLAGS = OR32rr v.33:GR64@sub_32bit, v.21:GR64@sub_32bit
-      v.33:GR64@sub_32bit, v.34:%EFLAGS = AND32ri 127 | v.22:GR64@sub_32bit
-      v.35:state = MOV64mr (#2) | v.31:state, v.25:GR64, v.1:GR64
+    three(%23:state) {
+      %24:GR64:sub_32bit, %25:$EFLAGS = OR32rr %26:GR64:sub_32bit, %29:GR64:sub_32bit
+      %26:GR64:sub_32bit, %27:$EFLAGS = SHL32ri 7 | %30:GR64:sub_32bit
+      %28:state, %29:GR64:sub_32bit = MOVZX32rm8 2(#1) | %23:state, %1:GR64
+      %30:GR64:sub_32bit, %31:$EFLAGS = OR32rr %32:GR64:sub_32bit, %39:GR64:sub_32bit
+      %32:GR64:sub_32bit, %33:$EFLAGS = AND32ri 127 | %38:GR64:sub_32bit
+      %34:state = MOV64mr (#2) | %28:state, %24:GR64, %2:GR64
       RET64
-      > exit v.35, v.15, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %34, %16, %3, %4, %5, %6, %7, %8, %9
     }
-    more(v.36:state) {
-      v.37:%EFLAGS = TEST8rr v.22:GR64@sub_8bit, v.22:GR64@sub_8bit
-      v.38:state, v.22:GR64@sub_32bit = MOVZX32rm8 1(#1) | v.36:state, v.0:GR64
-      v.21:GR64@sub_32bit, v.39:%EFLAGS = SHL32ri 7 | v.40:GR64@sub_32bit
-      v.40:GR64@sub_32bit, v.41:%EFLAGS = AND32ri 127 | v.10:GR64@sub_32bit
-      JCC_1 %CC.NOT_SIGN | v.37:%EFLAGS
-      > two v.38
-      > three v.38
+    more(%35:state) {
+      %36:$EFLAGS = TEST8rr %38:GR64:sub_8bit, %38:GR64:sub_8bit
+      %37:state, %38:GR64:sub_32bit = MOVZX32rm8 1(#1) | %35:state, %1:GR64
+      %39:GR64:sub_32bit, %40:$EFLAGS = SHL32ri 7 | %41:GR64:sub_32bit
+      %41:GR64:sub_32bit, %42:$EFLAGS = AND32ri 127 | %13:GR64:sub_32bit
+      JCC_1 $CC.NOT_SIGN | %36:$EFLAGS
+      > two %37
+      > three %37
     }
-    exit(v.42:state, v.43:%RAX, v.44:%RSP, v.45:%RBX, v.46:%RBP, v.47:%R12, v.48:%R13, v.49:%R14, v.50:%R15) {
+    exit(%43:state, %44:$RAX, %45:$RSP, %46:$RBX, %47:$RBP, %48:$R12, %49:$R13, %50:$R14, %51:$R15) {
     }
   }

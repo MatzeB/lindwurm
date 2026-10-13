@@ -4,45 +4,45 @@ Simplify the bitcasts of generic MIR.
 
   $ simplify_test.py ${TESTDIR}/simplify.bitcast.ll
   func @constant {
-    entry(state:state) {
-      v:i32 = I_Constant [constant="i32 1065353216"]
+    entry(%0:state) {
+      %1:i32 = I_Constant [constant="i32 1065353216"]
       I_Return
-      > exit state, v
+      > exit %0, %1
     }
-    exit(v.0:state, v.1:i32) {
+    exit(%2:state, %3:i32) {
     }
   }
   func @vector_constant {
-    entry(state:state) {
-      v:i32 = I_Constant [constant="i32 131073"]
+    entry(%0:state) {
+      %1:i32 = I_Constant [constant="i32 131073"]
       I_Return
-      > exit state, v
+      > exit %0, %1
     }
-    exit(v.0:state, v.1:i32) {
+    exit(%2:state, %3:i32) {
     }
   }
   func @identity {
-    entry(state:state, x:i32) {
+    entry(%0:state, %x:i32) {
       I_Return
-      > exit state, x
+      > exit %0, %x
     }
-    exit(v:state, v.0:i32) {
+    exit(%1:state, %2:i32) {
     }
   }
   func @pair {
-    entry(state:state, x:i64) {
+    entry(%0:state, %x:i64) {
       I_Return
-      > exit state, x
+      > exit %0, %x
     }
-    exit(v.0:state, v.1:i64) {
+    exit(%1:state, %2:i64) {
     }
   }
   func @kept {
-    entry(state:state, x:i32) {
-      r:float = I_BitCast x
+    entry(%0:state, %x:i32) {
+      %r:float = I_BitCast %x
       I_Return
-      > exit state, r
+      > exit %0, %r
     }
-    exit(v:state, v.0:float) {
+    exit(%1:state, %2:float) {
     }
   }

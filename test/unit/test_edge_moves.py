@@ -202,27 +202,27 @@ def test_hoist_and_argument_removal_refresh_transfers(
     monkeypatch.setattr(edge_moves, "_live_in_units", checked_solve)
     function = parse_mir_fragment(
         StringIO("""func @moves scheduled registers_assigned {
-  entry(s:state, a:%RDI, b:%RSI) {
-    flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
-    JCC_1 %CC.EQUAL | flags:%EFLAGS
-  > left s, a
-  > right s, b
+  entry(%s:state, %a:$RDI, %b:$RSI) {
+    %flags:$EFLAGS = TEST32rr %a:GR64:sub_32bit, %a:GR64:sub_32bit
+    JCC_1 $CC.EQUAL | %flags:$EFLAGS
+  > left %s, %a
+  > right %s, %b
   }
-  left(sl:state, x:%RDI) {
-    copied_x:%RAX = MOV64rr x:GR64
+  left(%sl:state, %x:$RDI) {
+    %copied_x:$RAX = MOV64rr %x:GR64
     JMP_1
-  > join sl
+  > join %sl
   }
-  right(sr:state, y:%RSI) {
-    copied_y:%RCX = MOV64rr y:GR64
+  right(%sr:state, %y:$RSI) {
+    %copied_y:$RCX = MOV64rr %y:GR64
     JMP_1
-  > join sr
+  > join %sr
   }
-  join(sj:state) {
+  join(%sj:state) {
     RET64
-  > exit sj
+  > exit %sj
   }
-  exit(end:state) {}
+  exit(%end:state) {}
 }
 """)
     )[0]

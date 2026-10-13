@@ -99,12 +99,12 @@ def test_phi_affinities_favor_the_hot_fixed_use() -> None:
 def test_tied_read_commutes_to_dying_operand() -> None:
     function = _parse("""
 func @commute scheduled {
- entry(a:%RDI, b:%RSI) {
-  sum:GR64@sub_32bit, flags:%EFLAGS = ADD32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+ entry(%a:$RDI, %b:$RSI) {
+  %sum:GR64:sub_32bit, %flags:$EFLAGS = ADD32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
   RET64
- > exit sum, a
+ > exit %sum, %a
  }
- exit(result:%RSI, keep:%RDI) {}
+ exit(%result:$RSI, %keep:$RDI) {}
 }
 """)
     x86_allocate_registers(function, allocator="two-phase")
@@ -118,8 +118,8 @@ func @commute scheduled {
 def test_non_tied_compare_does_not_probe_condition_code_commutation() -> None:
     function = _parse("""
 func @compare scheduled {
- entry(a:%RDI, b:%RSI) {
-  flags:%EFLAGS = CMP32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+ entry(%a:$RDI, %b:$RSI) {
+  %flags:$EFLAGS = CMP32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
   RET64
  > exit
  }
@@ -141,11 +141,11 @@ def test_deferred_transfer_retargets_only_an_available_producer_destination(
 ) -> None:
     function = _parse("""
 func @retarget scheduled {
- entry(a:%RDI, busy:%RBX) {
+ entry(%a:$RDI, %busy:$RBX) {
   RET64
- > exit a, busy
+ > exit %a, %busy
  }
- exit(result:%RBX, keep:%RCX) {}
+ exit(%result:$RBX, %keep:$RCX) {}
 }
 """)
     block = function.entry()
@@ -179,11 +179,11 @@ func @retarget scheduled {
 def test_long_cycle_uses_swaps_when_all_registers_are_occupied() -> None:
     function = _parse("""
 func @cycle scheduled {
- entry(a:%RAX, b:%RBX, c:%RCX) {
+ entry(%a:$RAX, %b:$RBX, %c:$RCX) {
   RET64
- > exit a, b, c
+ > exit %a, %b, %c
  }
- exit(x:%RBX, y:%RCX, z:%RAX) {}
+ exit(%x:$RBX, %y:$RCX, %z:$RAX) {}
 }
 """)
     ctx = _context(function)

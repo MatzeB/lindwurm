@@ -131,28 +131,30 @@ def test_large_shared_join_graph_is_flattened_without_recursion() -> None:
 @pytest.mark.parametrize(
     ("replacement", "error"),
     [
-        ("joined:state = StateJoin", "at least one state input"),
+        ("%joined:state = StateJoin", "at least one state input"),
         (
-            "joined:state = StateJoin p:GR64, right:state",
+            "%joined:state = StateJoin %p:GR64, %right:state",
             "state operand constraints",
         ),
-        ("joined:state = StateJoin p:state, right:state", "Expected state"),
-        ("StateJoin left:state, right:state", "exactly one state result"),
+        ("%joined:state = StateJoin %p:state, %right:state", "Expected state"),
+        ("StateJoin %left:state, %right:state", "exactly one state result"),
         (
-            "joined:state, extra:state = StateJoin left:state, right:state",
+            "%joined:state, %extra:state = StateJoin %left:state, %right:state",
             "exactly one state result",
         ),
         (
-            "joined:GR64 = StateJoin left:state, right:state",
+            "%joined:GR64 = StateJoin %left:state, %right:state",
             "exactly one state result",
         ),
     ],
 )
 def test_verifier_rejects_malformed_joins(replacement: str, error: str) -> None:
-    text = MIR.replace("joined:state = StateJoin left:state, right:state", replacement)
+    text = MIR.replace(
+        "%joined:state = StateJoin %left:state, %right:state", replacement
+    )
     # A result-less operation cannot be referenced by the following store.
     if replacement.startswith("StateJoin"):
-        text = text.replace("| joined:state,", "| left:state,")
+        text = text.replace("| %joined:state,", "| %left:state,")
     assert any(error in message for message in _errors(_parse(text)))
 
 
@@ -167,8 +169,12 @@ def test_verifier_checks_join_definition_order() -> None:
 
 
 def test_parse_print_roundtrip_including_noncanonical_joins() -> None:
-    for inputs in ("left:state", "left:state, left:state", "left:state, right:state"):
-        function = _parse(MIR.replace("left:state, right:state", inputs))
+    for inputs in (
+        "%left:state",
+        "%left:state, %left:state",
+        "%left:state, %right:state",
+    ):
+        function = _parse(MIR.replace("%left:state, %right:state", inputs))
         _check(function)
         printed = _print(function)
         assert _print(_parse(printed)) == printed
@@ -265,8 +271,8 @@ def test_instruction_distances_ignore_joins() -> None:
     # live-through values instead of removing them as this block's definitions.
     function = _parse(
         MIR.replace(
-            "    joined:state = StateJoin",
-            "    JMP_1\n  > body\n  }\n  body() {\n    joined:state = StateJoin",
+            "    %joined:state = StateJoin",
+            "    JMP_1\n  > body\n  }\n  body() {\n    %joined:state = StateJoin",
         )
     )
     _check(function)

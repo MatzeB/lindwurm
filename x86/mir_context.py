@@ -33,7 +33,7 @@ from llvm_print.print import (
     print_struct_type_name,
 )
 from mir.data import DataValue, data_string
-from mir.mifunction import MIFunction, get_value_name
+from mir.mifunction import MIFunction, prepare_value_names
 from mir.parse import ParseError
 from target.registers import Register
 from x86.gen import registers
@@ -167,7 +167,7 @@ def _read_convention(data: Any) -> CallingConvention | None:
 
 def _call_key(call: Operation) -> str:
     # Calls always have a state or value result; no unstable instruction indexes.
-    return get_value_name(call.results[0])
+    return str(call.results[0])
 
 
 def _abi_data(plan: ABIPlan) -> dict[str, Any]:
@@ -198,6 +198,7 @@ def capture_context(
     policy: X86Policy,
 ) -> None:
     """Attach a fresh context immediately before writing a captured function."""
+    prepare_value_names(function)
     declarations: dict[str, str] = {}
     for block in function:
         for operation in block:
@@ -233,7 +234,7 @@ def capture_context(
         metadata["abi"] = _abi_data(function.abi_plan)
     if function.defined_values:
         metadata["defined_values"] = list[DataValue](
-            sorted(get_value_name(v) for v in function.defined_values)
+            sorted(str(v) for v in function.defined_values)
         )
     if function.constant_pool:
         out = StringIO()
@@ -277,7 +278,7 @@ def restore_context(function: MIFunction) -> None:
             g for g in module.globals if isinstance(g, GlobalVariable)
         ]
         values = {
-            get_value_name(v): v
+            str(v): v
             for block in function
             for v in (*block.arguments, *(v for op in block for v in op.results))
         }

@@ -25,9 +25,12 @@ from mir.scan import (
     AT,
     COLON,
     COMMA,
+    DOLLAR,
+    LBRACKET,
     LPAREN,
     PERCENT,
     PIPE,
+    RBRACKET,
     RPAREN,
     Number,
     OperandIndex,
@@ -94,31 +97,9 @@ def _register_classes_by_name() -> dict[str, RegisterClass]:
     }
 
 
-def _classes_for_registers() -> dict[str, RegisterClass]:
-    """A class to give a result that prints only the register it was assigned.
-
-    After allocation `print_type` writes the register, not the class it was
-    picked from, so the class has to be guessed on the way back. The widest
-    class holding the register recovers the original in practice -- `GR64` for
-    every general purpose register -- and the verifier only asks that the
-    register is a member.
-    """
-    result: dict[str, RegisterClass] = {}
-    for register_class in _REGISTER_CLASSES.values():
-        for register in register_class.members:
-            best = result.get(register.name)
-            if best is None or (len(register_class.members), register_class.name) > (
-                len(best.members),
-                best.name,
-            ):
-                result[register.name] = register_class
-    return result
-
-
 _OPERATIONS = _operation_names()
 _REGISTERS = _registers_by_name()
 _REGISTER_CLASSES = _register_classes_by_name()
-_CLASS_FOR_REGISTER = _classes_for_registers()
 
 
 def lookup_operation_name(name: str) -> OperationName | None:
@@ -126,7 +107,9 @@ def lookup_operation_name(name: str) -> OperationName | None:
 
 
 def _parse_subregister_index(parse: Parser) -> X86SubReg | None:
-    if not parse.maybe(AT):
+    if not parse.maybe(COLON):
+        if parse.token is AT:
+            raise parse.fail("subregister annotations use :sub_32bit, not @")
         return None
     name = parse.expect_name("a subregister index")
     subregister_index = X86SubReg.__members__.get(name)
@@ -144,7 +127,9 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
     if parse.maybe_name("state"):
         return type_state
 
-    if parse.maybe(PERCENT):
+    if parse.token is PERCENT:
+        raise parse.fail("physical registers use '$', not '%'")
+    if parse.maybe(DOLLAR):
         name = parse.expect_name("a register")
         register = _REGISTERS.get(name)
         if register is None:
@@ -156,15 +141,18 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
 
     name = parse.expect_name("a register class")
     register_class = _REGISTER_CLASSES.get(name)
-    register = None
     if register_class is None:
-        # No `%`, and not a class: an allocated result printing its register.
-        register = _REGISTERS.get(name)
-        if register is None:
-            raise parse.fail(f"unknown register class '{name}'")
+        raise parse.fail(f"unknown register class '{name}'; registers require '$'")
+    register = None
+    if parse.maybe(LBRACKET):
         if not for_result:
-            raise parse.fail(f"operand constrained to bare register '{name}'")
-        register_class = _CLASS_FOR_REGISTER[name]
+            raise parse.fail("only results may have an assigned register")
+        parse.expect(DOLLAR)
+        register_name = parse.expect_name("an assigned register")
+        register = _REGISTERS.get(register_name)
+        if register is None or register not in register_class.members:
+            raise parse.fail(f"register '{register_name}' is not in class '{name}'")
+        parse.expect(RBRACKET)
 
     subregister_index = _parse_subregister_index(parse)
     if for_result:
@@ -227,9 +215,9 @@ def _resolve_stack_reference(
 
 def _parse_address(parse: Parser) -> AddressProperties:
     """`12345(#1,#2,4)` -- the constant part, then base, index and scale,
-    with a segment in front: `%fs:x@TPOFF`."""
+    with a segment in front: `$fs:@x@TPOFF`."""
     segment = None
-    if parse.maybe(PERCENT):
+    if parse.maybe(DOLLAR):
         name = parse.expect_name("a segment register")
         try:
             segment = Segment(name)
@@ -290,7 +278,7 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
         case "CCODE":
             code = parse.parse_symbol()
             if not isinstance(code, CCODE):
-                raise parse.fail("expected a %CC condition code")
+                raise parse.fail("expected a $CC condition code")
             return code
         case _:
             raise parse.fail(f"no parser for property type '{field.type}'")

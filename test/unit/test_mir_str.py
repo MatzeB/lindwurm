@@ -45,21 +45,21 @@ def test_generic_mir_strings_and_reprs() -> None:
     set_value_name(exit_argument, "returned")
 
     setup_dunder_str()
-    expected_operation = "output:state = step input"
+    expected_operation = "%output:state = step %input"
     expected_block = (
-        "  entry(input:state) {\n"
-        "    output:state = step input\n"
-        "    > exit output\n"
+        "  entry(%input:state) {\n"
+        "    %output:state = step %input\n"
+        "    > exit %output\n"
         "  }\n"
     )
     assert str(operation) == expected_operation
     assert str(entry) == expected_block
     assert str(function) == (
-        "func @f {\n" + expected_block + "  exit(returned:state) {\n  }\n}\n"
+        "func @f {\n" + expected_block + "  exit(%returned:state) {\n  }\n}\n"
     )
     assert str(operation) == expected_operation
-    assert str(argument) == "input"
-    assert str(result) == "output"
+    assert str(argument) == "%input"
+    assert str(result) == "%output"
     assert repr(function) == "<MIFunction f of 2 blocks>"
     assert repr(entry) == f"<Block at {id(entry):#x}>"
     assert repr(operation) == f"<Operation step in {entry!r}>"
@@ -87,11 +87,11 @@ def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
 
 def test_block_and_value_with_same_name_roundtrip() -> None:
     source = """func @f {
-  entry(entry:state) {
+  entry(%entry:state) {
     RET64
-    > exit entry
+    > exit %entry
   }
-  exit(exit:state) {
+  exit(%exit:state) {
   }
 }
 """
@@ -127,7 +127,7 @@ def test_x86_strings_include_immediates_addresses_and_frame() -> None:
     setup_dunder_str(print_context)
     instruction_text = str(constant)
     assert "MOV32ri 42" in instruction_text
-    assert ":GR64@sub_32bit" in instruction_text
+    assert ":GR64:sub_32bit" in instruction_text
     function_text = str(function)
     assert instruction_text in function_text
     assert "consume@PLT" in function_text
@@ -148,7 +148,7 @@ def test_detached_objects_print_without_a_function() -> None:
     operation = Operation(OperationName("step"))
     operation.add_result(type_state)
     operation.add_operand(INVALID_VALUE)
-    assert str(operation) == '"$disconnected$":state = step $INVALID_VALUE'
+    assert str(operation) == "%$disconnected$:state = step $INVALID_VALUE"
     assert str(Block()) == '  "$disconnected$" {\n  }\n'
     assert str(MIFunction(container=None)) == 'func @"" {\n}\n'
 
@@ -156,11 +156,11 @@ def test_detached_objects_print_without_a_function() -> None:
 def test_unset_operation_and_edge_operands_roundtrip() -> None:
     source = """func @f {
   entry {
-    v:GR64 = MOV64rr $INVALID_VALUE
+    %v:GR64 = MOV64rr $INVALID_VALUE
     RET64
     > exit $INVALID_VALUE
   }
-  exit(result:GR64) {
+  exit(%result:GR64) {
   }
 }
 """
@@ -191,11 +191,11 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
     with pytest.raises(ParseError):
         parse_mir_fragment(
             StringIO(f"""func @f {{
-  entry(s:state) {{
+  entry(%s:state) {{
     RET64
     {edge}
   }}
-  exit(out:state) {{
+  exit(%out:state) {{
   }}
 }}
 """)

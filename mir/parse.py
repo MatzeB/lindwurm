@@ -119,13 +119,15 @@ class Parser:
     scanner: Scanner
     context: ParseContext
     function: MIFunction = field(init=False, default_factory=lambda: MIFunction(None))
-    values: dict[str, Value] = field(init=False, default_factory=dict)
+    values: dict[tuple[bool, str], Value] = field(init=False, default_factory=dict)
     blocks: dict[str, Block] = field(init=False, default_factory=dict)
     block_lines: dict[str, int] = field(init=False, default_factory=dict)
     stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
     jump_tables: dict[int, MIJumpTable] = field(init=False, default_factory=dict)
     dialect_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
+
+    value_numbered: bool = field(init=False, default=False)
 
     # ---------------------------------------------------------------- tokens
 
@@ -138,17 +140,17 @@ class Parser:
 
     def parse_symbol(self) -> Enum:
         """Resolve a dotted named constant, separately from physical registers."""
-        self.expect(PERCENT)
+        self.expect(DOLLAR)
         symbol = self.expect_name("a symbolic constant (namespace.name)")
         prefix, dot, name = symbol.partition(".")
         if not dot:
-            raise self.fail(f"expected a symbolic constant namespace in '%{symbol}'")
+            raise self.fail(f"expected a symbolic constant namespace in '${symbol}'")
         enum = self.context.symbol_namespaces.get(prefix)
         if enum is None:
             raise self.fail(f"unknown symbolic constant namespace '{prefix}'")
         value = enum.__members__.get(name)
         if value is None:
-            raise self.fail(f"unknown symbolic constant '%{symbol}'")
+            raise self.fail(f"unknown symbolic constant '${symbol}'")
         return value
 
     def fail(self, message: str) -> ParseError:
@@ -171,6 +173,16 @@ class Parser:
             raise self.fail(f"expected {what}, got '{token.text}'")
         self.advance()
         return token.text
+
+    def expect_value_name(self) -> str:
+        if not self.maybe(PERCENT):
+            raise self.fail("expected SSA value '%name'; bare value names are obsolete")
+        token = self.token
+        self.value_numbered = isinstance(token, Number) and token.text.isdecimal()
+        if self.value_numbered:
+            self.advance()
+            return token.text
+        return self.expect_name("an SSA value name after '%'")
 
     def expect_number(self, what: str) -> int:
         token = self.token
@@ -221,17 +233,19 @@ class Parser:
     def stack_object_named(self, name: str) -> StackObject | None:
         return self.stack_objects.get(name)
 
-    def _resolve_value(self, operand: Operand, name: str, line: int) -> None:
-        value = self.values.get(name)
+    def _resolve_value(
+        self, operand: Operand, name: str, line: int, numbered: bool
+    ) -> None:
+        value = self.values.get((numbered, name))
         if value is None:
-            raise ParseError(f"line {line}: '{name}' is not defined")
+            raise ParseError(f"line {line}: '%{name}' is not defined")
         operand.set(value)
 
-    def _define_value(self, value: Value, name: str) -> None:
-        if name in self.values:
-            raise self.fail(f"'{name}' is defined twice")
-        self.values[name] = value
-        set_value_name(value, name)
+    def _define_value(self, value: Value, name: str, numbered: bool) -> None:
+        if (numbered, name) in self.values:
+            raise self.fail(f"'%{name}' is defined twice")
+        self.values[numbered, name] = value
+        set_value_name(value, name, numbered=numbered)
 
     # -------------------------------------------------------------- function
 
@@ -392,6 +406,7 @@ class Parser:
                             raise self.fail(f"unknown stack model '{model}'") from error
                         continue
                     if kind == "pushed":
+                        self.expect(DOLLAR)
                         register_name = self.expect_name("a register")
                         register = self.context.lookup_register(register_name)
                         if register is None:
@@ -432,10 +447,10 @@ class Parser:
 
         if self.maybe(LPAREN):
             while not self.maybe(RPAREN):
-                argument_name = self.expect_name("a block argument name")
+                argument_name = self.expect_value_name()
                 constraint = self._parse_annotation(for_result=True)
                 argument = block.add_argument(constraint)
-                self._define_value(argument, argument_name)
+                self._define_value(argument, argument_name, self.value_numbered)
                 if not self.maybe(COMMA):
                     self.expect(RPAREN)
                     break
@@ -469,7 +484,7 @@ class Parser:
         self.end_of_line()
 
     def _parse_annotation(self, for_result: bool) -> Type:
-        """The `:GR64@sub_32bit` that follows a value name."""
+        """The `:GR64:sub_32bit` that follows a value name."""
         self.expect(COLON)
         if self.maybe_name("contents"):
             self.expect(LPAREN)
@@ -492,16 +507,23 @@ class Parser:
     # ------------------------------------------------------------- operation
 
     def _parse_operation(self, block: Block) -> None:
-        results: list[tuple[str, Type]] = []
-        opcode = self.expect_name("an operation or result name")
-        while self.token is COLON:
-            results.append((opcode, self._parse_annotation(for_result=True)))
-            if self.maybe(COMMA):
-                opcode = self.expect_name("a result name")
-                continue
+        results: list[tuple[str, Type, bool]] = []
+        if self.token is PERCENT:
+            while True:
+                result_name = self.expect_value_name()
+                results.append(
+                    (
+                        result_name,
+                        self._parse_annotation(for_result=True),
+                        self.value_numbered,
+                    )
+                )
+                if not self.maybe(COMMA):
+                    break
             self.expect(EQUAL)
-            opcode = self.expect_name("an operation name")
-            break
+        opcode = self.expect_name("an operation name or '%name' result")
+        if self.token is COLON:
+            raise self.fail("result names require '%'; bare value names are obsolete")
 
         name = self.context.lookup_operation_name(opcode)
         if name is None:
@@ -511,9 +533,9 @@ class Parser:
         operation = Operation(name=name, block=block, properties=properties)
         block.operations.append(operation)
 
-        for result_name, constraint in results:
+        for result_name, constraint, numbered in results:
             result = operation.add_result(constraint)
-            self._define_value(result, result_name)
+            self._define_value(result, result_name, numbered)
 
         if self.token is not NEWLINE and self.token is not RBRACE:
             self._parse_operands(operation)
@@ -539,7 +561,8 @@ class Parser:
             return
 
         line = self.scanner.token_line
-        name = self.expect_name("an operand")
+        name = self.expect_value_name()
+        numbered = self.value_numbered
         if self.token is COLON:
             constraint = self._parse_annotation(for_result=False)
             assert isinstance(
@@ -552,14 +575,14 @@ class Parser:
                 ),
             )
             operand = add_mi_operand(operation, constraint)
-            self.defer(lambda: self._resolve_value(operand, name, line))
+            self.defer(partial(self._resolve_value, operand, name, line, numbered))
             return
 
         if not is_mi_operation(operation):
             operand = operation.add_operand()
             if isinstance(operation.properties, MIOperationProperties):
                 operand_constraints(operation).append(None)
-            self.defer(partial(self._resolve_value, operand, name, line))
+            self.defer(partial(self._resolve_value, operand, name, line, numbered))
             return
         raise self.fail(f"expected a constraint for operand '{name}'")
 
@@ -575,10 +598,10 @@ class Parser:
                     )
             else:
                 line = self.scanner.token_line
-                name = self.expect_name("an edge operand")
+                name = self.expect_value_name()
                 self.defer(
-                    lambda operand=operand, name=name, line=line: self._resolve_value(
-                        operand, name, line
+                    partial(
+                        self._resolve_value, operand, name, line, self.value_numbered
                     )
                 )
             if not self.maybe(COMMA):

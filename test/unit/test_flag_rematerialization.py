@@ -178,23 +178,24 @@ def test_unsupported_producer_is_unchanged() -> None:
 
 
 def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
-    saves = "sp:%RSP, bx:%RBX, bp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15"
+    saves = "%sp:$RSP, %bx:$RBX, %bp:$RBP, %r12:$R12, %r13:$R13, %r14:$R14, %r15:$R15"
     restored = (
-        "sp1:%RSP, bx1:%RBX, bp1:%RBP, r121:%R12, r131:%R13, r141:%R14, r151:%R15"
+        "%sp1:$RSP, %bx1:$RBX, %bp1:$RBP, %r121:$R12, "
+        "%r131:$R13, %r141:$R14, %r151:$R15"
     )
     return parse_mir_fragment(
         StringIO(
             f"""
     func @repaired {{
-      entry(s:state, p:%RDI, q:%RSI, {saves}) {{
-        zero:g = MOV32ri 0
+      entry(%s:state, %p:$RDI, %q:$RSI, {saves}) {{
+        %zero:g = MOV32ri 0
         {body}
         RET64
-      > exit {state}, {result}, sp, bx, bp, r12, r13, r14, r15
+      > exit %{state}, %{result}, %sp, %bx, %bp, %r12, %r13, %r14, %r15
       }}
-      exit(end:state, result:%RAX, {restored}) {{}}
+      exit(%end:state, %result:$RAX, {restored}) {{}}
     }}
-    """.replace(":g", ":GR64@sub_32bit")
+    """.replace(":g", ":GR64:sub_32bit")
         )
     )[0]
 
@@ -202,11 +203,11 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
 def test_nested_memory_compares_unfold_only_the_blocked_load() -> None:
     function = _parse(
         """
-        sa:state, fa:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
-        sb:state, fb:%EFLAGS = CMP32mi (#1), 0 | sa:state, q:GR64
-        one:g = MOV32ri 1
-        b:g = CMOV32rr %CC.EQUAL | fb:%EFLAGS, zero:g, one:g
-        a:g = CMOV32rr %CC.EQUAL | fa:%EFLAGS, zero:g, b:g
+        %sa:state, %fa:$EFLAGS = CMP32mi (#1), 0 | %s:state, %p:GR64
+        %sb:state, %fb:$EFLAGS = CMP32mi (#1), 0 | %sa:state, %q:GR64
+        %one:g = MOV32ri 1
+        %b:g = CMOV32rr $CC.EQUAL | %fb:$EFLAGS, %zero:g, %one:g
+        %a:g = CMOV32rr $CC.EQUAL | %fa:$EFLAGS, %zero:g, %b:g
     """,
         "sb",
         "a",
@@ -222,11 +223,11 @@ def test_nested_memory_compares_unfold_only_the_blocked_load() -> None:
 def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
     function = _parse(
         """
-        sum:g, flags:%EFLAGS = SUB32rr p:g, q:g
-        early:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, sum:g, zero:g
-        clobber:g, unused:%EFLAGS = ADD32ri 1 | early:g
-        late:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, clobber:g, sum:g
-        last:g = CMOV32rr %CC.EQUAL | flags:%EFLAGS, late:g, sum:g
+        %sum:g, %flags:$EFLAGS = SUB32rr %p:g, %q:g
+        %early:g = CMOV32rr $CC.EQUAL | %flags:$EFLAGS, %sum:g, %zero:g
+        %clobber:g, %unused:$EFLAGS = ADD32ri 1 | %early:g
+        %late:g = CMOV32rr $CC.EQUAL | %flags:$EFLAGS, %clobber:g, %sum:g
+        %last:g = CMOV32rr $CC.EQUAL | %flags:$EFLAGS, %late:g, %sum:g
     """,
         result="last",
     )
@@ -252,24 +253,24 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
     function = parse_mir_fragment(
         StringIO("""
     func @remote {
-      entry(s:state, p:%RDI) {
-        sm:state, f:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
+      entry(%s:state, %p:$RDI) {
+        %sm:state, %f:$EFLAGS = CMP32mi (#1), 0 | %s:state, %p:GR64
         JMP_1
-      > loop sm
+      > loop %sm
       }
-      loop(sl:state) {
-        a:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
-        b:GR64@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
-        JCC_1 %CC.EQUAL | f:%EFLAGS
-      > loop sl
-      > done sl
+      loop(%sl:state) {
+        %a:GR64:sub_8bit = SETCCr $CC.EQUAL | %f:$EFLAGS
+        %b:GR64:sub_8bit = SETCCr $CC.NOT_EQUAL | %f:$EFLAGS
+        JCC_1 $CC.EQUAL | %f:$EFLAGS
+      > loop %sl
+      > done %sl
       }
-      done(sd:state) {
-        c:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
+      done(%sd:state) {
+        %c:GR64:sub_8bit = SETCCr $CC.EQUAL | %f:$EFLAGS
         RET64
-      > exit sd, c
+      > exit %sd, %c
       }
-      exit(se:state, result:%RAX) {}
+      exit(%se:state, %result:$RAX) {}
     }
     """)
     )[0]
@@ -288,13 +289,13 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
 
 def test_multiple_clobbers_get_distinct_flag_lifetimes() -> None:
     body = """
-        sum:g, f:%EFLAGS = SUB32rr p:g, q:g
-        u0:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, sum:g, zero:g
+        %sum:g, %f:$EFLAGS = SUB32rr %p:g, %q:g
+        %u0:g = CMOV32rr $CC.EQUAL | %f:$EFLAGS, %sum:g, %zero:g
     """
     for number in range(1, 4):
         body += f"""
-        c{number}:g, dead{number}:%EFLAGS = ADD32ri 1 | u{number - 1}:g
-        u{number}:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, c{number}:g, sum:g
+        %c{number}:g, %dead{number}:$EFLAGS = ADD32ri 1 | %u{number - 1}:g
+        %u{number}:g = CMOV32rr $CC.EQUAL | %f:$EFLAGS, %c{number}:g, %sum:g
         """
     function = _parse(body, result="u3")
     _schedule(function)
@@ -318,21 +319,21 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
 ) -> None:
     memory = opcode.endswith("rm")
     producer = (
-        f"sm:state, sum:g, f:%EFLAGS = {opcode} (#2) | s:state, q:g, p:GR64"
+        f"%sm:state, %sum:g, %f:$EFLAGS = {opcode} (#2) | %s:state, %q:g, %p:GR64"
         if memory
-        else f"sum:g, f:%EFLAGS = {opcode} p:g, q:g"
+        else f"%sum:g, %f:$EFLAGS = {opcode} %p:g, %q:g"
     )
     state = "sm" if memory else "s"
     clobbers = R_EFLAGS.register_units
     call = (
-        f"sc:state, c:%RAX = CALL64pcrel32 @other@PLT, {clobbers:#x}"
-        f" | {state}:state, sum:%RDI"
+        f"%sc:state, %c:$RAX = CALL64pcrel32 @other@PLT, {clobbers:#x}"
+        f" | %{state}:state, %sum:$RDI"
     )
     function = _parse(
         f"""
         {producer}
         {call}
-        r:g = CMOV32rr %CC.{condition} | f:%EFLAGS, sum:g, c:g
+        %r:g = CMOV32rr $CC.{condition} | %f:$EFLAGS, %sum:g, %c:g
     """,
         "sc",
         "r",
@@ -357,10 +358,10 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
 def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
     function = _parse(
         """
-        carry:%EFLAGS = TEST32rr p:g, p:g
-        sum:g, f:%EFLAGS = ADC32rr carry:%EFLAGS, p:g, q:g
-        c:g, dead:%EFLAGS = ADD32ri 1 | sum:g
-        r:g = CMOV32rr %CC.EQUAL | f:%EFLAGS, c:g, sum:g
+        %carry:$EFLAGS = TEST32rr %p:g, %p:g
+        %sum:g, %f:$EFLAGS = ADC32rr %carry:$EFLAGS, %p:g, %q:g
+        %c:g, %dead:$EFLAGS = ADD32ri 1 | %sum:g
+        %r:g = CMOV32rr $CC.EQUAL | %f:$EFLAGS, %c:g, %sum:g
     """,
         result="r",
     )
@@ -374,24 +375,24 @@ def test_remote_restoration_rejects_unavailable_operands() -> None:
     function = parse_mir_fragment(
         StringIO("""
     func @invalid {
-      entry(s:state, p:%RDI) {
-        test:%EFLAGS = TEST64rr p:GR64, p:GR64
-        JCC_1 %CC.EQUAL | test:%EFLAGS
-      > left s
-      > right s
+      entry(%s:state, %p:$RDI) {
+        %test:$EFLAGS = TEST64rr %p:GR64, %p:GR64
+        JCC_1 $CC.EQUAL | %test:$EFLAGS
+      > left %s
+      > right %s
       }
-      left(sl:state) {
-        loaded:state, value:GR64 = MOV64rm (#1) | sl:state, p:GR64
-        f:%EFLAGS = TEST64rr value:GR64, value:GR64
+      left(%sl:state) {
+        %loaded:state, %value:GR64 = MOV64rm (#1) | %sl:state, %p:GR64
+        %f:$EFLAGS = TEST64rr %value:GR64, %value:GR64
         RET64
-      > exit loaded
+      > exit %loaded
       }
-      right(sr:state) {
-        use:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
+      right(%sr:state) {
+        %use:GR64:sub_8bit = SETCCr $CC.EQUAL | %f:$EFLAGS
         RET64
-      > exit sr
+      > exit %sr
       }
-      exit(se:state) {}
+      exit(%se:state) {}
     }
     """)
     )[0]
@@ -416,18 +417,18 @@ def test_call_repair_executes_with_original_memory_value(
         FunctionType(typ_void, (), False), for_call=True
     ).clobbers
     instruction = {
-        "CMPmi": "CMP32mi (#1), 0 | s:state, p:GR64",
-        "CMPmr": "CMP32mr (#2) | s:state, q:g, p:GR64",
-        "CMPrm": "CMP32rm (#2) | s:state, q:g, p:GR64",
-        "TESTmi": "TEST32mi (#1), 1 | s:state, p:GR64",
-        "TESTmr": "TEST32mr (#2) | s:state, q:g, p:GR64",
+        "CMPmi": "CMP32mi (#1), 0 | %s:state, %p:GR64",
+        "CMPmr": "CMP32mr (#2) | %s:state, %q:g, %p:GR64",
+        "CMPrm": "CMP32rm (#2) | %s:state, %q:g, %p:GR64",
+        "TESTmi": "TEST32mi (#1), 1 | %s:state, %p:GR64",
+        "TESTmr": "TEST32mr (#2) | %s:state, %q:g, %p:GR64",
     }[form]
     condition = "LESS" if form.startswith("CMP") else "EQUAL"
     function = _parse(
         f"""
-        sm:state, f:%EFLAGS = {instruction}
-        sc:state, c:%RAX = CALL64pcrel32 @change@PLT, {clobbers:#x} | sm:state, p:%RDI
-        r:g = CMOV32rr %CC.{condition} | f:%EFLAGS, zero:g, c:g
+        %sm:state, %f:$EFLAGS = {instruction}
+    %sc:state, %c:$RAX = CALL64pcrel32 @change@PLT, {clobbers:#x} | %sm:state, %p:$RDI
+        %r:g = CMOV32rr $CC.{condition} | %f:$EFLAGS, %zero:g, %c:g
     """,
         "sc",
         "r",
@@ -523,17 +524,17 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
     function = parse_mir_fragment(
         StringIO(f"""
     func @remote {{
-      entry(s:state, p:%RDI) {{
-        sm:state, f:%EFLAGS = {stem}{bits}mi (#1), 255 | s:state, p:GR64
+      entry(%s:state, %p:$RDI) {{
+        %sm:state, %f:$EFLAGS = {stem}{bits}mi (#1), 255 | %s:state, %p:GR64
         JMP_1
-      > next sm
+      > next %sm
       }}
-      next(sn:state) {{
-        a:GR64@sub_8bit = SETCCr %CC.EQUAL | f:%EFLAGS
+      next(%sn:state) {{
+        %a:GR64:sub_8bit = SETCCr $CC.EQUAL | %f:$EFLAGS
         RET64
-      > exit sn, a
+      > exit %sn, %a
       }}
-      exit(se:state, result:%RAX) {{}}
+      exit(%se:state, %result:$RAX) {{}}
     }}
     """)
     )[0]

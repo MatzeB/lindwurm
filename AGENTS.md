@@ -175,6 +175,10 @@ Entry points, all usable directly on `.ll` files:
 
 ## Tests
 
+SSA values use `%name` (unnamed definitions are `%0`, `%1`, ...), physical
+registers use `$RDI`, and named constants use dotted namespaces such as `$P.SLT`.
+Subregister constraints use `:GR64:sub_32bit`.
+
 Standalone MIR files use `func @name` and require file-level `target triple`
 and `target datalayout` declarations. See `doc/mir_tests.md` for captures,
 structured context data, and literal output updates.

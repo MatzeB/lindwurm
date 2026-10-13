@@ -104,47 +104,48 @@ header is convenient for the common one-input, one-pass test, while explicit
 
 ## Text conventions
 
-An outgoing edge is `> destination value, value`, with no colon after the
+An outgoing edge is `> destination %a, %b`, with no colon after the
 block name. A destination with no parameters is just `> destination`.
 
-Named constants use `%namespace.NAME`. A namespace table resolves them before
-any register lookup; unknown namespaces or members are parse errors. Registers
-remain `%RDI`, `%EFLAGS`, and so on, without a dot. Integer and floating-point
-predicates share `%P`: `%P.SLT`, `%P.ULT`, `%P.OLT`, `%P.ORD`, and the enum's
-`%P.FCMP_TRUE`/`%P.FCMP_FALSE` spellings. Unsigned comparisons common to integer
-and floating-point predicates keep the same name. x86 conditions use `%CC`,
-including `%CC.SIGN` and `%CC.FLOAT_BELOW`.
+Named constants use `$namespace.NAME`. A namespace table resolves them before
+any register lookup; unknown namespaces or members are parse errors. Physical
+registers use `$RDI`, `$EFLAGS`, and so on, without a dot. Integer and floating-point
+predicates share `$P`: `$P.SLT`, `$P.ULT`, `$P.OLT`, `$P.ORD`, and the enum's
+`$P.FCMP_TRUE`/`$P.FCMP_FALSE` spellings. Unsigned comparisons common to integer
+and floating-point predicates keep the same name. x86 conditions use `$CC`,
+including `$CC.SIGN` and `$CC.FLOAT_BELOW`.
 
 The other closed enum sets use these namespaces:
 
 | Namespace | Examples |
 |---|---|
-| `AtomicOrdering` | `%AtomicOrdering.ACQUIRE`, `%AtomicOrdering.SEQ_CST` |
-| `TailCall` | `%TailCall.NONE`, `%TailCall.MUSTTAIL` |
-| `LandingPad` | `%LandingPad.CATCH`, `%LandingPad.FILTER` |
-| `Linkage` | `%Linkage.INTERNAL`, `%Linkage.EXTERNAL` |
-| `Visibility` | `%Visibility.HIDDEN` |
-| `DLLStorage` | `%DLLStorage.DLLIMPORT` |
-| `UnnamedAddr` | `%UnnamedAddr.LOCAL` |
-| `TLS` | `%TLS.LOCAL_EXEC` |
+| `AtomicOrdering` | `$AtomicOrdering.ACQUIRE`, `$AtomicOrdering.SEQ_CST` |
+| `TailCall` | `$TailCall.NONE`, `$TailCall.MUSTTAIL` |
+| `LandingPad` | `$LandingPad.CATCH`, `$LandingPad.FILTER` |
+| `Linkage` | `$Linkage.INTERNAL`, `$Linkage.EXTERNAL` |
+| `Visibility` | `$Visibility.HIDDEN` |
+| `DLLStorage` | `$DLLStorage.DLLIMPORT` |
+| `UnnamedAddr` | `$UnnamedAddr.LOCAL` |
+| `TLS` | `$TLS.LOCAL_EXEC` |
 
 Other ad hoc spellings remain unchanged in this iteration:
 
 | Current form | Possible namespace and tradeoff |
 |---|---|
-| `flags=("nsw", "nuw")` | `%Flag.NSW`, `%Flag.NUW`; a set of bits needs list conversion, unlike one enum value. |
-| `operation="add"` on atomic RMW, intrinsic `kind` strings | `%AtomicRMW.ADD` and `%IntrinsicKind.*` are possible; these string fields need typed conversion before adopting the enum path. |
-| `sync_scope=bytes("...")` | `%SyncScope.SYSTEM` for standard scopes, but arbitrary user-defined byte strings still need literals. |
-| `pred=none`, `memory_bits=none`, `true`/`false` | `%Value.NONE`, `%Bool.TRUE`/`FALSE` are possible; these are shared null/boolean literals, not domain enums. |
-| `%fs:`/`%gs:` in addresses | `%Segment.FS`/`GS` are possible; the current syntax deliberately matches assembly register prefixes. |
-| `symbol@PLT`, `symbol@TPOFF` | `%Reloc.PLT`/`TPOFF` would require a new address grammar. |
-| Function properties such as `scheduled` | `%Function.SCHEDULED` is possible; these currently act as header keywords. |
-| ABI `signext=32`/`zeroext=32` and context enum strings | `%ABIExtension.SIGN`/`ZERO`, `%FramePointer.ALL`, `%ObjectFormat.ELF`, and `%Feature.*` could fit a future typed context syntax; they currently belong to separate annotation/data grammars. |
+| `flags=("nsw", "nuw")` | `$Flag.NSW`, `$Flag.NUW`; a set of bits needs list conversion, unlike one enum value. |
+| `operation="add"` on atomic RMW, intrinsic `kind` strings | `$AtomicRMW.ADD` and `$IntrinsicKind.*` are possible; these string fields need typed conversion before adopting the enum path. |
+| `sync_scope=bytes("...")` | `$SyncScope.SYSTEM` for standard scopes, but arbitrary user-defined byte strings still need literals. |
+| `pred=none`, `memory_bits=none`, `true`/`false` | `$Value.NONE`, `$Bool.TRUE`/`FALSE` are possible; these are shared null/boolean literals, not domain enums. |
+| `$fs:`/`$gs:` in addresses | `$Segment.FS`/`GS` are possible; the lowercase spelling follows the assembly register name. |
+| `@symbol@PLT`, `@symbol@TPOFF` | `$Reloc.PLT`/`TPOFF` would require a new address grammar. |
+| Function properties such as `scheduled` | `$Function.SCHEDULED` is possible; these currently act as header keywords. |
+| ABI `signext=32`/`zeroext=32` and context enum strings | `$ABIExtension.SIGN`/`ZERO`, `$FramePointer.ALL`, `$ObjectFormat.ELF`, and `$Feature.*` could fit a future typed context syntax; they currently belong to separate annotation/data grammars. |
 
-Register classes and subregister indices describe operand constraints, not
-constant values; their existing syntax remains appropriate. LLVM type and
-constant payload strings likewise retain LLVM syntax.
-
+Register classes and subregister indices describe operand constraints. A fixed
+register is `:$RDI`; a class is `:GR64`, optionally followed by `[$RAX]` for an
+assigned register. The latter retains the original class when parsed. A
+subregister follows another colon: `%5:GR64:sub_32bit` or `%5:$RDI:sub_32bit`.
+LLVM type and constant payload strings likewise retain LLVM syntax.
 
 Global symbols use LLVM naming: `func @abs {`, `@callee@PLT`, and
 `@"name with spaces"`. MIR and LLVM printers share `format_name`; quoted symbols
@@ -152,9 +153,8 @@ use LLVM hexadecimal byte escapes. An address displacement is separated by a
 space (`@table@RIPREL +16` or `@foo -4`), so a hyphen in a symbol is unambiguous.
 Generic typed LLVM literals and constant-pool definitions already use `@name`.
 Stack slots and `jt(N)` are function-local IDs, not global symbols, and retain
-their local syntax. SSA values, block labels, relocations and register constraints
-also retain their own namespaces.
-
+their local syntax. Block labels and relocations retain their own syntax;
+`@PLT` and `@RIPREL` remain suffixes of symbolic addresses. `@` no longer denotes subregisters.
 
 Context values use one nested data syntax rather than escaped JSON blobs:
 
@@ -187,3 +187,17 @@ effective target: the x86 defaults shown above when LLVM input omits them, or
 the explicit LLVM values otherwise. The driver and asm2mir print complete files;
 `print_function` and debug hooks print function fragments, while `print_file`
 prints the declarations once for a sequence of functions.
+
+SSA definitions and uses have LLVM spelling: `%x`, `%neg`, and `%"two words"`.
+User names retain their spelling; unnamed values, including state values, are
+numbered `%0`, `%1`, and so on in definition order across the function's blocks.
+The printer assigns numbers before walking uses, so forward references do not
+affect numbering. Captures record SSA references in context strings with the
+same `%` spelling. A pass can change numbering when it changes definition order.
+
+`$` serves both physical registers and named constants. The mandatory dotted
+namespace makes `$P.SLT` distinct from `$RDI`, so a separate sigil adds syntax
+without resolving an ambiguity. This keeps `%` exclusively for SSA references
+(and LLVM type payloads), and avoids another escaping rule in test commands.
+Old bare SSA names, percent-prefixed registers/constants, and `@sub_32bit`
+annotations are rejected with format-specific diagnostics.

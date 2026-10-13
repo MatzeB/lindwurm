@@ -110,10 +110,10 @@ class AllocState:
         parts = []
         for value, register in self.register.items():
             memory = "+mem" if value in self.in_memory else ""
-            parts.append(f"{get_value_name(value)}:{register.name}{memory}")
+            parts.append(f"{value}:${register.name}{memory}")
         for value in self.in_memory:
             if value not in self.register:
-                parts.append(f"{get_value_name(value)}:mem")
+                parts.append(f"{value}:mem")
         return " ".join(sorted(parts))
 
 
@@ -369,7 +369,7 @@ def _assign_register(
     state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
     if DEBUG:
-        print(f"  Assign {register} to {get_value_name(value)}{reason}")
+        print(f"  Assign ${register} to {value}{reason}")
     register_units = register.register_units
     assigned_units = state.assigned_units
     assert (assigned_units & register_units) == 0
@@ -400,7 +400,7 @@ def _free_register(
     state: RegAllocState, value: Value, register: Register, reason: str = ""
 ) -> None:
     if DEBUG:
-        print(f"  Free {register} / {get_value_name(value)}{reason}")
+        print(f"  Free ${register} / {value}{reason}")
     register_units = register.register_units
     assigned_units = state.assigned_units
     assert (assigned_units & register_units) == register_units
@@ -702,10 +702,7 @@ def _copy_value(
 ) -> Value:
     copy = duplicate_value(state.ctx, insert_before, value)
     if DEBUG:
-        print(
-            f"  {get_value_name(copy)} = COPY "
-            f"{get_value_name(value)}:{get_register(value)}"
-        )
+        print(f"  {copy} = COPY {value}:${get_register(value)}")
     state.instructions_inserted = True
     return copy
 
@@ -763,10 +760,10 @@ def _spill_value(
                 )
             )
             if DEBUG:
-                print(f"  Spilled {get_value_name(original)} to {stack_object}")
+                print(f"  Spilled {original} to {stack_object}")
         state.in_memory.add(original)
     elif DEBUG:
-        print(f"  Dropped rematerializable {get_value_name(original)}")
+        print(f"  Dropped rematerializable {original}")
     _free_register(state, value, register, reason)
 
 
@@ -786,10 +783,7 @@ def _restore_value(
     _assign_register(state, reloaded, register, " (reload)")
     state.instructions_inserted = True
     if DEBUG:
-        print(
-            f"  {action} {get_value_name(original)} into "
-            f"{get_value_name(reloaded)}:{register.name}"
-        )
+        print(f"  {action} {original} into {reloaded}:${register.name}")
     return reloaded
 
 
@@ -1133,8 +1127,8 @@ def _displace_register(
         if value is None:
             continue
         assert value not in pinned, (
-            f"{register.name} is needed by this operation and holds "
-            f"{get_value_name(value)}, which it also reads"
+            f"${register.name} is needed by this operation and holds "
+            f"{value}, which it also reads"
         )
         if not _try_preserve(state, value, before):
             _spill_value(state, value, before, " (displaced)")
@@ -1512,7 +1506,7 @@ def _resolve_operands(
                 current_value = reloaded
                 current_register = reload_register
             elif current_register not in register_class:
-                print(f"Reg: {current_register} cls: {register_class}")
+                print(f"Reg: ${current_register} cls: {register_class}")
                 raise Exception("Resolve class constraint")
 
             tied_to = constraint.tied_to
@@ -1846,7 +1840,7 @@ def reconcile_edge(
             in_place[target_register] = transfer
             continue
         assert not _clobbered(reserved_units, target_register), (
-            f"{target_register.name} is reserved at the terminator"
+            f"${target_register.name} is reserved at the terminator"
         )
         if source_register is None:
             loads.append((transfer, target_register))
@@ -2281,7 +2275,7 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
     spill_infos long after it has left the IR.
     """
     if DEBUG:
-        print(f"  Demote block argument {get_value_name(argument)} to memory")
+        print(f"  Demote block argument {argument} to memory")
     _stack_object(ctx, argument)
     index = argument.number
     for edge in block.ins:
@@ -2349,7 +2343,7 @@ def _entry_state(
             or value in model.in_memory
             or _is_rematerializable(value)
         ), (
-            f"{get_value_name(value)} is live into {get_value_name(block)} but has no "
+            f"{value} is live into {get_value_name(block)} but has no "
             f"register, stack slot, or rematerialization recipe at the end of "
             f"{get_value_name(model_edge.source)}"
         )
@@ -3155,9 +3149,7 @@ def _check_demoted_arguments(ctx: RegAllocContext) -> None:
     IR is whole again at the end.
     """
     for argument in ctx.demoted_arguments:
-        assert not argument.uses, (
-            f"demoted block argument {get_value_name(argument)} is still used"
-        )
+        assert not argument.uses, f"demoted block argument {argument} is still used"
 
 
 def _fold_reload(
@@ -3223,7 +3215,7 @@ def _fold_reload(
         # Reading the slot may have set up the frame in front of everything.
         state.instructions_inserted = True
         if DEBUG:
-            print(f"  Folded the reload of {get_value_name(original)}")
+            print(f"  Folded the reload of {original}")
         # The operands that were last uses are the replacement's now.
         for old, operand in dying:
             last_uses.discard(operand)
@@ -3328,7 +3320,7 @@ def _after_definition(value: Value) -> Operation:
         return operations[index]
     successor = block.outs[0].dest
     assert len(successor.ins) == 1, (
-        f"{get_value_name(value)} is defined by the terminator of "
+        f"{value} is defined by the terminator of "
         f"{get_value_name(block)}, "
         f"and {get_value_name(successor)} has other predecessors"
     )

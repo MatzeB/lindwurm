@@ -219,6 +219,10 @@ def _lower(
     name = ctx.function.value_names.pop(id(select.results[0]), None)
     if name is not None:
         ctx.function.value_names[id(result)] = name
+        if id(select.results[0]) in ctx.function.numbered_values:
+            ctx.function.numbered_values.add(id(result))
+        else:
+            ctx.function.numbered_values.discard(id(result))
     ctx.function.defined_values.discard(select.results[0])
     invalidate_operation(select)
     position = ctx.function.blocks.index(block) + 1

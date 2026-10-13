@@ -1,14 +1,14 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 func @abs {
-  entry(v:state, v.0:%RDI, v.1:%RSP, v.2:%RBX, v.3:%RBP, v.4:%R12, v.5:%R13, v.6:%R14, v.7:%R15) {
-    v.8:state = AnyState
-    v.9:%EFLAGS = TEST32rr v.0:GR64@sub_32bit, v.0:GR64@sub_32bit
-    v.10:GR64@sub_32bit = CMOV32rr %CC.SIGN | v.9:%EFLAGS, v.0:GR64@sub_32bit, v.11:GR64@sub_32bit
-    v.11:GR64@sub_32bit, v.12:%EFLAGS = NEG32r v.0:GR64@sub_32bit
+  entry(%0:state, %1:$RDI, %2:$RSP, %3:$RBX, %4:$RBP, %5:$R12, %6:$R13, %7:$R14, %8:$R15) {
+    %9:state = AnyState
+    %10:$EFLAGS = TEST32rr %1:GR64:sub_32bit, %1:GR64:sub_32bit
+    %11:GR64:sub_32bit = CMOV32rr $CC.SIGN | %10:$EFLAGS, %1:GR64:sub_32bit, %12:GR64:sub_32bit
+    %12:GR64:sub_32bit, %13:$EFLAGS = NEG32r %1:GR64:sub_32bit
     RET64
-    > exit v, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+    > exit %0, %11, %2, %3, %4, %5, %6, %7, %8
   }
-  exit(v.13:state, v.14:%RAX, v.15:%RSP, v.16:%RBX, v.17:%RBP, v.18:%R12, v.19:%R13, v.20:%R14, v.21:%R15) {
+  exit(%14:state, %15:$RAX, %16:$RSP, %17:$RBX, %18:$RBP, %19:$R12, %20:$R13, %21:$R14, %22:$R15) {
   }
 }

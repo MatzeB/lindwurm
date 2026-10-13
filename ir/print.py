@@ -12,6 +12,7 @@ from ir.ir import (
     Type,
     Value,
 )
+from ir.names import format_name
 
 
 class ValueNames(Protocol):
@@ -21,14 +22,20 @@ class ValueNames(Protocol):
 @dataclass(slots=True)
 class DefaultValueNames:
     names: dict[Value | Block, str] = field(default_factory=dict)
+    next_value: int = 0
 
     def get(self, value: Value | Block) -> str:
         names = self.names
         name = names.get(value)
         if name is not None:
-            return name
-        basename = "block" if isinstance(value, Block) else "v"
-        name = f"{basename}{len(names)}"
+            return name if name.isdecimal() else format_name(name)
+        if isinstance(value, Block):
+            name = f"block{len(names)}"
+        else:
+            while str(self.next_value) in names.values():
+                self.next_value += 1
+            name = str(self.next_value)
+            self.next_value += 1
         names[value] = name
         return name
 
@@ -73,6 +80,8 @@ def print_value_name(out: PrintContext, value: Value | Block) -> None:
     if value is INVALID_BLOCK:
         out.write("$INVALID_BLOCK")
         return
+    if isinstance(value, Value):
+        out.write("%")
     out.write(out.value_names.get(value))
 
 
@@ -128,6 +137,14 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
 
 
 def print_block(out: PrintContext, block: Block) -> None:
+    if isinstance(out.value_names, DefaultValueNames):
+        blocks = block.parent.blocks if block.parent is not None else [block]
+        for definition_block in blocks:
+            for argument in definition_block.arguments:
+                out.value_names.get(argument)
+            for operation in definition_block.operations:
+                for result in operation.results:
+                    out.value_names.get(result)
     out.write("  ")
     print_block_name(out, block)
     arguments = block.arguments

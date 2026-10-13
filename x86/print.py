@@ -4,10 +4,10 @@ from dataclasses import Field, fields, is_dataclass
 from typing import Any, TextIO
 
 from ir.ir import Operation
+from ir.names import format_name
 from ir.print import PrintContext
 from isel.generic_print import print_attributes as print_generic_attributes
 from isel.generic_print import print_type as print_generic_type
-from llvm_print.print import format_name
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mioperation import is_mi_operation
@@ -22,7 +22,7 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
     """A symbol/relocation/offset triple, printed as the assembler would.
 
     Unlike `x86/emit.py` this keeps the relocation explicit rather than turning
-    it into a `%rip` base, and never raises: a debug printer has to survive
+    it into a `$rip` base, and never raises: a debug printer has to survive
     every intermediate state, including a STACK_ADDRESS that prologue/epilogue
     lowering has not resolved yet.
     """
@@ -66,7 +66,7 @@ def _address_str(
     result = _constant_address_str(address, function) if address is not None else ""
     segment = address_properties.segment
     if segment is not None:
-        result = f"%{segment.value}:{result or '0'}"
+        result = f"${segment.value}:{result or '0'}"
 
     base = address_properties.base
     index = address_properties.index
@@ -107,7 +107,7 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return _constant_address_str(value, function)
         case "CCODE":
             assert isinstance(value, CCODE)
-            return f"%CC.{value.name}"
+            return f"$CC.{value.name}"
         case "RegisterClass | None":
             # ARBITRARY of the state type has no register class.
             if value is None:

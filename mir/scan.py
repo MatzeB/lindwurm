@@ -90,8 +90,8 @@ SINGLE_CHAR_TOKENS = {
 # Newlines are significant here, so they are not in this set.
 SPACES = frozenset(" \t\r\x00")
 
-# A value name is `v.10`, a subregister index `sub_32bit`, a symbol possibly
-# `.Lfoo`, so both `.` and `_` are ordinary identifier characters.
+# Bare identifiers include opcodes, block names and `sub_32bit`. LLVM SSA
+# and global names after %/@ also allow hyphens, dollars and hex-escaped quotes.
 IDENTIFIER_START = frozenset(ascii_letters + "_.")
 IDENTIFIER_REST = frozenset(ascii_letters + digits + "_.")
 DIGITS = frozenset(digits)
@@ -179,7 +179,7 @@ class Scanner:
         c = self._c
         if c == "":
             return EOS
-        if self.token is AT:
+        if self.token is AT or self.token is PERCENT:
             if c == '"':
                 return self._scan_symbol_string()
             if c in IDENTIFIER_START | {"$", "-"}:

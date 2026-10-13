@@ -70,7 +70,7 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):
-        return f"%{SYMBOL_PREFIXES[type(value)]}.{value.name}"
+        return f"${SYMBOL_PREFIXES[type(value)]}.{value.name}"
     if isinstance(value, int):
         return str(value)
     if isinstance(value, str):
@@ -180,9 +180,9 @@ def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
         details = []
         if (constraint := value_type.register_constraint) is not None:
-            register = f"%{constraint.register.name}"
+            register = f"${constraint.register.name}"
             if constraint.subregister_index is not None:
-                register += f"@{constraint.subregister_index.name}"
+                register += f":{constraint.subregister_index.name}"
             details.append(register)
         if (extension := value_type.abi_extension) is not None:
             details.append(f"{extension.kind.value}ext={extension.extent_bits}")

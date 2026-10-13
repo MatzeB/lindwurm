@@ -21,7 +21,7 @@ from mir.registers import assigned_register as assigned_register
 from target.registers import Register
 
 from .arbitrary import is_arbitrary
-from .mifunction import MIFunction, get_value_name
+from .mifunction import MIFunction
 from .mioperation import MI_CLOBBERS
 
 
@@ -101,9 +101,9 @@ def _check_overlap(
                 other_register = registers[other]
                 if register.register_units & other_register.register_units:
                     ctx.error(
-                        f"Register overlap {phase}: {get_value_name(other)} "
-                        f"({other_register.name}) and {get_value_name(value)} "
-                        f"({register.name})"
+                        f"Register overlap {phase}: {other} "
+                        f"(${other_register.name}) and {value} "
+                        f"(${register.name})"
                     )
         occupied |= register.register_units
         seen.append(value)
@@ -147,7 +147,7 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
                             if clobbers & register.register_units:
                                 ctx.error(
                                     "Clobber overwrites live value "
-                                    f"{get_value_name(value)} in {register.name}"
+                                    f"{value} in ${register.name}"
                                 )
                     for operand in operation.operands:
                         if (

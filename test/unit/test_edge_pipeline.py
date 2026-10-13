@@ -23,17 +23,17 @@ def _choose_assembly(width: int) -> str:
         StringIO(
             """
         func @choose {
-          entry(s:state, a:%RDI, b:%RSI) {
-            flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
-            JCC_1 %CC.EQUAL | flags:%EFLAGS
-          > join s, a
-          > join s, b
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+            %flags:$EFLAGS = TEST32rr %a:GR64:sub_32bit, %a:GR64:sub_32bit
+            JCC_1 $CC.EQUAL | %flags:$EFLAGS
+          > join %s, %a
+          > join %s, %b
           }
-          join(state:state, value:GR64) {
+          join(%state:state, %value:GR64) {
             RET64
-          > exit state, value
+          > exit %state, %value
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
     """.replace("JCC_1", f"JCC_{width}")

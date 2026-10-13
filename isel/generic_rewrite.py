@@ -109,6 +109,10 @@ class RewriteContext:
             and isinstance(result.owner.properties, GeneratedSource)
         ):
             names[id(result)] = old_name
+            if id(old) in self.function.numbered_values:
+                self.function.numbered_values.add(id(result))
+            else:
+                self.function.numbered_values.discard(id(result))
         invalidate_operation(operation)
 
 

@@ -8,56 +8,56 @@ selection. The latter conventions are not yet fully lowered by this backend.
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o tailcall.mir ${TESTDIR}/tailcall.ll
   $ grep -E '^func @| = (TAILJMP|CALL)|^    RET|^    > exit ' tailcall.mir
   func @tail_void {
-      v.10:state = TAILJMPd64 @record@PLT | v:state, v.0:%RDI, v.0:%RSI, v.0:%RDX, v.0:%RCX, v.0:%R8, v.0:%R9, v.9:state
-      > exit v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      %11:state = TAILJMPd64 @record@PLT | %0:state, %1:$RDI, %1:$RSI, %1:$RDX, %1:$RCX, %1:$R8, %1:$R9, %10:state
+      > exit %11, %2, %3, %4, %5, %6, %7, %8
   func @tail_integer {
-      v.10:state, v.11:%RAX = TAILJMPd64 @integer_sink@PLT | v:state, v.0:%RDI, v.9:state
-      > exit v.10, v.11, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      %11:state, %12:$RAX = TAILJMPd64 @integer_sink@PLT | %0:state, %1:$RDI, %10:state
+      > exit %11, %12, %2, %3, %4, %5, %6, %7, %8
   func @tail_byte {
-      v.10:state, v.11:%RAX = TAILJMPd64 @byte_sink@PLT | v:state, v.0:%RDI, v.9:state
-      > exit v.10, v.11, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      %11:state, %12:$RAX = TAILJMPd64 @byte_sink@PLT | %0:state, %1:$RDI, %10:state
+      > exit %11, %12, %2, %3, %4, %5, %6, %7, %8
   func @tail_pointer {
-      v.10:state, v.11:%RAX = TAILJMPd64 @pointer_sink@PLT | v:state, v.0:%RDI, v.9:state
-      > exit v.10, v.11, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      %11:state, %12:$RAX = TAILJMPd64 @pointer_sink@PLT | %0:state, %1:$RDI, %10:state
+      > exit %11, %12, %2, %3, %4, %5, %6, %7, %8
   func @tail_swap {
-      v.15:state = TAILJMPd64 @record@PLT | v:state, v.5:%RDI, v.4:%RSI, v.3:%RDX, v.2:%RCX, v.1:%R8, v.0:%R9, v.14:state
-      > exit v.15, v.6, v.7, v.8, v.9, v.10, v.11, v.12
+      %16:state = TAILJMPd64 @record@PLT | %0:state, %6:$RDI, %5:$RSI, %4:$RDX, %3:$RCX, %2:$R8, %1:$R9, %15:state
+      > exit %16, %7, %8, %9, %10, %11, %12, %13
   func @tail_variadic {
-      v.12:state, v.13:%RAX = TAILJMPd64 @variadic_sink@PLT | v:state, v.1:%RDI, v.0:%RSI, v.11:%RAX@sub_8bit, v.10:state
-      > exit v.12, v.13, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      %13:state, %14:$RAX = TAILJMPd64 @variadic_sink@PLT | %0:state, %2:$RDI, %1:$RSI, %12:$RAX:sub_8bit, %11:state
+      > exit %13, %14, %3, %4, %5, %6, %7, %8, %9
   func @tail_after_call {
-      v.21:state = CALL64pcrel32 @touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.14:state
-      v.22:state, v.23:%RAX = TAILJMPd64 @variadic_sink@PLT | v.21:state, v.16:%RDI, v.0:%RSI, v.15:%RAX@sub_8bit, v.14:state
-      > exit v.22, v.23, v.6, v.7, v.8, v.9, v.10, v.11, v.12
+      %22:state = CALL64pcrel32 @touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %15:state
+      %23:state, %24:$RAX = TAILJMPd64 @variadic_sink@PLT | %22:state, %17:$RDI, %1:$RSI, %16:$RAX:sub_8bit, %15:state
+      > exit %23, %24, %7, %8, %9, %10, %11, %12, %13
   func @ordinary_modified {
-      v.12:state, v.11:%RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI, v.9:state
+      %12:state, %13:$RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %10:state
       RET64
-      > exit v.12, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      > exit %12, %11, %2, %3, %4, %5, %6, %7, %8
   func @ordinary_different {
-      v.11:state, v.12:%RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI, v.9:state
+      %12:state, %13:$RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %10:state
       RET64
-      > exit v.11, v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      > exit %12, %11, %2, %3, %4, %5, %6, %7, %8
   func @ordinary_store {
-      v.11:state, v.12:%RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI, v.10:state
+      %12:state, %13:$RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %11:state
       RET64
-      > exit v.13, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %14, %13, %3, %4, %5, %6, %7, %8, %9
   func @ordinary_load {
-      v.11:state, v.12:%RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI, v.10:state
+      %12:state, %13:$RAX = CALL64pcrel32 @integer_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %11:state
       RET64
-      > exit v.13, v.12, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %14, %13, %3, %4, %5, %6, %7, %8, %9
   func @ordinary_alloca {
-      v.9:state = CALL64pcrel32 @touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.8:state
+      %10:state = CALL64pcrel32 @touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %9:state
       RET64
-      > exit v.9, v.0, v.1, v.2, v.3, v.4, v.5, v.6
+      > exit %10, %1, %2, %3, %4, %5, %6, %7
   func @ordinary_byval {
-      v.10:state = CALL64pcrel32 @byval_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v:state, v.0:%RDI, v.9:state
+      %11:state = CALL64pcrel32 @byval_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %10:state
       RET64
-      > exit v.10, v.1, v.2, v.3, v.4, v.5, v.6, v.7
+      > exit %11, %2, %3, %4, %5, %6, %7, %8
   func @tail_count {
       RET64
-      > exit v.12, v.1, v.2, v.3, v.4, v.5, v.6, v.7, v.8
-      v.16:state, v.17:%RAX = TAILJMPd64 @tail_count@RIPREL | v.13:state, v.14:%RDI, v.15:%RSI, v.11:state
-      > exit v.16, v.17, v.2, v.3, v.4, v.5, v.6, v.7, v.8
+      > exit %13, %2, %3, %4, %5, %6, %7, %8, %9
+      %17:state, %18:$RAX = TAILJMPd64 @tail_count@RIPREL | %14:state, %15:$RDI, %16:$RSI, %12:state
+      > exit %17, %18, %3, %4, %5, %6, %7, %8, %9
 
 The argument permutation uses stack slots; frame teardown must precede the
 jump. A tail-only forwarding function needs neither a frame nor a return.

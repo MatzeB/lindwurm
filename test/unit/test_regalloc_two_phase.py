@@ -219,13 +219,13 @@ def test_closed_cycle_without_an_exit() -> None:
             parse_mir_fragment(
                 StringIO("""
 func @forever scheduled {
-  entry(a:%RDI, b:%RSI) {
+  entry(%a:$RDI, %b:$RSI) {
     JMP_1
-  > loop a, b
+  > loop %a, %b
   }
-  loop(x:GR64, y:GR64) {
+  loop(%x:GR64, %y:GR64) {
     JMP_1
-  > loop y, x
+  > loop %y, %x
   }
   exit() {
   }
@@ -246,15 +246,15 @@ def test_dead_phi_cleanup_cascades_without_constraining_abi_arguments() -> None:
             parse_mir_fragment(
                 StringIO("""
 func @dead_phis scheduled {
-  entry(a:%RDI, b:%RSI) {
+  entry(%a:$RDI, %b:$RSI) {
     JMP_1
-  > middle a, b
+  > middle %a, %b
   }
-  middle(x:GR64, y:GR64) {
+  middle(%x:GR64, %y:GR64) {
     JMP_1
-  > join x, y
+  > join %x, %y
   }
-  join(unused_x:GR64, unused_y:GR64) {
+  join(%unused_x:GR64, %unused_y:GR64) {
     TRAP
   }
   exit() {

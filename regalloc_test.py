@@ -74,7 +74,7 @@ class Trace:
         return self.value(f"{prefix}{self.created}")
 
     def name(self, value: Value) -> str:
-        return self.names.get(id(value), "?")
+        return "%" + self.names.get(id(value), "?")
 
     def slot(self, stack_object: StackObject) -> str:
         return self.slots.get(id(stack_object), "?")
@@ -83,7 +83,7 @@ class Trace:
         value_type = value.type
         assert isinstance(value_type, RegisterClassResult)
         register = value_type._register
-        return register.name if register is not None else "-"
+        return "$" + register.name if register is not None else "-"
 
 
 def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
@@ -155,7 +155,7 @@ def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
 def _in_memory(ctx: RegAllocContext, trace: Trace, value: Value) -> Value:
     """Give `value` a slot, as if it had been spilled earlier."""
     stack_object = StackObject(size_bytes=8, alignment=8)
-    trace.new_slot(stack_object, f"slot.{trace.name(value)}")
+    trace.new_slot(stack_object, f"slot.{trace.names[id(value)]}")
     ctx.spill_infos[value] = stack_object
     return value
 
@@ -202,7 +202,7 @@ def _run(title: str, build: Case, *, can_swap: bool = True) -> None:
 
 def _describe(trace: Trace, state: AllocState) -> str:
     parts = [
-        f"{trace.name(value)}:{register.name}"
+        f"{trace.name(value)}:${register.name}"
         for value, register in state.register.items()
     ]
     parts += [

@@ -477,9 +477,7 @@ def llvm2mir(
     )
     for source in llvm_function.basic_blocks:
         block = blocks[source]
-        state = block.add_argument(type_state)
-        if source is llvm_function.basic_blocks[0]:
-            set_value_name(state, "state")
+        block.add_argument(type_state)
         for instruction in source:
             if not isinstance(instruction, Phi):
                 continue

@@ -284,7 +284,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
         assert not known_extended(value, ExtensionKind.ZERO, 32)
     printed = StringIO()
     print_type(print_context(printed), argument.type)
-    assert printed.getvalue() == ":i32<i8>[%RDI,signext=32]"
+    assert printed.getvalue() == ":i32<i8>[$RDI,signext=32]"
     _check(function)
 
 

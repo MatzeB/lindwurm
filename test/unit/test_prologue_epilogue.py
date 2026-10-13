@@ -347,7 +347,7 @@ def test_pushed_slots_roundtrip_through_mir() -> None:
     function = _laid_out(_PUSH_POP, "three")
     text = StringIO()
     print_function(print_context(text), function)
-    assert "pushed=R15" in text.getvalue()
+    assert "pushed=$R15" in text.getvalue()
     (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     _verify(parsed)
     assert [slot.pushed for slot in _pushed_slots(parsed)] == [

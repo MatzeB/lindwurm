@@ -111,13 +111,13 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
     plain = parse_mir_fragment(
-        StringIO("func @f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n")
+        StringIO("func @f {\nentry(%x:i32, %y:i32<i32>) {\n}\n}\n")
     )[0]
     x, y = plain.entry().arguments
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
     (constrained,) = parse_mir_fragment(
-        StringIO("func @f {\nentry(x:i32<i32>[%RAX@sub_32bit]) {\n}\n}\n")
+        StringIO("func @f {\nentry(%x:i32<i32>[$RAX:sub_32bit]) {\n}\n}\n")
     )
     constrained = _roundtrip(constrained)
     typ = constrained.entry().arguments[0].type
@@ -165,7 +165,7 @@ def test_symbol_properties_and_type_identity() -> None:
     assert symbol.has_local_linkage()
     text = (
         "func @f {\n"
-        'entry(x:llvm("%T"), y:llvm("%T"), p:i64<ptr addrspace(3)>) {\n}\n}\n'
+        'entry(%x:llvm("%T"), %y:llvm("%T"), %p:i64<ptr addrspace(3)>) {\n}\n}\n'
     )
     first, second = parse_mir_fragment(StringIO(text + text))
     a, b, p = first.entry().arguments
@@ -180,17 +180,17 @@ def test_symbol_properties_and_type_identity() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "x:i0 = I_UndefValue",
-        "x:i8<i32> = I_UndefValue",
-        "x:i32[zeroext=8] = I_UndefValue",
-        "x:i32 = I_IntConstant [value=1, value=2]",
-        "x:i32 = I_IntConstant [value=true]",
-        "x:double = I_FloatConstant [bits=-1]",
-        'x:i32 = I_Constant [constant="i32 7 garbage"]',
-        "x:i32 = I_Add [flags=(badflag)]",
-        "x:i32 = NotAnOpcode",
-        "x:GR64 = MOV64rr missing",
-        "x:i32 = I_Add a:i32, b:i32",
+        "%x:i0 = I_UndefValue",
+        "%x:i8<i32> = I_UndefValue",
+        "%x:i32[zeroext=8] = I_UndefValue",
+        "%x:i32 = I_IntConstant [value=1, value=2]",
+        "%x:i32 = I_IntConstant [value=true]",
+        "%x:double = I_FloatConstant [bits=-1]",
+        '%x:i32 = I_Constant [constant="i32 7 garbage"]',
+        "%x:i32 = I_Add [flags=(badflag)]",
+        "%x:i32 = NotAnOpcode",
+        "%x:GR64 = MOV64rr %missing",
+        "%x:i32 = I_Add %a:i32, %b:i32",
     ],
 )
 def test_malformed_generic_mir_is_rejected(line: str) -> None:

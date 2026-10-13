@@ -112,19 +112,19 @@ def test_return_before_predecessor_in_storage_does_not_shuffle_saved_values() ->
             parse_mir_fragment(
                 StringIO("""
 func @preserve scheduled {
-  entry(saved:%RBX) {
+  entry(%saved:$RBX) {
     JMP_1
   > body
   }
   return() {
     RET64
-  > exit saved
+  > exit %saved
   }
   body() {
     JMP_1
   > return
   }
-  exit(out:%RBX) {
+  exit(%out:$RBX) {
   }
 }
 """)

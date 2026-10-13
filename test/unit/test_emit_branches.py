@@ -19,29 +19,29 @@ from x86 import emit
 from x86.cost import X86CostModel
 
 
-@pytest.mark.parametrize("instruction", ["JRCXZ count:%RCX", "LOOP"])
+@pytest.mark.parametrize("instruction", ["JRCXZ %count:$RCX", "LOOP"])
 @pytest.mark.parametrize("next_target", ["taken", "not_taken", "same"])
 def test_fixed_branch_retains_its_instruction_and_label(
     instruction: str, next_target: str
 ) -> None:
     not_taken_body = (
-        "JMP_1\n    > taken s2" if next_target == "same" else "RET64\n    > exit s2"
+        "JMP_1\n    > taken %s2" if next_target == "same" else "RET64\n    > exit %s2"
     )
     function = parse_mir_fragment(
         StringIO(f"""func @example scheduled registers_assigned {{
-  entry(s:state, count:%RCX) {{
+  entry(%s:state, %count:$RCX) {{
     {instruction}
-  > taken s
-  > not_taken s
+  > taken %s
+  > not_taken %s
   }}
-  taken(s1:state) {{
+  taken(%s1:state) {{
     RET64
-  > exit s1
+  > exit %s1
   }}
-  not_taken(s2:state) {{
+  not_taken(%s2:state) {{
     {not_taken_body}
   }}
-  exit(s3:state) {{
+  exit(%s3:state) {{
   }}
 }}
 """)

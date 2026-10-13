@@ -383,7 +383,7 @@ def test_register_match_also_supplies_required_stack_copy(
         blocks["entry"].terminator(),
     )
     assert trace.emitted == (
-        [] if already_stored else [f"store {trace.slot(slot)}, value:r0"]
+        [] if already_stored else [f"store {trace.slot(slot)}, %value:$r0"]
     )
     assert ctx.spill_infos[target] is slot
 

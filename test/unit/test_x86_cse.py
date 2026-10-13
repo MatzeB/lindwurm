@@ -30,14 +30,14 @@ def test_opposite_subtractions_both_stay() -> None:
     function = _function(
         """
         func @f {
-          entry(s:state, a:%RDI, b:%RSI) {
-            x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
-            y:GR64@sub_32bit, yf:%EFLAGS = SUB32rr b:GR64@sub_32bit, a:GR64@sub_32bit
-            z:GR64@sub_32bit, zf:%EFLAGS = ADD32rr x:GR64@sub_32bit, y:GR64@sub_32bit
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+        %x:GR64:sub_32bit, %xf:$EFLAGS = SUB32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
+        %y:GR64:sub_32bit, %yf:$EFLAGS = SUB32rr %b:GR64:sub_32bit, %a:GR64:sub_32bit
+        %z:GR64:sub_32bit, %zf:$EFLAGS = ADD32rr %x:GR64:sub_32bit, %y:GR64:sub_32bit
             RET64
-          > exit s, z
+          > exit %s, %z
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
         """
@@ -50,22 +50,22 @@ def test_comparison_takes_the_flags_of_a_swapped_subtraction() -> None:
     function = _function(
         """
         func @f {
-          entry(s:state, a:%RDI, b:%RSI) {
-            x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
-            f:%EFLAGS = CMP32rr b:GR64@sub_32bit, a:GR64@sub_32bit
-            JCC_1 %CC.LESS | f:%EFLAGS
-          > yes s
-          > no s
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+        %x:GR64:sub_32bit, %xf:$EFLAGS = SUB32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
+            %f:$EFLAGS = CMP32rr %b:GR64:sub_32bit, %a:GR64:sub_32bit
+            JCC_1 $CC.LESS | %f:$EFLAGS
+          > yes %s
+          > no %s
           }
-          yes(s1:state) {
+          yes(%s1:state) {
             RET64
-          > exit s1, x
+          > exit %s1, %x
           }
-          no(s2:state) {
+          no(%s2:state) {
             RET64
-          > exit s2, a
+          > exit %s2, %a
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
         """
@@ -86,22 +86,22 @@ def test_subtraction_does_not_absorb_a_comparison_of_another_block() -> None:
     function = _function(
         """
         func @f {
-          entry(s:state, a:%RDI, b:%RSI) {
-            f:%EFLAGS = CMP32rr a:GR64@sub_32bit, b:GR64@sub_32bit
-            JCC_1 %CC.LESS | f:%EFLAGS
-          > yes s
-          > no s
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+            %f:$EFLAGS = CMP32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
+            JCC_1 $CC.LESS | %f:$EFLAGS
+          > yes %s
+          > no %s
           }
-          yes(s1:state) {
-            x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+          yes(%s1:state) {
+        %x:GR64:sub_32bit, %xf:$EFLAGS = SUB32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
             RET64
-          > exit s1, x
+          > exit %s1, %x
           }
-          no(s2:state) {
+          no(%s2:state) {
             RET64
-          > exit s2, a
+          > exit %s2, %a
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
         """
@@ -115,25 +115,25 @@ def test_scheduler_recomputes_flags_with_a_comparison() -> None:
     function = _function(
         """
         func @f {
-          entry(s:state, a:%RDI, b:%RSI) {
-            x:GR64@sub_32bit, xf:%EFLAGS = SUB32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+        %x:GR64:sub_32bit, %xf:$EFLAGS = SUB32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
             JMP_1
-          > mid s
+          > mid %s
           }
-          mid(s0:state) {
-            JCC_1 %CC.LESS | xf:%EFLAGS
-          > yes s0
-          > no s0
+          mid(%s0:state) {
+            JCC_1 $CC.LESS | %xf:$EFLAGS
+          > yes %s0
+          > no %s0
           }
-          yes(s1:state) {
+          yes(%s1:state) {
             RET64
-          > exit s1, x
+          > exit %s1, %x
           }
-          no(s2:state) {
+          no(%s2:state) {
             RET64
-          > exit s2, a
+          > exit %s2, %a
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
         """
@@ -151,25 +151,25 @@ def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
     function = _function(
         """
         func @f {
-          entry(s:state, a:%RDI, b:%RSI) {
-            x:GR64@sub_32bit, xf:%EFLAGS = ADD32rr a:GR64@sub_32bit, b:GR64@sub_32bit
+          entry(%s:state, %a:$RDI, %b:$RSI) {
+        %x:GR64:sub_32bit, %xf:$EFLAGS = ADD32rr %a:GR64:sub_32bit, %b:GR64:sub_32bit
             JMP_1
-          > mid s
+          > mid %s
           }
-          mid(s0:state) {
-            JCC_1 %CC.NOT_EQUAL | xf:%EFLAGS
-          > yes s0
-          > no s0
+          mid(%s0:state) {
+            JCC_1 $CC.NOT_EQUAL | %xf:$EFLAGS
+          > yes %s0
+          > no %s0
           }
-          yes(s1:state) {
+          yes(%s1:state) {
             RET64
-          > exit s1, x
+          > exit %s1, %x
           }
-          no(s2:state) {
+          no(%s2:state) {
             RET64
-          > exit s2, a
+          > exit %s2, %a
           }
-          exit(end:state, result:%RAX) {
+          exit(%end:state, %result:$RAX) {
           }
         }
         """

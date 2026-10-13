@@ -48,7 +48,6 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.mifunction import get_value_name
 from scheduler.schedule import block_rpo
 
 DEBUG = False
@@ -67,10 +66,7 @@ def replace_operation_with(operation: Operation, replacement: Operation) -> None
         operation.results, replacement.results, strict=True
     ):
         if DEBUG:
-            print(
-                f"CSE {get_value_name(operation_result)} := "
-                f"{get_value_name(replacement_result)}"
-            )
+            print(f"CSE {operation_result} := {replacement_result}")
         replace_uses_with(operation_result, replacement_result)
     invalidate_operation(operation)
 

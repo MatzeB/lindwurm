@@ -22,7 +22,7 @@ Raw MIR permits singleton and repeated inputs, but requires at least one state
 input and exactly one state result. It prints, for example:
 
 ```text
-joined:state = StateJoin left:state, right:state
+%joined:state = StateJoin %left:state, %right:state
 ```
 
 The `NO_CODE` trait distinguishes dependency-only operations from

@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Any
 
 from ir.ir import OperationName, Type
+from ir.names import format_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.generic_ops import (
@@ -35,6 +36,7 @@ from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
     COMMA,
+    DOLLAR,
     EQUAL,
     GREATER,
     LBRACE,
@@ -49,7 +51,6 @@ from mir.scan import (
     Number,
     QuotedName,
     Token,
-    quote_string,
 )
 
 OPERATIONS = {
@@ -129,7 +130,7 @@ def _type_atom(parse: Parser) -> lt.Type:
         return lt.StructType(elements)
     if parse.maybe(PERCENT):
         name = parse.expect_name("an identified struct name")
-        return _fragments(parse).type("%" + quote_string(name))
+        return _fragments(parse).type("%" + format_name(name))
     name = parse.expect_name("an LLVM type")
     if name == "ptr":
         space = 0
@@ -176,7 +177,7 @@ def parse_value_type(parse: Parser) -> Type | None:
     if parse.maybe(LBRACKET):
         seen: set[str] = set()
         while True:
-            if parse.token is PERCENT:
+            if parse.token is DOLLAR:
                 key = "register"
                 constraint = parse.context.parse_constraint(parse, True)
                 if not isinstance(constraint, FixedRegisterResult):
@@ -215,6 +216,8 @@ def parse_value_type(parse: Parser) -> Type | None:
 
 def _parse_value(parse: Parser) -> Any:
     if parse.token is PERCENT:
+        raise parse.fail("named constants use '$namespace.name', not '%'")
+    if parse.token is DOLLAR:
         return parse.parse_symbol()
     if isinstance(parse.token, QuotedName):
         return parse.expect_name("a string")

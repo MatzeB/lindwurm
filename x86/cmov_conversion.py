@@ -535,6 +535,10 @@ def _convert(function: MIFunction, group: _Group) -> None:
         name_of = function.value_names.pop(id(cmov.results[0]), None)
         if name_of is not None:
             function.value_names[id(result)] = name_of
+            if id(cmov.results[0]) in function.numbered_values:
+                function.numbered_values.add(id(result))
+            else:
+                function.numbered_values.discard(id(result))
     for cmov in reversed(cmovs):
         invalidate_operation(cmov)
     position = function.blocks.index(block) + 1

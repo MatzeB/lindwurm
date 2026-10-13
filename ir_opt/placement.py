@@ -159,7 +159,7 @@ def _move(operation: Operation, block: Block) -> None:
 
 
 def _describe(operation: Operation) -> str:
-    names = ", ".join(get_value_name(result) for result in operation.results)
+    names = ", ".join(str(result) for result in operation.results)
     return f"{names} = {operation.name.name}"
 
 

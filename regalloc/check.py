@@ -43,7 +43,7 @@ from ir.ir import (
 from ir.verify import describe_operation
 from mir.arbitrary import is_arbitrary
 from mir.dead_code import has_effect
-from mir.mifunction import MIFunction, get_value_name
+from mir.mifunction import MIFunction, get_value_name, prepare_value_names
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
 from mir.stack_model import StackContentsType
@@ -186,6 +186,7 @@ def _is_invariant(operation: Operation) -> bool:
 def snapshot_value_flow(
     function: MIFunction, hooks: ValueFlowHooks
 ) -> ValueFlowSnapshot:
+    prepare_value_names(function)
     snapshot = ValueFlowSnapshot()
     names = snapshot.names
     # Name blocks and values in the order the MIR printer mentions them, so
@@ -193,16 +194,16 @@ def snapshot_value_flow(
     for block in function.blocks:
         get_value_name(block)
         for argument in block.arguments:
-            names[argument] = get_value_name(argument)
+            names[argument] = str(argument)
         for operation in block.operations:
             for result in operation.results:
-                names[result] = get_value_name(result)
+                names[result] = str(result)
             for operand in operation.operands:
-                names[operand.value] = get_value_name(operand.value)
+                names[operand.value] = str(operand.value)
         for edge in block.outs:
             get_value_name(edge.dest)
             for edge_operand in edge.operands:
-                names[edge_operand.value] = get_value_name(edge_operand.value)
+                names[edge_operand.value] = str(edge_operand.value)
 
     for block in function.blocks:
         arguments = tuple(
@@ -346,7 +347,7 @@ class _Checker:
 
     def name(self, value: Value) -> str:
         name = self.snapshot.names.get(value)
-        return name if name is not None else get_value_name(value)
+        return name if name is not None else str(value)
 
     def describe(self, contents: Contents) -> str:
         if not contents:

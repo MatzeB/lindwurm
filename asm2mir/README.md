@@ -186,3 +186,9 @@ arithmetic, and symbolic addresses. See [SURVEY.md](SURVEY.md) for the broader
 38-file survey. A separate binarytrees regression imports and roundtrips all
 four functions, supplies the omitted format string, and executes several tree
 depths, exercising recursive calls, allocation, printing, and tail calls.
+
+MIR output uses `func @name`, `%name` SSA values, `$RDI` physical registers,
+`$CC.EQUAL` condition codes, and `:sub_32bit` subregister annotations. Unnamed
+values, including state, receive numbers in definition order. The file begins
+with the effective target triple and data layout; see [MIR tests](../doc/mir_tests.md)
+for the complete-file syntax and update workflow.

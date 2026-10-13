@@ -17,7 +17,7 @@ from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
 @pytest.mark.parametrize(
     "bits,subregister",
-    [(8, "@sub_8bit"), (16, "@sub_16bit"), (32, "@sub_32bit"), (64, "")],
+    [(8, ":sub_8bit"), (16, ":sub_16bit"), (32, ":sub_32bit"), (64, "")],
 )
 @pytest.mark.parametrize("index", [0, 1])
 def test_fold_self_test_preserves_flags_and_value_flow(
@@ -25,13 +25,13 @@ def test_fold_self_test_preserves_flags_and_value_flow(
 ) -> None:
     (function,) = parse_mir_fragment(
         StringIO(f"""func @f scheduled registers_assigned {{
-      entry(s:state, x:%RDI) {{
-        f:state = FrameSetup s:state
-        flags:%EFLAGS = TEST{bits}rr x:GR64{subregister}, x:GR64{subregister}
+      entry(%s:state, %x:$RDI) {{
+        %f:state = FrameSetup %s:state
+        %flags:$EFLAGS = TEST{bits}rr %x:GR64{subregister}, %x:GR64{subregister}
         RET64
-      > exit f, x
+      > exit %f, %x
       }}
-      exit(s2:state, ret:%RDI) {{ }}
+      exit(%s2:state, %ret:$RDI) {{ }}
       frame {{ slot: size=8, align=8, does_not_escape=true, model=direct }}
     }}""")
     )
@@ -58,12 +58,12 @@ def test_fold_self_test_preserves_flags_and_value_flow(
 def test_distinct_test_operands_are_not_a_self_test() -> None:
     (function,) = parse_mir_fragment(
         StringIO("""func @f scheduled {
-      entry(s:state, x:%RDI, y:%RSI) {
-        flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, y:GR64@sub_8bit
+      entry(%s:state, %x:$RDI, %y:$RSI) {
+        %flags:$EFLAGS = TEST8rr %x:GR64:sub_8bit, %y:GR64:sub_8bit
         RET64
-      > exit s, x
+      > exit %s, %x
       }
-      exit(s2:state, ret:%RDI) { }
+      exit(%s2:state, %ret:$RDI) { }
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
     }""")
     )
@@ -77,14 +77,14 @@ def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> N
     clobbers = sum(r.register_units for r in CLS_GR64 if r is not R_RSP)
     (function,) = parse_mir_fragment(
         StringIO(f"""func @f scheduled {{
-      entry(s:state, x:%RDI) {{
-        sc:state = CALL64pcrel32 @clobber@PLT, {clobbers:#x} | s:state
-        flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, x:GR64@sub_8bit
-        result:GR64@sub_8bit = SETCCr %CC.EQUAL | flags:%EFLAGS
+      entry(%s:state, %x:$RDI) {{
+        %sc:state = CALL64pcrel32 @clobber@PLT, {clobbers:#x} | %s:state
+        %flags:$EFLAGS = TEST8rr %x:GR64:sub_8bit, %x:GR64:sub_8bit
+        %result:GR64:sub_8bit = SETCCr $CC.EQUAL | %flags:$EFLAGS
         RET64
-      > exit sc, result, {"x" if live_out else "result"}
+      > exit %sc, %result, {"%x" if live_out else "%result"}
       }}
-      exit(s2:state, ret:%RAX, extra:%RDX) {{ }}
+      exit(%s2:state, %ret:$RAX, %extra:$RDX) {{ }}
     }}""")
     )
     snapshot = snapshot_value_flow(function, VALUE_FLOW_HOOKS)
