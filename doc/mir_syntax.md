@@ -178,11 +178,20 @@ order, as in `g.load [align=4, memory_bits=32] %address, %0`. An attribute that
 is `null` or `false` is left out, because a missing attribute reads as
 `null`, which also stands for false; the parser still accepts it written out.
 Constants and globals put their payload first and without a key:
-`g.iconst [-7]`, `g.fconst [0x3ff8000000000000]` (the encoding in the result
-type's format), and `g.global [@name]`, with the pointer type spelled out only
+`g.iconst [-7]`, `g.fconst [0x1.8p+0]`, and `g.global [@name]`, with the pointer type spelled out only
 when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol
 attributes after it (`g.global [@name, dso_local=true]`); `g.thread_local`
 is written the same way.
+
+A `g.fconst` value is exact in the format of its `llvm<...>` result type and
+prints as a C style hexadecimal literal: `0x1.8p+0`, `-0x0p+0`, `0x1p-1074`.
+Special values are `inf`, `qnan`, `nan(0x5)` for a quiet NaN with payload 5,
+and `snan(0x1)` for a signaling one, each with an optional sign. Where no
+value spells the encoding, as for a non-canonical `x86_fp80` or any
+`ppc_fp128`, the encoding prints in hexadecimal instead (`0x3fff0000000000000000`),
+which the parser tells from a value by its missing point and exponent. The
+parser also reads decimal values such as `1.5`; a constant that does not fit
+its format is an error.
 x86 properties are bare values in the order of the opcode's properties fields,
 which are LLVM's operand names and would add little as keys:
 `x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64`,

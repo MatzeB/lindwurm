@@ -26,6 +26,14 @@ from isel.generic_print import type_text
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
+from llvm_ir.float_format import (
+    FORMATS,
+    FloatLiteralError,
+    float_type_bits,
+    parse_double_double_literal,
+    parse_float_literal,
+    with_hex_point,
+)
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
@@ -50,6 +58,8 @@ from mir.scan import (
     RBRACE,
     RBRACKET,
     RPAREN,
+    FloatNumber,
+    HexFloat,
     Name,
     Number,
     QuotedName,
@@ -300,22 +310,86 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
             return result
 
 
-def _parse_constant(parse: Parser, name: OperationName) -> object:
-    """`[-7]` after `g.iconst`, `[0x3ff0000000000000]` after `g.fconst`: the
-    value or the encoding is the only property, so it has no key."""
-    what = "value" if name is ops.I_IConst else "encoding"
-    if not parse.maybe(LBRACKET) or not isinstance(parse.token, Number):
+_FLOAT_NAMES = frozenset(
+    sign + name for sign in ("", "-", "+") for name in ("inf", "qnan")
+)
+_NAN_NAMES = frozenset(
+    sign + name for sign in ("", "-", "+") for name in ("nan", "snan")
+)
+
+
+def _float_literal(parse: Parser) -> str | None:
+    """A floating-point value as `parse_float_literal()` reads it, or None
+    if what follows is not one."""
+    token = parse.token
+    if isinstance(token, (HexFloat, FloatNumber)):
+        parse.advance()
+        return with_hex_point(token.text)
+    if type(token) is not Name:
+        return None
+    if token.text in _FLOAT_NAMES:
+        parse.advance()
+        return token.text
+    if token.text in _NAN_NAMES:
+        parse.advance()
+        parse.expect(LPAREN)
+        payload = parse.token
+        if not isinstance(payload, Number) or not payload.text.startswith("0x"):
+            raise parse.fail("a NaN payload is hexadecimal, as in 'nan(0x1)'")
+        parse.advance()
+        parse.expect(RPAREN)
+        return f"{token.text}({payload.text})"
+    return None
+
+
+def _parse_float(parse: Parser) -> int:
+    """The encoding `g.fconst` holds, from its value in its result type's
+    format, or written out in hexadecimal where no value spells it."""
+    types = parse.result_types
+    llvm_type = (
+        types[0].llvm_type
+        if len(types) == 1 and isinstance(types[0], LLVMValueType)
+        else None
+    )
+    if llvm_type is not lt.typ_ppc_fp128 and llvm_type not in FORMATS:
+        raise parse.fail("g.fconst needs one floating-point 'llvm<...>' result")
+    text = _float_literal(parse)
+    if text is not None:
+        try:
+            if llvm_type is lt.typ_ppc_fp128:
+                return parse_double_double_literal(text)
+            return parse_float_literal(FORMATS[llvm_type], text)
+        except FloatLiteralError as error:
+            raise parse.fail(str(error)) from error
+    token = parse.token
+    if not isinstance(token, Number) or not token.text.startswith("0x"):
         raise parse.fail(
-            f"{format_operation_name(name)} takes its {what} alone in brackets, "
-            f"as in '{format_operation_name(name)} [7]'"
+            "g.fconst takes a value such as '0x1.8p+0', 'inf' or 'qnan', or an "
+            "encoding in hexadecimal"
         )
-    value = parse.expect_number(f"the {what}")
-    parse.expect(RBRACKET)
+    bits = parse.expect_number("an encoding")
+    if bits >> float_type_bits(llvm_type):
+        raise parse.fail("encoding too wide for its type")
+    return bits
+
+
+def _parse_constant(parse: Parser, name: OperationName) -> object:
+    """`[-7]` after `g.iconst`, `[0x1.8p+0]` after `g.fconst`: the value is
+    the only property, so it has no key."""
+    spelling = format_operation_name(name)
+    if not parse.maybe(LBRACKET) or (
+        name is ops.I_IConst and not isinstance(parse.token, Number)
+    ):
+        raise parse.fail(
+            f"{spelling} takes its value alone in brackets, as in "
+            f"'{spelling} [{'7' if name is ops.I_IConst else '0x1.8p+0'}]'"
+        )
     if name is ops.I_IConst:
-        return ops.IntConstant(value)
-    if value < 0:
-        raise parse.fail("negative floating-point encoding")
-    return ops.FloatConstant(value)
+        result: object = ops.IntConstant(parse.expect_number("the value"))
+    else:
+        result = ops.FloatConstant(_parse_float(parse))
+    parse.expect(RBRACKET)
+    return result
 
 
 def _parse_global(parse: Parser, name: OperationName) -> dict[str, Any]:

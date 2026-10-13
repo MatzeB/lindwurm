@@ -328,3 +328,54 @@ def format_float_literal(type: Type, bits: int) -> str:
         except FloatLiteralError:
             pass
     return f"0x{double_bits:016X}"
+
+
+def with_hex_point(text: str) -> str:
+    """`0x1p+3` as `0x1.p+3`: C allows a hexadecimal literal without a
+    point, which `parse_float_literal()` requires."""
+    return re.sub(r"^([-+]?0x[0-9a-fA-F]+)([pP])", r"\1.\2", text)
+
+
+def _hex_magnitude(magnitude: Fraction) -> str:
+    """A positive dyadic rational as `0x1.<hex digits>p<exponent>`."""
+    if magnitude == 0:
+        return "0x0p+0"
+    exponent = magnitude.numerator.bit_length() - magnitude.denominator.bit_length()
+    if magnitude < Fraction(2) ** exponent:
+        exponent -= 1
+    fraction = magnitude / Fraction(2) ** exponent - 1
+    digits = ""
+    while fraction:
+        fraction *= 16
+        digit = int(fraction)
+        digits += "0123456789abcdef"[digit]
+        fraction -= digit
+    point = f".{digits}" if digits else ""
+    return f"0x1{point}p{exponent:+d}"
+
+
+def format_value_literal(fmt: FloatFormat, bits: int) -> str | None:
+    """Spell an encoding as its value: C style hexadecimal such as `0x1.8p+3`
+    or `-0x1p-1074`, `inf`, `qnan`, `nan(0x...)` or `snan(0x...)`.
+
+    None when no value spells it, which is the case for the non-canonical
+    `x86_fp80` encodings: the spelling has to encode back to `bits`.
+    """
+    value = decode(fmt, bits)
+    sign = "-" if value.negative else ""
+    if value.float_class is FloatClass.INFINITY:
+        text = f"{sign}inf"
+    elif value.float_class is FloatClass.NAN:
+        if not value.signaling and value.payload == 0:
+            text = f"{sign}qnan"
+        else:
+            kind = "snan" if value.signaling else "nan"
+            text = f"{sign}{kind}(0x{value.payload:x})"
+    else:
+        text = sign + _hex_magnitude(value.magnitude)
+    try:
+        if parse_float_literal(fmt, with_hex_point(text)) == bits:
+            return text
+    except FloatLiteralError:
+        pass
+    return None

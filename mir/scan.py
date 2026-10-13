@@ -44,6 +44,12 @@ class FloatNumber(Token):
 
 
 @dataclass(slots=True, frozen=True, repr=False)
+class HexFloat(Token):
+    """A C style hexadecimal floating-point literal such as `0x1.8p+3`. Only
+    its text is kept: the format it is exact in comes from its context."""
+
+
+@dataclass(slots=True, frozen=True, repr=False)
 class OperandIndex(Token):
     """`#3` -- a reference to an operand of the operation being parsed."""
 
@@ -203,6 +209,9 @@ class Scanner:
             return self._scan_number(negative=False)
         if c in "+-":
             self._next()
+            if self._c in IDENTIFIER_START:
+                # A signed special value such as `-inf` or `-nan(0x1)`.
+                return Name(c + self._scan_identifier())
             if self._c not in DIGITS:
                 return self._error(f"stray '{c}'")
             return self._scan_number(negative=c == "-")
@@ -279,6 +288,8 @@ class Scanner:
             if not body:
                 return self._error("'0x' with no digits after it")
             chars += body
+            if self._c != "" and self._c in ".pP":
+                return self._scan_hex_float(f"-{chars}" if negative else chars)
             value = int(body, 16)
         else:
             while (c := self._c) in DIGITS:
@@ -313,6 +324,28 @@ class Scanner:
             value = -value
             chars = f"-{chars}"
         return Number(chars, value)
+
+    def _scan_hex_float(self, chars: str) -> Token:
+        """The rest of `0x1.8p+3` after its integer digits."""
+        if self._c == ".":
+            chars += "."
+            self._next()
+            while self._c in HEX_DIGITS:
+                chars += self._c
+                self._next()
+        if self._c == "" or self._c not in "pP":
+            return self._error("hexadecimal floating-point literal needs 'p'")
+        chars += "p"
+        self._next()
+        if self._c != "" and self._c in "+-":
+            chars += self._c
+            self._next()
+        if self._c not in DIGITS:
+            return self._error("expected digits in exponent")
+        while self._c in DIGITS:
+            chars += self._c
+            self._next()
+        return HexFloat(chars)
 
 
 def quote_name(name: str) -> str:

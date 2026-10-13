@@ -135,6 +135,9 @@ class Parser:
     dialect_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
     dialect_imports: dict[str, str] = field(init=False, default_factory=dict)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
+    #: The result types of the operation whose properties are being read: a
+    #: constant's spelling may depend on its type.
+    result_types: list[Type] = field(init=False, default_factory=list)
 
     value_numbered: bool = field(init=False, default=False)
 
@@ -678,6 +681,7 @@ class Parser:
         name = self.resolve_operation_name(opcode)
         assert name is not None
 
+        self.result_types = [result[1] for result in results]
         properties = self.context.parse_properties(self, name)
         operation = Operation(name=name, block=block, properties=properties)
         block.operations.append(operation)

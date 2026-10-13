@@ -196,7 +196,7 @@ def test_constants_and_globals_print_their_payload_without_a_key() -> None:
         "func @f {\n"
         "  ^entry:\n"
         "    %a:i32 = g.iconst [-7]\n"
-        "    %b:llvm<double> = g.fconst [0x3ff8000000000000]\n"
+        "    %b:llvm<double> = g.fconst [0x1.8p+0]\n"
         "    %c:llvm<ptr> = g.global [@x, dso_local=true]\n"
         "    %d:llvm<ptr addrspace(1)> = g.global [ptr addrspace(1) @y]\n"
         '    %e:llvm<ptr> = g.global [@"two words"]\n'
@@ -207,6 +207,41 @@ def test_constants_and_globals_print_their_payload_without_a_key() -> None:
 
 
 @pytest.mark.parametrize(
+    ("typ", "spelling", "bits"),
+    [
+        ("double", "0x1.8p+0", 0x3FF8000000000000),
+        ("double", "-0x0p+0", 0x8000000000000000),
+        ("double", "0x1p-1074", 1),
+        ("double", "-inf", 0xFFF0000000000000),
+        ("double", "qnan", 0x7FF8000000000000),
+        ("double", "-nan(0x5)", 0xFFF8000000000005),
+        ("double", "snan(0x1)", 0x7FF0000000000001),
+        ("float", "0x1.99999ap-4", 0x3DCCCCCD),
+        ("half", "0x1p+0", 0x3C00),
+        ("fp128", "0x1.8p+0", 0x3FFF8000000000000000000000000000),
+        ("x86_fp80", "0x1p+0", 0x3FFF8000000000000000),
+        # An unnormal: no value spells it, so its encoding prints.
+        ("x86_fp80", "0x3fff0000000000000000", 0x3FFF0000000000000000),
+        ("ppc_fp128", "0x3ff0000000000000", 0x3FF0000000000000),
+    ],
+)
+def test_fconst_prints_its_value(typ: str, spelling: str, bits: int) -> None:
+    text = f"func @f {{\n  ^entry:\n    %x:llvm<{typ}> = g.fconst [{spelling}]\n}}\n"
+    (function,) = parse_mir_fragment(StringIO(text))
+    (constant,) = _ops(function, ops.I_FConst)
+    assert isinstance(constant.properties, ops.FloatConstant)
+    assert constant.properties.bits == bits
+    assert _text(function) == text
+
+
+@pytest.mark.parametrize("spelling", ["1.5", "0x1.8p+0", "0x3ff8000000000000"])
+def test_fconst_reads_decimals_and_encodings(spelling: str) -> None:
+    text = f"func @f {{\n  ^entry:\n    %x:llvm<double> = g.fconst [{spelling}]\n}}\n"
+    (function,) = parse_mir_fragment(StringIO(text))
+    assert "g.fconst [0x1.8p+0]" in _text(function)
+
+
+@pytest.mark.parametrize(
     ("line", "message"),
     [
         ("%x:llvm<i0> = g.undef", "nonpositive integer width"),
@@ -214,7 +249,11 @@ def test_constants_and_globals_print_their_payload_without_a_key() -> None:
         ("%x:llvm<i32>[zeroext=8] = I_UndefValue", "invalid ABI extension"),
         ("%x:llvm<i32> = g.iconst [value=1]", "takes its value alone"),
         ("%x:llvm<i32> = g.iconst [true]", "takes its value alone"),
-        ("%x:llvm<double> = g.fconst [-1]", "negative floating-point encoding"),
+        ("%x:llvm<double> = g.fconst [-1]", "an encoding in hexadecimal"),
+        ("%x:llvm<float> = g.fconst [0x100000000]", "encoding too wide"),
+        ("%x:llvm<float> = g.fconst [0x1p+200]", "overflowed"),
+        ("%x:llvm<i32> = g.fconst [0x1p+0]", "floating-point 'llvm<...>' result"),
+        ("%x:llvm<double> = g.fconst [nan(5)]", "NaN payload is hexadecimal"),
         ('%x:llvm<i32> = g.constant [constant="i32 7 garbage"]', "trailing tokens"),
         ("%x:llvm<i32> = g.add [flags=(badflag)]", "unknown generic instruction flag"),
         ("%x:llvm<i32> = NotAnOpcode", "must use an imported dialect alias"),

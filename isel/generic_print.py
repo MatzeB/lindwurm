@@ -29,6 +29,7 @@ from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import Constant
+from llvm_ir.float_format import FORMATS, format_value_literal
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
@@ -135,6 +136,17 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     }
 
 
+def _float_spelling(operation: Operation, bits: int) -> str:
+    """A floating-point constant's value, or its encoding in hexadecimal where
+    no value spells it: a non-canonical `x86_fp80` or any `ppc_fp128`."""
+    value_type = operation.results[0].type if operation.results else None
+    if isinstance(value_type, LLVMValueType):
+        fmt = FORMATS.get(value_type.llvm_type)
+        if fmt is not None and (text := format_value_literal(fmt, bits)) is not None:
+            return text
+    return f"0x{bits:x}"
+
+
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
     # A constant's value or encoding is its only property, so it has no key.
@@ -142,7 +154,7 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         out.write(f" [{source.value}]")
         return
     if isinstance(source, ops.FloatConstant):
-        out.write(f" [0x{source.bits:x}]")
+        out.write(f" [{_float_spelling(operation, source.bits)}]")
         return
     if isinstance(source, LLVMSource) and isinstance(
         source.value, (Constant, InlineAsm)
