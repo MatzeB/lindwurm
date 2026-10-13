@@ -174,15 +174,21 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
 def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, LLVMValueType):
         text = type_text(value_type.llvm_type)
-        if text.startswith(("%", "target(")) or isinstance(
+        # Unlegalized types are marked as such; a bare `i32` is the carrier
+        # of an `i32`. Only LLVM's syntax spells some types, so those quote it.
+        if text.startswith("target(") or isinstance(
             value_type.llvm_type, lt.FunctionType
         ):
-            text = f"llvm({quote_string(text)})"
-        out.write(f":{text}")
+            text = quote_string(text)
+        out.write(f":llvm<{text}>")
     elif isinstance(value_type, LegalizedScalarType):
         out.write(f":i{value_type.carrier_bits}")
         source_type = value_type.source_type
-        out.write(f"<{type_text(source_type)}>")
+        if not (
+            isinstance(source_type, lt.IntegerType)
+            and source_type.bits == value_type.carrier_bits
+        ):
+            out.write(f"<{type_text(source_type)}>")
     else:
         mir_print_type(out, value_type)
     if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):

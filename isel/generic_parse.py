@@ -89,15 +89,27 @@ def _fragments(parse: Parser) -> Fragments:
     return context
 
 
-def _type_atom(parse: Parser) -> lt.Type:
-    if parse.maybe_name("llvm"):
-        parse.expect(LPAREN)
+def _llvm_value_type(parse: Parser) -> lt.Type:
+    """`<i32>` after `llvm`, or `<"i32 (i64)">` for a type that only LLVM's
+    own syntax spells, such as a function or `target(...)` type."""
+    if not parse.maybe(LESS):
+        raise parse.fail(
+            "LLVM value types are written 'llvm<type>', or 'llvm<\"type\">' "
+            "for a function or target type"
+        )
+    if isinstance(parse.token, QuotedName):
         text = parse.expect_name("an LLVM type string")
-        parse.expect(RPAREN)
         try:
-            return _fragments(parse).type(text)
+            typ = _fragments(parse).type(text)
         except ValueError as error:
             raise parse.fail(str(error)) from error
+    else:
+        typ = _type_atom(parse)
+    parse.expect(GREATER)
+    return typ
+
+
+def _type_atom(parse: Parser) -> lt.Type:
     if parse.maybe(LBRACKET):
         count = parse.expect_number("an array length")
         if count < 0 or not parse.maybe_name("x"):
@@ -153,6 +165,9 @@ def _type_atom(parse: Parser) -> lt.Type:
 
 
 def parse_value_type(parse: Parser) -> Type | None:
+    """A generic value type: `llvm<i32>` is the unlegalized LLVM type, `i32`
+    the 32-bit carrier of an `i32`, and `i32<i8>` that of an `i8`. Types that
+    are never carriers, such as `double` or `ptr`, need no `llvm<...>`."""
     token = parse.token
     if token not in (LESS, LBRACKET, LBRACE) and not (
         isinstance(token, Name)
@@ -163,9 +178,16 @@ def parse_value_type(parse: Parser) -> Type | None:
         )
     ):
         return None
-    typ = _type_atom(parse)
-    result: LLVMValueType | LegalizedScalarType = LLVMValueType(typ)
-    if parse.maybe(LESS):
+    result: LLVMValueType | LegalizedScalarType
+    if parse.maybe_name("llvm"):
+        result = LLVMValueType(_llvm_value_type(parse))
+        typ = None
+    else:
+        typ = _type_atom(parse)
+        result = LLVMValueType(typ)
+        if isinstance(typ, lt.IntegerType) and parse.token is not LESS:
+            result = LegalizedScalarType(typ, typ.bits)
+    if typ is not None and parse.maybe(LESS):
         source = _type_atom(parse)
         parse.expect(GREATER)
         if not isinstance(typ, lt.IntegerType) or not isinstance(

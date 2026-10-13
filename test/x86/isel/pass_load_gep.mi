@@ -10,14 +10,14 @@ func @load_gep {
       tune_cpu: "core2",
     },
   }
-  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64<i64>[x.rsi]):
-    %1:i64<i64> = g.iconst [value=4]
-    %2:i64<i64> = g.mul [operation_bits=64, source_element_type=type("i32")] %index, %1
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
+    %1:i64 = g.iconst [value=4]
+    %2:i64 = g.mul [operation_bits=64, source_element_type=type("i32")] %index, %1
     %address:i64<ptr> = g.ptr_add [source_element_type=type("i32")] %base, %2
-    %value:i32<i32>, %3:state = g.load [align=4, memory_bits=32] %address, %0
+    %value:i32, %3:state = g.load [align=4, memory_bits=32] %address, %0
     g.return
     > ^exit %3, %value
-  ^exit(%4:state, %5:i32<i32>[x.rax]):
+  ^exit(%4:state, %5:i32[x.rax]):
 }
 // ```output
 // func @load_gep {

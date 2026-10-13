@@ -83,12 +83,14 @@ registry; they have no special role in the signature or calling convention.
 
 Types distinguish transfer from legalization even when the widths agree:
 
-- `i32` is an LLVM logical type; `i32<i32>` is a legalized 32-bit carrier.
+- `llvm<i32>` is an LLVM logical type; `i32` is a legalized 32-bit carrier of
+  an `i32`, short for `i32<i32>`.
 - `i32<i5>` retains a five-bit integer in a 32-bit carrier.
 - `i64<ptr addrspace(3)>` retains a pointer's address space.
-- `i32<i5>[$RDI,signext=32]` also records its ABI register and extension.
-- Vectors, arrays, and literal structs use LLVM syntax. Identified types use
-  `llvm("%name")`, avoiding ambiguity with fixed-register constraints.
+- `i32<i5>[x.rdi,signext=32]` also records its ABI register and extension.
+- Every LLVM logical type is written `llvm<...>` in LLVM syntax: `llvm<double>`,
+  `llvm<<4 x i32>>`, `llvm<%Pair>`. A function or `target(...)` type, which
+  the MIR scanner cannot read, is quoted: `llvm<"i32 (i64)">`.
 
 Properties are named, for example `I_Load [align=4, ordering=$AtomicOrdering.ACQUIRE,
 volatile=true] pointer, state`. Predicate enums, arithmetic flags, memory widths,
@@ -333,7 +335,8 @@ pointer carrier widths, using an explicit `DataLayout` for pointers.
 `LegalizedScalarType(source_type, carrier_bits)` retains the logical integer
 or pointer type, including a pointer's address space. The MIR printer spells
 an i5 in a 32-bit carrier as `:i32<i5>` and a pointer in a 64-bit carrier as
-`:i64<ptr>`. Native-width integers print simply as `:i32` or `:i64`.
+`:i64<ptr>`. Native-width integers print simply as `:i32` or `:i64`, which is
+why the unlegalized types before this pass print as `:llvm<i32>`.
 For integers, only the low source-width bits are meaningful; higher carrier
 bits are unspecified. Consumers extend when they need those bits. This
 changes SSA values, including block arguments and edge destinations,

@@ -20,8 +20,8 @@ from x86.print import print_context
 
 def _generic(symbol: str) -> str:
     return f"""func @f {{
-  ^entry(%x:i32):
-    %result:i32 = g.freeze [symbol={symbol}] %x
+  ^entry(%x:llvm<i32>):
+    %result:llvm<i32> = g.freeze [symbol={symbol}] %x
 }}
 """
 

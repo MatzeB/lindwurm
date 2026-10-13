@@ -28,19 +28,19 @@ Generic MIR preserves types, operation attributes and block exits as well.
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   g = import generic
   func @miprint {
-    ^entry(%0:state, %base:ptr, %i:i64):
-      %1:i64 = g.constant [constant="i64 42"]
-      %bar:ptr = g.global [global="ptr @bar"]
-      %2:i32 = g.constant [constant="i32 7"]
-      %addr:ptr = g.gep [source_element_type=type("i32")] %base, %i
-      %val:i32, %3:state = g.load [align=0] %addr, %0
-      %sum:i32 = g.add %val, %2
-      %res:i32, %4:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, function_type=type("i32 (i64)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %bar, %1, %3
-      %cmp:i1 = g.icmp [pred=$g.slt] %sum, %res
-      %sel:i32 = g.select %cmp, %sum, %res
+    ^entry(%0:state, %base:llvm<ptr>, %i:llvm<i64>):
+      %1:llvm<i64> = g.constant [constant="i64 42"]
+      %bar:llvm<ptr> = g.global [global="ptr @bar"]
+      %2:llvm<i32> = g.constant [constant="i32 7"]
+      %addr:llvm<ptr> = g.gep [source_element_type=type("i32")] %base, %i
+      %val:llvm<i32>, %3:state = g.load [align=0] %addr, %0
+      %sum:llvm<i32> = g.add %val, %2
+      %res:llvm<i32>, %4:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, function_type=type("i32 (i64)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %bar, %1, %3
+      %cmp:llvm<i1> = g.icmp [pred=$g.slt] %sum, %res
+      %sel:llvm<i32> = g.select %cmp, %sum, %res
       g.return
       > ^exit %4, %sel
-    ^exit(%5:state, %6:i32):
+    ^exit(%5:state, %6:llvm<i32>):
   }
   $ cg_test.py generic.mi -o generic2.mi
   $ diff -u generic.mi generic2.mi

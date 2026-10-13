@@ -111,13 +111,13 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
     plain = parse_mir_fragment(
-        StringIO("func @f {\n^entry(%x:i32, %y:i32<i32>):\n}\n")
+        StringIO("func @f {\n^entry(%x:llvm<i32>, %y:i32):\n}\n")
     )[0]
     x, y = plain.entry().arguments
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
     (constrained,) = parse_mir_fragment(
-        StringIO("func @f {\n^entry(%x:i32<i32>[x.rax<sub_32bit>]):\n}\n")
+        StringIO("func @f {\n^entry(%x:i32[x.rax<sub_32bit>]):\n}\n")
     )
     constrained = _roundtrip(constrained)
     typ = constrained.entry().arguments[0].type
@@ -163,10 +163,7 @@ def test_symbol_properties_and_type_identity() -> None:
     assert isinstance(symbol, GlobalValue)
     assert symbol.name == "odd global" and symbol.dso_local
     assert symbol.has_local_linkage()
-    text = (
-        "func @f {\n"
-        '^entry(%x:llvm("%T"), %y:llvm("%T"), %p:i64<ptr addrspace(3)>):\n}\n'
-    )
+    text = "func @f {\n^entry(%x:llvm<%T>, %y:llvm<%T>, %p:i64<ptr addrspace(3)>):\n}\n"
     first, second = parse_mir_fragment(StringIO(text + text))
     a, b, p = first.entry().arguments
     assert isinstance(a.type, LLVMValueType) and isinstance(b.type, LLVMValueType)
@@ -177,20 +174,37 @@ def test_symbol_properties_and_type_identity() -> None:
     assert p.type.source_type == PointerType(3)
 
 
+def test_llvm_types_are_marked_and_bare_integers_are_carriers() -> None:
+    text = (
+        "func @f {\n"
+        '  ^entry(%a:i32, %b:i32<i32>, %c:llvm<i32>, %d:llvm<"i32 (i64)">):\n'
+        "}\n"
+    )
+    (function,) = parse_mir_fragment(StringIO(text))
+    a, b, c, d = function.entry().arguments
+    assert a.type == b.type == LegalizedScalarType(IntegerType(32), 32)
+    assert isinstance(c.type, LLVMValueType) and c.type.llvm_type == IntegerType(32)
+    assert isinstance(d.type, LLVMValueType)
+    printed = _text(function)
+    assert '(%a:i32, %b:i32, %c:llvm<i32>, %d:llvm<"i32 (i64)">)' in printed
+    with pytest.raises(ParseError, match="written 'llvm<type>'"):
+        parse_mir_fragment(StringIO('func @f {\n  ^entry(%a:llvm("i32")):\n}\n'))
+
+
 @pytest.mark.parametrize(
     "line",
     [
-        "%x:i0 = g.undef",
+        "%x:llvm<i0> = g.undef",
         "%x:i8<i32> = g.undef",
-        "%x:i32[zeroext=8] = I_UndefValue",
-        "%x:i32 = g.iconst [value=1, value=2]",
-        "%x:i32 = g.iconst [value=true]",
-        "%x:double = g.fconst [bits=-1]",
-        '%x:i32 = g.constant [constant="i32 7 garbage"]',
-        "%x:i32 = g.add [flags=(badflag)]",
-        "%x:i32 = NotAnOpcode",
+        "%x:llvm<i32>[zeroext=8] = I_UndefValue",
+        "%x:llvm<i32> = g.iconst [value=1, value=2]",
+        "%x:llvm<i32> = g.iconst [value=true]",
+        "%x:llvm<double> = g.fconst [bits=-1]",
+        '%x:llvm<i32> = g.constant [constant="i32 7 garbage"]',
+        "%x:llvm<i32> = g.add [flags=(badflag)]",
+        "%x:llvm<i32> = NotAnOpcode",
         "%x:x.gr64 = x.MOV64rr %missing",
-        "%x:i32 = g.add %a:i32, %b:i32",
+        "%x:llvm<i32> = g.add %a:llvm<i32>, %b:llvm<i32>",
     ],
 )
 def test_malformed_generic_mir_is_rejected(line: str) -> None:

@@ -10,11 +10,11 @@ g = import generic
 x = import x86
 func @abs {
   context { ... }
-^entry(%0:state, %x:i32<i32>[x.rdi]):
-  %zero:i32<i32> = g.iconst [value=0]
+^entry(%0:state, %x:i32[x.rdi]):
+  %zero:i32 = g.iconst [value=0]
   g.return
   > ^exit %0, %zero
-^exit(%1:state, %2:i32<i32>[x.rax]):
+^exit(%1:state, %2:i32[x.rax]):
 }
 ```
 
@@ -142,10 +142,20 @@ parameter, then an optional assigned-register bracket:
 - fixed register alone: `x.rdi`
 - fixed register plus subregister: `x.rdi<sub_32bit>`
 
+Generic value types tell LLVM's types from the carriers that scalar
+legalization assigns. `llvm<...>` holds an unlegalized LLVM type in LLVM
+syntax, such as `llvm<i32>`, `llvm<ptr>`, `llvm<double>`, `llvm<<4 x i32>>` or
+`llvm<%Pair>`; a function or `target(...)` type, which the MIR scanner cannot
+read, is quoted: `llvm<"i32 (i64)">`. A carrier is an integer type with its
+source type in angle brackets: `i32<i5>`, `i64<ptr>`. A carrier of its own
+width is written without them, so a bare `i32` means `i32<i32>`. The parser
+also reads non-integer LLVM types without `llvm<...>`, since nothing else can
+be meant by them, but the printer always marks them.
+
 An operand constraint has the ordinary value-annotation colon before that
 form, such as `%1:x.gr64<sub_32bit>`. A fixed-register operand is `%1:x.rdi`.
 The generic typed-value form can also carry a fixed register and subregister in
-its register bracket: `i32<i32>[x.rdi<sub_32bit>]`. Generic MIR has no register
+its register bracket: `i32[x.rdi<sub_32bit>]`. Generic MIR has no register
 classes; its typed-value subregister case is the only subregister form there.
 The order is always `<subregister>` before `[assigned-register]`. Subregister
 indices are unqualified type parameters.
