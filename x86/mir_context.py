@@ -26,7 +26,7 @@ from llvm_ir.function import Argument, Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
-from llvm_ir.types import FunctionType, PointerType
+from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import (
     print_context,
@@ -181,7 +181,8 @@ def _synthetic_source(function: MIFunction) -> Function:
                 attributes=attributes,
             )
         )
-    return_type = PointerType(0)
+    # An exit taking nothing but state returns from a void function.
+    return_type: Type = typ_void
     for value in function.exit().arguments:
         if isinstance(value.type, StateType):
             continue

@@ -1,0 +1,215 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_zext_8 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i64 = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @_zext_8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_16 {
+  ^entry(%0:state, %a:i32<i16>[x.rdi]):
+    %res:i64 = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @_zext_16 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_32 {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %res:i64 = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @_zext_32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_8_32 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i32 = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+// ```output
+// func @_zext_8_32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_16_32 {
+  ^entry(%0:state, %a:i32<i16>[x.rdi]):
+    %res:i32 = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+// ```output
+// func @_zext_16_32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_8_16 {
+  ^entry(%0:state, %a:i32<i8>[x.rdi]):
+    %res:i32<i16> = g.zext %a
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+// ```output
+// func @_zext_8_16 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_zext_m8 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i64 = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @_zext_m8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @_zext_m16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i16>, %1:state = g.load %p, %0
+    %res:i64 = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @_zext_m16 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @_zext_m32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32, %1:state = g.load %p, %0
+    %res:i64 = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @_zext_m32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @_zext_8m_32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i32 = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @_zext_8m_32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @_zext_16m_32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i16>, %1:state = g.load %p, %0
+    %res:i32 = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @_zext_16m_32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @_zext_8m_16 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %v:i32<i8>, %1:state = g.load %p, %0
+    %res:i32<i16> = g.zext %v
+    g.return
+    > ^exit %1, %res
+  ^exit(%2:state, %3:i32<i16>[x.rax]):
+}
+// ```output
+// func @_zext_8m_16 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```

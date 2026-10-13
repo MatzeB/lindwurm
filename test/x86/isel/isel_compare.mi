@@ -1,0 +1,668 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Every `icmp` becomes its final instruction: `cmp` in the form its operands
+// allow, `test` against zero and for a masked value, and a sign test where the
+// condition is one. Memory can be on either side of a `cmp` and go with an
+// immediate; `test` takes memory only once, so zero in memory is `cmp $0`. A load
+// is folded only when nothing else needs its value.
+//
+// A comparison against zero of what an `add`, `sub`, `and`, `or` or `xor` just
+// computed reuses that instruction's flags, selecting it as the instruction
+// rather than as a LEA; adding one or minus one is `inc`/`dec`. After the
+// arithmetic ones only ZF and SF agree with a `test`, so greater than zero keeps
+// its `test` there.
+//
+// A single bit is tested with `bt`, on a register, and the `and 31` or `and 63`
+// in front of a `bt` or shift count goes where the value has the register's
+// width, since the instruction takes the count modulo that width itself.
+//
+// One function per form of `cmp` and `test`. Each returns 1 when the
+// comparison holds and 0 otherwise.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_cmp_rr {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %b
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_cmp_rr {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.less] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @_cmp_ri64 {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [1000]
+    %c:i32<i1> = g.icmp [pred=$g.ugt] %a, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_cmp_ri64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.CMP64ri32 [1000] %1:x.gr64
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.above] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// The load on the right: cmp reg, mem.
+func @_cmp_rm {
+  ^entry(%0:state, %a:i32[x.rdi], %p:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %v:i32, %3:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %v
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_cmp_rm {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.eflags = x.CMP32rm [(#2)] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.less] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// The load on the left: cmp mem, reg, no swap needed.
+func @_cmp_mr {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %v:i64, %3:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.ult] %v, %a
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_cmp_mr {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.eflags = x.CMP64mr [(#2)] %0:state, %2:x.gr64, %1:x.gr64
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.below] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// A load and an immediate in one instruction.
+func @_cmp_mi {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i32 = g.iconst [7]
+    %v:i32, %4:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %v, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @_cmp_mi {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.eflags = x.CMP32mi [(#1), 7] %0:state, %1:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.greater] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %10, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+// Against zero from memory: test cannot take memory twice.
+func @_cmp_m0 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [0]
+    %v:i64, %4:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.eq] %v, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @_cmp_m0 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.eflags = x.CMP64mi32 [(#1), 0] %0:state, %1:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %10, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @_test_rr {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.ne] %a, %2
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_test_rr {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @_test_mask {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [0]
+    %3:i32 = g.iconst [12]
+    %m:i32 = g.and %a, %3
+    %c:i32<i1> = g.icmp [pred=$g.eq] %m, %2
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_test_mask {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.TEST32ri [12] %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @_test_and_rr {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [0]
+    %m:i64 = g.and %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.ne] %m, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_test_and_rr {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.TEST64rr %1:x.gr64, %2:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @_test_mask_mem {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [0]
+    %3:i32 = g.iconst [256]
+    %v:i32, %4:state = g.load %p, %0
+    %m:i32 = g.and %v, %3
+    %c:i32<i1> = g.icmp [pred=$g.ne] %m, %2
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @_test_mask_mem {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state, %11:x.eflags = x.TEST32mi [(#1), 256] %0:state, %1:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %10, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+// x > -1 is x >= 0, a sign test.
+func @_sign_nonneg {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i32 = g.iconst [-1]
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %a, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_sign_nonneg {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.not_sign] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @_sign_neg {
+  ^entry(%0:state, %a:i64[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [0]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_sign_neg {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.sign] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// The value is needed as well: the load stays, the compare reads the register.
+func @_load_used_twice {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [7]
+    %v:i32, %3:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %v, %2
+    %r:i32 = g.select %c, %v, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_load_used_twice {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.CMP32ri [7] %13:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %10:x.eflags, %14:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     %12:state, %13:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %12, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// A constant on the left, not canonical but legal: the condition turns.
+func @_const_left {
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i32 = g.iconst [5]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %3, %a
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_const_left {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.CMP32ri [5] %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.greater] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// The comparison has the subtraction's operands the other way round: it uses
+// the subtraction's flags with the condition turned, b < a being a > b.
+func @_sub_swapped {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %d:i32 = g.sub %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.slt] %b, %a
+    %r:i32 = g.select %c, %d, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @_sub_swapped {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %11:x.eflags, %13:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+// Comparing against zero what an instruction just computed: its flags say it
+// already. A counter that runs down ends the loop with `dec` and a branch.
+func @_flags_dec {
+  ^entry(%0:state, %n:i32[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [-1]
+    %3:i32 = g.iconst [3]
+    %lsr.mul:i32 = g.mul %n, %3
+    g.br
+    > ^loop %0, %n
+  ^loop(%4:state, %i:i32):
+    %next:i32 = g.add %i, %2
+    %done:i32<i1> = g.icmp [pred=$g.eq] %next, %1
+    g.br %done
+    > ^exit %4
+    > ^loop %4, %next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %lsr.mul
+  ^abi_exit(%6:state, %7:i32[x.rax]):
+}
+// ```output
+// func @_flags_dec {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
+//     %10:state = g.any_state
+//     x.JMP_1
+//     > ^loop %0, %1
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^loop(%12:state, %13:x.gr64):
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.ADD32ri [4294967295] %13:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %15:x.eflags
+//     > ^exit.0 %12
+//     > ^loop %12, %14
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+// After `and` the flags are those `test` would set: any condition will do.
+func @_flags_and_signed {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [0]
+    %m:i32 = g.and %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.slt] %m, %2
+    %r:i32 = g.select %c, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_flags_and_signed {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %12:x.eflags, %14:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [7]
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @_flags_and_greater {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [0]
+    %m:i32 = g.or %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %m, %2
+    %r:i32 = g.select %c, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_flags_and_greater {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.OR32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %12:x.eflags, %14:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [7]
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// After `add`, OF says overflow: greater than zero still needs the test.
+func @_flags_add_greater {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [0]
+    %s:i32 = g.add %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.sgt] %s, %2
+    %r:i32 = g.select %c, %s, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_flags_add_greater {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.ADD32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.eflags = x.TEST32rr %11:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %13:x.eflags, %15:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [7]
+//     x.RET64
+//     > ^exit %0, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @_flags_sub_equal {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
+    %1:i32 = g.iconst [100]
+    %2:i32 = g.iconst [0]
+    %d:i32 = g.sub %a, %b
+    %c:i32<i1> = g.icmp [pred=$g.eq] %d, %2
+    %r:i32 = g.select %c, %1, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @_flags_sub_equal {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %12:x.eflags, %11:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [100]
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// The addition reads memory; its flags serve all the same.
+func @_flags_add_memory {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi]):
+    %1:i64 = g.iconst [5]
+    %2:i64 = g.iconst [0]
+    %v:i64, %3:state = g.load %p, %0
+    %s:i64 = g.add %a, %v
+    %c:i32<i1> = g.icmp [pred=$g.ne] %s, %2
+    %r:i64 = g.select %c, %s, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @_flags_add_memory {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state, %12:x.gr64, %13:x.eflags = x.ADD64rm [(#2)] %0:state, %2:x.gr64, %1:x.gr64
+//     %14:x.gr64 = x.CMOV64rr [$x.not_equal] %13:x.eflags, %15:x.gr64, %12:x.gr64
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [5]
+//     x.RET64
+//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+// Testing a single bit is `bt`, which leaves it in CF. The `and 31` in front
+// of the index goes: `bt` takes it modulo 32 itself.
+func @_bt_shl32 {
+  ^entry(%0:state, %x:i32[x.rdi], %n:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i32 = g.iconst [31]
+    %m:i32 = g.and %n, %3
+    %bit:i32 = g.shl [flags=("nuw")] %2, %m
+    %t:i32 = g.and %x, %bit
+    %c:i32<i1> = g.icmp [pred=$g.ne] %t, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_bt_shl32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.BT32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.below] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @_bt_lshr64 {
+  ^entry(%0:state, %x:i64[x.rdi], %n:i64[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [0]
+    %4:i64 = g.iconst [1]
+    %s:i64 = g.lshr %x, %n
+    %t:i64 = g.and %s, %4
+    %c:i32<i1> = g.icmp [pred=$g.eq] %t, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @_bt_lshr64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.BT64rr %1:x.gr64, %2:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.above_equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+// Bit 40 does not fit `test`'s sign-extended 32-bit immediate.
+func @_bt_const64 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [0]
+    %4:i64 = g.iconst [1099511627776]
+    %t:i64 = g.and %x, %4
+    %c:i32<i1> = g.icmp [pred=$g.ne] %t, %3
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @_bt_const64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.eflags = x.BT64ri8 [40] %1:x.gr64
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.below] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// The word is loaded first: `bt` on memory addresses a bit string.
+func @_bt_load {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %n:i32[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %w:i32, %3:state = g.load %p, %0
+    %bit:i32 = g.shl [flags=("nuw")] %2, %n
+    %t:i32 = g.and %w, %bit
+    %c:i32<i1> = g.icmp [pred=$g.ne] %t, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @_bt_load {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.BT32rr %15:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.below] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %14, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+// Shifts take their count modulo the register width too.
+func @_shl_masked {
+  ^entry(%0:state, %x:i32[x.rdi], %n:i32[x.rsi]):
+    %1:i32 = g.iconst [31]
+    %m:i32 = g.and %n, %1
+    %r:i32 = g.shl %x, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @_shl_masked {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHL32rCL %2:x.rcx<sub_8bit>, %1:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```

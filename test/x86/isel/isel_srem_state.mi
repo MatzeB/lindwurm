@@ -1,0 +1,31 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A remainder whose numerical result is dead still lowers, because its IDIV
+// state orders the subsequent store.
+//
+// A dead srem remains stateful because IDIV can fault.  Its state must reach
+// the following store even though its integer result has no use.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @srem_then_store {
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %p:i64<ptr>[x.rdx]):
+    %1:i32 = g.iconst [42]
+    %remainder:i32, %2:state = g.srem %a, %b, %0
+    %3:state = g.store %1, %p, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @srem_then_store {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:state = x.MOV32mi [(#1), 42] %15:state, %3:x.gr64
+//     %13:x.rax<sub_32bit>, %14:x.rdx<sub_32bit> = x.CDQ %1:x.rax<sub_32bit>
+//     %15:state, %16:x.rax<sub_32bit>, %17:x.rdx<sub_32bit>, %18:x.eflags = x.IDIV32r %0:state, %13:x.rax<sub_32bit>, %14:x.rdx<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```

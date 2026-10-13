@@ -1,0 +1,161 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @s32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
+    %1:state = g.store [align=4] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// func @s32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state = x.MOV32mr [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @s64 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i64[x.rsi]):
+    %1:state = g.store [align=8] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// func @s64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state = x.MOV64mr [(#2)] %0:state, %2:x.gr64, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @si32 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [42]
+    %2:state = g.store [align=4] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @si32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state = x.MOV32mi [(#1), 42] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// An integer narrower than its store size is stored zero-extended: a byte of
+// 0 or 1 for an i1, the low 12 bits of a word for an i12.
+func @si1_compare {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i32[x.rsi], %b:i32[x.rdx]):
+    %c:i32<i1> = g.icmp [pred=$g.slt] %a, %b
+    %1:i32 = g.iconst [1]
+    %2:i32<i1> = g.and [bits=32] %c, %1
+    %3:state = g.store [align=1, memory_bits=8] %2, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @si1_compare {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [1] %17:x.gr64<sub_32bit>
+//     %14:state = x.MOV8mr [(#2)] %0:state, %12:x.gr64<sub_8bit>, %1:x.gr64
+//     %15:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.less] %15:x.eflags
+//     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %14, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+func @si1_trunc {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i32[x.rsi]):
+    %c:i32<i1> = g.trunc %a
+    %1:i32 = g.iconst [1]
+    %2:i32<i1> = g.and [bits=32] %c, %1
+    %3:state = g.store [align=1, memory_bits=8] %2, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @si1_trunc {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32ri [1] %2:x.gr64<sub_32bit>
+//     %13:state = x.MOV8mr [(#2)] %0:state, %11:x.gr64<sub_8bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @si1_true {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i1> = g.iconst [1]
+    %2:state = g.store [align=1, memory_bits=8] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @si1_true {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state = x.MOV8mi [(#1), 1] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+func @si12 {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32<i12>[x.rsi]):
+    %1:i32 = g.iconst [4095]
+    %2:i32<i12>[x.rsi] = g.and [bits=32] %v, %1
+    %3:state = g.store [align=2, memory_bits=16] %2, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @si12 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.AND32ri [4095] %2:x.gr64<sub_32bit>
+//     %13:state = x.MOV16mr [(#2)] %0:state, %11:x.gr64<sub_16bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @si12_minus_one {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i12> = g.iconst [-1]
+    %2:i32<i12> = g.iconst [4095]
+    %3:state = g.store [align=2, memory_bits=16] %2, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @si12_minus_one {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:state = x.MOV16mi [(#1), 4095] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
