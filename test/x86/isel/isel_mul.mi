@@ -27,7 +27,7 @@ func @_mul32_reg {
 // ```
 func @_mul32_imm {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=1000]
+    %1:i32 = g.iconst [1000]
     %res:i32 = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -45,7 +45,7 @@ func @_mul32_imm {
 // ```
 func @_mul32_imm_negative {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=-7]
+    %1:i32 = g.iconst [-7]
     %res:i32 = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -63,7 +63,7 @@ func @_mul32_imm_negative {
 // ```
 func @_mul32_imm_left {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=100]
+    %1:i32 = g.iconst [100]
     %res:i32 = g.mul [operation_bits=32] %1, %a
     g.return
     > ^exit %0, %res
@@ -117,7 +117,7 @@ func @_mul32_load_left {
 // ```
 func @_mul32_load_imm {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i32 = g.iconst [value=37]
+    %1:i32 = g.iconst [37]
     %b:i32, %2:state = g.load [align=0, memory_bits=32] %p, %0
     %res:i32 = g.mul [operation_bits=32] %b, %1
     g.return
@@ -153,7 +153,7 @@ func @_mul64_reg {
 // ```
 func @_mul64_imm {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [value=-1000]
+    %1:i64 = g.iconst [-1000]
     %res:i64 = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
@@ -172,7 +172,7 @@ func @_mul64_imm {
 // Does not fit a sign-extended 32-bit immediate.
 func @_mul64_imm_wide {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [value=1311768467463790320]
+    %1:i64 = g.iconst [1311768467463790320]
     %res:i64 = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
@@ -209,7 +209,7 @@ func @_mul64_load {
 // ```
 func @_mul64_load_imm {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
-    %1:i64 = g.iconst [value=37]
+    %1:i64 = g.iconst [37]
     %b:i64, %2:state = g.load [align=0, memory_bits=64] %p, %0
     %res:i64 = g.mul [operation_bits=64] %b, %1
     g.return
@@ -228,7 +228,7 @@ func @_mul64_load_imm {
 // ```
 func @_mul32_by2 {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=2]
+    %1:i32 = g.iconst [2]
     %res:i32 = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -246,7 +246,7 @@ func @_mul32_by2 {
 // ```
 func @_mul32_by3 {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=3]
+    %1:i32 = g.iconst [3]
     %res:i32 = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -264,7 +264,7 @@ func @_mul32_by3 {
 // ```
 func @_mul64_by5 {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [value=5]
+    %1:i64 = g.iconst [5]
     %res:i64 = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
@@ -282,7 +282,7 @@ func @_mul64_by5 {
 // ```
 func @_mul64_by9 {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [value=9]
+    %1:i64 = g.iconst [9]
     %res:i64 = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
@@ -300,7 +300,7 @@ func @_mul64_by9 {
 // ```
 func @_mul32_by16 {
   ^entry(%0:state, %a:i32[x.rdi]):
-    %1:i32 = g.iconst [value=16]
+    %1:i32 = g.iconst [16]
     %res:i32 = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -318,7 +318,7 @@ func @_mul32_by16 {
 // ```
 func @_mul64_by1024 {
   ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [value=1024]
+    %1:i64 = g.iconst [1024]
     %res:i64 = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
@@ -337,7 +337,7 @@ func @_mul64_by1024 {
 // The multiply folds into the address of the load, like a shift does.
 func @_mul_index {
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64[x.rsi]):
-    %1:i64 = g.iconst [value=4]
+    %1:i64 = g.iconst [4]
     %offset:i64 = g.mul [operation_bits=64] %i, %1
     %q:i64<ptr> = g.ptr_add [source_element_type=type("i8")] %p, %offset
     %res:i32, %2:state = g.load [align=0, memory_bits=32] %q, %0
@@ -376,7 +376,7 @@ func @_mul16 {
 // ```
 func @_mul8_imm {
   ^entry(%0:state, %a:i32<i8>[x.rdi]):
-    %1:i32<i8> = g.iconst [value=23]
+    %1:i32<i8> = g.iconst [23]
     %res:i32<i8> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
@@ -398,7 +398,7 @@ func @_mul_shared {
     declarations: "declare i32 @_identity(i32)",
   }
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
-    %_identity:i64<ptr> = g.global [global="ptr @_identity"]
+    %_identity:i64<ptr> = g.global [@_identity]
     %m:i32 = g.mul [operation_bits=32] %a, %b
     %c:i32[x.rax], %1:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, function_type=type("i32 (i32)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %_identity, %m:x.rdi, %0
     %res:i32 = g.add [operation_bits=32] %c, %m

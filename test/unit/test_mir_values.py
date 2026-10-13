@@ -38,7 +38,7 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
         StringIO("""func @f {
   ^entry(%state:state, %x:llvm<i32>):
     %first:llvm<i32> = g.add %later, %x
-    %later:llvm<i32> = g.iconst [value=7]
+    %later:llvm<i32> = g.iconst [7]
 }
 """)
     )

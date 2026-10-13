@@ -5,7 +5,7 @@ g = import generic
 x = import x86
 func @shl_add {
   ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
-    %1:i32 = g.iconst [value=2]
+    %1:i32 = g.iconst [2]
     %shifted:i32 = g.shl %x, %1
     %sum:i32 = g.add [operation_bits=32] %shifted, %y
     g.return

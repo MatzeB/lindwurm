@@ -137,24 +137,32 @@ def _attributes(operation: Operation) -> dict[str, Any]:
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
+    # A constant's value or encoding is its only property, so it has no key.
     if isinstance(source, ops.IntConstant):
-        details = {"value": source.value}
-    elif isinstance(source, ops.FloatConstant):
-        out.write(f" [bits=0x{source.bits:x}]")
+        out.write(f" [{source.value}]")
         return
-    elif isinstance(source, LLVMSource) and isinstance(
+    if isinstance(source, ops.FloatConstant):
+        out.write(f" [0x{source.bits:x}]")
+        return
+    if isinstance(source, LLVMSource) and isinstance(
         source.value, (Constant, InlineAsm)
     ):
         text = StringIO()
         print_type_and_value(llvm_context(text), source.value)
-        key = "global" if isinstance(source.value, GlobalValue) else "constant"
-        details = {key: text.getvalue()}
         if isinstance(source.value, GlobalValue):
-            details.update(
-                (name, getattr(source.value, name))
+            # The symbol comes first without a key, and its type only when it
+            # is not plain `ptr`.
+            symbol = text.getvalue()
+            if symbol.startswith("ptr @"):
+                symbol = symbol.removeprefix("ptr ")
+            attributes = ", ".join(
+                f"{name}={_format_value(getattr(source.value, name))}"
                 for name, default in DEFAULT_GLOBAL_ATTRIBUTES.items()
                 if getattr(source.value, name) != default
             )
+            out.write(f" [{symbol}, {attributes}]" if attributes else f" [{symbol}]")
+            return
+        details = {"constant": text.getvalue()}
     else:
         details = _attributes(operation)
         if (flags := details.get("flags")) is not None:

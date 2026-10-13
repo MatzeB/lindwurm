@@ -11,7 +11,7 @@ x = import x86
 func @abs {
   context { ... }
 ^entry(%0:state, %x:i32[x.rdi]):
-  %zero:i32 = g.iconst [value=0]
+  %zero:i32 = g.iconst [0]
   g.return
   > ^exit %0, %zero
 ^exit(%1:state, %2:i32[x.rax]):
@@ -177,6 +177,12 @@ operands, in both dialects. Generic attributes are `name=value` pairs in sorted
 order, as in `g.load [align=4, memory_bits=32] %address, %0`. An attribute that
 is `null` or `false` is left out, because a missing attribute reads as
 `null`, which also stands for false; the parser still accepts it written out.
+Constants and globals put their payload first and without a key:
+`g.iconst [-7]`, `g.fconst [0x3ff8000000000000]` (the encoding in the result
+type's format), and `g.global [@name]`, with the pointer type spelled out only
+when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol
+attributes after it (`g.global [@name, dso_local=true]`); `g.thread_local`
+is written the same way.
 x86 properties are bare values in the order of the opcode's properties fields,
 which are LLVM's operand names and would add little as keys:
 `x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64`,

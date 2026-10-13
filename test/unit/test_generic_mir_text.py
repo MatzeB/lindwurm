@@ -191,22 +191,39 @@ def test_llvm_types_are_marked_and_bare_integers_are_carriers() -> None:
         parse_mir_fragment(StringIO('func @f {\n  ^entry(%a:llvm("i32")):\n}\n'))
 
 
+def test_constants_and_globals_print_their_payload_without_a_key() -> None:
+    text = (
+        "func @f {\n"
+        "  ^entry:\n"
+        "    %a:i32 = g.iconst [-7]\n"
+        "    %b:llvm<double> = g.fconst [0x3ff8000000000000]\n"
+        "    %c:llvm<ptr> = g.global [@x, dso_local=true]\n"
+        "    %d:llvm<ptr addrspace(1)> = g.global [ptr addrspace(1) @y]\n"
+        '    %e:llvm<ptr> = g.global [@"two words"]\n'
+        "}\n"
+    )
+    (function,) = parse_mir_fragment(StringIO(text))
+    assert _text(function) == text
+
+
 @pytest.mark.parametrize(
-    "line",
+    ("line", "message"),
     [
-        "%x:llvm<i0> = g.undef",
-        "%x:i8<i32> = g.undef",
-        "%x:llvm<i32>[zeroext=8] = I_UndefValue",
-        "%x:llvm<i32> = g.iconst [value=1, value=2]",
-        "%x:llvm<i32> = g.iconst [value=true]",
-        "%x:llvm<double> = g.fconst [bits=-1]",
-        '%x:llvm<i32> = g.constant [constant="i32 7 garbage"]',
-        "%x:llvm<i32> = g.add [flags=(badflag)]",
-        "%x:llvm<i32> = NotAnOpcode",
-        "%x:x.gr64 = x.MOV64rr %missing",
-        "%x:llvm<i32> = g.add %a:llvm<i32>, %b:llvm<i32>",
+        ("%x:llvm<i0> = g.undef", "nonpositive integer width"),
+        ("%x:i8<i32> = g.undef", "carrier is narrower"),
+        ("%x:llvm<i32>[zeroext=8] = I_UndefValue", "invalid ABI extension"),
+        ("%x:llvm<i32> = g.iconst [value=1]", "takes its value alone"),
+        ("%x:llvm<i32> = g.iconst [true]", "takes its value alone"),
+        ("%x:llvm<double> = g.fconst [-1]", "negative floating-point encoding"),
+        ('%x:llvm<i32> = g.constant [constant="i32 7 garbage"]', "trailing tokens"),
+        ("%x:llvm<i32> = g.add [flags=(badflag)]", "unknown generic instruction flag"),
+        ("%x:llvm<i32> = NotAnOpcode", "must use an imported dialect alias"),
+        ("%x:x.gr64 = x.MOV64rr %missing", "expected a constraint"),
+        ("%x:llvm<i32> = g.add %a:llvm<i32>, %b:llvm<i32>", "must be machine"),
+        ('%x:llvm<ptr> = g.global [global="ptr @x"]', "takes its symbol first"),
+        ("%x:llvm<ptr> = g.global [@x, global=1]", "names its symbol once"),
     ],
 )
-def test_malformed_generic_mir_is_rejected(line: str) -> None:
-    with pytest.raises(ParseError):
-        parse_mir_fragment(StringIO("func @f {\nentry {\n" + line + "\n}\n}\n"))
+def test_malformed_generic_mir_is_rejected(line: str, message: str) -> None:
+    with pytest.raises(ParseError, match=message):
+        parse_mir_fragment(StringIO("func @f {\n  ^entry:\n    " + line + "\n}\n"))

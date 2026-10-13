@@ -22,6 +22,7 @@ from isel.generic_ops import (
     LLVMSource,
     LLVMValueType,
 )
+from isel.generic_print import type_text
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant
@@ -36,6 +37,7 @@ from mir.data import data_string
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
+    AT,
     COMMA,
     DOLLAR,
     EQUAL,
@@ -298,21 +300,54 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
             return result
 
 
-def parse_properties(parse: Parser, name: OperationName) -> object:
-    values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
-    if name in (ops.I_IConst, ops.I_FConst):
-        key = "value" if name is ops.I_IConst else "bits"
-        if set(values) != {key} or type(values[key]) is not int:
-            raise parse.fail(
-                f"{format_operation_name(name)} needs an integer '{key}' attribute"
-            )
-        if name is ops.I_FConst and values[key] < 0:
-            raise parse.fail("negative floating-point encoding")
-        return (
-            ops.IntConstant(values[key])
-            if name is ops.I_IConst
-            else ops.FloatConstant(values[key])
+def _parse_constant(parse: Parser, name: OperationName) -> object:
+    """`[-7]` after `g.iconst`, `[0x3ff0000000000000]` after `g.fconst`: the
+    value or the encoding is the only property, so it has no key."""
+    what = "value" if name is ops.I_IConst else "encoding"
+    if not parse.maybe(LBRACKET) or not isinstance(parse.token, Number):
+        raise parse.fail(
+            f"{format_operation_name(name)} takes its {what} alone in brackets, "
+            f"as in '{format_operation_name(name)} [7]'"
         )
+    value = parse.expect_number(f"the {what}")
+    parse.expect(RBRACKET)
+    if name is ops.I_IConst:
+        return ops.IntConstant(value)
+    if value < 0:
+        raise parse.fail("negative floating-point encoding")
+    return ops.FloatConstant(value)
+
+
+def _parse_global(parse: Parser, name: OperationName) -> dict[str, Any]:
+    """`[@x]` after `g.global`, or `[ptr addrspace(1) @x]` for a pointer type
+    other than `ptr`, followed by any symbol attributes."""
+    spelling = format_operation_name(name)
+    if not parse.maybe(LBRACKET) or parse.token == Name("global"):
+        raise parse.fail(
+            f"{spelling} takes its symbol first in brackets, as in "
+            f"'{spelling} [@name]' or '{spelling} [ptr addrspace(1) @name]'"
+        )
+    typ = "ptr" if parse.token is AT else type_text(_type_atom(parse))
+    parse.expect(AT)
+    symbol = parse.expect_name("a global symbol")
+    values: dict[str, Any] = {"global": f"{typ} @{format_name(symbol)}"}
+    if not parse.maybe(COMMA):
+        parse.expect(RBRACKET)
+        return values
+    attributes = _parse_fields(parse, RBRACKET)
+    if "global" in attributes:
+        raise parse.fail(f"{spelling} names its symbol once")
+    values.update(attributes)
+    return values
+
+
+def parse_properties(parse: Parser, name: OperationName) -> object:
+    if name in (ops.I_IConst, ops.I_FConst):
+        return _parse_constant(parse, name)
+    if name in (ops.I_Global, ops.I_ThreadLocal):
+        values = _parse_global(parse, name)
+    else:
+        values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
     if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal, ops.I_InlineAsm):
         key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):
