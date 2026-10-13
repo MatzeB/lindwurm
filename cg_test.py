@@ -741,7 +741,7 @@ def write_stopped(
                 if stage.run is stages[following].run
             )
             selector = stage_specifiers(pipeline)[resume_index]
-        header = f"# RUN: --run-pass={selector}\n"
+        header = f"// RUN: --run-pass={selector}\n"
         if ctx.capture_header is None:
             ctx.asm_out.write(header)
             ctx.capture_header = header
@@ -874,14 +874,14 @@ def _pass_specifier(value: str) -> str | int:
 def _header_options(text: str) -> list[str]:
     """A RUN header contains driver options, never a shell command."""
     headers = [
-        line.removeprefix("# RUN:").strip()
+        line.removeprefix("// RUN:").strip()
         for line in text.splitlines()
-        if line.startswith("# RUN:")
+        if line.startswith("// RUN:")
     ]
     if not headers:
         return []
     if len(headers) != 1:
-        raise ValueError("expected at most one # RUN: header")
+        raise ValueError("expected at most one // RUN: header")
     options = shlex.split(headers[0])
     forbidden = {
         "--output",
@@ -1178,7 +1178,7 @@ def _main() -> None:
         (
             line.strip()
             for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
+            if line.strip() and not line.lstrip().startswith("//")
         ),
         "",
     )

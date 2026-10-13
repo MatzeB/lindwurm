@@ -26,7 +26,7 @@ Capturing supplies a single-pass RUN header, even with a non-MIR extension.
 
   $ cg_test.py --capture --stop-before=x86.isel.x86_select_instructions ${TESTDIR}/pass_abs.ll > captured.data
   $ head -n 1 captured.data
-  # RUN: --run-pass=x86.isel.x86_select_instructions
+  // RUN: --run-pass=x86.isel.x86_select_instructions
   $ cg_test.py captured.data > selected.mir
   $ diff -u ${TESTDIR}/pass_abs.expected selected.mir
   $ grep -E 'start_before|start_occurrence' captured.data || :
@@ -34,9 +34,9 @@ Capturing supplies a single-pass RUN header, even with a non-MIR extension.
 Explicit pass lists override start options in headers, and starts override
 other header starts.
 
-  $ sed '1c# RUN: --start-before=x86.isel.x86_select_instructions' captured.data > start.mir
+  $ sed '1c// RUN: --start-before=x86.isel.x86_select_instructions' captured.data > start.mir
   $ cg_test.py --run-pass=x86.isel.x86_select_instructions start.mir > selected.mir
   $ diff -u ${TESTDIR}/pass_abs.expected selected.mir
-  $ sed '1c# RUN: --start-after=isel.legalize.legalize_scalar_operations' captured.data > start.mir
+  $ sed '1c// RUN: --start-after=isel.legalize.legalize_scalar_operations' captured.data > start.mir
   $ cg_test.py --start-before=x86.isel.x86_select_instructions --stop-after=x86.isel.x86_select_instructions start.mir > selected.mir
   $ diff -u ${TESTDIR}/pass_abs.expected selected.mir

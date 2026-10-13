@@ -22,7 +22,7 @@ def parse_mir_fragment(stream: TextIO) -> list[MIFunction]:
         (
             line.strip()
             for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
+            if line.strip() and not line.lstrip().startswith("//")
         ),
         "",
     )

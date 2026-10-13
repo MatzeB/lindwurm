@@ -581,7 +581,7 @@ def test_float_mir_roundtrip() -> None:
         text = "".join(
             line
             for line in output.getvalue().splitlines(True)
-            if not line.startswith("#")
+            if not line.startswith("//")
         )
         printed = StringIO()
         for parsed in parse_mir_fragment(StringIO(text)):

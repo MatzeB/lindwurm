@@ -26,14 +26,14 @@ cg_test.py abs.mir
 `--run-pass=NAME[,NAME]` runs exactly that ordered list and prints MIR. There is
 no implicit preparation. `--run-pass=` only parses, verifies, and reprints. With
 no explicit options, the driver uses the file's RUN header. Capture before a
-pass writes `# RUN: --run-pass=NAME`; capture after a pass names the next stage,
+pass writes `// RUN: --run-pass=NAME`; capture after a pass names the next stage,
 or an empty list after the final stage. Repeated stages include their `@N`
 suffix in that header. Captures therefore run exactly one pass by default.
 `--start-before=NAME` or `--start-after=NAME` instead runs a range; combine it
 with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
 selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
 are never function context fields. A file extension of `.mir` or a leading
-`func` after comments identifies MIR input. `--function` selects functions
+`func` after `//` comments identifies MIR input. `--function` selects functions
 in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
 Ordinary stop/print dumps stay compact and omit standalone context.
@@ -63,7 +63,7 @@ The examples in `test/x86/isel/pass_{abs,load_gep,call_extend}.mir` have a first
 line containing driver options:
 
 ```text
-# RUN: --run-pass=x86.isel.x86_select_instructions
+// RUN: --run-pass=x86.isel.x86_select_instructions
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 func @abs {
@@ -104,8 +104,19 @@ header is convenient for the common one-input, one-pass test, while explicit
 
 ## Text conventions
 
-An outgoing edge is `> destination %a, %b`, with no colon after the
-block name. A destination with no parameters is just `> destination`.
+Functions use braces, but blocks do not. A label such as
+`^entry(%0:state, %x:i32):` starts a block; its operations and outgoing edges
+are indented two spaces farther and continue to the next label or function
+brace. An empty block is just its label line. The printer writes a function with no blocks as `func @empty {` followed by a
+closing `}` on the next line. Context, frame, and jump-table objects remain
+braced entries.
+Edges use `> ^destination %a, %b`; a destination with no parameters is just
+`> ^destination`.
+
+MIR comments start with `//` and continue to the end of the line. This also
+applies to `// RUN:` driver headers and pass debug headings. The address
+operand references `#0`, `#1`, and so on are not comments. A `//` inside a
+quoted string is ordinary string data; old `#` comments are parse errors.
 
 Named constants use `$namespace.NAME`. A namespace table resolves them before
 any register lookup; unknown namespaces or members are parse errors. Physical

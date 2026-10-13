@@ -55,8 +55,8 @@ def test_in_place_pass_prints_mutations_and_ignores_return_value(
     assert run_pass(ctx, append, values) is None
     assert values == [1, 2]
     assert (
-        out.getvalue() == f"# 0 Before {pass_name(append)}\n[1]\n"
-        f"# 0 After {pass_name(append)}\n[1, 2]\n"
+        out.getvalue() == f"// 0 Before {pass_name(append)}\n[1]\n"
+        f"// 0 After {pass_name(append)}\n[1, 2]\n"
     )
 
 
@@ -93,7 +93,9 @@ def test_unnamed_callable_uses_repr_for_printing_hooks_and_stopping() -> None:
     assert stopped.value.value is values
     assert values == [1, 2]
     assert events == [name, name]
-    assert out.getvalue() == "# 0 Before Append(2)\n[1]\n# 0 After Append(2)\n[1, 2]\n"
+    assert (
+        out.getvalue() == "// 0 Before Append(2)\n[1]\n// 0 After Append(2)\n[1, 2]\n"
+    )
 
 
 def test_static_method_pass_names_include_the_enclosing_type() -> None:
@@ -132,8 +134,8 @@ def test_transform_returns_and_prints_a_different_type() -> None:
     )
     assert run_pass_transform(ctx, lower, 42) == "lowered 42"
     assert (
-        out.getvalue() == f"# 0 Before {pass_name(lower)}\n42\n"
-        f"# 0 After {pass_name(lower)}\nlowered 42\n"
+        out.getvalue() == f"// 0 Before {pass_name(lower)}\n42\n"
+        f"// 0 After {pass_name(lower)}\nlowered 42\n"
     )
 
 
@@ -171,12 +173,12 @@ def test_stops_carry_the_ir_at_the_requested_boundary(
     assert stopped.value.value is expected
     if before:
         assert initial == []
-        assert out.getvalue() == f"# 0 Before {pass_name(step)}\n[]\n"
+        assert out.getvalue() == f"// 0 Before {pass_name(step)}\n[]\n"
     else:
         assert initial == [1]
         assert (
-            out.getvalue() == f"# 0 Before {pass_name(step)}\n[]\n"
-            f"# 0 After {pass_name(step)}\n{expected}\n"
+            out.getvalue() == f"// 0 Before {pass_name(step)}\n[]\n"
+            f"// 0 After {pass_name(step)}\n{expected}\n"
         )
 
 
@@ -187,7 +189,7 @@ def test_transform_none_is_a_result_not_an_in_place_fallback() -> None:
     out = StringIO()
     ctx = PassRunContext(print_out=out, print_after=[pass_name(discard)])
     assert run_pass_transform(ctx, discard, 42) is None
-    assert out.getvalue() == f"# 0 After {pass_name(discard)}\nNone\n"
+    assert out.getvalue() == f"// 0 After {pass_name(discard)}\nNone\n"
     ctx.stop_after = pass_name(discard)
     with pytest.raises(PassPipelineStopped) as stopped:
         run_pass_transform(ctx, discard, 42)
@@ -257,7 +259,7 @@ def test_hooks_respect_stop_boundaries(before: bool) -> None:
             ("after", pass_name(lower), "result\n"),
             ("report", pass_name(lower), "result\n"),
         ]
-        assert out.getvalue() == f"# 0 After {pass_name(lower)}\nresult\n"
+        assert out.getvalue() == f"// 0 After {pass_name(lower)}\nresult\n"
 
 
 def test_after_hook_failure_prevents_printing_and_stopping() -> None:
@@ -312,7 +314,7 @@ def test_indexes_span_in_place_and_transforming_passes() -> None:
     assert ctx.pass_index == 3
     assert events == [0, 0, 1, 1, 2, 2]
     assert out.getvalue() == (
-        f"# 0 After {pass_name(append)}\n[1]\n"
-        f"# 1 Before {pass_name(append)}\n[1]\n"
-        f"# 2 After {pass_name(total)}\n2\n"
+        f"// 0 After {pass_name(append)}\n[1]\n"
+        f"// 1 Before {pass_name(append)}\n[1]\n"
+        f"// 2 After {pass_name(total)}\n2\n"
     )

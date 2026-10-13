@@ -219,6 +219,27 @@ def test_context_is_optional_and_zero_block_functions_roundtrip() -> None:
     assert out.getvalue() == source
 
 
+def test_mir_comments_use_slashes_and_preserve_slashes_in_strings() -> None:
+    source = """// leading comment
+func @f {
+  context {
+    version: 1,
+    source: "declare void @f() ; https://example.test/path",
+    policy: {}
+  }
+  ^entry:
+    RET64
+}
+"""
+    (function,) = parse_mir_fragment(StringIO(source))
+    assert "https://example.test/path" in str(function.capture_metadata["source"])
+
+
+def test_hash_comments_are_rejected() -> None:
+    with pytest.raises(ParseError, match="comments use '//'"):
+        parse_mir_fragment(StringIO("# old comment\nfunc @f {\n}\n"))
+
+
 def test_braced_block_bodies_are_rejected() -> None:
     with pytest.raises(ParseError, match="block bodies no longer use braces"):
         parse_mir_fragment(StringIO("func @f {\n  entry {\n  }\n}\n"))

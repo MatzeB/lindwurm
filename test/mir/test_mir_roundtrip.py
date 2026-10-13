@@ -125,7 +125,7 @@ def test_roundtrip(path: Path) -> None:
     dump = _dump(path)
     # The pass headers are comments; the printer does not write them back.
     printed = "".join(
-        line for line in dump.splitlines(True) if not line.startswith("#")
+        line for line in dump.splitlines(True) if not line.startswith("//")
     )
     assert printed, f"{path} produced no MIR"
     assert _reprint(printed) == printed

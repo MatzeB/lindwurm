@@ -183,6 +183,11 @@ Standalone MIR files use `func @name` and require file-level `target triple`
 and `target datalayout` declarations. See `doc/mir_tests.md` for captures,
 structured context data, and literal output updates.
 
+MIR blocks start with `^label(...):` and continue until the next label or the
+function's closing brace; operations are indented two spaces under the label.
+Use `//` for MIR comments and `// RUN:` headers. Address operand references
+such as `#0` remain valid.
+
 Tests are [prysk](https://www.prysk.net/) `.t` files below `test/`, paired with
 the `.ll` inputs in the same directory. A `.t` file puts the repo root on `PATH`
 (`${TESTDIR}/../..` or `${TESTDIR}/../../..`, by depth) and runs one of the

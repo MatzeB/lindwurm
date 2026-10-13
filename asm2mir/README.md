@@ -191,4 +191,4 @@ MIR output uses `func @name`, `%name` SSA values, `$RDI` physical registers,
 `$CC.EQUAL` condition codes, and `:sub_32bit` subregister annotations. Unnamed
 values, including state, receive numbers in definition order. The file begins
 with the effective target triple and data layout; see [MIR tests](../doc/mir_tests.md)
-for the complete-file syntax and update workflow.
+for the block labels, comment syntax, complete-file syntax and update workflow.

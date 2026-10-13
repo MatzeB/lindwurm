@@ -76,8 +76,8 @@ and the legacy MIR aliases resolve to these canonical qualified names.
 
 `pass_index` counts invocations from zero across all functions sharing a
 context. Both boundaries of an invocation use the same index, with headings
-such as `# 0 Before x86.isel.x86_select_instructions` and
-`# 0 After x86.isel.x86_select_instructions`. The counter advances when the
+such as `// 0 Before x86.isel.x86_select_instructions` and
+`// 0 After x86.isel.x86_select_instructions`. The counter advances when the
 invocation ends, including stops and failures; a stop-before consumes an index
 even though its pass body does not run.
 

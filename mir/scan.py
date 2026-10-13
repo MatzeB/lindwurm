@@ -107,7 +107,7 @@ class Scanner:
 
     A line ends an operation, so `NEWLINE` is a token -- but a run of blank and
     comment lines collapses into one, which is what lets a dump keep its
-    `# After scheduling:` headers and still scan like a hand-written file.
+    pass headers and still scan like a hand-written file.
     """
 
     _istream: TextIO
@@ -159,12 +159,16 @@ class Scanner:
                 self._next()
                 continue
             if c == "#":
-                # `#` is the operand-index sigil and also starts a comment;
-                # only the character after it says which.
+                # `#N` is an operand index; comments start with `//`.
                 self._next()
                 if self._c in DIGITS:
                     self._at_operand_index = True
                     break
+                return self._error("MIR comments use '//' instead of '#'")
+            if c == "/":
+                self._next()
+                if self._c != "/":
+                    return self._error("unexpected '/' (MIR comments use '//')")
                 while self._c != "" and self._c != "\n":
                     self._next()
                 continue

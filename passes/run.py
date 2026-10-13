@@ -68,7 +68,7 @@ class PassRunContext:
 def _print_value(
     ctx: PassRunContext, index: int, when: str, pass_name: str, value: object
 ) -> None:
-    ctx.print_out.write(f"# {index} {when} {pass_name}\n")
+    ctx.print_out.write(f"// {index} {when} {pass_name}\n")
     text = str(value)
     ctx.print_out.write(text)
     if not text.endswith("\n"):
