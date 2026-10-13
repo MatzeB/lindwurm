@@ -547,20 +547,36 @@ registers"). Left:
 
 ## Sharing frame space between objects that are not live together
 
-Frame layout (`x86_layout_frame()`) assigns stack objects offsets after
-register allocation. Phi-connected spill values already coalesce slots, and
-private spill slots with complete contents SSA are colored by interference
-(`doc/stack_coloring.md`, `doc/x86_stack_coloring.md`). Allocas still receive
-separate slots: instruction selection drops `llvm.lifetime.start` and
-`llvm.lifetime.end`, so their nonoverlapping lifetimes are not used for frame
-reuse. Left:
+Private spill-slot sharing is implemented and enabled by default. After
+allocation, `x86_reconstruct_stack_contents()` models stores, reloads, folded
+loads, and edge transfers as stack-contents SSA. `color_stack_objects()` uses
+SSA liveness to group slots whose contents never interfere, including dead
+writes and partial overwrites. Frame layout assigns each group one offset,
+reserving its maximum size and alignment; object identities stay distinct.
+`--no-stack-coloring` disables this offset sharing.
 
-- Carry the lifetime markers through instruction selection as pseudo
-  operations on their stack objects, pinned in the state chain.
-- Compute when each alloca slot is in use, from its first use rather than
-  its start marker, falling back to the marker for slots used before it
-  (LLVM's "degenerate" slots): placement and rematerialization may move an
-  address computation, now a free-moving LEA, out of the marked region.
+Push selection happens **before** coloring. Incoming/outgoing argument areas
+and pushed callee-save slots cannot share colors; callee-save spills left as
+ordinary memory accesses can, subject to their contents liveness. See
+`doc/stack_coloring.md` and `doc/x86_stack_coloring.md`. The old SQLite frame
+comparison here predates spill coloring; dated measurements belong in
+`doc/benchmark_log.md` (including the 2026-09-29 spill-coloring entry).
+
+The main remaining gap is alloca sharing: allocas are opaque, and selection
+still discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
+
+- Prove complete access coverage and nonescape for allocas before reusing
+  their storage. Nonescape alone does not describe indirect loads/stores.
+- Preserve lifetime markers through selection and scheduling, then analyze
+  alloca lifetimes across the CFG, including repeated regions and loops.
+  Account for accesses and address materialization moved outside a marked
+  region: a freely placed or rematerialized LEA must not silently authorize
+  unsafe overlap. Missing or inconsistent lifetime information needs a
+  conservative fallback.
+- Improve packing only where measurements justify it: contents merge operands
+  can conservatively extend interference, and whole-object colors do not pack
+  simultaneously live smaller objects into different subranges of a larger
+  slot. Existing spill liveness and frame-offset sharing need not be rebuilt.
 
 ## Global data: what is left
 
