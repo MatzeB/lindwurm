@@ -193,7 +193,7 @@ def test_loop_contents_refer_to_entry_and_backedge_definitions(
 
 
 def test_opaque_objects_are_not_promoted_by_nonescape_alone() -> None:
-    function = _straight()
+    function = _straight("%address:x.gr64[x.rcx] = x.LEA64r [slot] %f:state")
     slot = function.stack_objects[0]
     slot.model = StackModel.OPAQUE
     before = _text(function)

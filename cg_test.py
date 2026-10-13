@@ -1114,7 +1114,7 @@ def main(argv: list[str] | None = None) -> None:
         "--stack-coloring",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="share frame space between noninterfering spill slots (default: on)",
+        help="share frame space between noninterfering private slots (default: on)",
     )
     parser.add_argument(
         "--register-pressure",

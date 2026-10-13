@@ -20,8 +20,9 @@ These are contracts for transformations, not optimization preferences.
 `does_not_escape` remains independent: it proves a property of the address,
 not that every indirect access has been described. The first implementation
 accepts only nonescaping ordinary objects with complete direct accesses.
-Targets establish these guarantees for ordinary spill slots. Allocas and
-special scratch objects remain opaque until their access coverage is proven.
+Targets establish these guarantees for ordinary spill slots. x86 also proves
+coverage for locals used exclusively by supported direct memory instructions;
+address-taken allocas and unsupported scratch accesses remain opaque.
 Fixed ABI areas and pushed objects are not reconstruction candidates.
 
 MIR frame declarations print nondefault guarantees as `model=direct` or
@@ -101,9 +102,9 @@ lowers frame accesses and preserves memory order thereafter. See
 
 ## Next steps
 
-Alloca coverage and escape analysis remain separate follow-ups. For potentially
-escaped addresses, begin the conservative lifetime at the first access or
-address materialization and retain it along reachable paths through function
-end. Proving that an address does not escape is insufficient if accesses through
-copies of that address are missing from the model. Lifetime intrinsics and
+Indirect alloca access coverage and escape analysis remain follow-ups. For
+potentially escaped addresses, begin the conservative lifetime at the first
+access or address materialization and retain it along reachable paths through
+function end. Proving that an address does not escape is insufficient if
+accesses through copies of that address are missing from the model. Lifetime intrinsics and
 byte-range modeling are deferred.

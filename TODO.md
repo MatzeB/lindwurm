@@ -562,11 +562,14 @@ ordinary memory accesses can, subject to their contents liveness. See
 comparison here predates spill coloring; dated measurements belong in
 `doc/benchmark_log.md` (including the 2026-09-29 spill-coloring entry).
 
-The main remaining gap is alloca sharing: allocas are opaque, and selection
-still discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
+Directly accessed allocas can now use the same contents analysis when every
+reference is a supported constant-offset memory access. Address-taken allocas
+and objects with unsupported accesses remain opaque, and selection still
+discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
 
-- Prove complete access coverage and nonescape for allocas before reusing
-  their storage. Nonescape alone does not describe indirect loads/stores.
+- Extend complete access coverage beyond recognized direct memory operations.
+  A materialized address currently prevents promotion even if its uses do not
+  escape; indirect loads/stores need to participate in the contents model.
 - Preserve lifetime markers through selection and scheduling, then analyze
   alloca lifetimes across the CFG, including repeated regions and loops.
   Account for accesses and address materialization moved outside a marked
