@@ -32,13 +32,13 @@ SUPPORTED_INPUTS = (
     "asm2mir/isel",
     "x86/address/isel_address",
     "x86/address/isel_gep",
-    "x86/isel/isel_globals",
+    "inputs/isel_globals",
     "asm2mir/isel_load",
-    "x86/isel/isel_sext",
-    "x86/isel/isel_shift",
-    "x86/isel/isel_store",
+    "asm2mir/isel_sext",
+    "asm2mir/isel_shift",
+    "asm2mir/isel_store",
     "asm2mir/isel_trunc",
-    "x86/isel/isel_zext",
+    "asm2mir/isel_zext",
     "llvm_parse/jump",
     "asm2mir/llvm.abs",
     "inputs/minimal",
@@ -105,7 +105,7 @@ def test_newly_supported_code_executes(
     assembly = "".join(
         _import_and_emit(llc, filename, index * 100)
         for index, filename in enumerate(
-            ("inputs/abs", "llvm_parse/simple", "asm2mir/isel", "x86/isel/isel_globals")
+            ("inputs/abs", "llvm_parse/simple", "asm2mir/isel", "inputs/isel_globals")
         )
     )
     output = tmp_path / "output.s"

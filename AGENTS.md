@@ -222,7 +222,8 @@ See `doc/mir_tests.md`.
 | `test/simplify/` | `simplify_test.py` on generic MIR |
 | `test/mir/` | MIR printing, parsing, `cg_test.py --run-pass`, verification of hand-written MIR, the MIR dump roundtrip of every `.ll` |
 | `test/inputs/` | Programs that tests of several areas, docs or tools share (`euclid`, `queens`, `abs`, `minimal`, ...) |
-| `test/x86/isel/` | `cg.isel_*`: instruction selection by operation |
+| `test/x86/isel/` | Single-pass `.mi` tests of instruction selection, by operation |
+| `test/x86/schedule/` | Single-pass `.mi` tests of the scheduler |
 | `test/x86/address/` | Addressing modes, `lea`, GEP offsets |
 | `test/x86/arith/` | Arithmetic, division, extensions, demanded bits, conversions, intrinsics |
 | `test/x86/memory/` | Read-modify-write, store merging, masked memory, narrow memory operations |

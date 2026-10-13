@@ -197,7 +197,7 @@ def test_small_dags_against_independent_exhaustive_pressure_oracle() -> None:
             "test/inputs/queens.ll",
             "test/x86/regalloc/regalloc_swap.ll",
             "test/x86/regalloc/regalloc_preserve.ll",
-            "test/x86/isel/isel_narrow_ops.ll",
+            "test/inputs/isel_narrow_ops.ll",
             "test/x86/frame_layout/dynamic_alloca.ll",
             "test/x86/calls/invoke.ll",
             "test/x86/calls/invoke_lea_flags.ll",

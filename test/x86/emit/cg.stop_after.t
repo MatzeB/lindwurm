@@ -3,7 +3,7 @@ assembly or globals. The MIR reader verifies it again after a roundtrip.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ for pass in x86.isel.x86_select_instructions x86.combine.x86_combine x86.passes.x86_split_critical_edges x86.passes.x86_place_operations x86.passes.x86_schedule x86.regalloc.x86_allocate_registers x86.frame.x86_layout_frame; do
-  >   cg_test.py --stop-after=$pass -o stopped.mi ${TESTDIR}/../isel/isel_globals.ll || exit
+  >   cg_test.py --stop-after=$pass -o stopped.mi ${TESTDIR}/../../inputs/isel_globals.ll || exit
   >   cg_test.py -o /dev/null stopped.mi || exit
   >   echo "$pass: verified"
   > done

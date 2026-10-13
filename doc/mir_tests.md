@@ -165,9 +165,11 @@ bash scripts/test.sh test/x86/isel/pass_abs.mi
 bash scripts/test.sh -s --update-mi test/x86/isel/
 ```
 
-`test/x86/isel/mir_single_pass.t` compares the standalone output of each
-checked-in isel capture with the full LLVM pipeline's selection result, which
-catches drift between a captured input and the pipeline it came from.
+`test/x86/isel/mir_single_pass.t` compares the standalone output of the
+`pass_*.mi` captures, which keep their `.ll`, with the full LLVM pipeline's
+selection result, which catches drift between a captured input and the
+pipeline it came from. Most `.mi` tests drop their `.ll` and are inputs of
+their own: they test the pass, whatever the earlier passes now produce.
 `mir_driver.t` covers start options, reprinting, and the update workflow. It
 never executes generated machine code. Regenerate ordinary `.t` expectations
 with `prysk -i -y --shell="$(command -v bash)" test/x86/isel/mir_driver.t`.
