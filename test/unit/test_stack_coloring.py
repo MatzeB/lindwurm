@@ -55,13 +55,12 @@ def _parse(source: str) -> MIFunction:
 
 def _straight(body: str = _SEQUENTIAL, frame: str = _FRAME) -> MIFunction:
     return _parse(f"""func @f scheduled registers_assigned {{
-      entry(%s:state, %x:$RDI, %y:$RSI, %rsp:$RSP, %z:$XMM0) {{
+      ^entry(%s:state, %x:$RDI, %y:$RSI, %rsp:$RSP, %z:$XMM0):
         %f:state = FrameSetup %s:state
         {body}
         RET64
-      > exit %f
-      }}
-      exit(%e:state) {{ }}
+        > ^exit %f
+        ^exit(%e:state):
       frame {{ {frame} }}
     }}""")
 
@@ -232,29 +231,26 @@ def test_coloring_checks_every_member_of_a_color() -> None:
 
 def test_mutually_exclusive_branches_share_storage() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
-      entry(%s:state, %x:$RDI) {{
+      ^entry(%s:state, %x:$RDI):
         %f:state = FrameSetup %s:state
         %flags:$EFLAGS = TEST64rr %x:GR64, %x:GR64
         JCC_1 $CC.EQUAL | %flags:$EFLAGS
-      > left %s
-      > right %s
-      }}
-      left(%l:state) {{
+        > ^left %s
+        > ^right %s
+      ^left(%l:state):
         %sa:state = MOV64mr a | %f:state, %x:GR64
         %la:state, %va:GR64[$RAX] = MOV64rm a | %f:state
         JMP_1
-      > join %la
-      }}
-      right(%r:state) {{
+        > ^join %la
+      ^right(%r:state):
         %sb:state = MOV64mr b | %f:state, %x:GR64
         %lb:state, %vb:GR64[$RAX] = MOV64rm b | %f:state
         JMP_1
-      > join %lb
-      }}
-      join(%j:state) {{ RET64
-      > exit %j
-      }}
-      exit(%e:state) {{ }}
+        > ^join %lb
+        ^join(%j:state):
+          RET64
+        > ^exit %j
+      ^exit(%e:state):
       frame {{ {_FRAME} }}
     }}""")
     x86_layout_frame(function)
@@ -265,20 +261,18 @@ def test_mutually_exclusive_branches_share_storage() -> None:
 
 def test_loop_carried_contents_interfere_with_body_write() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
-      entry(%s:state, %x:$RDI) {{
+      ^entry(%s:state, %x:$RDI):
         %f:state = FrameSetup %s:state
         %sa:state = MOV64mr a | %f:state, %x:GR64
         JMP_1
-      > loop %sa
-      }}
-      loop(%l:state) {{
+        > ^loop %sa
+      ^loop(%l:state):
         %sb:state = MOV64mr b | %f:state, %x:GR64
         %la:state, %va:GR64[$RAX] = MOV64rm a | %f:state
         %sa2:state = MOV64mr a | %f:state, %x:GR64
         JMP_1
-      > loop %sa2
-      }}
-      exit() {{ }}
+        > ^loop %sa2
+        ^exit():
       frame {{ {_FRAME} }}
     }}""")
     x86_layout_frame(function)
@@ -361,13 +355,12 @@ def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
 def test_pushed_callee_save_slot_is_not_shared() -> None:
     function = _parse(
         f"""func @f scheduled registers_assigned {{
-      entry(%s:state, %x:$RBX, %y:$RSI, %rsp:$RSP) {{
+      ^entry(%s:state, %x:$RBX, %y:$RSI, %rsp:$RSP):
         %f:state = FrameSetup %s:state
         {_SEQUENTIAL}
         RET64
-      > exit %f, %va
-      }}
-      exit(%e:state, %caller:$RBX) {{ }}
+        > ^exit %f, %va
+        ^exit(%e:state, %caller:$RBX):
       frame {{ {_FRAME} }}
     }}""".replace("%va:GR64[$RAX]", "%va:GR64[$RBX]")
     )
@@ -381,30 +374,26 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
 
 def test_merge_contents_remain_live_on_predecessor_edges() -> None:
     function = _parse(f"""func @f scheduled registers_assigned {{
-      entry(%s:state, %x:$RDI) {{
+      ^entry(%s:state, %x:$RDI):
         %f:state = FrameSetup %s:state
         %flags:$EFLAGS = TEST64rr %x:GR64, %x:GR64
         JCC_1 $CC.EQUAL | %flags:$EFLAGS
-      > left %s
-      > right %s
-      }}
-      left(%l:state) {{
+        > ^left %s
+        > ^right %s
+      ^left(%l:state):
         %sa:state = MOV64mr a | %f:state, %x:GR64
         %dead:state = MOV64mr b | %f:state, %x:GR64
         JMP_1
-      > join %sa
-      }}
-      right(%r:state) {{
+        > ^join %sa
+      ^right(%r:state):
         %sa2:state = MOV64mr a | %f:state, %x:GR64
         JMP_1
-      > join %sa2
-      }}
-      join(%j:state) {{
+        > ^join %sa2
+      ^join(%j:state):
         %la:state, %va:GR64[$RAX] = MOV64rm a | %f:state
         RET64
-      > exit %la, %va
-      }}
-      exit(%e:state, %result:$RAX) {{ }}
+        > ^exit %la, %va
+        ^exit(%e:state, %result:$RAX):
       frame {{ {_FRAME} }}
     }}""")
     x86_layout_frame(function)

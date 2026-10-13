@@ -37,7 +37,7 @@ def _source() -> str:
             if bits == 32
             else f"%shifted = {operation} i8 %i, 1\n%wide = zext i8 %shifted to i64"
         )
-        # The early return causes entry -> loop to be selected before the
+        # The early return causes entry -> ^loop to be selected before the
         # backedge. The extra add delays the extension until that interval.
         functions.append(f"""
             define i64 @phi_{operation}(i64 %x, i32 %n, i1 %skip) {{

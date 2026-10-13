@@ -111,13 +111,13 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
     plain = parse_mir_fragment(
-        StringIO("func @f {\nentry(%x:i32, %y:i32<i32>) {\n}\n}\n")
+        StringIO("func @f {\n^entry(%x:i32, %y:i32<i32>):\n}\n")
     )[0]
     x, y = plain.entry().arguments
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
     (constrained,) = parse_mir_fragment(
-        StringIO("func @f {\nentry(%x:i32<i32>[$RAX:sub_32bit]) {\n}\n}\n")
+        StringIO("func @f {\n^entry(%x:i32<i32>[$RAX:sub_32bit]):\n}\n")
     )
     constrained = _roundtrip(constrained)
     typ = constrained.entry().arguments[0].type
@@ -165,7 +165,7 @@ def test_symbol_properties_and_type_identity() -> None:
     assert symbol.has_local_linkage()
     text = (
         "func @f {\n"
-        'entry(%x:llvm("%T"), %y:llvm("%T"), %p:i64<ptr addrspace(3)>) {\n}\n}\n'
+        '^entry(%x:llvm("%T"), %y:llvm("%T"), %p:i64<ptr addrspace(3)>):\n}\n'
     )
     first, second = parse_mir_fragment(StringIO(text + text))
     a, b, p = first.entry().arguments

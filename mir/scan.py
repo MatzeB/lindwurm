@@ -65,6 +65,7 @@ PIPE = Token("|")
 AT = Token("@")
 PERCENT = Token("%")
 DOLLAR = Token("$")
+CARET = Token("^")
 NEWLINE = Token("end of line")
 EOS = Token("end of input")
 ERROR = Token("error")
@@ -85,6 +86,7 @@ SINGLE_CHAR_TOKENS = {
     "@": AT,
     "%": PERCENT,
     "$": DOLLAR,
+    "^": CARET,
 }
 
 # Newlines are significant here, so they are not in this set.

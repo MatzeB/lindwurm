@@ -86,6 +86,7 @@ def print_value_name(out: PrintContext, value: Value | Block) -> None:
 
 
 def print_block_name(out: PrintContext, block: Block) -> None:
+    out.write("^")
     print_value_name(out, block)
 
 
@@ -158,14 +159,14 @@ def print_block(out: PrintContext, block: Block) -> None:
             out.print_type(out, argument.type)
         out.write(")")
     out.print_block_attributes(out, block)
-    out.write(" {\n")
+    out.write(":\n")
 
     for operation in block.operations:
         print_operation(out, operation)
 
     for out_edge in block.outs:
         out.write("    > ")
-        print_value_name(out, out_edge.dest)
+        print_block_name(out, out_edge.dest)
         sep = " "
         for operand in out_edge.operands:
             out.write(sep)
@@ -177,5 +178,3 @@ def print_block(out: PrintContext, block: Block) -> None:
                 assert isinstance(value, Value)
                 print_value_name(out, value)
         out.write("\n")
-
-    out.write("  }\n")

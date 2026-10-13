@@ -36,14 +36,12 @@ func @call_extend {
       },
     },
   }
-  entry(%0:state, %x:i32<i8>[$RDI,signext=32]) {
+  ^entry(%0:state, %x:i32<i8>[$RDI,signext=32]):
     %callee:i64<ptr> = I_Global [global="ptr @callee"]
     %result:i32<i8>[$RAX,signext=32], %1:state = I_Call [argument_attributes=(()), bundles=(), calling_convention=0, forwards_variadic_arguments=false, function_type=type("i8 (i8)"), num_arguments=1, return_attributes=(), tail_kind=$TailCall.NONE] %callee, %x:$RDI, %0
     %sum:i32<i8> = I_Add [memory_bits=none, operation_bits=32, pred=none] %result, %x
     %2:i32 = I_SExt [memory_bits=none, operation_bits=32, pred=none] %sum
     I_Return
-    > exit %1, %2
-  }
-  exit(%3:state, %4:i32<i8>[$RAX]) {
-  }
+    > ^exit %1, %2
+  ^exit(%3:state, %4:i32<i8>[$RAX]):
 }

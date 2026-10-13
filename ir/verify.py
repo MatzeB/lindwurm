@@ -29,7 +29,7 @@ def describe_block(block: Block) -> str:
     if region is not None:
         for index, candidate in enumerate(region.blocks):
             if candidate is block:
-                return f"block{index}"
+                return f"^block{index}"
     return "<detached>"
 
 

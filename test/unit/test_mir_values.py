@@ -26,9 +26,8 @@ def _print(source: str) -> str:
 def test_named_values_use_llvm_quoting(name: str) -> None:
     value = "%" + format_name(name)
     source = f"""func @f {{
-  entry({value}:i32) {{
+  ^entry({value}:i32):
     %result:i32 = I_Freeze {value}
-  }}
 }}
 """
     assert _print(source) == source
@@ -37,10 +36,9 @@ def test_named_values_use_llvm_quoting(name: str) -> None:
 def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     (function,) = parse_mir_fragment(
         StringIO("""func @f {
-  entry(%state:state, %x:i32) {
+  ^entry(%state:state, %x:i32):
     %first:i32 = I_Add %later, %x
     %later:i32 = I_IntConstant [value=7]
-  }
 }
 """)
     )
@@ -52,7 +50,7 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     output = StringIO()
     print_function(print_context(output), function)
     text = output.getvalue()
-    assert "entry(%0:state, %x:i32)" in text
+    assert "^entry(%0:state, %x:i32):" in text
     assert "%1:i32 = I_Add %2, %x" in text
     assert "%2:i32 = I_IntConstant" in text
     assert _print(text) == text
@@ -69,16 +67,15 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     ],
 )
 def test_old_spellings_have_clear_errors(line: str, message: str) -> None:
-    source = f"func @f {{\n entry {{\n {line}\n }}\n}}\n"
+    source = f"func @f {{\n ^entry:\n    {line}\n}}\n"
     with pytest.raises(ParseError, match=re.escape(message)):
         _print(source)
 
 
 def test_assigned_register_retains_its_class() -> None:
     source = """func @f {
-  entry(%x:$RDI) {
+  ^entry(%x:$RDI):
     %value:GR64_NOSP[$RAX]:sub_32bit = MOV32rr %x:GR64:sub_32bit
-  }
 }
 """
     assert _print(source) == source
@@ -86,9 +83,8 @@ def test_assigned_register_retains_its_class() -> None:
 
 def test_quoted_numeric_name_is_distinct_from_numbered_value() -> None:
     source = """func @f {
-  entry(%"0":i32, %0:i32) {
+  ^entry(%"0":i32, %0:i32):
     %result:i32 = I_Add %"0", %0
-  }
 }
 """
     assert _print(source) == source

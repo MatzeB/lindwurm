@@ -35,27 +35,22 @@ from x86.gen.instructions import I_JCC_1, I_JMP_1, I_JMP64r, I_MOVSX64rm32
 from x86.print import print_context
 
 MIR = """func @slots scheduled registers_assigned {
-  entry(%s:state, %target:$RAX) {
+  ^entry(%s:state, %target:$RAX):
     JMP64r %target:GR64
-  > a %s
-  > b %s
-  }
-  a(%sa:state) {
+    > ^a %s
+    > ^b %s
+  ^a(%sa:state):
     JMP_1
-  > common %sa
-  }
-  b(%sb:state) {
+    > ^common %sa
+  ^b(%sb:state):
     JMP_1
-  > a %sb
-  }
-  common(%sc:state) {
+    > ^a %sb
+  ^common(%sc:state):
     RET64
-  > exit %sc
-  }
-  exit(%se:state) {
-  }
+    > ^exit %sc
+  ^exit(%se:state):
   jump_tables {
-    0: entry, 0, 1, 0
+    0: ^entry, 0, 1, 0
   }
 }
 """
@@ -344,9 +339,9 @@ def test_table_subclass_survives_cfg_remapping() -> None:
 
 def test_removing_unreachable_owner_removes_table_from_enumeration() -> None:
     source = MIR.replace(
-        "  entry(%s:state, %target:$RAX) {",
-        "  start(%ss:state) {\n    JMP_1\n  > common %ss\n  }\n"
-        "  entry(%s:state, %target:$RAX) {",
+        "  ^entry(%s:state, %target:$RAX):",
+        "  ^start(%ss:state):\n    JMP_1\n    > ^common %ss\n"
+        "  ^entry(%s:state, %target:$RAX):",
     )
     function = parse_mir_fragment(StringIO(source))[0]
     assert len(list(jump_tables(function))) == 1

@@ -72,6 +72,10 @@ from .state_join import STATE_JOIN
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
+def describe_mi_block(block: Block) -> str:
+    return f"^{get_value_name(block)}"
+
+
 @dataclass(slots=True)
 class MIVerifyContext(VerifyContext):
     """Verify context carrying the one thing MIR checks need to know.
@@ -81,7 +85,7 @@ class MIVerifyContext(VerifyContext):
     """
 
     registers_assigned: bool = False
-    block_name: Callable[[Block], str] = get_value_name
+    block_name: Callable[[Block], str] = describe_mi_block
 
 
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:

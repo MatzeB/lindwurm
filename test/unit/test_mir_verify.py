@@ -69,7 +69,7 @@ def test_control_flow_edge_count(
         assert not errors, "\n".join(errors)
     else:
         assert errors == [
-            f"Block source: Operation {shape.name}: {shape.name} requires "
+            f"Block ^source: Operation {shape.name}: {shape.name} requires "
             f"{expected} outgoing edges, got {edge_count}"
         ]
 
@@ -78,7 +78,7 @@ def test_exit_edge_must_target_function_exit() -> None:
     function = _function(ControlFlowShape.EXIT, 0)
     function.entry().add_successor(function.blocks[1])
     assert _errors(function) == [
-        "Block source: Operation EXIT: EXIT edge must target the function's exit block"
+        "Block ^source: Operation EXIT: EXIT edge must target the function's exit block"
     ]
 
 
@@ -96,7 +96,7 @@ def test_branch_edge_must_not_target_function_exit(
     function = _function(shape, edge_count - 1)
     function.entry().add_successor(function.exit())
     assert _errors(function) == [
-        f"Block source: Operation {shape.name}: {shape.name} edge must not "
+        f"Block ^source: Operation {shape.name}: {shape.name} edge must not "
         "target the function's exit block"
     ]
 
@@ -109,7 +109,7 @@ def test_state_argument_requires_a_state_value() -> None:
     dest.add_argument(type_state)
     edge = source.add_successor(dest, (register,))
     assert _errors(function) == [
-        "Block dest: BlockEdge operand 0: Expected state value to match block argument"
+        "Block ^dest: BlockEdge operand 0: Expected state value to match block argument"
     ]
     edge.operands[0].set(state)
     assert not _errors(function)
@@ -118,17 +118,17 @@ def test_state_argument_requires_a_state_value() -> None:
 def test_exit_block_cannot_have_outgoing_edges() -> None:
     function = _function(ControlFlowShape.EXIT, 1)
     function.exit().add_successor(function.entry())
-    assert _errors(function) == ["Block exit: Exit block must have no outgoing edges"]
+    assert _errors(function) == ["Block ^exit: Exit block must have no outgoing edges"]
 
 
 def test_empty_block_reports_error_without_accessing_terminator() -> None:
     function = _function(ControlFlowShape.JUMP, 1)
     function.entry().operations.clear()
-    assert _errors(function) == ["Block source: Block should not be empty"]
+    assert _errors(function) == ["Block ^source: Block should not be empty"]
 
 
 def test_none_shape_cannot_end_a_block() -> None:
     function = _function(ControlFlowShape.NONE, 0)
     assert _errors(function) == [
-        "Block source: Operation NONE: Last instruction in block is not a terminator"
+        "Block ^source: Operation NONE: Last instruction in block is not a terminator"
     ]

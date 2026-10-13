@@ -33,7 +33,7 @@ def _operation(block: Block, name: OperationName, *operands: Value) -> Operation
 
 
 def _diamond() -> tuple[MIFunction, dict[str, Block], Value]:
-    """entry -> left, right -> join; `x` is an argument of the entry."""
+    """entry -> ^left, right -> join; `x` is an argument of the entry."""
     function = MIFunction(container=None)
     blocks: dict[str, Block] = {}
     for name in ("entry", "left", "right", "join"):

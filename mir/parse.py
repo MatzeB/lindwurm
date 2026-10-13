@@ -41,6 +41,7 @@ from .mistack import StackObject
 from .mistate import StateType
 from .scan import (
     AT,
+    CARET,
     COLON,
     COMMA,
     DOLLAR,
@@ -315,10 +316,15 @@ class Parser:
                 raise self.fail(f"unknown function keyword '{text}'")
             self.advance()
 
+        function_body_line = self.scanner.token_line
         self.expect(LBRACE)
+        if self.token is CARET and self.scanner.token_line == function_body_line:
+            raise self.fail("block labels must start on a new line")
         self.skip_newlines()
         while self.token is not RBRACE:
             if self.maybe_name("context"):
+                if function.blocks:
+                    raise self.fail("function context must precede the first block")
                 data = parse_data(self)
                 if not isinstance(data, dict):
                     raise self.fail("function context must be an object")
@@ -354,7 +360,8 @@ class Parser:
             if index < 0 or index in self.jump_tables:
                 raise self.fail("invalid or duplicate jump-table ID")
             self.expect(COLON)
-            dispatch = self.block_named(self.expect_name("a dispatch block"))
+            self.expect(CARET)
+            dispatch = self.block_named(self.expect_name("a dispatch block after '^'"))
             entries: list[int] = []
             while self.maybe(COMMA):
                 entries.append(self.expect_number("an outgoing-edge index"))
@@ -439,6 +446,11 @@ class Parser:
     # ----------------------------------------------------------------- block
 
     def _parse_block(self) -> None:
+        if not self.maybe(CARET):
+            raise self.fail(
+                "expected a block label '^name(...):'; "
+                "block bodies no longer use braces"
+            )
         name = self.expect_name("a block name")
         block = self.block_named(name)
         if block in self.function.blocks:
@@ -466,9 +478,18 @@ class Parser:
         if self.maybe_name("no_edge_hoist"):
             set_no_edge_hoist(block)
 
-        self.expect(LBRACE)
+        if self.token is LBRACE:
+            raise self.fail("block bodies no longer use braces; end the label with ':'")
+        self.expect(COLON)
+        self.end_of_line()
         self.skip_newlines()
-        while self.token is not RBRACE:
+        while (
+            self.token is not RBRACE
+            and self.token is not CARET
+            and not (
+                type(self.token) is Name and self.token.text in ("frame", "jump_tables")
+            )
+        ):
             if self.maybe(GREATER):
                 if not block.operations or not block.operations[-1].has_trait(
                     TERMINATOR
@@ -480,8 +501,6 @@ class Parser:
             else:
                 self._parse_operation(block)
             self.skip_newlines()
-        self.expect(RBRACE)
-        self.end_of_line()
 
     def _parse_annotation(self, for_result: bool) -> Type:
         """The `:GR64:sub_32bit` that follows a value name."""
@@ -587,7 +606,8 @@ class Parser:
         raise self.fail(f"expected a constraint for operand '{name}'")
 
     def _parse_edge(self, block: Block) -> None:
-        target = self.block_named(self.expect_name("an edge destination"))
+        self.expect(CARET)
+        target = self.block_named(self.expect_name("an edge destination after '^'"))
         edge = block.add_successor(target)
         while self.token is not NEWLINE and self.token is not RBRACE:
             operand = edge.add_operand()

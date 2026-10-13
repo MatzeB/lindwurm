@@ -23,7 +23,7 @@ from x86.print import print_context
 )
 def test_escape_fact_roundtrip(attribute: str, expected: bool) -> None:
     source = (
-        "func @f {\n  entry {\n  }\n  frame {\n"
+        "func @f {\n  ^entry:\n  frame {\n"
         f"    stack.0: size=8, align=8{attribute}\n  }}\n}}\n"
     )
     (function,) = parse_mir_fragment(StringIO(source))

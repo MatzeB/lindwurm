@@ -204,7 +204,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
         arg.number = 2
     errors = verify_region(region)
     assert len(errors) == 1 and message in errors[0]
-    assert "Block block0: Block argument" in errors[0]
+    assert "Block ^block0: Block argument" in errors[0]
 
 
 @pytest.mark.parametrize(
@@ -212,8 +212,8 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
     [
         ("missing_terminator", "Last instruction in block is not a terminator"),
         ("early_terminator", "Terminator must be last"),
-        ("detached", "Bad block link; expected block0, got INVALID_BLOCK"),
-        ("wrong_block", "Bad block link; expected block0, got <detached>"),
+        ("detached", "Bad block link; expected ^block0, got INVALID_BLOCK"),
+        ("wrong_block", "Bad block link; expected ^block0, got <detached>"),
     ],
 )
 def test_operation_structure_diagnostics(damage: str, message: str) -> None:
@@ -244,7 +244,7 @@ def test_valid_operations_and_nested_error_context() -> None:
     use.number = 2
     errors = verify_region(region)
     assert errors == [
-        "Block block0: Operation branch: OpOperand 2: "
+        "Block ^block0: Operation branch: OpOperand 2: "
         "Operand number 2 differs from index 0"
     ]
 
@@ -266,7 +266,7 @@ def test_empty_and_end_blocks(
         block.operations.clear()
     ctx = VerifyContext()
     check_block(ctx, region, block, is_end=is_end)
-    assert ctx.errors == ([f"Block block0: {message}"] if message else [])
+    assert ctx.errors == ([f"Block ^block0: {message}"] if message else [])
 
 
 def test_block_diagnostics_use_external_names() -> None:

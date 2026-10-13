@@ -20,18 +20,16 @@ from x86.print import print_context
 
 def _generic(symbol: str) -> str:
     return f"""func @f {{
-  entry(%x:i32) {{
+  ^entry(%x:i32):
     %result:i32 = I_Freeze [symbol={symbol}] %x
-  }}
 }}
 """
 
 
 def _machine(symbol: str) -> str:
     return f"""func @f {{
-  entry(%flags:$EFLAGS) {{
+  ^entry(%flags:$EFLAGS):
     %result:GR64:sub_8bit = SETCCr {symbol} | %flags:$EFLAGS
-  }}
 }}
 """
 
@@ -91,9 +89,8 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
     symbol = "@" + format_name(name)
     address = symbol + (f" {offset:+d}" if offset else "")
     source = f"""func {symbol} {{
-  entry {{
+  ^entry:
     %value:GR64 = MOV64ri {address}
-  }}
 }}
 """
     (function,) = parse_mir_fragment(StringIO(source))
@@ -106,5 +103,5 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
 def test_bare_global_symbol_is_rejected() -> None:
     with pytest.raises(ParseError, match="globals require @"):
         parse_mir_fragment(
-            StringIO("func @f {\n entry {\n %value:GR64 = MOV64ri global\n }\n}\n")
+            StringIO("func @f {\n ^entry:\n   %value:GR64 = MOV64ri global\n}\n")
         )

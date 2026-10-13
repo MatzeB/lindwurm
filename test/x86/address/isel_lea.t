@@ -75,61 +75,49 @@ widths.
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/lea.ll
   $ sed -n '/^func @sub_flags_shared/,$p' shared.mir
   func @sub_flags_shared {
-    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
       %12:state = AnyState
       JCC_1 $CC.EQUAL | %11:$EFLAGS
-      > yes %0
-      > no %0
-    }
-    yes(%13:state) {
+      > ^yes %0
+      > ^no %0
+    ^yes(%13:state):
       RET64
-      > exit %13, %10, %3, %4, %5, %6, %7, %8, %9
-    }
-    no(%14:state) {
+      > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+    ^no(%14:state):
       RET64
-      > exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    }
-    exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15) {
-    }
+      > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
   }
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mir ${TESTDIR}/isel_lea.ll
   $ sed -n '/^func @sub_compare_first/,$p' shared64.mir
   func @sub_compare_first {
-    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
       %12:state = AnyState
       JCC_1 $CC.BELOW | %11:$EFLAGS
-      > yes %0
-      > no %0
-    }
-    yes(%13:state) {
+      > ^yes %0
+      > ^no %0
+    ^yes(%13:state):
       RET64
-      > exit %13, %10, %3, %4, %5, %6, %7, %8, %9
-    }
-    no(%14:state) {
+      > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+    ^no(%14:state):
       RET64
-      > exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    }
-    exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15) {
-    }
+      > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
   }
   func @sub64_flags_shared {
-    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:GR64, %11:$EFLAGS = SUB64ri32 7 | %1:GR64
       %12:state = AnyState
       JCC_1 $CC.LESS | %11:$EFLAGS
-      > yes %0
-      > no %0
-    }
-    yes(%13:state) {
+      > ^yes %0
+      > ^no %0
+    ^yes(%13:state):
       RET64
-      > exit %13, %10, %3, %4, %5, %6, %7, %8, %9
-    }
-    no(%14:state) {
+      > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+    ^no(%14:state):
       RET64
-      > exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    }
-    exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15) {
-    }
+      > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
   }

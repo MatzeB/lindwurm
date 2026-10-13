@@ -22,14 +22,12 @@ func @abs {
       calls: {},
     },
   }
-  entry(%0:state, %x:i32<i32>[$RDI]) {
+  ^entry(%0:state, %x:i32<i32>[$RDI]):
     %1:i32<i32> = I_IntConstant [value=0]
     %neg:i32<i32> = I_Sub [memory_bits=none, operation_bits=32, pred=none] %1, %x
     %lt:i32<i1> = I_ICmp [memory_bits=none, operation_bits=32, pred=$P.SLT] %x, %1
     %result:i32<i32> = I_Select %lt, %neg, %x
     I_Return
-    > exit %0, %result
-  }
-  exit(%2:state, %3:i32<i32>[$RAX]) {
-  }
+    > ^exit %0, %result
+  ^exit(%2:state, %3:i32<i32>[$RAX]):
 }

@@ -45,13 +45,13 @@ branch, the CMOVs gone:
   $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^func @sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
       JCC_1 $CC.LESS | %11:$EFLAGS
       JCC_1 $CC.LESS | %29:$EFLAGS
-      > loop.cmov.true
-      > loop.cmov.false
-    loop.cmov.true {
-      > loop.cmov.end %30, %27, %28, %26
-    loop.cmov.false {
-      > loop.cmov.end %30, %26, %20, %27
-    loop.cmov.end(%31:state, %32:GR64, %33:GR64, %34:GR64) {
+      > ^loop.cmov.true
+      > ^loop.cmov.false
+    ^loop.cmov.true:
+      > ^loop.cmov.end %30, %27, %28, %26
+    ^loop.cmov.false:
+      > ^loop.cmov.end %30, %26, %20, %27
+    ^loop.cmov.end(%31:state, %32:GR64, %33:GR64, %34:GR64):
       JCC_1 $CC.LESS | %35:$EFLAGS
 
 The remaining loops must select the matching key and index on both edges;

@@ -1,12 +1,10 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 func @load_gep {
-  entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+  ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
     %10:state = AnyState
     %11:state, %12:GR64:sub_32bit = MOV32rm (#1,#2,4) | %0:state, %1:GR64, %2:GR64
     RET64
-    > exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-  }
-  exit(%13:state, %14:$RAX, %15:$RSP, %16:$RBX, %17:$RBP, %18:$R12, %19:$R13, %20:$R14, %21:$R15) {
-  }
+    > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%13:state, %14:$RAX, %15:$RSP, %16:$RBX, %17:$RBP, %18:$R12, %19:$R13, %20:$R14, %21:$R15):
 }

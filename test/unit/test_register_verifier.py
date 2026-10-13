@@ -216,7 +216,7 @@ def test_live_through_empty_blocks_and_cycles(closed: bool) -> None:
     _jump(crossing, (use, ()))
     _use(use, value)
     _jump(use, (crossing if closed else exit_block, ()))
-    assert "Block crossing: Operation clobber: Clobber overwrites" in _errors(function)
+    assert "Block ^crossing: Operation clobber: Clobber overwrites" in _errors(function)
 
 
 def test_unreachable_components_are_checked() -> None:
@@ -358,7 +358,7 @@ def test_external_register_definition_on_an_edge_is_not_silently_ignored() -> No
     function.blocks[1].add_argument(_class_result(PAIR))
     _jump(function.entry(), (function.blocks[1], (value,)))
     assert (
-        "Block entry: Out-edge 0: BlockEdge operand 0: "
+        "Block ^entry: Out-edge 0: BlockEdge operand 0: "
         "Register value is not defined in this function"
     ) in _errors(function)
 

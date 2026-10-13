@@ -214,7 +214,7 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     if tables:
         out.write("  jump_tables {\n")
         for index, (dispatch, table) in enumerate(tables):
-            out.write(f"    {index}: {out.value_names.get(dispatch)}")
+            out.write(f"    {index}: ^{out.value_names.get(dispatch)}")
             for slot in table.entries:
                 out.write(f", {slot}")
             out.write("\n")

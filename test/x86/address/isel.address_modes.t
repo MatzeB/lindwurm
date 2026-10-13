@@ -89,23 +89,19 @@ intact, so that CSE can pair the latter with a comparison.
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/address_modes.ll
   $ sed -n '/^func @shared_flags/,/^func @narrow_address/p' shared.mir
   func @shared_flags {
-    entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15) {
+    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:state = AnyState
       %11:GR64, %12:$EFLAGS = SUB64ri32 7 | %1:GR64
       JCC_1 $CC.EQUAL | %12:$EFLAGS
-      > yes %0
-      > no %0
-    }
-    yes(%13:state) {
+      > ^yes %0
+      > ^no %0
+    ^yes(%13:state):
       %14:GR64 = LEA64r (#0,#1) | %11:GR64, %2:GR64
       RET64
-      > exit %13, %14, %3, %4, %5, %6, %7, %8, %9
-    }
-    no(%15:state) {
+      > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+    ^no(%15:state):
       RET64
-      > exit %15, %2, %3, %4, %5, %6, %7, %8, %9
-    }
-    exit(%16:state, %17:$RAX, %18:$RSP, %19:$RBX, %20:$RBP, %21:$R12, %22:$R13, %23:$R14, %24:$R15) {
-    }
+      > ^exit %15, %2, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%16:state, %17:$RAX, %18:$RSP, %19:$RBX, %20:$RBP, %21:$R12, %22:$R13, %23:$R14, %24:$R15):
   }
   func @narrow_address {

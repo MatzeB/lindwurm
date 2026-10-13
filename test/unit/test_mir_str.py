@@ -47,15 +47,14 @@ def test_generic_mir_strings_and_reprs() -> None:
     setup_dunder_str()
     expected_operation = "%output:state = step %input"
     expected_block = (
-        "  entry(%input:state) {\n"
+        "  ^entry(%input:state):\n"
         "    %output:state = step %input\n"
-        "    > exit %output\n"
-        "  }\n"
+        "    > ^exit %output\n"
     )
     assert str(operation) == expected_operation
     assert str(entry) == expected_block
     assert str(function) == (
-        "func @f {\n" + expected_block + "  exit(%returned:state) {\n  }\n}\n"
+        "func @f {\n" + expected_block + "  ^exit(%returned:state):\n}\n"
     )
     assert str(operation) == expected_operation
     assert str(argument) == "%input"
@@ -87,12 +86,10 @@ def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
 
 def test_block_and_value_with_same_name_roundtrip() -> None:
     source = """func @f {
-  entry(%entry:state) {
+  ^entry(%entry:state):
     RET64
-    > exit %entry
-  }
-  exit(%exit:state) {
-  }
+    > ^exit %entry
+  ^exit(%exit:state):
 }
 """
     function = parse_mir_fragment(StringIO(source))[0]
@@ -149,19 +146,17 @@ def test_detached_objects_print_without_a_function() -> None:
     operation.add_result(type_state)
     operation.add_operand(INVALID_VALUE)
     assert str(operation) == "%$disconnected$:state = step $INVALID_VALUE"
-    assert str(Block()) == '  "$disconnected$" {\n  }\n'
+    assert str(Block()) == '  ^"$disconnected$":\n'
     assert str(MIFunction(container=None)) == 'func @"" {\n}\n'
 
 
 def test_unset_operation_and_edge_operands_roundtrip() -> None:
     source = """func @f {
-  entry {
+  ^entry:
     %v:GR64 = MOV64rr $INVALID_VALUE
     RET64
-    > exit $INVALID_VALUE
-  }
-  exit(%result:GR64) {
-  }
+    > ^exit $INVALID_VALUE
+  ^exit(%result:GR64):
 }
 """
     function = parse_mir_fragment(StringIO(source))[0]
@@ -179,7 +174,7 @@ def test_explicit_block_exits_reparse() -> None:
         (function,) = parse_mir_fragment(stream)
     printed = StringIO()
     print_function(print_context(printed), function)
-    assert "\n    > exit " in printed.getvalue()
+    assert "\n    > ^exit " in printed.getvalue()
     (reparsed,) = parse_mir_fragment(StringIO(printed.getvalue()))
     again = StringIO()
     print_function(print_context(again), reparsed)
@@ -191,12 +186,10 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
     with pytest.raises(ParseError):
         parse_mir_fragment(
             StringIO(f"""func @f {{
-  entry(%s:state) {{
+  ^entry(%s:state):
     RET64
     {edge}
-  }}
-  exit(%out:state) {{
-  }}
+  ^exit(%out:state):
 }}
 """)
         )
@@ -204,15 +197,28 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
 
 def test_quoted_empty_edge_roundtrip() -> None:
     source = """func @f {
-  entry {
+  ^entry:
     RET64
-    > "exit block"
-  }
-  "exit block" {
-  }
+    > ^"exit block"
+  ^"exit block":
 }
 """
     (function,) = parse_mir_fragment(StringIO(source))
     out = StringIO()
     print_function(print_context(out), function)
     assert out.getvalue() == source
+
+
+def test_context_is_optional_and_zero_block_functions_roundtrip() -> None:
+    source = "func @empty {\n}\n"
+    (function,) = parse_mir_fragment(StringIO(source))
+    assert not function.capture_metadata
+    assert not function.blocks
+    out = StringIO()
+    print_function(print_context(out), function)
+    assert out.getvalue() == source
+
+
+def test_braced_block_bodies_are_rejected() -> None:
+    with pytest.raises(ParseError, match="block bodies no longer use braces"):
+        parse_mir_fragment(StringIO("func @f {\n  entry {\n  }\n}\n"))

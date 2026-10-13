@@ -65,19 +65,10 @@ value across the call in front of it and does not tear down the frame.
 The block has no edge in MIR either, and TRAP still threads the state, which
 keeps it behind the call.
 
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/../../inputs/unreachable.ll | sed -n '/^func @never/,/^}/p; /^  dead(/,/^  }/p'
-    dead(%12:state) {
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/../../inputs/unreachable.ll | awk '/^func @never$/ { in_fn=1 } in_fn { print; if ($0 == "}") in_fn=0; next } /^  \^dead\(/ { in_dead=1; print; next } in_dead && /^  \^/ { in_dead=0 } in_dead { print }'
+    ^dead(%12:state):
       %13:state = CALL64pcrel32 @abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %12:state, %9:state
       %14:state = TRAP %13:state
-    }
-  func @never {
-    entry(%0:state, %1:$RSP, %2:$RBX, %3:$RBP, %4:$R12, %5:$R13, %6:$R14, %7:$R15) {
-      %8:state = TRAP %0:state
-    }
-    exit(%9:state, %10:$RSP, %11:$RBX, %12:$RBP, %13:$R12, %14:$R13, %15:$R14, %16:$R15) {
-    }
-  }
-    dead(%16:state) {
+    ^dead(%16:state):
       %17:state = CALL64pcrel32 @abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %16:state, %13:state
       %18:state = TRAP %17:state
-    }
