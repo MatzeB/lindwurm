@@ -123,7 +123,7 @@ def test_x86_strings_include_immediates_addresses_and_frame() -> None:
     )
     setup_dunder_str(print_context)
     instruction_text = str(constant)
-    assert "MOV32ri 42" in instruction_text
+    assert "MOV32ri [42]" in instruction_text
     assert ":x.gr64<sub_32bit>" in instruction_text
     function_text = str(function)
     assert instruction_text in function_text

@@ -29,7 +29,7 @@ def _generic(symbol: str) -> str:
 def _machine(symbol: str) -> str:
     return f"""func @f {{
   ^entry(%flags:x.eflags):
-    %result:x.gr64<sub_8bit> = x.SETCCr {symbol} | %flags:x.eflags
+    %result:x.gr64<sub_8bit> = x.SETCCr [{symbol}] %flags:x.eflags
 }}
 """
 
@@ -136,7 +136,7 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
     address = symbol + (f" {offset:+d}" if offset else "")
     source = f"""func {symbol} {{
   ^entry:
-    %value:x.gr64 = x.MOV64ri {address}
+    %value:x.gr64 = x.MOV64ri [{address}]
 }}
 """
     (function,) = parse_mir_fragment(StringIO(source))
@@ -149,5 +149,5 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
 def test_bare_global_symbol_is_rejected() -> None:
     with pytest.raises(ParseError, match="globals require @"):
         parse_mir_fragment(
-            StringIO("func @f {\n ^entry:\n   %value:x.gr64 = x.MOV64ri global\n}\n")
+            StringIO("func @f {\n ^entry:\n   %value:x.gr64 = x.MOV64ri [global]\n}\n")
         )

@@ -15,15 +15,15 @@ DIAMOND = """\
 func @f {
   ^entry(%v:state, %v.0:x.rdi, %v.1:x.rsi):
     %v.2:x.eflags = x.TEST32rr %v.1:x.gr64<sub_32bit>, %v.1:x.gr64<sub_32bit>
-    x.JCC_1 $x.equal | %v.2:x.eflags
+    x.JCC_1 [$x.equal] %v.2:x.eflags
     > ^then %v
     > ^else %v
   ^then(%v.3:state):
-    %v.4:x.gr64<sub_32bit> = x.LEA64_32r 1(#0) | %v.0:x.gr64
+    %v.4:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %v.0:x.gr64
     x.JMP_1
     > ^join %v.3, %v.4
   ^else(%v.5:state):
-    %v.6:x.gr64<sub_32bit> = x.LEA64_32r 2(#0) | VALUE
+    %v.6:x.gr64<sub_32bit> = x.LEA64_32r [2(#0)] VALUE
     x.JMP_1
     > ^join %v.5, %v.6
   ^join(%v.7:state, %v.8:x.gr64):
@@ -70,7 +70,7 @@ def test_edge_operand_has_to_be_dominated_too() -> None:
 def test_order_within_a_block_counts_once_scheduled() -> None:
     text = DIAMOND.replace("VALUE", "%v.0:x.gr64").replace(
         "    x.JMP_1\n    > ^join %v.3, %v.4",
-        "    %v.11:x.gr64<sub_32bit> = x.LEA64_32r 3(#0) | %v.4:x.gr64\n"
+        "    %v.11:x.gr64<sub_32bit> = x.LEA64_32r [3(#0)] %v.4:x.gr64\n"
         "    x.JMP_1\n    > ^join %v.3, %v.11",
     )
     function = _parse(text)

@@ -45,7 +45,7 @@ def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> 
     function = _parse(f"""func @boolean scheduled registers_assigned {{
       ^entry(%s:state, %x:x.{"rax" if occupied else "rdi"}):
         %f:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
-        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr $x.not_equal | %f:x.eflags
+        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.not_equal] %f:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
         x.RET64
         > ^exit %s, %v
@@ -68,7 +68,7 @@ def test_local_result_can_use_a_free_register() -> None:
     function = _parse("""func @boolean scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
         %f:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
-        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr $x.not_equal | %f:x.eflags
+        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.not_equal] %f:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
         %r:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %v:x.gr64<sub_32bit>
         x.RET64
@@ -86,7 +86,7 @@ def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
     function = _parse("""func @boolean scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
         %f:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
-        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr $x.not_equal | %f:x.eflags
+        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.not_equal] %f:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
         %r:x.gr64[x.rax] = x.MOV64rr %v:x.gr64
         x.RET64
@@ -106,7 +106,7 @@ def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
       ^entry(%s:state, %x:x.rdi, %y:x.rsi):
         %f:x.eflags = x.CMP64rr %x:x.gr64, %y:x.gr64
         %sum:x.gr64[x.rdi], %f2:x.eflags = x.ADC64rr %f:x.eflags, %x:x.gr64, %y:x.gr64
-        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr $x.below | %f2:x.eflags
+        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %f2:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
         x.RET64
         > ^exit %s, %v, %sum
@@ -127,7 +127,7 @@ def test_live_spare_registers_are_not_clobbered() -> None:
     function = _parse(f"""func @pressure scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rax, {arguments}):
         %f:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
-        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr $x.not_equal | %f:x.eflags
+        %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.not_equal] %f:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
         %r:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %v:x.gr64<sub_32bit>
         x.RET64

@@ -67,8 +67,8 @@ keeps it behind the call.
 
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/../../inputs/unreachable.ll | awk '/^func @never$/ { in_fn=1 } in_fn { print; if ($0 == "}") in_fn=0; next } /^  \^dead\(/ { in_dead=1; print; next } in_dead && /^  \^/ { in_dead=0 } in_dead { print }'
     ^dead(%12:state):
-      %13:state = x.CALL64pcrel32 @abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %12:state, %9:state
+      %13:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %9:state
       %14:state = x.TRAP %13:state
     ^dead(%16:state):
-      %17:state = x.CALL64pcrel32 @abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %16:state, %13:state
+      %17:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %13:state
       %18:state = x.TRAP %17:state

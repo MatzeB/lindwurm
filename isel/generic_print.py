@@ -125,10 +125,13 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     result.update(overrides)
     # Metadata still refers to the LLVM module rather than MIR value names.
     result.pop("metadata", None)
+    # A missing attribute reads as None, which also stands for false.
     return {
         key: value
         for key, value in sorted(result.items())
-        if key not in DEFAULT_ATTRIBUTES or value != DEFAULT_ATTRIBUTES[key]
+        if value is not None
+        and value is not False
+        and (key not in DEFAULT_ATTRIBUTES or value != DEFAULT_ATTRIBUTES[key])
     }
 
 

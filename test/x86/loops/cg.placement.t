@@ -13,11 +13,11 @@ loops. What orders against the state stays where it is.
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
       %10:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
       %11:state = g.any_state
-      x.JCC_1 $x.equal | %10:x.eflags
+      x.JCC_1 [$x.equal] %10:x.eflags
       > ^then %0
       > ^else %0
     ^then(%12:state):
-      %13:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1,2) | %1:x.gr64, %1:x.gr64
+      %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
       x.RET64
       > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
     ^else(%14:state):
@@ -27,21 +27,21 @@ loops. What orders against the state stays where it is.
   }
   func @common {
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-      %11:x.eflags = x.TEST8ri 1 | %3:x.gr64<sub_8bit>
+      %11:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
       %12:state = g.any_state
-      %13:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1) | %1:x.gr64, %2:x.gr64
-      x.JCC_1 $x.not_equal | %11:x.eflags
+      %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %2:x.gr64
+      x.JCC_1 [$x.not_equal] %11:x.eflags
       > ^then %0
       > ^else %0
     ^join(%14:state, %15:x.gr64):
       x.RET64
       > ^exit %14, %15, %4, %5, %6, %7, %8, %9, %10
     ^then(%16:state):
-      %17:x.gr64<sub_32bit>, %18:x.eflags = x.XOR32ri 5 | %13:x.gr64<sub_32bit>
+      %17:x.gr64<sub_32bit>, %18:x.eflags = x.XOR32ri [5] %13:x.gr64<sub_32bit>
       x.JMP_1
       > ^join %16, %17
     ^else(%19:state):
-      %20:x.gr64<sub_32bit>, %21:x.eflags = x.XOR32ri 9 | %13:x.gr64<sub_32bit>
+      %20:x.gr64<sub_32bit>, %21:x.eflags = x.XOR32ri [9] %13:x.gr64<sub_32bit>
       x.JMP_1
       > ^join %19, %20
     ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
@@ -50,8 +50,8 @@ loops. What orders against the state stays where it is.
     ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
       %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
       %10:state = g.any_state
-      %11:x.gr64<sub_32bit> = x.MOV32ri 0
-      x.JCC_1 $x.less_equal | %9:x.eflags
+      %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+      x.JCC_1 [$x.less_equal] %9:x.eflags
       > ^entry_exit.0
       > ^preheader %0
     ^entry_exit.0:
@@ -61,7 +61,7 @@ loops. What orders against the state stays where it is.
       x.RET64
       > ^exit %12, %13, %2, %3, %4, %5, %6, %7, %8
     ^preheader(%14:state):
-      %15:x.gr64 = x.LEA64r @table@RIPREL
+      %15:x.gr64 = x.LEA64r [@table@RIPREL]
       x.JMP_1
       > ^body %14, %11, %11
     ^body.loopexit(%16:state):
@@ -69,10 +69,10 @@ loops. What orders against the state stays where it is.
       > ^exit.0 %16, %22
     ^body(%17:state, %18:x.gr64, %19:x.gr64):
       %20:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
-      %21:state, %22:x.gr64<sub_32bit>, %23:x.eflags = x.ADD32rm (#2,#3,4) | %17:state, %19:x.gr64<sub_32bit>, %15:x.gr64, %25:x.gr64
-      %24:x.gr64<sub_32bit> = x.LEA64_32r 1(#0) | %18:x.gr64
-      %25:x.gr64<sub_32bit>, %26:x.eflags = x.AND32ri 15 | %18:x.gr64<sub_32bit>
-      x.JCC_1 $x.equal | %20:x.eflags
+      %21:state, %22:x.gr64<sub_32bit>, %23:x.eflags = x.ADD32rm [(#2,#3,4)] %17:state, %19:x.gr64<sub_32bit>, %15:x.gr64, %25:x.gr64
+      %24:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %18:x.gr64
+      %25:x.gr64<sub_32bit>, %26:x.eflags = x.AND32ri [15] %18:x.gr64<sub_32bit>
+      x.JCC_1 [$x.equal] %20:x.eflags
       > ^body.loopexit %21
       > ^body_body
     ^body_body:
@@ -84,7 +84,7 @@ loops. What orders against the state stays where it is.
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
       %10:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
       %11:state = g.any_state
-      x.JCC_1 $x.equal | %10:x.eflags
+      x.JCC_1 [$x.equal] %10:x.eflags
       > ^skip %0
       > ^divide %0
     ^divide(%12:state):
@@ -93,7 +93,7 @@ loops. What orders against the state stays where it is.
       x.RET64
       > ^exit %15, %17, %3, %4, %5, %6, %7, %8, %9
     ^skip(%19:state):
-      %20:x.gr64<sub_32bit> = x.MOV32ri 0
+      %20:x.gr64<sub_32bit> = x.MOV32ri [0]
       x.RET64
       > ^exit %19, %20, %3, %4, %5, %6, %7, %8, %9
     ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):

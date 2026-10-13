@@ -162,6 +162,18 @@ predicate and condition-code forms are accepted as aliases, but the printer
 emits the unqualified canonical spelling. A generic attribute with no value is
 `null`; a bare `none` produces a hint to use `null`.
 
+Operation attributes follow the operation name in brackets, ahead of the
+operands, in both dialects. Generic attributes are `name=value` pairs in sorted
+order, as in `g.load [align=4, memory_bits=32] %address, %0`. An attribute that
+is `null` or `false` is left out, because a missing attribute reads as
+`null`, which also stands for false; the parser still accepts it written out.
+x86 properties are bare values in the order of the opcode's properties fields,
+which are LLVM's operand names and would add little as keys:
+`x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64`,
+`x.CMOV32rr [$x.sign] %10:x.eflags, ...`, or `x.MOV32ri [42]`. An opcode
+without properties has no brackets. The old `|` between x86 properties and
+operands is an error with a hint.
+
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,
 and the literal-output update workflow.

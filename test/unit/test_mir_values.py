@@ -61,9 +61,14 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     [
         ("v:x.gr64 = MOV64ri 1", "result names require '%'"),
         ("%v:x.gr64 = x.MOV64rr input:x.gr64", "expected SSA value '%name'"),
-        ("%v:%RDI = x.MOV64ri 1", "physical registers use '$'"),
-        ("%v:x.gr64:sub_32bit = x.MOV32ri 1", "subregister indices use"),
+        ("%v:%RDI = x.MOV64ri [1]", "physical registers use '$'"),
+        ("%v:x.gr64:sub_32bit = x.MOV32ri [1]", "subregister indices use"),
         ("%v:i1 = g.icmp [pred=%P.EQ]", "named constants use '$namespace.name'"),
+        ("%v:x.gr64 = x.MOV64ri 1", "x86 properties are written '[value, ...]'"),
+        (
+            "%v:x.gr64<sub_32bit>, %f:x.eflags = x.ADD32ri [7] | %v:x.gr64<sub_32bit>",
+            "no '|' after x86 properties",
+        ),
     ],
 )
 def test_old_spellings_have_clear_errors(line: str, message: str) -> None:

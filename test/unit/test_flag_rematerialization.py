@@ -191,7 +191,7 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
             f"""
     func @repaired {{
       ^entry(%s:state, %p:x.rdi, %q:x.rsi, {saves}):
-        %zero:g = x.MOV32ri 0
+        %zero:g = x.MOV32ri [0]
         {body}
         x.RET64
         > ^exit %{state}, %{result}, %sp, %bx, %bp, %r12, %r13, %r14, %r15
@@ -205,11 +205,11 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
 def test_nested_memory_compares_unfold_only_the_blocked_load() -> None:
     function = _parse(
         """
-        %sa:state, %fa:x.eflags = x.CMP32mi (#1), 0 | %s:state, %p:x.gr64
-        %sb:state, %fb:x.eflags = x.CMP32mi (#1), 0 | %sa:state, %q:x.gr64
-        %one:g = x.MOV32ri 1
-        %b:g = x.CMOV32rr $x.equal | %fb:x.eflags, %zero:g, %one:g
-        %a:g = x.CMOV32rr $x.equal | %fa:x.eflags, %zero:g, %b:g
+        %sa:state, %fa:x.eflags = x.CMP32mi [(#1), 0] %s:state, %p:x.gr64
+        %sb:state, %fb:x.eflags = x.CMP32mi [(#1), 0] %sa:state, %q:x.gr64
+        %one:g = x.MOV32ri [1]
+        %b:g = x.CMOV32rr [$x.equal] %fb:x.eflags, %zero:g, %one:g
+        %a:g = x.CMOV32rr [$x.equal] %fa:x.eflags, %zero:g, %b:g
     """,
         "sb",
         "a",
@@ -226,10 +226,10 @@ def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
     function = _parse(
         """
         %sum:g, %flags:x.eflags = x.SUB32rr %p:g, %q:g
-        %early:g = x.CMOV32rr $x.equal | %flags:x.eflags, %sum:g, %zero:g
-        %clobber:g, %unused:x.eflags = x.ADD32ri 1 | %early:g
-        %late:g = x.CMOV32rr $x.equal | %flags:x.eflags, %clobber:g, %sum:g
-        %last:g = x.CMOV32rr $x.equal | %flags:x.eflags, %late:g, %sum:g
+        %early:g = x.CMOV32rr [$x.equal] %flags:x.eflags, %sum:g, %zero:g
+        %clobber:g, %unused:x.eflags = x.ADD32ri [1] %early:g
+        %late:g = x.CMOV32rr [$x.equal] %flags:x.eflags, %clobber:g, %sum:g
+        %last:g = x.CMOV32rr [$x.equal] %flags:x.eflags, %late:g, %sum:g
     """,
         result="last",
     )
@@ -256,17 +256,17 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
         StringIO("""
     func @remote {
       ^entry(%s:state, %p:x.rdi):
-        %sm:state, %f:x.eflags = x.CMP32mi (#1), 0 | %s:state, %p:x.gr64
+        %sm:state, %f:x.eflags = x.CMP32mi [(#1), 0] %s:state, %p:x.gr64
         x.JMP_1
         > ^loop %sm
       ^loop(%sl:state):
-        %a:x.gr64<sub_8bit> = x.SETCCr $x.equal | %f:x.eflags
-        %b:x.gr64<sub_8bit> = x.SETCCr $x.not_equal | %f:x.eflags
-        x.JCC_1 $x.equal | %f:x.eflags
+        %a:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f:x.eflags
+        %b:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %f:x.eflags
+        x.JCC_1 [$x.equal] %f:x.eflags
         > ^loop %sl
         > ^done %sl
       ^done(%sd:state):
-        %c:x.gr64<sub_8bit> = x.SETCCr $x.equal | %f:x.eflags
+        %c:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f:x.eflags
         x.RET64
         > ^exit %sd, %c
         ^exit(%se:state, %result:x.rax):
@@ -289,12 +289,12 @@ def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None
 def test_multiple_clobbers_get_distinct_flag_lifetimes() -> None:
     body = """
         %sum:g, %f:x.eflags = x.SUB32rr %p:g, %q:g
-        %u0:g = x.CMOV32rr $x.equal | %f:x.eflags, %sum:g, %zero:g
+        %u0:g = x.CMOV32rr [$x.equal] %f:x.eflags, %sum:g, %zero:g
     """
     for number in range(1, 4):
         body += f"""
-        %c{number}:g, %dead{number}:x.eflags = x.ADD32ri 1 | %u{number - 1}:g
-        %u{number}:g = x.CMOV32rr $x.equal | %f:x.eflags, %c{number}:g, %sum:g
+        %c{number}:g, %dead{number}:x.eflags = x.ADD32ri [1] %u{number - 1}:g
+        %u{number}:g = x.CMOV32rr [$x.equal] %f:x.eflags, %c{number}:g, %sum:g
         """
     function = _parse(body, result="u3")
     _schedule(function)
@@ -318,21 +318,21 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
 ) -> None:
     memory = opcode.endswith("rm")
     producer = (
-        f"%sm:state, %sum:g, %f:x.eflags = x.{opcode} (#2) | %s:state, %q:g, %p:x.gr64"
+        f"%sm:state, %sum:g, %f:x.eflags = x.{opcode} [(#2)] %s:state, %q:g, %p:x.gr64"
         if memory
         else f"%sum:g, %f:x.eflags = x.{opcode} %p:g, %q:g"
     )
     state = "sm" if memory else "s"
     clobbers = R_EFLAGS.register_units
     call = (
-        f"%sc:state, %c:x.rax = x.CALL64pcrel32 @other@PLT, {clobbers:#x}"
-        f" | %{state}:state, %sum:x.rdi"
+        f"%sc:state, %c:x.rax = x.CALL64pcrel32 [@other@PLT, {clobbers:#x}]"
+        f" %{state}:state, %sum:x.rdi"
     )
     function = _parse(
         f"""
         {producer}
         {call}
-        %r:g = x.CMOV32rr $x.{condition.lower()} | %f:x.eflags, %sum:g, %c:g
+        %r:g = x.CMOV32rr [$x.{condition.lower()}] %f:x.eflags, %sum:g, %c:g
     """,
         "sc",
         "r",
@@ -359,8 +359,8 @@ def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
         """
         %carry:x.eflags = x.TEST32rr %p:g, %p:g
         %sum:g, %f:x.eflags = x.ADC32rr %carry:x.eflags, %p:g, %q:g
-        %c:g, %dead:x.eflags = x.ADD32ri 1 | %sum:g
-        %r:g = x.CMOV32rr $x.equal | %f:x.eflags, %c:g, %sum:g
+        %c:g, %dead:x.eflags = x.ADD32ri [1] %sum:g
+        %r:g = x.CMOV32rr [$x.equal] %f:x.eflags, %c:g, %sum:g
     """,
         result="r",
     )
@@ -376,16 +376,16 @@ def test_remote_restoration_rejects_unavailable_operands() -> None:
     func @invalid {
       ^entry(%s:state, %p:x.rdi):
         %test:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64
-        x.JCC_1 $x.equal | %test:x.eflags
+        x.JCC_1 [$x.equal] %test:x.eflags
         > ^left %s
         > ^right %s
       ^left(%sl:state):
-        %loaded:state, %value:x.gr64 = x.MOV64rm (#1) | %sl:state, %p:x.gr64
+        %loaded:state, %value:x.gr64 = x.MOV64rm [(#1)] %sl:state, %p:x.gr64
         %f:x.eflags = x.TEST64rr %value:x.gr64, %value:x.gr64
         x.RET64
         > ^exit %loaded
       ^right(%sr:state):
-        %use:x.gr64<sub_8bit> = x.SETCCr $x.equal | %f:x.eflags
+        %use:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f:x.eflags
         x.RET64
         > ^exit %sr
         ^exit(%se:state):
@@ -413,22 +413,22 @@ def test_call_repair_executes_with_original_memory_value(
         FunctionType(typ_void, (), False), for_call=True
     ).clobbers
     instruction = {
-        "CMPmi": "x.CMP32mi (#1), 0 | %s:state, %p:x.gr64",
-        "CMPmr": "x.CMP32mr (#2) | %s:state, %q:g, %p:x.gr64",
-        "CMPrm": "x.CMP32rm (#2) | %s:state, %q:g, %p:x.gr64",
-        "TESTmi": "x.TEST32mi (#1), 1 | %s:state, %p:x.gr64",
-        "TESTmr": "x.TEST32mr (#2) | %s:state, %q:g, %p:x.gr64",
+        "CMPmi": "x.CMP32mi [(#1), 0] %s:state, %p:x.gr64",
+        "CMPmr": "x.CMP32mr [(#2)] %s:state, %q:g, %p:x.gr64",
+        "CMPrm": "x.CMP32rm [(#2)] %s:state, %q:g, %p:x.gr64",
+        "TESTmi": "x.TEST32mi [(#1), 1] %s:state, %p:x.gr64",
+        "TESTmr": "x.TEST32mr [(#2)] %s:state, %q:g, %p:x.gr64",
     }[form]
     condition = "LESS" if form.startswith("CMP") else "EQUAL"
     call = (
-        f"%sc:state, %c:x.rax = x.CALL64pcrel32 @change@PLT, {clobbers:#x} | "
+        f"%sc:state, %c:x.rax = x.CALL64pcrel32 [@change@PLT, {clobbers:#x}] "
         "%sm:state, %p:x.rdi"
     )
     function = _parse(
         f"""
         %sm:state, %f:x.eflags = {instruction}
         {call}
-        %r:g = x.CMOV32rr $x.{condition.lower()} | %f:x.eflags, %zero:g, %c:g
+        %r:g = x.CMOV32rr [$x.{condition.lower()}] %f:x.eflags, %zero:g, %c:g
     """,
         "sc",
         "r",
@@ -525,11 +525,11 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
         StringIO(f"""
     func @remote {{
       ^entry(%s:state, %p:x.rdi):
-        %sm:state, %f:x.eflags = x.{stem}{bits}mi (#1), 255 | %s:state, %p:x.gr64
+        %sm:state, %f:x.eflags = x.{stem}{bits}mi [(#1), 255] %s:state, %p:x.gr64
         x.JMP_1
         > ^next %sm
       ^next(%sn:state):
-        %a:x.gr64<sub_8bit> = x.SETCCr $x.equal | %f:x.eflags
+        %a:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f:x.eflags
         x.RET64
         > ^exit %sn, %a
         ^exit(%se:state, %result:x.rax):

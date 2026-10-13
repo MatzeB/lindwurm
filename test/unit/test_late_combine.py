@@ -45,12 +45,12 @@ def _simple(bits: int, amount: int, opcode: str = "LEA") -> MIFunction:
     suffix = "<sub_32bit>" if bits == 32 else ""
     if opcode == "LEA":
         name = "LEA64_32r" if bits == 32 else "LEA64r"
-        operation = f"%y:x.gr64{suffix}[x.rdi] = x.{name} {amount}(#0) | %x:x.gr64"
+        operation = f"%y:x.gr64{suffix}[x.rdi] = x.{name} [{amount}(#0)] %x:x.gr64"
     else:
         name = f"{opcode}{bits}{'ri' if bits == 32 else 'ri32'}"
         operation = (
-            f"%y:x.gr64{suffix}[x.rdi], %f:x.eflags = x.{name} {amount} "
-            f"| %x:x.gr64{suffix}"
+            f"%y:x.gr64{suffix}[x.rdi], %f:x.eflags = x.{name} [{amount}] "
+            f"%x:x.gr64{suffix}"
         )
     return _parse(f"""func @compute scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rdi):
@@ -112,10 +112,10 @@ def test_flags_live_across_lea(cross_block: bool) -> None:
     state = "s2" if cross_block else "s"
     function = _parse(f"""func @live scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rax):
-        %f:x.eflags = x.CMP64ri32 5 | %x:x.gr64
-        %y:x.gr64[x.rax] = x.LEA64r 1(#0) | %x:x.gr64
+        %f:x.eflags = x.CMP64ri32 [5] %x:x.gr64
+        %y:x.gr64[x.rax] = x.LEA64r [1(#0)] %x:x.gr64
         {split}
-        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr $x.below | %f:x.eflags
+        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.below] %f:x.eflags
         x.RET64
         > ^exit %{state}, %y, %z
         ^exit(%s3:state, %result:x.rax, %condition:x.rcx<sub_8bit>):
@@ -129,12 +129,12 @@ def test_flags_live_across_lea(cross_block: bool) -> None:
 def test_flags_live_around_closed_loop() -> None:
     function = _parse("""func @loop scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
-        %f:x.eflags = x.CMP64ri32 5 | %x:x.gr64
+        %f:x.eflags = x.CMP64ri32 [5] %x:x.gr64
         x.JMP_1
         > ^loop %s, %x
       ^loop(%s1:state, %i:x.rax):
-        %y:x.gr64[x.rax] = x.LEA64r 1(#0) | %i:x.gr64
-        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr $x.below | %f:x.eflags
+        %y:x.gr64[x.rax] = x.LEA64r [1(#0)] %i:x.gr64
+        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.below] %f:x.eflags
         x.JMP_1
         > ^loop %s1, %y
         ^exit():
@@ -150,8 +150,8 @@ def test_flags_live_around_closed_loop() -> None:
 def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
     function = _parse(f"""func @carry scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rax):
-        %y:x.gr64[x.rax], %f:x.eflags = x.ADD64ri32 1 | %x:x.gr64
-        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr $x.{condition.lower()} | %f:x.eflags
+        %y:x.gr64[x.rax], %f:x.eflags = x.ADD64ri32 [1] %x:x.gr64
+        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.{condition.lower()}] %f:x.eflags
         x.RET64
         > ^exit %s, %y, %z
         ^exit(%s1:state, %result:x.rax, %condition:x.rcx<sub_8bit>):
@@ -166,7 +166,7 @@ def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
 def test_lahf_blocks_incdec() -> None:
     function = _parse("""func @flags scheduled registers_assigned {
       ^entry(%s:state, %x:x.rdi):
-        %y:x.gr64[x.rdi], %f:x.eflags = x.ADD64ri32 -1 | %x:x.gr64
+        %y:x.gr64[x.rdi], %f:x.eflags = x.ADD64ri32 [-1] %x:x.gr64
         %h:x.ah = x.LAHF %f:x.eflags
         x.RET64
         > ^exit %s, %y, %h
@@ -206,7 +206,7 @@ def test_lea_register_add(bits: int, destination: str) -> None:
     name = "LEA64_32r" if bits == 32 else "LEA64r"
     operation = (
         f"%z:x.gr64{suffix}[x.{destination.lower()}] = x.{name} "
-        "0(#0, #1, 1) | %x:x.gr64, %y:x.gr64"
+        "[0(#0, #1, 1)] %x:x.gr64, %y:x.gr64"
     )
     function = _parse(f"""func @sum scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rax, %y:x.rcx):
@@ -246,11 +246,11 @@ def test_unsigned_immediate_bits(opcode: str) -> None:
 def test_lazy_liveness_continues_through_flag_definition() -> None:
     function = _parse("""func @walk scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
-        %a:x.gr64[x.rax] = x.LEA64r 1(#0) | %x:x.gr64
-        %f:x.eflags = x.CMP64ri32 5 | %a:x.gr64
-        %b:x.gr64[x.rax] = x.LEA64r 1(#0) | %a:x.gr64
-        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr $x.below | %f:x.eflags
-        %c:x.gr64[x.rax] = x.LEA64r 1(#0) | %b:x.gr64
+        %a:x.gr64[x.rax] = x.LEA64r [1(#0)] %x:x.gr64
+        %f:x.eflags = x.CMP64ri32 [5] %a:x.gr64
+        %b:x.gr64[x.rax] = x.LEA64r [1(#0)] %a:x.gr64
+        %z:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.below] %f:x.eflags
+        %c:x.gr64[x.rax] = x.LEA64r [1(#0)] %b:x.gr64
         x.RET64
         > ^exit %s, %c, %z
         ^exit(%s1:state, %result:x.rax, %condition:x.rcx<sub_8bit>):
@@ -294,14 +294,14 @@ def test_native_wraparound(tmp_path: Path, bits: int, amount: int) -> None:
 
 
 def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
-    compare = "%f:x.eflags = x.CMP64ri32 5 | %x:x.gr64"
-    zero = "%z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri 0"
+    compare = "%f:x.eflags = x.CMP64ri32 [5] %x:x.gr64"
+    zero = "%z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]"
     first, second = (compare, zero) if between_compare_and_use else (zero, compare)
     return _parse(f"""func @zero scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rax):
         {first}
         {second}
-        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr $x.below | %f:x.eflags
+        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr [$x.below] %f:x.eflags
         x.RET64
         > ^exit %s, %z, %c
         ^exit(%s1:state, %result:x.rcx<sub_32bit>, %condition:x.rdx<sub_8bit>):
@@ -339,13 +339,13 @@ def test_zero_move_hoists_before_flags_definition() -> None:
 def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
     function = _parse("""func @precise scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
-        %f:x.eflags = x.CMP64ri32 5 | %x:x.gr64
-        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri 0
+        %f:x.eflags = x.CMP64ri32 [5] %x:x.gr64
+        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
         x.JMP_1
         > ^use %s, %z
       ^use(%s1:state, %zero:x.rcx<sub_32bit>):
-        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr $x.below | %f:x.eflags
-        %z1:x.gr64<sub_32bit>[x.rax] = x.MOV32ri 0
+        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr [$x.below] %f:x.eflags
+        %z1:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
         x.JMP_1
         > ^done %s1, %z1, %c
       ^done(%s2:state, %result:x.rax<sub_32bit>, %condition:x.rdx<sub_8bit>):
@@ -362,10 +362,10 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
 @pytest.mark.parametrize(
     "intervening",
     [
-        "%f:x.eflags = x.CMP64ri32 5 | %x:x.gr64",
-        "%f:x.eflags = x.CMP64ri32 5 | %y:x.gr64\n "
+        "%f:x.eflags = x.CMP64ri32 [5] %x:x.gr64",
+        "%f:x.eflags = x.CMP64ri32 [5] %y:x.gr64\n "
         "%t:x.gr64[x.rcx] = x.MOV64rr %y:x.gr64",
-        "%f:x.eflags = x.CMP64ri32 5 | %y:x.gr64\n "
+        "%f:x.eflags = x.CMP64ri32 [5] %y:x.gr64\n "
         "%t:x.gr64[x.rdi] = x.MOV64rr %x:x.gr64",
     ],
 )
@@ -373,8 +373,8 @@ def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
     function = _parse(f"""func @live scheduled registers_assigned {{
       ^entry(%s:state, %x:x.rcx, %y:x.rax):
         {intervening}
-        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri 0
-        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr $x.below | %f:x.eflags
+        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr [$x.below] %f:x.eflags
         x.RET64
         > ^exit %s, %z, %c
         ^exit(%s1:state, %result:x.rcx<sub_32bit>, %condition:x.rdx<sub_8bit>):
@@ -387,12 +387,12 @@ def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
 def test_zero_keeps_flags_defined_in_predecessor() -> None:
     function = _parse("""func @incoming scheduled registers_assigned {
       ^entry(%s:state, %x:x.rax):
-        %f:x.eflags = x.CMP64ri32 5 | %x:x.gr64
+        %f:x.eflags = x.CMP64ri32 [5] %x:x.gr64
         x.JMP_1
         > ^use %s
       ^use(%s1:state):
-        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri 0
-        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr $x.below | %f:x.eflags
+        %z:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+        %c:x.gr64<sub_8bit>[x.rdx] = x.SETCCr [$x.below] %f:x.eflags
         x.RET64
         > ^exit %s1, %z, %c
         ^exit(%s2:state, %result:x.rcx<sub_32bit>, %condition:x.rdx<sub_8bit>):

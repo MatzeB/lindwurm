@@ -154,7 +154,7 @@ def test_verifier_rejects_malformed_joins(replacement: str, error: str) -> None:
     )
     # A result-less operation cannot be referenced by the following store.
     if replacement.startswith("g.state_join"):
-        text = text.replace("| %joined:state,", "| %left:state,")
+        text = text.replace("] %joined:state,", "] %left:state,")
     assert any(error in message for message in _errors(_parse(text)))
 
 

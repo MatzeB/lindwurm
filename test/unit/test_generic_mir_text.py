@@ -107,7 +107,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     call = _ops(parsed, ops.I_Call)[0]
     assert g.attr(call, "function_type").return_type == IntegerType(5)
     assert g.attr(call, "calling_convention") == 0
-    assert g.attr(call, "forwards_variadic_arguments") is False
+    assert not g.attr(call, "forwards_variadic_arguments")
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
     plain = parse_mir_fragment(

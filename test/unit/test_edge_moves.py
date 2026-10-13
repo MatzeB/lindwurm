@@ -204,7 +204,7 @@ def test_hoist_and_argument_removal_refresh_transfers(
         StringIO("""func @moves scheduled registers_assigned {
   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
     %flags:x.eflags = x.TEST32rr %a:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
-    x.JCC_1 $x.equal | %flags:x.eflags
+    x.JCC_1 [$x.equal] %flags:x.eflags
     > ^left %s, %a
     > ^right %s, %b
   ^left(%sl:state, %x:x.rdi):

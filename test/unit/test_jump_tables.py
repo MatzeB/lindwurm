@@ -292,7 +292,7 @@ def test_named_table_assembles(
 
 ADDRESS_MIR = MIR.replace(
     "    x.JMP64r %target:x.gr64",
-    "    %base:x.gr64[x.rcx] = x.LEA64r jt(0)@RIPREL\n    x.JMP64r %target:x.gr64",
+    "    %base:x.gr64[x.rcx] = x.LEA64r [jt(0)@RIPREL]\n    x.JMP64r %target:x.gr64",
 )
 
 

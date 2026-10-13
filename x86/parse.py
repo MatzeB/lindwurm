@@ -343,7 +343,8 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
 
 
 def parse_properties(parse: Parser, name: OperationName) -> Any:
-    """The `print_attributes` hook read backwards, including its `|`."""
+    """The `print_attributes` hook read backwards: `[value, ...]` in field
+    order, for an opcode with properties."""
     if not isinstance(name, MIOperationName):
         return generic_parse.parse_properties(parse, name)
 
@@ -360,6 +361,12 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
     if not printed:
         return properties_type()
 
+    if not parse.maybe(LBRACKET):
+        raise parse.fail(
+            f"expected '[' before the properties of {format_operation_name(name)}; "
+            "x86 properties are written '[value, ...]' ahead of the operands, "
+            "without '|'"
+        )
     values: dict[str, Any] = {}
     for position, field in enumerate(printed):
         if position != 0:
@@ -375,7 +382,9 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
         if not field.init:
             setattr(properties, field.name, values[field.name])
 
-    parse.maybe(PIPE)
+    parse.expect(RBRACKET)
+    if parse.token is PIPE:
+        raise parse.fail("no '|' after x86 properties; they end with ']'")
     return properties
 
 

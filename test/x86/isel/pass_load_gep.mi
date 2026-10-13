@@ -12,9 +12,9 @@ func @load_gep {
   }
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64<i64>[x.rsi]):
     %1:i64<i64> = g.iconst [value=4]
-    %2:i64<i64> = g.mul [inbounds=false, memory_bits=null, nusw=false, nuw=false, operation_bits=64, pred=null, source_element_type=type("i32")] %index, %1
-    %address:i64<ptr> = g.ptr_add [inbounds=false, memory_bits=null, nusw=false, nuw=false, operation_bits=null, pred=null, source_element_type=type("i32")] %base, %2
-    %value:i32<i32>, %3:state = g.load [align=4, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %address, %0
+    %2:i64<i64> = g.mul [operation_bits=64, source_element_type=type("i32")] %index, %1
+    %address:i64<ptr> = g.ptr_add [source_element_type=type("i32")] %base, %2
+    %value:i32<i32>, %3:state = g.load [align=4, memory_bits=32] %address, %0
     g.return
     > ^exit %3, %value
   ^exit(%4:state, %5:i32<i32>[x.rax]):
@@ -23,7 +23,7 @@ func @load_gep {
 // func @load_gep {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm (#1,#2,4) | %0:state, %1:x.gr64, %2:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):

@@ -9,7 +9,7 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
   > x = import x86
   > func @tail registers_assigned {
   >   ^entry(%s:state, %count:x.al):
-  >     %out:state, %result:x.rax = x.TAILJMPd64 @target@PLT | %s:state, %count:x.al
+  >     %out:state, %result:x.rax = x.TAILJMPd64 [@target@PLT] %s:state, %count:x.al
   >     > ^exit %out, %result
   >   ^exit(%exit_state:state, %exit_result:x.rax):
   > }
@@ -18,7 +18,7 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
 
 Forwarding does not exempt other inputs or outputs from overlap checks.
 
-  $ sed 's/%count:x.al)/%count:x.al, %other:x.rax)/; s/| %s:state, %count:x.al$/| %s:state, %count:x.al, %other:x.rax/' tail.mi > bad-input.mi
+  $ sed 's/%count:x.al)/%count:x.al, %other:x.rax)/; s/] %s:state, %count:x.al$/] %s:state, %count:x.al, %other:x.rax/' tail.mi > bad-input.mi
   $ cg_test.py -o bad.mi bad-input.mi
   Function check failed:
     after parsing: Block ^entry: Operation x.TAILJMPd64: Register overlap at inputs: %count ($AL) and %other ($RAX)

@@ -25,7 +25,7 @@ def _choose_assembly(width: int) -> str:
         func @choose {
           ^entry(%s:state, %a:x.rdi, %b:x.rsi):
             %flags:x.eflags = x.TEST32rr %a:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
-            x.JCC_1 $x.equal | %flags:x.eflags
+            x.JCC_1 [$x.equal] %flags:x.eflags
             > ^join %s, %a
             > ^join %s, %b
           ^join(%state:state, %value:x.gr64):

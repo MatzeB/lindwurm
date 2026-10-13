@@ -8,7 +8,7 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
     ^bb0(%0:state, %rdi:x.rdi, %rsi:x.rsi, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
       %eax:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %rdi:x.gr64<sub_32bit>
       %flags:x.eflags = x.TEST32rr %rsi:x.gr64<sub_32bit>, %rsi:x.gr64<sub_32bit>
-      x.JCC_1 $x.equal | %flags:x.eflags
+      x.JCC_1 [$x.equal] %flags:x.eflags
       > ^bb2 %0, %eax
       > ^bb1 %0, %eax, %rsi
     ^bb1(%1:state, %rax:x.rax, %rsi.0:x.rsi):
@@ -17,7 +17,7 @@ Import the captured llc output for euclid.ll into verified SSA MIR.
       %eax.2:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %rsi.0:x.gr64<sub_32bit>
       %esi:x.gr64<sub_32bit>[x.rsi] = x.MOV32rr %edx.0:x.gr64<sub_32bit>
       %flags.1:x.eflags = x.TEST32rr %esi:x.gr64<sub_32bit>, %esi:x.gr64<sub_32bit>
-      x.JCC_1 $x.not_equal | %flags.1:x.eflags
+      x.JCC_1 [$x.not_equal] %flags.1:x.eflags
       > ^bb1 %2, %eax.2, %esi
       > ^bb2 %2, %eax.2
     ^bb2(%3:state, %rax.0:x.rax):

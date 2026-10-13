@@ -34,7 +34,7 @@ literally, and a failed check leaves the file an update would write.
   +++ changed.mi.err:16-27 @abs actual
   @@ -20,7 +20,7 @@
    //     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-   //     %11:x.gr64<sub_32bit> = x.CMOV32rr $x.sign | %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
+   //     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
    //     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
   -//     x.RET32
   +//     x.RET64

@@ -129,10 +129,9 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     """The `print_attributes` hook: x86 keeps immediates and addresses here.
 
-    These print ahead of the operands, with a `|` separating the two -- and no
-    separator when there is nothing to separate. Field order is fixed by the
-    operation's properties type, so the values print bare rather than as
-    `name=value`.
+    These print in brackets ahead of the operands, like generic attributes.
+    Field order is fixed by the operation's properties type, so the values
+    print bare rather than as `name=value`.
     """
     if not is_mi_operation(operation):
         print_generic_attributes(out, operation)
@@ -150,12 +149,8 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
             continue
         parts.append(_property_str(field, getattr(properties, name), function))
 
-    if not parts:
-        return
-    out.write(" ")
-    out.write(", ".join(parts))
-    if operation.operands:
-        out.write(" |")
+    if parts:
+        out.write(f" [{', '.join(parts)}]")
 
 
 def print_context(out: TextIO) -> PrintContext:

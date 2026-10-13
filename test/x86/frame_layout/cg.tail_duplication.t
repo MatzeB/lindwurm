@@ -176,37 +176,37 @@ predecessor, which passes its own values to the exit.
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
       %10:x.eflags = x.TEST8rr %13:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
       %11:state = g.any_state
-      %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 (#1) | %0:state, %1:x.gr64
-      %14:x.gr64<sub_32bit> = x.MOV32ri 1
-      %15:x.gr64<sub_32bit> = x.MOV32ri 2
-      %16:x.gr64<sub_32bit> = x.MOV32ri 3
-      x.JCC_1 $x.not_sign | %10:x.eflags
+      %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+      %14:x.gr64<sub_32bit> = x.MOV32ri [1]
+      %15:x.gr64<sub_32bit> = x.MOV32ri [2]
+      %16:x.gr64<sub_32bit> = x.MOV32ri [3]
+      x.JCC_1 [$x.not_sign] %10:x.eflags
       > ^one %12
       > ^more %12
     ^one(%17:state):
-      %18:state = x.MOV64mr (#2) | %17:state, %13:x.gr64, %2:x.gr64
+      %18:state = x.MOV64mr [(#2)] %17:state, %13:x.gr64, %2:x.gr64
       x.RET64
       > ^exit %18, %14, %3, %4, %5, %6, %7, %8, %9
     ^two(%19:state):
       %20:x.gr64<sub_32bit>, %21:x.eflags = x.OR32rr %39:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
-      %22:state = x.MOV64mr (#2) | %19:state, %20:x.gr64, %2:x.gr64
+      %22:state = x.MOV64mr [(#2)] %19:state, %20:x.gr64, %2:x.gr64
       x.RET64
       > ^exit %22, %15, %3, %4, %5, %6, %7, %8, %9
     ^three(%23:state):
       %24:x.gr64<sub_32bit>, %25:x.eflags = x.OR32rr %26:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
-      %26:x.gr64<sub_32bit>, %27:x.eflags = x.SHL32ri 7 | %30:x.gr64<sub_32bit>
-      %28:state, %29:x.gr64<sub_32bit> = x.MOVZX32rm8 2(#1) | %23:state, %1:x.gr64
+      %26:x.gr64<sub_32bit>, %27:x.eflags = x.SHL32ri [7] %30:x.gr64<sub_32bit>
+      %28:state, %29:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %23:state, %1:x.gr64
       %30:x.gr64<sub_32bit>, %31:x.eflags = x.OR32rr %32:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
-      %32:x.gr64<sub_32bit>, %33:x.eflags = x.AND32ri 127 | %38:x.gr64<sub_32bit>
-      %34:state = x.MOV64mr (#2) | %28:state, %24:x.gr64, %2:x.gr64
+      %32:x.gr64<sub_32bit>, %33:x.eflags = x.AND32ri [127] %38:x.gr64<sub_32bit>
+      %34:state = x.MOV64mr [(#2)] %28:state, %24:x.gr64, %2:x.gr64
       x.RET64
       > ^exit %34, %16, %3, %4, %5, %6, %7, %8, %9
     ^more(%35:state):
       %36:x.eflags = x.TEST8rr %38:x.gr64<sub_8bit>, %38:x.gr64<sub_8bit>
-      %37:state, %38:x.gr64<sub_32bit> = x.MOVZX32rm8 1(#1) | %35:state, %1:x.gr64
-      %39:x.gr64<sub_32bit>, %40:x.eflags = x.SHL32ri 7 | %41:x.gr64<sub_32bit>
-      %41:x.gr64<sub_32bit>, %42:x.eflags = x.AND32ri 127 | %13:x.gr64<sub_32bit>
-      x.JCC_1 $x.not_sign | %36:x.eflags
+      %37:state, %38:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %35:state, %1:x.gr64
+      %39:x.gr64<sub_32bit>, %40:x.eflags = x.SHL32ri [7] %41:x.gr64<sub_32bit>
+      %41:x.gr64<sub_32bit>, %42:x.eflags = x.AND32ri [127] %13:x.gr64<sub_32bit>
+      x.JCC_1 [$x.not_sign] %36:x.eflags
       > ^two %37
       > ^three %37
     ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):

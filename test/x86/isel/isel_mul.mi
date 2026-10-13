@@ -13,7 +13,7 @@ func @_mul32_reg {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %b:i32<i32>[x.rsi]):
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %b
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %b
     g.return
     > ^exit %0, %res
   ^exit(%1:state, %2:i32<i32>[x.rax]):
@@ -34,7 +34,7 @@ func @_mul32_imm {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=1000]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -43,7 +43,7 @@ func @_mul32_imm {
 // func @_mul32_imm {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri 1000 | %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri [1000] %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -55,7 +55,7 @@ func @_mul32_imm_negative {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=-7]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -64,7 +64,7 @@ func @_mul32_imm_negative {
 // func @_mul32_imm_negative {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri 4294967289 | %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri [4294967289] %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -76,7 +76,7 @@ func @_mul32_imm_left {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=100]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %1, %a
+    %res:i32<i32> = g.mul [operation_bits=32] %1, %a
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -85,7 +85,7 @@ func @_mul32_imm_left {
 // func @_mul32_imm_left {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri 100 | %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri [100] %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -96,8 +96,8 @@ func @_mul32_load {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %p:i64<ptr>[x.rsi]):
-    %b:i32<i32>, %1:state = g.load [align=0, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %p, %0
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %b
+    %b:i32<i32>, %1:state = g.load [align=0, memory_bits=32] %p, %0
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %b
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -106,7 +106,7 @@ func @_mul32_load {
 // func @_mul32_load {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rm (#2) | %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rm [(#2)] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
@@ -117,8 +117,8 @@ func @_mul32_load_left {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %p:i64<ptr>[x.rsi]):
-    %b:i32<i32>, %1:state = g.load [align=0, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %p, %0
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %b, %a
+    %b:i32<i32>, %1:state = g.load [align=0, memory_bits=32] %p, %0
+    %res:i32<i32> = g.mul [operation_bits=32] %b, %a
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -127,7 +127,7 @@ func @_mul32_load_left {
 // func @_mul32_load_left {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rm (#2) | %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rm [(#2)] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
@@ -139,8 +139,8 @@ func @_mul32_load_imm {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32<i32> = g.iconst [value=37]
-    %b:i32<i32>, %2:state = g.load [align=0, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %p, %0
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %b, %1
+    %b:i32<i32>, %2:state = g.load [align=0, memory_bits=32] %p, %0
+    %res:i32<i32> = g.mul [operation_bits=32] %b, %1
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i32<i32>[x.rax]):
@@ -149,7 +149,7 @@ func @_mul32_load_imm {
 // func @_mul32_load_imm {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:state, %11:x.gr64<sub_32bit>, %12:x.eflags = x.IMUL32rmi (#1), 37 | %0:state, %1:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit>, %12:x.eflags = x.IMUL32rmi [(#1), 37] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -160,7 +160,7 @@ func @_mul64_reg {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi], %b:i64<i64>[x.rsi]):
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %b
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %b
     g.return
     > ^exit %0, %res
   ^exit(%1:state, %2:i64<i64>[x.rax]):
@@ -181,7 +181,7 @@ func @_mul64_imm {
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=-1000]
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %1
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -190,7 +190,7 @@ func @_mul64_imm {
 // func @_mul64_imm {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64, %11:x.eflags = x.IMUL64rri32 -1000 | %1:x.gr64
+//     %10:x.gr64, %11:x.eflags = x.IMUL64rri32 [-1000] %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -203,7 +203,7 @@ func @_mul64_imm_wide {
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=1311768467463790320]
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %1
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -213,7 +213,7 @@ func @_mul64_imm_wide {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
 //     %10:x.gr64, %11:x.eflags = x.IMUL64rr %1:x.gr64, %12:x.gr64
-//     %12:x.gr64 = x.MOV64ri 1311768467463790320
+//     %12:x.gr64 = x.MOV64ri [1311768467463790320]
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -224,8 +224,8 @@ func @_mul64_load {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi], %p:i64<ptr>[x.rsi]):
-    %b:i64<i64>, %1:state = g.load [align=0, elementwise=false, memory_bits=64, operation_bits=null, pred=null, sync_scope=null] %p, %0
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %b
+    %b:i64<i64>, %1:state = g.load [align=0, memory_bits=64] %p, %0
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %b
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -234,7 +234,7 @@ func @_mul64_load {
 // func @_mul64_load {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
-//     %11:state, %12:x.gr64, %13:x.eflags = x.IMUL64rm (#2) | %0:state, %1:x.gr64, %2:x.gr64
+//     %11:state, %12:x.gr64, %13:x.eflags = x.IMUL64rm [(#2)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
@@ -246,8 +246,8 @@ func @_mul64_load_imm {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64<i64> = g.iconst [value=37]
-    %b:i64<i64>, %2:state = g.load [align=0, elementwise=false, memory_bits=64, operation_bits=null, pred=null, sync_scope=null] %p, %0
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %b, %1
+    %b:i64<i64>, %2:state = g.load [align=0, memory_bits=64] %p, %0
+    %res:i64<i64> = g.mul [operation_bits=64] %b, %1
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i64<i64>[x.rax]):
@@ -256,7 +256,7 @@ func @_mul64_load_imm {
 // func @_mul64_load_imm {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:state, %11:x.gr64, %12:x.eflags = x.IMUL64rmi32 (#1), 37 | %0:state, %1:x.gr64
+//     %10:state, %11:x.gr64, %12:x.eflags = x.IMUL64rmi32 [(#1), 37] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -268,7 +268,7 @@ func @_mul32_by2 {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=2]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -277,7 +277,7 @@ func @_mul32_by2 {
 // func @_mul32_by2 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1) | %1:x.gr64, %1:x.gr64
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -289,7 +289,7 @@ func @_mul32_by3 {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=3]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -298,7 +298,7 @@ func @_mul32_by3 {
 // func @_mul32_by3 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1,2) | %1:x.gr64, %1:x.gr64
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -310,7 +310,7 @@ func @_mul64_by5 {
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=5]
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %1
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -319,7 +319,7 @@ func @_mul64_by5 {
 // func @_mul64_by5 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64 = x.LEA64r (#0,#1,4) | %1:x.gr64, %1:x.gr64
+//     %10:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -331,7 +331,7 @@ func @_mul64_by9 {
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=9]
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %1
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -340,7 +340,7 @@ func @_mul64_by9 {
 // func @_mul64_by9 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64 = x.LEA64r (#0,#1,8) | %1:x.gr64, %1:x.gr64
+//     %10:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
@@ -352,7 +352,7 @@ func @_mul32_by16 {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=16]
-    %res:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i32> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -361,7 +361,7 @@ func @_mul32_by16 {
 // func @_mul32_by16 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHL32ri 4 | %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHL32ri [4] %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -373,7 +373,7 @@ func @_mul64_by1024 {
   }
   ^entry(%0:state, %a:i64<i64>[x.rdi]):
     %1:i64<i64> = g.iconst [value=1024]
-    %res:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %a, %1
+    %res:i64<i64> = g.mul [operation_bits=64] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i64<i64>[x.rax]):
@@ -382,7 +382,7 @@ func @_mul64_by1024 {
 // func @_mul64_by1024 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64, %11:x.eflags = x.SHL64ri 10 | %1:x.gr64
+//     %10:x.gr64, %11:x.eflags = x.SHL64ri [10] %1:x.gr64
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -395,9 +395,9 @@ func @_mul_index {
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64<i64>[x.rsi]):
     %1:i64<i64> = g.iconst [value=4]
-    %offset:i64<i64> = g.mul [memory_bits=null, operation_bits=64, pred=null] %i, %1
-    %q:i64<ptr> = g.ptr_add [inbounds=false, memory_bits=null, nusw=false, nuw=false, operation_bits=null, pred=null, source_element_type=type("i8")] %p, %offset
-    %res:i32<i32>, %2:state = g.load [align=0, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %q, %0
+    %offset:i64<i64> = g.mul [operation_bits=64] %i, %1
+    %q:i64<ptr> = g.ptr_add [source_element_type=type("i8")] %p, %offset
+    %res:i32<i32>, %2:state = g.load [align=0, memory_bits=32] %q, %0
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i32<i32>[x.rax]):
@@ -406,7 +406,7 @@ func @_mul_index {
 // func @_mul_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm (#1,#2,4) | %0:state, %1:x.gr64, %2:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
@@ -419,7 +419,7 @@ func @_mul16 {
     reserved_symbols: ["_identity"],
   }
   ^entry(%0:state, %a:i32<i16>[x.rdi], %b:i32<i16>[x.rsi]):
-    %res:i32<i16> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %b
+    %res:i32<i16> = g.mul [operation_bits=32] %a, %b
     g.return
     > ^exit %0, %res
   ^exit(%1:state, %2:i32<i16>[x.rax]):
@@ -440,7 +440,7 @@ func @_mul8_imm {
   }
   ^entry(%0:state, %a:i32<i8>[x.rdi]):
     %1:i32<i8> = g.iconst [value=23]
-    %res:i32<i8> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %1
+    %res:i32<i8> = g.mul [operation_bits=32] %a, %1
     g.return
     > ^exit %0, %res
   ^exit(%2:state, %3:i32<i8>[x.rax]):
@@ -449,7 +449,7 @@ func @_mul8_imm {
 // func @_mul8_imm {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri 23 | %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.IMUL32rri [23] %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
@@ -462,9 +462,9 @@ func @_mul_shared {
   }
   ^entry(%0:state, %a:i32<i32>[x.rdi], %b:i32<i32>[x.rsi]):
     %_identity:i64<ptr> = g.global [global="ptr @_identity"]
-    %m:i32<i32> = g.mul [memory_bits=null, operation_bits=32, pred=null] %a, %b
-    %c:i32<i32>[x.rax], %1:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, forwards_variadic_arguments=false, function_type=type("i32 (i32)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %_identity, %m:x.rdi, %0
-    %res:i32<i32> = g.add [memory_bits=null, operation_bits=32, pred=null] %c, %m
+    %m:i32<i32> = g.mul [operation_bits=32] %a, %b
+    %c:i32<i32>[x.rax], %1:state = g.call [argument_attributes=(()), bundles=(), calling_convention=0, function_type=type("i32 (i32)"), num_arguments=1, return_attributes=(), tail_kind=$g.tail_call.none] %_identity, %m:x.rdi, %0
+    %res:i32<i32> = g.add [operation_bits=32] %c, %m
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32<i32>[x.rax]):
@@ -474,8 +474,8 @@ func @_mul_shared {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.any_state
 //     %11:state = g.frame_setup %0:state
-//     %12:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1) | %14:x.gr64, %15:x.gr64
-//     %13:state, %14:x.rax = x.CALL64pcrel32 @_identity@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %15:x.rdi, %11:state
+//     %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %14:x.gr64, %15:x.gr64
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@_identity@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %15:x.rdi, %11:state
 //     %15:x.gr64<sub_32bit>, %16:x.eflags = x.IMUL32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9

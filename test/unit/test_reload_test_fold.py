@@ -80,9 +80,9 @@ def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> N
     (function,) = parse_mir_fragment(
         StringIO(f"""func @f scheduled {{
       ^entry(%s:state, %x:x.rdi):
-        %sc:state = x.CALL64pcrel32 @clobber@PLT, {clobbers:#x} | %s:state
+        %sc:state = x.CALL64pcrel32 [@clobber@PLT, {clobbers:#x}] %s:state
         %flags:x.eflags = x.TEST8rr %x:x.gr64<sub_8bit>, %x:x.gr64<sub_8bit>
-        %result:x.gr64<sub_8bit> = x.SETCCr $x.equal | %flags:x.eflags
+        %result:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
         x.RET64
         > ^exit %sc, %result, {"%x" if live_out else "%result"}
         ^exit(%s2:state, %ret:x.rax, %extra:x.rdx):

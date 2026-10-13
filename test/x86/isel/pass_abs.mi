@@ -6,8 +6,8 @@ x = import x86
 func @abs {
   ^entry(%0:state, %x:i32<i32>[x.rdi]):
     %1:i32<i32> = g.iconst [value=0]
-    %neg:i32<i32> = g.sub [memory_bits=null, operation_bits=32, pred=null] %1, %x
-    %lt:i32<i1> = g.icmp [memory_bits=null, operation_bits=32, pred=$g.slt] %x, %1
+    %neg:i32<i32> = g.sub [operation_bits=32] %1, %x
+    %lt:i32<i1> = g.icmp [operation_bits=32, pred=$g.slt] %x, %1
     %result:i32<i32> = g.select %lt, %neg, %x
     g.return
     > ^exit %0, %result
@@ -18,7 +18,7 @@ func @abs {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
 //     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr $x.sign | %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8

@@ -52,7 +52,7 @@ def test_comparison_takes_the_flags_of_a_swapped_subtraction() -> None:
         ^entry(%s:state, %a:x.rdi, %b:x.rsi):
           %x:x.gr64<sub_32bit>, %xf:x.eflags = x.SUB32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
           %f:x.eflags = x.CMP32rr %b:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
-          x.JCC_1 $x.less | %f:x.eflags
+          x.JCC_1 [$x.less] %f:x.eflags
           > ^yes %s
           > ^no %s
         ^yes(%s1:state):
@@ -83,7 +83,7 @@ def test_subtraction_does_not_absorb_a_comparison_of_another_block() -> None:
       func @f {
         ^entry(%s:state, %a:x.rdi, %b:x.rsi):
           %f:x.eflags = x.CMP32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
-          x.JCC_1 $x.less | %f:x.eflags
+          x.JCC_1 [$x.less] %f:x.eflags
           > ^yes %s
           > ^no %s
         ^yes(%s1:state):
@@ -111,7 +111,7 @@ def test_scheduler_recomputes_flags_with_a_comparison() -> None:
           x.JMP_1
           > ^mid %s
         ^mid(%s0:state):
-          x.JCC_1 $x.less | %xf:x.eflags
+          x.JCC_1 [$x.less] %xf:x.eflags
           > ^yes %s0
           > ^no %s0
         ^yes(%s1:state):
@@ -142,7 +142,7 @@ def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
           x.JMP_1
           > ^mid %s
         ^mid(%s0:state):
-          x.JCC_1 $x.not_equal | %xf:x.eflags
+          x.JCC_1 [$x.not_equal] %xf:x.eflags
           > ^yes %s0
           > ^no %s0
         ^yes(%s1:state):
