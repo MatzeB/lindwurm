@@ -655,10 +655,12 @@ def cg_function(
     )
     try:
         stages = selected_stages(ctx)
-        for _index, stage in enumerate(stages):
+        last_index = 0
+        for current_index, stage in enumerate(stages):
+            last_index = current_index
             stage.run(state)
     except PassPipelineStopped as stopped:
-        write_stopped(state, stopped.value, stages, _index)
+        write_stopped(state, stopped.value, stages, last_index)
         return
 
     if ctx.run_passes is not None:
@@ -755,7 +757,19 @@ def write_stopped(
         value.target = value.target or effective_target(
             state.source.parent.target_triple, state.source.parent.data_layout
         )
-        capture_context(value, state.source, policy)
+        pipeline = pipeline_stages()
+        materialize_index = next(
+            i
+            for i, stage in enumerate(pipeline)
+            if stage.name == pass_name(materialize_x86_abi)
+        )
+        boundary_index = index if before else index + 1
+        capture_context(
+            value,
+            state.source,
+            policy,
+            include_source=boundary_index <= materialize_index,
+        )
     if isinstance(value, MIFunction):
         write_mir(state, value)
     else:
@@ -810,6 +824,22 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     # Parsed context belongs to this boundary only. Keep it for a pure reprint;
     # running passes must not print stale ABI references or stale definedness.
     stages = selected_stages(ctx, mir=True)
+    pipeline = pipeline_stages()
+    abi_plan_index = next(
+        i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
+    )
+    first_stage_index = pipeline.index(stages[0]) if stages else -1
+    if (
+        stages
+        and first_stage_index > abi_plan_index
+        and function.abi_plan is None
+        and any(
+            operation.name.namespace == "generic"
+            for block in function
+            for operation in block
+        )
+    ):
+        plan_x86_abi(function, source)
     if stages:
         function.capture_metadata = {}
     state = StageContext(
@@ -821,10 +851,12 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     )
     function.policy = state.policy
     try:
-        for _index, stage in enumerate(stages):
+        last_index = 0
+        for current_index, stage in enumerate(stages):
+            last_index = current_index
             stage.run(state)
     except PassPipelineStopped as stopped:
-        write_stopped(state, stopped.value, stages, _index)
+        write_stopped(state, stopped.value, stages, last_index)
         return
     write_mir(state, state.mir())
 

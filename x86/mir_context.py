@@ -13,17 +13,20 @@ from enum import Enum
 from io import StringIO
 from typing import Any
 
-from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.cconv import CallingConvention
-from isel.generic_ops import DEFAULT_GLOBAL_ATTRIBUTES, LLVMSource
-from llvm_ir.function import Function
+from isel.generic_ops import (
+    DEFAULT_GLOBAL_ATTRIBUTES,
+    LegalizedScalarType,
+    LLVMSource,
+    LLVMValueType,
+)
+from llvm_ir.attributes import Attribute
+from llvm_ir.function import Argument, Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
-from llvm_ir.types import PointerType
+from llvm_ir.types import FunctionType, PointerType
 from llvm_parse.parser import parse
 from llvm_print.print import (
     print_context,
@@ -34,18 +37,16 @@ from llvm_print.print import (
 )
 from mir.data import DataValue, data_string
 from mir.mifunction import MIFunction, prepare_value_names
+from mir.mistate import StateType
 from mir.parse import ParseError
-from target.registers import Register
-from x86.gen import registers
 from x86.gen.features import X86Feature
-from x86.isel.abi_phases import ABICallPlan, ABIPlan
-from x86.policy import X86Policy, x86_policy
-
-_REGISTERS = {
-    value.name: value
-    for value in vars(registers).values()
-    if isinstance(value, Register)
-}
+from x86.policy import (
+    DEFAULT_POLICY,
+    X86Policy,
+    decide_frame_pointer,
+    subtarget_features,
+    x86_policy,
+)
 
 
 def _object(value: DataValue) -> dict[str, Any]:
@@ -67,7 +68,10 @@ def _signature(source: Function) -> Function:
         name=source.name,
         linkage=Linkage.EXTERNAL,
         value_type=source.value_type,
-        arguments=source.arguments,
+        arguments=[
+            Argument(type=arg.type, number=arg.number, attributes=arg.attributes)
+            for arg in source.arguments
+        ],
         return_attributes=source.return_attributes,
         attributes=tuple(
             a for group in source.attribute_groups for a in group.attributes
@@ -93,10 +97,19 @@ def _declaration(source: Function) -> str:
 
 def _policy_data(policy: X86Policy, source: Function) -> dict[str, Any]:
     result = {}
-    baseline = x86_policy(_signature(source))
+    baseline = x86_policy(_policy_baseline(source))
+    source_attributes = set(source.attributes)
+    for group in source.attribute_groups:
+        source_attributes.update(group.attributes)
+    has_feature_override = any(
+        attribute.name == "target-features" for attribute in source_attributes
+    )
     for f in fields(policy):
         value = getattr(policy, f.name)
         if value == getattr(baseline, f.name):
+            continue
+        if f.name == "features" and not has_feature_override:
+            # CPU and tuning feature sets are derived from their names.
             continue
         if isinstance(value, X86Feature):
             value = [feature.name for feature in X86Feature if feature in value]
@@ -115,7 +128,13 @@ def _read_policy(value: DataValue, source: Function) -> X86Policy:
         for name in data["features"]:
             features |= X86Feature[name]
         data["features"] = features
-    baseline = x86_policy(source)
+    baseline = x86_policy(_policy_baseline(source))
+    if "features" not in data and {"target_cpu", "tune_cpu"} & data.keys():
+        data["features"] = subtarget_features(
+            data.get("target_cpu", baseline.target_cpu),
+            data.get("tune_cpu", baseline.tune_cpu),
+            "",
+        )
     for key in data:
         default = getattr(baseline, key)
         if key != "features" and isinstance(default, Enum):
@@ -123,79 +142,84 @@ def _read_policy(value: DataValue, source: Function) -> X86Policy:
     return replace(baseline, **data)
 
 
-def _extension_data(extension: ABIExtension | None) -> object:
-    return (
-        [extension.kind.value, extension.source_bits, extension.extent_bits]
-        if extension is not None
-        else None
+def _policy_baseline(source: Function) -> Function:
+    baseline = _signature(source)
+    baseline.attributes = ()
+    baseline.attribute_groups = []
+    baseline.return_attributes = ()
+    for argument in baseline.arguments:
+        argument.attributes = ()
+    return baseline
+
+
+def _synthetic_source(function: MIFunction) -> Function:
+    """Recover the scalar signature represented by pre-isel block arguments."""
+    assert function.target is not None
+    module = Module("mir", target_triple=function.target.triple.encode())
+    module.data_layout = function.target.data_layout.encode()
+    source_types = []
+    source_arguments = []
+    for value in function.entry().arguments:
+        if isinstance(value.type, StateType):
+            continue
+        typ = value.type
+        if isinstance(typ, LLVMValueType):
+            source_type = typ.llvm_type
+            extension = typ.abi_extension
+        elif isinstance(typ, LegalizedScalarType):
+            source_type = typ.source_type
+            extension = typ.abi_extension
+        else:
+            break
+        source_types.append(source_type)
+        attributes = (Attribute(f"{extension.kind.value}ext"),) if extension else ()
+        source_arguments.append(
+            Argument(
+                type=source_type,
+                number=len(source_arguments),
+                attributes=attributes,
+            )
+        )
+    return_type = PointerType(0)
+    for value in function.exit().arguments:
+        if isinstance(value.type, StateType):
+            continue
+        typ = value.type
+        if isinstance(typ, LLVMValueType):
+            return_type = typ.llvm_type
+        elif isinstance(typ, LegalizedScalarType):
+            return_type = typ.source_type
+        break
+    source = Function(
+        type=PointerType(0),
+        name=function.name,
+        linkage=Linkage.EXTERNAL,
+        value_type=FunctionType(return_type, tuple(source_types), False),
+        arguments=source_arguments,
     )
+    module.add_global(source)
+    return source
 
 
-def _read_extension(data: Any) -> ABIExtension | None:
-    return ABIExtension(ExtensionKind(data[0]), data[1], data[2]) if data else None
-
-
-def _convention_data(convention: CallingConvention | None) -> object:
-    if convention is None:
-        return None
-    return {
-        "arguments": [r.name for r in convention.arguments],
-        "returns": [r.name for r in convention.return_values],
-        "callee_saves": [r.name for r in convention.callee_saves],
-        "clobbers": convention.clobbers,
-        "locations": [
-            r.name if isinstance(r, Register) else r
-            for r in convention.argument_locations
-        ],
-    }
-
-
-def _read_convention(data: Any) -> CallingConvention | None:
-    if data is None:
-        return None
-    return CallingConvention(
-        [_REGISTERS[name] for name in data["arguments"]],
-        [_REGISTERS[name] for name in data["returns"]],
-        [_REGISTERS[name] for name in data["callee_saves"]],
-        data["clobbers"],
-        [
-            _REGISTERS[value] if isinstance(value, str) else value
-            for value in data["locations"]
-        ],
-    )
-
-
-def _call_key(call: Operation) -> str:
-    # Calls always have a state or value result; no unstable instruction indexes.
-    return str(call.results[0])
-
-
-def _abi_data(plan: ABIPlan) -> dict[str, Any]:
-    return {
-        "function": _convention_data(plan.function),
-        "entry_extensions": [_extension_data(e) for e in plan.entry_extensions],
-        "return_extension": _extension_data(plan.return_extension),
-        "materialized": plan.materialized,
-        "entry_materialized": plan.entry_materialized,
-        "returns_materialized": plan.returns_materialized,
-        "calls": {
-            _call_key(call): {
-                "convention": _convention_data(p.convention),
-                "argument_extensions": [
-                    _extension_data(e) for e in p.argument_extensions
-                ],
-                "return_extension": _extension_data(p.return_extension),
-                "materialized": p.materialized,
-            }
-            for call, p in plan.calls.items()
-        },
-    }
+def _has_source_values(function: MIFunction) -> bool:
+    for block in function:
+        values = [*block.arguments]
+        for operation in block:
+            values.extend(operation.results)
+        if any(
+            isinstance(value.type, (LLVMValueType, LegalizedScalarType))
+            for value in values
+        ):
+            return True
+    return False
 
 
 def capture_context(
     function: MIFunction,
     source: Function,
     policy: X86Policy,
+    *,
+    include_source: bool = False,
 ) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     prepare_value_names(function)
@@ -206,11 +230,12 @@ def capture_context(
                 target = g.payload(operation.results[0])
                 if isinstance(target, Function) and target.name != source.name:
                     declarations[target.name] = _declaration(target)
-    metadata: dict[str, DataValue] = {
-        "version": 1,
-        "source": _declaration(source),
-        "policy": _policy_data(policy, source),
-    }
+    metadata: dict[str, DataValue] = {}
+    if include_source:
+        metadata["source"] = _declaration(source)
+    policy_data = _policy_data(policy, source)
+    if policy_data:
+        metadata["policy"] = policy_data
     if source.parent.struct_types:
         out = StringIO()
         context = print_context(out)
@@ -230,8 +255,6 @@ def capture_context(
         # Pool naming consults the module namespace, including unused globals.
         # Only their names are needed, not initializers or other function bodies.
         metadata["reserved_symbols"] = list[DataValue](sorted(reserved))
-    if isinstance(function.abi_plan, ABIPlan):
-        metadata["abi"] = _abi_data(function.abi_plan)
     if function.defined_values:
         metadata["defined_values"] = list[DataValue](
             sorted(str(v) for v in function.defined_values)
@@ -249,10 +272,13 @@ def capture_context(
 def restore_context(function: MIFunction) -> None:
     """Restore target facts after the parser has resolved SSA references."""
     metadata = function.capture_metadata
-    if metadata.get("version") != 1:
-        raise ParseError("unsupported MIR context version")
     if {"start_before", "start_occurrence"} & metadata.keys():
         raise ParseError("pass boundaries belong in RUN options, not MIR context")
+    if not metadata and not function.blocks:
+        return
+    if not metadata and not _has_source_values(function):
+        function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
+        return
     try:
         module = parse(
             StringIO(
@@ -267,13 +293,23 @@ def restore_context(function: MIFunction) -> None:
             )
         )
         if module is None:
-            raise ValueError("invalid source declarations")
+            module = Module("mir")
         assert function.target is not None
         module.data_layout = function.target.data_layout.encode()
         module.target_triple = function.target.triple.encode()
-        source = module.functions[0]
+        source = next(
+            (
+                candidate
+                for candidate in module.functions
+                if candidate.name == function.name
+            ),
+            None,
+        )
+        if source is None:
+            source = _synthetic_source(function)
+            module.add_global(source)
         function.source_signature = source
-        function.policy = _read_policy(metadata["policy"], source)
+        function.policy = _read_policy(metadata.get("policy", {}), source)
         function.constant_pool = [
             g for g in module.globals if isinstance(g, GlobalVariable)
         ]
@@ -311,31 +347,8 @@ def restore_context(function: MIFunction) -> None:
                     linkage=Linkage.EXTERNAL,
                 ),
             )
-        if "abi" not in metadata:
-            return
-        data = _object(metadata["abi"])
-        plan = ABIPlan(
-            _read_convention(data["function"]),
-            source,
-            tuple(_read_extension(e) for e in data["entry_extensions"]),
-            _read_extension(data["return_extension"]),
-            materialized=data["materialized"],
-            entry_materialized=data["entry_materialized"],
-            returns_materialized=data["returns_materialized"],
-        )
-        for name, call_data in data["calls"].items():
-            call = values[name].owner
-            if not isinstance(call, Operation) or call.name is not ops.I_Call:
-                raise ValueError(f"ABI call '{name}' does not name a call")
-            convention = _read_convention(call_data["convention"])
-            if convention is None:
-                raise ValueError("a call requires a convention")
-            plan.calls[call] = ABICallPlan(
-                convention,
-                tuple(_read_extension(e) for e in call_data["argument_extensions"]),
-                _read_extension(call_data["return_extension"]),
-                call_data["materialized"],
-            )
-        function.abi_plan = plan
+        # The plan is derived from the compact source declarations and call
+        # attributes. Register constraints and materialized extension ops are
+        # already present in the MIR graph.
     except (AttributeError, KeyError, TypeError, ValueError, IndexError) as error:
         raise ParseError(f"invalid MIR context: {error}") from error
