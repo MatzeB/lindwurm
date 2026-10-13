@@ -265,3 +265,28 @@ record numeric results in `doc/benchmark_log.md`.
 MIR debug dumps use `%name` for SSA values, `$RDI` for physical registers, and
 `$x.equal` for named conditions. See [MIR text conventions](../doc/mir_tests.md)
 for numbering, symbol quoting, and register annotations.
+
+## Benchmark artifacts and concurrent runs
+
+`scripts/bench.py --state DIR` shares immutable cache entries under `DIR/data/`.
+Every invocation retains a unique `DIR/work/run-*/` workspace. `--work-name NAME`
+changes the group to `DIR/NAME/run-*/`; concurrent invocations of the same group
+still get separate directories. The harness prints the path and records it as
+`work_directory` in its JSON report. Each workspace holds the executable,
+assembly and profile links, plus private copies of benchmark runtime data.
+Delete old run directories manually when their artifacts are no longer needed;
+this leaves the reusable `data/` cache intact.
+
+`ll_files` is an atomic convenience link to the most recently requested input
+set. Compilation uses the immutable cache paths, so replacing that link does
+not change another run's inputs. Entry locks protect cache publication and
+shared CMake configuration/input generation. Inputs are copied under the suite
+lock before any program runs, and their initial snapshot identifies the runtime
+cache even if a program later creates output files.
+
+Only fresh perf measurements take `DIR/perf.lock`. It covers all CPUs in that
+state because separate cores still share caches and power budgets. Cached perf
+results, compilation, checks, `--no-run`, and Callgrind with `-e ''` do not take
+that timing lock. Heavy compilation or profiling can still disturb timing;
+coordinate quiet measurements separately across different state directories.
+Explicit shared instruction-database writes have their own database lock.

@@ -38,9 +38,12 @@ for that program and lets the other benchmarks continue.
 Artifacts live in --state (default ~/llparse_bench_state; --build is an
 alias). Input descriptions are hashed with SHA-256; complete directories
 are published by renaming a <hash>.tmp directory under data/. The ll_files
-symlink points to the last IR set used. Assembly, profiles, annotations and
-perf results are linked beside executables under work/; --work-name NAME
-chooses another title for that directory without changing cache identities.
+symlink atomically points to the last IR set used; compilations use immutable
+cache paths. Each invocation retains a private work/run-*/ directory containing
+assembly, executables, profile links and a writable runtime-data snapshot.
+--work-name NAME selects another group instead of work, still with unique run-*
+children. The printed artifact path also appears in JSON as work_directory.
+Delete old run directories to reclaim space; data/ remains reusable.
 Suite IR keys include the selected sources, compiler versions, flags and
 suite commit; suite and llpc checkouts must have no staged, modified or
 untracked files. Assembly keys include compiler identity and IR contents.
@@ -48,8 +51,12 @@ Perf and callgrind keys include executable contents, arguments, stdin,
 runtime directory files, environment and tool version. Perf also includes
 the host, CPU, kernel, events and repetition count. --remeasure-perf collects
 new samples and preserves older measurements. Linking and output checks
-still run on every invocation. Runs sharing a store serialize to protect
-their working executables and benchmark data.
+still run on every invocation. Only fresh perf measurements sharing a state
+serialize on perf.lock, even on different cores (shared caches/power budgets).
+Cache hits, compilation, checks, --no-run and -e ''/Callgrind do not take it.
+Per-entry locks protect cache publication and shared CMake/input setup; programs
+run in private snapshots. Other compilation/profiling may still disturb timing.
+Explicit instruction-database writers use a separate database lock.
 
 The IR is built without hardening, since our backend refuses the attributes
 it becomes (stack protectors, zeroing used registers on return, stack
@@ -134,7 +141,7 @@ import time
 import tomllib
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field
 from itertools import starmap
 from pathlib import Path
@@ -233,6 +240,11 @@ class Benchmark:
     # suite's HashProgramOutput.sh does.
     fpcmp: tuple[str, ...] | None = None
     hash_output: bool = False
+    # Serialize only shared CMake configuration/runtime-data generation.
+    setup_lock: Path | None = None
+    # Snapshot before any executable runs; outputs must not alter cache keys.
+    runtime_files: tuple[tuple[str, str], ...] | None = None
+    runtime_origin: str | None = None
 
     @property
     def units(self) -> tuple[Unit, ...]:
@@ -349,6 +361,23 @@ def symlink(target: Path, alias: Path) -> None:
     temporary = alias.with_name(f".{alias.name}.{os.getpid()}.{time.time_ns()}")
     temporary.symlink_to(os.path.relpath(target, alias.parent))
     temporary.replace(alias)
+
+
+@contextmanager
+def file_lock(path: Path) -> Iterator[None]:
+    """Serialize writers to one shared artifact or fresh timing phase."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def create_work_directory(state: Path, name: str) -> str:
+    """Retain an invocation's private files below a named group in the state."""
+    group = state / name
+    group.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="run-", dir=group))
+    return str(directory.relative_to(state))
 
 
 @dataclass(slots=True)
@@ -511,10 +540,16 @@ def suite_benchmark(
 
 
 def suite_build(suite: Path) -> Path:
+    """Configure shared CMake inputs under their own short artifact lock."""
+    with file_lock(SUITE_BUILD.with_suffix(".suite_build.lock")):
+        return _configure_suite(suite)
+
+
+def _configure_suite(suite: Path) -> Path:
     """The test suite configured with CMake in SUITE_BUILD, with its `fpcmp`
     built: configuring writes the compilation database and a lit test per
     program, including SingleSource entries using `suite_settings`."""
-    if not (SUITE_BUILD / "compile_commands.json").exists():
+    if not (SUITE_BUILD / ".configured").exists():
         SUITE_BUILD.mkdir(parents=True, exist_ok=True)
         result = run(
             [
@@ -545,6 +580,7 @@ def suite_build(suite: Path) -> Path:
         )
         if result.returncode:
             fail(f"building fpcmp: {result.stdout[-300:]}")
+    (SUITE_BUILD / ".configured").touch()
     return SUITE_BUILD
 
 
@@ -689,6 +725,7 @@ def multisource_benchmark(
         # Where the suite runs it, with the data its build links there.
         workdir=directory,
         setup=setup,
+        setup_lock=build.with_suffix(".suite_build.lock"),
         stdin=directory / stdin if stdin else None,
         reference=reference,
         timed=timed,
@@ -1394,7 +1431,9 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
     """Include data files a benchmark can open as well as its stdin."""
     directory = benchmark.run_directory.resolve()
     files = []
-    for parent, directories, names in directory.walk():
+    for parent, directories, names in (
+        () if benchmark.runtime_files is not None else directory.walk()
+    ):
         directories[:] = sorted(
             name
             for name in directories
@@ -1418,8 +1457,10 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
             _input_text(benchmark).encode("utf-8", errors="surrogateescape")
         ).hexdigest(),
         "stdin_kind": "file" if benchmark.stdin and not benchmark.numbers else "pipe",
-        "directory": str(directory),
-        "files": files,
+        "directory": benchmark.runtime_origin or str(directory),
+        "files": benchmark.runtime_files
+        if benchmark.runtime_files is not None
+        else files,
         "environment_sha256": digest(dict(os.environ)),
     }
 
@@ -1445,9 +1486,13 @@ def cached_perf(
     store = ArtifactStore(args.build)
     with store.entry("perf", key, refresh=args.remeasure_perf) as (directory, reused):
         if not reused:
-            runs, disturbed = perf_stat(
-                benchmark, exe, args.events, pmu, cpu, args.repeat
-            )
+            # A cache hit needs no timing lock. Serialize fresh timing across
+            # cores in this state too: shared caches and power budgets couple
+            # them. Compilation/checks/profiling never take this lock.
+            with file_lock(args.build / "perf.lock"):
+                runs, disturbed = perf_stat(
+                    benchmark, exe, args.events, pmu, cpu, args.repeat
+                )
             if not runs:
                 raise PerfUnavailableError(
                     "perf stat reported nothing; is perf_event_paranoid <= 2?"
@@ -1633,6 +1678,18 @@ def write_instruction_db(
 ) -> None:
     """Append one run with its programs and their instructions to the
     DuckDB database at `path`."""
+    with file_lock(path.with_suffix(path.suffix + ".lock")):
+        _write_instruction_db(path, programs, command, cpu, march, ir_hashes)
+
+
+def _write_instruction_db(
+    path: Path,
+    programs: list[ProfiledProgram],
+    command: str,
+    cpu: int | None,
+    march: str,
+    ir_hashes: dict[str, str],
+) -> None:
     duckdb = import_duckdb()
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as connection:
@@ -2110,7 +2167,8 @@ def main() -> None:
     parser.add_argument(
         "--work-name",
         default="work",
-        help="title of the working directory under --state (default: %(default)s)",
+        help="group for retained private run directories under --state "
+        "(default: %(default)s); each invocation gets a unique run-* child",
     )
     parser.add_argument(
         "--remeasure-perf",
@@ -2141,7 +2199,7 @@ def main() -> None:
     if (
         not args.work_name
         or Path(args.work_name).name != args.work_name
-        or args.work_name in (".", "..", "data", "ll_files", "work.lock")
+        or args.work_name in (".", "..", "data", "ll_files", "work.lock", "perf.lock")
     ):
         fail(
             "--work-name must be a single directory name outside reserved state entries"
@@ -2159,12 +2217,57 @@ def main() -> None:
         args.instruction_db = args.instruction_db.expanduser().resolve()
         args.callgrind = True
 
-    with (args.build / "work.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        run_benchmarks(args)
+    args.work_name = create_work_directory(args.build, args.work_name)
+    print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
+    run_benchmarks(args)
 
 
-def prepare_benchmark(benchmark: Benchmark) -> str | None:
+def prepare_benchmark(
+    benchmark: Benchmark, runtime: Path | None = None, state: Path | None = None
+) -> str | None:
+    """Generate shared inputs under their artifact lock, then copy privately."""
+    lock = file_lock(benchmark.setup_lock) if benchmark.setup_lock else nullcontext()
+    with lock:
+        reference = _prepare_benchmark(benchmark)
+        if runtime is not None:
+            assert state is not None
+            isolate_runtime(benchmark, runtime, state)
+        return reference
+
+
+def runtime_ignore(directory: str, names: list[str], state: Path) -> list[str]:
+    """Exclude build machinery and a nested state store from runtime copies."""
+    return [
+        name
+        for name in names
+        if name in (".git", ".venv", "__pycache__", "CMakeFiles")
+        or state.resolve().is_relative_to((Path(directory) / name).resolve())
+    ]
+
+
+def isolate_runtime(benchmark: Benchmark, directory: Path, state: Path) -> None:
+    """Give all configurations of this program private writable runtime data."""
+    source = benchmark.run_directory.resolve()
+    shutil.copytree(
+        source, directory, ignore=functools.partial(runtime_ignore, state=state)
+    )
+    benchmark.runtime_origin = str(source)
+    benchmark.runtime_files = tuple(
+        (str(path.relative_to(directory)), file_hash(path))
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    )
+    if benchmark.stdin and benchmark.stdin.absolute().is_relative_to(source):
+        benchmark.stdin = directory / benchmark.stdin.absolute().relative_to(source)
+    if benchmark.reference and benchmark.reference.absolute().is_relative_to(source):
+        benchmark.reference = directory / benchmark.reference.absolute().relative_to(
+            source
+        )
+    benchmark.workdir = directory
+    benchmark.setup = None
+
+
+def _prepare_benchmark(benchmark: Benchmark) -> str | None:
     """Prepare runtime data and read the reference before compiling a program.
 
     Failed generated-input commands must not leave a missing reference to
@@ -2258,7 +2361,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     setup_errors: dict[str, str] = {}
     for benchmark in benchmarks:
         try:
-            references[benchmark.name] = prepare_benchmark(benchmark)
+            references[benchmark.name] = prepare_benchmark(
+                benchmark,
+                args.build
+                / args.work_name
+                / "runtime"
+                / benchmark.name.replace("/", "_"),
+                args.build,
+            )
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             setup_errors[benchmark.name] = str(error)
 
@@ -2405,6 +2515,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "command": shlex.join(sys.argv),
                     "cpu": cpu,
                     "march": args.march,
+                    "work_directory": str(args.build / args.work_name),
                     "ir_sha256": ir_hashes,
                     "configs": [
                         {"label": c.label, "kind": c.kind, "root": str(c.root)}

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
 import resource
 import shlex
+import subprocess
 import sys
 from argparse import Namespace
 from pathlib import Path
@@ -1061,3 +1063,129 @@ def test_callgrind_ignores_old_unverified_cache_entries(
     assert (store.path("callgrind", old_key) / "results.json").read_text(
         encoding="utf-8"
     ) == "123"
+
+
+def test_private_workspaces_with_same_group(tmp_path: Path) -> None:
+    first = bench.create_work_directory(tmp_path, "work")
+    second = bench.create_work_directory(tmp_path, "work")
+    assert first != second
+    assert (tmp_path / first).is_dir() and (tmp_path / second).is_dir()
+    assert Path(first).parent == Path(second).parent == Path("work")
+
+
+def test_runtime_snapshot_is_private_and_stable(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    data = source / "data"
+    data.write_text("input")
+    state = tmp_path / "state"
+    exe = state / "exe"
+    state.mkdir()
+    exe.write_text("binary")
+    first = bench.Benchmark("first", ll, stdin=data)
+    second = bench.Benchmark("second", ll, stdin=data)
+    bench.prepare_benchmark(first, state / "first-runtime", state)
+    bench.prepare_benchmark(second, state / "second-runtime", state)
+    assert first.stdin == state / "first-runtime/data"
+    key = bench.runtime_key(first, exe, state)
+    assert bench.runtime_key(second, exe, state) == key
+    (first.run_directory / "output").write_text("output")
+    (first.run_directory / "data").write_text("changed")
+    assert (second.run_directory / "data").read_text() == "input"
+    assert data.read_text() == "input"
+    # Other output files never enter the initial runtime snapshot.
+    first.stdin = second.stdin
+    assert bench.runtime_key(first, exe, state) == key
+
+
+def test_timing_lock_is_exclusive(tmp_path: Path) -> None:
+    path = tmp_path / "perf.lock"
+    code = (
+        "import fcntl,sys; "
+        "f=open(sys.argv[1],'a'); print('ready',flush=True); "
+        "fcntl.flock(f,fcntl.LOCK_EX); print('acquired',flush=True)"
+    )
+    with bench.file_lock(path):
+        child = subprocess.Popen(
+            [sys.executable, "-c", code, str(path)],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "ready"
+        assert child.poll() is None
+    output, _ = child.communicate(timeout=10)
+    assert output.strip() == "acquired"
+    assert child.returncode == 0
+
+
+def test_only_fresh_perf_holds_timing_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ll = tmp_path / "input.ll"
+    ll.write_text("IR")
+    state = tmp_path / "state"
+    state.mkdir()
+    exe = state / "exe"
+    exe.write_text("binary")
+    benchmark = bench.Benchmark("input", ll)
+    args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    calls = []
+
+    def perf(*_args: object) -> tuple[list[dict[str, float]], float]:
+        with (
+            (state / "perf.lock").open("a") as lock,
+            pytest.raises(BlockingIOError),
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        calls.append("perf")
+        return [{"cycles": 1.0}], 0.0
+
+    monkeypatch.setattr(bench, "perf_stat", perf)
+    bench.cached_perf(benchmark, exe, args, "", None)
+    with bench.file_lock(state / "perf.lock"):
+        # Cached results do not attempt a second flock on the held timing lock.
+        bench.cached_perf(benchmark, exe, args, "", None)
+    assert calls == ["perf"]
+
+
+@pytest.mark.parametrize("options", [["--no-run"], ["-e", "", "--callgrind"]])
+def test_non_timing_invocations_ignore_held_timing_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: list[str]
+) -> None:
+    state = tmp_path / "state"
+    visited = []
+
+    def run_benchmarks(args: Namespace) -> None:
+        visited.append(args.work_name)
+        assert (state / args.work_name).is_dir()
+        assert not (state / "work.lock").exists()
+
+    monkeypatch.setattr(bench, "run_benchmarks", run_benchmarks)
+    monkeypatch.setattr(
+        sys, "argv", ["bench.py", "--state", str(state), *options, "input.ll"]
+    )
+    with bench.file_lock(state / "perf.lock"):
+        bench.main()
+    assert len(visited) == 1
+
+
+def test_suite_configuration_has_its_own_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "suite-build"
+    monkeypatch.setattr(bench, "SUITE_BUILD", directory)
+
+    def configure(_suite: Path) -> Path:
+        with (
+            directory.with_suffix(".suite_build.lock").open("a") as lock,
+            pytest.raises(BlockingIOError),
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return directory
+
+    monkeypatch.setattr(bench, "_configure_suite", configure)
+    assert bench.suite_build(tmp_path) == directory
