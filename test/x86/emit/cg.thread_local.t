@@ -397,42 +397,42 @@ for the block's. The call keeps every register but RAX and the flags.
   $ cg_test.py -o desc.s ${TESTDIR}/thread_local_descriptor.ll
   $ sed -n '/^gd_load:/,/^\.Lfunc_end/p' desc.s
   gd_load:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\tgd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*gd@tlscall(%rax) (esc)
   \tmovl\t%fs:(%rax), %eax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
   $ sed -n '/^gd_address:/,/^\.Lfunc_end/p' desc.s
   gd_address:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\tgd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*gd@tlscall(%rax) (esc)
   \taddq\t%fs:0, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end1:
   $ sed -n '/^ld_sum:/,/^\.Lfunc_end/p' desc.s
   ld_sum:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tandq\t$3, %rdi (esc)
   \tleaq\t_TLS_MODULE_BASE_@tlsdesc(%rip), %rax (esc)
   \tcallq\t*_TLS_MODULE_BASE_@tlscall(%rax) (esc)
   \tmovslq\t%fs:ld_array@DTPOFF(%rax,%rdi,4), %rdi (esc)
   \taddq\t%fs:ld@DTPOFF(%rax), %rdi (esc)
   \tmovq\t%rdi, %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end2:
   $ sed -n '/^ld_address:/,/^\.Lfunc_end/p' desc.s
   ld_address:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\t_TLS_MODULE_BASE_@tlsdesc(%rip), %rax (esc)
   \tcallq\t*_TLS_MODULE_BASE_@tlscall(%rax) (esc)
   \tmovq\t%fs:0, %rcx (esc)
   \tleaq\tld_array@DTPOFF(%rcx,%rax), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end4:
 
@@ -441,7 +441,7 @@ the calls, where __tls_get_addr made it spill.
 
   $ cg_test.py --enable-tlsdesc --function=lib_bump -o - ${TESTDIR}/thread_local_lib.ll | sed -n '/^lib_bump:/,/^\.Lfunc_end/p'
   lib_bump:
-  \tsubq\t$8, %rsp (esc)
+  \tpushq\t%rax (esc)
   \tleaq\tlib_gd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*lib_gd@tlscall(%rax) (esc)
   \tmovq\t%rdi, %rcx (esc)
@@ -466,7 +466,7 @@ the calls, where __tls_get_addr made it spill.
   \tmovl\t%edi, %fs:(%rax) (esc)
   \tmovslq\t%edi, %rdi (esc)
   \tleaq\t(%rcx,%rdi), %rax (esc)
-  \taddq\t$8, %rsp (esc)
+  \tpopq\t%rcx (esc)
   \tretq (esc)
   .Lfunc_end0:
 
