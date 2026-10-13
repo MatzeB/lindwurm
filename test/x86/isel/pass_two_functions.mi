@@ -1,0 +1,50 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @shl_add {
+  context {
+    reserved_symbols: ["below"],
+  }
+  ^entry(%0:state, %x:i32<i32>[x.rdi], %y:i32<i32>[x.rsi]):
+    %1:i32<i32> = g.iconst [value=2]
+    %shifted:i32<i32> = g.shl %x, %1
+    %sum:i32<i32> = g.add [memory_bits=null, operation_bits=32, pred=null] %shifted, %y
+    g.return
+    > ^exit %0, %sum
+  ^exit(%2:state, %3:i32<i32>[x.rax]):
+}
+// ```output
+// func @shl_add {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r (#0,#1,4) | %2:x.gr64, %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @below {
+  context {
+    reserved_symbols: ["shl_add"],
+  }
+  ^entry(%0:state, %a:i32<i32>[x.rdi], %b:i32<i32>[x.rsi]):
+    %lt:i32<i1> = g.icmp [memory_bits=null, operation_bits=32, pred=$g.ult] %a, %b
+    %wide:i64<i64> = g.zext %lt
+    g.return
+    > ^exit %0, %wide
+  ^exit(%1:state, %2:i64<i64>[x.rax]):
+}
+// ```output
+// func @below {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_8bit> = x.SETCCr $x.below | %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
