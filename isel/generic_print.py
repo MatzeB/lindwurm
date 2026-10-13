@@ -66,7 +66,7 @@ def type_text(typ: lt.Type) -> str:
 
 def _format_value(value: Any) -> str:
     if value is None:
-        return "none"
+        return "null"
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):

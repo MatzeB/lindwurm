@@ -250,7 +250,9 @@ def _parse_value(parse: Parser) -> Any:
         except (ValueError, KeyError) as error:
             raise parse.fail(f"invalid {name} value '{text}'") from error
         raise parse.fail(f"unknown attribute kind '{name}'")
-    return {"none": None, "true": True, "false": False}.get(name, name)
+    if name == "none":
+        raise parse.fail("'none' is obsolete in MIR; use 'null'")
+    return {"null": None, "true": True, "false": False}.get(name, name)
 
 
 def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
