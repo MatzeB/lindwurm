@@ -1,0 +1,531 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Bytes loaded or stored one by one and shifted into place combine into one
+// access of the whole word, with a byte swap where the order is big-endian
+// (isel/byte_combine.py, run by the generic rewrite).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @read_be32 {
+  context {
+    source: "declare i32 @read_be32(ptr, i32) \"target-features\"=\"+movbe\"",
+    policy: {
+      features: [
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.constant [constant="i64 3"]
+    %2:llvm<i32> = g.constant [constant="i32 8"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i32> = g.constant [constant="i32 16"]
+    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %6:llvm<i32> = g.constant [constant="i32 24"]
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %b0:llvm<i8>, %8:state = g.load [align=1] %p0, %0
+    %z0:llvm<i32> = g.zext %b0
+    %s0:llvm<i32> = g.shl %z0, %6
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %b1:llvm<i8>, %9:state = g.load [align=1] %p1, %0
+    %z1:llvm<i32> = g.zext %b1
+    %s1:llvm<i32> = g.shl %z1, %4
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %b2:llvm<i8>, %10:state = g.load [align=1] %p2, %0
+    %z2:llvm<i32> = g.zext %b2
+    %s2:llvm<i32> = g.shl %z2, %2
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %b3:llvm<i8>, %11:state = g.load [align=1] %p3, %0
+    %z3:llvm<i32> = g.zext %b3
+    %r1:llvm<i32> = g.or %s0, %s1
+    %r2:llvm<i32> = g.or %r1, %s2
+    %r3:llvm<i32> = g.or %r2, %z3
+    %12:state = g.state_join %8:state, %9:state, %10:state, %11:state
+    g.return
+    > ^exit %12, %r3
+  ^exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// func @read_be32 {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+//     %1:llvm<i64> = g.constant [constant="i64 3"]
+//     %2:llvm<i32> = g.constant [constant="i32 8"]
+//     %3:llvm<i64> = g.constant [constant="i64 2"]
+//     %4:llvm<i32> = g.constant [constant="i32 16"]
+//     %5:llvm<i64> = g.constant [constant="i64 1"]
+//     %6:llvm<i32> = g.constant [constant="i32 24"]
+//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %10
+//     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
+//     %13:llvm<i32> = g.bswap %11
+//     %14:state = g.state_join %12:state, %12:state, %12:state, %12:state
+//     g.return
+//     > ^exit %14, %13
+//   ^exit(%15:state, %16:llvm<i32>):
+// }
+// ```
+func @write_be32 {
+  context {
+    source: "declare void @write_be32(ptr, i32) \"target-features\"=\"+movbe\"",
+    policy: {
+      features: [
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.constant [constant="i64 3"]
+    %2:llvm<i32> = g.constant [constant="i32 8"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i32> = g.constant [constant="i32 16"]
+    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %6:llvm<i32> = g.constant [constant="i32 24"]
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %s0:llvm<i32> = g.lshr %v, %6
+    %b0:llvm<i8> = g.trunc %s0
+    %8:state = g.store [align=1] %b0, %p0, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %s1:llvm<i32> = g.lshr %v, %4
+    %b1:llvm<i8> = g.trunc %s1
+    %9:state = g.store [align=1] %b1, %p1, %8
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %s2:llvm<i32> = g.lshr %v, %2
+    %b2:llvm<i8> = g.trunc %s2
+    %10:state = g.store [align=1] %b2, %p2, %9
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %b3:llvm<i8> = g.trunc %v
+    %11:state = g.store [align=1] %b3, %p3, %10
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// func @write_be32 {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+//     %1:llvm<i64> = g.constant [constant="i64 3"]
+//     %2:llvm<i32> = g.constant [constant="i32 8"]
+//     %3:llvm<i64> = g.constant [constant="i64 2"]
+//     %4:llvm<i32> = g.constant [constant="i32 16"]
+//     %5:llvm<i64> = g.constant [constant="i64 1"]
+//     %6:llvm<i32> = g.constant [constant="i32 24"]
+//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %s0:llvm<i32> = g.lshr %v, %6
+//     %b0:llvm<i8> = g.trunc %s0
+//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %8
+//     %s1:llvm<i32> = g.lshr %v, %4
+//     %b1:llvm<i8> = g.trunc %s1
+//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %s2:llvm<i32> = g.lshr %v, %2
+//     %b2:llvm<i8> = g.trunc %s2
+//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %10
+//     %b3:llvm<i8> = g.trunc %v
+//     %11:llvm<i32> = g.bswap %v
+//     %12:state = g.store [align=1] %11, %p, %0
+//     g.return
+//     > ^exit %12
+//   ^exit(%13:state):
+// }
+// ```
+func @write_be16 {
+  context {
+    source: "declare void @write_be16(ptr, i16) \"target-features\"=\"+movbe\"",
+    policy: {
+      features: [
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i16> = g.constant [constant="i16 8"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %s0:llvm<i16> = g.lshr %v, %2
+    %b0:llvm<i8> = g.trunc %s0
+    %4:state = g.store [align=1] %b0, %p0, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %b1:llvm<i8> = g.trunc %v
+    %5:state = g.store [align=1] %b1, %p1, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// func @write_be16 {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+//     %1:llvm<i64> = g.constant [constant="i64 1"]
+//     %2:llvm<i16> = g.constant [constant="i16 8"]
+//     %3:llvm<i64> = g.constant [constant="i64 0"]
+//     %s0:llvm<i16> = g.lshr %v, %2
+//     %b0:llvm<i8> = g.trunc %s0
+//     %4:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %4
+//     %b1:llvm<i8> = g.trunc %v
+//     %5:llvm<i16> = g.bswap %v
+//     %6:state = g.store [align=1] %5, %p, %0
+//     g.return
+//     > ^exit %6
+//   ^exit(%7:state):
+// }
+// ```
+func @read_le32 {
+  context {
+    source: "declare i32 @read_le32(ptr, i32) \"target-features\"=\"+movbe\"",
+    policy: {
+      features: [
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 24"]
+    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %3:llvm<i32> = g.constant [constant="i32 16"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i32> = g.constant [constant="i32 8"]
+    %6:llvm<i64> = g.constant [constant="i64 1"]
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %b0:llvm<i8>, %8:state = g.load [align=1] %p0, %0
+    %z0:llvm<i32> = g.zext %b0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %6
+    %b1:llvm<i8>, %9:state = g.load [align=1] %p1, %0
+    %z1:llvm<i32> = g.zext %b1
+    %s1:llvm<i32> = g.shl %z1, %5
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %b2:llvm<i8>, %10:state = g.load [align=1] %p2, %0
+    %z2:llvm<i32> = g.zext %b2
+    %s2:llvm<i32> = g.shl %z2, %3
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b3:llvm<i8>, %11:state = g.load [align=1] %p3, %0
+    %z3:llvm<i32> = g.zext %b3
+    %s3:llvm<i32> = g.shl %z3, %1
+    %r1:llvm<i32> = g.or %z0, %s1
+    %r2:llvm<i32> = g.or %r1, %s2
+    %r3:llvm<i32> = g.or %r2, %s3
+    %12:state = g.state_join %8:state, %9:state, %10:state, %11:state
+    g.return
+    > ^exit %12, %r3
+  ^exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// func @read_le32 {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 24"]
+//     %2:llvm<i64> = g.constant [constant="i64 3"]
+//     %3:llvm<i32> = g.constant [constant="i32 16"]
+//     %4:llvm<i64> = g.constant [constant="i64 2"]
+//     %5:llvm<i32> = g.constant [constant="i32 8"]
+//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %8
+//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %10
+//     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
+//     %13:state = g.state_join %12:state, %12:state, %12:state, %12:state
+//     g.return
+//     > ^exit %13, %11
+//   ^exit(%14:state, %15:llvm<i32>):
+// }
+// ```
+func @write_le32 {
+  context {
+    source: "declare void @write_le32(ptr, i32) \"target-features\"=\"+movbe\"",
+    policy: {
+      features: [
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 24"]
+    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %3:llvm<i32> = g.constant [constant="i32 16"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i32> = g.constant [constant="i32 8"]
+    %6:llvm<i64> = g.constant [constant="i64 1"]
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %b0:llvm<i8> = g.trunc %v
+    %8:state = g.store [align=1] %b0, %p0, %0
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %6
+    %s1:llvm<i32> = g.lshr %v, %5
+    %b1:llvm<i8> = g.trunc %s1
+    %9:state = g.store [align=1] %b1, %p1, %8
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %s2:llvm<i32> = g.lshr %v, %3
+    %b2:llvm<i8> = g.trunc %s2
+    %10:state = g.store [align=1] %b2, %p2, %9
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %s3:llvm<i32> = g.lshr %v, %1
+    %b3:llvm<i8> = g.trunc %s3
+    %11:state = g.store [align=1] %b3, %p3, %10
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// func @write_le32 {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 24"]
+//     %2:llvm<i64> = g.constant [constant="i64 3"]
+//     %3:llvm<i32> = g.constant [constant="i32 16"]
+//     %4:llvm<i64> = g.constant [constant="i64 2"]
+//     %5:llvm<i32> = g.constant [constant="i32 8"]
+//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %b0:llvm<i8> = g.trunc %v
+//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %8
+//     %s1:llvm<i32> = g.lshr %v, %5
+//     %b1:llvm<i8> = g.trunc %s1
+//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %9
+//     %s2:llvm<i32> = g.lshr %v, %3
+//     %b2:llvm<i8> = g.trunc %s2
+//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %10
+//     %s3:llvm<i32> = g.lshr %v, %1
+//     %b3:llvm<i8> = g.trunc %s3
+//     %11:state = g.store [align=1] %v, %p, %0
+//     g.return
+//     > ^exit %11
+//   ^exit(%12:state):
+// }
+// ```
+func @read_be64_fallback {
+  context {
+    source: "declare i64 @read_be64_fallback(ptr, i64) \"target-features\"=\"-movbe\"",
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 7"]
+    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %3:llvm<i64> = g.constant [constant="i64 6"]
+    %4:llvm<i64> = g.constant [constant="i64 16"]
+    %5:llvm<i64> = g.constant [constant="i64 5"]
+    %6:llvm<i64> = g.constant [constant="i64 24"]
+    %7:llvm<i64> = g.constant [constant="i64 4"]
+    %8:llvm<i64> = g.constant [constant="i64 32"]
+    %9:llvm<i64> = g.constant [constant="i64 3"]
+    %10:llvm<i64> = g.constant [constant="i64 40"]
+    %11:llvm<i64> = g.constant [constant="i64 2"]
+    %12:llvm<i64> = g.constant [constant="i64 48"]
+    %13:llvm<i64> = g.constant [constant="i64 1"]
+    %14:llvm<i64> = g.constant [constant="i64 56"]
+    %15:llvm<i64> = g.constant [constant="i64 0"]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %15
+    %b0:llvm<i8>, %16:state = g.load [align=1] %p0, %0
+    %z0:llvm<i64> = g.zext %b0
+    %s0:llvm<i64> = g.shl %z0, %14
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %13
+    %b1:llvm<i8>, %17:state = g.load [align=1] %p1, %0
+    %z1:llvm<i64> = g.zext %b1
+    %s1:llvm<i64> = g.shl %z1, %12
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %11
+    %b2:llvm<i8>, %18:state = g.load [align=1] %p2, %0
+    %z2:llvm<i64> = g.zext %b2
+    %s2:llvm<i64> = g.shl %z2, %10
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %9
+    %b3:llvm<i8>, %19:state = g.load [align=1] %p3, %0
+    %z3:llvm<i64> = g.zext %b3
+    %s3:llvm<i64> = g.shl %z3, %8
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %b4:llvm<i8>, %20:state = g.load [align=1] %p4, %0
+    %z4:llvm<i64> = g.zext %b4
+    %s4:llvm<i64> = g.shl %z4, %6
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %b5:llvm<i8>, %21:state = g.load [align=1] %p5, %0
+    %z5:llvm<i64> = g.zext %b5
+    %s5:llvm<i64> = g.shl %z5, %4
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %b6:llvm<i8>, %22:state = g.load [align=1] %p6, %0
+    %z6:llvm<i64> = g.zext %b6
+    %s6:llvm<i64> = g.shl %z6, %2
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %b7:llvm<i8>, %23:state = g.load [align=1] %p7, %0
+    %z7:llvm<i64> = g.zext %b7
+    %r1:llvm<i64> = g.or %s0, %s1
+    %r2:llvm<i64> = g.or %r1, %s2
+    %r3:llvm<i64> = g.or %r2, %s3
+    %r4:llvm<i64> = g.or %r3, %s4
+    %r5:llvm<i64> = g.or %r4, %s5
+    %r6:llvm<i64> = g.or %r5, %s6
+    %r7:llvm<i64> = g.or %r6, %z7
+    %24:state = g.state_join %16:state, %17:state, %18:state, %19:state, %20:state, %21:state, %22:state, %23:state
+    g.return
+    > ^exit %24, %r7
+  ^exit(%25:state, %26:llvm<i64>):
+}
+// ```output
+// func @read_be64_fallback {
+//   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+//     %1:llvm<i64> = g.constant [constant="i64 7"]
+//     %2:llvm<i64> = g.constant [constant="i64 8"]
+//     %3:llvm<i64> = g.constant [constant="i64 6"]
+//     %4:llvm<i64> = g.constant [constant="i64 16"]
+//     %5:llvm<i64> = g.constant [constant="i64 5"]
+//     %6:llvm<i64> = g.constant [constant="i64 24"]
+//     %7:llvm<i64> = g.constant [constant="i64 4"]
+//     %8:llvm<i64> = g.constant [constant="i64 32"]
+//     %9:llvm<i64> = g.constant [constant="i64 3"]
+//     %10:llvm<i64> = g.constant [constant="i64 40"]
+//     %11:llvm<i64> = g.constant [constant="i64 2"]
+//     %12:llvm<i64> = g.constant [constant="i64 48"]
+//     %13:llvm<i64> = g.constant [constant="i64 1"]
+//     %14:llvm<i64> = g.constant [constant="i64 56"]
+//     %15:llvm<i64> = g.constant [constant="i64 0"]
+//     %16:llvm<i64> = g.constant [constant="i64 1"]
+//     %p1:llvm<ptr> = g.ptr_add %p, %16
+//     %17:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %17
+//     %18:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %18
+//     %19:llvm<i64> = g.constant [constant="i64 4"]
+//     %p4:llvm<ptr> = g.ptr_add %p, %19
+//     %20:llvm<i64> = g.constant [constant="i64 5"]
+//     %p5:llvm<ptr> = g.ptr_add %p, %20
+//     %21:llvm<i64> = g.constant [constant="i64 6"]
+//     %p6:llvm<ptr> = g.ptr_add %p, %21
+//     %22:llvm<i64> = g.constant [constant="i64 7"]
+//     %p7:llvm<ptr> = g.ptr_add %p, %22
+//     %23:llvm<i64>, %24:state = g.load [align=1] %p, %0
+//     %25:llvm<i64> = g.bswap %23
+//     %26:state = g.state_join %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state, %24:state
+//     g.return
+//     > ^exit %26, %25
+//   ^exit(%27:state, %28:llvm<i64>):
+// }
+// ```
+// MD5's input words: the middle end already merged the low two bytes.
+func @read_le32_mixed {
+  context {
+    source: "declare i64 @read_le32_mixed(ptr)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 24"]
+    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %3:llvm<i64> = g.constant [constant="i64 16"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %w:llvm<i16>, %5:state = g.load [align=1] %p, %0
+    %w64:llvm<i64> = g.zext %w
+    %p2:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %4
+    %b2:llvm<i8>, %6:state = g.load [align=1] %p2, %0
+    %z2:llvm<i64> = g.zext %b2
+    %s2:llvm<i64> = g.shl [flags=("nuw", "nsw")] %z2, %3
+    %r1:llvm<i64> = g.or [flags=("disjoint")] %s2, %w64
+    %p3:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %2
+    %b3:llvm<i8>, %7:state = g.load [align=1] %p3, %0
+    %z3:llvm<i64> = g.zext %b3
+    %s3:llvm<i64> = g.shl [flags=("nuw", "nsw")] %z3, %1
+    %r2:llvm<i64> = g.or [flags=("disjoint")] %r1, %s3
+    %8:state = g.state_join %5:state, %6:state, %7:state
+    g.return
+    > ^exit %8, %r2
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// func @read_le32_mixed {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i64> = g.constant [constant="i64 24"]
+//     %2:llvm<i64> = g.constant [constant="i64 3"]
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<i64> = g.constant [constant="i64 2"]
+//     %5:llvm<i64> = g.constant [constant="i64 2"]
+//     %p2:llvm<ptr> = g.ptr_add %p, %5
+//     %6:llvm<i64> = g.constant [constant="i64 3"]
+//     %p3:llvm<ptr> = g.ptr_add %p, %6
+//     %7:llvm<i32>, %8:state = g.load [align=1] %p, %0
+//     %9:llvm<i64> = g.zext %7
+//     %10:state = g.state_join %8:state, %8:state, %8:state
+//     g.return
+//     > ^exit %10, %9
+//   ^exit(%11:state, %12:llvm<i64>):
+// }
+// ```

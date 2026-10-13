@@ -1,0 +1,139 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A lane of load_positive_v4f64 loads only where its key compares greater than
+// zero: UCOMISD and JBE also skip the lane for a NaN key.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Doubles, with the mask from the values themselves.
+func @load_positive_v4f64 {
+  context {
+    declarations: "declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %keys:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.masked.load.v4f64.p0:i64<ptr> = g.global [@llvm.masked.load.v4f64.p0]
+    %1:llvm<double>, %2:state = g.load [align=8] %keys, %0
+    %3:i64 = g.iconst [8]
+    %4:i64<ptr> = g.ptr_add %keys, %3
+    %5:llvm<double>, %6:state = g.load [align=8] %4, %0
+    %7:i64 = g.iconst [16]
+    %8:i64<ptr> = g.ptr_add %keys, %7
+    %9:llvm<double>, %10:state = g.load [align=8] %8, %0
+    %11:i64 = g.iconst [24]
+    %12:i64<ptr> = g.ptr_add %keys, %11
+    %13:llvm<double>, %14:state = g.load [align=8] %12, %0
+    %15:i32<i1> = g.fcmp [pred=$g.ogt] %1, %20
+    %16:i32<i1> = g.fcmp [pred=$g.ogt] %5, %20
+    %17:i32<i1> = g.fcmp [pred=$g.ogt] %9, %20
+    %18:i32<i1> = g.fcmp [pred=$g.ogt] %13, %20
+    %19:i32<i1> = g.freeze %15
+    %20:llvm<double> = g.fconst [0x0p+0]
+    %21:state = g.state_join %2:state, %6:state, %10:state, %14:state
+    g.br %19
+    > ^masked.lane0 %21
+    > ^masked.next0 %21, %20
+  ^masked.lane0(%22:state):
+    %23:llvm<double>, %24:state = g.load [align=8] %p, %22
+    g.br
+    > ^masked.next0 %24, %23
+  ^masked.next0(%25:state, %26:llvm<double>):
+    %27:i32<i1> = g.freeze %16
+    g.br %27
+    > ^masked.lane1 %25
+    > ^masked.next1 %25, %20
+  ^masked.lane1(%28:state):
+    %29:i64<ptr> = g.ptr_add %p, %3
+    %30:llvm<double>, %31:state = g.load [align=8] %29, %28
+    g.br
+    > ^masked.next1 %31, %30
+  ^masked.next1(%32:state, %33:llvm<double>):
+    %34:i32<i1> = g.freeze %17
+    g.br %34
+    > ^masked.lane2 %32
+    > ^masked.next2 %32, %20
+  ^masked.lane2(%35:state):
+    %36:i64<ptr> = g.ptr_add %p, %7
+    %37:llvm<double>, %38:state = g.load [align=8] %36, %35
+    g.br
+    > ^masked.next2 %38, %37
+  ^masked.next2(%39:state, %40:llvm<double>):
+    %41:i32<i1> = g.freeze %18
+    g.br %41
+    > ^masked.lane3 %39
+    > ^masked.end %39, %20
+  ^masked.lane3(%42:state):
+    %43:i64<ptr> = g.ptr_add %p, %11
+    %44:llvm<double>, %45:state = g.load [align=8] %43, %42
+    g.br
+    > ^masked.end %45, %44
+  ^masked.end(%46:state, %47:llvm<double>):
+    %48:llvm<<2 x double>> = g.poison
+    %49:llvm<<2 x double>> = g.poison
+    %50:llvm<<2 x double>> = g.insert_element %48, %26, %52
+    %51:llvm<<2 x double>> = g.insert_element %50, %33, %54
+    %52:i32 = g.iconst [0]
+    %53:llvm<<2 x double>> = g.insert_element %49, %40, %52
+    %54:i32 = g.iconst [1]
+    %55:llvm<<2 x double>> = g.insert_element %53, %47, %54
+    %56:state = g.store [align=8] %51, %out, %46
+    %57:i64<ptr> = g.ptr_add %out, %7
+    %58:state = g.store [align=8] %55, %57, %56
+    g.return
+    > ^exit %58
+  ^exit(%59:state):
+}
+// ```output
+// func @load_positive_v4f64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.eflags = x.UCOMISDrr %13:x.vr128, %14:x.vr128
+//     %12:state, %13:x.vr128 = x.MOVSDrm [24(#1)] %0:state, %2:x.gr64
+//     %14:x.vr128 = x.V_SET0
+//     %15:x.eflags = x.UCOMISDrr %17:x.vr128, %14:x.vr128
+//     %16:state, %17:x.vr128 = x.MOVSDrm [16(#1)] %0:state, %2:x.gr64
+//     %18:x.eflags = x.UCOMISDrr %20:x.vr128, %14:x.vr128
+//     %19:state, %20:x.vr128 = x.MOVSDrm [8(#1)] %0:state, %2:x.gr64
+//     %21:x.eflags = x.UCOMISDrr %25:x.vr128, %14:x.vr128
+//     %22:state = g.state_join %24:state, %19:state, %16:state, %12:state
+//     %23:state = g.any_state
+//     %24:state, %25:x.vr128 = x.MOVSDrm [(#1)] %0:state, %2:x.gr64
+//     x.JCC_1 [$x.float_above] %21:x.eflags
+//     > ^masked.lane0 %22
+//     > ^masked.next0 %22, %14
+//   ^masked.end(%26:state, %27:x.vr128):
+//     %28:state = x.MOVUPSmr [16(#2)] %30:state, %29:x.vr128, %3:x.gr64
+//     %29:x.vr128 = x.SHUFPDrri [0] %33:x.vr128, %27:x.vr128
+//     %30:state = x.MOVUPSmr [(#2)] %26:state, %31:x.vr128, %3:x.gr64
+//     %31:x.vr128 = x.SHUFPDrri [0] %43:x.vr128, %38:x.vr128
+//     x.RET64
+//     > ^exit %28, %4, %5, %6, %7, %8, %9, %10
+//   ^masked.next2(%32:state, %33:x.vr128):
+//     x.JCC_1 [$x.float_above] %11:x.eflags
+//     > ^masked.lane3 %32
+//     > ^masked.end %32, %14
+//   ^masked.lane3(%34:state):
+//     %35:state, %36:x.vr128 = x.MOVSDrm [24(#1)] %34:state, %1:x.gr64
+//     x.JMP_1
+//     > ^masked.end %35, %36
+//   ^masked.next1(%37:state, %38:x.vr128):
+//     x.JCC_1 [$x.float_above] %15:x.eflags
+//     > ^masked.lane2 %37
+//     > ^masked.next2 %37, %14
+//   ^masked.lane2(%39:state):
+//     %40:state, %41:x.vr128 = x.MOVSDrm [16(#1)] %39:state, %1:x.gr64
+//     x.JMP_1
+//     > ^masked.next2 %40, %41
+//   ^masked.next0(%42:state, %43:x.vr128):
+//     x.JCC_1 [$x.float_above] %18:x.eflags
+//     > ^masked.lane1 %42
+//     > ^masked.next1 %42, %14
+//   ^masked.lane1(%44:state):
+//     %45:state, %46:x.vr128 = x.MOVSDrm [8(#1)] %44:state, %1:x.gr64
+//     x.JMP_1
+//     > ^masked.next1 %45, %46
+//   ^masked.lane0(%47:state):
+//     %48:state, %49:x.vr128 = x.MOVSDrm [(#1)] %47:state, %1:x.gr64
+//     x.JMP_1
+//     > ^masked.next0 %48, %49
+//   ^exit(%50:state, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+// }
+// ```
