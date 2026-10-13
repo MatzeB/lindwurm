@@ -27,6 +27,11 @@ _FLAGS = {
         '!0 = !{i32 8, !"PIC Level", i32 2}\n'
         '!1 = !{i32 7, !"PIE Level", i32 2}\n'
     ),
+    "no-plt": (
+        "!llvm.module.flags = !{!0, !1}\n"
+        '!0 = !{i32 8, !"PIC Level", i32 2}\n'
+        '!1 = !{i32 7, !"RtLibUseGOT", i32 1}\n'
+    ),
 }
 
 
@@ -73,6 +78,12 @@ def test_tls_model(
 def test_shared_library_from_module_flags(flags: str, shared_library: bool) -> None:
     module = _module(f"define void @f() {{\n  ret void\n}}\n{_FLAGS[flags]}")
     assert x86_policy(module.functions[0]).shared_library is shared_library
+
+
+@pytest.mark.parametrize(("flags", "got"), [("pic", False), ("no-plt", True)])
+def test_rtlib_use_got_from_module_flags(flags: str, got: bool) -> None:
+    module = _module(f"define void @f() {{\n  ret void\n}}\n{_FLAGS[flags]}")
+    assert x86_policy(module.functions[0]).rtlib_use_got is got
 
 
 @pytest.mark.parametrize(

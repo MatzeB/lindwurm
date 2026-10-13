@@ -238,6 +238,8 @@ class _EmitContext:
     # Whether the function may use VEX encodings, which pseudo instructions
     # expand to as LLVM's expandPostRAPseudo() does.
     avx: bool = False
+    # Whether runtime functions are called through the GOT (RtLibUseGOT).
+    rtlib_use_got: bool = False
     function_number: int = 0
     function_name: str = ""
     jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
@@ -584,6 +586,13 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     # by `_emit_operation()`), which may rewrite both instructions.
     I_TLS_desc64: "leaq\t$sym, %rax\n\tcallq\t*$tlscall(%rax)",
 }
+# __tls_get_addr through the GOT (`-fno-plt`): the indirect call is two
+# bytes longer, so general dynamic pads with one data16 prefix less.
+_GOT_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
+    I_TLS_addr64: "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\trex64\n"
+    "\tcallq\t*__tls_get_addr@GOTPCREL(%rip)",
+    I_TLS_base_addr64: "leaq\t$sym, %rdi\n\tcallq\t*__tls_get_addr@GOTPCREL(%rip)",
+}
 _AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     I_V_SET0: "vxorps\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     I_V_SETALLONES: "vpcmpeqd\t{$dst, $dst, $dst|$dst, $dst, $dst}",
@@ -622,6 +631,7 @@ def _emit_operation(
     template = (
         operation_name.asmstring
         or (ctx.avx and _AVX_PSEUDO_ASMSTRINGS.get(operation_name))
+        or (ctx.rtlib_use_got and _GOT_PSEUDO_ASMSTRINGS.get(operation_name))
         or _PSEUDO_ASMSTRINGS.get(operation_name)
     )
     assert template, f"Unlowered operation: {operation_name.name}"
@@ -768,10 +778,12 @@ def x86_emit_function(
     object_format: ObjectFormat = ObjectFormat.ELF,
     visibility: Visibility = Visibility.DEFAULT,
     avx: bool = False,
+    rtlib_use_got: bool = False,
     footer: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
-    `avx` says whether the function may use VEX encodings (`V_SET0`).
+    `avx` says whether the function may use VEX encodings (`V_SET0`),
+    `rtlib_use_got` whether it calls runtime functions through the GOT.
     By default, include the object-format footer so standalone ELF assembly
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
@@ -804,6 +816,7 @@ def x86_emit_function(
         block_labels,
         format,
         avx,
+        rtlib_use_got,
         function_number,
         name,
         {table: index for index, (_, table) in enumerate(tables)},

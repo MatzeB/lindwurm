@@ -701,6 +701,7 @@ def cg_function(
         object_format=ctx.object_format,
         visibility=llvm_function.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
+        rtlib_use_got=policy.rtlib_use_got,
         footer=footer,
     )
     if constant_pool:

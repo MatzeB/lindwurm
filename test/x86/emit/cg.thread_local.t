@@ -470,6 +470,27 @@ the calls, where __tls_get_addr made it spill.
   \tretq (esc)
   .Lfunc_end0:
 
+With "RtLibUseGOT" (-fno-plt), __tls_get_addr is called through its GOT
+entry. That call is two bytes longer than the one through the PLT, so the
+general dynamic sequence drops a data16 to stay at 16 bytes.
+
+  $ cg_test.py -o - ${TESTDIR}/thread_local_got.ll | sed -n '/^sum:/,/^\.Lfunc_end/p'
+  sum:
+  \tpushq\t%rbx (esc)
+  \tdata16 (esc)
+  \tleaq\tgd@TLSGD(%rip), %rdi (esc)
+  \tdata16 (esc)
+  \trex64 (esc)
+  \tcallq\t*__tls_get_addr@GOTPCREL(%rip) (esc)
+  \tmovl\t(%rax), %ebx (esc)
+  \tleaq\tld@TLSLD(%rip), %rdi (esc)
+  \tcallq\t*__tls_get_addr@GOTPCREL(%rip) (esc)
+  \taddl\tld@DTPOFF(%rax), %ebx (esc)
+  \tmovq\t%rbx, %rax (esc)
+  \tpopq\t%rbx (esc)
+  \tretq (esc)
+  .Lfunc_end0:
+
 The %fs segment and the TLS relocations survive a MIR roundtrip.
 
   $ for pass in x86.isel.x86_select_instructions x86.passes.x86_place_operations x86.regalloc.x86_allocate_registers; do

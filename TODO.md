@@ -512,6 +512,11 @@ over the suite's own list). The rest, by the first error of our backend:
   through a target reference on each `MIFunction` or a future `MIModule`.
   Functions for different targets should coexist and print correctly without
   replacing the global hooks installed by `setup_dunder_str()`.
+- The rest of `-fno-plt` (doc/x86_isel.md): calls of `nonlazybind`
+  declarations as `callq *f@GOTPCREL(%rip)` (`jmpq *` for tail calls), and
+  with "RtLibUseGOT" those of the runtime functions lowering introduces.
+  Only `__tls_get_addr` goes through the GOT so far; the PLT behaves the
+  same, one jump slower.
 - Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.
@@ -590,10 +595,8 @@ discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still
   only become `.weak`.
-- Thread-local variables (doc/x86_isel.md): `call
-  *__tls_get_addr@GOTPCREL(%rip)` for modules with "RtLibUseGOT"
-  (`-fno-plt`), pointers in address spaces 256/257 as `%gs:`/`%fs:`
-  accesses, and the large code model. On Darwin each access
+- Thread-local variables (doc/x86_isel.md): pointers in address spaces
+  256/257 as `%gs:`/`%fs:` accesses, and the large code model. On Darwin each access
   calls through the descriptor, as llc does, even for a variable of the
   module that is accessed several times; CSE shares only the calls for one
   variable.

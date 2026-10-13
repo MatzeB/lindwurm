@@ -108,6 +108,10 @@ class X86Policy:
     # gnu2`, llc's -enable-tlsdesc) instead of __tls_get_addr: by default on
     # Fuchsia only, as LLVM's Triple::hasDefaultTLSDESC().
     tls_descriptors: bool = False
+    # The module flag "RtLibUseGOT" (clang's -fno-plt): calls of runtime
+    # functions go through the GOT, not the PLT. Only __tls_get_addr follows
+    # it so far.
+    rtlib_use_got: bool = False
 
     @property
     def has_frame_pointer(self) -> bool:
@@ -346,6 +350,7 @@ def x86_policy(function: Function) -> X86Policy:
         and not module.module_flag("PIE Level"),
         thread_pointer_segment=_thread_pointer_segment(triple),
         tls_descriptors=_is_fuchsia(triple),
+        rtlib_use_got=module is not None and bool(module.module_flag("RtLibUseGOT")),
         frame_pointer_attribute=frame_pointer,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,

@@ -558,10 +558,22 @@ The vzeroupper pass treats only a call that clobbers every YMM register as
 one that wants the upper halves clean: a YMM value may live across a
 descriptor call, and a `vzeroupper` in front of it would destroy it.
 
+### `-fno-plt`
+
+Clang's `-fno-plt` sets the module flag "RtLibUseGOT"
+(`X86Policy.rtlib_use_got`). The emitter then writes `callq
+*__tls_get_addr@GOTPCREL(%rip)` in both `__tls_get_addr` sequences, as llc
+does. That call is two bytes longer than the one through the PLT, so the
+general dynamic sequence drops one `data16` and stays at 16 bytes. The rest
+of `-fno-plt` is not done: llc also calls the runtime functions that
+lowering introduces (`memcpy` and the like) through the GOT, and any callee
+declared `nonlazybind`, with `jmpq *f@GOTPCREL(%rip)` for a tail call. We
+call and jump to those through the PLT, which behaves the same, only with
+the PLT stub's extra jump.
+
 ### Not done
 
-`call *__tls_get_addr@GOTPCREL(%rip)` for `-fno-plt` ("RtLibUseGOT"), the
-large code model, x32, and the address spaces 256 and 257 that make any
+The large code model, x32, and the address spaces 256 and 257 that make any
 pointer `%gs`- or `%fs`-relative. Thread-local aliases fail like all
 aliases.
 
