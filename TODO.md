@@ -31,8 +31,8 @@ to the benchmark list. The four remaining blockers are `llvm.stackrestore`
 an undefined `InputFile` symbol at link (PENNANT). This partial recheck does
 not update the other failures or TSVC timeouts. Five original C++ link
 failures need global-alias emission.
-See `analysis/benchmark_inventory_2026-10-04.tsv` for every program and
-`doc/benchmark_log.md` for the input revision, limits and ranked suggestions.
+See `doc/benchmark_log.md` for the input revision, limits and ranked
+suggestions.
 SQLite remains configured, but needs Tcl to generate its input in this shell.
 
 On 2026-10-03 an inventory of 110 programs outside

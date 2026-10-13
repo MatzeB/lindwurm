@@ -2428,16 +2428,15 @@ and 15 MultiSource. They are `timed = false`; all 12 SingleSource entries use
 | FreeBench/pifft | `llvm.scmp` |
 | DOE-ProxyApps-C++/PENNANT | undefined `InputFile` symbol at link |
 
-[Follow-up results](../analysis/benchmark_inventory_2026-10-04_fmuladd_followup.tsv)
-record all 31 programs and both backend revisions. The original full inventory
-remains a snapshot of its measured revision; this partial recheck does not
-establish the current status of its other failures or unresolved timeouts.
+The follow-up results recorded all 31 programs and both backend revisions.
+The original full inventory remains a snapshot of its measured revision; this
+partial recheck does not establish the current status of its other failures or
+unresolved timeouts.
 
 
 ## 2026-10-04: the fmuladd inventory's 31 programs on `3741922`
 
-codex_3's inventory of programs outside `scripts/benchmarks.toml`
-(`analysis/benchmark_inventory_2026-10-04.tsv` in its checkout, built on
+codex_3's inventory of programs outside `scripts/benchmarks.toml` (built on
 `d544e93`) lists 31 whose first blocker was "Cannot scalarize vector call
 llvm.fmuladd.*". `d544e93` predates `ef87a94`, which scalarizes those
 calls per lane, so on `012662c` (main) 25 of them already build and match
@@ -3016,9 +3015,9 @@ limit. Runtime data was prepared in writable temporary directories.
 | Setup or frontend compilation fails | 0 | 2 | 2 |
 | Total | 141 | 199 | 340 |
 
-[The full inventory](../analysis/benchmark_inventory_2026-10-04.tsv) records
-each path, the input mode, both compiler results, whether the configuration
-already contained it, and the failure diagnostic. `raw` uses the existing
+The full inventory recorded each path, the input mode, both compiler results,
+whether the configuration already contained it, and the failure diagnostic.
+`raw` uses the existing
 SingleSource defaults; `suite` and `suite_settings` read CMake and lit.
 `BUILD` includes assembly and link failures; `WRONG` includes a failing
 exit status; `TIMEOUT` is not evidence that an operation is unsupported.

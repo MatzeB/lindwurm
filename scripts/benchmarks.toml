@@ -24,9 +24,9 @@
 # against the suite's reference output; other variants against the first
 # configuration.
 #
-# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-04, and
-# analysis/benchmark_inventory_2026-10-04.tsv. New inventory entries are
-# checked only until their runtime and layout sensitivity are measured.
+# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-04. New
+# inventory entries are checked only until their runtime and layout
+# sensitivity are measured.
 #
 # Layout-sensitive entries took 3% or more (up to 25%) more cycles at one of
 # four code positions than at another, with our backend or with llc, in each
@@ -1132,7 +1132,6 @@ timed = false
 
 
 # Former vector fmuladd blockers verified on 2026-10-04.
-# See analysis/benchmark_inventory_2026-10-04_fmuladd_followup.tsv.
 
 [[benchmark]]
 path = "CoyoteBench/lpbench.c"
