@@ -388,8 +388,8 @@ def _nonconstant_operations(block: Block) -> list[Operation]:
         if operation.name
         not in (
             generic_ops.I_Constant,
-            generic_ops.I_FloatConstant,
-            generic_ops.I_IntConstant,
+            generic_ops.I_FConst,
+            generic_ops.I_IConst,
             generic_ops.I_Global,
             generic_ops.I_ThreadLocal,
             generic_ops.I_UndefValue,

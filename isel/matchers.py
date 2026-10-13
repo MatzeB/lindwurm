@@ -87,7 +87,7 @@ def is_undef_or_poison(value: Value) -> bool:
 def int_constant(value: Value) -> int | None:
     """Read a native integer constant or an opaque LLVM integer payload."""
     operation = value.owner
-    if operation.name is ops.I_IntConstant:
+    if operation.name is ops.I_IConst:
         assert isinstance(operation, Operation)
         assert isinstance(operation.properties, ops.IntConstant)
         return operation.properties.value
@@ -98,7 +98,7 @@ def int_constant(value: Value) -> int | None:
 def float_constant_bits(value: Value) -> int | None:
     """Read exact floating-point bits from native or opaque constants."""
     operation = value.owner
-    if operation.name is ops.I_FloatConstant:
+    if operation.name is ops.I_FConst:
         assert isinstance(operation, Operation)
         assert isinstance(operation.properties, ops.FloatConstant)
         return operation.properties.bits

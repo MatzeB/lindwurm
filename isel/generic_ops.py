@@ -8,7 +8,6 @@ SSA operands and control flow belong to MIR.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,141 +27,94 @@ from mir.mioperation import MIOperationProperties, RegisterValueType
 
 from .abi_extensions import ABIExtension
 
-_GENERIC_NAME_OVERRIDES = {
-    "FloatConstant": "fconst",
-    "IntConstant": "iconst",
-    "UndefValue": "undef",
-    "PoisonValue": "poison",
-    "ICmp": "icmp",
-    "FCmp": "fcmp",
-    "VAArg": "va_arg",
-    "UIToFP": "uitofp",
-    "SIToFP": "sitofp",
-    "FPToUI": "fptoui",
-    "FPToSI": "fptosi",
-    "FPTrunc": "fptrunc",
-    "FPExt": "fpext",
-    "PtrAdd": "ptr_add",
-    "AShr": "ashr",
-    "LShr": "lshr",
-    "UDiv": "udiv",
-    "SDiv": "sdiv",
-    "URem": "urem",
-    "SRem": "srem",
-    "FAdd": "fadd",
-    "FSub": "fsub",
-    "FMul": "fmul",
-    "FDiv": "fdiv",
-    "FRem": "frem",
-    "FNeg": "fneg",
-    "SExt": "sext",
-    "ZExt": "zext",
-    "IntToPtr": "inttoptr",
-    "PtrToInt": "ptrtoint",
-    "PtrToAddr": "ptrtoaddr",
-    "BSwap": "bswap",
-    "BitCast": "bitcast",
-    "GetElementPtr": "gep",
-    "AtomicCmpXchg": "atomic_cmp_xchg",
-    "AtomicRMW": "atomic_rmw",
-}
 
-
-def _spelling(operation: str) -> str:
-    return _GENERIC_NAME_OVERRIDES.get(
-        operation, re.sub(r"(?<!^)(?=[A-Z])", "_", operation).lower()
-    )
-
-
-def _name(operation: str, *, terminator: bool = False) -> OperationName:
-    name = OperationName(
-        f"I_{operation}", namespace="generic", text_name=_spelling(operation)
-    )
+def _name(name: str, *, terminator: bool = False) -> OperationName:
+    result = OperationName(name, namespace="generic")
     if terminator:
-        name.traits.add(TERMINATOR)
-    return name
+        result.traits.add(TERMINATOR)
+    return result
 
 
-I_Alloca = _name("Alloca")
-I_Return = _name("Return", terminator=True)
-I_Unreachable = _name("Unreachable", terminator=True)
-I_Br = _name("Br", terminator=True)
-I_Switch = _name("Switch", terminator=True)
+I_Alloca = _name("alloca")
+I_Return = _name("return", terminator=True)
+I_Unreachable = _name("unreachable", terminator=True)
+I_Br = _name("br", terminator=True)
+I_Switch = _name("switch", terminator=True)
 # The index is in range; entries in the block's MIJumpTable name successor slots.
-I_JumpTable = _name("JumpTable", terminator=True)
+I_JumpTable = _name("jump_table", terminator=True)
 I_JumpTable.traits.add(JUMP_TABLE_DISPATCH)
 # Integer bit test, returning i1. The index is taken modulo the word width.
-I_BitTest = _name("BitTest")
+I_BitTest = _name("bit_test")
 # Reverse bytes within the logical integer width, independently of its carrier.
-I_BSwap = _name("BSwap")
-I_Load = _name("Load")
-I_Store = _name("Store")
-I_AtomicCmpXchg = _name("AtomicCmpXchg")
-I_AtomicRMW = _name("AtomicRMW")
-I_Fence = _name("Fence")
-I_DbgRecord = _name("DbgRecord")
-I_Call = _name("Call")
-I_Invoke = _name("Invoke", terminator=True)
-I_CallBr = _name("CallBr", terminator=True)
-I_LandingPad = _name("LandingPad")
-I_Resume = _name("Resume", terminator=True)
-I_IndirectBr = _name("IndirectBr", terminator=True)
-I_CatchSwitch = _name("CatchSwitch", terminator=True)
-I_CatchPad = _name("CatchPad")
-I_CleanupPad = _name("CleanupPad")
-I_CatchRet = _name("CatchRet", terminator=True)
-I_CleanupRet = _name("CleanupRet", terminator=True)
-I_GetElementPtr = _name("GetElementPtr")
-I_PtrAdd = _name("PtrAdd")
-I_ExtractElement = _name("ExtractElement")
-I_InsertElement = _name("InsertElement")
-I_ShuffleVector = _name("ShuffleVector")
-I_Select = _name("Select")
-I_ICmp = _name("ICmp")
-I_FCmp = _name("FCmp")
-I_FNeg = _name("FNeg")
-I_Freeze = _name("Freeze")
-I_VAArg = _name("VAArg")
-I_ExtractValue = _name("ExtractValue")
-I_InsertValue = _name("InsertValue")
-I_Trunc = _name("Trunc")
-I_SExt = _name("SExt")
-I_ZExt = _name("ZExt")
-I_FPTrunc = _name("FPTrunc")
-I_FPExt = _name("FPExt")
-I_UIToFP = _name("UIToFP")
-I_SIToFP = _name("SIToFP")
-I_FPToUI = _name("FPToUI")
-I_FPToSI = _name("FPToSI")
-I_IntToPtr = _name("IntToPtr")
-I_PtrToInt = _name("PtrToInt")
-I_PtrToAddr = _name("PtrToAddr")
-I_BitCast = _name("BitCast")
-I_AddrSpaceCast = _name("AddrSpaceCast")
-I_Add = _name("Add")
-I_Sub = _name("Sub")
-I_FAdd = _name("FAdd")
-I_FSub = _name("FSub")
-I_Mul = _name("Mul")
-I_FMul = _name("FMul")
-I_UDiv = _name("UDiv")
-I_SDiv = _name("SDiv")
-I_FDiv = _name("FDiv")
-I_URem = _name("URem")
-I_SRem = _name("SRem")
-I_FRem = _name("FRem")
-I_Shl = _name("Shl")
-I_LShr = _name("LShr")
-I_AShr = _name("AShr")
-I_And = _name("And")
-I_Or = _name("Or")
-I_Xor = _name("Xor")
+I_BSwap = _name("bswap")
+I_Load = _name("load")
+I_Store = _name("store")
+I_AtomicCmpXchg = _name("atomic_cmp_xchg")
+I_AtomicRMW = _name("atomic_rmw")
+I_Fence = _name("fence")
+I_DbgRecord = _name("dbg_record")
+I_Call = _name("call")
+I_Invoke = _name("invoke", terminator=True)
+I_CallBr = _name("call_br", terminator=True)
+I_LandingPad = _name("landing_pad")
+I_Resume = _name("resume", terminator=True)
+I_IndirectBr = _name("indirect_br", terminator=True)
+I_CatchSwitch = _name("catch_switch", terminator=True)
+I_CatchPad = _name("catch_pad")
+I_CleanupPad = _name("cleanup_pad")
+I_CatchRet = _name("catch_ret", terminator=True)
+I_CleanupRet = _name("cleanup_ret", terminator=True)
+I_GetElementPtr = _name("gep")
+I_PtrAdd = _name("ptr_add")
+I_ExtractElement = _name("extract_element")
+I_InsertElement = _name("insert_element")
+I_ShuffleVector = _name("shuffle_vector")
+I_Select = _name("select")
+I_ICmp = _name("icmp")
+I_FCmp = _name("fcmp")
+I_FNeg = _name("fneg")
+I_Freeze = _name("freeze")
+I_VAArg = _name("va_arg")
+I_ExtractValue = _name("extract_value")
+I_InsertValue = _name("insert_value")
+I_Trunc = _name("trunc")
+I_SExt = _name("sext")
+I_ZExt = _name("zext")
+I_FPTrunc = _name("fptrunc")
+I_FPExt = _name("fpext")
+I_UIToFP = _name("uitofp")
+I_SIToFP = _name("sitofp")
+I_FPToUI = _name("fptoui")
+I_FPToSI = _name("fptosi")
+I_IntToPtr = _name("inttoptr")
+I_PtrToInt = _name("ptrtoint")
+I_PtrToAddr = _name("ptrtoaddr")
+I_BitCast = _name("bitcast")
+I_AddrSpaceCast = _name("addr_space_cast")
+I_Add = _name("add")
+I_Sub = _name("sub")
+I_FAdd = _name("fadd")
+I_FSub = _name("fsub")
+I_Mul = _name("mul")
+I_FMul = _name("fmul")
+I_UDiv = _name("udiv")
+I_SDiv = _name("sdiv")
+I_FDiv = _name("fdiv")
+I_URem = _name("urem")
+I_SRem = _name("srem")
+I_FRem = _name("frem")
+I_Shl = _name("shl")
+I_LShr = _name("lshr")
+I_AShr = _name("ashr")
+I_And = _name("and")
+I_Or = _name("or")
+I_Xor = _name("xor")
 
 # Undef and poison have no payload; their result carries their type.
-I_UndefValue = _name("UndefValue")
-I_PoisonValue = _name("PoisonValue")
-I_IntConstant = _name("IntConstant")
-I_FloatConstant = _name("FloatConstant")
+I_UndefValue = _name("undef")
+I_PoisonValue = _name("poison")
+I_IConst = _name("iconst")
+I_FConst = _name("fconst")
 
 
 @dataclass(slots=True, frozen=True)
@@ -184,21 +136,21 @@ class FloatConstant:
 
 
 # Other constants and globals remain opaque definitions in the entry block.
-I_Constant = _name("Constant")
-I_Global = _name("Global")
+I_Constant = _name("constant")
+I_Global = _name("global")
 # The address of a thread-local variable in the running thread, its payload
 # the variable as for I_Global. Unlike a global's, this is no link-time
 # constant, and targets expand it into their TLS access sequences before
 # selection. It is pure: a thread's variables stay where they are while a
 # function runs (LLVM's llvm.threadlocal.address is the same value).
-I_ThreadLocal = _name("ThreadLocal")
-I_InlineAsm = _name("InlineAsm")
-I_MetadataAsValue = _name("MetadataAsValue")
+I_ThreadLocal = _name("thread_local")
+I_InlineAsm = _name("inline_asm")
+I_MetadataAsValue = _name("metadata_as_value")
 
 
 def generic_operation_spelling(operation: OperationName) -> str:
     """The stable textual spelling of an operation in the generic dialect."""
-    return operation.text_name or _spelling(operation.name.removeprefix("I_"))
+    return operation.name
 
 
 GENERIC_OPERATION_NAMES = {

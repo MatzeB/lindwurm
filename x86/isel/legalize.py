@@ -134,7 +134,7 @@ def _legalize_float_constant(
 class X86ScalarLegalization(ScalarLegalizationPolicy):
     def __init__(self) -> None:
         super().__init__()
-        self.set_legalizer(ops.I_FloatConstant, _legalize_float_constant)
+        self.set_legalizer(ops.I_FConst, _legalize_float_constant)
 
     def carrier_bits(self, source_bits: int) -> int | None:
         if 1 <= source_bits <= 32:

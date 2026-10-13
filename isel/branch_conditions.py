@@ -46,8 +46,8 @@ _I1 = IntegerType(1)
 # Definitions that are not instructions in LLVM terms: constants and globals,
 # which transfer puts in the entry block.
 _CONSTANTS = (
-    ops.I_IntConstant,
-    ops.I_FloatConstant,
+    ops.I_IConst,
+    ops.I_FConst,
     ops.I_Constant,
     ops.I_Global,
     ops.I_ThreadLocal,

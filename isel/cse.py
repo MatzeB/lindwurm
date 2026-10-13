@@ -27,8 +27,8 @@ class ConstantCSE(StructuralCSE):
     def key(self, operation: Operation) -> Hashable | None:
         if operation.name not in (
             ops.I_Constant,
-            ops.I_IntConstant,
-            ops.I_FloatConstant,
+            ops.I_IConst,
+            ops.I_FConst,
             ops.I_Global,
             ops.I_ThreadLocal,
         ):

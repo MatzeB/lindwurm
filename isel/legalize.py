@@ -125,7 +125,7 @@ def _legalize_constant(
     assert isinstance(source, LLVMSource)
     constant = source.value
     if isinstance(constant, ConstantFP) and constant.type in (typ_float, typ_double):
-        operation.name = ops.I_FloatConstant
+        operation.name = ops.I_FConst
         operation.properties = ops.FloatConstant(constant.bits)
         return True
     if isinstance(constant, ConstantInt):
@@ -141,7 +141,7 @@ def _legalize_constant(
         value = 0
     else:
         return False
-    operation.name = ops.I_IntConstant
+    operation.name = ops.I_IConst
     operation.properties = ops.IntConstant(value)
     return True
 
@@ -201,7 +201,7 @@ def _masked_value(
     constant = g.int_constant(value)
     if constant is not None:
         folded = Operation(
-            ops.I_IntConstant,
+            ops.I_IConst,
             block,
             ops.IntConstant(constant & ((1 << typ.source_type.bits) - 1)),
         )
@@ -209,7 +209,7 @@ def _masked_value(
         block.operations.insert(index, folded)
         return result
     mask = Operation(
-        ops.I_IntConstant,
+        ops.I_IConst,
         block,
         ops.IntConstant((1 << typ.source_type.bits) - 1),
     )

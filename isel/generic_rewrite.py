@@ -310,8 +310,8 @@ def _known_defined(operand: Value) -> bool:
     if name in (
         ops.I_Freeze,
         ops.I_Global,
-        ops.I_IntConstant,
-        ops.I_FloatConstant,
+        ops.I_IConst,
+        ops.I_FConst,
     ):
         return True
     if name is not ops.I_Constant and name is not ops.I_Call:

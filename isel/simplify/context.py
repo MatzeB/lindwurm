@@ -30,9 +30,9 @@ from isel.generic_ops import (
     GenericAttributes,
     I_Call,
     I_Constant,
-    I_FloatConstant,
+    I_FConst,
     I_Global,
-    I_IntConstant,
+    I_IConst,
     I_PoisonValue,
     I_UndefValue,
     I_Xor,
@@ -80,7 +80,7 @@ class SimplifyContext:
     # The rule table; `query()` dispatches through it.
     rules: Mapping[OperationName, SimplifyRule]
     # Set once scalar operations are legalized: new constants then take the
-    # forms the policy gives them (I_IntConstant, I_FloatConstant, ARBITRARY).
+    # forms the policy gives them (I_IConst, I_FConst, ARBITRARY).
     legalization: ScalarLegalizationPolicy | None = None
     # LLVM's MaxRecurse: how many more levels of queries a rule may start.
     recurse: int = RECURSION_LIMIT
@@ -174,7 +174,7 @@ def constant_value(value: Value) -> Constant | None:
         constant = operation.properties.value
         assert isinstance(constant, Constant)
         return constant
-    if name is I_IntConstant:
+    if name is I_IConst:
         assert isinstance(operation, Operation)
         assert isinstance(operation.properties, IntConstant)
         integer = operation.properties.value
@@ -184,7 +184,7 @@ def constant_value(value: Value) -> Constant | None:
         if not isinstance(typ, IntegerType):
             return None
         return ConstantInt(type=typ, value=integer)
-    if name is I_FloatConstant:
+    if name is I_FConst:
         assert isinstance(operation, Operation)
         assert isinstance(operation.properties, FloatConstant)
         typ = logical_type(value.type)

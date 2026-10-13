@@ -256,7 +256,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             or g.matches(
                 condition,
                 ops.I_Constant,
-                ops.I_IntConstant,
+                ops.I_IConst,
                 ops.I_UndefValue,
                 ops.I_PoisonValue,
             )
