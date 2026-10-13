@@ -1,6 +1,8 @@
 __pycache__
 # Actual output of a failing prysk test
 *.t.err
+# The file a failing MIR output check would have written
+*.mi.err
 x86.json
 
 # Generated files

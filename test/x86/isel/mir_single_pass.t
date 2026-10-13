@@ -9,5 +9,6 @@ The standalone output is exactly the full pipeline's selection result.
 
   $ for case in abs load_gep call_extend; do
   >   cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/pass_${case}.ll > full.mi || exit
-  >   diff -u ${TESTDIR}/pass_${case}.expected full.mi || exit
+  >   cg_test.py ${TESTDIR}/pass_${case}.mi > standalone.mi || exit
+  >   diff -u standalone.mi full.mi || exit
   > done

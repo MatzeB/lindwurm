@@ -8,7 +8,6 @@ Stop options can inspect LLVM preparation, generic MIR, and selected MIR.
 from __future__ import annotations
 
 import argparse
-import difflib
 import importlib
 import shlex
 import sys
@@ -51,6 +50,13 @@ from llvm_ir.types import FunctionType, PointerType, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
+from mir.output_blocks import (
+    OutputBlockError,
+    check_text,
+    read_test_file,
+    split_output,
+    update_text,
+)
 from mir.parse import ParseError
 from mir.print import function_dialects, print_target
 from mir.print import print_function as print_mir_function
@@ -926,6 +932,9 @@ def _header_options(text: str) -> list[str]:
         "--update",
         "--list-passes",
         "--help",
+        "--debug",
+        "--preamble",
+        "--postamble",
     }
     if any(
         not option.startswith("--") or option.split("=", 1)[0] in forbidden
@@ -935,41 +944,79 @@ def _header_options(text: str) -> list[str]:
     return options
 
 
-def _check_expected(path: Path, actual: str, *, update: bool) -> None:
-    """Compare complete output literally; update only after all passes succeed."""
-    expected_path = path.with_suffix(".expected")
-    if update:
-        expected_path.write_text(actual, encoding="utf-8")
-        return
-    if not expected_path.exists():
-        sys.stderr.write(f"{expected_path}: missing expected output; use --update\n")
-        sys.exit(1)
-    expected = expected_path.read_text(encoding="utf-8")
-    if actual != expected:
-        sys.stdout.writelines(
-            difflib.unified_diff(
-                expected.splitlines(True),
-                actual.splitlines(True),
-                fromfile=str(expected_path),
-                tofile="actual",
+def _check_output_blocks(
+    path: Path, text: str, actual: str, args: argparse.Namespace
+) -> None:
+    """Compare or replace the output blocks of a test.
+
+    Both verify every requested pass first. A failed check leaves the file it
+    would have written next to the test as `FILE.mi.err`.
+    """
+    error_path = path.with_name(path.name + ".err")
+    parts = {"preamble": args.preamble, "postamble": args.postamble}
+    try:
+        test = read_test_file(text)
+        output = split_output(actual)
+        if args.update:
+            updated = update_text(test, output, **parts)
+            if updated == text:
+                return
+            sys.stdout.writelines(
+                check_text(test, output, str(path), str(path), **parts, updating=True)
             )
-        )
+            temporary = path.with_name(path.name + ".tmp")
+            temporary.write_text(updated, encoding="utf-8")
+            temporary.replace(path)
+            sys.stdout.write(f"{path}: updated\n")
+            return
+        problems = check_text(test, output, str(path), str(error_path), **parts)
+        if not problems:
+            error_path.unlink(missing_ok=True)
+            return
+        defined = {function.span.name for function in test.functions}
+        output.functions = {
+            name: lines for name, lines in output.functions.items() if name in defined
+        }
+        error_path.write_text(update_text(test, output, **parts), encoding="utf-8")
+    except OutputBlockError as error:
+        sys.stderr.write(f"{path}: {error}\n")
         sys.exit(1)
+    sys.stdout.writelines(problems)
+    sys.stdout.write(f"{path}: output differs; see {error_path} or use --update\n")
+    sys.exit(1)
 
 
-def _main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Run the driver on `argv`, or on the command line without one.
+
+    Failures raise `SystemExit`, as from the command line.
+    """
+    if argv is None:
+        argv = sys.argv[1:]
     parser = argparse.ArgumentParser()
     parser.add_argument("llvm_ir", nargs="?")
     parser.add_argument("--list-passes", action="store_true")
     parser.add_argument(
         "--check",
         action="store_true",
-        help="compare MIR test output with its .expected sibling",
+        help="compare MIR test output with the output block after each function",
     )
     parser.add_argument(
         "--update",
         action="store_true",
-        help="regenerate the MIR test's .expected sibling",
+        help="rewrite the MIR test's output blocks in place",
+    )
+    parser.add_argument(
+        "--preamble",
+        action="store_true",
+        help="with --check/--update, also track the output before the first "
+        "function where the test has no preamble block yet",
+    )
+    parser.add_argument(
+        "--postamble",
+        action="store_true",
+        help="with --check/--update, also track the output after the last "
+        "function where the test has no postamble block yet",
     )
     parser.add_argument(
         "--capture",
@@ -1168,7 +1215,7 @@ def _main() -> None:
         action="store_true",
         help="report costs after block layout, including stack adjustments, to stderr",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.list_passes:
         print("\n".join(stage_specifiers(pipeline_stages())))
         return
@@ -1187,9 +1234,11 @@ def _main() -> None:
             not in ("--run-pass", "--start-before", "--start-after")
         ]
     if header:
-        args = parser.parse_args([*header, *sys.argv[1:]])
+        args = parser.parse_args([*header, *argv])
     if args.stop_before == "*" or args.stop_after == "*":
         parser.error("'*' is only supported by the print options")
+    if (args.preamble or args.postamble) and not (args.check or args.update):
+        parser.error("--preamble/--postamble require --check or --update")
     if (args.check or args.update) and args.output != "-":
         parser.error("--check/--update cannot be combined with --output")
     if args.capture and args.stop_before is None and args.stop_after is None:
@@ -1342,7 +1391,7 @@ def _main() -> None:
                     cg_mir(cg_context, function)
             if args.check or args.update:
                 assert isinstance(asm_out, StringIO)
-                _check_expected(Path(llvm_ir), asm_out.getvalue(), update=args.update)
+                _check_output_blocks(Path(llvm_ir), text, asm_out.getvalue(), args)
             return
         module_globals = list(llvm_module.globals)
         function_number = 0
@@ -1367,4 +1416,4 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    main()
