@@ -1,9 +1,17 @@
 """Expected output interleaved with the functions of a `.mi` test.
 
-Each `func @name { ... }` of a test file may be followed by the output that
-running the file's RUN line prints for that function, as a fenced block of
+Running a test's RUN line prints a MIR file: a preamble (target declarations
+and dialect imports), the functions, and possibly lines after the last one.
+The test file keeps each part next to what it belongs to, as fenced blocks of
 comment lines:
 
+    // RUN: --run-pass=...
+    target triple = "..."
+    g = import generic
+    // ```preamble
+    // target triple = "..."
+    // x = import x86
+    // ```
     func @abs {
       ...
     }
@@ -13,11 +21,14 @@ comment lines:
     // }
     // ```
 
-Only blank lines may separate a function from its block. The block's lines are
-the output lines prefixed with `// `, or `//` alone for an empty line. The
-first function of the output also carries the output's file preamble (target
-declarations and dialect imports) at the top of its block, so the blocks
-concatenated in output order are exactly the printed output.
+Each `output` block follows its function. The preamble and postamble repeat
+little more than the input's header, so a test tracks them only on request:
+then the `preamble` block follows the input's own declarations and imports,
+and the `postamble` block, for whatever the output prints after its last
+function, follows the last function's block. Only blank lines may come in
+between. Block lines are the output lines prefixed
+with `// `, or `//` alone for an empty line, so a test with blocks reads as
+the same input. Output lines between two functions stay with the first.
 
 Function boundaries come from the MIR scanner, so braces, `//` and fences in
 strings or comments cannot move them. A function starts with `func` as the
@@ -32,12 +43,15 @@ from __future__ import annotations
 
 import difflib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import StringIO
 
 from .scan import AT, EOS, ERROR, LBRACE, NEWLINE, RBRACE, Name, QuotedName, Scanner
 
-OPEN_FENCE = "// ```output"
+PREAMBLE = "preamble"
+OUTPUT = "output"
+POSTAMBLE = "postamble"
+OPEN_FENCES = {f"// ```{kind}": kind for kind in (PREAMBLE, OUTPUT, POSTAMBLE)}
 CLOSE_FENCE = "// ```"
 
 
@@ -55,9 +69,22 @@ class FunctionSpan:
 
 
 @dataclass(slots=True, frozen=True)
+class FileSpans:
+    """The functions of a MIR file, and the last line of its header.
+
+    `header_last` is the line of the last declaration or import before the
+    first function, -1 if there is none.
+    """
+
+    header_last: int
+    functions: list[FunctionSpan]
+
+
+@dataclass(slots=True, frozen=True)
 class OutputBlock:
     """Zero-based indexes of the fence lines, and the unprefixed lines between."""
 
+    kind: str
     first: int
     last: int
     lines: tuple[str, ...]
@@ -71,11 +98,23 @@ class TestFunction:
 
 @dataclass(slots=True, frozen=True)
 class TestFile:
-    """A test file's lines, its functions, and blocks that follow none."""
+    """A test file's lines, its functions and blocks, and blocks out of place."""
 
     lines: tuple[str, ...]
+    header_last: int
+    preamble: OutputBlock | None
     functions: tuple[TestFunction, ...]
+    postamble: OutputBlock | None
     orphans: tuple[OutputBlock, ...]
+
+
+@dataclass(slots=True)
+class Output:
+    """A printed MIR file in the parts its blocks hold."""
+
+    preamble: list[str] = field(default_factory=list)
+    functions: dict[str, list[str]] = field(default_factory=dict)
+    postamble: list[str] = field(default_factory=list)
 
 
 def _lines(text: str) -> list[str]:
@@ -84,12 +123,13 @@ def _lines(text: str) -> list[str]:
     return text.split("\n")
 
 
-def function_spans(text: str) -> list[FunctionSpan]:
-    """Every top-level function of `text`, in order."""
+def scan_spans(text: str) -> FileSpans:
+    """The header end and every top-level function of `text`, in order."""
     scanner = Scanner(StringIO(text))
     scanner.begin()
     spans: list[FunctionSpan] = []
     names: set[str] = set()
+    header_last = -1
     previous = NEWLINE
     depth = 0
     name: str | None = None
@@ -142,63 +182,92 @@ def function_spans(text: str) -> list[FunctionSpan]:
                 token = following
                 if token is EOS:
                     break
+        elif not spans and name is None and token is not NEWLINE:
+            header_last = line
         previous = token
     if name is not None:
         raise OutputBlockError(f"line {first + 1}: function @{name} is not closed")
-    return spans
+    return FileSpans(header_last, spans)
 
 
-def _read_block(lines: list[str], first: int) -> OutputBlock:
+def function_spans(text: str) -> list[FunctionSpan]:
+    """Every top-level function of `text`, in order."""
+    return scan_spans(text).functions
+
+
+def _read_block(lines: list[str], kind: str, first: int) -> OutputBlock:
     contents: list[str] = []
     for index in range(first + 1, len(lines)):
         line = lines[index]
         if line == CLOSE_FENCE:
-            return OutputBlock(first, index, tuple(contents))
+            return OutputBlock(kind, first, index, tuple(contents))
         if line == "//":
             contents.append("")
         elif line.startswith("// "):
             contents.append(line[3:])
         else:
             raise OutputBlockError(
-                f"line {index + 1}: output block opened on line {first + 1} is "
+                f"line {index + 1}: {kind} block opened on line {first + 1} is "
                 f"not closed; its lines start with '// ' up to '{CLOSE_FENCE}'"
             )
-    raise OutputBlockError(f"line {first + 1}: output block is not closed")
+    raise OutputBlockError(f"line {first + 1}: {kind} block is not closed")
+
+
+def _attached(
+    lines: list[str], blocks: dict[int, OutputBlock], after: int, kind: str
+) -> OutputBlock | None:
+    """The `kind` block that follows line `after`, past blank lines only."""
+    index = after + 1
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    block = blocks.get(index)
+    if block is None or block.kind != kind:
+        return None
+    del blocks[index]
+    return block
 
 
 def read_test_file(text: str) -> TestFile:
-    """Functions, their output blocks, and blocks that follow no function."""
+    """Functions, their blocks, and the blocks that are out of place."""
     lines = _lines(text)
-    spans = function_spans(text)
+    spans = scan_spans(text)
     inside = [False] * len(lines)
-    for span in spans:
+    for span in spans.functions:
         for index in range(span.first, span.last + 1):
             inside[index] = True
 
     blocks: dict[int, OutputBlock] = {}
     index = 0
     while index < len(lines):
-        if not inside[index] and lines[index] == OPEN_FENCE:
-            block = _read_block(lines, index)
+        kind = OPEN_FENCES.get(lines[index])
+        if kind is not None and not inside[index]:
+            block = _read_block(lines, kind, index)
             blocks[index] = block
             index = block.last
         index += 1
 
+    preamble = _attached(lines, blocks, spans.header_last, PREAMBLE)
     functions: list[TestFunction] = []
-    for span in spans:
-        index = span.last + 1
-        while index < len(lines) and not lines[index].strip():
-            index += 1
-        functions.append(TestFunction(span, blocks.pop(index, None)))
-    return TestFile(tuple(lines), tuple(functions), tuple(blocks.values()))
+    for span in spans.functions:
+        block = _attached(lines, blocks, span.last, OUTPUT)
+        functions.append(TestFunction(span, block))
+    postamble = None
+    if functions:
+        last = functions[-1]
+        end = last.block.last if last.block is not None else last.span.last
+        postamble = _attached(lines, blocks, end, POSTAMBLE)
+    return TestFile(
+        tuple(lines),
+        spans.header_last,
+        preamble,
+        tuple(functions),
+        postamble,
+        tuple(blocks.values()),
+    )
 
 
-def split_output(text: str) -> dict[str, list[str]]:
-    """The printed output by function, preamble included with the first.
-
-    Lines between two functions stay with the one before them, so joining the
-    pieces in order gives `text` back.
-    """
+def split_output(text: str) -> Output:
+    """The printed output in the parts the blocks of a test hold."""
     if text and not text.endswith("\n"):
         raise OutputBlockError("output does not end with a newline")
     lines = _lines(text)[:-1]
@@ -206,48 +275,77 @@ def split_output(text: str) -> dict[str, list[str]]:
         if line == "```":
             raise OutputBlockError("an output line '```' would close its block")
     spans = function_spans(text)
-    result: dict[str, list[str]] = {}
+    if not spans:
+        return Output(preamble=lines)
+    result = Output(preamble=lines[: spans[0].first])
     for position, span in enumerate(spans):
-        first = 0 if position == 0 else span.first
-        last = spans[position + 1].first if position + 1 < len(spans) else len(lines)
-        result[span.name] = lines[first:last]
-    if not spans and lines:
-        raise OutputBlockError("output contains no function")
+        stop = spans[position + 1].first if position + 1 < len(spans) else span.last + 1
+        result.functions[span.name] = lines[span.first : stop]
+    result.postamble = lines[spans[-1].last + 1 :]
     return result
 
 
-def format_block(output: list[str]) -> list[str]:
-    """The fenced comment lines for one function's output lines."""
+def format_block(kind: str, output: list[str]) -> list[str]:
+    """The fenced comment lines that hold `output`."""
     return [
-        OPEN_FENCE,
+        f"// ```{kind}",
         *(f"// {line}" if line else "//" for line in output),
         CLOSE_FENCE,
     ]
 
 
-def update_text(test: TestFile, outputs: dict[str, list[str]]) -> str:
-    """The test file with every block replaced by `outputs`.
+def _edit(
+    edits: list[tuple[int, int, list[str]]],
+    block: OutputBlock | None,
+    after: int,
+    kind: str,
+    output: list[str],
+    keep: bool,
+) -> None:
+    """Replace `block` by one for `output`, or insert one after line `after`.
 
-    A function without a block gets one right after its closing brace;
-    blocks of functions without output and blocks after no function go.
-    Every other line stays as it is.
+    Without output, the block goes unless `keep` asks for an empty one.
     """
-    unknown = set(outputs) - {function.span.name for function in test.functions}
+    lines = format_block(kind, output) if output or keep else []
+    if block is not None:
+        edits.append((block.first, block.last + 1, lines))
+    elif lines:
+        edits.append((after + 1, after + 1, lines))
+
+
+def update_text(
+    test: TestFile, output: Output, *, preamble: bool = False, postamble: bool = False
+) -> str:
+    """The test file with every block replaced by `output`.
+
+    A function's missing block is inserted after it; blocks of functions
+    without output, and blocks out of place, go. The preamble and postamble
+    are tracked only where the test has their block already or `preamble`
+    and `postamble` ask for one; a tracked one keeps its block even when
+    empty. Every other line stays as it is.
+    """
+    unknown = set(output.functions) - {
+        function.span.name for function in test.functions
+    }
     if unknown:
         raise OutputBlockError(
             "output for functions the test does not define: "
             + ", ".join(f"@{name}" for name in sorted(unknown))
         )
+
     # Each edit replaces lines[first:stop]; an insertion has first == stop.
+    # Sorting is stable, so a postamble goes after the last function's block.
     edits: list[tuple[int, int, list[str]]] = []
+
+    if preamble or test.preamble is not None:
+        _edit(edits, test.preamble, test.header_last, PREAMBLE, output.preamble, True)
+    end = test.header_last
     for function in test.functions:
-        output = outputs.get(function.span.name)
-        new = format_block(output) if output is not None else []
-        block = function.block
-        if block is not None:
-            edits.append((block.first, block.last + 1, new))
-        elif new:
-            edits.append((function.span.last + 1, function.span.last + 1, new))
+        lines = output.functions.get(function.span.name, [])
+        _edit(edits, function.block, function.span.last, OUTPUT, lines, False)
+        end = function.span.last if function.block is None else function.block.last
+    if postamble or test.postamble is not None:
+        _edit(edits, test.postamble, end, POSTAMBLE, output.postamble, True)
     edits.extend((orphan.first, orphan.last + 1, []) for orphan in test.orphans)
     edits.sort(key=lambda edit: edit[0])
 
@@ -279,61 +377,99 @@ def _shift_hunks(diff: list[str], expected: int, actual: int) -> list[str]:
     return result
 
 
+@dataclass(slots=True, frozen=True)
+class _Part:
+    """One block's worth of a test and of its updated version."""
+
+    label: str
+    anchor: int
+    expected: OutputBlock | None
+    actual: OutputBlock | None
+
+
+def _parts(test: TestFile, updated: TestFile) -> list[_Part]:
+    end = test.functions[-1].span.last if test.functions else test.header_last
+    parts = [_Part("preamble", test.header_last, test.preamble, updated.preamble)]
+    parts.extend(
+        _Part(f"@{function.span.name}", function.span.last, function.block, new.block)
+        for function, new in zip(test.functions, updated.functions, strict=True)
+    )
+    parts.append(_Part("postamble", end, test.postamble, updated.postamble))
+    return parts
+
+
 def check_text(
     test: TestFile,
-    outputs: dict[str, list[str]],
+    output: Output,
     path: str,
     actual_path: str,
+    *,
+    preamble: bool = False,
+    postamble: bool = False,
+    updating: bool = False,
 ) -> list[str]:
-    """Differences between the blocks of `test` and `outputs`, as diff lines.
+    """Differences between the blocks of `test` and `output`, as lines.
 
-    `actual_path` names the file `update_text()` would write; the headers
-    point at the block lines of both files.
+    `actual_path` names the file `update_text()` would write; diff headers
+    point at the block lines of both files. `preamble` and `postamble` are
+    those of `update_text()`. With `updating`, the messages describe what an
+    update does rather than what a check finds.
     """
     defined = {function.span.name for function in test.functions}
-    known = {name: output for name, output in outputs.items() if name in defined}
-    updated = read_test_file(update_text(test, known))
-    actual_blocks = {
-        function.span.name: function.block for function in updated.functions
-    }
-    problems: list[str] = []
-    for name in outputs:
-        if name not in defined:
-            problems.append(f"{path}: output for @{name}, which the test lacks\n")
-    for orphan in test.orphans:
-        problems.append(
-            f"{path}:{orphan.first + 1}: output block follows no function\n"
-        )
-    for function in test.functions:
-        name = function.span.name
-        block = function.block
-        actual = actual_blocks[name]
-        if block is None and actual is None:
+    known = Output(
+        output.preamble,
+        {name: lines for name, lines in output.functions.items() if name in defined},
+        output.postamble,
+    )
+    updated = read_test_file(
+        update_text(test, known, preamble=preamble, postamble=postamble)
+    )
+    problems = [
+        f"{path}: output for @{name}, which the test lacks\n"
+        for name in output.functions
+        if name not in defined
+    ]
+    problems.extend(
+        f"{path}:{orphan.first + 1}: {orphan.kind} block out of place"
+        + (", removed\n" if updating else "\n")
+        for orphan in test.orphans
+    )
+    for part in _parts(test, updated):
+        expected = part.expected
+        actual = part.actual
+        if expected is None and actual is None:
             continue
-        if block is None:
+        if expected is None:
+            assert actual is not None
             problems.append(
-                f"{path}:{function.span.last + 1}: @{name} has no output block; "
+                f"{path}:{actual.first + 1}: {part.label}: block added\n"
+                if updating
+                else f"{path}:{part.anchor + 1}: {part.label} has no output block; "
                 "use --update\n"
             )
             continue
         if actual is None:
             problems.append(
-                f"{path}:{block.first + 1}: @{name} printed no output, "
-                "but has an output block\n"
+                f"{path}:{expected.first + 1}: {part.label} printed no output, "
+                + ("block removed\n" if updating else "but has a block\n")
             )
             continue
-        if block.lines == actual.lines:
+        if expected.lines == actual.lines:
             continue
-        expected_lines = list(test.lines[block.first : block.last + 1])
-        actual_lines = list(updated.lines[actual.first : actual.last + 1])
         diff = difflib.unified_diff(
-            expected_lines,
-            actual_lines,
-            fromfile=(f"{path}:{block.first + 1}-{block.last + 1} @{name} expected"),
-            tofile=f"{actual_path}:{actual.first + 1}-{actual.last + 1} @{name} actual",
+            list(test.lines[expected.first : expected.last + 1]),
+            list(updated.lines[actual.first : actual.last + 1]),
+            fromfile=(
+                f"{path}:{expected.first + 1}-{expected.last + 1} {part.label} expected"
+            ),
+            tofile=(
+                f"{actual_path}:{actual.first + 1}-{actual.last + 1} "
+                f"{part.label} actual"
+            ),
             lineterm="",
         )
         problems.extend(
-            line + "\n" for line in _shift_hunks(list(diff), block.first, actual.first)
+            line + "\n"
+            for line in _shift_hunks(list(diff), expected.first, actual.first)
         )
     return problems
