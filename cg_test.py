@@ -153,6 +153,7 @@ class CGContext:
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
+    output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
     start_before: str | None = None
     start_after: str | None = None
@@ -721,13 +722,16 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
-        used = function_dialects(function)
-        for dialect, alias in (("generic", "g"), ("x86", "x")):
-            if dialect in used:
-                out.write(f"{alias} = import {dialect}\n")
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")
+    # Functions are written as they are done, so a dialect is imported where
+    # one first needs it.
+    used = function_dialects(function)
+    for dialect, alias in (("generic", "g"), ("x86", "x")):
+        if dialect in used and dialect not in ctx.output_dialects:
+            out.write(f"{alias} = import {dialect}\n")
+            ctx.output_dialects.add(dialect)
     print_mir_function(out, function)
 
 

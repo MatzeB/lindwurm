@@ -351,6 +351,9 @@ class Parser:
         target = self._parse_target()
         self._parse_imports()
         while self.token is not EOS:
+            # A dump written function by function imports a dialect where a
+            # function first needs it.
+            self._parse_imports()
             function = self._parse_function()
             function.target = target
             result.append(function)
@@ -358,7 +361,8 @@ class Parser:
         return result
 
     def _parse_imports(self) -> None:
-        """Read file-scoped aliases after target declarations."""
+        """Read file-scoped aliases: after the target declarations, or between
+        functions, ahead of the first use."""
         dialects = self.context.dialect_operations
         while isinstance(self.token, Name) and self.token.text != "func":
             alias = self.expect_name("a dialect alias")

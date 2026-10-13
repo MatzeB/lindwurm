@@ -207,7 +207,7 @@ applies to `// RUN:` driver headers and pass debug headings. The address
 operand references `#0`, `#1`, and so on are not comments. A `//` inside a
 quoted string is ordinary string data; old `#` comments are parse errors.
 
-Dialect imports are file-scoped and precede functions: `g = import generic` and
+Dialect imports are file-scoped and precede the functions that use them: `g = import generic` and
 `x = import x86`. Operation names are always qualified, such as `g.icmp`,
 `g.return`, or `x.CMOV32rr`; only imported dialects are printed. Symbolic
 constants use `$g.slt` for predicates and `$x.sign` for x86 condition codes;

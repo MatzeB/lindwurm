@@ -19,7 +19,9 @@ func @abs {
 ```
 
 Target declarations are mandatory, nonempty, and file-scoped. Imports follow
-them and precede every function. `g` and `x` are canonical aliases for the
+them and precede every function that uses them: `print_file()` puts them all
+first, while `cg_test.py`, which writes functions as it finishes them, imports
+a dialect right before the first function that needs it. `g` and `x` are canonical aliases for the
 generic and x86 dialects; files import only dialects they use, in `g`, then `x`
 order. Aliases are file-scoped, unique, and may bind only `generic` or `x86`.
 A dialect operation, register, or symbolic constant requires its dialect to be

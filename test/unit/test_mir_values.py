@@ -12,6 +12,7 @@ from mir.mifunction import get_value_name
 from mir.parse import ParseError
 from mir.print import print_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.parse import parse_mir
 from x86.print import print_context
 
 
@@ -93,3 +94,26 @@ def test_quoted_numeric_name_is_distinct_from_numbered_value() -> None:
 }
 """
     assert _print(source) == source
+
+
+def test_a_dialect_may_be_imported_before_its_first_use() -> None:
+    """A dump written function by function imports x86 where it starts."""
+    source = """target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e"
+g = import generic
+func @first {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+x = import x86
+func @second {
+  ^entry(%0:state, %x:x.rdi):
+    x.RET64
+    > ^exit %0
+  ^exit(%1:state):
+}
+"""
+    first, second = parse_mir(StringIO(source))
+    assert (first.name, second.name) == ("first", "second")
